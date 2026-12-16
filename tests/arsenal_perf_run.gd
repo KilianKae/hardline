@@ -29,8 +29,9 @@ func _run() -> void:
 	while true:
 		arena = get_tree().current_scene
 		if arena != null and arena.get("local_player") != null and (arena.get("local_player") as Player).alive \
-				and (arena.get("players") as Dictionary).size() >= 8:
-			break
+				and (arena.get("players") as Dictionary).size() >= 8 and arena.get("server") != null \
+				and (arena.get("server") as MatchServer).phase == MatchServer.Phase.PLAYING:
+			break  # after the 3-2-1 countdown (MatchFlow)
 		await _wait(0.1)
 	await _wait(1.0)
 	var server: MatchServer = arena.get("server")

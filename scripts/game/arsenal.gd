@@ -64,7 +64,19 @@ func setup(arena_node: Node) -> Arsenal:
 	_tex_dot = Fx.tex("sniper_dot")
 	_tex_body = Fx.tex("player_body")
 	_query.collision_mask = LASER_MASK
+	arena.connect("map_changed", map_changed)
 	return self
+
+## The map vote rebuilt the world (arena.change_map): bullets and missiles of
+## the old map are gone, the pads are the new map's.
+func map_changed() -> void:
+	projectiles.clear()
+	for table: Dictionary in [_missiles, _predicted]:
+		for m: Missile in table.values():
+			if is_instance_valid(m):
+				m.queue_free()
+		table.clear()
+	powerups.map_changed()
 
 func _now() -> float:
 	return arena.call("clock_now")

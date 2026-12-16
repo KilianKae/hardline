@@ -195,6 +195,12 @@ func on_leave(pid: int) -> void:
 	_stats.erase(pid)
 	_dirty = true
 
+## The map vote picked another map (MatchServer.change_map, before
+## begin_match): the map-dependent setup (hill zones) runs again.
+func map_changed() -> void:
+	map = server.map
+	_setup()
+
 ## A new match (on the first tick, and from MatchServer._reset_match before
 ## it announces the match): scores, streaks and the mode state start over,
 ## and the server's score limit is set.

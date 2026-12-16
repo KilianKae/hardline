@@ -6,12 +6,17 @@ extends RefCounted
 ## at this boundary (shots, hits, missiles, power-ups: ArsenalServer), then
 ## owns damage, kills, respawns, pickups, props, grenades, explosions and
 ## the match clock, and publishes 20 Hz snapshots.
+## Between matches MatchFlow runs results, map vote and countdown; MatchStats
+## collects the numbers behind the awards.
 
-enum Phase { PLAYING, ENDED }
+## ENDED is the results screen; then the map vote and the next countdown
+## (players move, nobody fires until PLAYING).
+enum Phase { PLAYING, ENDED, VOTE, COUNTDOWN }
 
 const SNAP_INTERVAL := 0.05
 const RESPAWN_DELAY := 3.0
-const END_DELAY := 10.0
+## Results screen length (MatchFlow.RESULTS_TIME).
+const END_DELAY := 12.0
 const HISTORY := 1.0
 const ORIGIN_SLACK := 120.0
 const MOVE_RATE := Player.SPEED * 1.3 + 110.0
@@ -35,6 +40,11 @@ class Rec:
 	## An AI player simulated by the host (its reports still come as messages).
 	var bot := false
 	var color := 0
+	## Look: the colour asked for (-1 any) and the hat (0 none), see _assign_look.
+	var color_pref := -1
+	var hat := 0
+	## Soft fog: when it last fired (revealed to everyone for a moment).
+	var fired_at := -100.0
 	var life := 0
 	var alive := false
 	var hp := Player.MAX_HP
@@ -66,11 +76,13 @@ class Rec:
 var arena: Node
 var map: MapData
 var players := {}
-var phase := Phase.PLAYING
+var phase := Phase.COUNTDOWN
 var time_left := 0.0
 var frag_limit := 20
 var winner := -1
-var _end_timer := 0.0
+## Awards numbers and the loop between matches.
+var stats := MatchStats.new()
+var flow: MatchFlow
 var _props: Array = []     # {hp, alive, respawn_at, attacker}
 var _pickups: Array = []   # {available, respawn_at}
 var _grenades := {}        # gid -> {thrower, born, origin}
@@ -90,11 +102,33 @@ func _init(arena_node: Node, map_data: MapData) -> void:
 	arsenal = ArsenalServer.new(self, arena_node, map_data)
 	frag_limit = Settings.frag_limit
 	time_left = Settings.time_limit_min * 60.0
+	_init_world_state()
+	mode = GameMode.create(str(arena.get("mode")), self)
+	flow = MatchFlow.new(self)
+	flow.start()
+
+## Host state of the world's props and pickups (and pads), in the arena's
+## order; again after every map change.
+func _init_world_state() -> void:
+	_props.clear()
+	_pickups.clear()
+	_grenades.clear()
+	_explosions.clear()
 	for p: Prop in arena.get("props"):
 		_props.append({"hp": Prop.MAX_HP[p.kind], "alive": true, "respawn_at": 0.0, "attacker": 0})
 	for _p: Pickup in arena.get("pickups"):
 		_pickups.append({"available": true, "respawn_at": 0.0})
-	mode = GameMode.create(str(arena.get("mode")), self)
+
+## The next match runs on `map_id`: the host's arena rebuilds the world in
+## place now, the clients when MAP arrives (before the respawns that follow).
+func change_map(map_id: String) -> void:
+	if not arena.call("change_map", map_id, str(arena.get("mode"))):
+		return
+	map = arena.get("map")
+	_init_world_state()
+	mode.map_changed()
+	arsenal.map_changed(map)  # the new map's P and U pads
+	Net.broadcast([Proto.MAP, map_id, str(arena.get("mode"))], true, Net.local_id)
 
 static func now() -> float:
 	return Net.now()
@@ -109,6 +143,8 @@ func handle(from: int, msg: Array) -> void:
 		Proto.HIT: arsenal.on_hit(from, msg)
 		Proto.THROW: _on_throw(from, msg)
 		Proto.RELOAD: _on_reload(from, msg)
+		Proto.LOOK: _on_look(from, msg)
+		Proto.VOTE, Proto.EMOTE: flow.handle(from, msg)
 
 ## The host's own player joins without a hello; the bots follow.
 func add_local(id: int, pname: String) -> void:
@@ -134,12 +170,20 @@ func _join(id: int, pname: String, bot := false) -> void:
 	rec.id = id
 	rec.name = pname
 	rec.bot = bot
-	rec.color = _free_color()
+	rec.color = -1
+	if id == Net.local_id:
+		rec.color_pref = Settings.color_pref
+		rec.hat = clampi(Settings.hat, 0, Player.HATS)
+	elif bot:
+		rec.hat = randi_range(1, Player.HATS) if randf() < 0.85 else 0
+	_assign_look(rec)
 	rec.respawn_at = now() + 0.5
 	players[id] = rec
 	if not bot:
 		Net.send_to(id, [Proto.WELCOME, id, Proto.PROTOCOL, _full_state(id)])
 	Net.broadcast([Proto.JOINED, id, rec.name, rec.color, bot], true, id)
+	if rec.hat > 0:
+		Net.broadcast([Proto.LOOK_SET, id, _look_color(rec), rec.hat], true, id)
 	print("[host] %s%s joined (%d players)" % [pname, " (bot)" if bot else "", players.size()])
 	mode.on_join(rec)
 
@@ -207,20 +251,68 @@ func _bot_name() -> String:
 			return n
 	return "Bot%d" % (players.size() + 1)
 
-func _free_color() -> int:
+## The one place a player's colour is decided: the colour it asked for if
+## nobody has it (a bot that has it gives way), else the free one nearest to
+## it; with no wish it keeps its colour or takes the first free one. Team
+## modes colour players by team (Proto.TEAM): there the wish is ignored, the
+## palette colour is only a stand-in until TEAM, and looks carry the hat.
+func _assign_look(rec: Rec) -> void:
 	var used := {}
 	for r: Rec in players.values():
-		used[r.color] = true
-	for i in range(Player.COLORS.size()):
-		if not used.has(i):
-			return i
-	return players.size() % Player.COLORS.size()
+		if r != rec and r.color >= 0:
+			used[r.color] = true
+	var n := Player.COLORS.size()
+	var want := rec.color_pref if rec.color_pref >= 0 and rec.color_pref < n and not _team_colors() else -1
+	if want < 0 and rec.color >= 0 and (not used.has(rec.color) or _team_colors()):
+		return
+	# A player's wish beats a bot's colour: the bot moves to a free one.
+	if want >= 0 and not rec.bot:
+		for r: Rec in players.values():
+			if r != rec and r.bot and r.color == want:
+				rec.color = want
+				r.color = -1
+				_assign_look(r)
+				Net.broadcast([Proto.LOOK_SET, r.id, r.color, r.hat])
+				return
+	var best := -1
+	var best_d := INF
+	for i in range(n):
+		if used.has(i):
+			continue
+		var d := 0.0 if want < 0 else _color_distance(Player.COLORS[want], Player.COLORS[i])
+		if d < best_d:
+			best_d = d
+			best = i
+	rec.color = best if best >= 0 else players.size() % n
+
+## Team modes colour players by team, not by their looks.
+func _team_colors() -> bool:
+	return mode != null and mode.id == "tdm"
+
+## The colour a LOOK_SET carries: -1 (keep the team shade) in team modes.
+func _look_color(rec: Rec) -> int:
+	return -1 if _team_colors() else rec.color
+
+static func _color_distance(a: Color, b: Color) -> float:
+	return Vector3(a.r - b.r, a.g - b.g, a.b - b.b).length() + absf(a.v - b.v) * 0.3
+
+## LOOK: a player's colour wish and hat (sent right after the welcome).
+func _on_look(from: int, msg: Array) -> void:
+	var rec: Rec = players.get(from)
+	if rec == null:
+		return
+	rec.color_pref = clampi(int(msg[1]), -1, Player.COLORS.size() - 1)
+	rec.hat = clampi(int(msg[2]), 0, Player.HATS)
+	_assign_look(rec)
+	Net.broadcast([Proto.LOOK_SET, rec.id, _look_color(rec), rec.hat])
 
 func _full_state(for_id: int) -> Dictionary:
 	var roster := []
+	var looks := []
 	for r: Rec in players.values():
 		var where := r.pos if r.id == for_id or for_id == Net.local_id else Vector2.ZERO
 		roster.append([r.id, r.name, r.color, r.kills, r.deaths, r.alive, r.life, where, r.bot])
+		looks.append([r.id, _look_color(r), r.hat])
 	var props := []
 	for s: Dictionary in _props:
 		props.append([s.hp, s.alive])
@@ -230,7 +322,7 @@ func _full_state(for_id: int) -> Dictionary:
 	return {"phase": phase, "time_left": time_left, "frag_limit": frag_limit, "winner": winner,
 		"players": roster, "props": props, "pickups": pickups,
 		"map": arena.get("map_id"), "mode": arena.get("mode"), "fog": arena.get("fog_enabled"),
-		"mode_state": mode.full_state()}
+		"mode_state": mode.full_state(), "looks": looks, "flow": flow.welcome_state()}
 
 func _on_state(from: int, msg: Array) -> void:
 	var rec: Rec = players.get(from)
@@ -357,6 +449,7 @@ func _kill(victim: Rec, attacker: int, source: int) -> void:
 		killer = victim
 	else:
 		killer.kills += 1
+	stats.kill(victim.id, killer.id, source)
 	Net.broadcast([Proto.KILL, victim.id, killer.id, source, killer.kills, victim.deaths, victim.pos])
 	mode.on_kill(victim, killer, source)  # KILL_EVENT, bonus frags, mode scores
 	if mode.goal_reached():
@@ -370,6 +463,7 @@ func damage_prop(pid: int, amount: int, attacker: int) -> void:
 	s.attacker = attacker
 	if s.hp <= 0:
 		s.alive = false
+		stats.prop_broken(attacker)
 		var prop: Prop = arena.get("props")[pid]
 		s.respawn_at = now() + PROP_RESPAWN[prop.kind]
 		if prop.kind == Prop.BARREL:
@@ -414,12 +508,9 @@ func tick(delta: float) -> void:
 		if time_left <= 0.0:
 			time_left = 0.0
 			_end_match()
-	else:
-		_end_timer -= delta
-		if _end_timer <= 0.0:
-			_reset_match()
+	flow.tick(delta)  # results -> vote -> countdown -> playing
 	for r: Rec in players.values():
-		if not r.alive and r.respawn_at > 0.0 and t >= r.respawn_at and phase == Phase.PLAYING:
+		if not r.alive and r.respawn_at > 0.0 and t >= r.respawn_at and (phase == Phase.PLAYING or phase == Phase.COUNTDOWN):
 			_respawn(r)
 	_tick_pickups(t)
 	_tick_props(t)
@@ -471,6 +562,8 @@ func _sees(viewer: Rec, target: Rec, t: float) -> bool:
 	if _line_of_sight(viewer.pos, target.pos):
 		viewer.seen[target.id] = t
 		return true
+	if SoftFog.host_reveals(viewer.pos, target.pos, target.fired_at, t):
+		return true  # soft fog: shooters for a moment, enemies very close
 	return t - float(viewer.seen.get(target.id, -100.0)) < SEEN_GRACE
 
 ## Sight from `from` to any of the target's centre or shoulders.
@@ -501,6 +594,7 @@ func _respawn(r: Rec) -> void:
 	r.last_seq = -1
 	r.respawn_at = 0.0
 	mode.on_respawn(r)
+	stats.spawned(r.id)
 	# Only the owner (and the host's own view) learns where it spawned.
 	for other: Rec in players.values():
 		if other.bot:
@@ -577,22 +671,26 @@ func _tick_props(t: float) -> void:
 # --- Match flow ----------------------------------------------------------------
 
 func _end_match() -> void:
-	if phase == Phase.ENDED:
+	if phase != Phase.PLAYING:
 		return
 	phase = Phase.ENDED
-	_end_timer = END_DELAY
 	winner = mode.match_winner()
 	Net.broadcast([Proto.MATCH, phase, 0.0, frag_limit, winner])
 	print("[host] match over at %.1fs, winner %d" % [Time.get_ticks_msec() / 1000.0, winner])
+	flow.match_over()
 
+## A fresh match (MatchFlow, after the vote and the map change): it opens
+## with the countdown.
 func _reset_match() -> void:
-	phase = Phase.PLAYING
+	phase = Phase.COUNTDOWN
 	time_left = Settings.time_limit_min * 60.0
 	frag_limit = Settings.frag_limit
 	winner = -1
 	mode.begin_match()  # sets the mode's score limit
 	_grenades.clear()
 	_explosions.clear()
+	arsenal.reset_match()  # missiles, power-ups and pads of the last match gone
+	stats.reset()
 	Net.broadcast([Proto.MATCH, phase, time_left, frag_limit, -1])
 	print("[host] new match started at %.1fs" % [Time.get_ticks_msec() / 1000.0])
 	for i in range(_props.size()):

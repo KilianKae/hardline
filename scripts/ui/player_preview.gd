@@ -13,6 +13,9 @@ var hat := 0:
 	set(v):
 		hat = v
 		queue_redraw()
+## A fixed body colour (a team shade on the results podium) instead of the
+## palette's when its alpha is above 0.
+var tint := Color(0, 0, 0, 0)
 ## Draw scale of the sprite (1 = in-game size).
 var zoom := 3.0
 var show_ring := true
@@ -38,6 +41,8 @@ static func hat_texture(index: int) -> Texture2D:
 	return Fx.tex("hat_%d" % index)
 
 func current_color() -> Color:
+	if tint.a > 0.0:
+		return tint
 	if color_index >= 0:
 		return Player.COLORS[color_index % Player.COLORS.size()]
 	var n := Player.COLORS.size()

@@ -47,8 +47,9 @@ func _run() -> void:
 	while true:
 		arena = get_tree().current_scene
 		if arena != null and arena.get("local_player") != null and (arena.get("local_player") as Player).alive \
-				and _other() != null:
-			break
+				and _other() != null and arena.get("server") != null \
+				and (arena.get("server") as MatchServer).phase == MatchServer.Phase.PLAYING:
+			break  # matches open with a 3-2-1 countdown (MatchFlow): no shots before GO
 		await _wait(0.1)
 	server = arena.get("server")
 	shooter = arena.get("local_player")

@@ -58,6 +58,19 @@ var _t := 0.0
 func setup(arena_node: Node) -> Powerups:
 	arena = arena_node
 	name = "Powerups"
+	_make_items()
+	return self
+
+## The map vote rebuilt the world (arena.change_map freed the pickup layer):
+## new item sprites, nothing on the pads until the host says so.
+func map_changed() -> void:
+	for slot in range(2):
+		if is_instance_valid(_items[slot]):
+			_items[slot].queue_free()
+		slots[slot] = PadState.new()
+	_make_items()
+
+func _make_items() -> void:
 	for slot in range(2):
 		var s := Sprite2D.new()
 		s.visible = false
@@ -71,7 +84,6 @@ func setup(arena_node: Node) -> Powerups:
 		l.enabled = false
 		s.add_child(l)
 		_lights[slot] = l
-	return self
 
 static func item_name(slot: int, item: int) -> String:
 	if slot == SLOT_WEAPON:

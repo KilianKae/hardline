@@ -692,7 +692,13 @@ func _refresh_mode_options() -> void:
 	for v: int in _score_values:
 		labels.append(str(v))
 	if not _score_values.has(Settings.frag_limit):
-		Settings.apply_mode_defaults()
+		if Settings.frag_limit_from_args:
+			# A test's --frag-limit stays (shown as an extra choice).
+			_score_values = _score_values.duplicate()
+			_score_values.push_front(Settings.frag_limit)
+			labels.push_front(str(Settings.frag_limit))
+		else:
+			Settings.apply_mode_defaults()
 	_score_step.set_options(labels, maxi(0, _score_values.find(Settings.frag_limit)))
 
 func _refresh_custom_info() -> void:

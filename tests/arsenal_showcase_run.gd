@@ -11,8 +11,9 @@ func _run() -> void:
 	var arena: Node
 	while true:
 		arena = get_tree().current_scene
-		if arena != null and arena.get("local_player") != null and (arena.get("local_player") as Player).alive:
-			break
+		if arena != null and arena.get("local_player") != null and (arena.get("local_player") as Player).alive \
+				and arena.get("server") != null and (arena.get("server") as MatchServer).phase == MatchServer.Phase.PLAYING:
+			break  # after the 3-2-1 countdown: GO takes power-ups back (ArsenalServer._start_match)
 		await _wait(0.1)
 	await _wait(2.0)
 	var server: MatchServer = arena.get("server")

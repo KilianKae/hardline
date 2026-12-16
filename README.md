@@ -61,6 +61,8 @@ wording while a pad is in use.
 | Reload | R | X |
 | Weapons | 1-7, wheel, Q (last) | Y / LB, D-pad right / left |
 | Scoreboard / menu | Tab / Esc (match keeps running) | Back / Start |
+| Emote (tap: last, hold: pick) | T | D-pad down |
+| Map vote | click, 1-4 | D-pad + A |
 
 Gamepad aim (`scripts/game/player_input.gd`): radial dead zone 0.25 on both sticks, the aim turns
 at most 12° per frame toward the right stick and keeps its direction when the stick is released;
@@ -268,6 +270,59 @@ arc). The host accepts a teleport hop only between a teleporter and its partner 
 from a pad along its line at arc speed; walls are refused always, pits and low cover unless
 airborne (`Traversal.host_check`).
 
+## Match loop
+
+Host-authoritative phases (`scripts/game/match_flow.gd` on the host, `match_loop.gd` on every peer):
+**COUNTDOWN 3 s → PLAYING → (match-end slow motion) RESULTS 12 s → VOTE 10 s → COUNTDOWN**, about
+25 s between matches. Phase timers run in real time (the slow motion does not stretch them); the
+vote closes 1.5 s after everyone has voted (never before 4 s; an unattended headless host is not
+waited for). The countdown "3-2-1-GO" opens every match, the first one too: players spawn and can
+move but not fire until GO. At one minute left: a "1 MINUTE LEFT" callout, the `final_minute`
+stinger and a crossfade to `final_loop`; each new match picks another track of
+`Audio.ARENA_TRACKS`. Late joiners get the phase, results and vote in the welcome.
+
+**Results** (`scripts/ui/results_screen.gd`): the mode's winner line (`ModeHud.winner_text`, "RED
+TEAM WINS" in TDM), a podium (`podium` sprite) with the top three as player figures in their colours
+and hats (TDM: the winning team's best three in team shades, with the final team score), a crown and
+confetti for the winner, the full ranking (by the mode's score; grouped by team in TDM, with the
+TIER column in Gun Game and POINTS in King of the Hill), and an **award card for every player**,
+revealed one by one (`results` / `award` sounds).
+Awards are computed on the host (`scripts/game/match_stats.gd`, fed by one-line hooks in the
+server) and sent in RESULTS. Every award goes to the best eligible player who has no card yet, in
+this order: MVP (most frags) · Sharpshooter (accuracy: rounds with a confirmed HIT on an enemy per
+bullet round fired, 8+ rounds) · Demolition (grenade, barrel,
+launcher, rocket kills) · Bounty Hunter (kills of players on a 3+ streak) · Revenge (paybacks) ·
+Survivor (longest life, 10 s+) · Crate Smasher (props broken) · Fearless (most deaths) · Pacifist
+(fewest shots, under 20) · Tried (everyone else).
+
+**Map vote** (`scripts/ui/vote_screen.gd`): three maps that support the mode (map `modes`
+metadata; other maps are never offered), those that fit the player count first, plus Random; minimap thumbnails, live tallies with a dot per
+voter, ticks each second. Click, keys 1-4, or D-pad + A. Bots vote after 1-3.5 s. Ties are broken at
+random. Every peer then rebuilds the world in place (`arena.change_map`: walls, props, pickups,
+features, lamps, decals, corpses, fog, camera limits, bot navigation) from MAP, and the server
+re-reads its props and pickups; the game mode re-reads the map (`GameMode.map_changed`,
+`ModeView.map_changed`: hill zones, Gun Game's hidden guns), and the arsenal binds to the new map's
+P and U pads (`ArsenalServer.map_changed`; `reset_match` drops missiles, power-ups and pad items
+before the countdown; on every peer `Arsenal.map_changed` clears bullets and missiles and remakes
+the pad items).
+
+**Looks:** clients send LOOK [colour, hat] after the welcome (`--color=`, `--hat=` for a run, else
+the profile). The host's `_assign_look` grants the colour if nobody has it (a bot gives way), else
+the nearest free one, and broadcasts LOOK_SET; hats (`hat_<n>`) sit on the head. Bots get random
+hats. In Team Deathmatch the team shade (TEAM) wins: looks carry the hat only (colour -1).
+
+**Emotes** (`scripts/game/emotes.gd`, `scripts/ui/emote_picker.gd`): Hey! · GG · Love · LOL as a
+bubble above the player for 2 s with its sound, 2.5 s cooldown; sent through the host (EMOTE) to the
+players who can see the emoter (everyone between matches, where they pop up on the results cards
+or under the vote). Bots sometimes say GG after a kill and at the results.
+
+**Soft fog** (`scripts/game/soft_fog.gd`): a player who fires is revealed to everyone for 1 s (host
+snapshot interest in `_sees`, beside the mode's and the arsenal's always-visible rules; the host
+marks the shooter in `ArsenalServer.on_shot`, clients hear it through `arena.noise`, so their own
+bots' rounds and SHOT_FX alike; clients draw a dim pulsing silhouette), enemies within 150 px are
+always visible, and unseen or off-screen gunfire within 1400 px puts a chevron on the screen edge in
+the shooter's colour (`scripts/ui/gunfire_indicator.gd`).
+
 ## Netcode (modelled on Dunewatch's co-op layer)
 
 - **Transport interface** (`scripts/net/transport_enet.gd`, `transport_steam.gd`): same signals and
@@ -323,7 +378,11 @@ airborne (`Traversal.host_check`).
   Snapshot flags `FLAG_BOUNTY` (32) and `FLAG_LEADER` (256) put the markers on players; bounty
   players are always in everyone's snapshot.
 - **Wire ids:** SHOT 3 and SHOT_FX 25 carry the projectile layout; HIT 40, POWER 41 and PAD 42 are
-  the arsenal's (40-49 are reserved for it). `Proto.PROTOCOL` is 9 (game modes and the arsenal).
+  the arsenal's (40-49 are reserved for it). The match loop uses 60-69: FLOW `[phase, left]`,
+  RESULTS `[winner, rows]` (rows `[id, name, colour, hat, bot, kills, deaths, award, value, team,
+  score]`), VOTES `[options, votes]`, MAP `[map_id, mode]`, LOOK_SET `[id, colour, hat]`, EMOTED
+  `[id, emote]` from the host; VOTE `[option]`, LOOK `[colour, hat]`, EMOTE `[emote]` from clients.
+  `Proto.PROTOCOL` is 10 (game modes, the arsenal and the match loop).
 - Raise `Proto.PROTOCOL` on any wire change.
 
 ## Testing switches (after `--`)
@@ -345,7 +404,9 @@ brain as host bots), `--bots=<0..7>` (host bots; automated runs default to 0), `
 kills/deaths, bots marked; `rejected` should stay 0 with honest bots, `rows_per_snap` shows the
 fog-of-war filtering), `--frag-limit=<n>`, `--time-limit=<min>`, `--map=<id>`, `--mode=<id>`,
 `--overview` (camera shows the whole map; with `--no-fog` for map review), `--net-sim=rtt,jitter,loss`
-(e.g. `150,30,3`), `--screenshot=<path.png>` with `--screenshot-times=5,14,24` (windowed runs).
+(e.g. `150,30,3`), `--screenshot=<path.png>` with `--screenshot-times=5,14,24` (windowed runs),
+`--hat=<0..12>`, `--color=<-1..7>`. Match loop lines: `[flow]` (host: phases, awards, vote options
+and result) and `[loop]` (every peer: phases, results, maps, looks, emotes; a summary at quit).
 Automated runs never write `user://settings.cfg`. `--mode` without `--frag-limit` uses the mode's
 score limit. Every peer also prints a `[mode]` line (team scores, tiers or hill points, frags,
 kill events seen, friendly-fire DAMAGE seen and seconds an owner held the wrong Gun Game gun, both
@@ -357,6 +418,11 @@ should stay 0) and a `[mode-end]` line at each match end (compare peers); the ho
 $GODOT --headless --path . -- --host --bot --port=24760 --bots=7 --mode=koth --map=chasm --quit-after=120
 $GODOT --headless --path . -- --host --bot --port=24761 --bots=3 --mode=tdm --map=yard --time-limit=1 --quit-after=100 &
 $GODOT --headless --path . -- --join=127.0.0.1 --port=24761 --bot --name=CliA --net-sim=120,20,2 --quit-after=95
+```
+
+```sh
+# Match loop: three full cycles (match, results, vote, rebuild) in 150 s
+$GODOT --headless --path . -- --host --port=24770 --bots=5 --frag-limit=4 --quit-after=150
 ```
 
 ```sh
@@ -398,11 +464,14 @@ scripts/game/  arena.gd · match_server.gd · player.gd · bot_brain.gd · bot_n
                prop.gd · pickup.gd · grenade.gd · fog.gd · fx.gd
                world_builder.gd (map -> nodes) · map_feature.gd (pads, zones) · traversal.gd
                juice.gd · camera_rig.gd · particle_batch.gd · glow_batch.gd · casing_batch.gd
+               match_flow.gd (host phases, vote) · match_loop.gd (peers) · match_stats.gd (awards)
+               emotes.gd · soft_fog.gd
 scripts/game/modes/  mode.gd (GameMode: streaks, bounties, spawns hook) · ffa.gd · tdm.gd · gun.gd
                koth.gd · spawns.gd (SpawnPicker) · mode_view.gd (every peer) · status_marker.gd
 scripts/ui/    main_menu.gd (+ menu_backdrop, player_preview, stepper, map_list) · hud.gd · hud_fx.gd · hud_powerups.gd
                mode_hud.gd (mode banner, team bar, tiers, hill, scoreboard sections)
-               crosshair.gd · hints.gd · ui_theme.gd
+               crosshair.gd · hints.gd · ui_theme.gd · results_screen.gd · vote_screen.gd
+               countdown_overlay.gd · emote_picker.gd · gunfire_indicator.gd
 tests/         pad_selftest.tscn · arsenal_test.gd (+ _check) · arsenal_showcase.gd (+ _run, perf_run)
 maps/          <id>.txt, generated by tools/gen_map.py · tests/ traversal_test.gd (+ _check)
 addons/godotsteam/   GodotSteam GDExtension (copied from ~/zombie-game)

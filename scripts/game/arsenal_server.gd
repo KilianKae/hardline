@@ -262,6 +262,7 @@ func on_shot(from: int, msg: Array) -> void:
 	rec.clip[w] -= 1
 	rec.last_shot[w] = t
 	a.shield_until = 0.0  # firing drops the spawn shield
+	rec.fired_at = t  # soft fog: the shooter shows through the fog for a moment
 	var mult := Powerups.DAMAGE_MULT if a.power == Powerups.Kind.DAMAGE else 1.0
 	if Weapons.is_missile(w):
 		var f := Flight.new()
@@ -276,6 +277,7 @@ func on_shot(from: int, msg: Array) -> void:
 		# Reliable and to everyone: the shooter adopts its predicted missile.
 		Net.broadcast([Proto.SHOT_FX, from, w, shot_id, origin, angles, f.gid])
 		return
+	server.stats.fired(from)  # awards: bullet rounds behind the accuracy
 	var s := Shot.new()
 	s.life = rec.life
 	s.weapon = w
@@ -365,6 +367,7 @@ func on_hit(from: int, msg: Array) -> void:
 		if not server.mode.enemies(from, target.id):
 			friendly += 1
 			return
+		server.stats.landed(from, int(msg[2]))  # awards: a confirmed hit (once per round)
 		server.apply_damage(target, from, dmg, s.weapon)
 	elif kind == 1:
 		var props: Array = arena.get("props")
@@ -458,6 +461,29 @@ func tick(t: float, delta: float) -> void:
 	if _prune <= 0.0:
 		_prune = 0.5
 		_prune_shots(t)
+
+## The map vote picked another map (MatchServer.change_map): the pads are
+## the new map's P and U pads from now on (reset_match follows).
+func map_changed(map: MapData) -> void:
+	slots[Powerups.SLOT_WEAPON].pads = map.power_pads
+	slots[Powerups.SLOT_POWERUP].pads = map.powerup_pads
+
+## A new match counts down (MatchServer._reset_match): no missiles or
+## recorded rounds, power-ups taken back, pads empty until GO (_start_match).
+func reset_match() -> void:
+	_flights.clear()
+	for id: int in arms:
+		var a: Arms = arms[id]
+		a.shots.clear()
+		if a.power >= 0:
+			_end_power(id, a, false)
+	for slot in range(slots.size()):
+		var s := slots[slot]
+		s.pad = -1
+		s.ready = false
+		s.waiting = false
+		s.due = -1.0
+		_send_slot(slot)
 
 ## A fresh match: missiles gone, power-ups taken back, pads count down anew.
 func _start_match(t: float) -> void:

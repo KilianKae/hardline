@@ -66,17 +66,24 @@ func setup(arena_node: Node) -> void:
 	material = mat
 	_flag_tex = Fx.tex("hill_flag")
 	_font = ThemeDB.fallback_font
+	map_changed()
+	arena.connect("map_changed", map_changed)
+	Net.message.connect(_on_message)
+	Net.bot_message.connect(_on_bot_message)
+
+## The map's part (again after the map vote rebuilt the world): hill zones
+## and their pads, Gun Game's hidden gun pickups.
+func map_changed() -> void:
 	if mode == "koth":
 		zones = ModeKoth.zones_for(arena.get("map"))
 		_features = (arena.get("map_features") as Dictionary).get("hills", [])
+		_light_features()
 	if mode == "gun":
 		tier_weapons = ModeGun.tier_weapons()
 		limit = tier_weapons.size()
 		for k: Pickup in arena.get("pickups"):
 			if ModeGun.weapon_pickup(k.kind):
 				k.visible = false
-	Net.message.connect(_on_message)
-	Net.bot_message.connect(_on_bot_message)
 
 # --- Queries ---------------------------------------------------------------------
 
@@ -257,7 +264,8 @@ func _hold(p: Player, w: int) -> void:
 		p.switch_weapon(w)
 
 func _on_match(phase: int) -> void:
-	if phase == MatchServer.Phase.PLAYING:
+	if phase != MatchServer.Phase.ENDED:
+		# A new match (it opens with the countdown, MatchFlow).
 		_flags.clear()
 		_mismatch.clear()
 		events_seen.clear()

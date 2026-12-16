@@ -6,7 +6,7 @@ extends RefCounted
 ## before the game sees it, and only accepts each kind from the side that
 ## may send it. Raise PROTOCOL for any layout or meaning change.
 
-const PROTOCOL := 9
+const PROTOCOL := 10
 
 # Client -> host
 const HELLO := 1     # [protocol:int, name:String]
@@ -55,7 +55,21 @@ const POWER := 41    # [id:int, kind:int, left:float, shield:float]
 ## on the pad now, seconds until it spawns (-1 waiting for the holder), taken by.
 const PAD := 42      # [slot:int, pad:int, item:int, ready:bool, eta:float, by:int]
 
-const FROM_CLIENT := [HELLO, STATE, SHOT, THROW, BYE, PING, RELOAD, HIT]
+# Match loop (60-69): phases between matches, results, map vote, looks, emotes.
+# Host -> client
+const FLOW := 60      # [phase:int, left:float]  MatchServer.Phase and the seconds it lasts (results, vote, countdown)
+const RESULTS := 61   # [winner:int, rows:Array]  rows in final order, see MatchStats.results_rows
+const VOTES := 62     # [options:PackedStringArray, votes:PackedInt32Array]  map ids (+ "random"), flat [id, option, ...]
+const MAP := 63       # [map_id:String, mode:String]  rebuild the world in place (next match)
+const LOOK_SET := 64  # [id:int, color:int, hat:int]  granted colour and hat
+const EMOTED := 65    # [id:int, emote:int]  to everyone who can see the player
+# Client -> host
+const VOTE := 66      # [option:int]
+const LOOK := 67      # [color:int, hat:int]  preferred colour (-1 any) and hat (0 none), right after the welcome
+const EMOTE := 68     # [emote:int]
+
+const FROM_CLIENT := [HELLO, STATE, SHOT, THROW, BYE, PING, RELOAD, HIT,
+	VOTE, LOOK, EMOTE]
 
 const SCHEMA := {
 	HELLO: [TYPE_INT, TYPE_STRING],
@@ -88,6 +102,15 @@ const SCHEMA := {
 	KILL_EVENT: [TYPE_INT, TYPE_INT, TYPE_INT, TYPE_INT, TYPE_INT, TYPE_INT],
 	TEAM: [TYPE_INT, TYPE_INT, TYPE_INT],
 	MODE_EVENT: [TYPE_INT, TYPE_INT, TYPE_INT],
+	FLOW: [TYPE_INT, TYPE_FLOAT],
+	RESULTS: [TYPE_INT, TYPE_ARRAY],
+	VOTES: [TYPE_PACKED_STRING_ARRAY, TYPE_PACKED_INT32_ARRAY],
+	MAP: [TYPE_STRING, TYPE_STRING],
+	LOOK_SET: [TYPE_INT, TYPE_INT, TYPE_INT],
+	EMOTED: [TYPE_INT, TYPE_INT],
+	VOTE: [TYPE_INT],
+	LOOK: [TYPE_INT, TYPE_INT],
+	EMOTE: [TYPE_INT],
 }
 
 ## Snapshot player row: [id, pos, aim, weapon, flags, hp, armor]
