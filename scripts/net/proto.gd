@@ -11,7 +11,8 @@ const PROTOCOL := 10
 # Client -> host
 const HELLO := 1     # [protocol:int, name:String]
 const STATE := 2     # [life:int, seq:int, pos:Vector2, aim:float, weapon:int, flags:int]
-const SHOT := 3      # [life:int, weapon:int, origin:Vector2, angles:PackedFloat32Array, ends:PackedFloat32Array, hits:Array]
+## A round fired (every pellet's angle; `shot` counts up per player, never reused).
+const SHOT := 3      # [life:int, weapon:int, shot:int, origin:Vector2, angles:PackedFloat32Array]
 const THROW := 4     # [life:int, token:int, origin:Vector2, velocity:Vector2]
 const BYE := 5       # []
 const PING := 6      # []  keepalive while the client has nothing else to say (dead, results)
@@ -23,7 +24,9 @@ const REFUSE := 21   # [reason:String]
 const SNAP := 22     # [seq:int, time:float, players:Array, time_left:float]  per client: only players it can see
 const JOINED := 23   # [id:int, name:String, color:int, is_bot:bool]
 const LEFT := 24     # [id:int]
-const SHOT_FX := 25  # [shooter:int, weapon:int, origin:Vector2, angles:PackedFloat32Array, ends:PackedFloat32Array]
+## Someone fired: peers draw the projectiles. `gid` names a missile (rocket,
+## launcher grenade) for EXPLODE, -1 for bullets.
+const SHOT_FX := 25  # [shooter:int, weapon:int, shot:int, origin:Vector2, angles:PackedFloat32Array, gid:int]
 const DAMAGE := 26   # [victim:int, attacker:int, amount:int, hp:int, armor:int]
 const KILL := 27     # [victim:int, killer:int, weapon:int, killer_kills:int, victim_deaths:int, at:Vector2]
 const RESPAWN := 28  # [id:int, life:int, pos:Vector2]  pos is zero except for the owner (fog of war)
@@ -41,6 +44,17 @@ const KILL_EVENT := 51  # [victim:int, killer:int, events:int, streak:int, ended
 const TEAM := 52        # [id:int, team:int, shade:int]  team 1 red / 2 blue; shade indexes GameMode.TEAM_COLORS[team]
 const MODE_EVENT := 53  # [kind:int, id:int, value:int]  GameMode.ME_*: level up, demoted, hill moved, team lead
 
+# Arsenal (40-49)
+## Client -> host: one of the sender's bullets hit a player (kind 0) or a
+## prop (kind 1) at `at` (scripts/game/arsenal_server.gd validates it).
+const HIT := 40      # [life:int, shot:int, pellet:int, kind:int, target:int, at:Vector2]
+## A player's power-up (Powerups.Kind), seconds left and overshield; kind -1:
+## gone (`left` 1 when it ran out, 0 when lost by death or a new match).
+const POWER := 41    # [id:int, kind:int, left:float, shield:float]
+## A power pad (slot 0 power weapon, 1 power-up): which pad, which item,
+## on the pad now, seconds until it spawns (-1 waiting for the holder), taken by.
+const PAD := 42      # [slot:int, pad:int, item:int, ready:bool, eta:float, by:int]
+
 # Match loop (60-69): phases between matches, results, map vote, looks, emotes.
 # Host -> client
 const FLOW := 60      # [phase:int, left:float]  MatchServer.Phase and the seconds it lasts (results, vote, countdown)
@@ -54,13 +68,13 @@ const VOTE := 66      # [option:int]
 const LOOK := 67      # [color:int, hat:int]  preferred colour (-1 any) and hat (0 none), right after the welcome
 const EMOTE := 68     # [emote:int]
 
-const FROM_CLIENT := [HELLO, STATE, SHOT, THROW, BYE, PING, RELOAD,
+const FROM_CLIENT := [HELLO, STATE, SHOT, THROW, BYE, PING, RELOAD, HIT,
 	VOTE, LOOK, EMOTE]
 
 const SCHEMA := {
 	HELLO: [TYPE_INT, TYPE_STRING],
 	STATE: [TYPE_INT, TYPE_INT, TYPE_VECTOR2, TYPE_FLOAT, TYPE_INT, TYPE_INT],
-	SHOT: [TYPE_INT, TYPE_INT, TYPE_VECTOR2, TYPE_PACKED_FLOAT32_ARRAY, TYPE_PACKED_FLOAT32_ARRAY, TYPE_ARRAY],
+	SHOT: [TYPE_INT, TYPE_INT, TYPE_INT, TYPE_VECTOR2, TYPE_PACKED_FLOAT32_ARRAY],
 	THROW: [TYPE_INT, TYPE_INT, TYPE_VECTOR2, TYPE_VECTOR2],
 	BYE: [],
 	PING: [],
@@ -70,7 +84,7 @@ const SCHEMA := {
 	SNAP: [TYPE_INT, TYPE_FLOAT, TYPE_ARRAY, TYPE_FLOAT],
 	JOINED: [TYPE_INT, TYPE_STRING, TYPE_INT, TYPE_BOOL],
 	LEFT: [TYPE_INT],
-	SHOT_FX: [TYPE_INT, TYPE_INT, TYPE_VECTOR2, TYPE_PACKED_FLOAT32_ARRAY, TYPE_PACKED_FLOAT32_ARRAY],
+	SHOT_FX: [TYPE_INT, TYPE_INT, TYPE_INT, TYPE_VECTOR2, TYPE_PACKED_FLOAT32_ARRAY, TYPE_INT],
 	DAMAGE: [TYPE_INT, TYPE_INT, TYPE_INT, TYPE_INT, TYPE_INT],
 	KILL: [TYPE_INT, TYPE_INT, TYPE_INT, TYPE_INT, TYPE_INT, TYPE_VECTOR2],
 	RESPAWN: [TYPE_INT, TYPE_INT, TYPE_VECTOR2],
@@ -81,6 +95,9 @@ const SCHEMA := {
 	EXPLODE: [TYPE_VECTOR2, TYPE_FLOAT, TYPE_INT, TYPE_INT],
 	MATCH: [TYPE_INT, TYPE_FLOAT, TYPE_INT, TYPE_INT],
 	CORRECT: [TYPE_INT, TYPE_VECTOR2],
+	HIT: [TYPE_INT, TYPE_INT, TYPE_INT, TYPE_INT, TYPE_INT, TYPE_VECTOR2],
+	POWER: [TYPE_INT, TYPE_INT, TYPE_FLOAT, TYPE_FLOAT],
+	PAD: [TYPE_INT, TYPE_INT, TYPE_INT, TYPE_BOOL, TYPE_FLOAT, TYPE_INT],
 	MODE: [TYPE_DICTIONARY],
 	KILL_EVENT: [TYPE_INT, TYPE_INT, TYPE_INT, TYPE_INT, TYPE_INT, TYPE_INT],
 	TEAM: [TYPE_INT, TYPE_INT, TYPE_INT],
@@ -104,8 +121,14 @@ const FLAG_DASH := 2
 const FLAG_RELOAD := 4
 ## Flying from a jump pad to its landing (Traversal).
 const FLAG_AIR := 8
+## Charging the sniper (laser shown to everyone).
+const FLAG_CHARGE := 16
 ## A 3+ kill streak: a bounty, visible to everyone through fog (game modes).
 const FLAG_BOUNTY := 32
+## Spawn shield up (host-set): takes no damage.
+const FLAG_SHIELD := 64
+## Holds a power-up (host-set): aura, always in every snapshot.
+const FLAG_POWER := 128
 ## The FFA / Gun Game / King of the Hill leader: wears the crown (game modes).
 const FLAG_LEADER := 256
 

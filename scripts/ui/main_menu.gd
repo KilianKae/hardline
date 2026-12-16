@@ -36,7 +36,7 @@ const TIPS := [
 	"Dashing makes you briefly untouchable: dash through grenades and bullets.",
 	"Reload early (R) between fights; dashing or switching guns cancels a reload.",
 	"Crates block bullets but not sight. Barrels chain-react.",
-	"Gunfire gives you away in the dark: tracers show through the fog.",
+	"Gunfire gives you away in the dark: bullets show through the fog.",
 	"A gun picked up for the first time arrives loaded.",
 ]
 

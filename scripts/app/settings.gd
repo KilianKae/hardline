@@ -96,7 +96,8 @@ var menu_notice := ""
 
 func _ready() -> void:
 	_register_inputs()
-	_load()
+	if not _automated_launch():
+		_load()  # test runs never read the player's settings: reproducible
 	_parse_args()
 	if player_name.strip_edges() == "":
 		player_name = "Player%03d" % (randi() % 1000)
@@ -149,6 +150,13 @@ func _load() -> void:
 	hat = int(cfg.get_value("player", "hat", hat))
 	show_hints = bool(cfg.get_value("player", "hints", show_hints))
 	aim_assist = bool(cfg.get_value("input", "aim_assist", aim_assist))
+
+## Test/automation switches on the command line (checked before loading).
+static func _automated_launch() -> bool:
+	for arg in OS.get_cmdline_user_args():
+		if arg.get_slice("=", 0) in ["--host", "--join", "--bot", "--quit-after", "--screenshot"]:
+			return true
+	return false
 
 ## True when launched with test/automation switches: never save then.
 ## Latched at launch, since the menu and arena consume some switches
@@ -270,6 +278,9 @@ func _register_inputs() -> void:
 	_keys("weapon_2", [KEY_2])
 	_keys("weapon_3", [KEY_3])
 	_keys("weapon_4", [KEY_4])
+	_keys("weapon_5", [KEY_5])
+	_keys("weapon_6", [KEY_6])
+	_keys("weapon_7", [KEY_7])
 	_keys("weapon_last", [KEY_Q])
 	_keys("reload", [KEY_R])
 	_mouse("weapon_next", MOUSE_BUTTON_WHEEL_DOWN)

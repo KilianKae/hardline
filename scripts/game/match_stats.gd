@@ -27,7 +27,7 @@ const INFO := {
 }
 ## Kill sources that count as explosive: grenade, barrel, and the launcher (5)
 ## and rocket (6) weapon ids fixed in DESIGN.md.
-const EXPLOSIVE := [Weapons.GRENADE, Weapons.BARREL, 5, 6]
+const EXPLOSIVE := [Weapons.GRENADE, Weapons.BARREL, Weapons.LAUNCHER, Weapons.ROCKET]
 ## Sharpshooter needs this many shots fired.
 const SHARP_MIN_SHOTS := 8
 ## Killing a player on this many kills in a row is a shutdown.
@@ -36,8 +36,6 @@ const BOUNTY_STREAK := 3
 const SURVIVOR_MIN := 10.0
 ## Pacifist only for players who fired at most this many shots.
 const PACIFIST_MAX := 20
-## Pellets of one shot (or several targets of one blast) land within this.
-const HIT_WINDOW := 0.03
 
 class Line:
 	var shots := 0
@@ -51,7 +49,8 @@ class Line:
 	var last_killer := -1
 	var life_start := -1.0
 	var longest := 0.0
-	var last_hit := -10.0
+	## The last round of this player that landed (shot ids count up).
+	var last_landed := -1
 
 var _lines := {}  # id -> Line
 ## When the current match's GO came (lives are counted from there).
@@ -83,15 +82,13 @@ func _line(id: int) -> Line:
 func fired(id: int) -> void:
 	_line(id).shots += 1
 
-## Damage dealt; gun hits feed the accuracy (one per shot and target group).
-func hit(victim: int, attacker: int, source: int) -> void:
-	if attacker == victim or source < 0 or source >= Weapons.GRENADE:
-		return
+## A confirmed bullet hit on an enemy (ArsenalServer.on_hit): every pellet
+## of a shotgun round reports, the round counts once.
+func landed(attacker: int, shot_id: int) -> void:
 	var l := _line(attacker)
-	var t := now()
-	if t - l.last_hit > HIT_WINDOW:
+	if shot_id != l.last_landed:
+		l.last_landed = shot_id
 		l.hits += 1
-	l.last_hit = t
 
 func spawned(id: int) -> void:
 	_line(id).life_start = now()

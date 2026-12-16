@@ -1,8 +1,10 @@
 class_name Player
 extends CharacterBody2D
 ## One combatant. An owned player (the local one, or a bot the host
-## simulates) reads input (or its BotBrain), moves itself, predicts its shots
-## and reports them (owner authority over movement and aim, as in Dunewatch).
+## simulates) reads input (or its BotBrain), moves itself, fires its rounds
+## (bursts, the sniper's charge) and reports them; its bullets fly here and
+## report their own hits (owner authority over movement and aim, as in
+## Dunewatch; the host validates, see arsenal_server.gd).
 ## Remote players are drawn from the host's snapshots, interpolated
 ## INTERP_DELAY behind the host clock.
 
@@ -17,7 +19,6 @@ const GRENADE_COOLDOWN := 0.6
 const STATE_INTERVAL := 1.0 / 30.0
 const MAX_HP := 100
 const MAX_ARMOR := 100
-const SHOT_MASK := 1 | 2 | 4
 const COLORS := [Color("#ff5a4a"), Color("#4aa8ff"), Color("#5ee06a"), Color("#ffc93a"),
 	Color("#c46bff"), Color("#3ae0d8"), Color("#ff8fd0"), Color("#f2f2f2")]
 ## Hats hat_1..hat_12 (0 = none), drawn on the head.
@@ -56,10 +57,18 @@ var grenades := Weapons.GRENADE_START
 var last_weapon := Weapons.PISTOL
 var aim := 0.0
 var dash_cooldown := 0.0
+## Full dash cooldown right now (Haste halves it).
+var dash_cooldown_max := DASH_COOLDOWN
+## Seconds the sniper trigger has been held (FLAG_CHARGE while > 0).
+var charge := 0.0
 var _dash_time := 0.0
 var _dash_dir := Vector2.ZERO
 var _fire_cooldown := 0.0
 var _grenade_cooldown := 0.0
+var _burst_left := 0
+var _burst_timer := 0.0
+## Counts every round this player fires (never reused, the host keys shots by it).
+var _shot_id := 0
 var _state_timer := 0.0
 var _seq := 0
 var _ghost_timer := 0.0
@@ -278,6 +287,7 @@ func respawn(pos: Vector2, new_life: int) -> void:
 		last_weapon = Weapons.PISTOL
 		dash_cooldown = 0.0
 		_fire_cooldown = 0.3
+		_stop_trigger()
 		_state_timer = 0.0
 	_set_gun_visual()
 	_update_bars()
@@ -290,6 +300,7 @@ func respawn(pos: Vector2, new_life: int) -> void:
 func die() -> void:
 	alive = false
 	cancel_reload()
+	_stop_trigger()
 	travel.reset(self)
 	visible = false
 	_shape.set_deferred("disabled", true)
@@ -413,7 +424,8 @@ func _physics_process(delta: float) -> void:
 	if not owned or not Net.active():
 		return  # remote, or the session just ended (the scene is going)
 	dash_cooldown = maxf(0.0, dash_cooldown - delta)
-	_fire_cooldown = maxf(0.0, _fire_cooldown - delta)
+	# One frame of credit carries over, so held fire keeps the exact rate.
+	_fire_cooldown = maxf(-delta, _fire_cooldown - delta)
 	_grenade_cooldown = maxf(0.0, _grenade_cooldown - delta)
 	if not alive:
 		return
@@ -430,8 +442,7 @@ func _physics_process(delta: float) -> void:
 		_move(input, delta)
 		travel.check_pads(self)
 	var can_fight: bool = arena.match_running()
-	if can_fight and input.fire:
-		_try_fire()
+	_trigger(can_fight and input.fire, delta)
 	if can_fight and input.grenade:
 		_try_grenade(input.aim)
 	_state_timer -= delta
@@ -447,6 +458,10 @@ func _send(msg: Array, reliable := true) -> void:
 		Net.send_to_host(msg, reliable)
 	else:
 		Net.send_from(id, msg, reliable)
+
+## A reliable report from elsewhere on this machine (its bullets' HITs).
+func report(msg: Array) -> void:
+	_send(msg, true)
 
 ## A sound only the human at this machine hears from its own player (others
 ## hear a remote player's actions through the replicated events).
@@ -492,6 +507,7 @@ func switch_weapon(w: int) -> void:
 	if w == weapon or not Weapons.valid_id(w) or not owns(w):
 		return
 	cancel_reload()
+	_stop_trigger()
 	last_weapon = weapon
 	weapon = w
 	_fire_cooldown = maxf(_fire_cooldown, 0.18)
@@ -520,7 +536,8 @@ func _move(input: Dictionary, delta: float) -> void:
 	if input.dash and dash_cooldown <= 0.0:
 		_dash_dir = dir.normalized() if dir.length() > 0.1 else Vector2.RIGHT.rotated(aim)
 		_dash_time = DASH_TIME
-		dash_cooldown = DASH_COOLDOWN
+		dash_cooldown_max = DASH_COOLDOWN * arena.arsenal.dash_scale(self)
+		dash_cooldown = dash_cooldown_max
 		cancel_reload()  # a dash drops the magazine change
 		_own_sound("dash", -4.0)
 	if _dash_time > 0.0:
@@ -531,12 +548,53 @@ func _move(input: Dictionary, delta: float) -> void:
 			velocity = _dash_dir * SPEED
 	else:
 		flags &= ~Proto.FLAG_DASH
-		var target := dir * SPEED * float(Weapons.def(weapon).slow)
+		var target: Vector2 = dir * SPEED * float(Weapons.def(weapon).slow) * arena.arsenal.speed_scale(self)
+		if charge > 0.0:
+			target *= Weapons.CHARGE_SLOW
 		var rate := ACCEL if dir.length() > 0.1 else FRICTION
 		velocity = velocity.move_toward(target, rate * delta)
 	move_and_slide()
 
 # --- Combat ----------------------------------------------------------------
+
+## The trigger, once per physics frame: bursts finish on their own, the
+## sniper fires when its charge is full (released early, it stops), every
+## other gun fires while held.
+func _trigger(held: bool, delta: float) -> void:
+	var d := Weapons.def(weapon)
+	if _burst_left > 0:
+		_burst_timer -= delta
+		if _burst_timer > 0.0:
+			return
+		if clip[weapon] > 0:
+			_fire_round()
+			_burst_left -= 1
+			_burst_timer += Weapons.BURST_GAP
+		else:
+			_burst_left = 0
+		if _burst_left == 0:
+			_fire_cooldown = float(d.rate)
+			_after_round()
+		return
+	var need := Weapons.charge(weapon)
+	if need > 0.0:
+		if held and _fire_cooldown <= 0.0 and not reloading() and clip[weapon] > 0:
+			charge += delta
+			flags |= Proto.FLAG_CHARGE
+			if charge >= need:
+				_stop_trigger()
+				_fire_cooldown = float(d.rate)
+				_fire_round()
+				_after_round()
+			return
+		_stop_trigger()
+	if held:
+		_try_fire()
+
+func _stop_trigger() -> void:
+	charge = 0.0
+	_burst_left = 0
+	flags &= ~Proto.FLAG_CHARGE
 
 func _try_fire() -> void:
 	if _fire_cooldown > 0.0 or reloading():
@@ -550,48 +608,40 @@ func _try_fire() -> void:
 			_own_sound("empty")
 			_switch_best()
 		return
-	_fire_cooldown = float(d.rate)
+	if Weapons.charge(weapon) > 0.0:
+		return  # the charge fires it (_trigger)
+	_fire_round()
+	var rounds := Weapons.burst(weapon)
+	if rounds > 1:
+		_burst_left = rounds - 1
+		_burst_timer = Weapons.BURST_GAP
+		_fire_cooldown = 0.0
+		return
+	_fire_cooldown += float(d.rate)
+	_after_round()
+
+## One round leaves the gun: the arena flies it (bullets that report their
+## own hits, or a predicted missile), the host gets the SHOT.
+func _fire_round() -> void:
+	var d := Weapons.def(weapon)
 	clip[weapon] -= 1
+	_shot_id += 1
 	var pellets: int = d.pellets
 	var spread := deg_to_rad(float(d.spread))
 	var angles := PackedFloat32Array()
-	var ends := PackedFloat32Array()
-	var hits := []
-	var impacts := []  # [pos, normal_angle, kind(0 wall,1 player,2 prop)]
-	var space := get_world_2d().direct_space_state
-	var range_px: float = d.range
 	for i in range(pellets):
 		var a := aim
 		if pellets > 1:
 			a += (float(i) / (pellets - 1) - 0.5) * spread + Fx.rng.randf_range(-spread, spread) * 0.12
 		else:
 			a += Fx.rng.randf_range(-spread, spread) * 0.5
-		var dir := Vector2.RIGHT.rotated(a)
-		# Friendly fire is off: rays pass through teammates (ModeView).
-		var q := PhysicsRayQueryParameters2D.create(global_position, global_position + dir * range_px, SHOT_MASK,
-			arena.modes.shot_exclude(self))
-		var hit := space.intersect_ray(q)
-		var end := range_px
-		if not hit.is_empty():
-			var hp_pos: Vector2 = hit.position
-			end = global_position.distance_to(hp_pos)
-			var col: Object = hit.collider
-			if col is Player:
-				hits.append([0, (col as Player).id, i])
-				impacts.append([hp_pos, a, 1])
-			elif col is Prop:
-				hits.append([1, (col as Prop).id, i])
-				impacts.append([hp_pos, (hit.normal as Vector2).angle(), 2])
-			else:
-				impacts.append([hp_pos, (hit.normal as Vector2).angle(), 0])
 		angles.append(a)
-		ends.append(end)
 	_recoil = float(d.kick)
-	if is_local:
-		arena.local_shot_fx(self, weapon, angles, ends, impacts)
-	# A host bot's shot is drawn from the SHOT_FX the host sends back, like
-	# any remote player's (fog of war included).
-	_send([Proto.SHOT, life, weapon, global_position, angles, ends, hits], true)
+	arena.arsenal.fire(self, weapon, _shot_id, global_position, angles)
+	_send([Proto.SHOT, life, weapon, _shot_id, global_position, angles], true)
+
+## An empty magazine reloads, or the best other gun comes out.
+func _after_round() -> void:
 	if clip[weapon] == 0:
 		if ammo[weapon] != 0:
 			start_reload()
@@ -599,7 +649,7 @@ func _try_fire() -> void:
 			_switch_best()
 
 func _switch_best() -> void:
-	for w in [Weapons.RIFLE, Weapons.SHOTGUN, Weapons.SMG, Weapons.PISTOL]:
+	for w in [Weapons.ROCKET, Weapons.RIFLE, Weapons.BURST, Weapons.SHOTGUN, Weapons.SMG, Weapons.LAUNCHER, Weapons.PISTOL]:
 		if owns(w):
 			switch_weapon(w)
 			return
@@ -637,16 +687,19 @@ func apply_loadout(new_ammo: PackedInt32Array, new_clip: PackedInt32Array, new_g
 ## The host accepted a pickup by this (owned) player.
 func apply_pickup(kind: String) -> void:
 	if Pickup.WEAPON.has(kind):
-		var w: int = Pickup.WEAPON[kind]
-		var had := owns(w)
-		var got := Weapons.give(w, clip[w], ammo[w])
-		if got.x >= 0:
-			clip[w] = got.x
-			ammo[w] = got.y
-		if not had:
-			switch_weapon(w)
+		take_weapon(Pickup.WEAPON[kind])
 	elif kind == "g":
 		grenades = mini(Weapons.GRENADE_MAX, grenades + Pickup.GRENADES)
+
+## A gun the host gave this (owned) player: a new one comes out at once.
+func take_weapon(w: int) -> void:
+	var had := owns(w)
+	var got := Weapons.give(w, clip[w], ammo[w])
+	if got.x >= 0:
+		clip[w] = got.x
+		ammo[w] = got.y
+	if not had:
+		switch_weapon(w)
 
 func correct(pos: Vector2) -> void:
 	global_position = pos

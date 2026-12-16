@@ -3,9 +3,10 @@ extends CanvasLayer
 ## clock, kill feed, notices, hit markers, damage vignette, death screen,
 ## scoreboard (Tab), and the pause menu (Esc). Game feel: a dynamic
 ## crosshair (crosshair.gd), callouts, damage direction and screen flash
-## (hud_fx.gd). The match loop (MatchLoop drives them): the results screen
-## with podium and awards, the map vote, the 3-2-1-GO countdown, the emote
-## picker and the soft fog's gunfire markers.
+## (hud_fx.gd), power-up badge and pad countdowns (hud_powerups.gd), the
+## sniper's charge bar. The match loop (MatchLoop drives them): the results
+## screen with podium and awards, the map vote, the 3-2-1-GO countdown, the
+## emote picker and the soft fog's gunfire markers.
 
 var arena: Node
 
@@ -37,6 +38,9 @@ var _pause: PanelContainer
 var _pause_open := false
 var _reload_bar: ProgressBar
 var _reload_hint: Label
+var _charge_bar: ProgressBar
+var _status_panel: Control
+var _powerups: HudPowerups
 var _vignette_alpha := 0.0
 var _score_refresh := 0.0
 ## Match loop UI.
@@ -70,6 +74,11 @@ func _ready() -> void:
 	_fx = HudFx.new()
 	_fx.arena = arena
 	_root.add_child(_fx)
+	_powerups = HudPowerups.new()
+	_powerups.arena = arena
+	_powerups.anchor = _status_panel
+	_powerups.above = _mode_hud
+	_root.add_child(_powerups)
 	_build_loop_ui()
 	_build_pause()
 	_crosshair = Crosshair.new()
@@ -83,6 +92,11 @@ func _ready() -> void:
 	_reload_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_reload_hint.visible = false
 	_root.add_child(_reload_hint)
+	_charge_bar = _bar(Color("#ff4a3a"), 46)
+	_charge_bar.custom_minimum_size.y = 6
+	_charge_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_charge_bar.visible = false
+	_root.add_child(_charge_bar)
 
 func blocks_input() -> bool:
 	return _pause_open
@@ -166,6 +180,7 @@ func _build_status() -> void:
 	v.add_child(ar_row)
 	_anchored(panel, Control.PRESET_BOTTOM_LEFT, Vector2(20, -20))
 	panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_status_panel = panel
 
 func _build_weapon_panel() -> void:
 	var panel := PanelContainer.new()
@@ -184,7 +199,7 @@ func _build_weapon_panel() -> void:
 	slots.alignment = BoxContainer.ALIGNMENT_END
 	slots.add_theme_constant_override("separation", 10)
 	for i in range(Weapons.COUNT):
-		var l := UiTheme.label("%d %s" % [i + 1, Weapons.def(i).name], 13, UiTheme.MUTED)
+		var l := UiTheme.label("%d %s" % [i + 1, Weapons.def(i).short], 13, UiTheme.MUTED)
 		slots.add_child(l)
 		_slots.append(l)
 	v.add_child(slots)
@@ -365,7 +380,8 @@ func show_death(killer: Player, weapon: int) -> void:
 	_death.visible = true
 	_death_timer = GameMode.respawn_delay_for(str(arena.get("mode")))
 	if killer == null or killer == arena.get("local_player"):
-		_death_label.set_meta("head", "You blew yourself up" if weapon >= 100 else "You died")
+		var blast := weapon >= 100 or Weapons.is_missile(weapon)
+		_death_label.set_meta("head", "You blew yourself up" if blast else "You died")
 	else:
 		_death_label.set_meta("head", "Fragged by %s · %s" % [killer.player_name, Weapons.source_name(weapon)])
 
@@ -442,6 +458,7 @@ func _process(delta: float) -> void:
 	_crosshair.position = mouse
 	_crosshair.visible = not _pause_open and not _screens_open()
 	_reload_bar.position = mouse + Vector2(-23, 22)
+	_charge_bar.position = mouse + Vector2(-23, 22)
 	_reload_hint.position = mouse + Vector2(-34, 20)
 	_vignette_alpha = maxf(0.0, _vignette_alpha - delta * 3.5)
 	var low := 0.0
@@ -482,19 +499,26 @@ func _update_player(me: Player) -> void:
 	_weapon_label.text = str(d.name)
 	var reserve: int = me.ammo[me.weapon]
 	var loaded: int = me.clip[me.weapon]
-	_ammo_label.text = "%d / %s" % [loaded, "∞" if reserve < 0 else str(reserve)]
+	if int(d.max) == 0 and reserve == 0:
+		_ammo_label.text = str(loaded)  # the power weapon: no reserve
+	else:
+		_ammo_label.text = "%d / %s" % [loaded, "∞" if reserve < 0 else str(reserve)]
 	_ammo_label.add_theme_color_override("font_color", UiTheme.ACCENT if loaded <= int(d.mag) / 4 else UiTheme.TEXT)
 	if me.reloading():
 		_weapon_label.text = "RELOADING"
 	_reload_bar.visible = me.alive and me.reloading() and not _pause_open
 	_reload_bar.value = 100.0 * (1.0 - me.reload_left / maxf(0.01, me.reload_total))
 	_reload_hint.visible = me.alive and not me.reloading() and loaded == 0 and reserve != 0 and not _pause_open
+	var charging := me.alive and me.charge > 0.0 and not _pause_open
+	_charge_bar.visible = charging
+	if charging:
+		_charge_bar.value = 100.0 * clampf(me.charge / Weapons.charge(me.weapon), 0.0, 1.0)
 	for i in range(_slots.size()):
 		var owned := me.owns(i)
 		_slots[i].add_theme_color_override("font_color", UiTheme.ACCENT_2 if i == me.weapon else (UiTheme.TEXT if owned else Color("#454c59")))
 	for i in range(_grenade_icons.size()):
 		_grenade_icons[i].modulate = Color.WHITE if i < me.grenades else Color(1, 1, 1, 0.15)
-	_dash_bar.value = 100.0 * (1.0 - me.dash_cooldown / Player.DASH_COOLDOWN)
+	_dash_bar.value = 100.0 * (1.0 - me.dash_cooldown / maxf(0.01, me.dash_cooldown_max))
 
 func _rebuild_scores() -> void:
 	for c in _score_rows.get_children():

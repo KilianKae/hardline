@@ -51,7 +51,7 @@ static func build(arena: Node2D, map: MapData) -> Dictionary:
 	for row: Array in map.pickups:
 		var kind: String = row[0]
 		if not Pickup.SPRITES.has(kind):
-			continue  # a weapon this build does not have yet (burst, launcher)
+			continue  # a kind this build does not know
 		var k := Pickup.new()
 		k.setup(arena.pickups.size(), kind, row[1])
 		arena.pickup_layer.add_child(k)

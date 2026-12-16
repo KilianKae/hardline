@@ -59,7 +59,7 @@ wording while a pad is in use.
 | Fire / grenade | LMB / RMB or G | RT / LT |
 | Dash | Space, Shift | A, RB |
 | Reload | R | X |
-| Weapons | 1-4, wheel, Q (last) | Y / LB, D-pad right / left |
+| Weapons | 1-7, wheel, Q (last) | Y / LB, D-pad right / left |
 | Scoreboard / menu | Tab / Esc (match keeps running) | Back / Start |
 | Emote (tap: last, hold: pick) | T | D-pad down |
 | Map vote | click, 1-4 | D-pad + A |
@@ -86,20 +86,43 @@ stays empty. Different protocol versions are listed but cannot be joined.
 
 ## Gameplay
 
-| Weapon | Damage | Rate | Magazine | Reload | Notes |
-|---|---|---|---|---|---|
-| Pistol | 17 | 0.26 s | 12 | 1.0 s | always carried, endless reserve |
-| SMG | 9 | 0.075 s | 30 | 1.6 s | 90 per pickup, max 180 reserve |
-| Shotgun | 9 × 9 pellets | 0.85 s | 6 | 2.1 s | 14 per pickup, short range |
-| Rifle | 60 | 1.05 s | 4 | 1.9 s | 8 per pickup, long blue tracer, single centre spawn |
+Every gun fires **visible projectiles you can dodge** (a white core tinted in the shooter's colour
+with a short trail; they stop at walls and crates). Ids are fixed (`scripts/game/weapons.gd`,
+every per-weapon table is sized by `Weapons.COUNT`); keys 1-7 pick the slots in this order.
+
+| # | Weapon | Damage | Rate | Mag | Reload | Projectile | Notes |
+|---|---|---|---|---|---|---|---|
+| 1 | Pistol | 25 | 0.30 s | 12 | 1.0 s | 2200 px/s, 2° spread | always carried, endless reserve |
+| 2 | SMG | 11 | 0.075 s | 30 | 1.6 s | 2000 px/s, 7° | `m`: 90 per pickup, max 180 |
+| 3 | Shotgun | 9 × 12 | 0.85 s | 6 | 2.1 s | 1800 px/s, 22° cone, 650 px | falls off to 50 % from 200 to 450 px; `s`: 14 per pickup |
+| 4 | Sniper | 95 | 1.1 s | 4 | 1.9 s | 4200 px/s | hold 0.35 s to charge (laser and dot for everyone, half speed), fires when full; `r`: 8 per pickup |
+| 5 | Burst rifle | 3 × 17 | 0.45 s per burst | 24 | 1.7 s | 2400 px/s, 3° | rounds 0.07 s apart; `b`: 48 per pickup, max 96 |
+| 6 | Grenade launcher | 70 → 20 at r 130 | 0.6 s | 4 | 2.0 s | 900 px/s with drag, bounces | bursts on a player or after 1.0 s, 60 % on yourself; `n`: 8 per pickup, max 16 |
+| 7 | Rocket launcher | 100 → 40 at r 150 | 0.8 s | 4 | – | 700 px/s straight, smoke trail | power weapon (P pad only), bursts on contact, 50 % on yourself, no reserve |
 
 An empty magazine reloads on its own; R tops up early. Dashing or switching weapons cancels a
 reload, so committing to one mid-fight is a real choice. A gun picked up for the first time arrives
-loaded, and the rest of the pickup goes to reserve.
+loaded, and the rest of the pickup goes to reserve. Enemy bullets passing within 70 px whiz.
+Teammates' bullets pass through you; their blasts spare you (your own still hurt).
+
+**Power weapon (P pad).** The rocket launcher first appears 1:00 into a match, then 60 s after each
+pickup, but never while a living player still has rockets (the countdown starts once nobody does).
+Ten seconds before, everyone hears a warning and sees "ROCKET LAUNCHER IN 10"; the pad lights up
+while it is there. **Power-ups (U pad)**, one on the map at a time, first at 0:45, then 60 s after
+each pickup, a random one of: **Double Damage** (15 s, ×2, red aura), **Haste** (12 s, +40 % speed,
+half dash cooldown, cyan aura), **Overshield** (+75 that absorbs damage first and decays over 20 s,
+blue aura). Warning at 10 s, an announcement when it spawns, holders glow through the fog and are
+always in everyone's snapshots; dying drops it. HUD: your power-up as a badge with a timer bar above
+the health panel, and top left the countdowns to the next power-up and power weapon ("UP" while on
+the pad, "HELD" while a rocket launcher is out). Both pads stay dark in Gun Game.
+
+**Dash i-frames.** The first 0.12 s of a dash ignore bullets (not explosions); a faint shimmer
+shows them. **Spawn shield.** 1.5 s without damage after a respawn, a bubble in your colour; it
+ends as soon as you fire.
 
 **Fog of war.** Walls block sight (crates do not: you see over them, but cannot shoot through).
 Everything outside your line of sight is dark and enemies there are invisible. Gunfire gives a
-shooter away (tracers and muzzle flash show through the dark), and so do thrown grenades.
+shooter away (bullets and muzzle flash show through the dark), and so do thrown grenades.
 
 Grenades (start with 1, max 3, 1.8 s fuse, bounce off walls), dash (1.4 s cooldown), health +50,
 armor +50 (absorbs 2/3 of damage). Crates block movement and bullets and break; explosive barrels
@@ -144,8 +167,9 @@ Presentation only: nothing here touches rules, damage or the wire protocol (numb
   shots, a lead toward the mouse and a zoom punch on your kills. Shake only follows *your* events
   (own shots, hits on you, nearby blasts with falloff, your death). Aim ignores all of it.
   *Screen shake* 0–100 % is in the pause menu (the on/off toggle stays in the main menu settings).
-- **Shots**: 1-frame muzzle flash and light pulse, gun kick on a spring, tracers (white core, shooter
-  colour trail), casings that stay on the floor (150 max, the oldest fade), sparks/dust on walls,
+- **Shots**: 1-frame muzzle flash and light pulse, gun kick on a spring, bullets (white core, shooter
+  colour trail, `projectiles.gd`), rockets with a smoke trail and a flight loop, launcher grenades
+  with their blast ring, casings that stay on the floor (150 max, the oldest fade), sparks/dust on walls,
   splinters on props, blood on players.
 - **Hits and kills**: a white flash and visual knockback on every seen victim, a hit pip that rises a
   semitone per hit in a row, stacked damage numbers, a red X hitmarker on kills, direction wedges and
@@ -182,16 +206,21 @@ scoreboard. Hosting alone with bots is solo practice.
 - **Navigation:** `AStarGrid2D` over the map tiles (`scripts/game/bot_nav.gd`; walls and standing
   crates/barrels solid), corner-cut smoothing with a body-sized shape cast, periodic re-planning,
   unstick moves.
-- **Behaviour:** strafing at a preferred range per weapon, weapon choice by range, bursts, reloads
+- **Behaviour:** strafing at a preferred range per weapon, weapon choice by range (sniper at long
+  range, holding its charge; burst rifle mid; the launcher round cover; rockets at the target's feet
+  with lead, never into a wall in front), leading targets by the projectile's flight, bursts, reloads
   when nobody is around, grenades at targets behind cover or round corners, shooting barrels next
   to a target, retreating to health/armor when hurt, fetching guns when it only has the pistol,
-  hunting a lost target, investigating noise, sweeping pickups and hot spots.
+  hunting a lost target, investigating noise, sweeping pickups and hot spots, going for power-ups
+  and the rocket launcher when they are up (hard bots arrive just before they spawn). Normal and
+  hard bots dash sideways out of a rocket's path or away from launcher grenades; hard bots now and
+  then time a dash so its i-frames eat an incoming bullet.
 
 | Skill | Reaction | Aim error | Dash |
 |---|---|---|---|
 | Easy (0) | 0.45 s | ±12° | never |
-| Normal (1) | 0.30 s | ±6° | dodges when hit or near a grenade |
-| Hard (2) | 0.18 s | ±3° | dodges more; also times pickups it heard taken |
+| Normal (1) | 0.30 s | ±6° | dodges when hit, near a grenade, 35 % of missiles |
+| Hard (2) | 0.18 s | ±3° | dodges more (60 % of missiles, some bullets); times pickups and power-ups |
 
 ## Maps
 
@@ -216,7 +245,7 @@ modes}]` for menus. Exported builds must include `maps/*.txt` (export filter for
 #  wall                 .  floor                @  spawn (any)        1 / 2  red / blue spawn
 C  crate                B  barrel               L  lamp
 m  smg   s shotgun   r rifle   b burst   n grenade launcher   h health   a armor   g grenades
-P  power weapon pad     U  power-up pad         (dormant look until the arsenal/modes use them)
+P  power weapon pad     U  power-up pad         (lit while their item is there)
 _  low cover            ~  pit                  (both block walking only, never shots or sight)
 T  teleporter           paired in reading order: 1st<->2nd, 3rd<->4th
 J  jump pad             flies to the nearest j landing (over pits, cover and crates, never walls)
@@ -224,8 +253,8 @@ Z  hill zone tile       each 4-connected group is one zone (outline shown in kot
 ```
 
 Themes pick `floor_<theme>` / `wall_<theme>` sprites when they exist (foundry, lab, motel, yard,
-void), else the default floor and wall tinted per theme. `b` and `n` are parsed; the arena skips
-pickup kinds `Pickup` does not know yet.
+void), else the default floor and wall tinted per theme. A pickup kind `Pickup` does not know is
+skipped.
 
 **Editing:** each map is one function in `tools/gen_map.py`: draw a quadrant or half, mirror or
 rotate it, then override single cells (centre pieces, one-off pads). `python3 tools/gen_map.py
@@ -260,7 +289,8 @@ TIER column in Gun Game and POINTS in King of the Hill), and an **award card for
 revealed one by one (`results` / `award` sounds).
 Awards are computed on the host (`scripts/game/match_stats.gd`, fed by one-line hooks in the
 server) and sent in RESULTS. Every award goes to the best eligible player who has no card yet, in
-this order: MVP (most frags) · Sharpshooter (accuracy, 8+ shots) · Demolition (grenade, barrel,
+this order: MVP (most frags) · Sharpshooter (accuracy: rounds with a confirmed HIT on an enemy per
+bullet round fired, 8+ rounds) · Demolition (grenade, barrel,
 launcher, rocket kills) · Bounty Hunter (kills of players on a 3+ streak) · Revenge (paybacks) ·
 Survivor (longest life, 10 s+) · Crate Smasher (props broken) · Fearless (most deaths) · Pacifist
 (fewest shots, under 20) · Tried (everyone else).
@@ -271,7 +301,10 @@ voter, ticks each second. Click, keys 1-4, or D-pad + A. Bots vote after 1-3.5 s
 random. Every peer then rebuilds the world in place (`arena.change_map`: walls, props, pickups,
 features, lamps, decals, corpses, fog, camera limits, bot navigation) from MAP, and the server
 re-reads its props and pickups; the game mode re-reads the map (`GameMode.map_changed`,
-`ModeView.map_changed`: hill zones, Gun Game's hidden guns).
+`ModeView.map_changed`: hill zones, Gun Game's hidden guns), and the arsenal binds to the new map's
+P and U pads (`ArsenalServer.map_changed`; `reset_match` drops missiles, power-ups and pad items
+before the countdown; on every peer `Arsenal.map_changed` clears bullets and missiles and remakes
+the pad items).
 
 **Looks:** clients send LOOK [colour, hat] after the welcome (`--color=`, `--hat=` for a run, else
 the profile). The host's `_assign_look` grants the colour if nobody has it (a bot gives way), else
@@ -284,7 +317,9 @@ players who can see the emoter (everyone between matches, where they pop up on t
 or under the vote). Bots sometimes say GG after a kill and at the results.
 
 **Soft fog** (`scripts/game/soft_fog.gd`): a player who fires is revealed to everyone for 1 s (host
-snapshot interest in `_sees`; clients draw a dim pulsing silhouette), enemies within 150 px are
+snapshot interest in `_sees`, beside the mode's and the arsenal's always-visible rules; the host
+marks the shooter in `ArsenalServer.on_shot`, clients hear it through `arena.noise`, so their own
+bots' rounds and SHOT_FX alike; clients draw a dim pulsing silhouette), enemies within 150 px are
 always visible, and unseen or off-screen gunfire within 1400 px puts a chevron on the screen edge in
 the shooter's colour (`scripts/ui/gunfire_indicator.gd`).
 
@@ -300,10 +335,32 @@ the shooter's colour (`scripts/ui/gunfire_indicator.gd`).
 - **Loopback host:** the host is also a player; its own messages and its broadcasts go through a
   loopback queue, so every peer runs the same replication code and the authority
   (`scripts/game/match_server.gd`) only ever sees messages.
-- **Authority:** owners move and aim themselves (30 Hz state) and predict their own shots; the host
-  validates every report (life, fire-rate bucket, ammo, origin, ray against the target's last second
-  of positions, line of sight), then owns damage, kills, respawns, pickups, props, grenades and the
-  clock. 20 Hz snapshots, remote players drawn 100 ms behind an estimated host clock.
+- **Authority:** owners move and aim themselves (30 Hz state) and fly their own bullets; the host
+  validates every report, then owns damage, kills, respawns, pickups, props, grenades, missiles,
+  power-ups and the clock. 20 Hz snapshots, remote players drawn 100 ms behind an estimated host
+  clock.
+- **Projectiles** (`projectiles.gd`, host rules in `arsenal_server.gd`): at fire time the owner sends
+  SHOT `[life, weapon, shot id, origin, pellet angles]` (ids count up per player, never reused). The
+  host checks life, weapon, pellet count and spread, origin (near the player, not through a wall),
+  a per-weapon rate bucket (bursts included), the magazine and, for the sniper, a charge it saw in
+  the STATE flags; it records the shot (time, origin, angles, unused pellets, damage multiplier)
+  and relays SHOT_FX so every peer draws the bullets. The owner steps its bullets every physics
+  frame against walls, crates and the players it renders (teammates excluded) and reports each
+  hit: HIT `[life, shot, pellet, kind (player/prop), target, position]`. The host accepts it only
+  for a recorded, unused, unexpired pellet when the position lies on that pellet's line (6 px) no
+  further than its speed allows since the shot (+0.3 s, +64 px for latency), no wall stands
+  between origin and hit, and the target's last second of positions passes within 48 px of it;
+  that match also says when the shooter saw the target there, which decides the dash i-frames.
+  Spawn shields and i-frames turn a valid hit away without a rejection.
+- **Missiles** (rockets, launcher grenades, `missile.gd`): one deterministic flight model shared by
+  every peer and the host; the shooter predicts its missile from its own fire and adopts the host's
+  id from SHOT_FX; the host alone decides the burst (walls and crates by its physics, players by its
+  positions with a 14 px larger radius, never on the shooter's teammates, the fuse) and broadcasts
+  EXPLODE, like grenades.
+- **Power pads and power-ups:** PAD `[slot, pad, item, ready, eta, by]` and POWER `[id, kind, left,
+  overshield]` events from the host (late joiners get a catch-up); snapshot flags `FLAG_CHARGE` 16
+  (sniper charging), `FLAG_SHIELD` 64 (spawn shield) and `FLAG_POWER` 128 (holder). Haste widens
+  the host's movement budget by the same 1.4 (with 0.6 s grace after it ends).
 - **Fog of war interest:** each client's snapshot only lists the players it can see (three rays to
   the target's centre and shoulders, 0.35 s grace), and others' spawn points are never sent, so a
   modified client cannot reveal hidden enemies. Hidden players lose their collision on the client.
@@ -320,6 +377,12 @@ the shooter's colour (`scripts/ui/gunfire_indicator.gd`).
   after each KILL, `MODE_EVENT [kind, id, value]` (level up, demoted, hill moved, team lead).
   Snapshot flags `FLAG_BOUNTY` (32) and `FLAG_LEADER` (256) put the markers on players; bounty
   players are always in everyone's snapshot.
+- **Wire ids:** SHOT 3 and SHOT_FX 25 carry the projectile layout; HIT 40, POWER 41 and PAD 42 are
+  the arsenal's (40-49 are reserved for it). The match loop uses 60-69: FLOW `[phase, left]`,
+  RESULTS `[winner, rows]` (rows `[id, name, colour, hat, bot, kills, deaths, award, value, team,
+  score]`), VOTES `[options, votes]`, MAP `[map_id, mode]`, LOOK_SET `[id, colour, hat]`, EMOTED
+  `[id, emote]` from the host; VOTE `[option]`, LOOK `[colour, hat]`, EMOTE `[emote]` from clients.
+  `Proto.PROTOCOL` is 10 (game modes, the arsenal and the match loop).
 - Raise `Proto.PROTOCOL` on any wire change.
 
 ## Testing switches (after `--`)
@@ -368,6 +431,21 @@ $GODOT --headless --path . -s res://tests/traversal_test.gd -- --map=chasm --por
 ```
 
 ```sh
+# forged SHOT/HIT messages (wrong or reused pellet, off the line, too early, expired, behind a wall,
+# target not there, sniper without charge, stale life, far origin) must be refused, hits on a spawn
+# shield or during dash i-frames turned away, honest hits land (exit code 1 on failure)
+$GODOT --headless --path . -s res://tests/arsenal_test.gd -- --map=arena --port=24752 --bots=1
+# windowed: power-ups, auras, rockets and the HUD for screenshots; --perf: 8 players with SMGs only
+$GODOT --path . -s res://tests/arsenal_showcase.gd -- --map=reactor --port=24753 --bots=5 --bot \
+  --screenshot=test-output/showcase.png --screenshot-times=5,7 --quit-after=13
+$GODOT --path . -s res://tests/arsenal_showcase.gd -- --perf --map=arena --port=24753 --bots=7 --bot
+```
+
+The `--quit-after` summary adds `[arsenal]` lines: kills per weapon, rounds fired per weapon, hits
+your own bullets reported, power weapon and power-up pickups, and on the host the hits turned away
+by shields or i-frames (`blocked`) and hits on shots it never accepted (`ignored`).
+
+```sh
 # Gamepad self-test: joypad events through Input.parse_input_event -> PlayerInput's intent.
 $GODOT --headless --path . res://tests/pad_selftest.tscn      # exit code 1 on failure
 # Quick Play joins a LAN host found by discovery (tests keep to ports 24720-24729):
@@ -382,6 +460,7 @@ scripts/app/   settings.gd (input map, args, config) · audio.gd (pools, buses, 
 scripts/net/   net.gd · proto.gd · transport_enet.gd · transport_steam.gd · net_sim.gd
                lan_discovery.gd
 scripts/game/  arena.gd · match_server.gd · player.gd · bot_brain.gd · bot_nav.gd · weapons.gd · map_data.gd
+               arsenal.gd · arsenal_server.gd · projectiles.gd · missile.gd · powerups.gd
                prop.gd · pickup.gd · grenade.gd · fog.gd · fx.gd
                world_builder.gd (map -> nodes) · map_feature.gd (pads, zones) · traversal.gd
                juice.gd · camera_rig.gd · particle_batch.gd · glow_batch.gd · casing_batch.gd
@@ -389,11 +468,11 @@ scripts/game/  arena.gd · match_server.gd · player.gd · bot_brain.gd · bot_n
                emotes.gd · soft_fog.gd
 scripts/game/modes/  mode.gd (GameMode: streaks, bounties, spawns hook) · ffa.gd · tdm.gd · gun.gd
                koth.gd · spawns.gd (SpawnPicker) · mode_view.gd (every peer) · status_marker.gd
-scripts/ui/    main_menu.gd (+ menu_backdrop, player_preview, stepper, map_list) · hud.gd · hud_fx.gd
+scripts/ui/    main_menu.gd (+ menu_backdrop, player_preview, stepper, map_list) · hud.gd · hud_fx.gd · hud_powerups.gd
                mode_hud.gd (mode banner, team bar, tiers, hill, scoreboard sections)
                crosshair.gd · hints.gd · ui_theme.gd · results_screen.gd · vote_screen.gd
                countdown_overlay.gd · emote_picker.gd · gunfire_indicator.gd
-tests/         pad_selftest.tscn
+tests/         pad_selftest.tscn · arsenal_test.gd (+ _check) · arsenal_showcase.gd (+ _run, perf_run)
 maps/          <id>.txt, generated by tools/gen_map.py · tests/ traversal_test.gd (+ _check)
 addons/godotsteam/   GodotSteam GDExtension (copied from ~/zombie-game)
 ```

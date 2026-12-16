@@ -17,27 +17,6 @@ static func _free_after(node: Node, seconds: float) -> void:
 
 # --- Shots -----------------------------------------------------------------
 
-static func tracer(layer: Node2D, from: Vector2, to: Vector2, color: Color, width := 3.0, life := 0.12) -> void:
-	var line := Line2D.new()
-	line.points = PackedVector2Array([from, to])
-	line.width = width
-	line.default_color = color
-	line.begin_cap_mode = Line2D.LINE_CAP_ROUND
-	line.end_cap_mode = Line2D.LINE_CAP_ROUND
-	var g := Gradient.new()
-	g.set_color(0, Color(color, 0.0))
-	g.set_color(1, color)
-	line.gradient = g
-	var mat := CanvasItemMaterial.new()
-	mat.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
-	mat.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
-	line.material = mat
-	layer.add_child(line)
-	var tw := line.create_tween()
-	tw.tween_property(line, "modulate:a", 0.0, life)
-	tw.parallel().tween_property(line, "width", width * 0.3, life)
-	tw.tween_callback(line.queue_free)
-
 static func muzzle(layer: Node2D, pos: Vector2, angle: float, big := false) -> void:
 	var s := Sprite2D.new()
 	s.texture = tex("muzzle")

@@ -6,25 +6,25 @@ extends Node2D
 ##
 ## Feedback about "you" (camera kick and shake, callouts, hit pips, damage
 ## numbers, damage direction, heartbeat) reacts to the local human player
-## only. Hit flashes, knockback, kill bursts, tracers, casings and spawn
-## effects show for every player you can see.
+## only. Hit flashes, knockback, kill bursts, muzzle flashes, casings and
+## spawn effects show for every player you can see (bullets and missiles
+## draw themselves: projectiles.gd, missile.gd).
 ##
 ## Budget (8 players firing SMGs at 60 fps): particles live in a few
-## ParticleBatch canvas items with hard caps, tracers and flashes in two
+## ParticleBatch canvas items with hard caps, muzzle and kill flashes in two
 ## GlowBatches, casings in a CasingBatch (150 resting), muzzle lights in a
 ## small pool, and effects far off screen are skipped. Tuning follows
 ## docs/research/game_feel.md (W = 1280 px).
 
-# --- Tuning (per weapon: pistol, SMG, shotgun, rifle) -------------------------
-const GUN_KICK := [7.0, 4.5, 11.0, 13.0]  # gun sprite kick, px (~0.6 % W)
-const CAM_KICK := [11.0, 5.0, 24.0, 26.0]  # view push opposite the aim, px (<= ~2 % W)
-const SHOT_TRAUMA := [0.06, 0.03, 0.12, 0.12]
-const CROSS_KICK := [7.0, 3.5, 14.0, 12.0]  # crosshair opening, px
-const TRACER_WIDTH := [4.0, 3.5, 3.0, 6.0]
-const TRACER_LIFE := [0.1, 0.08, 0.09, 0.3]
-const FLASH_SIZE := [0.8, 0.65, 1.15, 1.05]  # one-frame muzzle disc scale (64 px texture)
-const CASING_KIND := [0, 0, 1, 0]  # 0 brass casing, 1 shotgun shell
-const CASING_SCALE := [1.0, 0.9, 1.0, 1.3]
+# --- Tuning (per weapon, Weapons.COUNT entries: pistol, SMG, shotgun, sniper,
+# burst rifle, grenade launcher, rocket launcher) --------------------------------
+const GUN_KICK := [7.0, 4.5, 11.0, 13.0, 6.0, 10.0, 14.0]  # gun sprite kick, px (~0.6 % W)
+const CAM_KICK := [11.0, 5.0, 24.0, 26.0, 9.0, 18.0, 30.0]  # view push opposite the aim, px (<= ~2 % W)
+const SHOT_TRAUMA := [0.06, 0.03, 0.12, 0.12, 0.05, 0.1, 0.16]
+const CROSS_KICK := [7.0, 3.5, 14.0, 12.0, 5.0, 10.0, 14.0]  # crosshair opening, px
+const FLASH_SIZE := [0.8, 0.65, 1.15, 1.05, 0.75, 1.0, 1.3]  # one-frame muzzle disc scale (64 px texture)
+const CASING_KIND := [0, 0, 1, 0, 0, 1, -1]  # 0 brass casing, 1 shotgun shell, -1 none
+const CASING_SCALE := [1.0, 0.9, 1.0, 1.3, 1.0, 1.4, 1.0]
 # Shake trauma, 0..1 (the visible shake grows with trauma²).
 const TRAUMA_HIT := 0.22  # when you are hit, + damage / 150
 const TRAUMA_HIT_MAX := 0.55
@@ -47,7 +47,7 @@ const MULTI := {2: ["DOUBLE KILL", Color("#ffc93a")], 3: ["TRIPLE KILL", Color("
 # events (ModeView); multi-kills stay a local, timing-only callout.
 
 var arena: Node  # arena.gd
-## Tracers and muzzle flashes, over walls and fog (gunfire gives you away).
+## Muzzle flashes, over walls and fog (gunfire gives you away).
 var glow: GlowBatch
 ## Kill and spawn flashes, rings and afterimages, under walls and fog.
 var glow_low: GlowBatch
@@ -71,7 +71,6 @@ var _lights: Array[PointLight2D] = []
 var _light_decay := PackedFloat32Array()
 var _next_light := 0
 var _view := Rect2()
-var _point := PhysicsPointQueryParameters2D.new()
 var _ray := PhysicsRayQueryParameters2D.new()
 var _tex_flash: Texture2D
 var _tex_muzzle: Texture2D
@@ -99,6 +98,8 @@ var _kill_time := -10.0
 func setup(arena_node: Node) -> void:
 	arena = arena_node
 	name = "Juice"
+	for table: Array in [GUN_KICK, CAM_KICK, SHOT_TRAUMA, CROSS_KICK, FLASH_SIZE, CASING_KIND, CASING_SCALE]:
+		assert(table.size() == Weapons.COUNT, "Juice: a per-weapon table needs Weapons.COUNT entries")
 	_tex_flash = Fx.tex("flash_disc")
 	_tex_muzzle = Fx.tex("muzzle")
 	_tex_ring = Fx.tex("ring")
@@ -132,7 +133,6 @@ func setup(arena_node: Node) -> void:
 		l.enabled = false
 		add_child(l)
 		_lights.append(l)
-	_point.collision_mask = 1 | 2 | 4
 	_ray.collision_mask = 1 | 2
 
 func _batch(tex_name: String, cap: int, z: int, additive := false, unshaded := false) -> ParticleBatch:
@@ -165,9 +165,6 @@ func _me() -> Player:
 ## Within the camera view grown by `margin` (effects outside are skipped).
 func on_screen(pos: Vector2, margin := 120.0) -> bool:
 	return _view.grow(margin).has_point(pos)
-
-func _segment_on_screen(a: Vector2, b: Vector2) -> bool:
-	return Rect2(a, Vector2.ZERO).expand(b).grow(40.0).intersects(_view)
 
 # --- Frame -------------------------------------------------------------------
 
@@ -202,54 +199,36 @@ func light_pulse(pos: Vector2, color: Color, energy: float, scale: float, time: 
 
 # --- Shots -------------------------------------------------------------------
 
-## A visible shooter's shot: tracers, muzzle flash and light, a casing, the
-## gun kick; for your own shots also the camera kick, a touch of trauma and
-## the crosshair opening.
-func shot(p: Player, weapon: int, angles: PackedFloat32Array, ends: PackedFloat32Array) -> void:
+## A visible shooter's round (the projectiles draw themselves): muzzle flash
+## and light, a casing, the gun kick; for your own shots also the camera
+## kick, a touch of trauma and the crosshair opening.
+func shot(p: Player, weapon: int) -> void:
 	var origin := p.global_position
 	_shot_from[p.id] = [origin, _now()]
 	var w := clampi(weapon, 0, Weapons.COUNT - 1)
 	var mine := p == _me()
-	var muzzle := p.muzzle_position()
-	_tracers(p.color, w, muzzle, origin, angles, ends)
 	if not mine and not on_screen(origin, 160.0):
 		return
 	var dir := Vector2.RIGHT.rotated(p.aim)
-	_muzzle_flash(muzzle, p.aim, w)
+	_muzzle_flash(p.muzzle_position(), p.aim, w)
 	p.fire_kick(GUN_KICK[w])
-	var eject := p.aim + deg_to_rad(_rand(100.0, 150.0))
-	var speed := _rand(256.0, 512.0) * (0.7 if w == Weapons.SHOTGUN else 1.0)
-	casings.eject(origin + dir * 10.0, Vector2.RIGHT.rotated(eject) * speed, CASING_KIND[w], CASING_SCALE[w])
+	if CASING_KIND[w] >= 0:
+		var eject := p.aim + deg_to_rad(_rand(100.0, 150.0))
+		var speed := _rand(256.0, 512.0) * (0.7 if CASING_KIND[w] == 1 else 1.0)
+		casings.eject(origin + dir * 10.0, Vector2.RIGHT.rotated(eject) * speed, CASING_KIND[w], CASING_SCALE[w])
 	if mine:
 		var cam := _cam()
 		cam.kick(-dir, CAM_KICK[w])
 		cam.add_trauma(SHOT_TRAUMA[w])
 		arena.hud.call("crosshair_kick", CROSS_KICK[w])
 
-## A shot by a player hidden in the fog: tracers and a flash from where the
-## host says it came from (gunfire gives a shooter away), no casing.
-func shot_from(p: Player, origin: Vector2, weapon: int, angles: PackedFloat32Array, ends: PackedFloat32Array) -> void:
-	if angles.is_empty():
-		return
+## A round by a player hidden in the fog: a flash where the host says it
+## came from (gunfire gives a shooter away), no casing.
+func shot_from(p: Player, origin: Vector2, weapon: int, angle: float) -> void:
 	_shot_from[p.id] = [origin, _now()]
 	var w := clampi(weapon, 0, Weapons.COUNT - 1)
-	var muzzle := origin + Vector2.RIGHT.rotated(angles[0]) * float(Weapons.def(w).length)
-	_tracers(p.color, w, muzzle, origin, angles, ends)
 	if on_screen(origin, 160.0):
-		_muzzle_flash(muzzle, angles[0], w)
-
-func _tracers(color: Color, w: int, muzzle: Vector2, origin: Vector2, angles: PackedFloat32Array,
-		ends: PackedFloat32Array) -> void:
-	var trail := Color(color.lerp(Color.WHITE, 0.15), 0.95)
-	var reach := origin.distance_to(muzzle) + 4.0
-	for i in range(mini(angles.size(), ends.size())):
-		var end := origin + Vector2.RIGHT.rotated(angles[i]) * ends[i]
-		var from := muzzle if ends[i] > reach else origin
-		if not _segment_on_screen(from, end):
-			continue
-		if w == Weapons.RIFLE:
-			glow.tracer(from, end, Color(0.45, 0.8, 1.0, 0.4), 16.0, 0.45)
-		glow.tracer(from, end, trail, TRACER_WIDTH[w], TRACER_LIFE[w])
+		_muzzle_flash(origin + Vector2.RIGHT.rotated(angle) * float(Weapons.def(w).length), angle, w)
 
 func _muzzle_flash(pos: Vector2, angle: float, w: int) -> void:
 	var k: float = FLASH_SIZE[w]
@@ -259,7 +238,7 @@ func _muzzle_flash(pos: Vector2, angle: float, w: int) -> void:
 		true, Vector2(18, 0))
 	light_pulse(pos + Vector2.RIGHT.rotated(angle) * 14.0, Color(1.0, 0.8, 0.45), 1.8, 1.1 + k * 0.6, 0.07)
 
-## Your own predicted impacts: [pos, angle, kind 0 wall / 1 player / 2 prop].
+## Bullet impacts: [pos, angle, kind 0 wall / 1 player / 2 prop].
 func impacts(list: Array) -> void:
 	for imp: Array in list:
 		var pos: Vector2 = imp[0]
@@ -271,26 +250,6 @@ func impacts(list: Array) -> void:
 				Audio.at("hit_wall", pos, -16.0, 0.12)
 			1: _flesh(pos, float(imp[1]), 4)  # the host's DAMAGE adds the rest
 			2: _prop_hit(pos, float(imp[1]))
-
-## Others' shots: what each pellet ended on decides the impact effect.
-func remote_impacts(origin: Vector2, angles: PackedFloat32Array, ends: PackedFloat32Array, range_px: float) -> void:
-	var space := get_world_2d().direct_space_state
-	for i in range(mini(angles.size(), ends.size())):
-		if ends[i] >= range_px - 1.0:
-			continue
-		var dir := Vector2.RIGHT.rotated(angles[i])
-		var pos := origin + dir * ends[i]
-		if not on_screen(pos, 60.0):
-			continue
-		_point.position = pos + dir * 4.0
-		var hits := space.intersect_point(_point, 1)
-		var col: Object = null if hits.is_empty() else hits[0].collider
-		if col is Player:
-			continue  # the DAMAGE event shows flesh hits
-		if col is Prop:
-			_prop_hit(pos, angles[i] + PI)
-		else:
-			_wall_hit(pos, angles[i] + PI)
 
 func _wall_hit(pos: Vector2, normal: float) -> void:
 	for k in range(5):
