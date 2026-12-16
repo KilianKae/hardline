@@ -130,7 +130,7 @@ func _init(bot_skill := NORMAL) -> void:
 	_rng.randomize()
 	_shape.radius = Player.RADIUS - 3.0
 	_cast.shape_rid = _shape.get_rid()  # the RID only: the query never holds the shape
-	_cast.collision_mask = SHOOT_MASK
+	_cast.collision_mask = SHOOT_MASK | 8  # movement: low cover and pits block too
 
 ## One physics frame of intent for `me` (see PlayerInput.read).
 func think(me: Player, delta: float) -> Dictionary:

@@ -25,7 +25,7 @@ func _init(map_data: MapData) -> void:
 	astar.update()
 	for y in range(map.height):
 		for x in range(map.width):
-			if map.is_wall(x, y):
+			if not map.walkable(x, y):  # walls, low cover, pits
 				astar.set_point_solid(Vector2i(x, y), true)
 	for row: Array in map.props:
 		_prop_tiles.append(tile_of(row[1]))
@@ -43,7 +43,7 @@ func sync_props(props: Array) -> void:
 		var standing: bool = (props[i] as Prop).alive
 		if standing != _prop_solid[i]:
 			_prop_solid[i] = standing
-			if not map.is_wall(_prop_tiles[i].x, _prop_tiles[i].y):
+			if map.walkable(_prop_tiles[i].x, _prop_tiles[i].y):
 				astar.set_point_solid(_prop_tiles[i], standing)
 
 func walkable(tile: Vector2i) -> bool:
