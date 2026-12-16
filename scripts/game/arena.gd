@@ -7,6 +7,8 @@ extends Node2D
 
 const MAP_DIR := "res://maps/"
 const INTERP_DELAY := 0.1
+## Bots hear gunfire and explosions for this long.
+const NOISE_MEMORY := 3.0
 const AMBIENT := Color(0.46, 0.49, 0.6)
 
 var map: MapData
@@ -48,6 +50,9 @@ var _hits_confirmed := 0
 var _kills_seen := 0
 var _snaps := 0
 var _snap_rows := 0
+## Recent gunfire and explosions bots can hear: [time, pos, source_id].
+var _noises: Array = []
+var _nav: BotNav
 
 func _ready() -> void:
 	if not Net.active():
@@ -80,6 +85,7 @@ func _ready() -> void:
 	Audio.music(true)
 	Input.mouse_mode = Input.MOUSE_MODE_HIDDEN
 	Net.message.connect(_on_message)
+	Net.bot_message.connect(_on_bot_message)
 	Net.session_ended.connect(_on_session_ended)
 	Net.peer_gone.connect(_on_peer_gone)
 	if Net.is_host():
@@ -222,6 +228,24 @@ func player_name(id: int) -> String:
 	var p: Player = players.get(id)
 	return p.player_name if p != null else "?"
 
+## The shared pathfinding grid for bots (built on first use).
+func bot_nav() -> BotNav:
+	if _nav == null:
+		_nav = BotNav.new(map)
+	return _nav
+
+## Gunfire and explosions of the last NOISE_MEMORY seconds: [time, pos, source_id].
+func recent_noises() -> Array:
+	var t := Net.now()
+	while not _noises.is_empty() and t - float(_noises[0][0]) > NOISE_MEMORY:
+		_noises.pop_front()
+	return _noises
+
+func _noise(pos: Vector2, source: int) -> void:
+	_noises.append([Net.now(), pos, source])
+	if _noises.size() > 64:
+		_noises.pop_front()
+
 ## Adds camera shake trauma (0..1, shake grows with trauma²; scaled by the
 ## shake settings in the camera rig).
 func shake(trauma: float) -> void:
@@ -282,6 +306,10 @@ func _print_summary() -> void:
 		lp.kills if lp else -1, lp.deaths if lp else -1, _shots_fired, _hits_confirmed, _kills_seen,
 		server.rejected if server else -1, Net.dropped_messages, str(lp.alive) if lp else "?"])
 	print("[summary] fps=%d fps_min=%d" % [Engine.get_frames_per_second(), juice.fps_min])
+	var scores := []
+	for p: Player in players.values():
+		scores.append("%s%s=%d/%d" % [p.player_name, "[bot]" if p.is_bot else "", p.kills, p.deaths])
+	print("[scores] id=%d %s" % [Net.local_id, " ".join(scores)])
 
 # --- Session -----------------------------------------------------------------
 
@@ -323,16 +351,21 @@ func _on_message(from: int, msg: Array) -> void:
 		Proto.MATCH: _on_match(msg)
 		Proto.CORRECT: _on_correct(msg)
 
-func _add_player(id: int, pname: String, color: int) -> Player:
+func _add_player(id: int, pname: String, color: int, is_bot := false) -> Player:
 	if players.has(id):
 		return players[id]
 	var p := Player.new()
 	var is_me := id == Net.local_id
-	p.setup(id, pname, color, is_me, self)
+	# The host simulates its bots itself: they are owned like its own player.
+	var host_bot := Net.is_host() and Net.is_bot(id)
+	p.is_bot = is_bot
+	p.setup(id, pname, color, is_me, self, host_bot)
 	if is_me:
 		local_player = p
 		if Settings.bot:
-			p.bot = BotBrain.new()
+			p.bot = BotBrain.new(Settings.bot_skill)
+	elif host_bot:
+		p.bot = BotBrain.new(Settings.bot_skill)
 	player_layer.add_child(p)
 	players[id] = p
 	return p
@@ -343,10 +376,10 @@ func _on_welcome(state: Dictionary) -> void:
 	frag_limit = int(state.get("frag_limit", 20))
 	winner = int(state.get("winner", -1))
 	for row: Variant in state.get("players", []):
-		if not row is Array or (row as Array).size() != 8:
+		if not row is Array or (row as Array).size() != 9:
 			continue
 		var r: Array = row
-		var p := _add_player(int(r[0]), str(r[1]), int(r[2]))
+		var p := _add_player(int(r[0]), str(r[1]), int(r[2]), bool(r[8]))
 		p.kills = int(r[3])
 		p.deaths = int(r[4])
 		if bool(r[5]):
@@ -382,12 +415,12 @@ func _on_snap(msg: Array) -> void:
 			continue
 		present[p] = true
 		p.set_health(int(rows[i + 5]), int(rows[i + 6]))
-		if p != local_player:
+		if not p.owned:
 			p.set_host_hidden(false)
 			p.push_snapshot(t, rows[i + 1], float(rows[i + 2]), int(rows[i + 3]), int(rows[i + 4]))
 	# Fog of war: players the host left out are behind walls for us.
 	for p: Player in players.values():
-		if p != local_player and not present.has(p):
+		if not p.owned and not present.has(p):
 			p.set_host_hidden(true)
 
 func _observe_clock(host_t: float) -> void:
@@ -406,7 +439,7 @@ func _on_joined(msg: Array) -> void:
 	var id: int = msg[1]
 	if players.has(id):
 		return
-	_add_player(id, str(msg[2]), int(msg[3]))
+	_add_player(id, str(msg[2]), int(msg[3]), bool(msg[4]))
 	hud.call("notice", "%s joined" % str(msg[2]), Player.COLORS[int(msg[3]) % Player.COLORS.size()])
 
 func _on_left(id: int) -> void:
@@ -419,6 +452,7 @@ func _on_left(id: int) -> void:
 
 func local_shot_fx(p: Player, weapon: int, angles: PackedFloat32Array, ends: PackedFloat32Array, impacts: Array) -> void:
 	_shots_fired += 1
+	_noise(p.global_position, p.id)
 	_draw_shot(p, weapon, angles, ends)
 	juice.impacts(impacts)
 
@@ -442,8 +476,10 @@ func _on_shot_fx(msg: Array) -> void:
 	var ends: PackedFloat32Array = msg[5]
 	if angles.size() != ends.size():
 		return
+	_noise(origin, p.id)
 	if p.seen():
-		p.aim = angles[0] if angles.size() == 1 else p.aim
+		if not p.owned:
+			p.aim = angles[0] if angles.size() == 1 else p.aim
 		_draw_shot(p, weapon, angles, ends)
 	else:
 		# Gunfire gives a hidden shooter away: tracers and flash from where
@@ -487,25 +523,29 @@ func _on_respawn(msg: Array) -> void:
 	if p == null:
 		return
 	p.respawn(msg[3], int(msg[2]))
-	if p != local_player:
+	if not p.owned:
 		# Others' spawn points are not sent; it shows once a snapshot does.
 		p.set_host_hidden(true)
 		return
-	Audio.at("respawn", p.global_position, -6.0)
 	if p == local_player:
+		Audio.at("respawn", p.global_position, -6.0)
 		camera.position = p.global_position
 		hud.call("hide_death")
 
 func _on_loadout(msg: Array) -> void:
-	if local_player == null:
+	if local_player != null:
+		local_player.apply_loadout(msg[1], msg[2], int(msg[3]))
+
+## Host: messages the authority addressed to one of its bots.
+func _on_bot_message(id: int, msg: Array) -> void:
+	var p: Player = players.get(id)
+	if p == null or not p.owned or p == local_player:
 		return
-	var ammo: PackedInt32Array = msg[1]
-	var clip: PackedInt32Array = msg[2]
-	if ammo.size() == Weapons.COUNT and clip.size() == Weapons.COUNT:
-		local_player.ammo = ammo
-		local_player.clip = clip
-		local_player.cancel_reload()
-	local_player.grenades = clampi(int(msg[3]), 0, Weapons.GRENADE_MAX)
+	match int(msg[0]):
+		Proto.LOADOUT: p.apply_loadout(msg[1], msg[2], int(msg[3]))
+		Proto.CORRECT:
+			if int(msg[1]) == p.life:
+				p.correct(msg[2])
 
 func _on_pickup(msg: Array) -> void:
 	var i: int = msg[1]
@@ -517,8 +557,9 @@ func _on_pickup(msg: Array) -> void:
 	if available:
 		return
 	var by: Player = players.get(msg[3])
-	if by == local_player and by != null:
+	if by != null and by.owned:
 		by.apply_pickup(k.kind)
+	if by == local_player and by != null:
 		Audio.flat("pickup_weapon" if k.is_weapon() else "pickup", -4.0)
 		hud.call("notice", k.label(), Pickup.COLORS[k.kind])
 	else:
@@ -543,7 +584,8 @@ func _on_grenade(msg: Array) -> void:
 	var gid: int = msg[1]
 	var thrower: int = msg[2]
 	var token: int = msg[3]
-	if thrower == Net.local_id and _predicted.has(token):
+	var tp: Player = players.get(thrower)
+	if tp != null and tp.owned and _predicted.has(token):
 		var g: Grenade = _predicted[token]
 		_predicted.erase(token)
 		if is_instance_valid(g):
@@ -572,6 +614,7 @@ func _on_explode(msg: Array) -> void:
 	Fx.explosion(fx_layer, decal_layer, pos, radius)
 	Audio.at("explosion", pos, 2.0)
 	juice.explode(pos, radius)
+	_noise(pos, -1)
 
 func _on_match(msg: Array) -> void:
 	var new_phase := int(msg[1]) as MatchServer.Phase

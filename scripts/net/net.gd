@@ -13,6 +13,9 @@ signal session_started              ## host: transport up (go to the arena)
 signal joined                       ## client: welcome received (go to the arena)
 signal session_ended(reason: String)
 signal message(from: int, msg: Array)
+## Host: a message addressed to one of its AI players (LOADOUT, CORRECT...),
+## delivered in order with the loopback, never sent on the wire.
+signal bot_message(id: int, msg: Array)
 signal peer_gone(id: int)           ## host: an accepted player left
 signal steam_lobby_ready(lobby_id: int)
 
@@ -41,6 +44,8 @@ var kind_label := ""
 var lan_port := 0
 ## Host: players that finished the handshake (the host itself excluded).
 var members := {}
+## Host: AI players it simulates itself (ids never used by a peer).
+var bots := {}
 ## Host: transport peers still waiting for their hello: id -> seconds.
 var _awaiting := {}
 var _last_heard := {}
@@ -139,6 +144,7 @@ func _begin(new_role: Role, t: RefCounted) -> void:
 	local_id = int(t.get("local_id"))
 	host_id = local_id if role == Role.HOST else 0
 	members.clear()
+	bots.clear()
 	_awaiting.clear()
 	_last_heard.clear()
 	_loopback.clear()
@@ -184,6 +190,7 @@ func _teardown() -> void:
 	transport = null
 	lan_port = 0
 	members.clear()
+	bots.clear()
 	_awaiting.clear()
 	_loopback.clear()
 	_queue.clear()
@@ -215,14 +222,40 @@ func send_to_host(msg: Array, reliable := true) -> void:
 		transport.call("send", host_id, Proto.encode(msg), reliable)
 		_since_send = 0.0
 
-## Host: one player (itself through the loopback).
+## Host: one player (itself through the loopback, a bot through
+## `bot_message`).
 func send_to(id: int, msg: Array, reliable := true) -> void:
 	if role != Role.HOST:
 		return
 	if id == local_id:
 		_loop(msg)
+	elif bots.has(id):
+		_loopback.append([local_id, bytes_to_var(Proto.encode(msg)), id])
 	elif members.has(id) or _awaiting.has(id):
 		transport.call("send", id, Proto.encode(msg), reliable)
+
+## Host: a message from one of its bots to the authority, through the
+## loopback like its own player's (encoded and decoded the same way).
+func send_from(id: int, msg: Array, _reliable := true) -> void:
+	if role == Role.HOST and bots.has(id):
+		_loopback.append([id, bytes_to_var(Proto.encode(msg))])
+
+## Host: a free id for a new bot, never one a peer or the host uses.
+func free_bot_id() -> int:
+	var id := 2
+	while id == local_id or id == host_id or members.has(id) or _awaiting.has(id) or bots.has(id):
+		id += 1
+	return id
+
+func add_bot(id: int) -> void:
+	if role == Role.HOST:
+		bots[id] = true
+
+func remove_bot(id: int) -> void:
+	bots.erase(id)
+
+func is_bot(id: int) -> bool:
+	return bots.has(id)
 
 ## Host: every accepted player, the host itself included unless excluded.
 func broadcast(msg: Array, reliable := true, except_id := 0) -> void:
@@ -391,7 +424,7 @@ func _deliver() -> void:
 	var batch := _queue
 	_queue = []
 	for item: Array in batch:
-		message.emit(item[0], item[1])
+		_emit(item)
 		if role == Role.NONE:
 			return
 	# Messages the handlers produced through the loopback this tick.
@@ -400,9 +433,16 @@ func _deliver() -> void:
 		batch = _queue
 		_queue = []
 		for item: Array in batch:
-			message.emit(item[0], item[1])
+			_emit(item)
 			if role == Role.NONE:
 				return
+
+## Queue items are [from, msg], or [from, msg, bot_id] for a host bot.
+func _emit(item: Array) -> void:
+	if item.size() > 2:
+		bot_message.emit(item[2], item[1])
+	else:
+		message.emit(item[0], item[1])
 
 func _loopback_into_queue() -> void:
 	if _loopback.is_empty():

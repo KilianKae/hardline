@@ -26,10 +26,15 @@ const RESYNC_INTERVAL := 0.5
 ## Fog of war interest: a player seen by a viewer stays in its snapshots
 ## this long, covering interpolation delay and corner peeks.
 const SEEN_GRACE := 0.35
+## Host bots: the match holds 1 + Settings.bot_count players while humans
+## are fewer; every human who joins takes a bot's seat.
+const BOT_NAMES := ["Ziggy", "Bolt", "Mako", "Rook", "Vex", "Nova", "Pip", "Dune", "Jinx", "Echo", "Taz", "Kilo"]
 
 class Rec:
 	var id := 0
 	var name := ""
+	## An AI player simulated by the host (its reports still come as messages).
+	var bot := false
 	var color := 0
 	var life := 0
 	var alive := false
@@ -97,33 +102,99 @@ func handle(from: int, msg: Array) -> void:
 		Proto.THROW: _on_throw(from, msg)
 		Proto.RELOAD: _on_reload(from, msg)
 
-## The host's own player joins without a hello.
+## The host's own player joins without a hello; the bots follow.
 func add_local(id: int, pname: String) -> void:
 	_join(id, pname)
+	fill_bots()
 
 func _on_hello(from: int, pname: String) -> void:
+	if Net.is_bot(from):
+		_remove_bot(from)  # a peer drew a bot's id: the human wins
 	if players.has(from):
 		return
+	# Humans always replace a bot (when there is one).
+	_remove_bot(_last_bot())
 	if players.size() >= Net.MAX_PLAYERS:
 		Net.refuse(from, "The match is full")
 		return
 	Net.accept(from)
 	_join(from, Settings.clean_name(pname))
+	fill_bots()
 
-func _join(id: int, pname: String) -> void:
+func _join(id: int, pname: String, bot := false) -> void:
 	var rec := Rec.new()
 	rec.id = id
 	rec.name = pname
+	rec.bot = bot
 	rec.color = _free_color()
 	rec.respawn_at = now() + 0.5
 	players[id] = rec
-	Net.send_to(id, [Proto.WELCOME, id, Proto.PROTOCOL, _full_state(id)])
-	Net.broadcast([Proto.JOINED, id, rec.name, rec.color], true, id)
-	print("[host] %s joined (%d players)" % [pname, players.size()])
+	if not bot:
+		Net.send_to(id, [Proto.WELCOME, id, Proto.PROTOCOL, _full_state(id)])
+	Net.broadcast([Proto.JOINED, id, rec.name, rec.color, bot], true, id)
+	print("[host] %s%s joined (%d players)" % [pname, " (bot)" if bot else "", players.size()])
 
 func remove_player(id: int) -> void:
 	if players.erase(id):
 		Net.broadcast([Proto.LEFT, id])
+		fill_bots()
+
+# --- Bots ----------------------------------------------------------------------
+
+## Bots take the seats humans leave free: 1 + Settings.bot_count players in
+## all (at most Net.MAX_PLAYERS). Called when the host starts, after a human
+## joins and when one leaves.
+func fill_bots() -> void:
+	var humans := 0
+	var bots := 0
+	for r: Rec in players.values():
+		if r.bot:
+			bots += 1
+		else:
+			humans += 1
+	var total := mini(Net.MAX_PLAYERS, 1 + clampi(Settings.bot_count, 0, Net.MAX_PLAYERS - 1))
+	var want := maxi(0, total - humans)
+	while bots > want and _remove_bot(_last_bot()):
+		bots -= 1
+	while bots < want:
+		_add_bot()
+		bots += 1
+
+func _add_bot() -> void:
+	var id := Net.free_bot_id()
+	Net.add_bot(id)
+	_join(id, _bot_name(), true)
+
+## Removes a bot to free its seat; false when there is none.
+func _remove_bot(id: int) -> bool:
+	var rec: Rec = players.get(id)
+	if rec == null or not rec.bot:
+		return false
+	players.erase(id)
+	Net.remove_bot(id)
+	Net.broadcast([Proto.LEFT, id])
+	print("[host] %s (bot) left to free a seat (%d players)" % [rec.name, players.size()])
+	return true
+
+## The most recently added bot (-1 when there is none).
+func _last_bot() -> int:
+	var found := -1
+	for r: Rec in players.values():
+		if r.bot:
+			found = r.id
+	return found
+
+## A short name no player in the match uses yet.
+func _bot_name() -> String:
+	var used := {}
+	for r: Rec in players.values():
+		used[r.name.to_lower()] = true
+	var names: Array = BOT_NAMES.duplicate()
+	names.shuffle()
+	for n: String in names:
+		if not used.has(n.to_lower()):
+			return n
+	return "Bot%d" % (players.size() + 1)
 
 func _free_color() -> int:
 	var used := {}
@@ -138,7 +209,7 @@ func _full_state(for_id: int) -> Dictionary:
 	var roster := []
 	for r: Rec in players.values():
 		var where := r.pos if r.id == for_id or for_id == Net.local_id else Vector2.ZERO
-		roster.append([r.id, r.name, r.color, r.kills, r.deaths, r.alive, r.life, where])
+		roster.append([r.id, r.name, r.color, r.kills, r.deaths, r.alive, r.life, where, r.bot])
 	var props := []
 	for s: Dictionary in _props:
 		props.append([s.hp, s.alive])
@@ -430,6 +501,8 @@ func _snapshot(t: float) -> void:
 	for r: Rec in players.values():
 		rows[r.id] = [r.id, r.pos, r.aim, r.weapon, r.flags | (Proto.FLAG_ALIVE if r.alive else 0), maxi(0, r.hp), r.armor]
 	for viewer: Rec in players.values():
+		if viewer.bot:
+			continue  # host bots live in the host's world: nothing to send
 		var mine := []
 		for target: Rec in players.values():
 			if viewer.id == Net.local_id or _sees(viewer, target, t):
@@ -472,9 +545,11 @@ func _respawn(r: Rec) -> void:
 	r.respawn_at = 0.0
 	r.tokens = PackedFloat32Array([3, 3, 3, 3])
 	# Only the owner (and the host's own view) learns where it spawned.
-	for id: int in players:
-		var where := r.pos if id == r.id or id == Net.local_id else Vector2.ZERO
-		Net.send_to(id, [Proto.RESPAWN, r.id, r.life, where])
+	for other: Rec in players.values():
+		if other.bot:
+			continue  # the host's own copy (with the position) drives its bots
+		var where := r.pos if other.id == r.id or other.id == Net.local_id else Vector2.ZERO
+		Net.send_to(other.id, [Proto.RESPAWN, r.id, r.life, where])
 	Net.send_to(r.id, [Proto.LOADOUT, r.ammo, r.clip, r.grenades, -1])
 
 func _spawn_point(me: Rec) -> Vector2:

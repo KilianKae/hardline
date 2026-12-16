@@ -444,11 +444,25 @@ func _rebuild_scores() -> void:
 	_score_rows.add_child(_score_row("PLAYER", "FRAGS", "DEATHS", UiTheme.MUTED, false))
 	var me: Player = arena.get("local_player")
 	for p: Player in list:
-		_score_rows.add_child(_score_row(p.player_name, str(p.kills), str(p.deaths), p.color.lerp(Color.WHITE, 0.3), p == me))
+		var row := _score_row(p.player_name, str(p.kills), str(p.deaths), p.color.lerp(Color.WHITE, 0.3), p == me)
+		if p.is_bot:
+			_tag_bot(row)
+		_score_rows.add_child(row)
 	if _results_open:
 		var l := UiTheme.label("Next match in %d" % ceili(_results_timer), 16, UiTheme.MUTED)
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_score_rows.add_child(l)
+
+## A small BOT tag after the name of an AI player's row.
+func _tag_bot(row: Control) -> void:
+	var line: HBoxContainer = row.get_child(0)
+	var tag := UiTheme.label("BOT", 12, UiTheme.MUTED)
+	tag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	# The tag takes the name's spare width, so it sits right after the name.
+	tag.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	(line.get_child(0) as Control).size_flags_horizontal = Control.SIZE_FILL
+	line.add_child(tag)
+	line.move_child(tag, 1)
 
 func _score_row(n: String, k: String, d: String, color: Color, highlight: bool) -> Control:
 	var panel := PanelContainer.new()

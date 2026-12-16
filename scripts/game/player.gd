@@ -1,9 +1,10 @@
 class_name Player
 extends CharacterBody2D
-## One combatant. The local player reads input (or the bot), moves itself,
-## predicts its shots and reports them (owner authority over movement and
-## aim, as in Dunewatch). Remote players are drawn from the host's
-## snapshots, interpolated INTERP_DELAY behind the host clock.
+## One combatant. An owned player (the local one, or a bot the host
+## simulates) reads input (or its BotBrain), moves itself, predicts its shots
+## and reports them (owner authority over movement and aim, as in Dunewatch).
+## Remote players are drawn from the host's snapshots, interpolated
+## INTERP_DELAY behind the host clock.
 
 const RADIUS := 18.0
 const SPEED := 290.0
@@ -25,7 +26,13 @@ var id := 0
 var player_name := ""
 var color_index := 0
 var color := Color.WHITE
+## The human at this machine: camera, HUD, input, fog viewer, own sounds.
 var is_local := false
+## Simulated on this machine (the local player or a host bot): physics,
+## prediction, and the STATE/SHOT/THROW/RELOAD reports.
+var owned := false
+## An AI player (shown with a BOT tag).
+var is_bot := false
 var alive := false
 var life := 0
 var hp := MAX_HP
@@ -101,16 +108,17 @@ var _ghosts := 0
 var _spawned_at := -10.0
 var _spawn_fx_pending := false
 
-func setup(player_id: int, pname: String, color_idx: int, local: bool, arena_node: Node) -> void:
+func setup(player_id: int, pname: String, color_idx: int, local: bool, arena_node: Node, host_bot := false) -> void:
 	id = player_id
 	player_name = pname
 	color_index = color_idx
 	color = COLORS[color_idx % COLORS.size()]
 	is_local = local
+	owned = local or host_bot
 	arena = arena_node
 	motion_mode = CharacterBody2D.MOTION_MODE_FLOATING
 	collision_layer = 4
-	collision_mask = (1 | 2) if local else 0
+	collision_mask = (1 | 2) if owned else 0
 	_shape = CollisionShape2D.new()
 	var circle := CircleShape2D.new()
 	circle.radius = RADIUS
@@ -218,8 +226,8 @@ func respawn(pos: Vector2, new_life: int) -> void:
 	_buffer.clear()
 	_dash_time = 0.0
 	visible = true
-	_shape.set_deferred("disabled", host_hidden and not is_local)
-	if is_local:
+	_shape.set_deferred("disabled", host_hidden and not owned)
+	if owned:
 		ammo = Weapons.start_ammo()
 		clip = Weapons.start_clips()
 		cancel_reload()
@@ -321,7 +329,7 @@ func _interpolate(render_time: float) -> void:
 func _process(delta: float) -> void:
 	if not alive:
 		return
-	if not is_local:
+	if not owned:
 		_interpolate(arena.render_time())
 	_fog_a = move_toward(_fog_a, 1.0 if (is_local or (fog_visible and not host_hidden)) else 0.0, delta * 7.0)
 	modulate.a = _fog_a * _spawn_a
@@ -336,14 +344,14 @@ func _process(delta: float) -> void:
 	# Footsteps from actual movement, quieter for others.
 	var moved := step.length()
 	_last_pos = global_position
-	if moved > 0.5:
+	if moved > 0.5 and _fog_a > 0.3:  # nobody hears a player the fog hides
 		_step_timer -= delta
 		if _step_timer <= 0.0:
 			_step_timer = 0.3
 			Audio.at("step", global_position, -14.0 if is_local else -18.0, 0.15)
 			if _fog_a > 0.5:
 				arena.juice.footstep(self, step / moved)
-	if flags & Proto.FLAG_DASH:
+	if flags & Proto.FLAG_DASH and _fog_a > 0.3:
 		_ghost_timer -= delta
 		if _ghost_timer <= 0.0 and _ghosts < 5:
 			_ghost_timer = 0.03
@@ -354,8 +362,8 @@ func _process(delta: float) -> void:
 		_ghosts = 0
 
 func _physics_process(delta: float) -> void:
-	if not is_local:
-		return
+	if not owned or not Net.active():
+		return  # remote, or the session just ended (the scene is going)
 	dash_cooldown = maxf(0.0, dash_cooldown - delta)
 	_fire_cooldown = maxf(0.0, _fire_cooldown - delta)
 	_grenade_cooldown = maxf(0.0, _grenade_cooldown - delta)
@@ -380,7 +388,21 @@ func _physics_process(delta: float) -> void:
 	if _state_timer <= 0.0:
 		_state_timer += STATE_INTERVAL
 		_seq += 1
-		Net.send_to_host([Proto.STATE, life, _seq, global_position, aim, weapon, flags | Proto.FLAG_ALIVE], false)
+		_send([Proto.STATE, life, _seq, global_position, aim, weapon, flags | Proto.FLAG_ALIVE], false)
+
+## Reports to the authority: the local player over the network (or the host
+## loopback), a host bot through the loopback under its own id.
+func _send(msg: Array, reliable := true) -> void:
+	if is_local:
+		Net.send_to_host(msg, reliable)
+	else:
+		Net.send_from(id, msg, reliable)
+
+## A sound only the human at this machine hears from its own player (others
+## hear a remote player's actions through the replicated events).
+func _own_sound(sound: String, db := 0.0) -> void:
+	if is_local:
+		Audio.at(sound, global_position, db)
 
 ## One frame of intent: {move: Vector2, aim: Vector2 (world point), fire,
 ## dash, grenade, reload, last: bool, slot: int (-1 none), cycle: int}.
@@ -401,7 +423,7 @@ func start_reload() -> void:
 	reload_total = float(Weapons.def(weapon).reload)
 	reload_left = reload_total
 	flags |= Proto.FLAG_RELOAD
-	Audio.at("reload", global_position, -6.0)
+	_own_sound("reload", -6.0)
 
 func cancel_reload() -> void:
 	reload_left = 0.0
@@ -413,8 +435,8 @@ func _finish_reload() -> void:
 	if ammo[weapon] >= 0:
 		ammo[weapon] -= n
 	cancel_reload()
-	Audio.at("reload_done", global_position, -4.0)
-	Net.send_to_host([Proto.RELOAD, life, weapon], true)
+	_own_sound("reload_done", -4.0)
+	_send([Proto.RELOAD, life, weapon], true)
 
 func switch_weapon(w: int) -> void:
 	if w == weapon or not Weapons.valid_id(w) or not owns(w):
@@ -424,7 +446,7 @@ func switch_weapon(w: int) -> void:
 	weapon = w
 	_fire_cooldown = maxf(_fire_cooldown, 0.18)
 	_set_gun_visual()
-	Audio.at("pickup_weapon", global_position, -12.0)
+	_own_sound("pickup_weapon", -12.0)
 
 func _weapon_input(input: Dictionary) -> void:
 	var slot: int = input.get("slot", -1)
@@ -450,7 +472,7 @@ func _move(input: Dictionary, delta: float) -> void:
 		_dash_time = DASH_TIME
 		dash_cooldown = DASH_COOLDOWN
 		cancel_reload()  # a dash drops the magazine change
-		Audio.at("dash", global_position, -4.0)
+		_own_sound("dash", -4.0)
 	if _dash_time > 0.0:
 		_dash_time -= delta
 		velocity = _dash_dir * DASH_SPEED
@@ -475,7 +497,7 @@ func _try_fire() -> void:
 		if ammo[weapon] != 0:
 			start_reload()
 		else:
-			Audio.at("empty", global_position)
+			_own_sound("empty")
 			_switch_best()
 		return
 	_fire_cooldown = float(d.rate)
@@ -513,8 +535,11 @@ func _try_fire() -> void:
 		angles.append(a)
 		ends.append(end)
 	_recoil = float(d.kick)
-	arena.local_shot_fx(self, weapon, angles, ends, impacts)
-	Net.send_to_host([Proto.SHOT, life, weapon, global_position, angles, ends, hits], true)
+	if is_local:
+		arena.local_shot_fx(self, weapon, angles, ends, impacts)
+	# A host bot's shot is drawn from the SHOT_FX the host sends back, like
+	# any remote player's (fog of war included).
+	_send([Proto.SHOT, life, weapon, global_position, angles, ends, hits], true)
 	if clip[weapon] == 0:
 		if ammo[weapon] != 0:
 			start_reload()
@@ -530,7 +555,8 @@ func _switch_best() -> void:
 func _try_grenade(target: Vector2) -> void:
 	if grenades <= 0 or _grenade_cooldown > 0.0:
 		if grenades <= 0 and _grenade_cooldown <= 0.0:
-			Audio.flat("denied", -10.0)
+			if is_local:
+				Audio.flat("denied", -10.0)
 			_grenade_cooldown = 0.4
 		return
 	grenades -= 1
@@ -544,10 +570,19 @@ func _try_grenade(target: Vector2) -> void:
 	_token += 1
 	var token := (id * 7919 + _token) & 0x7fffffff
 	arena.spawn_grenade(-1, id, token, origin, vel)
-	Audio.at("throw", global_position)
-	Net.send_to_host([Proto.THROW, life, token, origin, vel], true)
+	Audio.at("throw", global_position, 0.0 if is_local else -4.0)
+	_send([Proto.THROW, life, token, origin, vel], true)
 
-## The host accepted a pickup by this (local) player.
+## The host's view of this owned player's guns (after a respawn or a refused
+## report).
+func apply_loadout(new_ammo: PackedInt32Array, new_clip: PackedInt32Array, new_grenades: int) -> void:
+	if new_ammo.size() == Weapons.COUNT and new_clip.size() == Weapons.COUNT:
+		ammo = new_ammo
+		clip = new_clip
+		cancel_reload()
+	grenades = clampi(new_grenades, 0, Weapons.GRENADE_MAX)
+
+## The host accepted a pickup by this (owned) player.
 func apply_pickup(kind: String) -> void:
 	if Pickup.WEAPON.has(kind):
 		var w: int = Pickup.WEAPON[kind]
