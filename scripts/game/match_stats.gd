@@ -132,9 +132,18 @@ func _longest(l: Line) -> float:
 # --- Results -------------------------------------------------------------------
 
 ## Players (MatchServer.Rec) best first: score (frags), then fewer deaths.
-static func ranking(players: Dictionary) -> Array:
+static func ranking(players: Dictionary, mode: GameMode, winner: int) -> Array:
 	var list: Array = players.values()
+	var win_team := mode.team_of(winner) if winner >= 0 else GameMode.NO_TEAM
 	list.sort_custom(func(a: MatchServer.Rec, b: MatchServer.Rec) -> bool:
+		if (a.id == winner) != (b.id == winner):
+			return a.id == winner
+		var wa := win_team != GameMode.NO_TEAM and mode.team_of(a.id) == win_team
+		var wb := win_team != GameMode.NO_TEAM and mode.team_of(b.id) == win_team
+		if wa != wb:
+			return wa
+		if mode.score(a) != mode.score(b):
+			return mode.score(a) > mode.score(b)
 		if a.kills != b.kills:
 			return a.kills > b.kills
 		if a.deaths != b.deaths:
@@ -142,11 +151,14 @@ static func ranking(players: Dictionary) -> Array:
 		return a.id < b.id)
 	return list
 
-## The RESULTS rows, in final order: [id, name, color, hat, bot, score,
-## deaths, award, value]. `value` is the award's number (frags, accuracy
-## 0..1, kills, seconds, props, deaths or shots).
-func results_rows(players: Dictionary) -> Array:
-	var ranked := ranking(players)
+## The RESULTS rows, in final order (the winner, its team, then the mode's
+## score, frags, fewer deaths): [id, name, color, hat, bot, kills, deaths,
+## award, value, team, score]. `color` is the palette index, or the team
+## shade when `team` is RED / BLUE; `score` the mode's (frags, gun tier,
+## hill points); `value` the award's number (frags, accuracy 0..1, kills,
+## seconds, props, deaths or shots).
+func results_rows(players: Dictionary, mode: GameMode, winner: int) -> Array:
+	var ranked := ranking(players, mode, winner)
 	var given := {}  # id -> [award, value]
 	for award: int in Award.values():
 		if award == Award.TRIED:
@@ -167,7 +179,12 @@ func results_rows(players: Dictionary) -> Array:
 	var rows := []
 	for r: MatchServer.Rec in ranked:
 		var a: Array = given.get(r.id, [Award.TRIED, float(r.kills)])
-		rows.append([r.id, r.name, r.color, r.hat, r.bot, r.kills, r.deaths, int(a[0]), float(a[1])])
+		var team := mode.team_of(r.id)
+		var color := r.color
+		if team != GameMode.NO_TEAM:
+			var shades: Variant = mode.get("shades")
+			color = int((shades as Dictionary).get(r.id, 0)) if shades is Dictionary else 0
+		rows.append([r.id, r.name, color, r.hat, r.bot, r.kills, r.deaths, int(a[0]), float(a[1]), team, mode.score(r)])
 	return rows
 
 func _value(award: int, r: MatchServer.Rec) -> float:

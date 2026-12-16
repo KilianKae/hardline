@@ -228,21 +228,17 @@ func _build_visuals() -> void:
 	_hp_back.visible = not is_local
 	_set_gun_visual()
 
-## The host's LOOK_SET: colour (body, ring, light, name) and hat.
+## The host's LOOK_SET: hat, and colour (body, ring, light, name) unless
+## `color_idx` is -1 (team modes keep the team shade).
 func set_look(color_idx: int, hat_idx: int) -> void:
-	color_index = posmod(color_idx, COLORS.size())
-	color = COLORS[color_index]
 	hat = clampi(hat_idx, 0, HATS)
-	_body.modulate = color
-	_light.color = color.lerp(Color.WHITE, 0.65)
-	_name_label.add_theme_color_override("font_color", color.lerp(Color.WHITE, 0.4))
-	_ring.modulate = Color(color.lerp(Color.WHITE, 0.3), 0.95) if is_local else Color(color, 0.6)
-	if _arrow != null:
-		_arrow.modulate = Color(color.lerp(Color.WHITE, 0.5), 0.75)
 	var tex: Texture2D = Fx.tex("hat_%d" % hat) if hat > 0 else null
 	_hat.texture = tex
 	_hat.visible = tex != null
-	(_reveal as RevealMark).color = color
+	if color_idx < 0:
+		return
+	color_index = posmod(color_idx, COLORS.size())
+	recolor(COLORS[color_index], COLORS[color_index])
 
 ## World-space anchor above the player for emote bubbles (over the fog,
 ## faded with the player).
@@ -571,7 +567,9 @@ func _try_fire() -> void:
 		else:
 			a += Fx.rng.randf_range(-spread, spread) * 0.5
 		var dir := Vector2.RIGHT.rotated(a)
-		var q := PhysicsRayQueryParameters2D.create(global_position, global_position + dir * range_px, SHOT_MASK, [get_rid()])
+		# Friendly fire is off: rays pass through teammates (ModeView).
+		var q := PhysicsRayQueryParameters2D.create(global_position, global_position + dir * range_px, SHOT_MASK,
+			arena.modes.shot_exclude(self))
 		var hit := space.intersect_ray(q)
 		var end := range_px
 		if not hit.is_empty():
@@ -657,6 +655,19 @@ func correct(pos: Vector2) -> void:
 	travel.reset(self)
 
 # --- Game feel (visual only) -------------------------------------------------
+
+## Team colours (game modes): `body` for the body, name, light and trail,
+## `ring` (the plain team colour) for the feet ring and aim chevron.
+func recolor(body: Color, ring: Color) -> void:
+	color = body
+	if _reveal != null:
+		(_reveal as RevealMark).color = body
+	_body.modulate = body
+	_light.color = body.lerp(Color.WHITE, 0.65)
+	_name_label.add_theme_color_override("font_color", body.lerp(Color.WHITE, 0.4))
+	_ring.modulate = Color(ring.lerp(Color.WHITE, 0.3), 0.95) if is_local else Color(ring, 0.75)
+	if _arrow != null:
+		_arrow.modulate = Color(ring.lerp(Color.WHITE, 0.5), 0.75)
 
 ## Coloured ring at the feet (readability with 8 players); the local
 ## player's is brighter and has a small chevron toward the aim.

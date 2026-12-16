@@ -94,8 +94,8 @@ func handle(from: int, msg: Array) -> void:
 
 ## MatchServer._end_match: awards for everyone, then the results screen.
 func match_over() -> void:
-	results = server.stats.results_rows(server.players)
 	winner = server.winner
+	results = server.stats.results_rows(server.players, server.mode, winner)
 	Net.broadcast([Proto.RESULTS, winner, results])
 	_set_phase(MatchServer.Phase.ENDED, RESULTS_TIME)
 	var lines := []
@@ -132,14 +132,14 @@ func _open_vote() -> void:
 	_bot_votes.clear()
 	for r: MatchServer.Rec in server.players.values():
 		if r.bot:
-			_bot_votes[r.id] = Net.now() + _rng.randf_range(1.0, 5.0)
+			_bot_votes[r.id] = Net.now() + _rng.randf_range(0.8, 3.5)
 	_send_votes()
 	_set_phase(MatchServer.Phase.VOTE, VOTE_TIME)
 	_vote_opened = Net.now()
 	print("[flow] vote options: %s" % ", ".join(options))
 
 ## Three maps that support the mode and fit the player count (others than
-## the current one first), then any of the mode, then any; RANDOM last.
+## the current one first), then any other of the mode; RANDOM last.
 func _pick_options() -> PackedStringArray:
 	var tiers := _map_tiers()
 	var out := PackedStringArray()
@@ -151,18 +151,20 @@ func _pick_options() -> PackedStringArray:
 	out.append(RANDOM)
 	return out
 
-## Map ids in four tiers: fitting (not the current map), the current map if
-## it fits, supporting the mode only, the rest.
+## Maps whose `modes` include the current mode, in three tiers: fitting
+## the player count (not the current map), the current map if it fits, the
+## rest of the mode's maps. Maps without the mode are never offered.
 func _map_tiers() -> Array:
 	var mode := str(server.arena.get("mode"))
 	var count := server.players.size()
 	var current := str(server.arena.get("map_id"))
-	var tiers := [[], [], [], []]
+	var tiers := [[], [], []]
 	for m: Dictionary in MapData.list_maps():
 		var id := str(m.id)
-		var has_mode := (m.modes as PackedStringArray).has(mode)
-		var fits := has_mode and count >= int(m.min_players) and count <= int(m.max_players)
-		var tier := 0 if fits and id != current else (1 if fits else (2 if has_mode else 3))
+		if not (m.modes as PackedStringArray).has(mode):
+			continue
+		var fits := count >= int(m.min_players) and count <= int(m.max_players)
+		var tier := 0 if fits and id != current else (1 if fits else 2)
 		(tiers[tier] as Array).append(id)
 	return tiers
 

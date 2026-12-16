@@ -50,6 +50,8 @@ var fog: Fog
 var juice: Juice
 ## Phases, results, vote, looks, emotes and soft fog as this peer sees them.
 var loop: MatchLoop
+## The game mode on this peer: teams, scores, hill, markers (mode_view.gd).
+var modes: ModeView
 
 var _grenades := {}   # gid -> Grenade
 var _predicted := {}  # token -> Grenade (own throws not confirmed yet)
@@ -105,6 +107,9 @@ func _ready() -> void:
 	Net.bot_message.connect(_on_bot_message)
 	Net.session_ended.connect(_on_session_ended)
 	Net.peer_gone.connect(_on_peer_gone)
+	modes = ModeView.new()
+	modes.setup(self)  # listens to Net after the arena
+	add_child(modes)
 	if Net.is_host():
 		server = MatchServer.new(self, map)
 		server.add_local(Net.local_id, Settings.player_name)
@@ -291,7 +296,7 @@ func _update_fog() -> void:
 			p.fog_visible = false
 			p.fog_reveal = false
 			continue
-		p.fog_visible = _line_of_sight(space, eye, p.global_position)
+		p.fog_visible = _line_of_sight(space, eye, p.global_position) or modes.seen_through_fog(p)
 		# Soft fog: shooters for a moment and very close enemies show through.
 		p.fog_reveal = not p.fog_visible and loop.revealed(p, eye)
 
@@ -314,6 +319,9 @@ func _print_summary() -> void:
 	for p: Player in players.values():
 		scores.append("%s%s=%d/%d" % [p.player_name, "[bot]" if p.is_bot else "", p.kills, p.deaths])
 	print("[scores] id=%d %s" % [Net.local_id, " ".join(scores)])
+	print("[mode] id=%d %s" % [Net.local_id, modes.summary()])
+	if server != null:
+		print("[mode-host] %s" % server.mode.summary())
 	loop.print_summary()
 
 # --- Session -----------------------------------------------------------------
@@ -646,7 +654,7 @@ func _on_match(msg: Array) -> void:
 			p.deaths = 0
 		juice.match_started()
 		hud.call("hide_results")
-		hud.call("notice", "%s · first to %d" % [map.name, frag_limit], Color(1.0, 0.85, 0.4))
+		hud.call("notice", "%s · %s" % [map.name, hud.call("goal_text")], Color(1.0, 0.85, 0.4))
 		loop.match_started()
 
 func _on_correct(msg: Array) -> void:

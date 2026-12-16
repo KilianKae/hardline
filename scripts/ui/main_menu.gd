@@ -24,12 +24,13 @@ const PORT_TRIES := 10
 const HATS := 12
 const SKILLS := ["Easy", "Normal", "Hard"]
 const TIME_LIMITS := [3, 5, 8, 10]
-const SCORE_LIMITS := [10, 15, 20, 30, 50]
+## Score limits offered per mode (the first pick is Settings.MODE_SCORE).
+const SCORE_LIMITS := {"ffa": [10, 15, 20, 30, 50], "tdm": [20, 30, 50, 75], "koth": [50, 100, 150, 200]}
 const MODE_INFO := {
 	"ffa": "Every player for themselves. Most frags wins.",
 	"tdm": "Two teams. Team frags count.",
-	"gun": "Every kill moves you to the next gun.",
-	"koth": "Hold the zone to score. It moves.",
+	"gun": "Every kill moves you to the next gun. Win with the last one.",
+	"koth": "Hold the zone alone to score. It moves every 45 s.",
 }
 const TIPS := [
 	"Dashing makes you briefly untouchable: dash through grenades and bullets.",
@@ -66,6 +67,8 @@ var _mode_info: Label
 var _map_step: Stepper
 var _map_info: Label
 var _map_ids: Array = []
+var _score_step: Stepper
+var _score_values: Array = []
 var _score_info: Label
 var _port_edit: LineEdit
 var _steam_host: Button
@@ -550,16 +553,13 @@ func _build_custom() -> Control:
 	_mode_info = _info_label()
 	_mode_step.changed.connect(func(i: int) -> void:
 		Settings.game_mode = Settings.MODES[i]
+		Settings.apply_mode_defaults()  # the mode's own score limit
+		_refresh_mode_options()
 		_refresh_custom_info()
 		_mark_dirty())
 	grid.add_child(_setup_row("Mode", _mode_step, _mode_info))
 
-	_map_ids = [MapList.RANDOM]
-	var map_names: Array = ["Random"]
-	for m: Dictionary in MapList.all():
-		_map_ids.append(m.id)
-		map_names.append(m.name)
-	_map_step = _stepper(map_names, maxi(0, _map_ids.find(Settings.map_name)))
+	_map_step = _stepper(["Random"], 0)
 	_map_info = _info_label()
 	_map_step.changed.connect(func(i: int) -> void:
 		Settings.map_name = _map_ids[i]
@@ -593,15 +593,15 @@ func _build_custom() -> Control:
 		_mark_dirty())
 	grid.add_child(_setup_row("Time limit", time, _info_label("Most points when time runs out wins")))
 
-	var scores: Array = []
-	for s: int in SCORE_LIMITS:
-		scores.append(str(s))
-	var score := _stepper(scores, _nearest(SCORE_LIMITS, Settings.frag_limit))
+	_score_step = _stepper([""], 0)
 	_score_info = _info_label()
-	score.changed.connect(func(i: int) -> void:
-		Settings.frag_limit = SCORE_LIMITS[i]
+	_score_step.changed.connect(func(i: int) -> void:
+		if i < _score_values.size():
+			Settings.frag_limit = _score_values[i]
+		_refresh_custom_info()
 		_mark_dirty())
-	grid.add_child(_setup_row("Score limit", score, _score_info))
+	grid.add_child(_setup_row("Score limit", _score_step, _score_info))
+	_refresh_mode_options()
 
 	var fog := _stepper(["Off", "On"], 1 if Settings.fog else 0)
 	fog.changed.connect(func(i: int) -> void:
@@ -668,9 +668,46 @@ func _nearest(values: Array, current: int) -> int:
 			best = i
 	return best
 
+## The mode decides which maps fit (their `; modes:` line) and the score
+## limits offered.
+func _refresh_mode_options() -> void:
+	var mode := Settings.game_mode
+	_map_ids = [MapList.RANDOM]
+	var map_names: Array = ["Random"]
+	for m: Dictionary in MapList.all():
+		var modes: PackedStringArray = m.modes
+		if modes.is_empty() or modes.has(mode):
+			_map_ids.append(m.id)
+			map_names.append(m.name)
+	if not _map_ids.has(Settings.map_name):
+		Settings.map_name = MapList.RANDOM
+	_map_step.set_options(map_names, maxi(0, _map_ids.find(Settings.map_name)))
+	_score_values = SCORE_LIMITS.get(mode, [])
+	if _score_values.is_empty():
+		_score_step.set_options(["%d guns" % ModeGun.tier_weapons().size()], 0)
+		_score_step.disabled = true
+		return
+	_score_step.disabled = false
+	var labels: Array = []
+	for v: int in _score_values:
+		labels.append(str(v))
+	if not _score_values.has(Settings.frag_limit):
+		if Settings.frag_limit_from_args:
+			# A test's --frag-limit stays (shown as an extra choice).
+			_score_values = _score_values.duplicate()
+			_score_values.push_front(Settings.frag_limit)
+			labels.push_front(str(Settings.frag_limit))
+		else:
+			Settings.apply_mode_defaults()
+	_score_step.set_options(labels, maxi(0, _score_values.find(Settings.frag_limit)))
+
 func _refresh_custom_info() -> void:
 	_mode_info.text = str(MODE_INFO.get(Settings.game_mode, ""))
-	_score_info.text = "Points to win" if Settings.game_mode == "koth" else ("Team frags to win" if Settings.game_mode == "tdm" else "Frags to win")
+	match Settings.game_mode:
+		"koth": _score_info.text = "Hill points to win"
+		"tdm": _score_info.text = "Team frags to win"
+		"gun": _score_info.text = "A kill with the last gun wins"
+		_: _score_info.text = "Frags to win (10 with 4 players or fewer)" if Settings.frag_limit == 15 else "Frags to win"
 	if Settings.map_name == MapList.RANDOM or not MapList.exists(Settings.map_name):
 		_map_info.text = "A different arena every match"
 		_map_info.add_theme_color_override("font_color", Color("#7d8696"))
@@ -1258,6 +1295,7 @@ func _host_quick() -> void:
 	_quick_joining = false
 	_begin_setup()
 	Settings.game_mode = "ffa"
+	Settings.apply_mode_defaults()
 	Settings.bot_count = QUICK_BOTS
 	Settings.fog = true
 	Settings.map_name = MapList.pick_random("ffa")

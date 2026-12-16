@@ -105,6 +105,36 @@ Grenades (start with 1, max 3, 1.8 s fuse, bounce off walls), dash (1.4 s cooldo
 armor +50 (absorbs 2/3 of damage). Crates block movement and bullets and break; explosive barrels
 chain-react and credit whoever set them off. Everything respawns on a timer.
 
+## Game modes
+
+Picked on the custom game page (or `--mode=`); each mode brings its own score limit, and the map
+list only offers maps whose `; modes:` line names it. The rules live on the host in
+`scripts/game/modes/` (a `GameMode` strategy the MatchServer asks about scoring, the winner,
+friendly fire, spawns, pickups and respawn time); every peer mirrors them in `ModeView`.
+
+| Mode | Goal | Rules |
+|---|---|---|
+| **Deathmatch** (`ffa`) | 15 frags (10 with 4 players or fewer at the start) or most at 5:00 | everyone for themselves; the leader wears a crown |
+| **Team Deathmatch** (`tdm`) | first team to 30 frags, or more at 5:00 | red vs blue; humans spread evenly, bots fill and switch sides to keep the teams even; each player gets a shade of the team colour; **friendly fire off** (shots pass through teammates, explosions spare them, your own still hurt you); team spawn sides; team score bar at the top, scoreboard grouped by team |
+| **Gun Game** (`gun`) | a kill with the last gun | SMG → burst → shotgun → rifle → launcher → pistol → rocket (guns this build lacks are skipped); you hold only your tier's gun, endless reserve; every kill is a tier up (LEVEL UP), a suicide a tier down; floor guns are off, fog is off, 2 s respawns; the HUD shows your tier in stars and the leader's |
+| **King of the Hill** (`koth`) | 100 points or most at 5:00 | one of the map's zones is live; alone inside it you score a point a second, with company it is contested and nobody scores; it moves every 45 s, the next one blinks 10 s ahead; the live zone shows through the fog, with an arrow at the screen edge when it is off screen |
+
+**Kill events (all modes).** The host tags every kill (`KILL_EVENT`) and every peer shows the same
+callouts: FIRST BLOOD, REVENGE (killing whoever last killed you), kill streaks (ON FIRE 3, RAMPAGE
+5, UNSTOPPABLE 8, LEGENDARY 12), and **bounties**: three kills without dying puts a flaming bounty
+marker over you that everyone sees through the fog; whoever ends it scores a bonus frag and a
+SHUTDOWN. Multi-kills (DOUBLE/TRIPLE KILL) stay a local timing callout. After three deaths in a row
+without a kill you respawn with +25 armor.
+
+**Spawns (all modes).** The host scores every candidate spawn (your team's side in Team
+Deathmatch): out of every living enemy's sight whenever any spawn is (the same three-ray line of
+sight as the fog), as far from enemies as possible, and away from where enemies stood or fought in
+the last 7 seconds.
+
+**Bots** never target teammates and drift toward their team between fights; in King of the Hill
+they head for the live zone and hold or contest it (fighting on the way, a gun pickup only if it is
+nearer than the hill); in Gun Game they leave guns on the floor and fight at their tier gun's range.
+
 ## Game feel
 
 Presentation only: nothing here touches rules, damage or the wire protocol (numbers from
@@ -222,9 +252,12 @@ move but not fire until GO. At one minute left: a "1 MINUTE LEFT" callout, the `
 stinger and a crossfade to `final_loop`; each new match picks another track of
 `Audio.ARENA_TRACKS`. Late joiners get the phase, results and vote in the welcome.
 
-**Results** (`scripts/ui/results_screen.gd`): the winner, a podium (`podium` sprite) with the top
-three as player figures in their colours and hats, a crown and confetti for the winner, the full
-ranking, and an **award card for every player**, revealed one by one (`results` / `award` sounds).
+**Results** (`scripts/ui/results_screen.gd`): the mode's winner line (`ModeHud.winner_text`, "RED
+TEAM WINS" in TDM), a podium (`podium` sprite) with the top three as player figures in their colours
+and hats (TDM: the winning team's best three in team shades, with the final team score), a crown and
+confetti for the winner, the full ranking (by the mode's score; grouped by team in TDM, with the
+TIER column in Gun Game and POINTS in King of the Hill), and an **award card for every player**,
+revealed one by one (`results` / `award` sounds).
 Awards are computed on the host (`scripts/game/match_stats.gd`, fed by one-line hooks in the
 server) and sent in RESULTS. Every award goes to the best eligible player who has no card yet, in
 this order: MVP (most frags) · Sharpshooter (accuracy, 8+ shots) · Demolition (grenade, barrel,
@@ -233,16 +266,17 @@ Survivor (longest life, 10 s+) · Crate Smasher (props broken) · Fearless (most
 (fewest shots, under 20) · Tried (everyone else).
 
 **Map vote** (`scripts/ui/vote_screen.gd`): three maps that support the mode (map `modes`
-metadata) and fit the player count, plus Random; minimap thumbnails, live tallies with a dot per
-voter, ticks each second. Click, keys 1-4, or D-pad + A. Bots vote after 1-5 s. Ties are broken at
+metadata; other maps are never offered), those that fit the player count first, plus Random; minimap thumbnails, live tallies with a dot per
+voter, ticks each second. Click, keys 1-4, or D-pad + A. Bots vote after 1-3.5 s. Ties are broken at
 random. Every peer then rebuilds the world in place (`arena.change_map`: walls, props, pickups,
 features, lamps, decals, corpses, fog, camera limits, bot navigation) from MAP, and the server
-re-reads its props and pickups.
+re-reads its props and pickups; the game mode re-reads the map (`GameMode.map_changed`,
+`ModeView.map_changed`: hill zones, Gun Game's hidden guns).
 
 **Looks:** clients send LOOK [colour, hat] after the welcome (`--color=`, `--hat=` for a run, else
 the profile). The host's `_assign_look` grants the colour if nobody has it (a bot gives way), else
 the nearest free one, and broadcasts LOOK_SET; hats (`hat_<n>`) sit on the head. Bots get random
-hats.
+hats. In Team Deathmatch the team shade (TEAM) wins: looks carry the hat only (colour -1).
 
 **Emotes** (`scripts/game/emotes.gd`, `scripts/ui/emote_picker.gd`): Hey! · GG · Love · LOL as a
 bubble above the player for 2 s with its sound, 2.5 s cooldown; sent through the host (EMOTE) to the
@@ -280,6 +314,12 @@ the shooter's colour (`scripts/ui/gunfire_indicator.gd`).
   authority never share an array.
 - **Grenades** are simulated deterministically on every peer from the throw event (the thrower
   predicts immediately); only the host's EXPLODE decides where and when.
+- **Game modes** (ids 50–53): `MODE [state]` (the mode's state: limit, leader, team scores, tiers,
+  hill; on change at most 4 times a second, every 2 s anyway, and in the welcome with the team
+  roster), `TEAM [id, team, shade]`, `KILL_EVENT [victim, killer, events, streak, ended, frags]`
+  after each KILL, `MODE_EVENT [kind, id, value]` (level up, demoted, hill moved, team lead).
+  Snapshot flags `FLAG_BOUNTY` (32) and `FLAG_LEADER` (256) put the markers on players; bounty
+  players are always in everyone's snapshot.
 - Raise `Proto.PROTOCOL` on any wire change.
 
 ## Testing switches (after `--`)
@@ -304,7 +344,18 @@ fog-of-war filtering), `--frag-limit=<n>`, `--time-limit=<min>`, `--map=<id>`, `
 (e.g. `150,30,3`), `--screenshot=<path.png>` with `--screenshot-times=5,14,24` (windowed runs),
 `--hat=<0..12>`, `--color=<-1..7>`. Match loop lines: `[flow]` (host: phases, awards, vote options
 and result) and `[loop]` (every peer: phases, results, maps, looks, emotes; a summary at quit).
-Automated runs never write `user://settings.cfg`.
+Automated runs never write `user://settings.cfg`. `--mode` without `--frag-limit` uses the mode's
+score limit. Every peer also prints a `[mode]` line (team scores, tiers or hill points, frags,
+kill events seen, friendly-fire DAMAGE seen and seconds an owner held the wrong Gun Game gun, both
+should stay 0) and a `[mode-end]` line at each match end (compare peers); the host adds
+`[mode-host]` (blocked friendly fire, spawns picked, spawns in an enemy's sight).
+
+```sh
+# Game modes (tests keep to ports 24760-24769)
+$GODOT --headless --path . -- --host --bot --port=24760 --bots=7 --mode=koth --map=chasm --quit-after=120
+$GODOT --headless --path . -- --host --bot --port=24761 --bots=3 --mode=tdm --map=yard --time-limit=1 --quit-after=100 &
+$GODOT --headless --path . -- --join=127.0.0.1 --port=24761 --bot --name=CliA --net-sim=120,20,2 --quit-after=95
+```
 
 ```sh
 # Match loop: three full cycles (match, results, vote, rebuild) in 150 s
@@ -336,7 +387,10 @@ scripts/game/  arena.gd · match_server.gd · player.gd · bot_brain.gd · bot_n
                juice.gd · camera_rig.gd · particle_batch.gd · glow_batch.gd · casing_batch.gd
                match_flow.gd (host phases, vote) · match_loop.gd (peers) · match_stats.gd (awards)
                emotes.gd · soft_fog.gd
+scripts/game/modes/  mode.gd (GameMode: streaks, bounties, spawns hook) · ffa.gd · tdm.gd · gun.gd
+               koth.gd · spawns.gd (SpawnPicker) · mode_view.gd (every peer) · status_marker.gd
 scripts/ui/    main_menu.gd (+ menu_backdrop, player_preview, stepper, map_list) · hud.gd · hud_fx.gd
+               mode_hud.gd (mode banner, team bar, tiers, hill, scoreboard sections)
                crosshair.gd · hints.gd · ui_theme.gd · results_screen.gd · vote_screen.gd
                countdown_overlay.gd · emote_picker.gd · gunfire_indicator.gd
 tests/         pad_selftest.tscn

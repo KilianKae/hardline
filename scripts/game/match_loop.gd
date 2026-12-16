@@ -28,7 +28,8 @@ var phase_left: float:
 var _phase_end := 0.0
 ## The phase of the last FLOW (MATCH may move arena.phase first).
 var _flow_phase := -1
-## RESULTS rows (validated): [id, name, color, hat, bot, score, deaths, award, value].
+## RESULTS rows (validated, MatchStats.results_rows): [id, name, color, hat,
+## bot, kills, deaths, award, value, team, score].
 var results: Array = []
 var winner := -1
 ## Vote options (map ids, MatchFlow.RANDOM last) and player id -> option.
@@ -147,9 +148,9 @@ func _on_results(win: int, rows: Variant) -> void:
 	_hud().call("results_changed")
 
 static func _valid_row(r: Array) -> bool:
-	if r.size() != 9:
+	if r.size() != 11:
 		return false
-	var types := [TYPE_INT, TYPE_STRING, TYPE_INT, TYPE_INT, TYPE_BOOL, TYPE_INT, TYPE_INT, TYPE_INT, TYPE_FLOAT]
+	var types := [TYPE_INT, TYPE_STRING, TYPE_INT, TYPE_INT, TYPE_BOOL, TYPE_INT, TYPE_INT, TYPE_INT, TYPE_FLOAT, TYPE_INT, TYPE_INT]
 	for i in range(types.size()):
 		if typeof(r[i]) != types[i]:
 			return false
@@ -172,7 +173,7 @@ func _on_look_set(id: int, color: int, hat: int) -> void:
 	var p: Player = (arena.get("players") as Dictionary).get(id)
 	if p != null:
 		p.set_look(color, hat)
-		print("[loop] id=%d look %s color=%d hat=%d" % [Net.local_id, p.player_name, p.color_index, p.hat])
+		print("[loop] id=%d look %s color=%d hat=%d" % [Net.local_id, p.player_name, color, p.hat])
 
 func _on_emoted(id: int, emote: int) -> void:
 	var p: Player = (arena.get("players") as Dictionary).get(id)

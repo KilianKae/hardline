@@ -10,6 +10,11 @@ extends RefCounted
 ## with an error that shrinks while it tracks, and hears gunfire and
 ## explosions like a player does. It never reads the human's fog view.
 ## Skills: 0 easy, 1 normal, 2 hard (Settings.bot_skill).
+##
+## Game modes (ModeView): never targets teammates and drifts toward them in
+## Team Deathmatch; in King of the Hill it heads for the live zone and holds
+## or contests it, fighting on the way; in Gun Game it leaves guns on the
+## floor and fights at its tier gun's range.
 
 const EASY := 0
 const NORMAL := 1
@@ -100,6 +105,11 @@ var _prev_pos := Vector2.ZERO
 var _vel := Vector2.ZERO
 var _barrel: Prop
 var _barrel_timer := 0.0
+
+# King of the Hill: the zone it holds and the spot it is heading for there.
+var _hill_area := Rect2()
+var _hill_goal := Vector2.INF
+var _hill_until := 0.0
 
 # Aim.
 var _aim_want := Vector2.ZERO
@@ -196,7 +206,7 @@ func _perceive(me: Player, delta: float) -> void:
 	var best: Player = null
 	var best_score := INF
 	for p: Player in me.arena.call("all_players"):
-		if p == me or not p.alive or p.host_hidden:
+		if p == me or not p.alive or p.host_hidden or _ally(me, p):
 			continue
 		var d := eye.distance_to(p.global_position)
 		if d > float(VIEW[skill]) or not _in_sight(space, eye, p.global_position):
@@ -270,7 +280,8 @@ func _heard_shooter(me: Player) -> Vector2:
 		var n: Array = noises[i]
 		if now - float(n[0]) > 0.6:
 			break
-		if int(n[2]) != me.id and int(n[2]) >= 0 and me.global_position.distance_to(n[1]) < 1500.0:
+		if int(n[2]) != me.id and int(n[2]) >= 0 and me.global_position.distance_to(n[1]) < 1500.0 \
+				and not _ally_id(me, int(n[2])):
 			return n[1]
 	return Vector2.INF
 
@@ -335,6 +346,7 @@ func _fight(me: Player, delta: float, out: Dictionary) -> void:
 	var in_range := dist < float(FIRE_RANGE[me.weapon])
 	out.fire = _react <= 0.0 and (_shootable or barrel != null) and in_range and on_target and _trigger > 0.0
 	out.move = _fight_move(me, to, dist, delta)
+	_hold_hill(me, delta, out)
 	if me.hp <= int(LOW_HP[skill]):
 		var heal := _nearest_pickup(me, ["h", "a"], 1400.0)
 		if heal != null:
@@ -458,8 +470,18 @@ func _roam(me: Player, delta: float, out: Dictionary) -> void:
 	var goal: Vector2
 	var lost := _time - _last_seen
 	var errand := _urgent_pickup(me)
+	var hill := _hill_spot(me)
+	if errand != null and hill != Vector2.INF and me.hp > int(LOW_HP[skill]) \
+			and eye.distance_to(errand.global_position) > eye.distance_to(hill):
+		errand = null  # King of the Hill: a gun on the way, not a detour
 	if errand != null:
 		goal = errand.global_position  # patch up or arm up before hunting anyone
+	elif hill != Vector2.INF:
+		goal = hill  # King of the Hill: the zone first, watching where enemies were
+		if _target != null and lost < MEMORY and _target.alive:
+			look = _seen_pos
+		elif _threat != Vector2.INF and _time - _threat_time < 2.5:
+			look = _threat
 	elif _target != null and lost < MEMORY and _target.alive:
 		# Hunt: where it was last seen, a little further along its way.
 		goal = _seen_pos + _seen_vel * clampf(lost, 0.0, 0.8)
@@ -568,10 +590,19 @@ func _pick_goal(me: Player) -> void:
 			best_score = score
 			_goal = spot
 			_goal_pickup = -1
+	var mate := _teammate_spot(me)
+	if mate != Vector2.INF and eye.distance_to(mate) > 220.0:
+		var score := 1000.0 / (eye.distance_to(mate) + 250.0) * _rng.randf_range(0.6, 1.4)
+		if score > best_score:
+			_goal = mate
+			_goal_pickup = -1
 	_goal_timer = _rng.randf_range(6.0, 11.0)
 
 ## How much it wants a pickup kind right now (0 = not at all).
 func _want(me: Player, kind: String) -> float:
+	var modes := _modes(me)
+	if modes != null and not modes.allows_pickup(kind):
+		return 0.0  # Gun Game: guns stay on the floor
 	match kind:
 		"h":
 			if me.hp >= Player.MAX_HP:
@@ -627,6 +658,66 @@ func _nearest_pickup(me: Player, kinds: Array, max_d: float) -> Pickup:
 				best_d = d
 				best = k
 	return best
+
+# --- Game modes ------------------------------------------------------------------
+
+func _modes(me: Player) -> ModeView:
+	return me.arena.get("modes") as ModeView
+
+func _ally(me: Player, p: Player) -> bool:
+	return _ally_id(me, p.id)
+
+func _ally_id(me: Player, pid: int) -> bool:
+	var modes := _modes(me)
+	return modes != null and modes.allies(me.id, pid)
+
+## King of the Hill: a spot inside the live zone (a new one every few
+## seconds, so it keeps moving on it); INF in other modes.
+func _hill_spot(me: Player) -> Vector2:
+	var modes := _modes(me)
+	var r := modes.hill_rect() if modes != null else Rect2()
+	if not r.has_area():
+		_hill_area = Rect2()
+		return Vector2.INF
+	if r != _hill_area or _time > _hill_until or _hill_goal == Vector2.INF:
+		_hill_area = r
+		_hill_until = _time + _rng.randf_range(1.5, 3.5)
+		var nav: BotNav = me.arena.call("bot_nav")
+		var inner := r.grow(-24.0)
+		_hill_goal = r.get_center()
+		for _i in range(6):
+			var spot := inner.position + Vector2(_rng.randf() * inner.size.x, _rng.randf() * inner.size.y)
+			if nav.walkable(BotNav.tile_of(spot)):
+				_hill_goal = spot
+				break
+	return _hill_goal
+
+## While fighting in King of the Hill: off the hill, fight on the way to it;
+## on it, keep strafing without stepping off.
+func _hold_hill(me: Player, delta: float, out: Dictionary) -> void:
+	var spot := _hill_spot(me)
+	if spot == Vector2.INF:
+		return
+	var eye := me.global_position
+	if not _hill_area.has_point(eye):
+		out.move = _follow(me, spot, delta)
+	elif not _hill_area.grow(-16.0).has_point(eye + (out.move as Vector2) * 48.0):
+		out.move = _steer(me, (spot - eye).normalized())
+
+## Team Deathmatch: a spot next to a teammate it can see (it drifts toward
+## its team between fights); INF without one.
+func _teammate_spot(me: Player) -> Vector2:
+	var modes := _modes(me)
+	if modes == null or modes.team_of(me.id) == GameMode.NO_TEAM:
+		return Vector2.INF
+	var mates: Array[Player] = []
+	for p: Player in me.arena.call("all_players"):
+		if p != me and p.alive and not p.host_hidden and modes.allies(me.id, p.id):
+			mates.append(p)
+	if mates.is_empty():
+		return Vector2.INF
+	var mate := mates[_rng.randi() % mates.size()]
+	return mate.global_position + Vector2.RIGHT.rotated(_rng.randf() * TAU) * 110.0
 
 # --- Moving ----------------------------------------------------------------------
 
