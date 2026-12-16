@@ -50,10 +50,19 @@ const SWITCH_DELAY := [2.0, 1.2, 0.8]
 const HEAR := 1200.0
 ## Seconds a lost target is still hunted.
 const MEMORY := 3.0
-## Distance the bot tries to fight at, per weapon.
-const PREFERRED_RANGE := [380.0, 300.0, 170.0, 650.0]
+## Per weapon (pistol, SMG, shotgun, sniper, burst, launcher, rocket): the
+## range it likes to fight at, and the furthest it shoots from, px.
+const PREFERRED_RANGE := [380.0, 300.0, 170.0, 650.0, 420.0, 380.0, 400.0]
 ## It only pulls the trigger inside this distance, per weapon.
-const FIRE_RANGE := [1000.0, 750.0, 430.0, 1400.0]
+const FIRE_RANGE := [1000.0, 750.0, 430.0, 1400.0, 950.0, 560.0, 950.0]
+## Chance to dash aside from a rocket or launcher grenade coming its way.
+const MISSILE_DODGE := [0.0, 0.35, 0.6]
+## Chance (per incoming bullet) a hard bot times a dash so its i-frames take it.
+const IFRAME_DODGE := [0.0, 0.0, 0.25]
+## Power-ups and the power weapon: how much it wants them, and how far
+## ahead of the spawn it sets off (hard bots time them).
+const POWER_WANT := [1.5, 2.5, 3.5]
+const POWER_EARLY := [-1.0, 0.0, 2.0]
 const SIGHT_MASK := 1
 const SHOOT_MASK := 1 | 2
 const WAYPOINT_REACH := 22.0
@@ -117,6 +126,8 @@ var _switch_cd := 0.0
 var _throw_cd := 0.0
 var _last_hp := Player.MAX_HP
 var _dodge := false
+var _dodged := {}  # missile instance id -> true (decided once)
+var _bullet_cd := 0.0
 var _threat := Vector2.INF
 var _threat_time := -100.0
 
@@ -150,6 +161,8 @@ func think(me: Player, delta: float) -> Dictionary:
 	if _dodge:
 		_dodge_dash(me, out)
 	_avoid_grenades(me, out)
+	_avoid_missiles(me, out)
+	_iframe_dash(me, out)
 	_apply_aim(me, delta, out)
 	_last_move = out.move
 	return out
@@ -181,6 +194,7 @@ func _tick_timers(delta: float) -> void:
 	_switch_cd = maxf(0.0, _switch_cd - delta)
 	_throw_cd = maxf(0.0, _throw_cd - delta)
 	_flinch = maxf(0.0, _flinch - delta)
+	_bullet_cd = maxf(0.0, _bullet_cd - delta)
 	_goal_timer -= delta
 	_barrel_timer -= delta
 
@@ -322,8 +336,13 @@ func _fight(me: Player, delta: float, out: Dictionary) -> void:
 	_choose_weapon(me, dist, out)
 	# Aim: the reachable part of the target, led by its own aim lag; or a
 	# barrel next to it.
+	# Projectiles take time: lead the target by the flight (skill-scaled).
+	var w := me.weapon
+	var flight := dist / float(Weapons.def(w).speed)
 	var aim_at := (_shot_point if _shootable else _target.global_position) \
-		+ _vel * (float(LEAD[skill]) / float(AIM_RATE[skill]))
+		+ _vel * (float(LEAD[skill]) / float(AIM_RATE[skill]) + flight * float(LEAD[skill]))
+	if w == Weapons.ROCKET:
+		aim_at = _target.global_position + _vel * flight * float(LEAD[skill])  # at its feet
 	var barrel := _barrel_near(me)
 	if barrel != null and not _shootable:
 		aim_at = barrel.global_position
@@ -332,9 +351,20 @@ func _fight(me: Player, delta: float, out: Dictionary) -> void:
 	var want_dir := (aim_at - eye).angle()
 	var tolerance := atan2(Player.RADIUS * 1.6, dist) + deg_to_rad(float(AIM_ERROR[skill])) * _error_scale() + 0.04
 	var on_target := absf(angle_difference(me.aim, want_dir)) < tolerance
-	var in_range := dist < float(FIRE_RANGE[me.weapon])
-	out.fire = _react <= 0.0 and (_shootable or barrel != null) and in_range and on_target and _trigger > 0.0
+	var in_range := dist < float(FIRE_RANGE[w])
+	# A launcher grenade bounces round cover: no clear line needed.
+	var line := _shootable or barrel != null or w == Weapons.LAUNCHER
+	if Weapons.charge(w) > 0.0:
+		# The sniper holds the trigger through its charge, no bursts.
+		out.fire = _react <= 0.0 and line and in_range and (on_target or me.charge > 0.0)
+	else:
+		out.fire = _react <= 0.0 and line and in_range and on_target and _trigger > 0.0
+	if out.fire and Weapons.is_missile(w) and not _blast_clear(me, dist):
+		out.fire = false  # the blast would take us too
 	out.move = _fight_move(me, to, dist, delta)
+	var power := _power_goal(me)
+	if power != Vector2.INF and eye.distance_to(power) < 320.0:
+		out.move = _follow(me, power, delta)  # grab it mid-fight
 	if me.hp <= int(LOW_HP[skill]):
 		var heal := _nearest_pickup(me, ["h", "a"], 1400.0)
 		if heal != null:
@@ -381,12 +411,16 @@ func _choose_weapon(me: Player, dist: float, out: Dictionary) -> void:
 		return
 	var order: Array
 	if dist < 230.0:
-		order = [Weapons.SHOTGUN, Weapons.SMG, Weapons.PISTOL, Weapons.RIFLE]
+		order = [Weapons.SHOTGUN, Weapons.SMG, Weapons.BURST, Weapons.PISTOL, Weapons.LAUNCHER, Weapons.RIFLE]
 	elif dist < 500.0:
-		order = [Weapons.SMG, Weapons.RIFLE, Weapons.PISTOL, Weapons.SHOTGUN] if dist > 340.0 \
-			else [Weapons.SMG, Weapons.SHOTGUN, Weapons.RIFLE, Weapons.PISTOL]
+		if not _shootable and dist > 250.0:
+			order = [Weapons.LAUNCHER, Weapons.ROCKET, Weapons.BURST, Weapons.SMG, Weapons.PISTOL]
+		elif dist > 340.0:
+			order = [Weapons.ROCKET, Weapons.BURST, Weapons.SMG, Weapons.RIFLE, Weapons.LAUNCHER, Weapons.PISTOL, Weapons.SHOTGUN]
+		else:
+			order = [Weapons.ROCKET, Weapons.SMG, Weapons.SHOTGUN, Weapons.BURST, Weapons.LAUNCHER, Weapons.RIFLE, Weapons.PISTOL]
 	else:
-		order = [Weapons.RIFLE, Weapons.PISTOL, Weapons.SMG]
+		order = [Weapons.RIFLE, Weapons.ROCKET, Weapons.BURST, Weapons.PISTOL, Weapons.SMG]
 	var pick := -1
 	for w: int in order:
 		if me.clip[w] > 0:
@@ -400,6 +434,17 @@ func _choose_weapon(me: Player, dist: float, out: Dictionary) -> void:
 	if pick >= 0 and pick != me.weapon and not (me.clip[me.weapon] > 0 and me.clip[pick] <= 0):
 		out.slot = pick
 		_switch_cd = float(SWITCH_DELAY[skill])
+
+## A rocket or launcher grenade fired now would burst far enough away: the
+## target is out of the blast and no wall or crate stands close in front.
+func _blast_clear(me: Player, dist: float) -> bool:
+	var safe := float(Weapons.def(me.weapon).radius) + Player.RADIUS + 30.0
+	if dist < safe:
+		return false
+	var eye := me.global_position
+	var ahead := eye + Vector2.RIGHT.rotated(me.aim) * safe
+	var space := me.get_world_2d().direct_space_state
+	return space.intersect_ray(PhysicsRayQueryParameters2D.create(eye, ahead, SHOOT_MASK)).is_empty()
 
 ## A standing barrel by the target, clear to shoot from here and far enough
 ## from us (checked a few times a second).
@@ -458,8 +503,11 @@ func _roam(me: Player, delta: float, out: Dictionary) -> void:
 	var goal: Vector2
 	var lost := _time - _last_seen
 	var errand := _urgent_pickup(me)
+	var power := _power_goal(me)
 	if errand != null:
 		goal = errand.global_position  # patch up or arm up before hunting anyone
+	elif power != Vector2.INF:
+		goal = power  # a power-up or the rocket launcher is (about to be) up
 	elif _target != null and lost < MEMORY and _target.alive:
 		# Hunt: where it was last seen, a little further along its way.
 		goal = _seen_pos + _seen_vel * clampf(lost, 0.0, 0.8)
@@ -504,7 +552,8 @@ func _roam_weapons(me: Player, out: Dictionary) -> void:
 			out.slot = other
 			_switch_cd = float(SWITCH_DELAY[skill])
 			return
-	for best: int in [Weapons.SMG, Weapons.RIFLE, Weapons.SHOTGUN, Weapons.PISTOL]:
+	for best: int in [Weapons.ROCKET, Weapons.BURST, Weapons.SMG, Weapons.RIFLE, Weapons.SHOTGUN, Weapons.LAUNCHER,
+			Weapons.PISTOL]:
 		if me.clip[best] > 0:
 			if best != w:
 				out.slot = best
@@ -592,7 +641,10 @@ func _want(me: Player, kind: String) -> float:
 	return 0.4 * (1.0 - me.ammo[w] / float(cap))
 
 func _only_pistol(me: Player) -> bool:
-	return not (me.owns(Weapons.SMG) or me.owns(Weapons.SHOTGUN) or me.owns(Weapons.RIFLE))
+	for w in range(Weapons.COUNT):
+		if w != Weapons.PISTOL and me.owns(w):
+			return false
+	return true
 
 ## A spot worth sweeping: spawns, pickup pads, the middle.
 func _hot_spot(me: Player) -> Vector2:
@@ -614,8 +666,40 @@ func _urgent_pickup(me: Player) -> Pickup:
 		if heal != null:
 			return heal
 	if _only_pistol(me):
-		return _nearest_pickup(me, ["m", "s", "r"], 1100.0)
+		return _nearest_pickup(me, ["m", "s", "r", "b", "n"], 1100.0)
 	return null
+
+## Where a power-up or the rocket launcher is worth going now: on its pad
+## and near enough (easy bots only when close), or (hard bots) about to
+## spawn by the time it gets there. INF when none.
+func _power_goal(me: Player) -> Vector2:
+	var arsenal: Arsenal = me.arena.get("arsenal")
+	if arsenal == null or not me.arena.call("match_running"):
+		return Vector2.INF
+	var pu := arsenal.powerups
+	var eye := me.global_position
+	var best := Vector2.INF
+	var best_score := 0.0
+	for slot: int in [Powerups.SLOT_WEAPON, Powerups.SLOT_POWERUP]:
+		var pos := pu.pad_position(slot)
+		if pos == Vector2.INF:
+			continue
+		if slot == Powerups.SLOT_WEAPON and me.clip[Weapons.ROCKET] > 0:
+			continue
+		if slot == Powerups.SLOT_POWERUP and pu.kind_of(me.id) >= 0:
+			continue
+		var d := eye.distance_to(pos)
+		var eta := pu.eta(slot)
+		var reach := 900.0 if skill == EASY else 2400.0
+		if eta < 0.0 or d > reach:
+			continue
+		if eta > 0.0 and eta > d / Player.SPEED + float(POWER_EARLY[skill]):
+			continue
+		var score := float(POWER_WANT[skill]) * 1000.0 / (d + 250.0)
+		if score > best_score:
+			best_score = score
+			best = pos
+	return best
 
 func _nearest_pickup(me: Player, kinds: Array, max_d: float) -> Pickup:
 	var best: Pickup = null
@@ -749,6 +833,72 @@ func _avoid_grenades(me: Player, out: Dictionary) -> void:
 		if skill > EASY and d < 150.0 and me.dash_cooldown <= 0.0 and dir != Vector2.ZERO:
 			out.dash = true
 		return
+
+## Rockets and launcher grenades coming its way: a sideways dash (normal and
+## hard bots, decided once per missile), or running from a grenade nearby.
+func _avoid_missiles(me: Player, out: Dictionary) -> void:
+	if skill == EASY:
+		return
+	var arsenal: Arsenal = me.arena.get("arsenal")
+	if arsenal == null:
+		return
+	var eye := me.global_position
+	for m: Missile in arsenal.missiles():
+		if m.shooter == me.id and m.weapon == Weapons.ROCKET:
+			continue
+		var radius := float(Weapons.def(m.weapon).radius)
+		var to := eye - m.position
+		var v := m.velocity
+		var speed := v.length()
+		var danger := false
+		var side := Vector2.ZERO
+		if m.weapon == Weapons.ROCKET and speed > 1.0:
+			var dir := v / speed
+			var along := to.dot(dir)
+			var off := to.cross(dir)
+			danger = along > 0.0 and along / speed < 0.55 and absf(off) < radius * 0.8
+			# Away from the line, on the side it already is.
+			var sgn := signf(off) if absf(off) > 1.0 else (1.0 if _rng.randf() < 0.5 else -1.0)
+			side = dir.orthogonal() * sgn
+		elif m.weapon == Weapons.LAUNCHER:
+			danger = to.length() < radius + 40.0
+			side = to.normalized() if to.length() > 1.0 else Vector2.RIGHT.rotated(_rng.randf() * TAU)
+		if not danger:
+			continue
+		var key := m.get_instance_id()
+		if not _dodged.has(key):
+			_dodged[key] = _rng.randf() < float(MISSILE_DODGE[skill])
+			if _dodged.size() > 32:
+				_dodged.erase(_dodged.keys()[0])
+		var dir2 := _steer(me, side)
+		if dir2 == Vector2.ZERO:
+			dir2 = _steer(me, -side)
+		if dir2 == Vector2.ZERO:
+			return
+		out.move = dir2
+		if _dodged[key] and me.dash_cooldown <= 0.0:
+			out.dash = true
+		return
+
+## Hard bots now and then dash just as a bullet arrives, so their dash
+## i-frames take it.
+func _iframe_dash(me: Player, out: Dictionary) -> void:
+	if IFRAME_DODGE[skill] <= 0.0 or me.dash_cooldown > 0.0 or _bullet_cd > 0.0 or out.dash:
+		return
+	var arsenal: Arsenal = me.arena.get("arsenal")
+	if arsenal == null:
+		return
+	var t := arsenal.projectiles.threat(me, Player.RADIUS + 6.0, 0.12)
+	if t.is_empty():
+		return
+	_bullet_cd = 0.5
+	if _rng.randf() >= float(IFRAME_DODGE[skill]):
+		return
+	var dir: Vector2 = t[1]
+	var aside := _steer(me, dir.orthogonal() * (1.0 if _rng.randf() < 0.5 else -1.0))
+	if aside != Vector2.ZERO:
+		out.move = aside
+		out.dash = true
 
 # --- Aim -------------------------------------------------------------------------
 

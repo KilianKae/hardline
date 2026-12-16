@@ -1,11 +1,11 @@
 class_name MatchServer
 extends RefCounted
 ## Host-only authority, fed only by messages (its own player's come through
-## the Net loopback). Like Dunewatch: owners move and aim themselves and
-## report their shots; the host validates every report at this boundary
-## (life, rate, ammo, origin, ray-vs-position history, line of sight),
-## then owns damage, kills, respawns, pickups, props, grenades, explosions
-## and the match clock, and publishes 20 Hz snapshots.
+## the Net loopback). Like Dunewatch: owners move and aim themselves, fly
+## their bullets and report shots and hits; the host validates every report
+## at this boundary (shots, hits, missiles, power-ups: ArsenalServer), then
+## owns damage, kills, respawns, pickups, props, grenades, explosions and
+## the match clock, and publishes 20 Hz snapshots.
 
 enum Phase { PLAYING, ENDED }
 
@@ -13,7 +13,6 @@ const SNAP_INTERVAL := 0.05
 const RESPAWN_DELAY := 3.0
 const END_DELAY := 10.0
 const HISTORY := 1.0
-const HIT_SLACK := 30.0
 const ORIGIN_SLACK := 120.0
 const MOVE_RATE := Player.SPEED * 1.3 + 110.0
 const MOVE_CAP := 420.0
@@ -46,7 +45,7 @@ class Rec:
 	var flags := 0
 	var ammo := Weapons.start_ammo()
 	var clip := Weapons.start_clips()
-	var last_shot := PackedFloat32Array([0, 0, 0, 0])
+	var last_shot := Weapons.per_weapon(0.0)
 	var weapon_since := 0.0
 	var last_resync := -10.0
 	## Fog of war: target id -> last time this player could see it.
@@ -56,8 +55,6 @@ class Rec:
 	var deaths := 0
 	var respawn_at := 0.0
 	var history: Array = []  # [time, pos]
-	var tokens := PackedFloat32Array([3, 3, 3, 3])
-	var token_time := PackedFloat32Array([0, 0, 0, 0])
 	var last_seq := -1
 	var last_state_time := 0.0
 	var budget := MOVE_CAP
@@ -80,10 +77,13 @@ var _snap_seq := 0
 var _snap_timer := 0.0
 var _explosions: Array = []  # [due, pos, radius, damage, source, kind, gid]
 var rejected := 0
+## Shots, hits, missiles, spawn shields, i-frames, power pads (arsenal_server.gd).
+var arsenal: ArsenalServer
 
 func _init(arena_node: Node, map_data: MapData) -> void:
 	arena = arena_node
 	map = map_data
+	arsenal = ArsenalServer.new(self, arena_node, map_data)
 	frag_limit = Settings.frag_limit
 	time_left = Settings.time_limit_min * 60.0
 	for p: Prop in arena.get("props"):
@@ -100,7 +100,8 @@ func handle(from: int, msg: Array) -> void:
 	match int(msg[0]):
 		Proto.HELLO: _on_hello(from, str(msg[2]))
 		Proto.STATE: _on_state(from, msg)
-		Proto.SHOT: _on_shot(from, msg)
+		Proto.SHOT: arsenal.on_shot(from, msg)
+		Proto.HIT: arsenal.on_hit(from, msg)
 		Proto.THROW: _on_throw(from, msg)
 		Proto.RELOAD: _on_reload(from, msg)
 
@@ -236,7 +237,8 @@ func _on_state(from: int, msg: Array) -> void:
 	# allowed, pits and low cover only in the air.
 	var move := Traversal.host_check(map, rec.pos, pos, (int(msg[6]) & Proto.FLAG_AIR) != 0, rec.air_link)
 	var link: int = move[1] if move.size() == 2 else -1
-	var rate := maxf(MOVE_RATE, Traversal.air_rate(map, link)) if link >= 0 else MOVE_RATE
+	var walk := MOVE_RATE * arsenal.move_scale(rec)
+	var rate := maxf(walk, Traversal.air_rate(map, link)) if link >= 0 else walk
 	var cap := maxf(MOVE_CAP, Traversal.air_cap(map, link)) if link >= 0 else MOVE_CAP
 	rec.budget = minf(cap, rec.budget + (t - rec.last_state_time) * rate)
 	rec.last_state_time = t
@@ -253,100 +255,14 @@ func _on_state(from: int, msg: Array) -> void:
 	if Weapons.valid_id(w) and w != rec.weapon and Weapons.owns(rec.clip[w], rec.ammo[w]):
 		rec.weapon = w
 		rec.weapon_since = t
-	rec.flags = int(msg[6]) & (Proto.FLAG_DASH | Proto.FLAG_RELOAD) | (Proto.FLAG_AIR if link >= 0 else 0)
+	rec.flags = int(msg[6]) & (Proto.FLAG_DASH | Proto.FLAG_RELOAD | Proto.FLAG_CHARGE) | (Proto.FLAG_AIR if link >= 0 else 0)
+	arsenal.on_state(rec, int(msg[6]), t)
 	_record(rec, t)
 
 func _record(rec: Rec, t: float) -> void:
 	rec.history.append([t, rec.pos])
 	while rec.history.size() > 2 and float(rec.history[0][0]) < t - HISTORY:
 		rec.history.pop_front()
-
-func _on_shot(from: int, msg: Array) -> void:
-	var rec: Rec = players.get(from)
-	if rec == null or not rec.alive or int(msg[1]) != rec.life or phase != Phase.PLAYING:
-		return
-	var w: int = msg[2]
-	if not Weapons.valid_id(w):
-		_reject("shot: unknown weapon")
-		return
-	var d := Weapons.def(w)
-	var origin: Vector2 = msg[3]
-	var angles: PackedFloat32Array = msg[4]
-	var ends: PackedFloat32Array = msg[5]
-	var hits: Array = msg[6]
-	var pellets: int = d.pellets
-	if angles.size() != pellets or ends.size() != pellets or hits.size() > pellets:
-		_reject("shot: pellet count")
-		return
-	if origin.distance_to(rec.pos) > ORIGIN_SLACK:
-		_reject("shot: origin too far from player")
-		return
-	# Rate: a bucket of three, refilled at the weapon's rate (network jitter
-	# bunches shots up, the long-run rate stays capped).
-	var t := now()
-	rec.tokens[w] = minf(3.0, rec.tokens[w] + (t - rec.token_time[w]) / float(d.rate))
-	rec.token_time[w] = t
-	if rec.tokens[w] < 0.9:
-		_reject("shot: faster than fire rate")
-		return
-	rec.tokens[w] -= 1.0
-	if rec.clip[w] <= 0:
-		_reject("shot: empty magazine")
-		_resync(rec)
-		return
-	rec.clip[w] -= 1
-	rec.last_shot[w] = t
-	var range_px: float = d.range
-	var clean_ends := PackedFloat32Array()
-	for e in ends:
-		clean_ends.append(clampf(e, 0.0, range_px))
-	var player_damage := {}
-	var prop_damage := {}
-	var used := {}
-	for h: Variant in hits:
-		if not h is Array or (h as Array).size() != 3:
-			continue
-		var hit: Array = h
-		if typeof(hit[0]) != TYPE_INT or typeof(hit[1]) != TYPE_INT or typeof(hit[2]) != TYPE_INT:
-			continue
-		var pellet: int = hit[2]
-		if pellet < 0 or pellet >= pellets or used.has(pellet):
-			continue
-		used[pellet] = true
-		var dir := Vector2.RIGHT.rotated(angles[pellet])
-		var seg_end := origin + dir * minf(range_px, clean_ends[pellet] + Player.RADIUS + HIT_SLACK)
-		if int(hit[0]) == 0:
-			var target: Rec = players.get(int(hit[1]))
-			if target == null or not target.alive or target.id == from:
-				continue
-			if _ray_meets_history(origin, seg_end, target):
-				player_damage[target.id] = int(player_damage.get(target.id, 0)) + int(d.damage)
-		elif int(hit[0]) == 1:
-			var pid: int = hit[1]
-			if pid < 0 or pid >= _props.size() or not _props[pid].alive:
-				continue
-			var prop: Prop = arena.get("props")[pid]
-			var closest := Geometry2D.get_closest_point_to_segment(prop.global_position, origin, seg_end)
-			if closest.distance_to(prop.global_position) <= prop.radius() + HIT_SLACK and _clear(origin, closest):
-				prop_damage[pid] = int(prop_damage.get(pid, 0)) + int(d.damage)
-	Net.broadcast([Proto.SHOT_FX, from, w, origin, angles, clean_ends], false, from)
-	for id: int in player_damage:
-		apply_damage(players[id], from, player_damage[id], w)
-	for pid: int in prop_damage:
-		damage_prop(pid, int(prop_damage[pid] * PROP_DAMAGE_SCALE), from)
-
-## Lag tolerance: the shooter saw the target up to ~interp delay + latency
-## in the past, so the ray may meet any position of the last second, as
-## long as walls do not stand between.
-func _ray_meets_history(a: Vector2, b: Vector2, target: Rec) -> bool:
-	var samples: Array = target.history.duplicate()
-	samples.append([now(), target.pos])
-	for s: Array in samples:
-		var p: Vector2 = s[1]
-		var c := Geometry2D.get_closest_point_to_segment(p, a, b)
-		if c.distance_to(p) <= Player.RADIUS + HIT_SLACK and _clear(a, c):
-			return true
-	return false
 
 func _clear(a: Vector2, b: Vector2) -> bool:
 	if a.distance_squared_to(b) < 1.0:
@@ -408,9 +324,14 @@ func _on_throw(from: int, msg: Array) -> void:
 func apply_damage(victim: Rec, attacker: int, amount: int, source: int) -> void:
 	if not victim.alive or phase != Phase.PLAYING or amount <= 0:
 		return
-	var absorbed := mini(victim.armor, roundi(amount * 2.0 / 3.0))
+	# Spawn shield (-1: nothing lands) and overshield (takes its share first;
+	# the hit still counts, for the shooter's feedback).
+	var left := arsenal.absorb(victim, amount)
+	if left < 0:
+		return
+	var absorbed := mini(victim.armor, roundi(left * 2.0 / 3.0))
 	victim.armor -= absorbed
-	victim.hp -= amount - absorbed
+	victim.hp -= left - absorbed
 	Net.broadcast([Proto.DAMAGE, victim.id, attacker, amount, maxi(0, victim.hp), victim.armor])
 	if victim.hp <= 0:
 		_kill(victim, attacker, source)
@@ -444,9 +365,17 @@ func damage_prop(pid: int, amount: int, attacker: int) -> void:
 				attacker, 1, -1])
 	Net.broadcast([Proto.PROP, pid, s.hp, s.alive])
 
+## A blast (Weapons.BLAST_*): `damage` at the centre down to the kind's edge
+## damage at `radius`, a share on the thrower; `gid` names the grenade or
+## missile it ends.
+func explode(pos: Vector2, radius: float, damage: int, source: int, kind: int, gid: int) -> void:
+	_explode(pos, radius, damage, source, kind, gid)
+
 func _explode(pos: Vector2, radius: float, damage: int, source: int, kind: int, gid: int) -> void:
 	Net.broadcast([Proto.EXPLODE, pos, radius, gid, kind])
-	var weapon := Weapons.GRENADE if kind == 0 else Weapons.BARREL
+	var blast := Weapons.blast(kind)
+	var weapon: int = blast[0]
+	var edge := mini(int(blast[1]), damage)
 	for r: Rec in players.values():
 		if not r.alive:
 			continue
@@ -454,9 +383,9 @@ func _explode(pos: Vector2, radius: float, damage: int, source: int, kind: int, 
 		if d > radius + Player.RADIUS or not _clear(pos, r.pos):
 			continue
 		var k := clampf(1.0 - maxf(0.0, d - Player.RADIUS) / radius, 0.0, 1.0)
-		var dmg := maxi(8, roundi(damage * pow(k, 0.7)))
+		var dmg := roundi(edge + (damage - edge) * pow(k, 0.7))
 		if r.id == source:
-			dmg = roundi(dmg * 0.6)
+			dmg = roundi(dmg * float(blast[2]))
 		apply_damage(r, source, dmg, weapon)
 	var props: Array = arena.get("props")
 	for pid in range(props.size()):
@@ -495,6 +424,7 @@ func tick(delta: float) -> void:
 	for e: Array in due:
 		_explosions.erase(e)
 		_explode(e[1], e[2], e[3], e[4], e[5], e[6])
+	arsenal.tick(t, delta)
 	_snap_timer -= delta
 	if _snap_timer <= 0.0:
 		_snap_timer += SNAP_INTERVAL
@@ -507,7 +437,8 @@ func _snapshot(t: float) -> void:
 	_snap_seq += 1
 	var rows := {}
 	for r: Rec in players.values():
-		rows[r.id] = [r.id, r.pos, r.aim, r.weapon, r.flags | (Proto.FLAG_ALIVE if r.alive else 0), maxi(0, r.hp), r.armor]
+		rows[r.id] = [r.id, r.pos, r.aim, r.weapon, r.flags | arsenal.flags_of(r) | (Proto.FLAG_ALIVE if r.alive else 0),
+			maxi(0, r.hp), r.armor]
 	for viewer: Rec in players.values():
 		if viewer.bot:
 			continue  # host bots live in the host's world: nothing to send
@@ -518,7 +449,7 @@ func _snapshot(t: float) -> void:
 		Net.send_to(viewer.id, [Proto.SNAP, _snap_seq, t, mine, time_left], false)
 
 func _sees(viewer: Rec, target: Rec, t: float) -> bool:
-	if viewer == target or not target.alive or not arena.get("fog_enabled"):
+	if viewer == target or not target.alive or not arena.get("fog_enabled") or arsenal.always_seen(target):
 		return true
 	if _line_of_sight(viewer.pos, target.pos):
 		viewer.seen[target.id] = t
@@ -540,7 +471,7 @@ func _respawn(r: Rec) -> void:
 	r.armor = 0
 	r.ammo = Weapons.start_ammo()
 	r.clip = Weapons.start_clips()
-	r.last_shot = PackedFloat32Array([0, 0, 0, 0])
+	r.last_shot = Weapons.per_weapon(0.0)
 	r.weapon_since = now()
 	r.seen.clear()
 	r.grenades = Weapons.GRENADE_START
@@ -552,7 +483,6 @@ func _respawn(r: Rec) -> void:
 	r.last_state_time = now()
 	r.last_seq = -1
 	r.respawn_at = 0.0
-	r.tokens = PackedFloat32Array([3, 3, 3, 3])
 	# Only the owner (and the host's own view) learns where it spawned.
 	for other: Rec in players.values():
 		if other.bot:

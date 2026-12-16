@@ -43,17 +43,20 @@ var hud: Node  # hud.gd
 var fog: Fog
 ## Presentation only: effects, camera juice, callouts (juice.gd).
 var juice: Juice
+## Projectiles, missiles, power pads and power-ups (arsenal.gd).
+var arsenal: Arsenal
 
 var _grenades := {}   # gid -> Grenade
 var _predicted := {}  # token -> Grenade (own throws not confirmed yet)
 var _clock_offset := 0.0
 var _clock_ready := false
 var _elapsed := 0.0
-var _shots_fired := 0
 var _hits_confirmed := 0
 var _kills_seen := 0
 var _snaps := 0
 var _snap_rows := 0
+## Kills per source (weapon id, grenade, barrel) for the test summary.
+var _kills_by := {}
 ## Recent gunfire and explosions bots can hear: [time, pos, source_id].
 var _noises: Array = []
 var _nav: BotNav
@@ -82,6 +85,8 @@ func _ready() -> void:
 	juice = Juice.new()
 	juice.setup(self)
 	add_child(juice)
+	arsenal = Arsenal.new().setup(self)
+	add_child(arsenal)
 	hud = preload("res://scripts/ui/hud.gd").new()
 	hud.set("arena", self)
 	add_child(hud)
@@ -170,7 +175,8 @@ func recent_noises() -> Array:
 		_noises.pop_front()
 	return _noises
 
-func _noise(pos: Vector2, source: int) -> void:
+## Gunfire (source: the shooter) or an explosion (-1) bots can hear.
+func noise(pos: Vector2, source: int) -> void:
 	_noises.append([Net.now(), pos, source])
 	if _noises.size() > 64:
 		_noises.pop_front()
@@ -241,9 +247,16 @@ func _print_summary() -> void:
 	var lp := local_player
 	print("[summary] rows_per_snap=%.2f id=%d role=%s players=%d kills=%d deaths=%d shots=%d confirmed_hits=%d kill_events=%d rejected=%d dropped=%d alive=%s" % [
 		_snap_rows / maxf(1.0, _snaps), Net.local_id, "host" if Net.is_host() else "client", players.size(),
-		lp.kills if lp else -1, lp.deaths if lp else -1, _shots_fired, _hits_confirmed, _kills_seen,
+		lp.kills if lp else -1, lp.deaths if lp else -1, arsenal.shots_fired, _hits_confirmed, _kills_seen,
 		server.rejected if server else -1, Net.dropped_messages, str(lp.alive) if lp else "?"])
 	print("[summary] fps=%d fps_min=%d" % [Engine.get_frames_per_second(), juice.fps_min])
+	var by := []
+	for source: int in _kills_by:
+		var label := str(Weapons.def(source).short) if Weapons.valid_id(source) else Weapons.source_name(source)
+		by.append("%s=%d" % [label, _kills_by[source]])
+	print("[arsenal] id=%d kills_by %s" % [Net.local_id, " ".join(by)])
+	print("[arsenal] id=%d %s%s" % [Net.local_id, arsenal.summary(), " blocked=%d ignored=%d" % [server.arsenal.blocked,
+		server.arsenal.ignored] if server else ""])
 	var scores := []
 	for p: Player in players.values():
 		scores.append("%s%s=%d/%d" % [p.player_name, "[bot]" if p.is_bot else "", p.kills, p.deaths])
@@ -277,7 +290,6 @@ func _on_message(from: int, msg: Array) -> void:
 		Proto.SNAP: _on_snap(msg)
 		Proto.JOINED: _on_joined(msg)
 		Proto.LEFT: _on_left(msg[1])
-		Proto.SHOT_FX: _on_shot_fx(msg)
 		Proto.DAMAGE: _on_damage(msg)
 		Proto.KILL: _on_kill(msg)
 		Proto.RESPAWN: _on_respawn(msg)
@@ -288,6 +300,7 @@ func _on_message(from: int, msg: Array) -> void:
 		Proto.EXPLODE: _on_explode(msg)
 		Proto.MATCH: _on_match(msg)
 		Proto.CORRECT: _on_correct(msg)
+	arsenal.on_message(kind, msg)
 
 func _add_player(id: int, pname: String, color: int, is_bot := false) -> Player:
 	if players.has(id):
@@ -388,43 +401,6 @@ func _on_left(id: int) -> void:
 	players.erase(id)
 	p.queue_free()
 
-func local_shot_fx(p: Player, weapon: int, angles: PackedFloat32Array, ends: PackedFloat32Array, impacts: Array) -> void:
-	_shots_fired += 1
-	_noise(p.global_position, p.id)
-	_draw_shot(p, weapon, angles, ends)
-	juice.impacts(impacts)
-
-func _draw_shot(p: Player, weapon: int, angles: PackedFloat32Array, ends: PackedFloat32Array) -> void:
-	juice.shot(p, weapon, angles, ends)
-	Audio.at(str(Weapons.def(weapon).sound), p.global_position, 0.0 if p == local_player else -2.0)
-
-func _draw_shot_from(p: Player, origin: Vector2, weapon: int, angles: PackedFloat32Array, ends: PackedFloat32Array) -> void:
-	juice.shot_from(p, origin, weapon, angles, ends)
-	Audio.at(str(Weapons.def(weapon).sound), origin, -2.0)
-
-func _on_shot_fx(msg: Array) -> void:
-	var p: Player = players.get(msg[1])
-	if p == null or p == local_player:
-		return
-	var weapon: int = msg[2]
-	if not Weapons.valid_id(weapon):
-		return
-	var origin: Vector2 = msg[3]
-	var angles: PackedFloat32Array = msg[4]
-	var ends: PackedFloat32Array = msg[5]
-	if angles.size() != ends.size():
-		return
-	_noise(origin, p.id)
-	if p.seen():
-		if not p.owned:
-			p.aim = angles[0] if angles.size() == 1 else p.aim
-		_draw_shot(p, weapon, angles, ends)
-	else:
-		# Gunfire gives a hidden shooter away: tracers and flash from where
-		# the host says the shot came from.
-		_draw_shot_from(p, origin, weapon, angles, ends)
-	juice.remote_impacts(origin, angles, ends, float(Weapons.def(weapon).range))
-
 func _on_damage(msg: Array) -> void:
 	var victim: Player = players.get(msg[1])
 	var attacker: int = msg[2]
@@ -441,6 +417,7 @@ func _on_kill(msg: Array) -> void:
 	var victim: Player = players.get(msg[1])
 	var killer: Player = players.get(msg[2])
 	var weapon: int = msg[3]
+	_kills_by[weapon] = int(_kills_by.get(weapon, 0)) + 1
 	if killer != null:
 		killer.kills = int(msg[4])
 	if victim != null:
@@ -550,9 +527,9 @@ func _on_explode(msg: Array) -> void:
 		if is_instance_valid(g):
 			g.queue_free()
 	Fx.explosion(fx_layer, decal_layer, pos, radius)
-	Audio.at("explosion", pos, 2.0)
+	Audio.at("explosion_big" if int(msg[4]) == Weapons.BLAST_ROCKET else "explosion", pos, 2.0)
 	juice.explode(pos, radius)
-	_noise(pos, -1)
+	noise(pos, -1)
 
 func _on_match(msg: Array) -> void:
 	var new_phase := int(msg[1]) as MatchServer.Phase
