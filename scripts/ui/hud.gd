@@ -1,9 +1,11 @@
 extends CanvasLayer
 ## In-match HUD: health/armor, weapon and ammo, grenades and dash, match
 ## clock, kill feed, notices, hit markers, damage vignette, death screen,
-## scoreboard (Tab), results, and the pause menu (Esc). Game feel: a dynamic
+## scoreboard (Tab), and the pause menu (Esc). Game feel: a dynamic
 ## crosshair (crosshair.gd), callouts, damage direction and screen flash
-## (hud_fx.gd).
+## (hud_fx.gd). The match loop (MatchLoop drives them): the results screen
+## with podium and awards, the map vote, the 3-2-1-GO countdown, the emote
+## picker and the soft fog's gunfire markers.
 
 var arena: Node
 
@@ -31,14 +33,19 @@ var _death_timer := 0.0
 var _scoreboard: PanelContainer
 var _score_rows: VBoxContainer
 var _score_title: Label
-var _results_open := false
-var _results_timer := 0.0
 var _pause: PanelContainer
 var _pause_open := false
 var _reload_bar: ProgressBar
 var _reload_hint: Label
 var _vignette_alpha := 0.0
 var _score_refresh := 0.0
+## Match loop UI.
+var results_screen: ResultsScreen
+var vote_screen: VoteScreen
+var countdown: CountdownOverlay
+var gunfire: GunfireIndicator
+var emote_picker: EmotePicker
+var _mouse_shown := false
 
 func _ready() -> void:
 	layer = 10
@@ -57,6 +64,7 @@ func _ready() -> void:
 	_fx = HudFx.new()
 	_fx.arena = arena
 	_root.add_child(_fx)
+	_build_loop_ui()
 	_build_pause()
 	_crosshair = Crosshair.new()
 	_root.add_child(_crosshair)
@@ -72,6 +80,25 @@ func _ready() -> void:
 
 func blocks_input() -> bool:
 	return _pause_open
+
+func _build_loop_ui() -> void:
+	gunfire = GunfireIndicator.new()
+	gunfire.arena = arena
+	_root.add_child(gunfire)
+	countdown = CountdownOverlay.new()
+	_root.add_child(countdown)
+	emote_picker = EmotePicker.new()
+	emote_picker.arena = arena
+	_root.add_child(emote_picker)
+	results_screen = ResultsScreen.new()
+	results_screen.arena = arena
+	_root.add_child(results_screen)
+	vote_screen = VoteScreen.new()
+	vote_screen.arena = arena
+	_root.add_child(vote_screen)
+
+func _screens_open() -> bool:
+	return results_screen.is_open() or vote_screen.is_open()
 
 # --- Building ----------------------------------------------------------------
 
@@ -281,7 +308,7 @@ func _slider(text: String, value: float, on_change: Callable) -> Control:
 func toggle_pause() -> void:
 	_pause_open = not _pause_open
 	_pause.visible = _pause_open
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if _pause_open else Input.MOUSE_MODE_HIDDEN
+	_update_mouse()
 	if not _pause_open:
 		Settings.save()
 
@@ -339,19 +366,48 @@ func show_death(killer: Player, weapon: int) -> void:
 func hide_death() -> void:
 	_death.visible = false
 
-## `elapsed`: seconds of the results phase already gone (the match-end
-## slow motion plays first).
-func show_results(winner: int, elapsed := 0.0) -> void:
-	_results_open = true
-	_results_timer = maxf(0.0, MatchServer.END_DELAY - elapsed)
-	_scoreboard.visible = true
-	var wname: String = arena.call("player_name", winner) if winner >= 0 else "Nobody"
-	_score_title.text = "%s WINS THE MATCH" % wname.to_upper()
+## The results screen (after the match-end slow motion; `elapsed` is how
+## much of the results phase is gone, the loop keeps the exact timer).
+func show_results(winner: int, _elapsed := 0.0) -> void:
+	if int(arena.get("phase")) != MatchServer.Phase.ENDED:
+		return  # a late slow motion: the vote is already on
+	_death.visible = false
+	results_screen.open(winner)
+	_update_mouse()
 
+## Results and vote screens away (a new match counts down).
 func hide_results() -> void:
-	_results_open = false
-	_scoreboard.visible = false
-	_score_title.text = "SCOREBOARD"
+	results_screen.close()
+	vote_screen.close()
+	_update_mouse()
+
+func show_vote() -> void:
+	results_screen.close()
+	_death.visible = false
+	vote_screen.open()
+	_update_mouse()
+
+func results_changed() -> void:
+	results_screen.refresh()
+
+func votes_changed() -> void:
+	vote_screen.refresh()
+
+## An emote while the results or the vote are on screen: shown there (true),
+## else the loop pops it above the player.
+func emote_on_screens(id: int, emote: int) -> bool:
+	if results_screen.is_open():
+		return results_screen.emote(id, emote)
+	if vote_screen.is_open():
+		return vote_screen.emote(id, emote)
+	return false
+
+## The cursor shows for the pause menu and for voting with the mouse.
+func _update_mouse() -> void:
+	var want := _pause_open or (vote_screen.is_open() and not Pad.using_pad)
+	if want != _mouse_shown or Input.mouse_mode != (Input.MOUSE_MODE_VISIBLE if want else Input.MOUSE_MODE_HIDDEN):
+		_mouse_shown = want
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if want else Input.MOUSE_MODE_HIDDEN
 
 # --- Frame -------------------------------------------------------------------
 
@@ -370,7 +426,7 @@ func _process(delta: float) -> void:
 		aim_world = me.global_position + Vector2.RIGHT.rotated(me.aim) * _bot_reach(me)
 		mouse = me.get_viewport().get_canvas_transform() * aim_world
 	_crosshair.position = mouse
-	_crosshair.visible = not _pause_open
+	_crosshair.visible = not _pause_open and not _screens_open()
 	_reload_bar.position = mouse + Vector2(-23, 22)
 	_reload_hint.position = mouse + Vector2(-34, 20)
 	_vignette_alpha = maxf(0.0, _vignette_alpha - delta * 3.5)
@@ -393,12 +449,12 @@ func _process(delta: float) -> void:
 	if _death.visible:
 		_death_timer = maxf(0.0, _death_timer - delta)
 		_death_label.text = "%s\nRespawning in %.1f" % [str(_death_label.get_meta("head", "")), _death_timer]
-	var want_board := _results_open or (Input.is_action_pressed("scoreboard") and not _pause_open)
+	if vote_screen.is_open():
+		_update_mouse()  # follows mouse / pad switches while voting
+	var want_board := Input.is_action_pressed("scoreboard") and not _pause_open and not _screens_open()
 	_scoreboard.visible = want_board
 	if want_board:
 		_score_refresh -= delta
-		if _results_open:
-			_results_timer = maxf(0.0, _results_timer - delta)
 		if _score_refresh <= 0.0:
 			_score_refresh = 0.2
 			_rebuild_scores()
@@ -448,10 +504,6 @@ func _rebuild_scores() -> void:
 		if p.is_bot:
 			_tag_bot(row)
 		_score_rows.add_child(row)
-	if _results_open:
-		var l := UiTheme.label("Next match in %d" % ceili(_results_timer), 16, UiTheme.MUTED)
-		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		_score_rows.add_child(l)
 
 ## A small BOT tag after the name of an AI player's row.
 func _tag_bot(row: Control) -> void:

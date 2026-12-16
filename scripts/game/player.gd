@@ -20,12 +20,16 @@ const MAX_ARMOR := 100
 const SHOT_MASK := 1 | 2 | 4
 const COLORS := [Color("#ff5a4a"), Color("#4aa8ff"), Color("#5ee06a"), Color("#ffc93a"),
 	Color("#c46bff"), Color("#3ae0d8"), Color("#ff8fd0"), Color("#f2f2f2")]
+## Hats hat_1..hat_12 (0 = none), drawn on the head.
+const HATS := 12
 
 var arena: Node  # arena.gd
 var id := 0
 var player_name := ""
 var color_index := 0
 var color := Color.WHITE
+## Cosmetic hat (0 none), granted by the host (LOOK_SET).
+var hat := 0
 ## The human at this machine: camera, HUD, input, fog viewer, own sounds.
 var is_local := false
 ## Simulated on this machine (the local player or a host bot): physics,
@@ -69,6 +73,9 @@ var travel := Traversal.new()
 var host_hidden := false
 ## In the local player's line of sight.
 var fog_visible := true
+## Soft fog: shown through the fog without line of sight (it just fired, or
+## it is very close); drawn as a dim silhouette above the dark.
+var fog_reveal := false
 var _fog_a := 1.0
 var _spawn_a := 1.0
 var _remote_reloading := false
@@ -82,6 +89,8 @@ var _last_pos := Vector2.ZERO
 var _visual: Node2D
 var _body: Sprite2D
 var _head: Sprite2D
+var _hat: Sprite2D
+var _reveal: Node2D
 var _gun: Sprite2D
 var _shadow: Sprite2D
 var _light: PointLight2D
@@ -160,6 +169,13 @@ func _build_visuals() -> void:
 	_head.scale = Vector2.ONE * 0.85
 	_head.material = _fx_mat
 	_visual.add_child(_head)
+	# Same transform as the head, drawn above it.
+	_hat = Sprite2D.new()
+	_hat.position = _head.position
+	_hat.scale = _head.scale
+	_hat.material = _fx_mat
+	_hat.visible = false
+	_visual.add_child(_hat)
 	_light = PointLight2D.new()
 	_light.texture = Fx.tex("light")
 	_light.texture_scale = 2.6 if is_local else 1.6
@@ -174,6 +190,12 @@ func _build_visuals() -> void:
 	add_child(_overlay)
 	var unshaded := CanvasItemMaterial.new()
 	unshaded.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
+	var mark := RevealMark.new()
+	mark.color = color
+	_reveal = mark
+	_reveal.material = unshaded
+	_reveal.visible = false
+	_overlay.add_child(_reveal)
 	_name_label = Label.new()
 	_name_label.text = player_name
 	_name_label.material = unshaded
@@ -205,6 +227,27 @@ func _build_visuals() -> void:
 	_hp_back.add_child(_armor_fill)
 	_hp_back.visible = not is_local
 	_set_gun_visual()
+
+## The host's LOOK_SET: colour (body, ring, light, name) and hat.
+func set_look(color_idx: int, hat_idx: int) -> void:
+	color_index = posmod(color_idx, COLORS.size())
+	color = COLORS[color_index]
+	hat = clampi(hat_idx, 0, HATS)
+	_body.modulate = color
+	_light.color = color.lerp(Color.WHITE, 0.65)
+	_name_label.add_theme_color_override("font_color", color.lerp(Color.WHITE, 0.4))
+	_ring.modulate = Color(color.lerp(Color.WHITE, 0.3), 0.95) if is_local else Color(color, 0.6)
+	if _arrow != null:
+		_arrow.modulate = Color(color.lerp(Color.WHITE, 0.5), 0.75)
+	var tex: Texture2D = Fx.tex("hat_%d" % hat) if hat > 0 else null
+	_hat.texture = tex
+	_hat.visible = tex != null
+	(_reveal as RevealMark).color = color
+
+## World-space anchor above the player for emote bubbles (over the fog,
+## faded with the player).
+func overlay() -> Node2D:
+	return _overlay
 
 func _set_gun_visual() -> void:
 	var d := Weapons.def(weapon)
@@ -336,8 +379,12 @@ func _process(delta: float) -> void:
 	if not owned:
 		_interpolate(arena.render_time())
 		travel.remote(self)
-	_fog_a = move_toward(_fog_a, 1.0 if (is_local or (fog_visible and not host_hidden)) else 0.0, delta * 7.0)
+	var shown := is_local or ((fog_visible or fog_reveal) and not host_hidden)
+	_fog_a = move_toward(_fog_a, 1.0 if shown else 0.0, delta * 7.0)
 	modulate.a = _fog_a * _spawn_a
+	_reveal.visible = fog_reveal and not fog_visible and not is_local
+	if _reveal.visible:
+		_reveal.rotation = aim
 	_light.enabled = _fog_a > 0.05
 	var reload_now := (flags & Proto.FLAG_RELOAD) != 0
 	if not is_local and reload_now and not _remote_reloading and _fog_a > 0.5:
@@ -695,3 +742,26 @@ func set_air_height(h: float) -> void:
 	_shadow.scale = Vector2.ONE * 2.2 * (1.0 - 0.25 * h)
 	_shadow.modulate.a = 0.45 * (1.0 - 0.45 * h)
 	z_index = 6 if h > 0.0 else 0
+
+## Soft fog: a player shown through the dark without line of sight (it just
+## fired, or it is very close), as a dim silhouette in its colour inside a
+## pulsing ring, drawn above the fog.
+class RevealMark extends Node2D:
+	var color := Color.WHITE
+	var _t := 0.0
+	var _body: Texture2D = Fx.tex("player_body")
+
+	func _process(delta: float) -> void:
+		if not visible:
+			return
+		_t += delta
+		queue_redraw()
+
+	func _draw() -> void:
+		var pulse := 0.5 + 0.5 * sin(_t * 10.0)
+		var r := Player.RADIUS + 7.0 + pulse * 3.0
+		draw_circle(Vector2.ZERO, r, Color(color, 0.1 + 0.06 * pulse))
+		draw_arc(Vector2.ZERO, r, 0.0, TAU, 36, Color(color.lerp(Color.WHITE, 0.45), 0.7), 2.0, true)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE * 0.85)
+		draw_texture(_body, -_body.get_size() / 2.0, Color(color.lerp(Color.WHITE, 0.3), 0.55))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)

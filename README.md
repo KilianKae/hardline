@@ -61,6 +61,8 @@ wording while a pad is in use.
 | Reload | R | X |
 | Weapons | 1-4, wheel, Q (last) | Y / LB, D-pad right / left |
 | Scoreboard / menu | Tab / Esc (match keeps running) | Back / Start |
+| Emote (tap: last, hold: pick) | T | D-pad down |
+| Map vote | click, 1-4 | D-pad + A |
 
 Gamepad aim (`scripts/game/player_input.gd`): radial dead zone 0.25 on both sticks, the aim turns
 at most 12° per frame toward the right stick and keeps its direction when the stick is released;
@@ -209,6 +211,49 @@ arc). The host accepts a teleport hop only between a teleporter and its partner 
 from a pad along its line at arc speed; walls are refused always, pits and low cover unless
 airborne (`Traversal.host_check`).
 
+## Match loop
+
+Host-authoritative phases (`scripts/game/match_flow.gd` on the host, `match_loop.gd` on every peer):
+**COUNTDOWN 3 s → PLAYING → (match-end slow motion) RESULTS 12 s → VOTE 10 s → COUNTDOWN**, about
+25 s between matches. Phase timers run in real time (the slow motion does not stretch them); the
+vote closes 1.5 s after everyone has voted (never before 4 s; an unattended headless host is not
+waited for). The countdown "3-2-1-GO" opens every match, the first one too: players spawn and can
+move but not fire until GO. At one minute left: a "1 MINUTE LEFT" callout, the `final_minute`
+stinger and a crossfade to `final_loop`; each new match picks another track of
+`Audio.ARENA_TRACKS`. Late joiners get the phase, results and vote in the welcome.
+
+**Results** (`scripts/ui/results_screen.gd`): the winner, a podium (`podium` sprite) with the top
+three as player figures in their colours and hats, a crown and confetti for the winner, the full
+ranking, and an **award card for every player**, revealed one by one (`results` / `award` sounds).
+Awards are computed on the host (`scripts/game/match_stats.gd`, fed by one-line hooks in the
+server) and sent in RESULTS. Every award goes to the best eligible player who has no card yet, in
+this order: MVP (most frags) · Sharpshooter (accuracy, 8+ shots) · Demolition (grenade, barrel,
+launcher, rocket kills) · Bounty Hunter (kills of players on a 3+ streak) · Revenge (paybacks) ·
+Survivor (longest life, 10 s+) · Crate Smasher (props broken) · Fearless (most deaths) · Pacifist
+(fewest shots, under 20) · Tried (everyone else).
+
+**Map vote** (`scripts/ui/vote_screen.gd`): three maps that support the mode (map `modes`
+metadata) and fit the player count, plus Random; minimap thumbnails, live tallies with a dot per
+voter, ticks each second. Click, keys 1-4, or D-pad + A. Bots vote after 1-5 s. Ties are broken at
+random. Every peer then rebuilds the world in place (`arena.change_map`: walls, props, pickups,
+features, lamps, decals, corpses, fog, camera limits, bot navigation) from MAP, and the server
+re-reads its props and pickups.
+
+**Looks:** clients send LOOK [colour, hat] after the welcome (`--color=`, `--hat=` for a run, else
+the profile). The host's `_assign_look` grants the colour if nobody has it (a bot gives way), else
+the nearest free one, and broadcasts LOOK_SET; hats (`hat_<n>`) sit on the head. Bots get random
+hats.
+
+**Emotes** (`scripts/game/emotes.gd`, `scripts/ui/emote_picker.gd`): Hey! · GG · Love · LOL as a
+bubble above the player for 2 s with its sound, 2.5 s cooldown; sent through the host (EMOTE) to the
+players who can see the emoter (everyone between matches, where they pop up on the results cards
+or under the vote). Bots sometimes say GG after a kill and at the results.
+
+**Soft fog** (`scripts/game/soft_fog.gd`): a player who fires is revealed to everyone for 1 s (host
+snapshot interest in `_sees`; clients draw a dim pulsing silhouette), enemies within 150 px are
+always visible, and unseen or off-screen gunfire within 1400 px puts a chevron on the screen edge in
+the shooter's colour (`scripts/ui/gunfire_indicator.gd`).
+
 ## Netcode (modelled on Dunewatch's co-op layer)
 
 - **Transport interface** (`scripts/net/transport_enet.gd`, `transport_steam.gd`): same signals and
@@ -256,8 +301,15 @@ brain as host bots), `--bots=<0..7>` (host bots; automated runs default to 0), `
 kills/deaths, bots marked; `rejected` should stay 0 with honest bots, `rows_per_snap` shows the
 fog-of-war filtering), `--frag-limit=<n>`, `--time-limit=<min>`, `--map=<id>`, `--mode=<id>`,
 `--overview` (camera shows the whole map; with `--no-fog` for map review), `--net-sim=rtt,jitter,loss`
-(e.g. `150,30,3`), `--screenshot=<path.png>` with `--screenshot-times=5,14,24` (windowed runs).
+(e.g. `150,30,3`), `--screenshot=<path.png>` with `--screenshot-times=5,14,24` (windowed runs),
+`--hat=<0..12>`, `--color=<-1..7>`. Match loop lines: `[flow]` (host: phases, awards, vote options
+and result) and `[loop]` (every peer: phases, results, maps, looks, emotes; a summary at quit).
 Automated runs never write `user://settings.cfg`.
+
+```sh
+# Match loop: three full cycles (match, results, vote, rebuild) in 150 s
+$GODOT --headless --path . -- --host --port=24770 --bots=5 --frag-limit=4 --quit-after=150
+```
 
 ```sh
 # teleporters, jump pads and the host's refusals of forged moves (exit code 1 on failure)
@@ -282,8 +334,11 @@ scripts/game/  arena.gd · match_server.gd · player.gd · bot_brain.gd · bot_n
                prop.gd · pickup.gd · grenade.gd · fog.gd · fx.gd
                world_builder.gd (map -> nodes) · map_feature.gd (pads, zones) · traversal.gd
                juice.gd · camera_rig.gd · particle_batch.gd · glow_batch.gd · casing_batch.gd
+               match_flow.gd (host phases, vote) · match_loop.gd (peers) · match_stats.gd (awards)
+               emotes.gd · soft_fog.gd
 scripts/ui/    main_menu.gd (+ menu_backdrop, player_preview, stepper, map_list) · hud.gd · hud_fx.gd
-               crosshair.gd · hints.gd · ui_theme.gd
+               crosshair.gd · hints.gd · ui_theme.gd · results_screen.gd · vote_screen.gd
+               countdown_overlay.gd · emote_picker.gd · gunfire_indicator.gd
 tests/         pad_selftest.tscn
 maps/          <id>.txt, generated by tools/gen_map.py · tests/ traversal_test.gd (+ _check)
 addons/godotsteam/   GodotSteam GDExtension (copied from ~/zombie-game)

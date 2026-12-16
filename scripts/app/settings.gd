@@ -22,6 +22,8 @@ extends Node
 ##   --quick-play           press PLAY as soon as the menu opens
 ##   --discovery-port=<n>   LAN discovery port (default 24689; tests use their own)
 ##   --hints                show the in-match hints even in automated runs
+##   --hat=<0..12>          hat for this run (0 none)
+##   --color=<-1..7>        colour wish for this run (-1 any)
 
 const PATH := "user://settings.cfg"
 const DEFAULT_PORT := 24690
@@ -210,6 +212,8 @@ func _parse_args() -> void:
 			"--quick-play": quick_play = true
 			"--discovery-port": discovery_port = clampi(value.to_int(), 0, 65535)
 			"--hints": hints_given = true
+			"--hat": hat = clampi(value.to_int(), 0, 12)
+			"--color": color_pref = clampi(value.to_int(), -1, 7)
 			"--net-sim":
 				var parts := value.split(",")
 				net_sim = PackedFloat32Array([0.0, 0.0, 0.0])
@@ -252,6 +256,9 @@ func _register_inputs() -> void:
 	_mouse("weapon_prev", MOUSE_BUTTON_WHEEL_UP)
 	_keys("scoreboard", [KEY_TAB])
 	_keys("pause", [KEY_ESCAPE])
+	# Emotes: tap for the last one, hold to pick (EmotePicker).
+	_keys("emote", [KEY_T])
+	_pad("emote", [JOY_BUTTON_DPAD_DOWN])
 	# Gamepad, twin-stick: left stick moves, right stick aims (PlayerInput
 	# applies the radial dead zones), triggers fire and throw.
 	_axis("move_left", JOY_AXIS_LEFT_X, -1.0)

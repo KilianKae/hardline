@@ -4,6 +4,11 @@ extends Node2D
 ## snapshots, events) into players, props, pickups, grenades and effects.
 ## On the host it also owns a MatchServer, which receives every client
 ## message (its own player's through the Net loopback).
+## Between matches the world is rebuilt in place on the voted map
+## (change_map); MatchLoop runs the phases, results, vote, looks and emotes.
+
+## The world was rebuilt for another map (props, pickups, map_features new).
+signal map_changed
 
 const MAP_DIR := "res://maps/"
 const INTERP_DELAY := 0.1
@@ -43,6 +48,8 @@ var hud: Node  # hud.gd
 var fog: Fog
 ## Presentation only: effects, camera juice, callouts (juice.gd).
 var juice: Juice
+## Phases, results, vote, looks, emotes and soft fog as this peer sees them.
+var loop: MatchLoop
 
 var _grenades := {}   # gid -> Grenade
 var _predicted := {}  # token -> Grenade (own throws not confirmed yet)
@@ -57,6 +64,9 @@ var _snap_rows := 0
 ## Recent gunfire and explosions bots can hear: [time, pos, source_id].
 var _noises: Array = []
 var _nav: BotNav
+var _ambient: CanvasModulate
+## What WorldBuilder added to the arena itself (fog, lamps, lights).
+var _world_extras: Array[Node] = []
 
 func _ready() -> void:
 	if not Net.active():
@@ -85,6 +95,9 @@ func _ready() -> void:
 	hud = preload("res://scripts/ui/hud.gd").new()
 	hud.set("arena", self)
 	add_child(hud)
+	loop = MatchLoop.new()
+	loop.setup(self)
+	add_child(loop)
 	add_child(preload("res://scripts/ui/hints.gd").new(self))
 	Audio.play_music(Audio.ARENA_TRACKS.pick_random())
 	Input.mouse_mode = Input.MOUSE_MODE_HIDDEN
@@ -110,9 +123,9 @@ func _layer(z: int) -> Node2D:
 	return n
 
 func _build_layers() -> void:
-	var ambient := CanvasModulate.new()
-	ambient.color = map.ambient
-	add_child(ambient)
+	_ambient = CanvasModulate.new()
+	_ambient.color = map.ambient
+	add_child(_ambient)
 	floor_layer = _layer(-20)
 	decal_layer = _layer(-15)
 	pickup_layer = _layer(-10)
@@ -123,7 +136,56 @@ func _build_layers() -> void:
 	fx_layer = _layer(12)
 
 func _build_world() -> void:
+	var before := {}
+	for c in get_children():
+		before[c] = true
 	map_features = WorldBuilder.build(self, map)
+	_world_extras.clear()
+	for c in get_children():
+		if not before.has(c):
+			_world_extras.append(c)
+
+## Rebuilds the world in place for the next match (host: MatchServer.change_map;
+## clients: the MAP message): frees walls, props, pickups, features, lamps,
+## decals, corpses, grenades and the fog, builds `id` with WorldBuilder and
+## resets the camera limits and the bots' navigation. Players stay; the host
+## respawns them right after. False when the map file is missing.
+func change_map(id: String, new_mode: String) -> bool:
+	if not FileAccess.file_exists(MAP_DIR + id + ".txt"):
+		push_warning("change_map: no map '%s'" % id)
+		return false
+	for layer: Node2D in [floor_layer, decal_layer, pickup_layer, prop_layer, wall_layer, grenade_layer, fx_layer]:
+		for c in layer.get_children():
+			layer.remove_child(c)  # out of the physics space now, not at the end of the frame
+			c.queue_free()
+	for n in _world_extras:
+		if is_instance_valid(n):
+			remove_child(n)
+			n.queue_free()
+	_world_extras.clear()
+	props.clear()
+	pickups.clear()
+	map_features = {}
+	_grenades.clear()
+	_predicted.clear()
+	_noises.clear()
+	_nav = null
+	map_id = id
+	mode = new_mode
+	map = MapData.load_file(MAP_DIR + id + ".txt")
+	_ambient.color = map.ambient
+	_build_world()
+	camera.limit_right = int(map.pixel_size().x)
+	camera.limit_bottom = int(map.pixel_size().y)
+	camera.position = map.pixel_size() / 2.0
+	camera.reset_smoothing()
+	# Fresh brains: no paths, props or pickups of the old map.
+	for p: Player in players.values():
+		if p.bot != null:
+			p.bot = BotBrain.new((p.bot as BotBrain).skill)
+	print("[loop] id=%d map %s (%s) props=%d pickups=%d" % [Net.local_id, map_id, map.name, props.size(), pickups.size()])
+	map_changed.emit()
+	return true
 
 # --- Queries used by players, bots and the server ------------------------------
 
@@ -218,6 +280,7 @@ func _update_fog() -> void:
 	if not fog_enabled:
 		for p: Player in players.values():
 			p.fog_visible = p.alive and not p.host_hidden
+			p.fog_reveal = false
 		return
 	var eye := local_player.global_position
 	var view_size := get_viewport_rect().size / camera.zoom
@@ -226,8 +289,11 @@ func _update_fog() -> void:
 	for p: Player in players.values():
 		if p == local_player or not p.alive or p.host_hidden:
 			p.fog_visible = false
+			p.fog_reveal = false
 			continue
 		p.fog_visible = _line_of_sight(space, eye, p.global_position)
+		# Soft fog: shooters for a moment and very close enemies show through.
+		p.fog_reveal = not p.fog_visible and loop.revealed(p, eye)
 
 func _line_of_sight(space: PhysicsDirectSpaceState2D, from: Vector2, to: Vector2) -> bool:
 	var side := (to - from).orthogonal().normalized() * Player.RADIUS
@@ -248,6 +314,7 @@ func _print_summary() -> void:
 	for p: Player in players.values():
 		scores.append("%s%s=%d/%d" % [p.player_name, "[bot]" if p.is_bot else "", p.kills, p.deaths])
 	print("[scores] id=%d %s" % [Net.local_id, " ".join(scores)])
+	loop.print_summary()
 
 # --- Session -----------------------------------------------------------------
 
@@ -271,6 +338,9 @@ func _on_message(from: int, msg: Array) -> void:
 	if kind in Proto.FROM_CLIENT:
 		if server != null:
 			server.handle(from, msg)
+		return
+	if kind >= Proto.FLOW and kind <= Proto.FLOW + 9:
+		loop.handle(msg)  # match loop messages 60-69
 		return
 	match kind:
 		Proto.WELCOME: _on_welcome(msg[3])
@@ -334,6 +404,7 @@ func _on_welcome(state: Dictionary) -> void:
 	var pickup_rows: Array = state.get("pickups", [])
 	for i in range(mini(pickup_rows.size(), pickups.size())):
 		pickups[i].set_available(bool(pickup_rows[i]))
+	loop.welcome(state)  # looks, phase timer, results or vote under way
 	if phase == MatchServer.Phase.ENDED:
 		hud.call("show_results", winner)
 
@@ -415,6 +486,7 @@ func _on_shot_fx(msg: Array) -> void:
 	if angles.size() != ends.size():
 		return
 	_noise(origin, p.id)
+	loop.shot_heard(p, origin)  # soft fog: revealed for a moment, gunfire indicator
 	if p.seen():
 		if not p.owned:
 			p.aim = angles[0] if angles.size() == 1 else p.aim
@@ -567,14 +639,15 @@ func _on_match(msg: Array) -> void:
 			juice.match_ended(winner)  # slow motion, then the results
 		else:
 			hud.call("show_results", winner)
-	elif old == MatchServer.Phase.ENDED:
+	elif old != MatchServer.Phase.PLAYING:
+		# A new match after the results and the vote: it counts down first.
 		for p: Player in players.values():
 			p.kills = 0
 			p.deaths = 0
 		juice.match_started()
-		Audio.flat("match_start", -4.0)
 		hud.call("hide_results")
-		hud.call("notice", "New match · first to %d" % frag_limit, Color(1.0, 0.85, 0.4))
+		hud.call("notice", "%s · first to %d" % [map.name, frag_limit], Color(1.0, 0.85, 0.4))
+		loop.match_started()
 
 func _on_correct(msg: Array) -> void:
 	if local_player != null and int(msg[1]) == local_player.life:
