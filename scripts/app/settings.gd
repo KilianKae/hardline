@@ -64,6 +64,9 @@ var net_sim := PackedFloat32Array()
 var screenshot_times := PackedFloat32Array([5.0, 14.0, 24.0])
 var _shots_taken := 0
 var _elapsed := 0.0
+## Decided once at startup: the menu and the arena clear some switches
+## after using them, and a test run must still never save.
+var _automated := false
 
 ## A message the main menu shows once (why a session ended).
 var menu_notice := ""
@@ -115,7 +118,7 @@ func _load() -> void:
 
 ## True when launched with test/automation switches: never save then.
 func automated() -> bool:
-	return auto_host or auto_join != "" or bot or quit_after > 0.0 or screenshot_path != ""
+	return _automated
 
 func save() -> void:
 	if automated():
@@ -177,6 +180,7 @@ func _parse_args() -> void:
 				net_sim = PackedFloat32Array([0.0, 0.0, 0.0])
 				for i in range(mini(3, parts.size())):
 					net_sim[i] = parts[i].to_float()
+	_automated = auto_host or auto_join != "" or bot or quit_after > 0.0 or screenshot_path != ""
 	if automated():
 		# Tests are reproducible: no hints, no bots unless asked for.
 		show_hints = false

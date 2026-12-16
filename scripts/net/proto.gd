@@ -6,7 +6,7 @@ extends RefCounted
 ## before the game sees it, and only accepts each kind from the side that
 ## may send it. Raise PROTOCOL for any layout or meaning change.
 
-const PROTOCOL := 5
+const PROTOCOL := 6
 
 # Client -> host
 const HELLO := 1     # [protocol:int, name:String]
@@ -18,10 +18,10 @@ const PING := 6      # []  keepalive while the client has nothing else to say (d
 const RELOAD := 7    # [life:int, weapon:int]  a finished reload (cancelled ones send nothing)
 
 # Host -> client
-const WELCOME := 20  # [your_id:int, protocol:int, state:Dictionary]
+const WELCOME := 20  # [your_id:int, protocol:int, state:Dictionary]  roster rows end with is_bot
 const REFUSE := 21   # [reason:String]
 const SNAP := 22     # [seq:int, time:float, players:Array, time_left:float]  per client: only players it can see
-const JOINED := 23   # [id:int, name:String, color:int]
+const JOINED := 23   # [id:int, name:String, color:int, is_bot:bool]
 const LEFT := 24     # [id:int]
 const SHOT_FX := 25  # [shooter:int, weapon:int, origin:Vector2, angles:PackedFloat32Array, ends:PackedFloat32Array]
 const DAMAGE := 26   # [victim:int, attacker:int, amount:int, hp:int, armor:int]
@@ -48,7 +48,7 @@ const SCHEMA := {
 	WELCOME: [TYPE_INT, TYPE_INT, TYPE_DICTIONARY],
 	REFUSE: [TYPE_STRING],
 	SNAP: [TYPE_INT, TYPE_FLOAT, TYPE_ARRAY, TYPE_FLOAT],
-	JOINED: [TYPE_INT, TYPE_STRING, TYPE_INT],
+	JOINED: [TYPE_INT, TYPE_STRING, TYPE_INT, TYPE_BOOL],
 	LEFT: [TYPE_INT],
 	SHOT_FX: [TYPE_INT, TYPE_INT, TYPE_VECTOR2, TYPE_PACKED_FLOAT32_ARRAY, TYPE_PACKED_FLOAT32_ARRAY],
 	DAMAGE: [TYPE_INT, TYPE_INT, TYPE_INT, TYPE_INT, TYPE_INT],

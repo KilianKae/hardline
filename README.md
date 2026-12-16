@@ -51,6 +51,37 @@ Grenades (start with 1, max 3, 1.8 s fuse, bounce off walls), dash (1.4 s cooldo
 armor +50 (absorbs 2/3 of damage). Crates block movement and bullets and break; explosive barrels
 chain-react and credit whoever set them off. Everything respawns on a timer.
 
+## Bots
+
+The host fills its match with AI players: **1 + bot count** players in all (0–7 bots, at most 8
+players). Every human who joins takes a bot's seat; when a human leaves, a bot takes the seat back.
+Bots show up for everyone like any player (roster, kill feed, snapshots) with a **BOT** tag on the
+scoreboard. Hosting alone with bots is solo practice.
+
+- **Same authority path as humans.** A bot is a `Player` node on the host driven by `BotBrain`
+  instead of input; it is *owned* there (`Player.owned`: physics, prediction, reports) like the
+  host's own player (`Player.is_local` stays the human at the keyboard: camera, HUD, input, fog
+  view). Its STATE/SHOT/THROW/RELOAD go through the Net loopback under its own id
+  (`Net.send_from`) and the MatchServer validates them like anyone's; LOADOUT/CORRECT come back
+  through `Net.bot_message`, never the wire. Bot ids are small numbers no peer uses.
+- **Fair.** A bot only engages enemies in its own line of sight (walls block sight, crates block
+  shots) within its view range, never the human's fog view; it reacts after a delay, aims with an
+  error that shrinks while it tracks, and hears gunfire and explosions (up to ~1200 px) like a
+  player.
+- **Navigation:** `AStarGrid2D` over the map tiles (`scripts/game/bot_nav.gd`; walls and standing
+  crates/barrels solid), corner-cut smoothing with a body-sized shape cast, periodic re-planning,
+  unstick moves.
+- **Behaviour:** strafing at a preferred range per weapon, weapon choice by range, bursts, reloads
+  when nobody is around, grenades at targets behind cover or round corners, shooting barrels next
+  to a target, retreating to health/armor when hurt, fetching guns when it only has the pistol,
+  hunting a lost target, investigating noise, sweeping pickups and hot spots.
+
+| Skill | Reaction | Aim error | Dash |
+|---|---|---|---|
+| Easy (0) | 0.45 s | ±12° | never |
+| Normal (1) | 0.30 s | ±6° | dodges when hit or near a grenade |
+| Hard (2) | 0.18 s | ±3° | dodges more; also times pickups it heard taken |
+
 ## Netcode (modelled on Dunewatch's co-op layer)
 
 - **Transport interface** (`scripts/net/transport_enet.gd`, `transport_steam.gd`): same signals and
@@ -86,9 +117,15 @@ $GODOT --headless --path . -- --host --bot --quit-after=40
 $GODOT --headless --path . -- --join=127.0.0.1 --bot --name=Alice --quit-after=38
 ```
 
-`--host`, `--join=<ip>`, `--port=`, `--name=`, `--bot` (AI drives the local player),
-`--quit-after=<s>` (prints a `[summary]` line; `rejected` should stay 0 with honest bots,
-`rows_per_snap` shows the fog-of-war filtering), `--frag-limit=<n>`, `--net-sim=rtt,jitter,loss`
+```sh
+$GODOT --headless --path . -- --host --bots=5 --bot-skill=2 --quit-after=60   # host + 5 hard bots
+```
+
+`--host`, `--join=<ip>`, `--port=`, `--name=`, `--bot` (AI drives the local player, with the same
+brain as host bots), `--bots=<0..7>` (host bots; automated runs default to 0), `--bot-skill=<0..2>`,
+`--quit-after=<s>` (prints a `[summary]` line, plus a `[scores]` line with every player's
+kills/deaths, bots marked; `rejected` should stay 0 with honest bots, `rows_per_snap` shows the
+fog-of-war filtering), `--frag-limit=<n>`, `--time-limit=<min>`, `--net-sim=rtt,jitter,loss`
 (e.g. `150,30,3`), `--screenshot=<path.png>` with `--screenshot-times=5,14,24` (windowed runs).
 Automated runs never write `user://settings.cfg`.
 
@@ -97,8 +134,8 @@ Automated runs never write `user://settings.cfg`.
 ```
 scripts/app/   settings.gd (input map, args, config) · audio.gd (pools, buses, music)
 scripts/net/   net.gd · proto.gd · transport_enet.gd · transport_steam.gd · net_sim.gd
-scripts/game/  arena.gd · match_server.gd · player.gd · bot_brain.gd · weapons.gd · map_data.gd
-               prop.gd · pickup.gd · grenade.gd · fog.gd · fx.gd
+scripts/game/  arena.gd · match_server.gd · player.gd · bot_brain.gd · bot_nav.gd · weapons.gd
+               map_data.gd · prop.gd · pickup.gd · grenade.gd · fog.gd · fx.gd
 scripts/ui/    main_menu.gd · hud.gd · ui_theme.gd
 addons/godotsteam/   GodotSteam GDExtension (copied from ~/zombie-game)
 ```
