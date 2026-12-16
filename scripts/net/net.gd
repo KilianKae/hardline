@@ -36,6 +36,9 @@ var transport: RefCounted
 var local_id := 0
 var host_id := 0
 var kind_label := ""
+## Host: the UDP port of a LAN (ENet) session, 0 otherwise. LAN discovery
+## (autoload `Lan`) advertises it.
+var lan_port := 0
 ## Host: players that finished the handshake (the host itself excluded).
 var members := {}
 ## Host: transport peers still waiting for their hello: id -> seconds.
@@ -83,6 +86,7 @@ func host_lan(port: int) -> Error:
 	if err != OK:
 		return err
 	_begin(Role.HOST, _wrap(t))
+	lan_port = port
 	session_started.emit()
 	return OK
 
@@ -178,6 +182,7 @@ func _teardown() -> void:
 	var t := transport
 	role = Role.NONE
 	transport = null
+	lan_port = 0
 	members.clear()
 	_awaiting.clear()
 	_loopback.clear()

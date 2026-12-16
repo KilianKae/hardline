@@ -18,6 +18,10 @@ extends Node
 ##   --map=<id>             host: map id (file maps/<id>.txt)
 ##   --fog / --no-fog       host: line-of-sight fog of war
 ##   --time-limit=<min>     host: match length in minutes
+##   --menu-page=<id>       open the menu on home, custom, join, profile or settings
+##   --quick-play           press PLAY as soon as the menu opens
+##   --discovery-port=<n>   LAN discovery port (default 24689; tests use their own)
+##   --hints                show the in-match hints even in automated runs
 
 const PATH := "user://settings.cfg"
 const DEFAULT_PORT := 24690
@@ -52,6 +56,16 @@ var color_pref := -1
 var hat := 0
 ## Show the controls overlay at the start of a match.
 var show_hints := true
+## Gamepad: gentle slow-down and pull toward visible enemies near the aim.
+var aim_assist := true
+## Contextual hints already shown this session (never saved).
+var hints_seen := {}
+
+## Host setup fields Quick Play overrides for one session.
+const SETUP_KEYS := ["game_mode", "map_name", "bot_count", "fog"]
+## The player's own host setup while a session overrides it (Quick Play
+## rules, a resolved random map): save() writes these, the menu restores them.
+var saved_setup := {}
 
 # Test / automation switches (never saved).
 var auto_host := false
@@ -59,12 +73,16 @@ var auto_join := ""
 var bot := false
 var quit_after := 0.0
 var screenshot_path := ""
+var menu_page := ""
+var quick_play := false
+var discovery_port := 0
 var net_sim := PackedFloat32Array()
 ## Screenshot times (seconds since launch) for --screenshot=<path.png>;
 ## shot n is saved as <path>_n.png.
 var screenshot_times := PackedFloat32Array([5.0, 14.0, 24.0])
 var _shots_taken := 0
 var _elapsed := 0.0
+var _launched_automated := false
 
 ## A message the main menu shows once (why a session ended).
 var menu_notice := ""
@@ -75,6 +93,16 @@ func _ready() -> void:
 	_parse_args()
 	if player_name.strip_edges() == "":
 		player_name = "Player%03d" % (randi() % 1000)
+	if fullscreen and not automated():
+		apply_window_mode.call_deferred()
+
+## Fullscreen or windowed, as `fullscreen` says (no-op headless).
+func apply_window_mode() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var want := DisplayServer.WINDOW_MODE_FULLSCREEN if fullscreen else DisplayServer.WINDOW_MODE_WINDOWED
+	if DisplayServer.window_get_mode() != want:
+		DisplayServer.window_set_mode(want)
 
 func _process(delta: float) -> void:
 	if screenshot_path == "" or _shots_taken >= screenshot_times.size():
@@ -113,10 +141,13 @@ func _load() -> void:
 	color_pref = int(cfg.get_value("player", "color", color_pref))
 	hat = int(cfg.get_value("player", "hat", hat))
 	show_hints = bool(cfg.get_value("player", "hints", show_hints))
+	aim_assist = bool(cfg.get_value("input", "aim_assist", aim_assist))
 
 ## True when launched with test/automation switches: never save then.
+## Latched at launch, since the menu and arena consume some switches
+## (auto_host, quit_after) before the final save on quit.
 func automated() -> bool:
-	return auto_host or auto_join != "" or bot or quit_after > 0.0 or screenshot_path != ""
+	return _launched_automated or auto_host or auto_join != "" or bot or quit_after > 0.0 or screenshot_path != ""
 
 func save() -> void:
 	if automated():
@@ -132,18 +163,20 @@ func save() -> void:
 	cfg.set_value("video", "shake", screen_shake)
 	cfg.set_value("video", "shake_strength", shake_strength)
 	cfg.set_value("video", "fullscreen", fullscreen)
-	cfg.set_value("match", "mode", game_mode)
-	cfg.set_value("match", "map", map_name)
-	cfg.set_value("match", "bots", bot_count)
+	cfg.set_value("match", "mode", saved_setup.get("game_mode", game_mode))
+	cfg.set_value("match", "map", saved_setup.get("map_name", map_name))
+	cfg.set_value("match", "bots", saved_setup.get("bot_count", bot_count))
 	cfg.set_value("match", "bot_skill", bot_skill)
-	cfg.set_value("match", "fog", fog)
+	cfg.set_value("match", "fog", saved_setup.get("fog", fog))
 	cfg.set_value("player", "color", color_pref)
 	cfg.set_value("player", "hat", hat)
 	cfg.set_value("player", "hints", show_hints)
+	cfg.set_value("input", "aim_assist", aim_assist)
 	cfg.save(PATH)
 
 func _parse_args() -> void:
 	var bots_given := false
+	var hints_given := false
 	for arg in OS.get_cmdline_user_args():
 		var key := arg
 		var value := ""
@@ -173,14 +206,19 @@ func _parse_args() -> void:
 			"--fog": fog = true
 			"--no-fog": fog = false
 			"--time-limit": time_limit_min = maxi(1, value.to_int())
+			"--menu-page": menu_page = value
+			"--quick-play": quick_play = true
+			"--discovery-port": discovery_port = clampi(value.to_int(), 0, 65535)
+			"--hints": hints_given = true
 			"--net-sim":
 				var parts := value.split(",")
 				net_sim = PackedFloat32Array([0.0, 0.0, 0.0])
 				for i in range(mini(3, parts.size())):
 					net_sim[i] = parts[i].to_float()
+	_launched_automated = automated()
 	if automated():
 		# Tests are reproducible: no hints, no bots unless asked for.
-		show_hints = false
+		show_hints = hints_given
 		if not bots_given:
 			bot_count = 0
 	if not MODES.has(game_mode):
@@ -214,6 +252,30 @@ func _register_inputs() -> void:
 	_mouse("weapon_prev", MOUSE_BUTTON_WHEEL_UP)
 	_keys("scoreboard", [KEY_TAB])
 	_keys("pause", [KEY_ESCAPE])
+	# Gamepad, twin-stick: left stick moves, right stick aims (PlayerInput
+	# applies the radial dead zones), triggers fire and throw.
+	_axis("move_left", JOY_AXIS_LEFT_X, -1.0)
+	_axis("move_right", JOY_AXIS_LEFT_X, 1.0)
+	_axis("move_up", JOY_AXIS_LEFT_Y, -1.0)
+	_axis("move_down", JOY_AXIS_LEFT_Y, 1.0)
+	_axis("aim_left", JOY_AXIS_RIGHT_X, -1.0)
+	_axis("aim_right", JOY_AXIS_RIGHT_X, 1.0)
+	_axis("aim_up", JOY_AXIS_RIGHT_Y, -1.0)
+	_axis("aim_down", JOY_AXIS_RIGHT_Y, 1.0)
+	_axis("fire", JOY_AXIS_TRIGGER_RIGHT, 1.0)
+	_axis("grenade", JOY_AXIS_TRIGGER_LEFT, 1.0)
+	InputMap.action_set_deadzone("fire", 0.3)
+	InputMap.action_set_deadzone("grenade", 0.3)
+	_pad("dash", [JOY_BUTTON_A, JOY_BUTTON_RIGHT_SHOULDER])
+	_pad("reload", [JOY_BUTTON_X])
+	# Buttons cycle on press (the wheel actions above fire on release).
+	_pad("pad_weapon_next", [JOY_BUTTON_Y, JOY_BUTTON_DPAD_RIGHT])
+	_pad("pad_weapon_prev", [JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_DPAD_LEFT])
+	_pad("pause", [JOY_BUTTON_START])
+	_pad("scoreboard", [JOY_BUTTON_BACK])
+	# Menus: the built-in ui_* actions only know the D-pad and left stick.
+	_pad("ui_accept", [JOY_BUTTON_A])
+	_pad("ui_cancel", [JOY_BUTTON_B])
 
 func _ensure(action: String) -> void:
 	if not InputMap.has_action(action):
@@ -224,6 +286,26 @@ func _keys(action: String, keys: Array) -> void:
 	for k: int in keys:
 		var ev := InputEventKey.new()
 		ev.physical_keycode = k as Key
+		InputMap.action_add_event(action, ev)
+
+## Joypad buttons from any connected pad.
+func _pad(action: String, buttons: Array) -> void:
+	_ensure(action)
+	for b: int in buttons:
+		var ev := InputEventJoypadButton.new()
+		ev.device = -1
+		ev.button_index = b as JoyButton
+		if not InputMap.action_has_event(action, ev):
+			InputMap.action_add_event(action, ev)
+
+## One direction of a joypad axis (value -1 or 1) from any connected pad.
+func _axis(action: String, axis: int, value: float) -> void:
+	_ensure(action)
+	var ev := InputEventJoypadMotion.new()
+	ev.device = -1
+	ev.axis = axis as JoyAxis
+	ev.axis_value = value
+	if not InputMap.action_has_event(action, ev):
 		InputMap.action_add_event(action, ev)
 
 func _mouse(action: String, button: int) -> void:

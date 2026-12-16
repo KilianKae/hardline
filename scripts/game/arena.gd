@@ -72,6 +72,7 @@ func _ready() -> void:
 	hud = preload("res://scripts/ui/hud.gd").new()
 	hud.set("arena", self)
 	add_child(hud)
+	add_child(preload("res://scripts/ui/hints.gd").new(self))
 	Audio.music(true)
 	Input.mouse_mode = Input.MOUSE_MODE_HIDDEN
 	Net.message.connect(_on_message)

@@ -1,299 +1,1368 @@
 extends Control
-## Title screen: name, LAN host/join, Steam lobby host and friends' lobbies,
-## match settings. Moves to the arena once Net reports a session.
+## Title screen. One big PLAY button (join a LAN game nearby, or host a bot
+## match at once), then Custom game (host setup), Join (LAN games found by
+## discovery, direct IP, Steam friends' lobbies), Profile (name, colour,
+## hat) and Settings. Fully usable with mouse, keyboard and gamepad. Moves
+## to the arena once Net reports a session.
 
 const ARENA := "res://scenes/arena.tscn"
 const SteamTransport = preload("res://scripts/net/transport_steam.gd")
+const MapList = preload("res://scripts/ui/map_list.gd")
+const Stepper = preload("res://scripts/ui/stepper.gd")
+const Backdrop = preload("res://scripts/ui/menu_backdrop.gd")
+const Preview = preload("res://scripts/ui/player_preview.gd")
 
-var _name_edit: LineEdit
-var _port_edit: LineEdit
-var _address_edit: LineEdit
+const PAGES := ["home", "custom", "join", "profile", "settings"]
+## Quick Play listens this long for a beacon before deciding (one comes
+## every second), then joins a discovered game or hosts.
+const QUICK_WAIT := 1.2
+## A discovered game that does not let us in by then: host instead.
+const QUICK_JOIN_TIMEOUT := 5.0
+const QUICK_BOTS := 5
+## Ports Quick Play tries when the default one is busy.
+const PORT_TRIES := 10
+const HATS := 12
+const SKILLS := ["Easy", "Normal", "Hard"]
+const TIME_LIMITS := [3, 5, 8, 10]
+const SCORE_LIMITS := [10, 15, 20, 30, 50]
+const MODE_INFO := {
+	"ffa": "Every player for themselves. Most frags wins.",
+	"tdm": "Two teams. Team frags count.",
+	"gun": "Every kill moves you to the next gun.",
+	"koth": "Hold the zone to score. It moves.",
+}
+const TIPS := [
+	"Dashing makes you briefly untouchable: dash through grenades and bullets.",
+	"Reload early (R) between fights; dashing or switching guns cancels a reload.",
+	"Crates block bullets but not sight. Barrels chain-react.",
+	"Gunfire gives you away in the dark: tracers show through the fog.",
+	"A gun picked up for the first time arrives loaded.",
+]
+
+var _nav := {}            # page key -> nav Button (home -> PLAY)
+var _pages := {}          # page key -> page Control
+var _page := "home"
+var _play: Button
+var _quit: Button
 var _status: Label
-var _pages := {}
-var _tabs := {}
+var _cancel: Button
+var _footer: HBoxContainer
+var _silent := false
+## The last press came from the mouse (keyboard and pad move focus into
+## a page they open; a mouse click leaves it where the pointer is).
+var _mouse_press := false
+var _save_in := 0.0
+var _t := 0.0
+
+# Busy states.
+var _busy := false
+var _quick_pending := false
+var _quick_joining := false
+var _quick_deadline := 0.0
+
+# Custom game.
+var _mode_step: Stepper
+var _mode_info: Label
+var _map_step: Stepper
+var _map_info: Label
+var _map_ids: Array = []
+var _score_info: Label
+var _port_edit: LineEdit
+var _steam_host: Button
+
+# Join.
+var _lan_rows := {}
+var _lan_list: VBoxContainer
+var _lan_empty: Label
+var _home_rows := {}
+var _home_list: VBoxContainer
+var _home_empty: Control
+var _home_join_note: Label
+var _quick_chips: HBoxContainer
+var _address_edit: LineEdit
 var _friend_list: VBoxContainer
 var _steam_status: Label
-var _bg: TextureRect
-var _busy := false
+
+# Profile.
+var _name_edit: LineEdit
+var _previews: Array = []
+var _home_name: Label
+
+# Fonts.
+var _heavy: FontVariation
+var _bold: FontVariation
 
 func _ready() -> void:
-	theme = UiTheme.get_theme()
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_restore_setup()
+	theme = _menu_theme()
+	Input.mouse_mode = Input.MOUSE_MODE_HIDDEN if Pad.using_pad else Input.MOUSE_MODE_VISIBLE
 	Audio.music(true)
 	_build()
 	Net.session_started.connect(_go_to_arena)
 	Net.joined.connect(_go_to_arena)
 	Net.session_ended.connect(_on_session_ended)
+	Lan.games_changed.connect(_sync_games)
+	Pad.device_changed.connect(_on_device_changed)
+	if not Settings.auto_host and Settings.auto_join == "":
+		Lan.listen(true)
+	_sync_games()
 	if Settings.menu_notice != "":
 		_set_status(Settings.menu_notice, UiTheme.ACCENT)
 		Settings.menu_notice = ""
-	_show_page("lan")
 	var steam := SteamTransport.api()
 	if steam != null and steam.has_signal("lobby_data_update"):
 		steam.connect("lobby_data_update", func(_a: Variant = null, _b: Variant = null, _c: Variant = null) -> void: _refresh_friends())
+	_open_page(Settings.menu_page if Settings.menu_page in PAGES else "home", Settings.menu_page in PAGES and Settings.menu_page != "home")
+	if Settings.menu_page == "" or Settings.menu_page == "home":
+		_focus(_play)
+	_intro()
 	# Automation / invites.
 	if Settings.auto_host:
 		Settings.auto_host = false
-		_host_lan.call_deferred()
+		_host_auto.call_deferred()
 	elif Settings.auto_join != "":
-		_address_edit.text = Settings.auto_join
+		var address := Settings.auto_join
 		Settings.auto_join = ""
-		_join_lan.call_deferred()
+		_join_address.call_deferred(address, Settings.port, "Connecting to %s:%d…" % [address, Settings.port])
+	elif Settings.quick_play:
+		Settings.quick_play = false
+		_quick_play.call_deferred()
 	else:
 		var lobby := SteamTransport.launch_lobby()
 		if lobby != 0:
 			_join_steam.call_deferred(lobby)
 
+func _exit_tree() -> void:
+	Lan.listen(false)
+	if _save_in > 0.0:
+		Settings.save()
+
+# --- Look --------------------------------------------------------------------
+
+func _menu_theme() -> Theme:
+	var t: Theme = UiTheme.get_theme().duplicate()
+	var grab := _dot_texture(9, Color.WHITE, UiTheme.ACCENT)
+	t.set_icon("grabber", "HSlider", grab)
+	t.set_icon("grabber_highlight", "HSlider", _dot_texture(10, Color.WHITE, UiTheme.ACCENT_2))
+	var track := UiTheme.box(Color("#0b0d12"), Color("#353d4d"), 4, 1, 0)
+	track.content_margin_top = 4
+	track.content_margin_bottom = 4
+	t.set_stylebox("slider", "HSlider", track)
+	t.set_stylebox("focus", "HSlider", UiTheme.box(Color.TRANSPARENT, UiTheme.ACCENT_2, 6, 2, 2))
+	t.set_stylebox("scroll", "VScrollBar", UiTheme.box(Color(1, 1, 1, 0.03), Color.TRANSPARENT, 4, 0, 2))
+	t.set_stylebox("grabber", "VScrollBar", UiTheme.box(Color(1, 1, 1, 0.18), Color.TRANSPARENT, 4, 0, 2))
+	t.set_stylebox("grabber_highlight", "VScrollBar", UiTheme.box(Color(1, 1, 1, 0.3), Color.TRANSPARENT, 4, 0, 2))
+	t.set_stylebox("grabber_pressed", "VScrollBar", UiTheme.box(UiTheme.ACCENT, Color.TRANSPARENT, 4, 0, 2))
+	t.set_color("font_placeholder_color", "LineEdit", Color("#5b6372"))
+	t.set_stylebox("hover", "LineEdit", UiTheme.box(Color("#11141a"), Color("#4a5468"), 8, 1, 8))
+	_bold = FontVariation.new()
+	_bold.base_font = ThemeDB.fallback_font
+	_bold.variation_embolden = 0.7
+	_heavy = FontVariation.new()
+	_heavy.base_font = ThemeDB.fallback_font
+	_heavy.variation_embolden = 1.25
+	_heavy.spacing_glyph = 3
+	_heavy.variation_transform = Transform2D(Vector2(1, 0.16), Vector2(0, 1), Vector2.ZERO)
+	t.set_font("font", "Button", _bold)
+	return t
+
+func _dot_texture(radius: int, fill: Color, ring: Color) -> ImageTexture:
+	var d := radius * 2 + 2
+	var img := Image.create(d, d, false, Image.FORMAT_RGBA8)
+	var c := Vector2(d, d) / 2.0
+	for y in range(d):
+		for x in range(d):
+			var dist := Vector2(x + 0.5, y + 0.5).distance_to(c)
+			var a := clampf(radius - dist + 0.5, 0.0, 1.0)
+			var col := ring if dist > radius - 3.0 else fill
+			img.set_pixel(x, y, Color(col, a))
+	return ImageTexture.create_from_image(img)
+
+## Nav button: big left-aligned words with an accent edge on hover/focus.
+func _nav_button(text: String, key: String) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.custom_minimum_size = Vector2(0, 50)
+	b.add_theme_font_size_override("font_size", 22)
+	b.add_theme_font_override("font", _bold)
+	b.add_theme_stylebox_override("normal", _nav_box(Color(1, 1, 1, 0.0), Color.TRANSPARENT))
+	b.add_theme_stylebox_override("hover", _nav_box(Color(1, 1, 1, 0.06), UiTheme.ACCENT))
+	b.add_theme_stylebox_override("pressed", _nav_box(Color(UiTheme.ACCENT, 0.25), UiTheme.ACCENT))
+	b.add_theme_stylebox_override("hover_pressed", _nav_box(Color(UiTheme.ACCENT, 0.25), UiTheme.ACCENT))
+	b.add_theme_stylebox_override("focus", _nav_box(Color(1, 1, 1, 0.07), UiTheme.ACCENT_2))
+	b.add_theme_color_override("font_color", Color("#c3c9d4"))
+	b.add_theme_color_override("font_focus_color", Color.WHITE)
+	b.add_theme_color_override("font_hover_color", Color.WHITE)
+	b.pressed.connect(func() -> void:
+		Audio.flat("ui_click", -6.0)
+		_open_page(key, not _mouse_press))
+	b.mouse_entered.connect(_hover_sound)
+	b.gui_input.connect(func(e: InputEvent) -> void:
+		if e.is_action_pressed("ui_right") and key != "home":
+			_open_page(key, true)
+			b.accept_event())
+	_nav[key] = b
+	return b
+
+func _nav_box(bg: Color, edge: Color) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = bg
+	s.border_color = edge
+	s.border_width_left = 4
+	s.set_corner_radius_all(4)
+	s.content_margin_left = 22
+	s.content_margin_right = 14
+	s.content_margin_top = 6
+	s.content_margin_bottom = 6
+	return s
+
+## Regular action button (sounds included).
+func _button(text: String, callback: Callable, min_width := 0.0, accent := false) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.custom_minimum_size = Vector2(min_width, 46)
+	if accent:
+		b.add_theme_stylebox_override("normal", UiTheme.box(UiTheme.ACCENT.darkened(0.1), UiTheme.ACCENT, 8, 1, 10))
+		b.add_theme_stylebox_override("hover", UiTheme.box(UiTheme.ACCENT.lightened(0.08), UiTheme.ACCENT_2, 8, 2, 10))
+		b.add_theme_stylebox_override("pressed", UiTheme.box(UiTheme.ACCENT.darkened(0.3), UiTheme.ACCENT_2, 8, 2, 10))
+		b.add_theme_stylebox_override("focus", UiTheme.box(Color.TRANSPARENT, UiTheme.ACCENT_2, 8, 3, 10))
+		b.add_theme_color_override("font_color", Color.WHITE)
+	b.pressed.connect(func() -> void:
+		Audio.flat("ui_click", -6.0)
+		callback.call())
+	b.mouse_entered.connect(_hover_sound)
+	return b
+
+func _hover_sound() -> void:
+	Audio.flat("ui_hover", -18.0)
+
+func _caption(text: String, width := 150.0) -> Label:
+	var l := UiTheme.label(text, 16, UiTheme.MUTED)
+	l.custom_minimum_size.x = width
+	return l
+
+func _section(text: String) -> Label:
+	var l := UiTheme.label(text, 13, UiTheme.ACCENT_2)
+	l.add_theme_font_override("font", _bold)
+	l.add_theme_constant_override("outline_size", 0)
+	return l
+
+func _keycap(text: String) -> PanelContainer:
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", UiTheme.box(Color(1, 1, 1, 0.08), Color(1, 1, 1, 0.22), 5, 1, 2))
+	var l := UiTheme.label(text, 13, UiTheme.TEXT)
+	l.add_theme_font_override("font", _bold)
+	p.add_child(l)
+	return p
+
+# --- Building ----------------------------------------------------------------
+
 func _build() -> void:
-	_bg = TextureRect.new()
-	_bg.texture = Fx.tex("floor")
-	_bg.stretch_mode = TextureRect.STRETCH_TILE
-	_bg.modulate = Color(0.55, 0.58, 0.68)
-	_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(_bg)
-	_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_bg.offset_left = -256
-	_bg.offset_top = -256
-	var shade := ColorRect.new()
-	shade.color = Color(0.04, 0.05, 0.07, 0.55)
-	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(shade)
-	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var bg := Backdrop.new()
+	add_child(bg)
+	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
-	var center := CenterContainer.new()
-	add_child(center)
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 14)
-	center.add_child(column)
+	var margin := MarginContainer.new()
+	for side in ["left", "right", "top", "bottom"]:
+		margin.add_theme_constant_override("margin_" + side, 56 if side == "left" or side == "right" else 40)
+	add_child(margin)
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 44)
+	margin.add_child(row)
 
-	var title := UiTheme.label("HARDLINE", 84, UiTheme.ACCENT, 12)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	column.add_child(title)
-	var sub := UiTheme.label("TOP-DOWN ARENA DEATHMATCH", 18, UiTheme.MUTED, 4)
-	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	column.add_child(sub)
+	row.add_child(_build_left())
+	var host := Control.new()
+	host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	host.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	row.add_child(host)
+	_pages["home"] = _build_home()
+	_pages["custom"] = _build_custom()
+	_pages["join"] = _build_join()
+	_pages["profile"] = _build_profile()
+	_pages["settings"] = _build_settings()
+	for key: String in PAGES:
+		var p: Control = _pages[key]
+		host.add_child(p)
+		p.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		p.offset_bottom = -26
+		p.visible = false
 
+	_footer = HBoxContainer.new()
+	_footer.add_theme_constant_override("separation", 8)
+	_footer.alignment = BoxContainer.ALIGNMENT_END
+	_footer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_footer)
+	_footer.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	_footer.offset_left = -640
+	_footer.offset_right = -56
+	_footer.offset_top = -44
+	_footer.offset_bottom = -18
+	_update_footer()
+	_wire_sounds(self)
+
+func _build_left() -> Control:
+	var col := VBoxContainer.new()
+	col.custom_minimum_size.x = 430
+	col.add_theme_constant_override("separation", 6)
+	var logo := Logo.new()
+	logo.heavy = _heavy
+	logo.bold = _bold
+	col.add_child(logo)
+	var gap := Control.new()
+	gap.custom_minimum_size.y = 18
+	col.add_child(gap)
+
+	_play = Button.new()
+	_play.text = "PLAY"
+	_play.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_play.custom_minimum_size = Vector2(0, 84)
+	_play.add_theme_font_override("font", _heavy)
+	_play.add_theme_font_size_override("font_size", 40)
+	_play.add_theme_color_override("font_color", Color.WHITE)
+	_play.add_theme_color_override("font_focus_color", Color.WHITE)
+	_play.add_theme_color_override("font_hover_color", Color.WHITE)
+	_play.add_theme_color_override("font_pressed_color", Color.WHITE)
+	_play.add_theme_stylebox_override("normal", _play_box(UiTheme.ACCENT.darkened(0.08), UiTheme.ACCENT, 0))
+	_play.add_theme_stylebox_override("hover", _play_box(UiTheme.ACCENT.lightened(0.1), UiTheme.ACCENT_2, 0))
+	_play.add_theme_stylebox_override("pressed", _play_box(UiTheme.ACCENT.darkened(0.3), UiTheme.ACCENT_2, 0))
+	_play.add_theme_stylebox_override("focus", _play_box(Color.TRANSPARENT, UiTheme.ACCENT_2, 3))
+	_play.pressed.connect(func() -> void:
+		Audio.flat("ui_click", -4.0)
+		_quick_play())
+	_play.mouse_entered.connect(_hover_sound)
+	_play.gui_input.connect(func(e: InputEvent) -> void:
+		if e.is_action_pressed("ui_right"):
+			var f := _first_focus(_pages["home"])
+			if f != null:
+				_focus(f)
+				_play.accept_event())
+	_nav["home"] = _play
+	var caption := UiTheme.label("QUICK MATCH", 13, Color(1, 1, 1, 0.75))
+	caption.add_theme_font_override("font", _bold)
+	caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_play.add_child(caption)
+	caption.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
+	caption.offset_left = -178
+	caption.offset_right = -50
+	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	var arrow := PlayArrow.new()
+	arrow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_play.add_child(arrow)
+	arrow.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
+	arrow.offset_left = -42
+	arrow.offset_right = -28
+	arrow.offset_top = -10
+	arrow.offset_bottom = 10
+	col.add_child(_play)
+	var gap2 := Control.new()
+	gap2.custom_minimum_size.y = 10
+	col.add_child(gap2)
+
+	col.add_child(_nav_button("CUSTOM GAME", "custom"))
+	col.add_child(_nav_button("JOIN GAME", "join"))
+	col.add_child(_nav_button("PROFILE", "profile"))
+	col.add_child(_nav_button("SETTINGS", "settings"))
+
+	var spacer := Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	col.add_child(spacer)
+	var status_row := HBoxContainer.new()
+	status_row.add_theme_constant_override("separation", 10)
+	var indent := Control.new()
+	indent.custom_minimum_size.x = 12
+	status_row.add_child(indent)
+	_status = UiTheme.label("", 15, UiTheme.MUTED)
+	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_status.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	status_row.add_child(_status)
+	_cancel = _button("Cancel", _cancel_session, 96)
+	_cancel.visible = false
+	status_row.add_child(_cancel)
+	col.add_child(status_row)
+	_quit = Button.new()
+	_quit.text = "QUIT"
+	_quit.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_quit.custom_minimum_size = Vector2(0, 44)
+	_quit.add_theme_font_size_override("font_size", 17)
+	_quit.add_theme_stylebox_override("normal", _nav_box(Color.TRANSPARENT, Color.TRANSPARENT))
+	_quit.add_theme_stylebox_override("hover", _nav_box(Color(1, 1, 1, 0.05), UiTheme.MUTED))
+	_quit.add_theme_stylebox_override("pressed", _nav_box(Color(1, 1, 1, 0.08), UiTheme.MUTED))
+	_quit.add_theme_stylebox_override("focus", _nav_box(Color(1, 1, 1, 0.06), UiTheme.ACCENT_2))
+	_quit.add_theme_color_override("font_color", UiTheme.MUTED)
+	_quit.pressed.connect(func() -> void:
+		Audio.flat("ui_click", -6.0)
+		Audio.quit_game())
+	_quit.mouse_entered.connect(_hover_sound)
+	col.add_child(_quit)
+	# Vertical focus chain of the nav column.
+	var chain: Array[Control] = [_play, _nav.custom, _nav.join, _nav.profile, _nav.settings, _quit]
+	for i in range(chain.size()):
+		var c := chain[i]
+		c.focus_neighbor_top = c.get_path_to(chain[i - 1]) if i > 0 else NodePath("")
+		c.focus_neighbor_bottom = c.get_path_to(chain[i + 1]) if i < chain.size() - 1 else NodePath("")
+		c.focus_neighbor_left = c.get_path_to(c)
+	_cancel.focus_neighbor_bottom = _cancel.get_path_to(_quit)
+	return col
+
+func _play_box(bg: Color, edge: Color, border: int) -> StyleBoxFlat:
+	var s := UiTheme.box(bg, edge, 10, border, 10)
+	s.content_margin_left = 26
+	s.skew = Vector2(0.12, 0)
+	if border == 0:
+		s.shadow_color = Color(UiTheme.ACCENT, 0.25)
+		s.shadow_size = 14
+	return s
+
+## Page frame: an accent-marked title, a subtitle and a body column.
+func _page_frame(title: String, subtitle: String) -> Array:
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(560, 0)
-	column.add_child(panel)
+	panel.add_theme_stylebox_override("panel", UiTheme.box(Color(0.055, 0.065, 0.09, 0.93), UiTheme.PANEL_EDGE, 14, 1, 24))
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 12)
 	panel.add_child(v)
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 12)
+	var mark := ColorRect.new()
+	mark.color = UiTheme.ACCENT
+	mark.custom_minimum_size = Vector2(6, 30)
+	mark.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	head.add_child(mark)
+	var t := UiTheme.label(title, 28, UiTheme.TEXT)
+	t.add_theme_font_override("font", _heavy)
+	head.add_child(t)
+	v.add_child(head)
+	if subtitle != "":
+		var s := UiTheme.label(subtitle, 15, UiTheme.MUTED)
+		s.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		v.add_child(s)
+	var line := ColorRect.new()
+	line.color = UiTheme.PANEL_EDGE
+	line.custom_minimum_size.y = 1
+	v.add_child(line)
+	return [panel, v]
 
-	var name_row := HBoxContainer.new()
-	name_row.add_child(_caption("Name"))
-	_name_edit = LineEdit.new()
-	_name_edit.text = Settings.player_name
-	_name_edit.max_length = 16
-	_name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_name_edit.text_changed.connect(func(t: String) -> void: Settings.player_name = Settings.clean_name(t))
-	name_row.add_child(_name_edit)
-	v.add_child(name_row)
-
-	var tabs := HBoxContainer.new()
-	tabs.add_theme_constant_override("separation", 8)
-	for key: String in ["lan", "steam", "settings"]:
-		var b := UiTheme.button({"lan": "LAN / IP", "steam": "STEAM", "settings": "SETTINGS"}[key], _show_page.bind(key))
-		b.toggle_mode = true
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tabs.add_child(b)
-		_tabs[key] = b
-	v.add_child(tabs)
-
-	_pages["lan"] = _build_lan()
-	_pages["steam"] = _build_steam()
-	_pages["settings"] = _build_settings()
-	for key: String in _pages:
-		v.add_child(_pages[key])
-
-	_status = UiTheme.label("", 16, UiTheme.MUTED)
-	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	v.add_child(_status)
-
-	var bottom := HBoxContainer.new()
-	bottom.add_theme_constant_override("separation", 8)
-	var cancel := UiTheme.button("Cancel", _cancel)
-	cancel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bottom.add_child(cancel)
-	var quit := UiTheme.button("Quit", Audio.quit_game)
-	quit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bottom.add_child(quit)
-	v.add_child(bottom)
-
-	var help := UiTheme.label("WASD move · Mouse aim · LMB fire · RMB/G grenade · Space dash · 1-4 / wheel / Q weapons · Tab scores · Esc menu",
-		14, UiTheme.MUTED, 3)
-	help.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	column.add_child(help)
-
-func _caption(text: String) -> Label:
-	var l := UiTheme.label(text, 16, UiTheme.MUTED)
-	l.custom_minimum_size.x = 90
-	return l
-
-func _build_lan() -> Control:
+func _card() -> Array:
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", UiTheme.box(Color(1, 1, 1, 0.035), Color(1, 1, 1, 0.07), 10, 1, 14))
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 10)
-	var host_row := HBoxContainer.new()
-	host_row.add_theme_constant_override("separation", 8)
-	host_row.add_child(_caption("Port"))
+	p.add_child(v)
+	return [p, v]
+
+# --- Home --------------------------------------------------------------------
+
+func _build_home() -> Control:
+	var f := _page_frame("READY UP", "PLAY drops you into a game on your network, or starts a match against %d bots in seconds." % QUICK_BOTS)
+	var v: VBoxContainer = f[1]
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 18)
+	var you: Array = _card()
+	(you[0] as Control).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var you_row := HBoxContainer.new()
+	you_row.add_theme_constant_override("separation", 16)
+	var preview := _make_preview(1.9)
+	preview.custom_minimum_size = Vector2(132, 132)
+	you_row.add_child(preview)
+	var you_v := VBoxContainer.new()
+	you_v.alignment = BoxContainer.ALIGNMENT_CENTER
+	you_v.add_theme_constant_override("separation", 4)
+	you_v.add_child(_section("PLAYING AS"))
+	_home_name = UiTheme.label(Settings.player_name, 26, UiTheme.TEXT)
+	_home_name.add_theme_font_override("font", _bold)
+	_home_name.clip_text = true
+	_home_name.custom_minimum_size.x = 200
+	you_v.add_child(_home_name)
+	you_v.add_child(_button("Edit profile", func() -> void: _open_page("profile", true), 150))
+	you_row.add_child(you_v)
+	(you[1] as VBoxContainer).add_child(you_row)
+	top.add_child(you[0])
+	v.add_child(top)
+
+	var near: Array = _card()
+	(near[0] as Control).size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var nv: VBoxContainer = near[1]
+	var near_head := HBoxContainer.new()
+	var near_title := _section("ON YOUR NETWORK")
+	near_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	near_head.add_child(near_title)
+	near_head.add_child(Searching.new())
+	nv.add_child(near_head)
+	_home_list = VBoxContainer.new()
+	_home_list.add_theme_constant_override("separation", 8)
+	nv.add_child(_home_list)
+	var empty := VBoxContainer.new()
+	empty.add_theme_constant_override("separation", 10)
+	var none := UiTheme.label("No games found yet, so PLAY starts your own. Friends on your network see it here and can drop in any time.", 15, UiTheme.MUTED)
+	none.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	empty.add_child(none)
+	_quick_chips = HBoxContainer.new()
+	_quick_chips.add_theme_constant_override("separation", 8)
+	empty.add_child(_quick_chips)
+	_home_empty = empty
+	nv.add_child(empty)
+	_home_join_note = UiTheme.label("PLAY joins the fullest game that has room.", 14, Color("#7d8696"))
+	nv.add_child(_home_join_note)
+	_update_quick_chips()
+	v.add_child(near[0])
+
+	var tip := UiTheme.label("TIP  ·  " + str(TIPS[randi() % TIPS.size()]), 14, Color("#9aa3b3"))
+	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(tip)
+	return f[0]
+
+## What PLAY hosts when nobody is around.
+func _update_quick_chips() -> void:
+	for c in _quick_chips.get_children():
+		c.queue_free()
+	for text: String in [Settings.MODE_NAMES.get("ffa", "Deathmatch"), "Random arena",
+			"%d bots · %s" % [QUICK_BOTS, SKILLS[clampi(Settings.bot_skill, 0, 2)]], "Fog of war"]:
+		var chip := PanelContainer.new()
+		chip.add_theme_stylebox_override("panel", UiTheme.box(Color(1, 1, 1, 0.06), Color(1, 1, 1, 0.14), 14, 1, 5))
+		var l := UiTheme.label(text, 14, UiTheme.TEXT)
+		l.add_theme_font_override("font", _bold)
+		chip.add_child(l)
+		_quick_chips.add_child(chip)
+
+func _make_preview(zoom: float) -> Control:
+	var p := Preview.new()
+	p.zoom = zoom
+	p.color_index = Settings.color_pref
+	p.hat = Settings.hat
+	_previews.append(p)
+	return p
+
+# --- Custom game ----------------------------------------------------------------
+
+func _build_custom() -> Control:
+	var f := _page_frame("CUSTOM GAME", "Your rules, your server. Bots fill the empty slots.")
+	var v: VBoxContainer = f[1]
+	var grid := VBoxContainer.new()
+	grid.add_theme_constant_override("separation", 6)
+	v.add_child(grid)
+
+	var mode_names: Array = []
+	for m: String in Settings.MODES:
+		mode_names.append(Settings.MODE_NAMES.get(m, m))
+	_mode_step = _stepper(mode_names, maxi(0, Settings.MODES.find(Settings.game_mode)))
+	_mode_info = _info_label()
+	_mode_step.changed.connect(func(i: int) -> void:
+		Settings.game_mode = Settings.MODES[i]
+		_refresh_custom_info()
+		_mark_dirty())
+	grid.add_child(_setup_row("Mode", _mode_step, _mode_info))
+
+	_map_ids = [MapList.RANDOM]
+	var map_names: Array = ["Random"]
+	for m: Dictionary in MapList.all():
+		_map_ids.append(m.id)
+		map_names.append(m.name)
+	_map_step = _stepper(map_names, maxi(0, _map_ids.find(Settings.map_name)))
+	_map_info = _info_label()
+	_map_step.changed.connect(func(i: int) -> void:
+		Settings.map_name = _map_ids[i]
+		_refresh_custom_info()
+		_mark_dirty())
+	grid.add_child(_setup_row("Map", _map_step, _map_info))
+
+	var bot_names: Array = []
+	for i in range(8):
+		bot_names.append("No bots" if i == 0 else "%d bot%s" % [i, "" if i == 1 else "s"])
+	var bots := _stepper(bot_names, clampi(Settings.bot_count, 0, 7))
+	bots.wrap = false
+	bots.changed.connect(func(i: int) -> void:
+		Settings.bot_count = i
+		_mark_dirty())
+	grid.add_child(_setup_row("Bots", bots, _info_label("Fill the empty slots")))
+
+	var skill := _stepper(SKILLS, clampi(Settings.bot_skill, 0, 2))
+	skill.wrap = false
+	skill.changed.connect(func(i: int) -> void:
+		Settings.bot_skill = i
+		_mark_dirty())
+	grid.add_child(_setup_row("Bot skill", skill, _info_label("Aim and reaction time")))
+
+	var times: Array = []
+	for m: int in TIME_LIMITS:
+		times.append("%d minutes" % m)
+	var time := _stepper(times, _nearest(TIME_LIMITS, Settings.time_limit_min))
+	time.changed.connect(func(i: int) -> void:
+		Settings.time_limit_min = TIME_LIMITS[i]
+		_mark_dirty())
+	grid.add_child(_setup_row("Time limit", time, _info_label("Most points when time runs out wins")))
+
+	var scores: Array = []
+	for s: int in SCORE_LIMITS:
+		scores.append(str(s))
+	var score := _stepper(scores, _nearest(SCORE_LIMITS, Settings.frag_limit))
+	_score_info = _info_label()
+	score.changed.connect(func(i: int) -> void:
+		Settings.frag_limit = SCORE_LIMITS[i]
+		_mark_dirty())
+	grid.add_child(_setup_row("Score limit", score, _score_info))
+
+	var fog := _stepper(["Off", "On"], 1 if Settings.fog else 0)
+	fog.changed.connect(func(i: int) -> void:
+		Settings.fog = i == 1
+		_mark_dirty())
+	grid.add_child(_setup_row("Fog of war", fog, _info_label("Enemies hide out of your line of sight")))
+
 	_port_edit = LineEdit.new()
 	_port_edit.text = str(Settings.port)
-	_port_edit.custom_minimum_size.x = 110
-	host_row.add_child(_port_edit)
-	var host := UiTheme.button("Host match", _host_lan)
-	host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	host_row.add_child(host)
-	v.add_child(host_row)
-	var join_row := HBoxContainer.new()
-	join_row.add_theme_constant_override("separation", 8)
-	join_row.add_child(_caption("Address"))
+	_port_edit.max_length = 5
+	_port_edit.custom_minimum_size = Vector2(250, 42)
+	_port_edit.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_port_edit.text_submitted.connect(func(_t: String) -> void: _host_custom_lan())
+	grid.add_child(_setup_row("LAN port", _port_edit, _info_label("UDP; forward it for internet play")))
+	_refresh_custom_info()
+
+	var spacer := Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(spacer)
+	var buttons := HBoxContainer.new()
+	buttons.add_theme_constant_override("separation", 12)
+	var lan := _button("HOST LAN MATCH", _host_custom_lan, 0, true)
+	lan.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lan.custom_minimum_size.y = 52
+	buttons.add_child(lan)
+	_steam_host = _button("HOST STEAM LOBBY", _host_steam, 0)
+	_steam_host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_steam_host.custom_minimum_size.y = 52
+	if not Net.steam_available():
+		_steam_host.disabled = true
+		_steam_host.tooltip_text = "Steam is not running"
+		_steam_host.text = "STEAM NOT RUNNING"
+	buttons.add_child(_steam_host)
+	v.add_child(buttons)
+	return f[0]
+
+func _stepper(options: Array, current: int) -> Stepper:
+	var s := Stepper.new()
+	s.setup(options, current, 250)
+	s.custom_minimum_size.y = 42
+	return s
+
+func _info_label(text := "") -> Label:
+	var l := UiTheme.label(text, 14, Color("#7d8696"))
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	return l
+
+func _setup_row(caption: String, control: Control, info: Label) -> HBoxContainer:
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 16)
+	var c := _caption(caption, 120)
+	c.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	h.add_child(c)
+	h.add_child(control)
+	h.add_child(info)
+	return h
+
+func _nearest(values: Array, current: int) -> int:
+	var best := 0
+	for i in range(values.size()):
+		if absi(int(values[i]) - current) < absi(int(values[best]) - current):
+			best = i
+	return best
+
+func _refresh_custom_info() -> void:
+	_mode_info.text = str(MODE_INFO.get(Settings.game_mode, ""))
+	_score_info.text = "Points to win" if Settings.game_mode == "koth" else ("Team frags to win" if Settings.game_mode == "tdm" else "Frags to win")
+	if Settings.map_name == MapList.RANDOM or not MapList.exists(Settings.map_name):
+		_map_info.text = "A different arena every match"
+		_map_info.add_theme_color_override("font_color", Color("#7d8696"))
+		return
+	var m := MapList.info(Settings.map_name)
+	var modes: PackedStringArray = m.modes
+	var parts: Array = []
+	if str(m.players) != "":
+		parts.append("%s players" % m.players)
+	if not modes.is_empty() and not modes.has(Settings.game_mode):
+		var names: Array = []
+		for id in modes:
+			names.append(Settings.MODE_NAMES.get(id, id))
+		parts.append("Made for " + ", ".join(names))
+		_map_info.add_theme_color_override("font_color", UiTheme.ACCENT_2)
+	else:
+		_map_info.add_theme_color_override("font_color", Color("#7d8696"))
+	_map_info.text = " · ".join(parts) if not parts.is_empty() else "Hand-built arena"
+
+# --- Join ----------------------------------------------------------------------
+
+func _build_join() -> Control:
+	var f := _page_frame("JOIN GAME", "")
+	var v: VBoxContainer = f[1]
+	var lan_head := HBoxContainer.new()
+	var lan_title := _section("LAN GAMES")
+	lan_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lan_head.add_child(lan_title)
+	lan_head.add_child(Searching.new())
+	v.add_child(lan_head)
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size.y = 188
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus = true
+	scroll.focus_mode = Control.FOCUS_NONE
+	_lan_list = VBoxContainer.new()
+	_lan_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_lan_list.add_theme_constant_override("separation", 8)
+	scroll.add_child(_lan_list)
+	_lan_empty = UiTheme.label("Looking for games on your network… Hosts show up here within a second.", 15, UiTheme.MUTED)
+	_lan_empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_lan_list.add_child(_lan_empty)
+	v.add_child(scroll)
+
+	v.add_child(_section("DIRECT CONNECT"))
+	var direct := HBoxContainer.new()
+	direct.add_theme_constant_override("separation", 10)
 	_address_edit = LineEdit.new()
 	_address_edit.text = Settings.last_address
-	_address_edit.placeholder_text = "192.168.1.20"
+	_address_edit.placeholder_text = "192.168.1.20  or  host:port"
 	_address_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_address_edit.text_submitted.connect(func(_t: String) -> void: _join_lan())
-	join_row.add_child(_address_edit)
-	join_row.add_child(UiTheme.button("Join", _join_lan, 110))
-	v.add_child(join_row)
-	var hint := UiTheme.label("Hosting with nobody else is a practice round. Others join with your local IP (forward UDP %d for internet play)." % Settings.port,
-		13, UiTheme.MUTED)
-	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	v.add_child(hint)
-	return v
+	_address_edit.custom_minimum_size.y = 46
+	_address_edit.text_submitted.connect(func(_t: String) -> void: _join_direct())
+	direct.add_child(_address_edit)
+	direct.add_child(_button("JOIN", _join_direct, 110, true))
+	v.add_child(direct)
 
-func _build_steam() -> Control:
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 10)
+	var steam_head := HBoxContainer.new()
+	var steam_title := _section("STEAM FRIENDS")
+	steam_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	steam_title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	steam_head.add_child(steam_title)
+	var refresh := _button("Refresh", _refresh_friends, 100)
+	refresh.custom_minimum_size.y = 34
+	refresh.add_theme_font_size_override("font_size", 14)
+	steam_head.add_child(refresh)
+	v.add_child(steam_head)
 	_steam_status = UiTheme.label("", 14, UiTheme.MUTED)
 	_steam_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(_steam_status)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
-	var host := UiTheme.button("Host Steam lobby", _host_steam)
-	host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(host)
-	row.add_child(UiTheme.button("Refresh", _refresh_friends, 120))
-	v.add_child(row)
-	v.add_child(UiTheme.label("Friends hosting", 14, UiTheme.MUTED))
-	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(0, 150)
+	var fscroll := ScrollContainer.new()
+	fscroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	fscroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	fscroll.follow_focus = true
+	fscroll.focus_mode = Control.FOCUS_NONE
 	_friend_list = VBoxContainer.new()
 	_friend_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_friend_list.add_theme_constant_override("separation", 6)
-	scroll.add_child(_friend_list)
-	v.add_child(scroll)
-	return v
+	fscroll.add_child(_friend_list)
+	v.add_child(fscroll)
+	return f[0]
+
+func _game_row(key: String) -> Dictionary:
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", UiTheme.box(Color(1, 1, 1, 0.045), Color(1, 1, 1, 0.08), 10, 1, 8))
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 12)
+	panel.add_child(h)
+	var dot := ColorRect.new()
+	dot.custom_minimum_size = Vector2(4, 40)
+	dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(dot)
+	var v := VBoxContainer.new()
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.add_theme_constant_override("separation", 0)
+	var title := UiTheme.label("", 18, UiTheme.TEXT)
+	title.add_theme_font_override("font", _bold)
+	title.clip_text = true
+	v.add_child(title)
+	var info := UiTheme.label("", 14, UiTheme.MUTED)
+	info.clip_text = true
+	v.add_child(info)
+	h.add_child(v)
+	var join := _button("JOIN", func() -> void: _join_discovered(key), 96, true)
+	join.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(join)
+	_wire_sounds(panel)
+	return {"panel": panel, "title": title, "info": info, "button": join, "dot": dot}
+
+func _fill_row(row: Dictionary, g: Dictionary, show_address: bool) -> void:
+	(row.title as Label).text = "%s's game" % g.name
+	var parts: Array = [Settings.MODE_NAMES.get(g.mode, str(g.mode).capitalize()), MapList.display_name(str(g.map)),
+		"%d/%d players" % [g.players, g.max]]
+	if show_address:
+		parts.append("%s:%d" % [g.address, g.port])
+	var b: Button = row.button
+	var dot: ColorRect = row.dot
+	if not Lan.compatible(g):
+		parts = ["Different game version (v%d, you have v%d)" % [g.protocol, Proto.PROTOCOL]]
+		b.disabled = true
+		b.text = "—"
+		dot.color = UiTheme.MUTED
+	elif int(g.players) >= int(g.max):
+		b.disabled = true
+		b.text = "FULL"
+		dot.color = UiTheme.ACCENT_2
+	else:
+		b.disabled = false
+		b.text = "JOIN"
+		dot.color = Color("#5ee06a")
+	(row.info as Label).text = "  ·  ".join(parts)
+
+## Keeps both game lists (home, join) in step with discovery without
+## rebuilding rows that stay, so a focused Join button keeps its focus.
+func _sync_games() -> void:
+	var games := Lan.list()
+	_sync_list(_lan_list, _lan_rows, _lan_empty, games, 99, true)
+	_sync_list(_home_list, _home_rows, _home_empty, games, 3, false)
+
+func _sync_list(list: VBoxContainer, rows: Dictionary, empty: Control, games: Array, limit: int, show_address: bool) -> void:
+	var keep := {}
+	for i in range(mini(limit, games.size())):
+		var g: Dictionary = games[i]
+		keep["%d:%d" % [g.id, g.port]] = g
+	var focus_lost := false
+	var focused := get_viewport().gui_get_focus_owner()
+	for key: String in rows.keys():
+		if not keep.has(key):
+			var panel: Control = rows[key].panel
+			if focused != null and panel.is_ancestor_of(focused):
+				focus_lost = true
+			panel.queue_free()
+			rows.erase(key)
+	var order := 0
+	for key: String in keep:
+		if not rows.has(key):
+			rows[key] = _game_row(key)
+			list.add_child(rows[key].panel)
+		_fill_row(rows[key], keep[key], show_address)
+		list.move_child(rows[key].panel, order)
+		order += 1
+	empty.visible = rows.is_empty()
+	if list == _home_list:
+		_home_join_note.visible = not rows.is_empty()
+	if focus_lost:
+		_focus.call_deferred(_first_focus(_pages[_page]) if _pages[_page].visible else _play)
+
+# --- Profile -------------------------------------------------------------------
+
+func _build_profile() -> Control:
+	var f := _page_frame("PROFILE", "How the others see you in the arena.")
+	var v: VBoxContainer = f[1]
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 22)
+	var stage: Array = _card()
+	var preview := _make_preview(2.7)
+	preview.custom_minimum_size = Vector2(180, 180)
+	(stage[1] as VBoxContainer).add_child(preview)
+	top.add_child(stage[0])
+	var right := VBoxContainer.new()
+	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right.add_theme_constant_override("separation", 10)
+	right.add_child(_section("NAME"))
+	_name_edit = LineEdit.new()
+	_name_edit.text = Settings.player_name
+	_name_edit.max_length = 16
+	_name_edit.custom_minimum_size.y = 46
+	_name_edit.add_theme_font_size_override("font_size", 20)
+	_name_edit.text_changed.connect(func(t: String) -> void:
+		Settings.player_name = Settings.clean_name(t)
+		_home_name.text = Settings.player_name
+		_mark_dirty())
+	_name_edit.text_submitted.connect(func(_t: String) -> void: _commit_name())
+	right.add_child(_name_edit)
+	right.add_child(_section("COLOUR"))
+	var swatches := HBoxContainer.new()
+	swatches.add_theme_constant_override("separation", 5)
+	var group := ButtonGroup.new()
+	for i in range(-1, Player.COLORS.size()):
+		swatches.add_child(_swatch(i, group))
+	right.add_child(swatches)
+	var note := UiTheme.label("If another player already wears your colour, you get a free one.", 13, Color("#7d8696"))
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	right.add_child(note)
+	top.add_child(right)
+	v.add_child(top)
+
+	v.add_child(_section("HAT"))
+	var hats := GridContainer.new()
+	hats.columns = 7
+	hats.add_theme_constant_override("h_separation", 8)
+	hats.add_theme_constant_override("v_separation", 8)
+	var hat_group := ButtonGroup.new()
+	for i in range(HATS + 1):
+		hats.add_child(_hat_button(i, hat_group))
+	v.add_child(hats)
+	return f[0]
+
+func _swatch(index: int, group: ButtonGroup) -> Button:
+	var b := Button.new()
+	b.toggle_mode = true
+	b.button_group = group
+	b.custom_minimum_size = Vector2(36, 40)
+	b.tooltip_text = "Any free colour" if index < 0 else ""
+	var col: Color = Color("#232834") if index < 0 else Player.COLORS[index]
+	b.add_theme_stylebox_override("normal", UiTheme.box(col, Color(0, 0, 0, 0.6), 8, 2, 0))
+	b.add_theme_stylebox_override("hover", UiTheme.box(col.lightened(0.15), Color(1, 1, 1, 0.7), 8, 2, 0))
+	b.add_theme_stylebox_override("pressed", UiTheme.box(col, Color.WHITE, 8, 4, 0))
+	b.add_theme_stylebox_override("hover_pressed", UiTheme.box(col.lightened(0.1), Color.WHITE, 8, 4, 0))
+	b.add_theme_stylebox_override("focus", UiTheme.box(Color.TRANSPARENT, UiTheme.ACCENT_2, 10, 3, 0))
+	if index < 0:
+		b.text = "ANY"
+		b.add_theme_font_size_override("font_size", 11)
+		b.custom_minimum_size.x = 46
+	b.button_pressed = Settings.color_pref == index
+	b.mouse_entered.connect(_hover_sound)
+	b.pressed.connect(func() -> void:
+		Audio.flat("ui_click", -6.0)
+		Settings.color_pref = index
+		for p: Control in _previews:
+			p.set("color_index", index)
+		_mark_dirty())
+	return b
+
+func _hat_button(index: int, group: ButtonGroup) -> Button:
+	var b := Button.new()
+	b.toggle_mode = true
+	b.button_group = group
+	b.custom_minimum_size = Vector2(76, 64)
+	b.add_theme_stylebox_override("pressed", UiTheme.box(Color(UiTheme.ACCENT, 0.3), UiTheme.ACCENT, 8, 2, 6))
+	b.add_theme_stylebox_override("hover_pressed", UiTheme.box(Color(UiTheme.ACCENT, 0.4), UiTheme.ACCENT, 8, 2, 6))
+	var tex := Preview.hat_texture(index)
+	if index == 0:
+		b.text = "None"
+		b.add_theme_font_size_override("font_size", 14)
+	elif tex != null:
+		b.icon = tex
+		b.expand_icon = true
+		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		b.tooltip_text = "Hat %d" % index
+	else:
+		b.text = "Hat %d" % index
+		b.add_theme_font_size_override("font_size", 14)
+	b.button_pressed = Settings.hat == index
+	b.mouse_entered.connect(_hover_sound)
+	b.pressed.connect(func() -> void:
+		Audio.flat("ui_click", -6.0)
+		Settings.hat = index
+		for p: Control in _previews:
+			p.set("hat", index)
+		_mark_dirty())
+	return b
+
+# --- Settings ------------------------------------------------------------------
 
 func _build_settings() -> Control:
-	var grid := GridContainer.new()
-	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 12)
-	grid.add_theme_constant_override("v_separation", 10)
-	grid.add_child(_caption("Frag limit"))
-	grid.add_child(_options([10, 15, 20, 30, 50], Settings.frag_limit, "%d frags", func(x: int) -> void: Settings.frag_limit = x))
-	grid.add_child(_caption("Time limit"))
-	grid.add_child(_options([3, 5, 8, 10, 15], Settings.time_limit_min, "%d minutes", func(x: int) -> void: Settings.time_limit_min = x))
-	grid.add_child(_caption("Music"))
-	grid.add_child(_slider(Settings.music_volume, func(x: float) -> void:
+	var f := _page_frame("SETTINGS", "")
+	var v: VBoxContainer = f[1]
+	var cols := HBoxContainer.new()
+	cols.add_theme_constant_override("separation", 22)
+	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(cols)
+	var left := VBoxContainer.new()
+	left.add_theme_constant_override("separation", 9)
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left.size_flags_stretch_ratio = 1.1
+	cols.add_child(left)
+	left.add_child(_section("AUDIO"))
+	left.add_child(_slider_row("Music", Settings.music_volume, func(x: float) -> void:
 		Settings.music_volume = x
 		Audio.apply_volumes()))
-	grid.add_child(_caption("Effects"))
-	grid.add_child(_slider(Settings.sfx_volume, func(x: float) -> void:
+	left.add_child(_slider_row("Effects", Settings.sfx_volume, func(x: float) -> void:
 		Settings.sfx_volume = x
 		Audio.apply_volumes()))
-	grid.add_child(_caption("Shake"))
-	var shake := CheckButton.new()
-	shake.button_pressed = Settings.screen_shake
-	shake.toggled.connect(func(on: bool) -> void: Settings.screen_shake = on)
-	grid.add_child(shake)
-	return grid
+	left.add_child(_section("VIDEO"))
+	left.add_child(_slider_row("Screen shake", Settings.shake_strength if Settings.screen_shake else 0.0, func(x: float) -> void:
+		Settings.shake_strength = x
+		Settings.screen_shake = x > 0.001))
+	var full := _stepper(["Off", "On"], 1 if Settings.fullscreen else 0)
+	full.custom_minimum_size.x = 0
+	full.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	full.changed.connect(func(i: int) -> void:
+		Settings.fullscreen = i == 1
+		Settings.apply_window_mode()
+		_mark_dirty())
+	left.add_child(_toggle_row("Fullscreen", full))
+	left.add_child(_section("GAMEPLAY"))
+	var hints := _stepper(["Off", "On"], 1 if Settings.show_hints else 0)
+	hints.custom_minimum_size.x = 0
+	hints.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hints.changed.connect(func(i: int) -> void:
+		Settings.show_hints = i == 1
+		_mark_dirty())
+	left.add_child(_toggle_row("Hints", hints))
+	var assist := _stepper(["Off", "On"], 1 if Settings.aim_assist else 0)
+	assist.custom_minimum_size.x = 0
+	assist.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	assist.changed.connect(func(i: int) -> void:
+		Settings.aim_assist = i == 1
+		_mark_dirty())
+	left.add_child(_toggle_row("Aim assist", assist))
+	var assist_note := UiTheme.label("Gamepad only: aim slows over enemies and leans toward them.", 13, Color("#7d8696"))
+	assist_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	left.add_child(assist_note)
 
-func _options(values: Array, current: int, fmt: String, on_pick: Callable) -> OptionButton:
-	var o := OptionButton.new()
-	o.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	for i in range(values.size()):
-		o.add_item(fmt % values[i], values[i])
-		if values[i] == current:
-			o.select(i)
-	o.item_selected.connect(func(i: int) -> void: on_pick.call(o.get_item_id(i)))
-	return o
+	var card: Array = _card()
+	(card[0] as Control).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var cv: VBoxContainer = card[1]
+	cv.add_theme_constant_override("separation", 6)
+	cols.add_child(card[0])
+	cv.add_child(_section("CONTROLS"))
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 7)
+	for h in ["", "KEYBOARD · MOUSE", "GAMEPAD"]:
+		var l := UiTheme.label(h, 11, UiTheme.MUTED)
+		l.add_theme_font_override("font", _bold)
+		grid.add_child(l)
+	for r: Array in [
+		["Move", "W A S D", "Left stick"],
+		["Aim", "Mouse", "Right stick"],
+		["Shoot", "Left click", "RT"],
+		["Grenade", "Right click · G", "LT"],
+		["Dash", "Space · Shift", "A · RB"],
+		["Reload", "R", "X"],
+		["Weapons", "1-4 · Wheel · Q", "Y · LB · D-pad"],
+		["Scores", "Tab", "Back"],
+		["Menu", "Esc", "Start"],
+	]:
+		var a := UiTheme.label(r[0], 14, UiTheme.MUTED)
+		grid.add_child(a)
+		for k in [r[1], r[2]]:
+			var l := UiTheme.label(k, 14, UiTheme.TEXT)
+			l.add_theme_font_override("font", _bold)
+			grid.add_child(l)
+	cv.add_child(grid)
+	return f[0]
 
-func _slider(value: float, on_change: Callable) -> HSlider:
+func _slider_row(caption: String, value: float, on_change: Callable) -> HBoxContainer:
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 12)
+	h.custom_minimum_size.y = 40
+	var c := _caption(caption, 112)
+	c.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	h.add_child(c)
 	var s := HSlider.new()
 	s.min_value = 0.0
 	s.max_value = 1.0
 	s.step = 0.05
 	s.value = value
+	s.focus_mode = Control.FOCUS_ALL
 	s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	s.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	s.value_changed.connect(on_change)
-	return s
+	s.custom_minimum_size.y = 24
+	h.add_child(s)
+	var pct := UiTheme.label("%d%%" % roundi(value * 100.0), 15, UiTheme.TEXT)
+	pct.custom_minimum_size.x = 46
+	pct.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	pct.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	h.add_child(pct)
+	s.value_changed.connect(func(x: float) -> void:
+		pct.text = "%d%%" % roundi(x * 100.0)
+		on_change.call(x)
+		_mark_dirty())
+	return h
 
-func _show_page(key: String) -> void:
+func _toggle_row(caption: String, control: Control) -> HBoxContainer:
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 12)
+	var c := _caption(caption, 112)
+	c.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	h.add_child(c)
+	h.add_child(control)
+	return h
+
+# --- Pages, focus, sounds --------------------------------------------------------
+
+func _open_page(key: String, focus_page := false) -> void:
+	if not _pages.has(key):
+		key = "home"
+	var changed := key != _page or not (_pages[key] as Control).visible
+	_page = key
 	for k: String in _pages:
 		(_pages[k] as Control).visible = k == key
-		(_tabs[k] as Button).set_pressed_no_signal(k == key)
-	if key == "steam":
+	for k: String in _nav:
+		var b: Button = _nav[k]
+		if k != "home":
+			b.add_theme_color_override("font_color", UiTheme.ACCENT_2 if k == key else Color("#c3c9d4"))
+			b.add_theme_stylebox_override("normal", _nav_box(Color(1, 1, 1, 0.05) if k == key else Color.TRANSPARENT,
+				UiTheme.ACCENT if k == key else Color.TRANSPARENT))
+	if key == "join":
 		_refresh_friends()
+	elif key == "home":
+		_update_quick_chips()
+	if changed:
+		var p: Control = _pages[key]
+		p.modulate.a = 0.0
+		p.create_tween().tween_property(p, "modulate:a", 1.0, 0.16)
+	if focus_page:
+		var f := _first_focus(_pages[key])
+		if f != null:
+			_focus(f)
 
-# --- Actions -----------------------------------------------------------------
+func _first_focus(node: Node) -> Control:
+	for c in node.get_children():
+		if c is Control and not (c as Control).visible:
+			continue
+		if c is Control and (c as Control).focus_mode == Control.FOCUS_ALL and not (c is BaseButton and (c as BaseButton).disabled):
+			return c
+		var inner := _first_focus(c)
+		if inner != null:
+			return inner
+	return null
+
+## Focus without the hover blip (programmatic moves).
+func _focus(c: Control) -> void:
+	if c == null or not c.is_inside_tree():
+		return
+	_silent = true
+	c.grab_focus()
+	_silent = false
+
+## Focus moves by keyboard or pad tick like mouse hovers do.
+func _wire_sounds(node: Node) -> void:
+	for c in node.get_children():
+		if c is Control and (c as Control).focus_mode != Control.FOCUS_NONE:
+			(c as Control).focus_entered.connect(_on_focus_sound)
+		_wire_sounds(c)
+
+func _on_focus_sound() -> void:
+	if _silent or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		return
+	_hover_sound()
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed:
+		_mouse_press = true
+	elif (event is InputEventKey or event is InputEventJoypadButton) and event.pressed:
+		_mouse_press = false
+	var down := event.is_action_pressed("ui_down", true)
+	if down or event.is_action_pressed("ui_up", true):
+		_keep_focus_in_page(SIDE_BOTTOM if down else SIDE_TOP)
+		return
+	if not event.is_action_pressed("ui_cancel"):
+		return
+	get_viewport().set_input_as_handled()
+	if _busy or _quick_pending:
+		_cancel_session()
+		return
+	var f := get_viewport().gui_get_focus_owner()
+	var page: Control = _pages[_page]
+	if f != null and page.is_ancestor_of(f):
+		Audio.flat("ui_click", -12.0)
+		_focus(_nav[_page])
+	elif _page != "home":
+		Audio.flat("ui_click", -12.0)
+		_open_page("home")
+		_focus(_play)
+	elif f != _play:
+		_focus(_play)
+
+## Up/down never leaves the open page for the nav column (left and Esc do).
+func _keep_focus_in_page(side: Side) -> void:
+	var f := get_viewport().gui_get_focus_owner()
+	var page: Control = _pages[_page]
+	if f == null or not page.is_ancestor_of(f):
+		return
+	var next := f.find_valid_focus_neighbor(side)
+	if next == null or not page.is_ancestor_of(next):
+		get_viewport().set_input_as_handled()
+
+func _on_device_changed(pad: bool) -> void:
+	Input.mouse_mode = Input.MOUSE_MODE_HIDDEN if pad else Input.MOUSE_MODE_VISIBLE
+	if pad and get_viewport().gui_get_focus_owner() == null:
+		_focus(_play)
+	_update_footer()
+
+func _update_footer() -> void:
+	for c in _footer.get_children():
+		c.queue_free()
+	var items: Array = [["D-pad", "Navigate"], ["A", "Select"], ["B", "Back"]] if Pad.using_pad \
+		else [["↑ ↓", "Navigate"], ["Enter", "Select"], ["Esc", "Back"]]
+	for it: Array in items:
+		_footer.add_child(_keycap(it[0]))
+		var l := UiTheme.label(it[1], 13, UiTheme.MUTED)
+		_footer.add_child(l)
+		var gap := Control.new()
+		gap.custom_minimum_size.x = 8
+		_footer.add_child(gap)
+
+func _intro() -> void:
+	var items: Array[Control] = [_play, _nav.custom, _nav.join, _nav.profile, _nav.settings, _quit]
+	for i in range(items.size()):
+		var c := items[i]
+		c.modulate.a = 0.0
+		var tw := c.create_tween()
+		tw.tween_interval(0.18 + i * 0.05)
+		tw.tween_property(c, "modulate:a", 1.0, 0.25)
+
+func _mark_dirty() -> void:
+	_save_in = 0.6
+
+# --- Actions ---------------------------------------------------------------------
 
 func _commit_name() -> void:
 	Settings.player_name = Settings.clean_name(_name_edit.text)
 	_name_edit.text = Settings.player_name
+	_home_name.text = Settings.player_name
 	Settings.save()
 
-func _host_lan() -> void:
+## Setup fields a session may change (Quick Play rules, a resolved random
+## map) are kept in Settings.saved_setup and come back with the menu.
+func _begin_setup() -> void:
+	var saved := {}
+	for k: String in Settings.SETUP_KEYS:
+		saved[k] = Settings.get(k)
+	Settings.saved_setup = saved
+
+func _restore_setup() -> void:
+	if Settings.saved_setup.is_empty():
+		return
+	for k: String in Settings.saved_setup:
+		Settings.set(k, Settings.saved_setup[k])
+	Settings.saved_setup = {}
+
+func _resolve_map() -> void:
+	if Settings.map_name == MapList.RANDOM or not MapList.exists(Settings.map_name):
+		Settings.map_name = MapList.pick_random(Settings.game_mode)
+
+## --host: exactly the rules given on the command line.
+func _host_auto() -> void:
+	Settings.player_name = Settings.clean_name(Settings.player_name)
+	_begin_setup()
+	if Settings.map_name == MapList.RANDOM:
+		_resolve_map()
+	var err := Net.host_lan(Settings.port)
+	if err != OK:
+		_restore_setup()
+		_set_status("Could not host on port %d (%s)" % [Settings.port, error_string(err)], UiTheme.ACCENT)
+
+## PLAY: join a LAN game with room, otherwise host a bot match at once.
+func _quick_play() -> void:
+	if _busy or _quick_pending:
+		return
 	_commit_name()
-	var port := _port_edit.text.to_int()
+	if Lan.is_listening() and Lan.listen_age() < QUICK_WAIT and Lan.best_open().is_empty():
+		_quick_pending = true
+		_set_busy("Looking for games on your network…")
+		return
+	_quick_decide()
+
+func _quick_decide() -> void:
+	_quick_pending = false
+	var g := Lan.best_open()
+	if not g.is_empty():
+		_quick_joining = true
+		_quick_deadline = Net.now() + QUICK_JOIN_TIMEOUT
+		print("[menu] quick play: joining %s's game at %s:%d" % [g.name, g.address, g.port])
+		_join_address(str(g.address), int(g.port), "Joining %s's game…" % g.name)
+		return
+	_host_quick()
+
+func _host_quick() -> void:
+	_quick_joining = false
+	_begin_setup()
+	Settings.game_mode = "ffa"
+	Settings.bot_count = QUICK_BOTS
+	Settings.fog = true
+	Settings.map_name = MapList.pick_random("ffa")
+	var base := Settings.port
+	for i in range(PORT_TRIES):
+		var port := base + i
+		if port > 65535:
+			break
+		if not _port_free(port):
+			print("[menu] port %d is busy, trying the next one" % port)
+			continue
+		print("[menu] quick play: hosting %s on %s, %d bots (skill %s), fog %s, port %d" % [
+			Settings.game_mode, Settings.map_name, Settings.bot_count, SKILLS[clampi(Settings.bot_skill, 0, 2)],
+			"on" if Settings.fog else "off", port])
+		if Net.host_lan(port) == OK:
+			return
+	_restore_setup()
+	_set_status("Could not host a match: ports %d-%d are busy." % [base, base + PORT_TRIES - 1], UiTheme.ACCENT)
+
+## A UDP port nobody holds (ENet would log an engine error when it is taken).
+func _port_free(port: int) -> bool:
+	var probe := PacketPeerUDP.new()
+	var ok := probe.bind(port, "*") == OK
+	probe.close()
+	return ok
+
+func _host_custom_lan() -> void:
+	_commit_name()
+	var port := _port_edit.text.strip_edges().to_int()
 	if port <= 0 or port > 65535:
-		_set_status("Pick a port between 1 and 65535", UiTheme.ACCENT)
+		_set_status("Pick a LAN port between 1 and 65535.", UiTheme.ACCENT)
+		_focus(_port_edit)
 		return
 	Settings.port = port
 	Settings.save()
+	if not _port_free(port):
+		_set_status("Port %d is busy. Another copy of the game hosting? Try another port." % port, UiTheme.ACCENT)
+		_focus(_port_edit)
+		return
+	_begin_setup()
+	_resolve_map()
 	var err := Net.host_lan(port)
 	if err != OK:
-		_set_status("Could not host on port %d (%s)" % [port, error_string(err)], UiTheme.ACCENT)
-
-func _join_lan() -> void:
-	_commit_name()
-	var address := _address_edit.text.strip_edges()
-	if address == "":
-		_set_status("Enter the host's address", UiTheme.ACCENT)
-		return
-	Settings.last_address = address
-	Settings.port = maxi(1, _port_edit.text.to_int())
-	Settings.save()
-	var err := Net.join_lan(address, Settings.port)
-	if err != OK:
-		_set_status("Could not start joining (%s)" % error_string(err), UiTheme.ACCENT)
-		return
-	_busy = true
-	_set_status("Connecting to %s:%d…" % [address, Settings.port], UiTheme.ACCENT_2)
+		_restore_setup()
+		_set_status("Could not host on port %d (%s)." % [port, error_string(err)], UiTheme.ACCENT)
 
 func _host_steam() -> void:
 	_commit_name()
+	_begin_setup()
+	_resolve_map()
 	if Net.host_steam() != OK:
+		_restore_setup()
 		_set_status("Steam is not available (is Steam running?)", UiTheme.ACCENT)
 		return
-	_busy = true
-	_set_status("Creating a Steam lobby…", UiTheme.ACCENT_2)
+	_set_busy("Creating a Steam lobby…")
+
+func _join_direct() -> void:
+	var text := _address_edit.text.strip_edges()
+	if text == "":
+		_set_status("Enter the host's address, like 192.168.1.20 or 192.168.1.20:24690.", UiTheme.ACCENT)
+		_focus(_address_edit)
+		return
+	var address := text
+	var port := Settings.port
+	var colon := text.rfind(":")
+	if colon > 0 and text.count(":") == 1:
+		address = text.substr(0, colon)
+		port = text.substr(colon + 1).to_int()
+		if port <= 0 or port > 65535:
+			_set_status("That port is not valid.", UiTheme.ACCENT)
+			return
+	Settings.last_address = text
+	_join_address(address, port, "Connecting to %s:%d…" % [address, port])
+
+func _join_discovered(key: String) -> void:
+	var g: Dictionary = Lan.games.get(key, {})
+	if g.is_empty():
+		_set_status("That game is gone.", UiTheme.ACCENT)
+		return
+	_join_address(str(g.address), int(g.port), "Joining %s's game…" % g.name)
+
+func _join_address(address: String, port: int, text: String) -> void:
+	_commit_name()
+	Settings.save()
+	var err := Net.join_lan(address, port)
+	if err != OK:
+		_quick_joining = false
+		_set_status("Could not start joining (%s)" % error_string(err), UiTheme.ACCENT)
+		return
+	_set_busy(text)
 
 func _join_steam(lobby: int) -> void:
 	_commit_name()
 	if Net.join_steam(lobby) != OK:
 		_set_status("Steam is not available (is Steam running?)", UiTheme.ACCENT)
 		return
-	_busy = true
-	_set_status("Joining the Steam lobby…", UiTheme.ACCENT_2)
+	_set_busy("Joining the Steam lobby…")
 
-func _cancel() -> void:
+func _cancel_session() -> void:
+	_quick_pending = false
+	_quick_joining = false
 	if Net.active():
 		Net.leave()
-		_set_status("Cancelled", UiTheme.MUTED)
-	_busy = false
+	_restore_setup()
+	_set_status("Cancelled", UiTheme.MUTED)
 
 func _refresh_friends() -> void:
 	if _friend_list == null:
@@ -303,7 +1372,7 @@ func _refresh_friends() -> void:
 	if not Net.steam_available():
 		_steam_status.text = "Steam is not running, or the GodotSteam extension is missing. LAN play still works."
 		return
-	_steam_status.text = "Signed in as %s. Host a lobby, then invite friends from the pause menu (Esc) or the Steam overlay." % SteamTransport.persona_name()
+	_steam_status.text = "Signed in as %s. Host a lobby from Custom game, then invite friends from the pause menu (Esc) or the Steam overlay." % SteamTransport.persona_name()
 	var found := SteamTransport.hosting_friends()
 	if found.is_empty():
 		_friend_list.add_child(UiTheme.label("No friends are hosting right now.", 14, UiTheme.MUTED))
@@ -313,24 +1382,117 @@ func _refresh_friends() -> void:
 		var l := UiTheme.label("%s  ·  %d / %d" % [f.name, f.members, f.limit], 16, UiTheme.TEXT)
 		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(l)
-		row.add_child(UiTheme.button("Join", _join_steam.bind(int(f.lobby)), 90))
+		row.add_child(_button("JOIN", _join_steam.bind(int(f.lobby)), 96, true))
+		_wire_sounds(row)
 		_friend_list.add_child(row)
 
+func _set_busy(text: String) -> void:
+	_busy = true
+	_set_status(text, UiTheme.ACCENT_2)
+	_cancel.visible = true
+
 func _set_status(text: String, color: Color) -> void:
+	if color != UiTheme.ACCENT_2:
+		_busy = false
+		_cancel.visible = false
 	_status.text = text
 	_status.add_theme_color_override("font_color", color)
 
 func _on_session_ended(reason: String) -> void:
-	_busy = false
+	_restore_setup()
+	if _quick_joining:
+		# The game we found would not have us: play anyway.
+		print("[menu] quick play: join failed (%s), hosting instead" % reason)
+		_host_quick()
+		return
 	_set_status(reason, UiTheme.ACCENT)
 
 func _go_to_arena() -> void:
+	set_process(false)
 	get_tree().change_scene_to_file.call_deferred(ARENA)
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	_t += delta
 	var t := Time.get_ticks_msec() / 1000.0
 	if Settings.quit_after > 0.0 and t >= Settings.quit_after and not Net.active():
 		Settings.quit_after = 0.0
 		Audio.quit_game()
-	_bg.offset_left = -256 + fmod(t * 14.0, 256.0)
-	_bg.offset_top = -256 + fmod(t * 8.0, 256.0)
+	if _save_in > 0.0:
+		_save_in -= delta
+		if _save_in <= 0.0:
+			Settings.save()
+	if _quick_pending and (not Lan.is_listening() or Lan.listen_age() >= QUICK_WAIT or not Lan.best_open().is_empty()):
+		_quick_decide()
+	if _quick_joining and Net.is_client() and Net.now() > _quick_deadline:
+		print("[menu] quick play: no answer from the host, hosting instead")
+		Net.leave()
+		_host_quick()
+	if _busy:
+		_status.modulate.a = 0.7 + 0.3 * sin(_t * 6.0)
+	else:
+		_status.modulate.a = 1.0
+
+# --- Small drawn pieces -----------------------------------------------------------
+
+## The HARDLINE logo: heavy slanted letters over an accent offset shadow,
+## an underline that draws itself in, and the subtitle.
+class Logo extends Control:
+	var heavy: Font
+	var bold: Font
+	var _t := 0.0
+
+	func _ready() -> void:
+		custom_minimum_size = Vector2(430, 150)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _process(delta: float) -> void:
+		_t += delta
+		if _t < 3.0 or fmod(_t, 6.0) < 1.2:
+			queue_redraw()
+
+	func _draw() -> void:
+		var size_px := 82
+		var text := "HARDLINE"
+		var k := ease(clampf(_t / 0.55, 0.0, 1.0), 0.3)
+		var a := clampf(_t / 0.35, 0.0, 1.0)
+		var base := Vector2(lerpf(-30.0, 2.0, k), 86)
+		var w := heavy.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px).x
+		draw_string(heavy, base + Vector2(6, 6), text, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px, Color(UiTheme.ACCENT, 0.95 * a))
+		draw_string(heavy, base, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px, Color(UiTheme.TEXT, a))
+		# A glint sweeping over the letters every few seconds.
+		var g := fmod(_t, 6.0)
+		if _t > 1.0 and g < 1.2:
+			var gx := lerpf(-60.0, w + 60.0, g / 1.2)
+			for i in range(3):
+				var x := gx + i * 9.0
+				draw_line(Vector2(x + 18, base.y - 62), Vector2(x - 10, base.y + 6), Color(1, 1, 1, 0.10 - i * 0.03), 6.0)
+		var bar := clampf((_t - 0.25) / 0.5, 0.0, 1.0)
+		draw_rect(Rect2(2, 102, (w + 8) * ease(bar, 0.4), 4), UiTheme.ACCENT)
+		draw_rect(Rect2(2, 102, 46 * ease(bar, 0.4), 4), UiTheme.ACCENT_2)
+		draw_string(bold, Vector2(2, 132), "TOP-DOWN ARENA SHOOTER", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(UiTheme.MUTED, bar))
+		draw_string(bold, Vector2(222, 132), "·  LAN + STEAM", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(UiTheme.ACCENT_2, bar * 0.9))
+
+## The "▶" on the PLAY button.
+class PlayArrow extends Control:
+	func _draw() -> void:
+		var h := size.y
+		draw_colored_polygon(PackedVector2Array([Vector2(0, 0), Vector2(size.x, h / 2.0), Vector2(0, h)]), Color(1, 1, 1, 0.9))
+
+## Three pulsing dots: discovery is listening.
+class Searching extends Control:
+	var _t := 0.0
+
+	func _ready() -> void:
+		custom_minimum_size = Vector2(34, 14)
+		size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _process(delta: float) -> void:
+		_t += delta
+		queue_redraw()
+
+	func _draw() -> void:
+		var on := Lan.is_listening()
+		for i in range(3):
+			var a := 0.25 + 0.75 * maxf(0.0, sin(_t * 4.0 - i * 0.7)) if on else 0.2
+			draw_circle(Vector2(5 + i * 12, size.y / 2.0), 3.5, Color(Color("#5ee06a") if on else UiTheme.MUTED, a))
