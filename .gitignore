@@ -2,3 +2,4 @@
 /builds/
 /test-output/
 *.tmp
+/.claude/

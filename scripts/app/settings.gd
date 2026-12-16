@@ -27,8 +27,8 @@ var last_address := "127.0.0.1"
 var port := DEFAULT_PORT
 var music_volume := 0.6
 var sfx_volume := 0.8
-var frag_limit := 20
-var time_limit_min := 8
+var frag_limit := 15
+var time_limit_min := 5
 var screen_shake := true
 ## 0..1, scales every camera shake (0 = off).
 var shake_strength := 1.0
@@ -36,7 +36,8 @@ var fullscreen := false
 
 # Host match setup (the host's values travel to clients in the welcome).
 ## Game mode ids. Modes are implemented in match_server.gd / arena.gd.
-const MODES := ["ffa", "tdm", "koth"]
+const MODES := ["ffa", "tdm", "gun", "koth"]
+const MODE_NAMES := {"ffa": "Deathmatch", "tdm": "Team Deathmatch", "gun": "Gun Game", "koth": "King of the Hill"}
 var game_mode := "ffa"
 ## Map id: maps/<id>.txt.
 var map_name := "arena"
