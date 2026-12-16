@@ -1,8 +1,11 @@
 extends Node
 ## Sound (autoload `Audio`): pooled positional and flat players for the
-## synthesized effects, one looping music track, Music/SFX buses.
+## synthesized effects, crossfading looped music tracks, Music/SFX buses.
 
 const SFX_DIR := "res://assets/sfx/"
+const MUSIC_DIR := "res://assets/music/"
+const DEFAULT_TRACK := "arena_loop"
+const ARENA_TRACKS := ["arena_loop", "arena_loop_b", "arena_loop_c"]
 const POOL_2D := 32
 const POOL_FLAT := 8
 const NAMES := [
@@ -17,7 +20,12 @@ var _pool_2d: Array[AudioStreamPlayer2D] = []
 var _pool_flat: Array[AudioStreamPlayer] = []
 var _next_2d := 0
 var _next_flat := 0
-var _music: AudioStreamPlayer
+var _music: AudioStreamPlayer  # plays the current track
+var _music_out: AudioStreamPlayer  # previous track while it fades out
+var _track := ""
+var _last_track := DEFAULT_TRACK
+var _music_streams := {}
+var _fade: Tween
 var _rng := RandomNumberGenerator.new()
 
 func _ready() -> void:
@@ -49,15 +57,8 @@ func _ready() -> void:
 		p.bus = "SFX"
 		add_child(p)
 		_pool_flat.append(p)
-	_music = AudioStreamPlayer.new()
-	_music.bus = "Music"
-	add_child(_music)
-	var music: AudioStreamWAV = load("res://assets/music/arena_loop.wav")
-	if music != null:
-		music.loop_mode = AudioStreamWAV.LOOP_FORWARD
-		music.loop_begin = 0
-		music.loop_end = int(music.get_length() * music.mix_rate)
-		_music.stream = music
+	_music = _make_music_player()
+	_music_out = _make_music_player()
 	apply_volumes()
 
 func _notification(what: int) -> void:
@@ -71,6 +72,7 @@ func quit_game() -> void:
 	if Net.active():
 		Net.leave()
 	_music.stop()
+	_music_out.stop()
 	for p in _pool_2d:
 		p.stop()
 	for p in _pool_flat:
@@ -81,8 +83,9 @@ func quit_game() -> void:
 
 func _exit_tree() -> void:
 	# Release streams still playing so nothing outlives the engine cleanup.
-	_music.stop()
-	_music.stream = null
+	for m: AudioStreamPlayer in [_music, _music_out]:
+		m.stop()
+		m.stream = null
 	for p in _pool_2d:
 		p.stop()
 		p.stream = null
@@ -103,13 +106,87 @@ func apply_volumes() -> void:
 	AudioServer.set_bus_volume_db(AudioServer.get_bus_index("Music"), linear_to_db(maxf(0.0001, Settings.music_volume * 0.7)))
 	AudioServer.set_bus_volume_db(AudioServer.get_bus_index("SFX"), linear_to_db(maxf(0.0001, Settings.sfx_volume)))
 
+## Music on/off: on keeps the current track playing, or starts the last one
+## played (arena_loop until play_music picks another); off stops it.
 func music(on: bool) -> void:
-	if _music.stream == null:
+	if on:
+		play_music(_last_track, 0.0)
+	else:
+		stop_music(0.0)
+
+## Crossfades (equal power, `fade` seconds; 0 cuts) to a looping track from
+## assets/music by file name: menu_loop, arena_loop, arena_loop_b,
+## arena_loop_c, final_loop. Asking for the track already playing keeps it.
+func play_music(track: String, fade := 1.0) -> void:
+	if track == _track and _music.playing:
 		return
-	if on and not _music.playing:
+	var stream := _music_stream(track)
+	if stream == null:
+		push_warning("Audio: no music track '%s'" % track)
+		return
+	_track = track
+	_last_track = track
+	_start_fade(stream, fade)
+
+## Fades the music out; music(true) brings the last track back.
+func stop_music(fade := 1.0) -> void:
+	_track = ""
+	_start_fade(null, fade)
+
+## The track playing (or fading in), "" when the music is stopped.
+func current_track() -> String:
+	return _track
+
+func _make_music_player() -> AudioStreamPlayer:
+	var p := AudioStreamPlayer.new()
+	p.bus = "Music"
+	add_child(p)
+	return p
+
+func _music_stream(track: String) -> AudioStream:
+	if _music_streams.has(track):
+		return _music_streams[track]
+	var path := MUSIC_DIR + track + ".wav"
+	if not ResourceLoader.exists(path):
+		return null
+	var s: AudioStream = load(path)
+	var wav := s as AudioStreamWAV
+	if wav != null and wav.loop_mode == AudioStreamWAV.LOOP_DISABLED:
+		# The generator writes a whole-file loop ('smpl' chunk); loop anyway if the import lost it.
+		wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		wav.loop_begin = 0
+		wav.loop_end = int(wav.get_length() * wav.mix_rate)
+	_music_streams[track] = s
+	return s
+
+## Swaps the two music players: the new stream fades in on one while the
+## other fades out from wherever it was (also mid-fade).
+func _start_fade(stream: AudioStream, fade: float) -> void:
+	if _fade != null and _fade.is_valid():
+		_fade.kill()
+	_music_out.stop()
+	var old := _music
+	_music = _music_out
+	_music_out = old
+	var out_start := db_to_linear(_music_out.volume_db) if _music_out.playing else 0.0
+	_music.stream = stream
+	if fade <= 0.0:
+		_music_out.stop()
+		_music.volume_db = 0.0
+		if stream != null:
+			_music.play()
+		return
+	if stream != null:
+		_music.volume_db = -80.0
 		_music.play()
-	elif not on:
-		_music.stop()
+	_fade = create_tween()
+	_fade.set_ignore_time_scale(true)
+	_fade.tween_method(_crossfade.bind(out_start), 0.0, 1.0, fade)
+	_fade.tween_callback(_music_out.stop)
+
+func _crossfade(t: float, out_start: float) -> void:
+	_music.volume_db = linear_to_db(maxf(0.0001, sin(t * PI * 0.5)))
+	_music_out.volume_db = linear_to_db(maxf(0.0001, out_start * cos(t * PI * 0.5)))
 
 ## Positional effect in the 2D world.
 func at(sound: String, pos: Vector2, volume_db := 0.0, pitch_jitter := 0.06) -> void:
