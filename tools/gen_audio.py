@@ -166,6 +166,43 @@ def sfx():
     print(len(s), "sound effects written")
 
 
+# --- Game feel (juice) sounds ----------------------------------------------
+# Feedback for scripts/game/juice.gd, the HUD callouts and the grenade fuse.
+
+def juice_sfx():
+    out = os.path.join(ROOT, "sfx")
+    os.makedirs(out, exist_ok=True)
+    s = {}
+    # Non-diegetic hit pip (the game raises its pitch a semitone per hit).
+    s["hit_pip"] = mix(tone(0.05, 1568, 1568, 2.4, "triangle"), tone(0.035, 3136, 3136, 3.0), gains=[0.8, 0.25])
+    # Brass casing landing: short inharmonic metal partials.
+    s["casing_tink"] = mix(tone(0.11, 4180, 4120, 3.2), tone(0.08, 6270, 6200, 3.6), tone(0.05, 9100, 9000, 4.0),
+                           noise_burst(0.008, 9000, 7000, 1.0, 60), gains=[0.5, 0.3, 0.15, 0.25])
+    # Heartbeat: lub-dub of low thumps.
+    def thump(seed, f0, gain):
+        return [v * gain for v in mix(tone(0.16, f0, f0 * 0.6, 2.2), noise_burst(0.07, 300, 80, 2.0, seed), gains=[1.0, 0.4])]
+    s["heartbeat"] = saturate(mix(thump(61, 72, 1.0), delay(thump(62, 64, 0.75), 0.17)), 1.6)
+    # Callout stingers: a bright stab for big callouts, a blip pair for small.
+    stab = mix(*(tone(0.6, f, f * 1.003, 1.6, "saw") for f in (392.0, 493.9, 587.3, 784.0)), gains=[0.3, 0.25, 0.25, 0.2])
+    sweep = noise_burst(0.18, 1500, 9000, 0.6, 63, attack=0.12)
+    s["stinger_big"] = saturate(mix(sweep, delay(stab, 0.12), delay(tone(0.5, 98, 92, 1.8), 0.12), gains=[0.35, 1.0, 0.6]), 1.8)
+    s["stinger_small"] = mix(tone(0.12, 880, 880, 1.6, "square"), delay(tone(0.2, 1318.5, 1318.5, 1.8, "square"), 0.07),
+                             gains=[0.22, 0.22])
+    # Spawn-in: a rising whoosh into a soft shimmer.
+    s["spawn_whoosh"] = mix(noise_burst(0.32, 400, 5000, 0.5, 64, attack=0.22), tone(0.4, 260, 820, 1.2, "triangle"),
+                            delay(tone(0.3, 1568, 1580, 2.0), 0.2), gains=[0.6, 0.3, 0.2])
+    # Grenade fuse beep.
+    s["grenade_beep"] = mix(tone(0.05, 1760, 1760, 1.2, "square"), tone(0.05, 3520, 3520, 2.0), gains=[0.25, 0.15])
+    # Kill burst pop (the confetti), layered under kill_confirm.
+    s["kill_pop"] = saturate(mix(noise_burst(0.12, 6000, 900, 2.2, 65), tone(0.14, 240, 90, 2.5)), 2.0)
+    # Match-end slow motion: a deep hit with a falling tail.
+    s["slowmo"] = saturate(mix(tone(1.4, 110, 38, 1.4), noise_burst(1.2, 1200, 80, 1.8, 66, attack=0.003),
+                               tone(1.0, 660, 220, 1.6, "triangle"), gains=[1.0, 0.6, 0.15]), 1.8)
+    for name, samples in s.items():
+        write(os.path.join(out, name + ".wav"), samples)
+    print(len(s), "game feel sounds written")
+
+
 # --- Music -----------------------------------------------------------------
 
 def music():
@@ -255,4 +292,5 @@ def music():
 
 if __name__ == "__main__":
     sfx()
+    juice_sfx()
     music()

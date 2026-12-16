@@ -7,7 +7,8 @@ static func read(p: Player, blocked: bool) -> Dictionary:
 	var move := Vector2.ZERO if blocked else Input.get_vector("move_left", "move_right", "move_up", "move_down")
 	return {
 		"move": move,
-		"aim": p.get_global_mouse_position(),
+		# Without the camera's cosmetic shake/kick/zoom punch.
+		"aim": CameraRig.mouse_world(p),
 		"fire": not blocked and Input.is_action_pressed("fire"),
 		"dash": not blocked and Input.is_action_just_pressed("dash"),
 		"grenade": not blocked and Input.is_action_just_pressed("grenade"),

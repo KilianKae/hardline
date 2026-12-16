@@ -1,13 +1,15 @@
 extends CanvasLayer
 ## In-match HUD: health/armor, weapon and ammo, grenades and dash, match
 ## clock, kill feed, notices, hit markers, damage vignette, death screen,
-## scoreboard (Tab), results, and the pause menu (Esc).
+## scoreboard (Tab), results, and the pause menu (Esc). Game feel: a dynamic
+## crosshair (crosshair.gd), callouts, damage direction and screen flash
+## (hud_fx.gd).
 
 var arena: Node
 
 var _root: Control
-var _crosshair: TextureRect
-var _hitmarker: TextureRect
+var _crosshair: Crosshair
+var _fx: HudFx
 var _hp_bar: ProgressBar
 var _armor_bar: ProgressBar
 var _hp_label: Label
@@ -35,7 +37,6 @@ var _pause: PanelContainer
 var _pause_open := false
 var _reload_bar: ProgressBar
 var _reload_hint: Label
-var _hit_alpha := 0.0
 var _vignette_alpha := 0.0
 var _score_refresh := 0.0
 
@@ -53,16 +54,12 @@ func _ready() -> void:
 	_build_feed()
 	_build_death()
 	_build_scoreboard()
+	_fx = HudFx.new()
+	_fx.arena = arena
+	_root.add_child(_fx)
 	_build_pause()
-	_crosshair = TextureRect.new()
-	_crosshair.texture = Fx.tex("crosshair")
-	_crosshair.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_crosshair = Crosshair.new()
 	_root.add_child(_crosshair)
-	_hitmarker = TextureRect.new()
-	_hitmarker.texture = Fx.tex("hitmarker")
-	_hitmarker.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hitmarker.modulate.a = 0.0
-	_root.add_child(_hitmarker)
 	_reload_bar = _bar(UiTheme.ACCENT_2, 46)
 	_reload_bar.custom_minimum_size.y = 6
 	_reload_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -255,6 +252,7 @@ func _build_pause() -> void:
 	v.add_child(_slider("Effects", Settings.sfx_volume, func(x: float) -> void:
 		Settings.sfx_volume = x
 		Audio.apply_volumes()))
+	v.add_child(_shake_slider())
 	v.add_child(UiTheme.button("Leave match", func() -> void:
 		Settings.save()
 		arena.call("leave_match")))
@@ -266,7 +264,7 @@ func _build_pause() -> void:
 func _slider(text: String, value: float, on_change: Callable) -> Control:
 	var row := HBoxContainer.new()
 	var l := UiTheme.label(text, 16, UiTheme.MUTED)
-	l.custom_minimum_size.x = 80
+	l.custom_minimum_size.x = 116
 	row.add_child(l)
 	var s := HSlider.new()
 	s.min_value = 0.0
@@ -287,13 +285,13 @@ func toggle_pause() -> void:
 	if not _pause_open:
 		Settings.save()
 
+## 120 ms hitmarker on the crosshair; a bigger red X on kills.
 func hitmarker(kill: bool) -> void:
-	_hit_alpha = 1.0
-	_hitmarker.modulate = Color(1.0, 0.35, 0.3) if kill else Color.WHITE
-	_hitmarker.scale = Vector2.ONE * (1.4 if kill else 1.0)
+	_crosshair.hit(kill)
 
+## Red edge pulse (~0.2 s) when the local player is hit.
 func damage_flash(amount: int) -> void:
-	_vignette_alpha = minf(0.9, _vignette_alpha + 0.25 + amount / 120.0)
+	_vignette_alpha = minf(0.85, maxf(_vignette_alpha, 0.38 + amount / 90.0))
 
 func notice(text: String, color: Color) -> void:
 	var l := UiTheme.label(text, 18, color, 5)
@@ -341,9 +339,11 @@ func show_death(killer: Player, weapon: int) -> void:
 func hide_death() -> void:
 	_death.visible = false
 
-func show_results(winner: int) -> void:
+## `elapsed`: seconds of the results phase already gone (the match-end
+## slow motion plays first).
+func show_results(winner: int, elapsed := 0.0) -> void:
 	_results_open = true
-	_results_timer = MatchServer.END_DELAY
+	_results_timer = maxf(0.0, MatchServer.END_DELAY - elapsed)
 	_scoreboard.visible = true
 	var wname: String = arena.call("player_name", winner) if winner >= 0 else "Nobody"
 	_score_title.text = "%s WINS THE MATCH" % wname.to_upper()
@@ -362,20 +362,25 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _process(delta: float) -> void:
 	var mouse := _root.get_local_mouse_position()
-	_crosshair.position = mouse - _crosshair.size / 2.0
-	_hitmarker.pivot_offset = _hitmarker.size / 2.0
-	_hitmarker.position = mouse - _hitmarker.size / 2.0
+	var me: Player = arena.get("local_player")
+	var juice: Juice = arena.get("juice")
+	var aim_world := CameraRig.mouse_world(me) if me != null else Vector2.ZERO
+	if Settings.bot and me != null and me.alive:
+		# An AI-driven test player: the crosshair follows its aim.
+		aim_world = me.global_position + Vector2.RIGHT.rotated(me.aim) * _bot_reach(me)
+		mouse = me.get_viewport().get_canvas_transform() * aim_world
+	_crosshair.position = mouse
 	_crosshair.visible = not _pause_open
 	_reload_bar.position = mouse + Vector2(-23, 22)
 	_reload_hint.position = mouse + Vector2(-34, 20)
-	_hit_alpha = maxf(0.0, _hit_alpha - delta * 4.0)
-	_hitmarker.modulate.a = _hit_alpha
-	_vignette_alpha = maxf(0.0, _vignette_alpha - delta * 1.2)
-	var me: Player = arena.get("local_player")
+	_vignette_alpha = maxf(0.0, _vignette_alpha - delta * 3.5)
 	var low := 0.0
-	if me != null and me.alive and me.hp <= 30:
-		low = 0.25 + sin(Time.get_ticks_msec() / 160.0) * 0.08
+	if me != null and me.alive and me.hp < Juice.LOW_HP and juice != null:
+		low = 0.22 + juice.heart_pulse * 0.38
 	_vignette.modulate.a = maxf(_vignette_alpha, low)
+	if me != null and juice != null:
+		_crosshair.base_gap = 6.0 + float(Weapons.def(me.weapon).spread) * 0.55
+		_crosshair.hot = me.alive and juice.enemy_at(aim_world)
 	if me != null:
 		_update_player(me)
 	var t: float = arena.get("time_left")
@@ -459,3 +464,55 @@ func _score_row(n: String, k: String, d: String, color: Color, highlight: bool) 
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		row.add_child(l)
 	return panel
+
+# --- Game feel ------------------------------------------------------------------
+
+## Punchy centre text with a stinger (streaks, multi-kills, first blood...).
+## Generic and reusable: any system can announce with it.
+func callout(text: String, color: Color, big := true) -> void:
+	_fx.callout(text, color, big)
+
+## Damage indicator pointing toward the attacker (world angle from you).
+func damage_from(angle: float) -> void:
+	_fx.damage_from(angle)
+
+func crosshair_kick(px: float) -> void:
+	_crosshair.kick(px)
+
+func screen_flash(alpha: float, time: float) -> void:
+	_fx.screen_flash(alpha, time)
+
+## Bot runs: distance to the seen enemy the bot aims at (else a default).
+func _bot_reach(me: Player) -> float:
+	var best := 220.0
+	for p: Player in (arena.get("players") as Dictionary).values():
+		if p == me or not p.alive or not p.seen():
+			continue
+		var to := p.global_position - me.global_position
+		if absf(angle_difference(to.angle(), me.aim)) < 0.2 and to.length() < 900.0:
+			best = to.length()
+	return best
+
+## "Screen shake 0-100 %" row for the pause menu (Settings.shake_strength,
+## saved when the drag ends).
+func _shake_slider() -> Control:
+	var row := HBoxContainer.new()
+	var l := UiTheme.label("Screen shake", 16, UiTheme.MUTED)
+	l.custom_minimum_size.x = 116
+	row.add_child(l)
+	var s := HSlider.new()
+	s.min_value = 0.0
+	s.max_value = 1.0
+	s.step = 0.05
+	s.value = Settings.shake_strength
+	s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(s)
+	var pct := UiTheme.label("%d%%" % roundi(Settings.shake_strength * 100.0), 16, UiTheme.TEXT)
+	pct.custom_minimum_size.x = 52
+	pct.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	row.add_child(pct)
+	s.value_changed.connect(func(x: float) -> void:
+		Settings.shake_strength = x
+		pct.text = "%d%%" % roundi(x * 100.0))
+	s.drag_ended.connect(func(_changed: bool) -> void: Settings.save())
+	return row
