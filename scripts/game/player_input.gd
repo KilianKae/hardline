@@ -34,7 +34,8 @@ static var _pad_was := false
 static func read(p: Player, blocked: bool) -> Dictionary:
 	var move := Vector2.ZERO if blocked else Input.get_vector("move_left", "move_right", "move_up", "move_down", DEADZONE)
 	var pad: bool = Pad.using_pad
-	var aim := p.get_global_mouse_position()
+	# Without the camera's cosmetic shake/kick/zoom punch.
+	var aim := CameraRig.mouse_world(p)
 	if pad:
 		aim = _pad_aim(p, blocked)
 	_pad_was = pad

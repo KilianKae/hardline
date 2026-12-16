@@ -84,6 +84,23 @@ var _armor_fill: ColorRect
 var _recoil := 0.0
 var _shape: CollisionShape2D
 
+# Game feel (visual only, see juice.gd): outline + hit flash shader, foot
+# ring, gun kick spring, knockback spring, dash stretch, spawn effect.
+const SPRITE_FX := preload("res://assets/shaders/sprite_fx.gdshader")
+const OUTLINE_PX := 3.5
+var _fx_mat: ShaderMaterial
+var _flash_tween: Tween
+var _ring: Sprite2D
+var _arrow: Sprite2D
+var _recoil_v := 0.0
+var _knock := Vector2.ZERO
+var _knock_v := Vector2.ZERO
+var _stretch := 0.0
+var _stretch_dir := Vector2.RIGHT
+var _ghosts := 0
+var _spawned_at := -10.0
+var _spawn_fx_pending := false
+
 func setup(player_id: int, pname: String, color_idx: int, local: bool, arena_node: Node) -> void:
 	id = player_id
 	player_name = pname
@@ -109,21 +126,29 @@ func _build_visuals() -> void:
 	_shadow.modulate = Color(0, 0, 0, 0.45)
 	_shadow.scale = Vector2(2.2, 2.2)
 	_shadow.position = Vector2(4, 6)
+	_shadow.z_index = -1
 	add_child(_shadow)
+	_build_ring()
 	_visual = Node2D.new()
 	add_child(_visual)
+	_fx_mat = ShaderMaterial.new()
+	_fx_mat.shader = SPRITE_FX
+	_fx_mat.set_shader_parameter("outline_px", OUTLINE_PX)
 	_gun = Sprite2D.new()
 	_gun.centered = false
+	_gun.material = _fx_mat
 	_visual.add_child(_gun)
 	_body = Sprite2D.new()
 	_body.texture = Fx.tex("player_body")
 	_body.modulate = color
 	_body.scale = Vector2.ONE * 0.85
+	_body.material = _fx_mat
 	_visual.add_child(_body)
 	_head = Sprite2D.new()
 	_head.texture = Fx.tex("player_head")
 	_head.position = Vector2(3, 0)
 	_head.scale = Vector2.ONE * 0.85
+	_head.material = _fx_mat
 	_visual.add_child(_head)
 	_light = PointLight2D.new()
 	_light.texture = Fx.tex("light")
@@ -208,6 +233,9 @@ func respawn(pos: Vector2, new_life: int) -> void:
 	_update_bars()
 	_spawn_a = 0.0
 	create_tween().tween_property(self, "_spawn_a", 1.0, 0.25)
+	_reset_feel()
+	_spawned_at = Time.get_ticks_msec() / 1000.0
+	_spawn_fx_pending = true
 
 func die() -> void:
 	alive = false
@@ -215,6 +243,7 @@ func die() -> void:
 	visible = false
 	_shape.set_deferred("disabled", true)
 	velocity = Vector2.ZERO
+	_reset_feel()
 
 ## Fog of war: the host stopped (or resumed) sending this player to us.
 ## A hidden player has no collision, so its stale position stops no shots.
@@ -240,9 +269,17 @@ func _update_bars() -> void:
 	_hp_fill.color = Color("#5ee06a") if hp > 50 else (Color("#ffc93a") if hp > 25 else Color("#ff5a4a"))
 	_armor_fill.size.x = 42.0 * clampf(armor / float(MAX_ARMOR), 0.0, 1.0)
 
-func flash() -> void:
-	_visual.modulate = Color(2.5, 2.5, 2.5)
-	create_tween().tween_property(_visual, "modulate", Color.WHITE, 0.15)
+## White hit flash: one frame full white, then fading over `fade` seconds.
+func flash(fade := 0.09) -> void:
+	if _flash_tween != null:
+		_flash_tween.kill()
+	_set_flash(1.0)
+	_flash_tween = create_tween()
+	_flash_tween.tween_interval(1.0 / 60.0)
+	_flash_tween.tween_method(_set_flash, 1.0, 0.0, fade)
+
+func _set_flash(v: float) -> void:
+	_fx_mat.set_shader_parameter("flash", v)
 
 # --- Remote ----------------------------------------------------------------
 
@@ -293,24 +330,28 @@ func _process(delta: float) -> void:
 	if not is_local and reload_now and not _remote_reloading and _fog_a > 0.5:
 		Audio.at("reload", global_position, -10.0)
 	_remote_reloading = reload_now
-	_visual.rotation = aim
-	_recoil = move_toward(_recoil, 0.0, delta * 60.0)
-	_gun.position = Vector2(-_recoil, 0)
 	_gun.rotation = lerp_angle(_gun.rotation, 0.7 if reload_now else 0.0, minf(1.0, delta * 14.0))
-	_body.position = Vector2(-_recoil * 0.3, 0)
+	var step := global_position - _last_pos
+	_update_feel(delta, step)
 	# Footsteps from actual movement, quieter for others.
-	var moved := global_position.distance_to(_last_pos)
+	var moved := step.length()
 	_last_pos = global_position
 	if moved > 0.5:
 		_step_timer -= delta
 		if _step_timer <= 0.0:
 			_step_timer = 0.3
 			Audio.at("step", global_position, -14.0 if is_local else -18.0, 0.15)
+			if _fog_a > 0.5:
+				arena.juice.footstep(self, step / moved)
 	if flags & Proto.FLAG_DASH:
 		_ghost_timer -= delta
-		if _ghost_timer <= 0.0:
+		if _ghost_timer <= 0.0 and _ghosts < 5:
 			_ghost_timer = 0.03
-			Fx.dash_ghost(arena.fx_layer, _body, global_position, aim, color)
+			_ghosts += 1
+			if _fog_a > 0.5:
+				arena.juice.ghost(self)
+	else:
+		_ghosts = 0
 
 func _physics_process(delta: float) -> void:
 	if not is_local:
@@ -524,3 +565,80 @@ func correct(pos: Vector2) -> void:
 	global_position = pos
 	velocity = Vector2.ZERO
 	_dash_time = 0.0
+
+# --- Game feel (visual only) -------------------------------------------------
+
+## Coloured ring at the feet (readability with 8 players); the local
+## player's is brighter and has a small chevron toward the aim.
+func _build_ring() -> void:
+	var unshaded := CanvasItemMaterial.new()
+	unshaded.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
+	_ring = Sprite2D.new()
+	_ring.texture = Fx.tex("foot_ring")
+	_ring.scale = Vector2.ONE * 0.95
+	_ring.modulate = Color(color.lerp(Color.WHITE, 0.3), 0.95) if is_local else Color(color, 0.6)
+	_ring.material = unshaded
+	_ring.z_index = -1
+	add_child(_ring)
+	if is_local:
+		_arrow = Sprite2D.new()
+		_arrow.texture = Fx.tex("aim_arrow")
+		_arrow.modulate = Color(color.lerp(Color.WHITE, 0.5), 0.75)
+		_arrow.material = unshaded
+		_arrow.z_index = -1
+		add_child(_arrow)
+
+## Gun kick of `px` pixels back along the barrel, springing back (~80 ms).
+func fire_kick(px: float) -> void:
+	_recoil = px
+	_recoil_v = 0.0
+
+## Visual-only knockback: the sprite is pushed along `dir` and springs back;
+## the body (position, collision) never moves.
+func hit_react(dir: Vector2, amount: int) -> void:
+	_knock_v += dir.normalized() * (90.0 + minf(float(amount), 60.0) * 4.0)
+
+func _reset_feel() -> void:
+	_recoil = 0.0
+	_recoil_v = 0.0
+	_knock = Vector2.ZERO
+	_knock_v = Vector2.ZERO
+	_stretch = 0.0
+	_ghosts = 0
+	if _fx_mat != null:
+		_set_flash(0.0)
+	if not is_local:
+		_fog_a = 0.0  # fade in from the fog once a snapshot places us
+
+func _update_feel(delta: float, step: Vector2) -> void:
+	# Springs: gun kick (stiff, a little overshoot) and hit knockback.
+	_recoil_v += (-1600.0 * _recoil - 44.0 * _recoil_v) * delta
+	_recoil += _recoil_v * delta
+	_gun.position = Vector2(-_recoil, 0)
+	_body.position = Vector2(-_recoil * 0.3, 0)
+	_knock_v += (-900.0 * _knock - 42.0 * _knock_v) * delta
+	_knock += _knock_v * delta
+	# Dash: stretch along the dash direction, squash across it.
+	var dashing := (flags & Proto.FLAG_DASH) != 0
+	if dashing:
+		var d := _dash_dir if is_local and _dash_dir != Vector2.ZERO else step
+		if d.length_squared() > 0.0001:
+			_stretch_dir = d.normalized()
+	_stretch = move_toward(_stretch, 0.32 if dashing else 0.0, delta * (6.0 if dashing else 3.5))
+	var xf := Transform2D(aim, Vector2.ZERO)
+	if _stretch > 0.001:
+		var a := _stretch_dir.angle()
+		var squash := Transform2D(0.0, Vector2(1.0 + _stretch, 1.0 - _stretch * 0.45), 0.0, Vector2.ZERO)
+		xf = Transform2D(a, Vector2.ZERO) * squash * Transform2D(-a, Vector2.ZERO) * xf
+	xf.origin = _knock
+	_visual.transform = xf
+	if _arrow != null:
+		# Just past the muzzle, so the gun never hides it.
+		_arrow.position = Vector2.RIGHT.rotated(aim) * (float(Weapons.def(weapon).length) + 18.0)
+		_arrow.rotation = aim
+	# Spawn-in effect once the player actually shows (others' spawn points
+	# arrive with their first snapshot).
+	if _spawn_fx_pending and _fog_a >= 0.5:
+		_spawn_fx_pending = false
+		if Time.get_ticks_msec() / 1000.0 - _spawned_at < 0.8:
+			arena.juice.spawned(self)

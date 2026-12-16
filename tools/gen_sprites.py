@@ -1388,6 +1388,49 @@ def ui():
         '<circle cx="64" cy="64" r="7" fill="#ffd34a"/>', defs)
 
 
+# --- Game feel (juice) ------------------------------------------------------
+# Cosmetic sprites for scripts/game/juice.gd and the HUD feedback. Tintable
+# ones are white so `modulate` gives them a player's colour.
+
+def juice():
+    rng = random.Random(23)
+    # Shell casings (brass, and a red shotgun shell), seen from above.
+    svg("casing", 10, 5,
+        '<rect x="0.5" y="0.5" width="9" height="4" rx="1.6" fill="#e0b85c" stroke="#6e5016" stroke-width="1"/>'
+        '<rect x="7" y="0.5" width="2.5" height="4" rx="1" fill="#a9822e"/>')
+    svg("shell", 14, 6,
+        '<rect x="0.5" y="0.5" width="13" height="5" rx="2" fill="#c43b2c" stroke="#5a170f" stroke-width="1"/>'
+        '<rect x="0.5" y="0.5" width="4" height="5" rx="1" fill="#e0b85c" stroke="#6e5016" stroke-width="1"/>')
+    # Confetti chip and a chunky gib, both tinted with the victim's colour.
+    svg("confetti", 10, 6, '<rect x="0.5" y="0.5" width="9" height="5" rx="1" fill="#ffffff"/>')
+    svg("gib", 16, 16, f'<path d="{blob(8, 8, 6, 7, 0.35, rng)}" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>')
+    # Paint splat left where a player fell (tinted with the killer's colour).
+    splat = f'<path d="{blob(64, 64, 30, 14, 0.38, rng)}" fill="#ffffff"/>'
+    for _ in range(14):
+        a = rng.uniform(0, math.tau)
+        d = rng.uniform(34, 58)
+        splat += f'<circle cx="{64 + math.cos(a) * d:.1f}" cy="{64 + math.sin(a) * d:.1f}" r="{rng.uniform(2, 6.5):.1f}" fill="#ffffff"/>'
+    for _ in range(6):
+        a = rng.uniform(0, math.tau)
+        splat += (f'<path d="M{64 + math.cos(a) * 24:.1f},{64 + math.sin(a) * 24:.1f} '
+                  f'L{64 + math.cos(a) * rng.uniform(40, 52):.1f},{64 + math.sin(a) * rng.uniform(40, 52):.1f}" '
+                  f'stroke="#ffffff" stroke-width="{rng.uniform(3, 6):.1f}" stroke-linecap="round"/>')
+    svg("splat", 128, 128, splat)
+    # Ring at each player's feet, and the local player's aim chevron.
+    svg("foot_ring", 64, 64,
+        '<circle cx="32" cy="32" r="27" fill="none" stroke="#000000" stroke-width="6" opacity="0.35"/>'
+        '<circle cx="32" cy="32" r="27" fill="none" stroke="#ffffff" stroke-width="3"/>')
+    svg("aim_arrow", 16, 16, '<path d="M3,2 L14,8 L3,14 L6,8 Z" fill="#ffffff" stroke="#000000" stroke-width="1" stroke-opacity="0.4"/>')
+    # Bright disc: the one-frame muzzle circle, spawn and hitstop flashes.
+    defs = radial("f", [(0, "#ffffff", 1), (0.55, "#ffffff", 1), (0.75, "#ffffff", 0.5), (1, "#ffffff", 0)])
+    svg("flash_disc", 64, 64, '<circle cx="32" cy="32" r="32" fill="url(#f)"/>', defs)
+    # HUD: wedge pointing (+X) toward whoever hit you.
+    defs = linear("dd", [(0, "#ff3b30", 0), (0.3, "#ff3b30", 0.9), (0.7, "#ff3b30", 0.9), (1, "#ff3b30", 0)])
+    svg("damage_dir", 48, 120,
+        '<path d="M3,4 Q46,60 3,116 L17,116 Q36,60 17,4 Z" fill="url(#dd)" stroke="#3a0000" stroke-width="1" stroke-opacity="0.5"/>'
+        '<path d="M31,48 L45,60 L31,72 Z" fill="#ff7a6a" stroke="#3a0000" stroke-width="1" stroke-opacity="0.5"/>', defs)
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     player()
@@ -1398,6 +1441,7 @@ def main():
     pickups()
     fx()
     ui()
+    juice()
     # Project icon at the root as well.
     with open(os.path.join(OUT, "icon_game.svg")) as f:
         icon = f.read()

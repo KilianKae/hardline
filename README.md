@@ -103,6 +103,33 @@ Grenades (start with 1, max 3, 1.8 s fuse, bounce off walls), dash (1.4 s cooldo
 armor +50 (absorbs 2/3 of damage). Crates block movement and bullets and break; explosive barrels
 chain-react and credit whoever set them off. Everything respawns on a timer.
 
+## Game feel
+
+Presentation only: nothing here touches rules, damage or the wire protocol (numbers from
+`docs/research/game_feel.md`). `scripts/game/juice.gd` turns game events into effects.
+
+- **Camera** (`camera_rig.gd`): trauma shake (noise × trauma², decays), a kick opposite your own
+  shots, a lead toward the mouse and a zoom punch on your kills. Shake only follows *your* events
+  (own shots, hits on you, nearby blasts with falloff, your death). Aim ignores all of it.
+  *Screen shake* 0–100 % is in the pause menu (the on/off toggle stays in the main menu settings).
+- **Shots**: 1-frame muzzle flash and light pulse, gun kick on a spring, tracers (white core, shooter
+  colour trail), casings that stay on the floor (150 max, the oldest fade), sparks/dust on walls,
+  splinters on props, blood on players.
+- **Hits and kills**: a white flash and visual knockback on every seen victim, a hit pip that rises a
+  semitone per hit in a row, stacked damage numbers, a red X hitmarker on kills, direction wedges and
+  a red vignette when you are hit. Kills burst into confetti in the victim's colour with a ring, then
+  a ~70 ms freeze and a corpse that slides along the shot; a floor splat keeps the killer's colour.
+- **Callouts** (`hud_fx.gd`, `hud.callout(text, color, big)`): FIRST BLOOD, DOUBLE/TRIPLE/MULTI KILL
+  (4 s window), ON FIRE / RAMPAGE / UNSTOPPABLE / LEGENDARY at 3/5/8/12 in a row.
+- **Readability**: a dark outline on players and a ring at the feet (yours brighter, with an aim
+  chevron). Dash stretches with afterimages, footsteps kick up dust, spawns ring in. Below 25 HP a
+  heartbeat plays, the edges pulse red and the music is muffled. Grenades show their blast radius
+  and beep faster as the fuse runs out.
+- **Match end**: one second of slow motion (time scale 0.3, the only time it changes) zoomed on the
+  last kill, a flash, then the results.
+- **Budget**: everything is pooled and capped (sparks, casings, splats, lights, 4 copies per
+  sound, ±5 % pitch), and off-screen effects are skipped. 8 players at SMG cadence hold 100+ fps.
+
 ## Netcode (modelled on Dunewatch's co-op layer)
 
 - **Transport interface** (`scripts/net/transport_enet.gd`, `transport_steam.gd`): same signals and
@@ -162,8 +189,9 @@ scripts/net/   net.gd · proto.gd · transport_enet.gd · transport_steam.gd · 
                lan_discovery.gd
 scripts/game/  arena.gd · match_server.gd · player.gd · bot_brain.gd · weapons.gd · map_data.gd
                prop.gd · pickup.gd · grenade.gd · fog.gd · fx.gd
-scripts/ui/    main_menu.gd (+ menu_backdrop, player_preview, stepper, map_list) · hud.gd
-               hints.gd · ui_theme.gd
+               juice.gd · camera_rig.gd · particle_batch.gd · glow_batch.gd · casing_batch.gd
+scripts/ui/    main_menu.gd (+ menu_backdrop, player_preview, stepper, map_list) · hud.gd · hud_fx.gd
+               crosshair.gd · hints.gd · ui_theme.gd
 tests/         pad_selftest.tscn
 addons/godotsteam/   GodotSteam GDExtension (copied from ~/zombie-game)
 ```

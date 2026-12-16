@@ -32,15 +32,16 @@ var player_layer: Node2D
 var grenade_layer: Node2D
 var fx_layer: Node2D
 var wall_layer: Node2D
-var camera: Camera2D
+var camera: CameraRig
 var hud: Node  # hud.gd
 var fog: Fog
+## Presentation only: effects, camera juice, callouts (juice.gd).
+var juice: Juice
 
 var _grenades := {}   # gid -> Grenade
 var _predicted := {}  # token -> Grenade (own throws not confirmed yet)
 var _clock_offset := 0.0
 var _clock_ready := false
-var _shake := 0.0
 var _elapsed := 0.0
 var _shots_fired := 0
 var _hits_confirmed := 0
@@ -61,7 +62,7 @@ func _ready() -> void:
 	map = MapData.load_file(MAP_DIR + map_id + ".txt")
 	_build_layers()
 	_build_world()
-	camera = Camera2D.new()
+	camera = CameraRig.new()
 	camera.limit_left = 0
 	camera.limit_top = 0
 	camera.limit_right = int(map.pixel_size().x)
@@ -69,6 +70,9 @@ func _ready() -> void:
 	camera.position = map.pixel_size() / 2.0
 	add_child(camera)
 	camera.make_current()
+	juice = Juice.new()
+	juice.setup(self)
+	add_child(juice)
 	hud = preload("res://scripts/ui/hud.gd").new()
 	hud.set("arena", self)
 	add_child(hud)
@@ -218,9 +222,10 @@ func player_name(id: int) -> String:
 	var p: Player = players.get(id)
 	return p.player_name if p != null else "?"
 
-func shake(amount: float) -> void:
-	if Settings.screen_shake:
-		_shake = minf(24.0, _shake + amount)
+## Adds camera shake trauma (0..1, shake grows with trauma²; scaled by the
+## shake settings in the camera rig).
+func shake(trauma: float) -> void:
+	camera.add_trauma(trauma)
 
 # --- Frame -------------------------------------------------------------------
 
@@ -240,14 +245,7 @@ func _process(delta: float) -> void:
 		Audio.quit_game()
 
 func _update_camera(delta: float) -> void:
-	var target := camera.position
-	if local_player != null and local_player.alive:
-		var mouse := get_global_mouse_position()
-		var look := (mouse - local_player.global_position).limit_length(260.0) * 0.28
-		target = local_player.global_position + look
-	camera.position = camera.position.lerp(target, 1.0 - exp(-10.0 * delta))
-	_shake = move_toward(_shake, 0.0, delta * 40.0)
-	camera.offset = Vector2(Fx.rng.randf_range(-1, 1), Fx.rng.randf_range(-1, 1)) * _shake
+	camera.follow(local_player if local_player != null and local_player.alive else null, delta)
 
 ## Fog of war: rebuild the visible area and fade remote players in or out
 ## by line of sight from the local player (or where it fell).
@@ -283,6 +281,7 @@ func _print_summary() -> void:
 		_snap_rows / maxf(1.0, _snaps), Net.local_id, "host" if Net.is_host() else "client", players.size(),
 		lp.kills if lp else -1, lp.deaths if lp else -1, _shots_fired, _hits_confirmed, _kills_seen,
 		server.rejected if server else -1, Net.dropped_messages, str(lp.alive) if lp else "?"])
+	print("[summary] fps=%d fps_min=%d" % [Engine.get_frames_per_second(), juice.fps_min])
 
 # --- Session -----------------------------------------------------------------
 
@@ -421,35 +420,15 @@ func _on_left(id: int) -> void:
 func local_shot_fx(p: Player, weapon: int, angles: PackedFloat32Array, ends: PackedFloat32Array, impacts: Array) -> void:
 	_shots_fired += 1
 	_draw_shot(p, weapon, angles, ends)
-	for imp: Array in impacts:
-		match int(imp[2]):
-			1: Fx.blood(fx_layer, decal_layer, imp[0], imp[1], 5)
-			_:
-				Fx.sparks(fx_layer, imp[0], imp[1])
-				if int(imp[2]) == 0 and Fx.rng.randf() < 0.5:
-					Fx.decal(decal_layer, "bullet_hole", imp[0], 1.0)
-	shake(float(Weapons.def(weapon).shake))
+	juice.impacts(impacts)
 
 func _draw_shot(p: Player, weapon: int, angles: PackedFloat32Array, ends: PackedFloat32Array) -> void:
-	var d := Weapons.def(weapon)
-	var muzzle := p.muzzle_position()
-	var origin := p.global_position
-	var color := Color(1.0, 0.92, 0.65, 0.9) if weapon != Weapons.RIFLE else Color(0.6, 0.9, 1.0, 1.0)
-	var width := 4.0 if weapon == Weapons.RIFLE else 2.5 if weapon == Weapons.SHOTGUN else 3.0
-	for i in range(angles.size()):
-		var end := origin + Vector2.RIGHT.rotated(angles[i]) * ends[i]
-		Fx.tracer(fx_layer, muzzle, end, color, width, 0.18 if weapon == Weapons.RIFLE else 0.1)
-	Fx.muzzle(fx_layer, muzzle, p.aim, weapon == Weapons.SHOTGUN or weapon == Weapons.RIFLE)
-	Audio.at(str(d.sound), p.global_position, 0.0 if p == local_player else -2.0)
+	juice.shot(p, weapon, angles, ends)
+	Audio.at(str(Weapons.def(weapon).sound), p.global_position, 0.0 if p == local_player else -2.0)
 
-func _draw_shot_from(origin: Vector2, weapon: int, angles: PackedFloat32Array, ends: PackedFloat32Array) -> void:
-	var d := Weapons.def(weapon)
-	var color := Color(1.0, 0.92, 0.65, 0.9) if weapon != Weapons.RIFLE else Color(0.6, 0.9, 1.0, 1.0)
-	for i in range(angles.size()):
-		var muzzle := origin + Vector2.RIGHT.rotated(angles[i]) * float(d.length)
-		Fx.tracer(fx_layer, muzzle, origin + Vector2.RIGHT.rotated(angles[i]) * ends[i], color, 3.0, 0.12)
-	Fx.muzzle(fx_layer, origin + Vector2.RIGHT.rotated(angles[0]) * float(d.length), angles[0], true)
-	Audio.at(str(d.sound), origin, -2.0)
+func _draw_shot_from(p: Player, origin: Vector2, weapon: int, angles: PackedFloat32Array, ends: PackedFloat32Array) -> void:
+	juice.shot_from(p, origin, weapon, angles, ends)
+	Audio.at(str(Weapons.def(weapon).sound), origin, -2.0)
 
 func _on_shot_fx(msg: Array) -> void:
 	var p: Player = players.get(msg[1])
@@ -469,11 +448,8 @@ func _on_shot_fx(msg: Array) -> void:
 	else:
 		# Gunfire gives a hidden shooter away: tracers and flash from where
 		# the host says the shot came from.
-		_draw_shot_from(origin, weapon, angles, ends)
-	var range_px: float = Weapons.def(weapon).range
-	for i in range(angles.size()):
-		if ends[i] < range_px - 1.0:
-			Fx.sparks(fx_layer, origin + Vector2.RIGHT.rotated(angles[i]) * ends[i], angles[i] + PI)
+		_draw_shot_from(p, origin, weapon, angles, ends)
+	juice.remote_impacts(origin, angles, ends, float(Weapons.def(weapon).range))
 
 func _on_damage(msg: Array) -> void:
 	var victim: Player = players.get(msg[1])
@@ -482,28 +458,9 @@ func _on_damage(msg: Array) -> void:
 	if victim == null:
 		return
 	victim.set_health(int(msg[4]), int(msg[5]))
-	if not victim.seen():
-		if attacker == Net.local_id:
-			_hits_confirmed += 1
-			hud.call("hitmarker", false)
-			Audio.flat("hitmarker", -6.0, 0.05)
-		return
-	victim.flash()
-	var at := victim.global_position
-	var from_dir := 0.0
-	var ap: Player = players.get(attacker)
-	if ap != null and ap != victim:
-		from_dir = (at - ap.global_position).angle()
-	Fx.blood(fx_layer, decal_layer, at, from_dir, 6 + mini(amount / 5, 10))
-	Audio.at("hit_flesh", at, -4.0)
 	if attacker == Net.local_id and victim != local_player:
 		_hits_confirmed += 1
-		hud.call("hitmarker", false)
-		Audio.flat("hitmarker", -6.0, 0.05)
-		Fx.number(fx_layer, at, amount, Color(1.0, 0.9, 0.5) if amount < 40 else Color(1.0, 0.45, 0.35))
-	if victim == local_player:
-		hud.call("damage_flash", amount)
-		shake(4.0 + amount * 0.12)
+	juice.damage(victim, attacker, amount)
 
 func _on_kill(msg: Array) -> void:
 	_kills_seen += 1
@@ -515,32 +472,15 @@ func _on_kill(msg: Array) -> void:
 	if victim != null:
 		victim.deaths = int(msg[5])
 		if victim.alive:
-			_spawn_corpse(victim, msg[6])
+			juice.kill_burst(victim, killer, msg[6])
 		victim.die()
 		Audio.at("death", msg[6], -2.0)
 	hud.call("killfeed", killer, victim, weapon)
+	juice.kill(victim, killer)
 	if killer == local_player and victim != local_player:
-		Audio.flat("kill_confirm", -3.0)
-		hud.call("hitmarker", true)
 		hud.call("notice", "You fragged %s" % (victim.player_name if victim else "?"), Color(1.0, 0.85, 0.4))
 	if victim == local_player:
 		hud.call("show_death", killer, weapon)
-		shake(10.0)
-
-func _spawn_corpse(p: Player, at: Vector2) -> void:
-	var s := Sprite2D.new()
-	s.texture = Fx.tex("player_dead")
-	s.modulate = p.color.darkened(0.25)
-	s.position = at
-	s.rotation = p.aim + PI + Fx.rng.randf_range(-0.4, 0.4)
-	decal_layer.add_child(s)
-	Fx.decal(decal_layer, "blood", at, 1.3)
-	if p.seen():
-		Fx.blood(fx_layer, decal_layer, at, p.aim + PI, 18)
-	var tw := s.create_tween()
-	tw.tween_interval(7.0)
-	tw.tween_property(s, "modulate:a", 0.0, 2.0)
-	tw.tween_callback(s.queue_free)
 
 func _on_respawn(msg: Array) -> void:
 	var p: Player = players.get(msg[1])
@@ -631,8 +571,7 @@ func _on_explode(msg: Array) -> void:
 			g.queue_free()
 	Fx.explosion(fx_layer, decal_layer, pos, radius)
 	Audio.at("explosion", pos, 2.0)
-	var listen := local_player.global_position if local_player != null else camera.position
-	shake(clampf(22.0 - listen.distance_to(pos) / 40.0, 0.0, 18.0))
+	juice.explode(pos, radius)
 
 func _on_match(msg: Array) -> void:
 	var new_phase := int(msg[1]) as MatchServer.Phase
@@ -643,11 +582,15 @@ func _on_match(msg: Array) -> void:
 	winner = int(msg[4])
 	if phase == MatchServer.Phase.ENDED:
 		Audio.flat("match_end", -2.0)
-		hud.call("show_results", winner)
+		if old != MatchServer.Phase.ENDED:
+			juice.match_ended(winner)  # slow motion, then the results
+		else:
+			hud.call("show_results", winner)
 	elif old == MatchServer.Phase.ENDED:
 		for p: Player in players.values():
 			p.kills = 0
 			p.deaths = 0
+		juice.match_started()
 		Audio.flat("match_start", -4.0)
 		hud.call("hide_results")
 		hud.call("notice", "New match · first to %d" % frag_limit, Color(1.0, 0.85, 0.4))
