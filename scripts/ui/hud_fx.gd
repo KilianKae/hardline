@@ -54,7 +54,7 @@ func screen_flash(alpha: float, time: float) -> void:
 	tw.tween_property(_flash, "color:a", 0.0, time).set_ease(Tween.EASE_OUT)
 
 func _show_callout(text: String, color: Color, big: bool) -> void:
-	var l := UiTheme.label(text, 60 if big else 30, color, 12 if big else 7)
+	var l := UiTheme.display(text, 58 if big else 30, color, 12 if big else 7)
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(l)
 	l.reset_size()
@@ -63,11 +63,13 @@ func _show_callout(text: String, color: Color, big: bool) -> void:
 	l.position = center - l.size / 2.0
 	l.set_meta("home", l.position)
 	l.set_meta("shake", 0.28)
-	# Older ones step up and shrink.
+	# Older ones step up and shrink, clearing the new one (label boxes carry
+	# about a fifth of line padding, hence the 0.8).
 	for old in _active:
 		if is_instance_valid(old):
 			var home: Vector2 = old.get_meta("home")
-			home.y -= l.size.y * 0.75
+			var old_h: float = old.size.y * minf(old.scale.y, 1.0) * 0.72
+			home.y -= (l.size.y + old_h) * 0.5 * 0.8 + 4.0
 			old.set_meta("home", home)
 			old.create_tween().tween_property(old, "scale", old.scale * 0.72, 0.15)
 	_active.append(l)

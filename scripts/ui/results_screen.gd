@@ -158,11 +158,13 @@ func _build(winner: int) -> void:
 		if winner == me and winner >= 0 and _mode() != "tdm":
 			title = "YOU WIN!"
 	_title = _label(title, 52, wcolor, 10)
+	_title.add_theme_font_override("font", UiTheme.display_font())
 	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_title.size = Vector2(W, 70)
 	_title.position = Vector2(0, 4)
 	_build_subtitle(view)
 	_timer = _label("", 17, UiTheme.ACCENT_2, 4)
+	_timer.add_theme_font_override("font", UiTheme.bold_font())
 	_timer.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_timer.size = Vector2(300, 26)
 	_timer.position = Vector2(W - 310, 18)
@@ -275,7 +277,7 @@ func _build_podium(rows: Array) -> void:
 		fig.position = Vector2(40, 74)
 		holder.add_child(fig)
 		var col := _row_color(r).lerp(Color.WHITE, 0.3)
-		var name_l := UiTheme.label(str(r[1]), 20 if place == 0 else 18, col, 5)
+		var name_l := UiTheme.bold(str(r[1]), 20 if place == 0 else 18, col, 5)
 		name_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		name_l.clip_text = true
 		name_l.size = Vector2(170, 26)
@@ -461,11 +463,17 @@ func _card(r: Array, w: float, mine: bool) -> Control:
 	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	v.add_child(icon)
-	var title := UiTheme.label(MatchStats.title(award).to_upper() if award >= 0 else "—", 17 if w > 150 else 15, GOLD, 3)
+	var title_text: String = MatchStats.title(award).to_upper() if award >= 0 else "—"
+	# The widest titles (SHARPSHOOTER) step down a size to fit the card
+	# (its content width is w less 2 x 12 margin and the border).
+	var title_px := 15 if w > 150 else 13
+	while title_px > 10 and UiTheme.display_font().get_string_size(title_text, HORIZONTAL_ALIGNMENT_LEFT, -1, title_px).x > w - 34.0:
+		title_px -= 1
+	var title := UiTheme.display(title_text, title_px, GOLD, 3)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.clip_text = true
 	v.add_child(title)
-	var pname := UiTheme.label(str(r[1]), 17 if w > 150 else 15, col.lerp(Color.WHITE, 0.3), 3)
+	var pname := UiTheme.bold(str(r[1]), 17 if w > 150 else 15, col.lerp(Color.WHITE, 0.3), 3)
 	pname.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	pname.clip_text = true
 	v.add_child(pname)
@@ -482,7 +490,7 @@ func _card(r: Array, w: float, mine: bool) -> Control:
 		var tag := PanelContainer.new()
 		tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		tag.add_theme_stylebox_override("panel", UiTheme.box(UiTheme.ACCENT_2, Color.TRANSPARENT, 5, 0, 1))
-		tag.add_child(UiTheme.label("YOU", 12, Color(0.08, 0.08, 0.1)))
+		tag.add_child(UiTheme.bold("YOU", 12, Color(0.08, 0.08, 0.1)))
 		tag.position = Vector2(-6, -10)
 		wrap.add_child(tag)
 	return wrap
