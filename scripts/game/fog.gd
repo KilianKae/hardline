@@ -9,7 +9,7 @@ extends Node2D
 ## Purely cosmetic: hidden enemies are not sent by the host at all
 ## (match_server.gd `_snapshot`); the arena also hides any it still knows.
 
-const COLOR := Color(0.012, 0.016, 0.03, 0.86)
+const COLOR := Color(0.02, 0.025, 0.05, 0.68)  # dark, but the layout stays readable
 const REACH := 2600.0
 const FAR := 8000.0
 const EPS := 0.0006
