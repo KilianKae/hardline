@@ -1,5 +1,5 @@
 extends Node2D
-## The match scene. Builds the arena from maps/arena.txt, then runs the
+## The match scene. Builds the map (maps/<id>.txt, WorldBuilder), then runs the
 ## same replication code on every peer: it turns host messages (welcome,
 ## snapshots, events) into players, props, pickups, grenades and effects.
 ## On the host it also owns a MatchServer, which receives every client
@@ -7,7 +7,6 @@ extends Node2D
 
 const MAP_DIR := "res://maps/"
 const INTERP_DELAY := 0.1
-const AMBIENT := Color(0.46, 0.49, 0.6)
 
 var map: MapData
 ## Match rules, from Settings on the host and the welcome on clients.
@@ -18,6 +17,10 @@ var server: MatchServer
 var players := {}
 var props: Array[Prop] = []
 var pickups: Array[Pickup] = []
+## Pads and zones the modes and the arsenal light up (WorldBuilder.build).
+var map_features := {}
+## `--overview`: the camera shows the whole map (screenshots, map review).
+var overview := OS.get_cmdline_user_args().has("--overview")
 var local_player: Player
 var phase := MatchServer.Phase.PLAYING
 var time_left := 0.0
@@ -96,7 +99,7 @@ func _layer(z: int) -> Node2D:
 
 func _build_layers() -> void:
 	var ambient := CanvasModulate.new()
-	ambient.color = AMBIENT
+	ambient.color = map.ambient
 	add_child(ambient)
 	floor_layer = _layer(-20)
 	decal_layer = _layer(-15)
@@ -108,82 +111,7 @@ func _build_layers() -> void:
 	fx_layer = _layer(12)
 
 func _build_world() -> void:
-	var size := map.pixel_size()
-	var floor_sprite := Sprite2D.new()
-	floor_sprite.texture = Fx.tex("floor")
-	floor_sprite.centered = false
-	floor_sprite.region_enabled = true
-	floor_sprite.region_rect = Rect2(Vector2.ZERO, size)
-	floor_sprite.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
-	floor_layer.add_child(floor_sprite)
-	var wall_tex := Fx.tex("wall")
-	for r: Rect2 in map.wall_rects():
-		var body := StaticBody2D.new()
-		body.collision_layer = 1
-		body.collision_mask = 0
-		body.position = r.get_center()
-		var shape := CollisionShape2D.new()
-		var rect := RectangleShape2D.new()
-		rect.size = r.size
-		shape.shape = rect
-		body.add_child(shape)
-		wall_layer.add_child(body)
-		var pts := PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)])
-		var shadow := Polygon2D.new()
-		shadow.polygon = pts
-		shadow.position = Vector2(7, 9)
-		shadow.color = Color(0, 0, 0, 0.4)
-		shadow.z_index = -1
-		shadow.light_mask = 2
-		wall_layer.add_child(shadow)
-		var top := Polygon2D.new()
-		top.polygon = pts
-		top.texture = wall_tex
-		top.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
-		top.light_mask = 2  # lit, but never shadowed by its own occluder
-		wall_layer.add_child(top)
-		var edge := Line2D.new()
-		edge.points = pts
-		edge.closed = true
-		edge.width = 2.0
-		edge.default_color = Color("#79839a")
-		edge.light_mask = 2
-		wall_layer.add_child(edge)
-		var occ := LightOccluder2D.new()
-		var poly := OccluderPolygon2D.new()
-		poly.polygon = pts
-		occ.occluder = poly
-		wall_layer.add_child(occ)
-	fog = Fog.new()
-	fog.setup(map)
-	add_child(fog)
-	for i in range(map.props.size()):
-		var p := Prop.new()
-		p.setup(i, map.props[i][0], map.props[i][1])
-		prop_layer.add_child(p)
-		props.append(p)
-	for i in range(map.pickups.size()):
-		var k := Pickup.new()
-		k.setup(i, map.pickups[i][0], map.pickups[i][1])
-		pickup_layer.add_child(k)
-		pickups.append(k)
-	for pos: Vector2 in map.lamps:
-		var lamp := Sprite2D.new()
-		lamp.texture = Fx.tex("lamp")
-		lamp.position = pos
-		lamp.z_index = 11
-		lamp.light_mask = 2
-		add_child(lamp)
-		var light := PointLight2D.new()
-		light.texture = Fx.tex("light")
-		light.texture_scale = 3.2
-		light.color = Color(1.0, 0.86, 0.62)
-		light.energy = 0.85
-		light.shadow_enabled = true
-		light.shadow_filter = PointLight2D.SHADOW_FILTER_PCF5
-		light.shadow_filter_smooth = 4.0
-		light.position = pos
-		add_child(light)
+	map_features = WorldBuilder.build(self, map)
 
 # --- Queries used by players, bots and the server ------------------------------
 
@@ -239,6 +167,15 @@ func _process(delta: float) -> void:
 		Audio.quit_game()
 
 func _update_camera(delta: float) -> void:
+	if overview:
+		var fit := get_viewport_rect().size / map.pixel_size()
+		camera.zoom = Vector2.ONE * minf(fit.x, fit.y)
+		camera.position = map.pixel_size() / 2.0
+		camera.limit_left = -100000
+		camera.limit_top = -100000
+		camera.limit_right = 100000
+		camera.limit_bottom = 100000
+		return
 	var target := camera.position
 	if local_player != null and local_player.alive:
 		var mouse := get_global_mouse_position()

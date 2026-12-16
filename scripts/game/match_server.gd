@@ -56,6 +56,8 @@ class Rec:
 	var last_seq := -1
 	var last_state_time := 0.0
 	var budget := MOVE_CAP
+	## Jump pad being flown (-1 on the ground), see Traversal.host_check.
+	var air_link := -1
 
 var arena: Node
 var map: MapData
@@ -159,22 +161,28 @@ func _on_state(from: int, msg: Array) -> void:
 	rec.last_seq = seq
 	var t := now()
 	var pos: Vector2 = msg[3]
-	rec.budget = minf(MOVE_CAP, rec.budget + (t - rec.last_state_time) * MOVE_RATE)
+	# Walking, a teleport hop or a jump-pad flight (Traversal); walls are never
+	# allowed, pits and low cover only in the air.
+	var move := Traversal.host_check(map, rec.pos, pos, (int(msg[6]) & Proto.FLAG_AIR) != 0, rec.air_link)
+	var link: int = move[1] if move.size() == 2 else -1
+	var rate := maxf(MOVE_RATE, Traversal.air_rate(map, link)) if link >= 0 else MOVE_RATE
+	var cap := maxf(MOVE_CAP, Traversal.air_cap(map, link)) if link >= 0 else MOVE_CAP
+	rec.budget = minf(cap, rec.budget + (t - rec.last_state_time) * rate)
 	rec.last_state_time = t
-	var dist := pos.distance_to(rec.pos)
-	var tile := Vector2i(floori(pos.x / MapData.TILE), floori(pos.y / MapData.TILE))
-	if dist > rec.budget + 24.0 or map.is_wall(tile.x, tile.y):
+	var dist: float = move[0] if move.size() == 2 else 0.0
+	if move.is_empty() or dist > rec.budget + 24.0:
 		rejected += 1
 		Net.send_to(from, [Proto.CORRECT, rec.life, rec.pos])
 		return
 	rec.budget -= dist
+	rec.air_link = link
 	rec.pos = pos
 	rec.aim = wrapf(float(msg[4]), -PI, PI)
 	var w: int = msg[5]
 	if Weapons.valid_id(w) and w != rec.weapon and Weapons.owns(rec.clip[w], rec.ammo[w]):
 		rec.weapon = w
 		rec.weapon_since = t
-	rec.flags = int(msg[6]) & (Proto.FLAG_DASH | Proto.FLAG_RELOAD)
+	rec.flags = int(msg[6]) & (Proto.FLAG_DASH | Proto.FLAG_RELOAD) | (Proto.FLAG_AIR if link >= 0 else 0)
 	_record(rec, t)
 
 func _record(rec: Rec, t: float) -> void:
@@ -467,6 +475,7 @@ func _respawn(r: Rec) -> void:
 	r.pos = _spawn_point(r)
 	r.history.clear()
 	r.budget = MOVE_CAP
+	r.air_link = -1
 	r.last_state_time = now()
 	r.last_seq = -1
 	r.respawn_at = 0.0

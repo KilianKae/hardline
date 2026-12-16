@@ -54,6 +54,8 @@ var _seq := 0
 var _ghost_timer := 0.0
 var _token := 0
 var bot: RefCounted  # BotBrain when driven by AI
+## Teleporters and jump pads (the owner flies itself; others only look).
+var travel := Traversal.new()
 
 # Fog of war: the arena decides what the local player can see.
 ## The host sent this player in the latest snapshot (it may see us).
@@ -93,7 +95,7 @@ func setup(player_id: int, pname: String, color_idx: int, local: bool, arena_nod
 	arena = arena_node
 	motion_mode = CharacterBody2D.MOTION_MODE_FLOATING
 	collision_layer = 4
-	collision_mask = (1 | 2) if local else 0
+	collision_mask = (1 | 2 | 8) if local else 0
 	_shape = CollisionShape2D.new()
 	var circle := CircleShape2D.new()
 	circle.radius = RADIUS
@@ -192,6 +194,7 @@ func respawn(pos: Vector2, new_life: int) -> void:
 	velocity = Vector2.ZERO
 	_buffer.clear()
 	_dash_time = 0.0
+	travel.reset(self)
 	visible = true
 	_shape.set_deferred("disabled", host_hidden and not is_local)
 	if is_local:
@@ -212,6 +215,7 @@ func respawn(pos: Vector2, new_life: int) -> void:
 func die() -> void:
 	alive = false
 	cancel_reload()
+	travel.reset(self)
 	visible = false
 	_shape.set_deferred("disabled", true)
 	velocity = Vector2.ZERO
@@ -269,7 +273,7 @@ func _interpolate(render_time: float) -> void:
 	var pa: Vector2 = a[1]
 	var pb: Vector2 = b[1]
 	# Large jumps (respawn, correction) snap instead of sliding.
-	global_position = pb if pa.distance_to(pb) > 400.0 else pa.lerp(pb, k)
+	global_position = pb if pa.distance_to(pb) > Traversal.SNAP else pa.lerp(pb, k)
 	aim = lerp_angle(float(a[2]), float(b[2]), k)
 	var w: int = b[3]
 	if w != weapon and Weapons.valid_id(w):
@@ -286,6 +290,7 @@ func _process(delta: float) -> void:
 		return
 	if not is_local:
 		_interpolate(arena.render_time())
+		travel.remote(self)
 	_fog_a = move_toward(_fog_a, 1.0 if (is_local or (fog_visible and not host_hidden)) else 0.0, delta * 7.0)
 	modulate.a = _fog_a * _spawn_a
 	_light.enabled = _fog_a > 0.05
@@ -329,7 +334,9 @@ func _physics_process(delta: float) -> void:
 	elif input.get("reload", false):
 		start_reload()
 	aim = (input.aim as Vector2 - global_position).angle()
-	_move(input, delta)
+	if not travel.fly(self, delta):
+		_move(input, delta)
+		travel.check_pads(self)
 	var can_fight: bool = arena.match_running()
 	if can_fight and input.fire:
 		_try_fire()
@@ -524,3 +531,13 @@ func correct(pos: Vector2) -> void:
 	global_position = pos
 	velocity = Vector2.ZERO
 	_dash_time = 0.0
+	travel.reset(self)
+
+## Jump-pad height 0..1: the body rises and grows, its shadow stays on the
+## ground and drifts away with the light.
+func set_air_height(h: float) -> void:
+	_visual.scale = Vector2.ONE * (1.0 + 0.45 * h)
+	_shadow.position = Vector2(4, 6) + Vector2(16, 22) * h
+	_shadow.scale = Vector2.ONE * 2.2 * (1.0 - 0.25 * h)
+	_shadow.modulate.a = 0.45 * (1.0 - 0.45 * h)
+	z_index = 6 if h > 0.0 else 0

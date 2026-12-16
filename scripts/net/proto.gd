@@ -6,7 +6,7 @@ extends RefCounted
 ## before the game sees it, and only accepts each kind from the side that
 ## may send it. Raise PROTOCOL for any layout or meaning change.
 
-const PROTOCOL := 5
+const PROTOCOL := 6
 
 # Client -> host
 const HELLO := 1     # [protocol:int, name:String]
@@ -69,6 +69,8 @@ const ROW_SIZE := 7
 const FLAG_ALIVE := 1
 const FLAG_DASH := 2
 const FLAG_RELOAD := 4
+## Flying from a jump pad to its landing (Traversal).
+const FLAG_AIR := 8
 
 ## Matches `msg` against the schema of its kind. Floats also accept ints
 ## (var_to_bytes keeps whole floats as floats, but be lenient).
