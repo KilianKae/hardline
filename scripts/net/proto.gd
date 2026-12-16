@@ -1,0 +1,104 @@
+class_name Proto
+extends RefCounted
+## Wire protocol. Every message is a positional Array `[kind, ...fields]`
+## encoded with var_to_bytes (objects never allowed). The schema below
+## lists each kind's field types; `Net` drops anything that does not match
+## before the game sees it, and only accepts each kind from the side that
+## may send it. Raise PROTOCOL for any layout or meaning change.
+
+const PROTOCOL := 5
+
+# Client -> host
+const HELLO := 1     # [protocol:int, name:String]
+const STATE := 2     # [life:int, seq:int, pos:Vector2, aim:float, weapon:int, flags:int]
+const SHOT := 3      # [life:int, weapon:int, origin:Vector2, angles:PackedFloat32Array, ends:PackedFloat32Array, hits:Array]
+const THROW := 4     # [life:int, token:int, origin:Vector2, velocity:Vector2]
+const BYE := 5       # []
+const PING := 6      # []  keepalive while the client has nothing else to say (dead, results)
+const RELOAD := 7    # [life:int, weapon:int]  a finished reload (cancelled ones send nothing)
+
+# Host -> client
+const WELCOME := 20  # [your_id:int, protocol:int, state:Dictionary]
+const REFUSE := 21   # [reason:String]
+const SNAP := 22     # [seq:int, time:float, players:Array, time_left:float]  per client: only players it can see
+const JOINED := 23   # [id:int, name:String, color:int]
+const LEFT := 24     # [id:int]
+const SHOT_FX := 25  # [shooter:int, weapon:int, origin:Vector2, angles:PackedFloat32Array, ends:PackedFloat32Array]
+const DAMAGE := 26   # [victim:int, attacker:int, amount:int, hp:int, armor:int]
+const KILL := 27     # [victim:int, killer:int, weapon:int, killer_kills:int, victim_deaths:int, at:Vector2]
+const RESPAWN := 28  # [id:int, life:int, pos:Vector2]  pos is zero except for the owner (fog of war)
+const LOADOUT := 29  # [reserve:PackedInt32Array, clip:PackedInt32Array, grenades:int, picked:int]
+const PICKUP := 30   # [pickup_id:int, available:bool, by:int]
+const PROP := 31     # [prop_id:int, hp:int, alive:bool]
+const GRENADE := 32  # [gid:int, thrower:int, token:int, origin:Vector2, velocity:Vector2]
+const EXPLODE := 33  # [pos:Vector2, radius:float, gid:int, kind:int]
+const MATCH := 34    # [phase:int, time_left:float, frag_limit:int, winner:int]
+const CORRECT := 35  # [life:int, pos:Vector2]
+
+const FROM_CLIENT := [HELLO, STATE, SHOT, THROW, BYE, PING, RELOAD]
+
+const SCHEMA := {
+	HELLO: [TYPE_INT, TYPE_STRING],
+	STATE: [TYPE_INT, TYPE_INT, TYPE_VECTOR2, TYPE_FLOAT, TYPE_INT, TYPE_INT],
+	SHOT: [TYPE_INT, TYPE_INT, TYPE_VECTOR2, TYPE_PACKED_FLOAT32_ARRAY, TYPE_PACKED_FLOAT32_ARRAY, TYPE_ARRAY],
+	THROW: [TYPE_INT, TYPE_INT, TYPE_VECTOR2, TYPE_VECTOR2],
+	BYE: [],
+	PING: [],
+	RELOAD: [TYPE_INT, TYPE_INT],
+	WELCOME: [TYPE_INT, TYPE_INT, TYPE_DICTIONARY],
+	REFUSE: [TYPE_STRING],
+	SNAP: [TYPE_INT, TYPE_FLOAT, TYPE_ARRAY, TYPE_FLOAT],
+	JOINED: [TYPE_INT, TYPE_STRING, TYPE_INT],
+	LEFT: [TYPE_INT],
+	SHOT_FX: [TYPE_INT, TYPE_INT, TYPE_VECTOR2, TYPE_PACKED_FLOAT32_ARRAY, TYPE_PACKED_FLOAT32_ARRAY],
+	DAMAGE: [TYPE_INT, TYPE_INT, TYPE_INT, TYPE_INT, TYPE_INT],
+	KILL: [TYPE_INT, TYPE_INT, TYPE_INT, TYPE_INT, TYPE_INT, TYPE_VECTOR2],
+	RESPAWN: [TYPE_INT, TYPE_INT, TYPE_VECTOR2],
+	LOADOUT: [TYPE_PACKED_INT32_ARRAY, TYPE_PACKED_INT32_ARRAY, TYPE_INT, TYPE_INT],
+	PICKUP: [TYPE_INT, TYPE_BOOL, TYPE_INT],
+	PROP: [TYPE_INT, TYPE_INT, TYPE_BOOL],
+	GRENADE: [TYPE_INT, TYPE_INT, TYPE_INT, TYPE_VECTOR2, TYPE_VECTOR2],
+	EXPLODE: [TYPE_VECTOR2, TYPE_FLOAT, TYPE_INT, TYPE_INT],
+	MATCH: [TYPE_INT, TYPE_FLOAT, TYPE_INT, TYPE_INT],
+	CORRECT: [TYPE_INT, TYPE_VECTOR2],
+}
+
+## Snapshot player row: [id, pos, aim, weapon, flags, hp, armor]
+const ROW_SIZE := 7
+## Snapshot/state flags.
+const FLAG_ALIVE := 1
+const FLAG_DASH := 2
+const FLAG_RELOAD := 4
+
+## Matches `msg` against the schema of its kind. Floats also accept ints
+## (var_to_bytes keeps whole floats as floats, but be lenient).
+static func valid(msg: Variant) -> bool:
+	if not msg is Array:
+		return false
+	var a: Array = msg
+	if a.is_empty() or typeof(a[0]) != TYPE_INT or not SCHEMA.has(a[0]):
+		return false
+	var fields: Array = SCHEMA[a[0]]
+	if a.size() != fields.size() + 1:
+		return false
+	for i in range(fields.size()):
+		var want: int = fields[i]
+		var got := typeof(a[i + 1])
+		if got == want:
+			continue
+		if want == TYPE_FLOAT and got == TYPE_INT:
+			continue
+		return false
+	for i in range(1, a.size()):
+		var v: Variant = a[i]
+		if (v is float and not is_finite(v)) or (v is Vector2 and not (v as Vector2).is_finite()):
+			return false
+	return true
+
+static func encode(msg: Array) -> PackedByteArray:
+	return var_to_bytes(msg)
+
+static func decode(bytes: PackedByteArray) -> Variant:
+	if bytes.size() < 4:
+		return null
+	return bytes_to_var(bytes)

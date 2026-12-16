@@ -1,0 +1,542 @@
+class_name Player
+extends CharacterBody2D
+## One combatant. The local player reads input (or the bot), moves itself,
+## predicts its shots and reports them (owner authority over movement and
+## aim, as in Dunewatch). Remote players are drawn from the host's
+## snapshots, interpolated INTERP_DELAY behind the host clock.
+
+const RADIUS := 18.0
+const SPEED := 290.0
+const ACCEL := 2600.0
+const FRICTION := 2200.0
+const DASH_SPEED := 1050.0
+const DASH_TIME := 0.14
+const DASH_COOLDOWN := 1.4
+const GRENADE_COOLDOWN := 0.6
+const STATE_INTERVAL := 1.0 / 30.0
+const MAX_HP := 100
+const MAX_ARMOR := 100
+const SHOT_MASK := 1 | 2 | 4
+const COLORS := [Color("#ff5a4a"), Color("#4aa8ff"), Color("#5ee06a"), Color("#ffc93a"),
+	Color("#c46bff"), Color("#3ae0d8"), Color("#ff8fd0"), Color("#f2f2f2")]
+
+var arena: Node  # arena.gd
+var id := 0
+var player_name := ""
+var color_index := 0
+var color := Color.WHITE
+var is_local := false
+var alive := false
+var life := 0
+var hp := MAX_HP
+var armor := 0
+var kills := 0
+var deaths := 0
+var weapon := Weapons.PISTOL
+var flags := 0
+
+# Local-only state. `ammo` is the carried reserve per weapon (-1 endless),
+# `clip` the loaded magazine.
+var ammo := Weapons.start_ammo()
+var clip := Weapons.start_clips()
+var reload_left := 0.0
+var reload_total := 0.0
+var grenades := Weapons.GRENADE_START
+var last_weapon := Weapons.PISTOL
+var aim := 0.0
+var dash_cooldown := 0.0
+var _dash_time := 0.0
+var _dash_dir := Vector2.ZERO
+var _fire_cooldown := 0.0
+var _grenade_cooldown := 0.0
+var _state_timer := 0.0
+var _seq := 0
+var _ghost_timer := 0.0
+var _token := 0
+var bot: RefCounted  # BotBrain when driven by AI
+
+# Fog of war: the arena decides what the local player can see.
+## The host sent this player in the latest snapshot (it may see us).
+var host_hidden := false
+## In the local player's line of sight.
+var fog_visible := true
+var _fog_a := 1.0
+var _spawn_a := 1.0
+var _remote_reloading := false
+
+# Remote interpolation buffer: [time, pos, aim, weapon, flags]
+var _buffer: Array = []
+var _step_timer := 0.0
+var _last_pos := Vector2.ZERO
+
+# Visuals.
+var _visual: Node2D
+var _body: Sprite2D
+var _head: Sprite2D
+var _gun: Sprite2D
+var _shadow: Sprite2D
+var _light: PointLight2D
+var _overlay: Node2D
+var _name_label: Label
+var _hp_back: ColorRect
+var _hp_fill: ColorRect
+var _armor_fill: ColorRect
+var _recoil := 0.0
+var _shape: CollisionShape2D
+
+func setup(player_id: int, pname: String, color_idx: int, local: bool, arena_node: Node) -> void:
+	id = player_id
+	player_name = pname
+	color_index = color_idx
+	color = COLORS[color_idx % COLORS.size()]
+	is_local = local
+	arena = arena_node
+	motion_mode = CharacterBody2D.MOTION_MODE_FLOATING
+	collision_layer = 4
+	collision_mask = (1 | 2) if local else 0
+	_shape = CollisionShape2D.new()
+	var circle := CircleShape2D.new()
+	circle.radius = RADIUS
+	_shape.shape = circle
+	add_child(_shape)
+	_build_visuals()
+	visible = false
+	_shape.disabled = true
+
+func _build_visuals() -> void:
+	_shadow = Sprite2D.new()
+	_shadow.texture = Fx.tex("soft_dot")
+	_shadow.modulate = Color(0, 0, 0, 0.45)
+	_shadow.scale = Vector2(2.2, 2.2)
+	_shadow.position = Vector2(4, 6)
+	add_child(_shadow)
+	_visual = Node2D.new()
+	add_child(_visual)
+	_gun = Sprite2D.new()
+	_gun.centered = false
+	_visual.add_child(_gun)
+	_body = Sprite2D.new()
+	_body.texture = Fx.tex("player_body")
+	_body.modulate = color
+	_body.scale = Vector2.ONE * 0.85
+	_visual.add_child(_body)
+	_head = Sprite2D.new()
+	_head.texture = Fx.tex("player_head")
+	_head.position = Vector2(3, 0)
+	_head.scale = Vector2.ONE * 0.85
+	_visual.add_child(_head)
+	_light = PointLight2D.new()
+	_light.texture = Fx.tex("light")
+	_light.texture_scale = 2.6 if is_local else 1.6
+	_light.energy = 0.75 if is_local else 0.45
+	_light.color = color.lerp(Color.WHITE, 0.65)
+	_light.shadow_enabled = is_local
+	_light.shadow_filter = PointLight2D.SHADOW_FILTER_PCF5
+	_light.shadow_filter_smooth = 3.0
+	add_child(_light)
+	_overlay = Node2D.new()
+	_overlay.z_index = 40
+	add_child(_overlay)
+	var unshaded := CanvasItemMaterial.new()
+	unshaded.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
+	_name_label = Label.new()
+	_name_label.text = player_name
+	_name_label.material = unshaded
+	_name_label.add_theme_font_size_override("font_size", 14)
+	_name_label.add_theme_color_override("font_color", color.lerp(Color.WHITE, 0.4))
+	_name_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	_name_label.add_theme_constant_override("outline_size", 4)
+	_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_name_label.size = Vector2(160, 20)
+	_name_label.position = Vector2(-80, -54)
+	_overlay.add_child(_name_label)
+	_hp_back = ColorRect.new()
+	_hp_back.color = Color(0, 0, 0, 0.6)
+	_hp_back.size = Vector2(44, 6)
+	_hp_back.position = Vector2(-22, -34)
+	_hp_back.material = unshaded
+	_overlay.add_child(_hp_back)
+	_hp_fill = ColorRect.new()
+	_hp_fill.color = Color("#5ee06a")
+	_hp_fill.position = Vector2(1, 1)
+	_hp_fill.size = Vector2(42, 4)
+	_hp_fill.material = unshaded
+	_hp_back.add_child(_hp_fill)
+	_armor_fill = ColorRect.new()
+	_armor_fill.color = Color("#4aa8ff")
+	_armor_fill.position = Vector2(1, 6)
+	_armor_fill.size = Vector2(0, 2)
+	_armor_fill.material = unshaded
+	_hp_back.add_child(_armor_fill)
+	_hp_back.visible = not is_local
+	_set_gun_visual()
+
+func _set_gun_visual() -> void:
+	var d := Weapons.def(weapon)
+	_gun.texture = Fx.tex(str(d.sprite))
+	_gun.offset = Vector2(4, -_gun.texture.get_height() / 2.0)
+
+func muzzle_position() -> Vector2:
+	var d := Weapons.def(weapon)
+	return global_position + Vector2.RIGHT.rotated(aim) * (float(d.length) + 4.0)
+
+# --- Life ------------------------------------------------------------------
+
+func respawn(pos: Vector2, new_life: int) -> void:
+	life = new_life
+	alive = true
+	hp = MAX_HP
+	armor = 0
+	global_position = pos
+	_last_pos = pos
+	velocity = Vector2.ZERO
+	_buffer.clear()
+	_dash_time = 0.0
+	visible = true
+	_shape.set_deferred("disabled", host_hidden and not is_local)
+	if is_local:
+		ammo = Weapons.start_ammo()
+		clip = Weapons.start_clips()
+		cancel_reload()
+		grenades = Weapons.GRENADE_START
+		weapon = Weapons.PISTOL
+		last_weapon = Weapons.PISTOL
+		dash_cooldown = 0.0
+		_fire_cooldown = 0.3
+		_state_timer = 0.0
+	_set_gun_visual()
+	_update_bars()
+	_spawn_a = 0.0
+	create_tween().tween_property(self, "_spawn_a", 1.0, 0.25)
+
+func die() -> void:
+	alive = false
+	cancel_reload()
+	visible = false
+	_shape.set_deferred("disabled", true)
+	velocity = Vector2.ZERO
+
+## Fog of war: the host stopped (or resumed) sending this player to us.
+## A hidden player has no collision, so its stale position stops no shots.
+func set_host_hidden(on: bool) -> void:
+	if on == host_hidden:
+		return
+	host_hidden = on
+	if on:
+		_buffer.clear()
+	_shape.set_deferred("disabled", on or not alive)
+
+## Visible to the local player right now (fog of war).
+func seen() -> bool:
+	return is_local or (alive and fog_visible and not host_hidden)
+
+func set_health(new_hp: int, new_armor: int) -> void:
+	hp = new_hp
+	armor = new_armor
+	_update_bars()
+
+func _update_bars() -> void:
+	_hp_fill.size.x = 42.0 * clampf(hp / float(MAX_HP), 0.0, 1.0)
+	_hp_fill.color = Color("#5ee06a") if hp > 50 else (Color("#ffc93a") if hp > 25 else Color("#ff5a4a"))
+	_armor_fill.size.x = 42.0 * clampf(armor / float(MAX_ARMOR), 0.0, 1.0)
+
+func flash() -> void:
+	_visual.modulate = Color(2.5, 2.5, 2.5)
+	create_tween().tween_property(_visual, "modulate", Color.WHITE, 0.15)
+
+# --- Remote ----------------------------------------------------------------
+
+func push_snapshot(t: float, pos: Vector2, aim_angle: float, weapon_id: int, snap_flags: int) -> void:
+	if not _buffer.is_empty() and t <= float(_buffer[-1][0]):
+		return
+	_buffer.append([t, pos, aim_angle, weapon_id, snap_flags])
+	if _buffer.size() > 30:
+		_buffer.pop_front()
+
+func _interpolate(render_time: float) -> void:
+	if _buffer.is_empty():
+		return
+	var a: Array = _buffer[0]
+	var b: Array = _buffer[0]
+	for i in range(_buffer.size()):
+		if float(_buffer[i][0]) <= render_time:
+			a = _buffer[i]
+			b = _buffer[mini(i + 1, _buffer.size() - 1)]
+		else:
+			break
+	var span := float(b[0]) - float(a[0])
+	var k := clampf((render_time - float(a[0])) / span, 0.0, 1.0) if span > 0.0001 else 1.0
+	var pa: Vector2 = a[1]
+	var pb: Vector2 = b[1]
+	# Large jumps (respawn, correction) snap instead of sliding.
+	global_position = pb if pa.distance_to(pb) > 400.0 else pa.lerp(pb, k)
+	aim = lerp_angle(float(a[2]), float(b[2]), k)
+	var w: int = b[3]
+	if w != weapon and Weapons.valid_id(w):
+		weapon = w
+		_set_gun_visual()
+	flags = b[4]
+	while _buffer.size() > 2 and float(_buffer[1][0]) < render_time - 0.5:
+		_buffer.pop_front()
+
+# --- Frame -----------------------------------------------------------------
+
+func _process(delta: float) -> void:
+	if not alive:
+		return
+	if not is_local:
+		_interpolate(arena.render_time())
+	_fog_a = move_toward(_fog_a, 1.0 if (is_local or (fog_visible and not host_hidden)) else 0.0, delta * 7.0)
+	modulate.a = _fog_a * _spawn_a
+	_light.enabled = _fog_a > 0.05
+	var reload_now := (flags & Proto.FLAG_RELOAD) != 0
+	if not is_local and reload_now and not _remote_reloading and _fog_a > 0.5:
+		Audio.at("reload", global_position, -10.0)
+	_remote_reloading = reload_now
+	_visual.rotation = aim
+	_recoil = move_toward(_recoil, 0.0, delta * 60.0)
+	_gun.position = Vector2(-_recoil, 0)
+	_gun.rotation = lerp_angle(_gun.rotation, 0.7 if reload_now else 0.0, minf(1.0, delta * 14.0))
+	_body.position = Vector2(-_recoil * 0.3, 0)
+	# Footsteps from actual movement, quieter for others.
+	var moved := global_position.distance_to(_last_pos)
+	_last_pos = global_position
+	if moved > 0.5:
+		_step_timer -= delta
+		if _step_timer <= 0.0:
+			_step_timer = 0.3
+			Audio.at("step", global_position, -14.0 if is_local else -18.0, 0.15)
+	if flags & Proto.FLAG_DASH:
+		_ghost_timer -= delta
+		if _ghost_timer <= 0.0:
+			_ghost_timer = 0.03
+			Fx.dash_ghost(arena.fx_layer, _body, global_position, aim, color)
+
+func _physics_process(delta: float) -> void:
+	if not is_local:
+		return
+	dash_cooldown = maxf(0.0, dash_cooldown - delta)
+	_fire_cooldown = maxf(0.0, _fire_cooldown - delta)
+	_grenade_cooldown = maxf(0.0, _grenade_cooldown - delta)
+	if not alive:
+		return
+	var input := _read_input(delta)
+	_weapon_input(input)
+	if reloading():
+		reload_left -= delta
+		if reload_left <= 0.0:
+			_finish_reload()
+	elif input.get("reload", false):
+		start_reload()
+	aim = (input.aim as Vector2 - global_position).angle()
+	_move(input, delta)
+	var can_fight: bool = arena.match_running()
+	if can_fight and input.fire:
+		_try_fire()
+	if can_fight and input.grenade:
+		_try_grenade(input.aim)
+	_state_timer -= delta
+	if _state_timer <= 0.0:
+		_state_timer += STATE_INTERVAL
+		_seq += 1
+		Net.send_to_host([Proto.STATE, life, _seq, global_position, aim, weapon, flags | Proto.FLAG_ALIVE], false)
+
+func _read_input(delta: float) -> Dictionary:
+	if bot != null:
+		return bot.call("think", self, delta)
+	var blocked: bool = arena.input_blocked()
+	var move := Vector2.ZERO if blocked else Input.get_vector("move_left", "move_right", "move_up", "move_down")
+	return {
+		"move": move,
+		"aim": get_global_mouse_position(),
+		"fire": not blocked and Input.is_action_pressed("fire"),
+		"dash": not blocked and Input.is_action_just_pressed("dash"),
+		"grenade": not blocked and Input.is_action_just_pressed("grenade"),
+		"slot": _slot_pressed() if not blocked else -1,
+		"cycle": (1 if Input.is_action_just_released("weapon_next") else -1 if Input.is_action_just_released("weapon_prev") else 0) if not blocked else 0,
+		"last": not blocked and Input.is_action_just_pressed("weapon_last"),
+		"reload": not blocked and Input.is_action_just_pressed("reload"),
+	}
+
+func _slot_pressed() -> int:
+	for i in range(Weapons.COUNT):
+		if Input.is_action_just_pressed("weapon_%d" % (i + 1)):
+			return i
+	return -1
+
+func owns(w: int) -> bool:
+	return Weapons.owns(clip[w], ammo[w])
+
+func reloading() -> bool:
+	return reload_left > 0.0
+
+func start_reload() -> void:
+	if reloading() or not alive or Weapons.reload_amount(weapon, clip[weapon], ammo[weapon]) <= 0:
+		return
+	reload_total = float(Weapons.def(weapon).reload)
+	reload_left = reload_total
+	flags |= Proto.FLAG_RELOAD
+	Audio.at("reload", global_position, -6.0)
+
+func cancel_reload() -> void:
+	reload_left = 0.0
+	flags &= ~Proto.FLAG_RELOAD
+
+func _finish_reload() -> void:
+	var n := Weapons.reload_amount(weapon, clip[weapon], ammo[weapon])
+	clip[weapon] += n
+	if ammo[weapon] >= 0:
+		ammo[weapon] -= n
+	cancel_reload()
+	Audio.at("reload_done", global_position, -4.0)
+	Net.send_to_host([Proto.RELOAD, life, weapon], true)
+
+func switch_weapon(w: int) -> void:
+	if w == weapon or not Weapons.valid_id(w) or not owns(w):
+		return
+	cancel_reload()
+	last_weapon = weapon
+	weapon = w
+	_fire_cooldown = maxf(_fire_cooldown, 0.18)
+	_set_gun_visual()
+	Audio.at("pickup_weapon", global_position, -12.0)
+
+func _weapon_input(input: Dictionary) -> void:
+	var slot: int = input.get("slot", -1)
+	if slot >= 0:
+		switch_weapon(slot)
+	var cycle: int = input.get("cycle", 0)
+	if cycle != 0:
+		var w := weapon
+		for i in range(Weapons.COUNT):
+			w = posmod(w + cycle, Weapons.COUNT)
+			if owns(w):
+				switch_weapon(w)
+				break
+	if input.get("last", false):
+		switch_weapon(last_weapon)
+
+func _move(input: Dictionary, delta: float) -> void:
+	var dir: Vector2 = input.move
+	if dir.length() > 1.0:
+		dir = dir.normalized()
+	if input.dash and dash_cooldown <= 0.0:
+		_dash_dir = dir.normalized() if dir.length() > 0.1 else Vector2.RIGHT.rotated(aim)
+		_dash_time = DASH_TIME
+		dash_cooldown = DASH_COOLDOWN
+		cancel_reload()  # a dash drops the magazine change
+		Audio.at("dash", global_position, -4.0)
+	if _dash_time > 0.0:
+		_dash_time -= delta
+		velocity = _dash_dir * DASH_SPEED
+		flags |= Proto.FLAG_DASH
+		if _dash_time <= 0.0:
+			velocity = _dash_dir * SPEED
+	else:
+		flags &= ~Proto.FLAG_DASH
+		var target := dir * SPEED * float(Weapons.def(weapon).slow)
+		var rate := ACCEL if dir.length() > 0.1 else FRICTION
+		velocity = velocity.move_toward(target, rate * delta)
+	move_and_slide()
+
+# --- Combat ----------------------------------------------------------------
+
+func _try_fire() -> void:
+	if _fire_cooldown > 0.0 or reloading():
+		return
+	var d := Weapons.def(weapon)
+	if clip[weapon] <= 0:
+		_fire_cooldown = 0.3
+		if ammo[weapon] != 0:
+			start_reload()
+		else:
+			Audio.at("empty", global_position)
+			_switch_best()
+		return
+	_fire_cooldown = float(d.rate)
+	clip[weapon] -= 1
+	var pellets: int = d.pellets
+	var spread := deg_to_rad(float(d.spread))
+	var angles := PackedFloat32Array()
+	var ends := PackedFloat32Array()
+	var hits := []
+	var impacts := []  # [pos, normal_angle, kind(0 wall,1 player,2 prop)]
+	var space := get_world_2d().direct_space_state
+	var range_px: float = d.range
+	for i in range(pellets):
+		var a := aim
+		if pellets > 1:
+			a += (float(i) / (pellets - 1) - 0.5) * spread + Fx.rng.randf_range(-spread, spread) * 0.12
+		else:
+			a += Fx.rng.randf_range(-spread, spread) * 0.5
+		var dir := Vector2.RIGHT.rotated(a)
+		var q := PhysicsRayQueryParameters2D.create(global_position, global_position + dir * range_px, SHOT_MASK, [get_rid()])
+		var hit := space.intersect_ray(q)
+		var end := range_px
+		if not hit.is_empty():
+			var hp_pos: Vector2 = hit.position
+			end = global_position.distance_to(hp_pos)
+			var col: Object = hit.collider
+			if col is Player:
+				hits.append([0, (col as Player).id, i])
+				impacts.append([hp_pos, a, 1])
+			elif col is Prop:
+				hits.append([1, (col as Prop).id, i])
+				impacts.append([hp_pos, (hit.normal as Vector2).angle(), 2])
+			else:
+				impacts.append([hp_pos, (hit.normal as Vector2).angle(), 0])
+		angles.append(a)
+		ends.append(end)
+	_recoil = float(d.kick)
+	arena.local_shot_fx(self, weapon, angles, ends, impacts)
+	Net.send_to_host([Proto.SHOT, life, weapon, global_position, angles, ends, hits], true)
+	if clip[weapon] == 0:
+		if ammo[weapon] != 0:
+			start_reload()
+		else:
+			_switch_best()
+
+func _switch_best() -> void:
+	for w in [Weapons.RIFLE, Weapons.SHOTGUN, Weapons.SMG, Weapons.PISTOL]:
+		if owns(w):
+			switch_weapon(w)
+			return
+
+func _try_grenade(target: Vector2) -> void:
+	if grenades <= 0 or _grenade_cooldown > 0.0:
+		if grenades <= 0 and _grenade_cooldown <= 0.0:
+			Audio.flat("denied", -10.0)
+			_grenade_cooldown = 0.4
+		return
+	grenades -= 1
+	_grenade_cooldown = GRENADE_COOLDOWN
+	var dir := Vector2.RIGHT.rotated(aim)
+	var dist := clampf(global_position.distance_to(target), 80.0, 700.0)
+	var vel := dir * minf(dist * Grenade.DRAG, Weapons.GRENADE_THROW_SPEED) + velocity * 0.3
+	if vel.length() > Weapons.GRENADE_THROW_SPEED:
+		vel = vel.normalized() * Weapons.GRENADE_THROW_SPEED
+	var origin := global_position + dir * 22.0
+	_token += 1
+	var token := (id * 7919 + _token) & 0x7fffffff
+	arena.spawn_grenade(-1, id, token, origin, vel)
+	Audio.at("throw", global_position)
+	Net.send_to_host([Proto.THROW, life, token, origin, vel], true)
+
+## The host accepted a pickup by this (local) player.
+func apply_pickup(kind: String) -> void:
+	if Pickup.WEAPON.has(kind):
+		var w: int = Pickup.WEAPON[kind]
+		var had := owns(w)
+		var got := Weapons.give(w, clip[w], ammo[w])
+		if got.x >= 0:
+			clip[w] = got.x
+			ammo[w] = got.y
+		if not had:
+			switch_weapon(w)
+	elif kind == "g":
+		grenades = mini(Weapons.GRENADE_MAX, grenades + Pickup.GRENADES)
+
+func correct(pos: Vector2) -> void:
+	global_position = pos
+	velocity = Vector2.ZERO
+	_dash_time = 0.0
