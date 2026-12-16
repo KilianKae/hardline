@@ -10,7 +10,7 @@ extends Control
 const MapList = preload("res://scripts/ui/map_list.gd")
 
 const W := 1180.0
-const CARD := Vector2(272, 352)
+const CARD := Vector2(272, 330)
 const GAP := 16.0
 const THUMB := Vector2(244, 156)
 const GOLD := Color("#ffd24a")
@@ -26,6 +26,7 @@ var _hint: Label
 var _cards: Array[Button] = []
 var _tallies: Array[Label] = []
 var _pips: Array[Pips] = []
+var _picks: Array[Label] = []
 var _built_options := PackedStringArray()
 var _feed: VBoxContainer
 var _open := false
@@ -123,12 +124,16 @@ func refresh() -> void:
 	var best := 0
 	for c: int in counts:
 		best = maxi(best, c)
+	var voters := maxi(1, players.size())
 	for i in range(_cards.size()):
 		var n: int = counts[i]
 		_tallies[i].text = "%d vote%s" % [n, "" if n == 1 else "s"] if n > 0 else "no votes"
 		_tallies[i].add_theme_color_override("font_color", GOLD if n > 0 and n == best else UiTheme.MUTED)
 		_pips[i].colors = colors[i]
+		_pips[i].share = float(n) / voters
+		_pips[i].lead = n > 0 and n == best
 		_pips[i].queue_redraw()
+		_picks[i].visible = i == mine
 		_style(_cards[i], i == mine)
 
 func _build(options: PackedStringArray) -> void:
@@ -137,6 +142,7 @@ func _build(options: PackedStringArray) -> void:
 	_cards.clear()
 	_tallies.clear()
 	_pips.clear()
+	_picks.clear()
 	_built_options = options
 	var n := options.size()
 	var total := n * CARD.x + (n - 1) * GAP
@@ -208,11 +214,20 @@ func _card(i: int, id: String) -> Button:
 	var sub := UiTheme.label(sub_text, 15, UiTheme.MUTED)
 	sub.clip_text = true
 	v.add_child(sub)
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(row)
 	var tally := UiTheme.label("no votes", 18, UiTheme.MUTED)
-	v.add_child(tally)
+	tally.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(tally)
 	_tallies.append(tally)
+	var pick := UiTheme.label("YOUR PICK", 14, GOLD, 3)
+	pick.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	pick.visible = false
+	row.add_child(pick)
+	_picks.append(pick)
 	var pips := Pips.new()
-	pips.custom_minimum_size = Vector2(0, 22)
+	pips.custom_minimum_size = Vector2(0, 38)
 	pips.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(pips)
 	_pips.append(pips)
@@ -338,13 +353,21 @@ static func thumbnail(id: String) -> Texture2D:
 	_thumbs[id] = tex
 	return tex
 
-## Coloured dots, one per voter.
+## Coloured dots, one per voter, and a bar with the option's share of the
+## players.
 class Pips extends Control:
 	var colors: Array = []
+	var share := 0.0
+	var lead := false
 
 	func _draw() -> void:
 		var r := 8.0
 		for i in range(colors.size()):
-			var c := Vector2(r + 2 + i * (r * 2 + 6), size.y / 2.0)
+			var c := Vector2(r + 2 + i * (r * 2 + 6), 11.0)
 			draw_circle(c, r + 1.5, Color(0, 0, 0, 0.7))
 			draw_circle(c, r, colors[i])
+		var bar := Rect2(0, size.y - 7.0, size.x, 6.0)
+		draw_rect(bar, Color(1, 1, 1, 0.07))
+		if share > 0.0:
+			var fill := Rect2(bar.position, Vector2(bar.size.x * clampf(share, 0.0, 1.0), bar.size.y))
+			draw_rect(fill, VoteScreen.GOLD if lead else UiTheme.ACCENT_2.darkened(0.2))

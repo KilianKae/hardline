@@ -41,6 +41,7 @@ var _last_left := 0.0  # time_left last frame (the final minute is a crossing)
 var _second := -1
 ## Soft fog: id -> Net.now() of that player's last shot we heard of.
 var _fired := {}
+var _revealing := {}  # id -> shown through the fog last time asked (visual test log)
 ## Test log: phases and maps seen, results received.
 var _log_phases := PackedStringArray()
 var _log_maps := PackedStringArray()
@@ -216,10 +217,22 @@ func shot_heard(p: Player, origin: Vector2) -> void:
 	var gunfire: Control = _hud().get("gunfire")
 	if gunfire != null:
 		gunfire.call("add", origin, p.color, p.seen())
+		_shot_log("gunfire %s seen=%s" % [p.player_name, p.seen()])
 
 ## Is `p` shown through the fog from `eye` (fired just now, or very close)?
 func revealed(p: Player, eye: Vector2) -> bool:
-	return SoftFog.client_reveals(eye, p.global_position, float(_fired.get(p.id, -100.0)), Net.now())
+	var r := SoftFog.client_reveals(eye, p.global_position, float(_fired.get(p.id, -100.0)), Net.now())
+	if r != bool(_revealing.get(p.id, false)):
+		_revealing[p.id] = r
+		var at := p.get_global_transform_with_canvas().origin
+		var on_screen := get_viewport().get_visible_rect().has_point(at)
+		_shot_log("reveal %s %s at %s" % [p.player_name, "on" if r else "off", "screen" if on_screen else "edge"])
+	return r
+
+## Event log for visual test runs (--screenshot), to pick the right shots.
+static func _shot_log(text: String) -> void:
+	if Settings.screenshot_path != "":
+		print("[loop] t=%.2f %s" % [Time.get_ticks_msec() / 1000.0, text])
 
 # --- Frame -------------------------------------------------------------------
 
@@ -250,6 +263,10 @@ func _process(_delta: float) -> void:
 			_final = true
 			_final_minute()
 		_last_left = t
+
+## The final minute was announced this match (the HUD clock turns orange).
+func in_final_minute() -> bool:
+	return _final and _phase() == MatchServer.Phase.PLAYING
 
 func _final_minute() -> void:
 	_hud().call("callout", "1 MINUTE LEFT", FINAL_COLOR, true)

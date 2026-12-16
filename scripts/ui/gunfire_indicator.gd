@@ -97,11 +97,12 @@ static func _edge_point(from: Vector2, dir: Vector2, r: Rect2) -> Vector2:
 func _chevron(at: Vector2, dir: Vector2, color: Color, a: float, k: float, life: float) -> void:
 	var side := dir.orthogonal()
 	var pop := 1.0 + maxf(0.0, life - 0.82) * 2.2
-	var s := 11.0 * k * pop
+	var s := 15.0 * k * pop
 	var tip := at + dir * s
 	var back := at - dir * s * 0.55
 	var pts := PackedVector2Array([tip, back + side * s * 0.95, at - dir * s * 0.05, back - side * s * 0.95])
-	draw_circle(at - dir * 3.0, s * 1.35, Color(0.03, 0.03, 0.05, 0.5 * a))
+	draw_circle(at - dir * 3.0, s * 1.5, Color(0.03, 0.03, 0.05, 0.55 * a))
+	draw_arc(at - dir * 3.0, s * 1.5, 0.0, TAU, 24, Color(color, 0.35 * a), 2.0, true)
 	draw_colored_polygon(pts, Color(color, 0.95 * a))
 	var outline := pts.duplicate()
 	outline.append(pts[0])
@@ -115,5 +116,6 @@ func _chevron(at: Vector2, dir: Vector2, color: Color, a: float, k: float, life:
 
 func _ping(p: Vector2, color: Color, life: float, a: float) -> void:
 	var grow := 1.0 - life
-	draw_arc(p, 10.0 + grow * 26.0, 0.0, TAU, 28, Color(color, 0.9 * a), 2.5, true)
-	draw_arc(p, 4.0 + grow * 12.0, 0.0, TAU, 20, Color(color, 0.6 * a), 1.5, true)
+	draw_arc(p, 10.0 + grow * 26.0, 0.0, TAU, 28, Color(0, 0, 0, 0.5 * a), 5.0, true)
+	draw_arc(p, 10.0 + grow * 26.0, 0.0, TAU, 28, Color(color, 0.95 * a), 3.0, true)
+	draw_arc(p, 4.0 + grow * 12.0, 0.0, TAU, 20, Color(color, 0.6 * a), 2.0, true)

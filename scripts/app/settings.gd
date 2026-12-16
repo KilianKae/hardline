@@ -119,7 +119,7 @@ func _process(delta: float) -> void:
 		_shots_taken += 1
 		var path := screenshot_path.get_basename() + "_%d.png" % _shots_taken
 		get_viewport().get_texture().get_image().save_png(path)
-		print("[test] screenshot saved to %s" % path)
+		print("[test] screenshot saved to %s at t=%.2f" % [path, Time.get_ticks_msec() / 1000.0])
 
 func _exit_tree() -> void:
 	# Static caches would otherwise outlive the engine's resource cleanup.

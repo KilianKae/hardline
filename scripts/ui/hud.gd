@@ -455,7 +455,7 @@ func _process(delta: float) -> void:
 		_update_player(me)
 	var t: float = arena.get("time_left")
 	_timer_label.text = "%d:%02d" % [int(t) / 60, int(t) % 60]
-	_timer_label.add_theme_color_override("font_color", UiTheme.ACCENT if t < 30.0 else UiTheme.TEXT)
+	_timer_label.add_theme_color_override("font_color", UiTheme.ACCENT if t < 30.0 else (MatchLoop.FINAL_COLOR if bool(arena.get("loop").call("in_final_minute")) else UiTheme.TEXT))
 	_goal_label.text = _mode_hud.goal_text()
 	var ping := Net.ping_ms()
 	_net_label.text = "%s · %s · %d players" % [Net.kind_label, "HOST" if Net.is_host() else ("%d ms" % ping if ping >= 0 else "…"),

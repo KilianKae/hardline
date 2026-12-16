@@ -5,7 +5,7 @@ extends Control
 ## on each number) and GO! (sound `go`) when the host's FLOW says PLAYING.
 ## Players can already move; nobody fires until GO.
 
-const Y := 0.36  # number centre, share of the screen height
+const Y := 0.30  # number centre, share of the screen height (above the local player)
 const GO_COLOR := Color("#5ee06a")
 
 var _left := 0.0
@@ -77,7 +77,7 @@ func _place() -> void:
 	_ready_label.reset_size()
 	_ready_label.position = Vector2(c.x - _ready_label.size.x / 2.0, c.y - _ready_label.size.y / 2.0)
 	_sub.reset_size()
-	_sub.position = Vector2(c.x - _sub.size.x / 2.0, c.y + 78.0)
+	_sub.position = Vector2(c.x - _sub.size.x / 2.0, c.y + 72.0)
 
 func _pop(from: float) -> void:
 	_number.scale = Vector2.ONE * from
@@ -87,6 +87,8 @@ func _pop(from: float) -> void:
 
 func _process(delta: float) -> void:
 	if not _running:
+		if visible:
+			queue_redraw()  # the GO fade
 		return
 	_left -= delta
 	var n := ceili(_left)
@@ -94,6 +96,7 @@ func _process(delta: float) -> void:
 	if n > 3 or n < 1:
 		if n < 1:
 			_number.modulate.a = move_toward(_number.modulate.a, 0.0, delta * 3.0)
+		queue_redraw()
 		return
 	if n != _shown:
 		_shown = n
@@ -104,4 +107,16 @@ func _process(delta: float) -> void:
 		Audio.flat("countdown", -2.0, 0.0, 1.0 + (3 - n) * 0.06)
 	# Each number shrinks a little and fades toward the next.
 	var frac := _left - floorf(_left)
-	_number.modulate.a = 0.35 + 0.65 * smoothstep(0.0, 0.45, frac)
+	_number.modulate.a = 0.6 + 0.4 * smoothstep(0.0, 0.45, frac)
+	queue_redraw()
+
+## A soft dark disc behind the number and the map name (readable over any
+## floor or wall).
+func _draw() -> void:
+	var a := _number.modulate.a if _number.text != "" else 0.0
+	if a <= 0.01:
+		return
+	var c := Vector2(size.x / 2.0, size.y * Y + 24.0)
+	for i in range(6):
+		var k := 1.0 - i / 6.0
+		draw_circle(c, 70.0 + 26.0 * i, Color(0.0, 0.0, 0.02, 0.085 * a * k))
