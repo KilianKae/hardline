@@ -96,7 +96,7 @@ func _ready() -> void:
 	_restore_setup()
 	theme = _menu_theme()
 	Input.mouse_mode = Input.MOUSE_MODE_HIDDEN if Pad.using_pad else Input.MOUSE_MODE_VISIBLE
-	Audio.music(true)
+	Audio.play_music("menu_loop")
 	_build()
 	Net.session_started.connect(_go_to_arena)
 	Net.joined.connect(_go_to_arena)
