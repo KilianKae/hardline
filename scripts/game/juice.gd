@@ -43,9 +43,8 @@ const SLOWMO_SCALE := 0.3
 const SLOWMO_TIME := 1.0  # real seconds
 const MULTI := {2: ["DOUBLE KILL", Color("#ffc93a")], 3: ["TRIPLE KILL", Color("#ff9a3a")],
 	4: ["MULTI KILL", Color("#ff5ad0")]}
-const STREAKS := {3: ["ON FIRE", Color("#ff8a3a")], 5: ["RAMPAGE", Color("#ff4a3a")],
-	8: ["UNSTOPPABLE", Color("#c46bff")], 12: ["LEGENDARY", Color("#ffd34a")]}
-const FIRST_BLOOD := Color("#ff5a4a")
+# First blood, streaks, bounties and revenge come from the host's kill
+# events (ModeView); multi-kills stay a local, timing-only callout.
 
 var arena: Node  # arena.gd
 ## Tracers and muzzle flashes, over walls and fog (gunfire gives you away).
@@ -86,8 +85,6 @@ var _pip_frame := -1
 var _numbers := {}  # victim id -> [label, total, hold, anchor, final]
 var _multi := 0
 var _last_kill := -10.0
-var _streak := 0
-var _first_blood_done := false
 var _heart := 0.0
 var _low := false
 var _slowmo := false
@@ -524,15 +521,8 @@ func _splat(pos: Vector2, color: Color) -> void:
 		old.queue_free()
 
 ## After the kill feed: what the kill means for you (confirm, zoom punch,
-## callouts, streaks), and first blood for everyone.
+## multi-kill callouts).
 func kill(victim: Player, killer: Player) -> void:
-	var first := false
-	if not _first_blood_done and killer != null and victim != null and killer != victim:
-		_first_blood_done = true
-		var total := 0
-		for p: Player in arena.players.values():
-			total += maxi(0, p.kills)
-		first = total == 1  # not when joining a match already under way
 	if victim != null and _numbers.has(victim.id):
 		var e: Array = _numbers[victim.id]
 		e[4] = true
@@ -549,21 +539,12 @@ func kill(victim: Player, killer: Player) -> void:
 		var now := _now()
 		_multi = _multi + 1 if now - _last_kill <= MULTI_WINDOW else 1
 		_last_kill = now
-		_streak += 1
-		_log("my kill streak=%d multi=%d first=%s" % [_streak, _multi, first])
-		if first:
-			hud.call("callout", "FIRST BLOOD", FIRST_BLOOD, true)
+		_log("my kill multi=%d" % _multi)
 		if _multi >= 2:
 			var m: Array = MULTI[mini(_multi, 4)]
 			hud.call("callout", m[0], m[1], true)
-		if STREAKS.has(_streak):
-			var s: Array = STREAKS[_streak]
-			hud.call("callout", s[0], s[1], true)
-	elif first:
-		hud.call("callout", "FIRST BLOOD · %s" % killer.player_name, killer.color.lerp(Color.WHITE, 0.3), false)
 	if victim == me:
 		_cam().add_trauma(TRAUMA_DEATH)
-		_streak = 0
 		_multi = 0
 		_last_kill = -10.0
 
@@ -671,13 +652,11 @@ func _restore_time() -> void:
 	Engine.time_scale = 1.0
 	AudioServer.playback_speed_scale = 1.0
 
-## A fresh match: streaks and first blood reset, the floor is cleaned.
+## A fresh match: multi-kills reset, the floor is cleaned.
 func match_started() -> void:
 	if _slowmo:
 		_restore_time()
 		_cam().release()
-	_first_blood_done = false
-	_streak = 0
 	_multi = 0
 	_last_kill = -10.0
 	casings.clear()

@@ -19,6 +19,12 @@ func setup(opts: Array, current: int, min_width := 240.0) -> void:
 	_refresh()
 	mouse_entered.connect(func() -> void: Audio.flat("ui_hover", -18.0))
 
+## Replaces the options (the custom game page narrows them per mode).
+func set_options(opts: Array, current: int) -> void:
+	options = opts
+	index = clampi(current, 0, maxi(0, opts.size() - 1))
+	_refresh()
+
 func set_index(i: int, emit := false) -> void:
 	if options.is_empty():
 		return

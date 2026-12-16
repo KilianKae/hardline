@@ -524,7 +524,9 @@ func _try_fire() -> void:
 		else:
 			a += Fx.rng.randf_range(-spread, spread) * 0.5
 		var dir := Vector2.RIGHT.rotated(a)
-		var q := PhysicsRayQueryParameters2D.create(global_position, global_position + dir * range_px, SHOT_MASK, [get_rid()])
+		# Friendly fire is off: rays pass through teammates (ModeView).
+		var q := PhysicsRayQueryParameters2D.create(global_position, global_position + dir * range_px, SHOT_MASK,
+			arena.modes.shot_exclude(self))
 		var hit := space.intersect_ray(q)
 		var end := range_px
 		if not hit.is_empty():
@@ -610,6 +612,17 @@ func correct(pos: Vector2) -> void:
 	travel.reset(self)
 
 # --- Game feel (visual only) -------------------------------------------------
+
+## Team colours (game modes): `body` for the body, name, light and trail,
+## `ring` (the plain team colour) for the feet ring and aim chevron.
+func recolor(body: Color, ring: Color) -> void:
+	color = body
+	_body.modulate = body
+	_light.color = body.lerp(Color.WHITE, 0.65)
+	_name_label.add_theme_color_override("font_color", body.lerp(Color.WHITE, 0.4))
+	_ring.modulate = Color(ring.lerp(Color.WHITE, 0.3), 0.95) if is_local else Color(ring, 0.75)
+	if _arrow != null:
+		_arrow.modulate = Color(ring.lerp(Color.WHITE, 0.5), 0.75)
 
 ## Coloured ring at the feet (readability with 8 players); the local
 ## player's is brighter and has a small chevron toward the aim.

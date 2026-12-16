@@ -39,9 +39,12 @@ var shake_strength := 1.0
 var fullscreen := false
 
 # Host match setup (the host's values travel to clients in the welcome).
-## Game mode ids. Modes are implemented in match_server.gd / arena.gd.
+## Game mode ids. Rules: scripts/game/modes/ (GameMode and one file per mode).
 const MODES := ["ffa", "tdm", "gun", "koth"]
 const MODE_NAMES := {"ffa": "Deathmatch", "tdm": "Team Deathmatch", "gun": "Gun Game", "koth": "King of the Hill"}
+## Default score limit per mode (frags, team frags, hill points), applied
+## when the menu or `--mode` picks a mode; Gun Game ends on its last gun (0).
+const MODE_SCORE := {"ffa": 15, "tdm": 30, "gun": 0, "koth": 100}
 var game_mode := "ffa"
 ## Map id: maps/<id>.txt.
 var map_name := "arena"
@@ -62,7 +65,7 @@ var aim_assist := true
 var hints_seen := {}
 
 ## Host setup fields Quick Play overrides for one session.
-const SETUP_KEYS := ["game_mode", "map_name", "bot_count", "fog"]
+const SETUP_KEYS := ["game_mode", "map_name", "bot_count", "fog", "frag_limit"]
 ## The player's own host setup while a session overrides it (Quick Play
 ## rules, a resolved random map): save() writes these, the menu restores them.
 var saved_setup := {}
@@ -158,7 +161,7 @@ func save() -> void:
 	cfg.set_value("net", "port", port)
 	cfg.set_value("audio", "music", music_volume)
 	cfg.set_value("audio", "sfx", sfx_volume)
-	cfg.set_value("match", "frag_limit", frag_limit)
+	cfg.set_value("match", "frag_limit", saved_setup.get("frag_limit", frag_limit))
 	cfg.set_value("match", "time_limit", time_limit_min)
 	cfg.set_value("video", "shake", screen_shake)
 	cfg.set_value("video", "shake_strength", shake_strength)
@@ -177,6 +180,8 @@ func save() -> void:
 func _parse_args() -> void:
 	var bots_given := false
 	var hints_given := false
+	var mode_given := false
+	var limit_given := false
 	for arg in OS.get_cmdline_user_args():
 		var key := arg
 		var value := ""
@@ -190,7 +195,9 @@ func _parse_args() -> void:
 			"--port": port = value.to_int()
 			"--name": player_name = value
 			"--bot": bot = true
-			"--frag-limit": frag_limit = maxi(1, value.to_int())
+			"--frag-limit":
+				frag_limit = maxi(1, value.to_int())
+				limit_given = true
 			"--quit-after": quit_after = value.to_float()
 			"--screenshot": screenshot_path = value
 			"--screenshot-times":
@@ -201,7 +208,9 @@ func _parse_args() -> void:
 				bot_count = clampi(value.to_int(), 0, 7)
 				bots_given = true
 			"--bot-skill": bot_skill = clampi(value.to_int(), 0, 2)
-			"--mode": game_mode = value
+			"--mode":
+				game_mode = value
+				mode_given = true
 			"--map": map_name = value
 			"--fog": fog = true
 			"--no-fog": fog = false
@@ -223,6 +232,14 @@ func _parse_args() -> void:
 			bot_count = 0
 	if not MODES.has(game_mode):
 		game_mode = "ffa"
+	if mode_given and not limit_given:
+		apply_mode_defaults()
+
+## The mode's default score limit (Gun Game keeps the frag limit: unused).
+func apply_mode_defaults() -> void:
+	var limit := int(MODE_SCORE.get(game_mode, 0))
+	if limit > 0:
+		frag_limit = limit
 
 func clean_name(text: String) -> String:
 	var out := ""

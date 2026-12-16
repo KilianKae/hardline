@@ -39,6 +39,8 @@ var _reload_bar: ProgressBar
 var _reload_hint: Label
 var _vignette_alpha := 0.0
 var _score_refresh := 0.0
+## Game mode panels, goal line, results title and scoreboard sections.
+var _mode_hud: ModeHud
 
 func _ready() -> void:
 	layer = 10
@@ -52,6 +54,10 @@ func _ready() -> void:
 	_build_weapon_panel()
 	_build_top()
 	_build_feed()
+	_mode_hud = ModeHud.new()
+	_mode_hud.arena = arena
+	_mode_hud.hud = self
+	_root.add_child(_mode_hud)
 	_build_death()
 	_build_scoreboard()
 	_fx = HudFx.new()
@@ -330,7 +336,7 @@ func killfeed(killer: Player, victim: Player, weapon: int) -> void:
 
 func show_death(killer: Player, weapon: int) -> void:
 	_death.visible = true
-	_death_timer = MatchServer.RESPAWN_DELAY
+	_death_timer = GameMode.respawn_delay_for(str(arena.get("mode")))
 	if killer == null or killer == arena.get("local_player"):
 		_death_label.set_meta("head", "You blew yourself up" if weapon >= 100 else "You died")
 	else:
@@ -345,8 +351,7 @@ func show_results(winner: int, elapsed := 0.0) -> void:
 	_results_open = true
 	_results_timer = maxf(0.0, MatchServer.END_DELAY - elapsed)
 	_scoreboard.visible = true
-	var wname: String = arena.call("player_name", winner) if winner >= 0 else "Nobody"
-	_score_title.text = "%s WINS THE MATCH" % wname.to_upper()
+	_score_title.text = _mode_hud.winner_text(winner)
 
 func hide_results() -> void:
 	_results_open = false
@@ -386,7 +391,7 @@ func _process(delta: float) -> void:
 	var t: float = arena.get("time_left")
 	_timer_label.text = "%d:%02d" % [int(t) / 60, int(t) % 60]
 	_timer_label.add_theme_color_override("font_color", UiTheme.ACCENT if t < 30.0 else UiTheme.TEXT)
-	_goal_label.text = "First to %d frags · %s" % [arena.get("frag_limit"), _leader_text()]
+	_goal_label.text = _mode_hud.goal_text()
 	var ping := Net.ping_ms()
 	_net_label.text = "%s · %s · %d players" % [Net.kind_label, "HOST" if Net.is_host() else ("%d ms" % ping if ping >= 0 else "…"),
 		(arena.get("players") as Dictionary).size()]
@@ -426,28 +431,10 @@ func _update_player(me: Player) -> void:
 		_grenade_icons[i].modulate = Color.WHITE if i < me.grenades else Color(1, 1, 1, 0.15)
 	_dash_bar.value = 100.0 * (1.0 - me.dash_cooldown / Player.DASH_COOLDOWN)
 
-func _leader_text() -> String:
-	var best: Player = null
-	for p: Player in (arena.get("players") as Dictionary).values():
-		if best == null or p.kills > best.kills:
-			best = p
-	if best == null:
-		return ""
-	return "%s leads with %d" % [best.player_name, best.kills]
-
 func _rebuild_scores() -> void:
 	for c in _score_rows.get_children():
 		c.queue_free()
-	var list: Array = (arena.get("players") as Dictionary).values()
-	list.sort_custom(func(a: Player, b: Player) -> bool:
-		return a.kills > b.kills or (a.kills == b.kills and a.deaths < b.deaths))
-	_score_rows.add_child(_score_row("PLAYER", "FRAGS", "DEATHS", UiTheme.MUTED, false))
-	var me: Player = arena.get("local_player")
-	for p: Player in list:
-		var row := _score_row(p.player_name, str(p.kills), str(p.deaths), p.color.lerp(Color.WHITE, 0.3), p == me)
-		if p.is_bot:
-			_tag_bot(row)
-		_score_rows.add_child(row)
+	_mode_hud.fill_scoreboard(_score_rows)  # sections, order and columns per mode
 	if _results_open:
 		var l := UiTheme.label("Next match in %d" % ceili(_results_timer), 16, UiTheme.MUTED)
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

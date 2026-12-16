@@ -6,7 +6,7 @@ extends RefCounted
 ## before the game sees it, and only accepts each kind from the side that
 ## may send it. Raise PROTOCOL for any layout or meaning change.
 
-const PROTOCOL := 7
+const PROTOCOL := 8
 
 # Client -> host
 const HELLO := 1     # [protocol:int, name:String]
@@ -35,6 +35,12 @@ const EXPLODE := 33  # [pos:Vector2, radius:float, gid:int, kind:int]
 const MATCH := 34    # [phase:int, time_left:float, frag_limit:int, winner:int]
 const CORRECT := 35  # [life:int, pos:Vector2]
 
+# Host -> client, game modes (ids 50-59; rules in scripts/game/modes/)
+const MODE := 50        # [state:Dictionary]  GameMode.state(): on change (<= 4 Hz), every 2 s; also in the welcome
+const KILL_EVENT := 51  # [victim:int, killer:int, events:int, streak:int, ended:int, killer_kills:int]  after KILL; GameMode.EV_*
+const TEAM := 52        # [id:int, team:int, shade:int]  team 1 red / 2 blue; shade indexes GameMode.TEAM_COLORS[team]
+const MODE_EVENT := 53  # [kind:int, id:int, value:int]  GameMode.ME_*: level up, demoted, hill moved, team lead
+
 const FROM_CLIENT := [HELLO, STATE, SHOT, THROW, BYE, PING, RELOAD]
 
 const SCHEMA := {
@@ -61,6 +67,10 @@ const SCHEMA := {
 	EXPLODE: [TYPE_VECTOR2, TYPE_FLOAT, TYPE_INT, TYPE_INT],
 	MATCH: [TYPE_INT, TYPE_FLOAT, TYPE_INT, TYPE_INT],
 	CORRECT: [TYPE_INT, TYPE_VECTOR2],
+	MODE: [TYPE_DICTIONARY],
+	KILL_EVENT: [TYPE_INT, TYPE_INT, TYPE_INT, TYPE_INT, TYPE_INT, TYPE_INT],
+	TEAM: [TYPE_INT, TYPE_INT, TYPE_INT],
+	MODE_EVENT: [TYPE_INT, TYPE_INT, TYPE_INT],
 }
 
 ## Snapshot player row: [id, pos, aim, weapon, flags, hp, armor]
@@ -71,6 +81,10 @@ const FLAG_DASH := 2
 const FLAG_RELOAD := 4
 ## Flying from a jump pad to its landing (Traversal).
 const FLAG_AIR := 8
+## A 3+ kill streak: a bounty, visible to everyone through fog (game modes).
+const FLAG_BOUNTY := 32
+## The FFA / Gun Game / King of the Hill leader: wears the crown (game modes).
+const FLAG_LEADER := 256
 
 ## Matches `msg` against the schema of its kind. Floats also accept ints
 ## (var_to_bytes keeps whole floats as floats, but be lenient).
