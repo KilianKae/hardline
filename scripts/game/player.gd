@@ -341,28 +341,12 @@ func _physics_process(delta: float) -> void:
 		_seq += 1
 		Net.send_to_host([Proto.STATE, life, _seq, global_position, aim, weapon, flags | Proto.FLAG_ALIVE], false)
 
+## One frame of intent: {move: Vector2, aim: Vector2 (world point), fire,
+## dash, grenade, reload, last: bool, slot: int (-1 none), cycle: int}.
 func _read_input(delta: float) -> Dictionary:
 	if bot != null:
 		return bot.call("think", self, delta)
-	var blocked: bool = arena.input_blocked()
-	var move := Vector2.ZERO if blocked else Input.get_vector("move_left", "move_right", "move_up", "move_down")
-	return {
-		"move": move,
-		"aim": get_global_mouse_position(),
-		"fire": not blocked and Input.is_action_pressed("fire"),
-		"dash": not blocked and Input.is_action_just_pressed("dash"),
-		"grenade": not blocked and Input.is_action_just_pressed("grenade"),
-		"slot": _slot_pressed() if not blocked else -1,
-		"cycle": (1 if Input.is_action_just_released("weapon_next") else -1 if Input.is_action_just_released("weapon_prev") else 0) if not blocked else 0,
-		"last": not blocked and Input.is_action_just_pressed("weapon_last"),
-		"reload": not blocked and Input.is_action_just_pressed("reload"),
-	}
-
-func _slot_pressed() -> int:
-	for i in range(Weapons.COUNT):
-		if Input.is_action_just_pressed("weapon_%d" % (i + 1)):
-			return i
-	return -1
+	return PlayerInput.read(self, arena.input_blocked())
 
 func owns(w: int) -> bool:
 	return Weapons.owns(clip[w], ammo[w])

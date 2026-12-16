@@ -146,7 +146,8 @@ func _full_state(for_id: int) -> Dictionary:
 	for s: Dictionary in _pickups:
 		pickups.append(s.available)
 	return {"phase": phase, "time_left": time_left, "frag_limit": frag_limit, "winner": winner,
-		"players": roster, "props": props, "pickups": pickups}
+		"players": roster, "props": props, "pickups": pickups,
+		"map": arena.get("map_id"), "mode": arena.get("mode"), "fog": arena.get("fog_enabled")}
 
 func _on_state(from: int, msg: Array) -> void:
 	var rec: Rec = players.get(from)
@@ -436,7 +437,7 @@ func _snapshot(t: float) -> void:
 		Net.send_to(viewer.id, [Proto.SNAP, _snap_seq, t, mine, time_left], false)
 
 func _sees(viewer: Rec, target: Rec, t: float) -> bool:
-	if viewer == target or not target.alive:
+	if viewer == target or not target.alive or not arena.get("fog_enabled"):
 		return true
 	if _line_of_sight(viewer.pos, target.pos):
 		viewer.seen[target.id] = t

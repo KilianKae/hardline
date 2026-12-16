@@ -29,6 +29,13 @@ func _ready() -> void:
 		var path := SFX_DIR + n + ".wav"
 		if ResourceLoader.exists(path):
 			streams[n] = load(path)
+	# Every other effect in the folder too (exported builds list *.wav.import).
+	var dir := DirAccess.open(SFX_DIR)
+	if dir != null:
+		for f in dir.get_files():
+			var file := f.trim_suffix(".import").trim_suffix(".remap")
+			if file.ends_with(".wav") and not streams.has(file.get_basename()):
+				streams[file.get_basename()] = load(SFX_DIR + file)
 	for i in range(POOL_2D):
 		var p := AudioStreamPlayer2D.new()
 		p.bus = "SFX"

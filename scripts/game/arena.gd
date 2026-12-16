@@ -5,11 +5,15 @@ extends Node2D
 ## On the host it also owns a MatchServer, which receives every client
 ## message (its own player's through the Net loopback).
 
-const MAP_PATH := "res://maps/arena.txt"
+const MAP_DIR := "res://maps/"
 const INTERP_DELAY := 0.1
 const AMBIENT := Color(0.46, 0.49, 0.6)
 
 var map: MapData
+## Match rules, from Settings on the host and the welcome on clients.
+var map_id := "arena"
+var mode := "ffa"
+var fog_enabled := true
 var server: MatchServer
 var players := {}
 var props: Array[Prop] = []
@@ -48,7 +52,13 @@ func _ready() -> void:
 	if not Net.active():
 		# Started straight from the editor: practice as a LAN host.
 		Net.host_lan(Settings.port)
-	map = MapData.load_file(MAP_PATH)
+	var rules: Dictionary = Net.welcome_state if Net.is_client() else {}
+	map_id = str(rules.get("map", Settings.map_name))
+	mode = str(rules.get("mode", Settings.game_mode))
+	fog_enabled = bool(rules.get("fog", Settings.fog))
+	if not FileAccess.file_exists(MAP_DIR + map_id + ".txt"):
+		map_id = "arena"
+	map = MapData.load_file(MAP_DIR + map_id + ".txt")
 	_build_layers()
 	_build_world()
 	camera = Camera2D.new()
@@ -241,7 +251,12 @@ func _update_camera(delta: float) -> void:
 ## Fog of war: rebuild the visible area and fade remote players in or out
 ## by line of sight from the local player (or where it fell).
 func _update_fog() -> void:
+	fog.visible = fog_enabled
 	if local_player == null:
+		return
+	if not fog_enabled:
+		for p: Player in players.values():
+			p.fog_visible = p.alive and not p.host_hidden
 		return
 	var eye := local_player.global_position
 	var view_size := get_viewport_rect().size / camera.zoom

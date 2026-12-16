@@ -12,6 +12,12 @@ extends Node
 ##   --quit-after=<sec>     print a summary and quit (tests)
 ##   --screenshot=<path>    save screenshots at 5, 14, 24 s (windowed)
 ##   --net-sim=rtt,jitter,loss   emulate a bad link (ms, ms, percent)
+##   --bots=<n>             host: AI players to add (automated runs default to 0)
+##   --bot-skill=<0..2>     host: easy, normal, hard
+##   --mode=<id>            host: game mode id (see MODES)
+##   --map=<id>             host: map id (file maps/<id>.txt)
+##   --fog / --no-fog       host: line-of-sight fog of war
+##   --time-limit=<min>     host: match length in minutes
 
 const PATH := "user://settings.cfg"
 const DEFAULT_PORT := 24690
@@ -24,6 +30,27 @@ var sfx_volume := 0.8
 var frag_limit := 20
 var time_limit_min := 8
 var screen_shake := true
+## 0..1, scales every camera shake (0 = off).
+var shake_strength := 1.0
+var fullscreen := false
+
+# Host match setup (the host's values travel to clients in the welcome).
+## Game mode ids. Modes are implemented in match_server.gd / arena.gd.
+const MODES := ["ffa", "tdm", "koth"]
+var game_mode := "ffa"
+## Map id: maps/<id>.txt.
+var map_name := "arena"
+var bot_count := 3
+var bot_skill := 1
+var fog := true
+
+# Look.
+## Preferred colour index into Player.COLORS (-1 = any free one).
+var color_pref := -1
+## Cosmetic hat index (0 = none); sprites are hat_<n>.
+var hat := 0
+## Show the controls overlay at the start of a match.
+var show_hints := true
 
 # Test / automation switches (never saved).
 var auto_host := false
@@ -75,6 +102,16 @@ func _load() -> void:
 	frag_limit = int(cfg.get_value("match", "frag_limit", frag_limit))
 	time_limit_min = int(cfg.get_value("match", "time_limit", time_limit_min))
 	screen_shake = bool(cfg.get_value("video", "shake", screen_shake))
+	shake_strength = float(cfg.get_value("video", "shake_strength", shake_strength))
+	fullscreen = bool(cfg.get_value("video", "fullscreen", fullscreen))
+	game_mode = str(cfg.get_value("match", "mode", game_mode))
+	map_name = str(cfg.get_value("match", "map", map_name))
+	bot_count = int(cfg.get_value("match", "bots", bot_count))
+	bot_skill = int(cfg.get_value("match", "bot_skill", bot_skill))
+	fog = bool(cfg.get_value("match", "fog", fog))
+	color_pref = int(cfg.get_value("player", "color", color_pref))
+	hat = int(cfg.get_value("player", "hat", hat))
+	show_hints = bool(cfg.get_value("player", "hints", show_hints))
 
 ## True when launched with test/automation switches: never save then.
 func automated() -> bool:
@@ -92,9 +129,20 @@ func save() -> void:
 	cfg.set_value("match", "frag_limit", frag_limit)
 	cfg.set_value("match", "time_limit", time_limit_min)
 	cfg.set_value("video", "shake", screen_shake)
+	cfg.set_value("video", "shake_strength", shake_strength)
+	cfg.set_value("video", "fullscreen", fullscreen)
+	cfg.set_value("match", "mode", game_mode)
+	cfg.set_value("match", "map", map_name)
+	cfg.set_value("match", "bots", bot_count)
+	cfg.set_value("match", "bot_skill", bot_skill)
+	cfg.set_value("match", "fog", fog)
+	cfg.set_value("player", "color", color_pref)
+	cfg.set_value("player", "hat", hat)
+	cfg.set_value("player", "hints", show_hints)
 	cfg.save(PATH)
 
 func _parse_args() -> void:
+	var bots_given := false
 	for arg in OS.get_cmdline_user_args():
 		var key := arg
 		var value := ""
@@ -115,11 +163,27 @@ func _parse_args() -> void:
 				screenshot_times = PackedFloat32Array()
 				for t in value.split(","):
 					screenshot_times.append(t.to_float())
+			"--bots":
+				bot_count = clampi(value.to_int(), 0, 7)
+				bots_given = true
+			"--bot-skill": bot_skill = clampi(value.to_int(), 0, 2)
+			"--mode": game_mode = value
+			"--map": map_name = value
+			"--fog": fog = true
+			"--no-fog": fog = false
+			"--time-limit": time_limit_min = maxi(1, value.to_int())
 			"--net-sim":
 				var parts := value.split(",")
 				net_sim = PackedFloat32Array([0.0, 0.0, 0.0])
 				for i in range(mini(3, parts.size())):
 					net_sim[i] = parts[i].to_float()
+	if automated():
+		# Tests are reproducible: no hints, no bots unless asked for.
+		show_hints = false
+		if not bots_given:
+			bot_count = 0
+	if not MODES.has(game_mode):
+		game_mode = "ffa"
 
 func clean_name(text: String) -> String:
 	var out := ""

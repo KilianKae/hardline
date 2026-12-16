@@ -49,6 +49,9 @@ var _hello_elapsed := 0.0
 var _host_reached := false
 var _welcomed := false
 var dropped_messages := 0
+## Client: the host's match state from the welcome (map, mode, rules...),
+## read by the arena before it builds the world.
+var welcome_state := {}
 var _since_send := 0.0
 
 func _ready() -> void:
@@ -361,6 +364,7 @@ func _handle(from: int, msg: Array) -> void:
 					return
 				_welcomed = true
 				local_id = int(msg[1])
+				welcome_state = msg[3]
 				_enqueue(from, msg)
 				print("[net] welcomed as %d" % local_id)
 				joined.emit()
