@@ -21,14 +21,66 @@ $GODOT --path . --import        # first time, or after regenerating assets
 $GODOT --path .                 # play
 ```
 
-Host from **LAN / IP → Host match**; others **Join** with the host's IP (UDP 24690; forward it for
-internet play). Hosting alone is a practice round. For Steam: **STEAM → Host Steam lobby**, then
-invite from the pause menu (Esc) or the overlay; friends see your lobby under *Friends hosting*, and
-accepting an overlay invite joins directly. Steam runs as Valve's test app 480 until the game has
-its own app id (`APP_ID` in `scripts/net/transport_steam.gd` and `steam_appid.txt`).
+## Menus and Quick Play
 
-**Controls:** WASD move · mouse aim · LMB fire · RMB/G grenade · Space/Shift dash ·
-R reload · 1–4 / wheel / Q weapons · Tab scoreboard · Esc menu (match keeps running).
+The title screen (`scripts/ui/main_menu.gd`) works with mouse, keyboard and gamepad (D-pad/stick
+to move, A/Enter to select, B/Esc to go back; left/right change a `‹ value ›` picker).
+
+- **PLAY** (focused at start) gets you into a match in a second or two: if LAN discovery has heard
+  a compatible game with a free slot it joins the fullest one, otherwise it hosts a LAN match with
+  the quick rules (Deathmatch, random map, 5 bots at your bot skill, fog on). A busy port moves on
+  to the next one (up to 10). A found game that does not let you in within 5 s: it hosts instead.
+- **CUSTOM GAME**: mode, map (`maps/*.txt` + Random; a map file may start with `; name:`,
+  `; players:` and `; modes:` lines), bots 0-7, bot skill, time and score limit, fog, LAN port, then
+  **Host LAN match** or **Host Steam lobby**. Quick Play never overwrites these: the overridden
+  fields wait in `Settings.saved_setup` (what `save()` writes) and come back with the menu.
+- **JOIN GAME**: LAN games found by discovery (name, mode, map, players, address) with Join
+  buttons, direct connect (`192.168.1.20` or `host:port`, UDP 24690 by default; forward it for
+  internet play), and Steam friends hosting a lobby. Accepting an overlay invite joins directly.
+- **PROFILE**: name, colour (8 swatches or Any), hat (none or `hat_1`..`hat_12`; a hat without a
+  sprite yet shows as "Hat N"), with a live preview of your character.
+- **SETTINGS**: music, effects, screen shake 0-100 %, fullscreen (applied at once and at startup),
+  in-match hints, gamepad aim assist, and a controls card for keyboard/mouse and gamepad.
+
+Steam runs as Valve's test app 480 until the game has its own app id (`APP_ID` in
+`scripts/net/transport_steam.gd` and `steam_appid.txt`); invite friends from the pause menu (Esc) or
+the overlay.
+
+**Hints** (`scripts/ui/hints.gd`, toggle in Settings): short prompts, once per session, bottom
+centre, faded out while the crosshair is over them: move/aim/shoot at the start, dash when you are
+first hit, grenade after 30 s alive, reload early the first time a magazine runs dry. Gamepad
+wording while a pad is in use.
+
+## Controls
+
+| | Keyboard and mouse | Gamepad (twin-stick) |
+|---|---|---|
+| Move / aim | WASD / mouse | left stick / right stick |
+| Fire / grenade | LMB / RMB or G | RT / LT |
+| Dash | Space, Shift | A, RB |
+| Reload | R | X |
+| Weapons | 1-4, wheel, Q (last) | Y / LB, D-pad right / left |
+| Scoreboard / menu | Tab / Esc (match keeps running) | Back / Start |
+
+Gamepad aim (`scripts/game/player_input.gd`): radial dead zone 0.25 on both sticks, the aim turns
+at most 12° per frame toward the right stick and keeps its direction when the stick is released;
+stick tilt sets the aim distance (170-420 px, also the grenade range). Aim assist (on by default):
+within a 12° cone and 700 px, visible enemies only, the aim leans gently toward the target and
+turns at 45 % speed while resting on it. Moving the mouse, clicking or typing switches back to
+mouse aim; any stick, trigger or button switches to the pad (autoload `Pad`, `scripts/app/pad.gd`).
+In pad mode the hidden mouse cursor is warped onto the aim point every frame, so the HUD crosshair
+and the camera look-ahead follow the stick unchanged; `Pad` also focuses the first visible button
+of a menu (the pause menu) when nothing has focus.
+
+## LAN discovery
+
+`scripts/net/lan_discovery.gd` (autoload `Lan`). While hosting a LAN (ENet) match, the game
+broadcasts a small UDP beacon every second to port 24689: JSON `{game: "hardline", protocol, id,
+name, mode, map, players, max, port}`, sent to 255.255.255.255, the /24 broadcast of each private
+IPv4 address and 127.0.0.1. The menu listens while it is open and drops games silent for 3.5 s.
+Only one socket can own a UDP port, so a second copy on the same machine listens on 24688 (then
+24687, 24686) and hosts send to all four ports. A busy port never raises an error; the list just
+stays empty. Different protocol versions are listed but cannot be joined.
 
 ## Gameplay
 
@@ -87,18 +139,31 @@ $GODOT --headless --path . -- --join=127.0.0.1 --bot --name=Alice --quit-after=3
 ```
 
 `--host`, `--join=<ip>`, `--port=`, `--name=`, `--bot` (AI drives the local player),
+`--quick-play` (press PLAY at once), `--menu-page=home|custom|join|profile|settings`,
+`--discovery-port=<n>` (LAN discovery on n, n-1, n-2, n-3), `--hints` (hints in automated runs),
 `--quit-after=<s>` (prints a `[summary]` line; `rejected` should stay 0 with honest bots,
 `rows_per_snap` shows the fog-of-war filtering), `--frag-limit=<n>`, `--net-sim=rtt,jitter,loss`
 (e.g. `150,30,3`), `--screenshot=<path.png>` with `--screenshot-times=5,14,24` (windowed runs).
 Automated runs never write `user://settings.cfg`.
 
+```sh
+# Gamepad self-test: joypad events through Input.parse_input_event -> PlayerInput's intent.
+$GODOT --headless --path . res://tests/pad_selftest.tscn      # exit code 1 on failure
+# Quick Play joins a LAN host found by discovery (tests keep to ports 24720-24729):
+$GODOT --headless --path . -- --host --port=24720 --discovery-port=24729 --quit-after=12 &
+$GODOT --headless --path . -- --quick-play --discovery-port=24729 --port=24722 --quit-after=8
+```
+
 ## Layout
 
 ```
-scripts/app/   settings.gd (input map, args, config) · audio.gd (pools, buses, music)
+scripts/app/   settings.gd (input map, args, config) · audio.gd (pools, buses, music) · pad.gd
 scripts/net/   net.gd · proto.gd · transport_enet.gd · transport_steam.gd · net_sim.gd
+               lan_discovery.gd
 scripts/game/  arena.gd · match_server.gd · player.gd · bot_brain.gd · weapons.gd · map_data.gd
                prop.gd · pickup.gd · grenade.gd · fog.gd · fx.gd
-scripts/ui/    main_menu.gd · hud.gd · ui_theme.gd
+scripts/ui/    main_menu.gd (+ menu_backdrop, player_preview, stepper, map_list) · hud.gd
+               hints.gd · ui_theme.gd
+tests/         pad_selftest.tscn
 addons/godotsteam/   GodotSteam GDExtension (copied from ~/zombie-game)
 ```

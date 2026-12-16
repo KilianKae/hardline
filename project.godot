@@ -23,6 +23,8 @@ config/icon="res://icon.svg"
 Settings="*res://scripts/app/settings.gd"
 Audio="*res://scripts/app/audio.gd"
 Net="*res://scripts/net/net.gd"
+Lan="*res://scripts/net/lan_discovery.gd"
+Pad="*res://scripts/app/pad.gd"
 
 [display]
 
