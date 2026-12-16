@@ -70,6 +70,7 @@ func _ready() -> void:
 	_powerups = HudPowerups.new()
 	_powerups.arena = arena
 	_powerups.anchor = _status_panel
+	_powerups.above = _mode_hud
 	_root.add_child(_powerups)
 	_build_pause()
 	_crosshair = Crosshair.new()

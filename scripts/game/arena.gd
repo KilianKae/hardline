@@ -260,8 +260,8 @@ func _print_summary() -> void:
 		var label := str(Weapons.def(source).short) if Weapons.valid_id(source) else Weapons.source_name(source)
 		by.append("%s=%d" % [label, _kills_by[source]])
 	print("[arsenal] id=%d kills_by %s" % [Net.local_id, " ".join(by)])
-	print("[arsenal] id=%d %s%s" % [Net.local_id, arsenal.summary(), " blocked=%d ignored=%d" % [server.arsenal.blocked,
-		server.arsenal.ignored] if server else ""])
+	print("[arsenal] id=%d %s%s" % [Net.local_id, arsenal.summary(), " blocked=%d ignored=%d friendly=%d" % [server.arsenal.blocked,
+		server.arsenal.ignored, server.arsenal.friendly] if server else ""])
 	var scores := []
 	for p: Player in players.values():
 		scores.append("%s%s=%d/%d" % [p.player_name, "[bot]" if p.is_bot else "", p.kills, p.deaths])

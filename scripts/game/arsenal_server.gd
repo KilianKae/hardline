@@ -114,6 +114,9 @@ var arena: Node
 var blocked := 0
 ## Hits on shots the host never accepted (the shooter died first...).
 var ignored := 0
+## Bullet hits reported on a teammate (owners' bullets pass through them, so
+## only a team change mid-flight explains one): dropped, test counter.
+var friendly := 0
 var arms := {}  # player id -> Arms
 var slots: Array[Slot] = []
 var _flights: Array[Flight] = []
@@ -344,8 +347,11 @@ func on_hit(from: int, msg: Array) -> void:
 	var dmg := roundi(Weapons.damage_at(s.weapon, along) * s.mult)
 	if kind == 0:
 		var target: MatchServer.Rec = server.players.get(target_id)
-		if target == null or target.id == from:
-			_reject("hit: no such target")
+		if target == null:
+			ignored += 1  # left the game while the bullet flew
+			return
+		if target.id == from:
+			_reject("hit: on the shooter")
 			return
 		if not target.alive:
 			return  # died to another bullet first
@@ -355,6 +361,9 @@ func on_hit(from: int, msg: Array) -> void:
 			return
 		if _immune(_arms(target.id), seen_t, t):
 			blocked += 1
+			return
+		if not server.mode.enemies(from, target.id):
+			friendly += 1
 			return
 		server.apply_damage(target, from, dmg, s.weapon)
 	elif kind == 1:

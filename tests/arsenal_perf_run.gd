@@ -5,6 +5,8 @@ extends Node
 
 const SECONDS := 10
 
+var _lives := {}  # player id -> life seen by the previous _arm
+
 ## Holds the trigger, sweeps the aim, reloads when empty.
 class Spray extends RefCounted:
 	var turn := 0.0
@@ -61,11 +63,15 @@ func _phase(arena: Node, server: MatchServer, label: String) -> void:
 		total / samples.size(), low, server.rejected])
 
 ## Everyone alive carries an SMG (with rounds to spare) and nothing else;
-## magazines are left alone (the host validates reloads).
+## magazines are left alone (the host validates reloads). A player that just
+## respawned waits a round: its respawn LOADOUT may still be on the way.
 func _arm(arena: Node, server: MatchServer) -> void:
 	for p: Player in (arena.get("players") as Dictionary).values():
 		var rec: MatchServer.Rec = server.players.get(p.id)
 		if rec == null or not p.alive or not p.owned:
+			continue
+		if int(_lives.get(p.id, -1)) != p.life:
+			_lives[p.id] = p.life
 			continue
 		for w in range(Weapons.COUNT):
 			if w == Weapons.SMG:

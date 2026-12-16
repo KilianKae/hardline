@@ -300,7 +300,8 @@ airborne (`Traversal.host_check`).
 - **Missiles** (rockets, launcher grenades, `missile.gd`): one deterministic flight model shared by
   every peer and the host; the shooter predicts its missile from its own fire and adopts the host's
   id from SHOT_FX; the host alone decides the burst (walls and crates by its physics, players by its
-  positions with a 14 px larger radius, the fuse) and broadcasts EXPLODE, like grenades.
+  positions with a 14 px larger radius, never on the shooter's teammates, the fuse) and broadcasts
+  EXPLODE, like grenades.
 - **Power pads and power-ups:** PAD `[slot, pad, item, ready, eta, by]` and POWER `[id, kind, left,
   overshield]` events from the host (late joiners get a catch-up); snapshot flags `FLAG_CHARGE` 16
   (sniper charging), `FLAG_SHIELD` 64 (spawn shield) and `FLAG_POWER` 128 (holder). Haste widens
@@ -322,7 +323,7 @@ airborne (`Traversal.host_check`).
   Snapshot flags `FLAG_BOUNTY` (32) and `FLAG_LEADER` (256) put the markers on players; bounty
   players are always in everyone's snapshot.
 - **Wire ids:** SHOT 3 and SHOT_FX 25 carry the projectile layout; HIT 40, POWER 41 and PAD 42 are
-  the arsenal's (40-49 are reserved for it).
+  the arsenal's (40-49 are reserved for it). `Proto.PROTOCOL` is 9 (game modes and the arsenal).
 - Raise `Proto.PROTOCOL` on any wire change.
 
 ## Testing switches (after `--`)

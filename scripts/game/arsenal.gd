@@ -193,8 +193,17 @@ func _shot_fx(p: Player, weapon: int, origin: Vector2, angle: float) -> void:
 
 func _spawn_missile(gid: int, p: Player, shot: int, weapon: int, origin: Vector2, angle: float) -> Missile:
 	var m := Missile.new().setup(gid, p.id, shot, weapon, origin, angle, p.color)
+	m.tree_exiting.connect(_forget_missile.bind(m))
 	arena.get("grenade_layer").add_child(m)
 	return m
+
+## A missile leaves (its EXPLODE, or its fuse ran out with none: a refused
+## shot, a lost peer): no table keeps a freed instance.
+func _forget_missile(m: Missile) -> void:
+	for table: Dictionary in [_missiles, _predicted]:
+		var key: Variant = table.find_key(m)
+		if key != null:
+			table.erase(key)
 
 func _on_explode(msg: Array) -> void:
 	var gid: int = msg[3]

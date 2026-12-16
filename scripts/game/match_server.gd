@@ -46,7 +46,9 @@ class Rec:
 	var ammo := Weapons.start_ammo()
 	var clip := Weapons.start_clips()
 	var last_shot := Weapons.per_weapon(0.0)
-	var weapon_since := 0.0
+	## When the host saw each gun drawn: a reload counts from there (per gun,
+	## since a RELOAD can arrive after the STATE of the next switch).
+	var drawn := Weapons.per_weapon(0.0)
 	var last_resync := -10.0
 	## Fog of war: target id -> last time this player could see it.
 	var seen := {}
@@ -261,7 +263,7 @@ func _on_state(from: int, msg: Array) -> void:
 	var w: int = msg[5]
 	if Weapons.valid_id(w) and w != rec.weapon and Weapons.owns(rec.clip[w], rec.ammo[w]):
 		rec.weapon = w
-		rec.weapon_since = t
+		rec.drawn[w] = t
 	rec.flags = int(msg[6]) & (Proto.FLAG_DASH | Proto.FLAG_RELOAD | Proto.FLAG_CHARGE) | (Proto.FLAG_AIR if link >= 0 else 0)
 	arsenal.on_state(rec, int(msg[6]), t)
 	_record(rec, t)
@@ -299,10 +301,10 @@ func _on_reload(from: int, msg: Array) -> void:
 	if rec == null or not rec.alive or int(msg[1]) != rec.life or not Weapons.valid_id(w):
 		return
 	var n := Weapons.reload_amount(w, rec.clip[w], rec.ammo[w])
-	var since := maxf(rec.last_shot[w], rec.weapon_since)
+	var since := maxf(rec.last_shot[w], rec.drawn[w])
 	if n <= 0 or now() - since < float(Weapons.def(w).reload) * RELOAD_SLACK:
 		_reject("reload from %d w%d n=%d elapsed=%.2f need=%.2f clip=%d ammo=%d shot=%.2f switch=%.2f" % [from, w, n, now() - since,
-			float(Weapons.def(w).reload) * RELOAD_SLACK, rec.clip[w], rec.ammo[w], now() - rec.last_shot[w], now() - rec.weapon_since])
+			float(Weapons.def(w).reload) * RELOAD_SLACK, rec.clip[w], rec.ammo[w], now() - rec.last_shot[w], now() - rec.drawn[w]])
 		_resync(rec)
 		return
 	rec.clip[w] += n
@@ -487,7 +489,7 @@ func _respawn(r: Rec) -> void:
 	r.ammo = Weapons.start_ammo()
 	r.clip = Weapons.start_clips()
 	r.last_shot = Weapons.per_weapon(0.0)
-	r.weapon_since = now()
+	r.drawn = Weapons.per_weapon(now())
 	r.seen.clear()
 	r.grenades = Weapons.GRENADE_START
 	r.weapon = Weapons.PISTOL

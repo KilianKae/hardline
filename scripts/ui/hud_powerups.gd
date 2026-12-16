@@ -3,8 +3,8 @@ extends Control
 ## HUD for the arsenal's timed items (full screen, ignores the mouse):
 ## - your power-up: a badge above the health panel with its icon, name and a
 ##   timer bar (Overshield: what is left of it);
-## - top left, under the connection line: icons with countdowns for the next
-##   power-up and the power weapon ("UP" while on its pad, "HELD" while a
+## - top left, under the mode banner (and its info panel): icons with
+##   countdowns for the next power-up and the power weapon ("UP" while on its pad, "HELD" while a
 ##   rocket launcher is still out);
 ## - the sniper's charge: a bar under the crosshair (hud.gd places it).
 
@@ -14,6 +14,8 @@ const BADGE_SIZE := Vector2(250, 44)
 var arena: Node  # arena.gd
 ## The health panel the badge sits on (bottom left).
 var anchor: Control
+## The mode HUD: the timers stack under its top-left column.
+var above: ModeHud
 var _font: Font
 var _t := 0.0
 
@@ -39,7 +41,7 @@ func _draw() -> void:
 		var kind := pu.kind_of(me.id)
 		if kind >= 0:
 			_draw_badge(pu, me, kind)
-	var y := 38.0
+	var y := above.left_column_end() + 10.0 if above != null else 38.0
 	for slot: int in [Powerups.SLOT_POWERUP, Powerups.SLOT_WEAPON]:
 		if _draw_timer(pu, slot, Vector2(16, y)):
 			y += ICON + 8.0

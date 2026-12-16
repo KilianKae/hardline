@@ -41,6 +41,16 @@ func _ready() -> void:
 func _view() -> ModeView:
 	return arena.get("modes") as ModeView
 
+## Where the top-left column (the banner, then the info panel when shown)
+## ends: other HUD parts stack below it.
+func left_column_end() -> float:
+	if _info != null and _info.visible:
+		return _info.position.y + _info.size.y
+	if _banner_icon != null:
+		var banner := _banner_icon.get_parent() as Control
+		return banner.position.y + banner.size.y
+	return 0.0
+
 # --- Building --------------------------------------------------------------------
 
 func _build_banner() -> void:
