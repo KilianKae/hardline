@@ -36,7 +36,7 @@ const CHARGE_SLOW := 0.5
 ## `edge` (damage at the blast edge) and `self` (share the shooter takes).
 const DEFS := [
 	{"name": "PISTOL", "short": "PISTOL", "sprite": "gun_pistol", "item": "item_pistol", "sound": "shot_pistol",
-		"damage": 25, "rate": 0.30, "pellets": 1, "spread": 2.0, "range": 1400.0, "speed": 2200.0,
+		"damage": 20, "rate": 0.30, "pellets": 1, "spread": 3.0, "range": 1200.0, "speed": 2200.0,
 		"ammo": -1, "pickup": 0, "max": -1, "mag": 12, "reload": 1.0,
 		"kick": 2.5, "length": 34.0, "slow": 1.0, "size": 1.0, "trail": 0.03},
 	{"name": "SMG", "short": "SMG", "sprite": "gun_smg", "item": "item_smg", "sound": "shot_smg",

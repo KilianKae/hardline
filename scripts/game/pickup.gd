@@ -3,7 +3,7 @@ extends Node2D
 ## Weapon pads and items. Availability is the host's (PICKUP events).
 
 const RADIUS := 40.0
-const RESPAWN := {"m": 15.0, "s": 18.0, "r": 25.0, "b": 18.0, "n": 25.0, "h": 20.0, "a": 30.0, "g": 15.0}
+const RESPAWN := {"m": 10.0, "s": 12.0, "r": 20.0, "b": 12.0, "n": 20.0, "h": 20.0, "a": 30.0, "g": 15.0}
 const COLORS := {"m": Color(1.0, 0.75, 0.3), "s": Color(1.0, 0.5, 0.3), "r": Color(0.55, 0.85, 1.0),
 	"b": Color(0.55, 1.0, 0.8), "n": Color(1.0, 0.5, 0.75),
 	"h": Color(0.45, 1.0, 0.55), "a": Color(0.4, 0.65, 1.0), "g": Color(0.7, 1.0, 0.4)}

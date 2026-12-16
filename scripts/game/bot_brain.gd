@@ -431,6 +431,8 @@ func _choose_weapon(me: Player, dist: float, out: Dictionary) -> void:
 			order = [Weapons.ROCKET, Weapons.BURST, Weapons.SMG, Weapons.RIFLE, Weapons.LAUNCHER, Weapons.PISTOL, Weapons.SHOTGUN]
 		else:
 			order = [Weapons.ROCKET, Weapons.SMG, Weapons.SHOTGUN, Weapons.BURST, Weapons.LAUNCHER, Weapons.RIFLE, Weapons.PISTOL]
+	elif dist < 720.0:
+		order = [Weapons.RIFLE, Weapons.ROCKET, Weapons.BURST, Weapons.SMG, Weapons.PISTOL]
 	else:
 		order = [Weapons.RIFLE, Weapons.ROCKET, Weapons.BURST, Weapons.PISTOL, Weapons.SMG]
 	var pick := -1
@@ -697,7 +699,7 @@ func _urgent_pickup(me: Player) -> Pickup:
 		if heal != null:
 			return heal
 	if _only_pistol(me):
-		return _nearest_pickup(me, ["m", "s", "r", "b", "n"], 1100.0)
+		return _nearest_pickup(me, ["m", "s", "r", "b", "n"], 1800.0)
 	return null
 
 ## Where a power-up or the rocket launcher is worth going now: on its pad
