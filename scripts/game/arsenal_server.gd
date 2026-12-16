@@ -466,11 +466,15 @@ func _start_match(t: float) -> void:
 	_send_slot(Powerups.SLOT_WEAPON)
 	_send_slot(Powerups.SLOT_POWERUP)
 
+## Gun Game hands out its own guns: no power weapon, no power-ups.
+func _power_items() -> bool:
+	return server.mode == null or (server.mode.id != "gun" and server.mode.allows_pickup("P"))
+
 func _schedule(s: Slot, due: float) -> void:
 	s.ready = false
 	s.waiting = false
 	s.due = due
-	if s.pads.is_empty():
+	if s.pads.is_empty() or not _power_items():
 		s.pad = -1
 		s.due = -1.0
 		return
@@ -642,6 +646,8 @@ func _contact(f: Flight, a: Vector2, b: Vector2) -> Vector2:
 			continue
 		if r.id == f.shooter and (f.weapon == Weapons.ROCKET or f.age < Missile.SELF_SAFE):
 			continue
+		if r.id != f.shooter and not server.mode.enemies(f.shooter, r.id):
+			continue  # flies through teammates (their blast spares them too)
 		var c := Geometry2D.get_closest_point_to_segment(r.pos, a, b)
 		if c.distance_to(r.pos) <= reach:
 			return c

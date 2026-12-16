@@ -69,15 +69,12 @@ func setup(arena_node: Node) -> Arsenal:
 func _now() -> float:
 	return arena.call("clock_now")
 
-## Two players on opposite sides (teams, when a mode has them).
+## Two different players not on the same team (ModeView, team modes).
 static func enemies(a: Player, b: Player) -> bool:
 	if a == b:
 		return false
-	var mine: Variant = a.get("team")
-	var theirs: Variant = b.get("team")
-	if mine is int and theirs is int and int(mine) >= 0:
-		return mine != theirs
-	return true
+	var modes: ModeView = a.arena.get("modes") if a.arena != null else null
+	return modes == null or not modes.allies(a.id, b.id)
 
 # --- Owned players ---------------------------------------------------------------
 

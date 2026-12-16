@@ -43,7 +43,6 @@ class Bullet:
 	var size := 1.0
 	var color := Color.WHITE
 	var exclude: Array[RID] = []
-	var hit_players := false
 	var whizzed := false
 	var dead := false
 	var fade := 0.0
@@ -93,16 +92,14 @@ func spawn(shooter: Player, weapon: int, shot: int, pellet: int, origin: Vector2
 	b.trail = b.speed * float(d.get("trail", 0.03))
 	b.size = float(d.get("size", 1.0))
 	b.color = shooter.color
-	b.exclude = [shooter.get_rid()]
+	# Bullets pass through the shooter's teammates (friendly fire is off,
+	# ModeView.shot_exclude). Others' bullets stop at the players we see but
+	# never at us: the host's DAMAGE decides whether we were hit.
+	var modes: ModeView = arena.get("modes")
+	b.exclude = modes.shot_exclude(shooter) if modes != null else [shooter.get_rid()]
 	var me: Player = arena.get("local_player")
-	if owned:
-		b.hit_players = true
-	else:
-		# Others' bullets stop at the players we see, never at us: the host's
-		# DAMAGE decides whether we were hit.
-		b.hit_players = true
-		if me != null and me != shooter:
-			b.exclude.append(me.get_rid())
+	if not owned and me != null and me != shooter:
+		b.exclude.append(me.get_rid())
 	_bullets.append(b)
 
 func count() -> int:
@@ -114,8 +111,9 @@ func count() -> int:
 func threat(p: Player, margin: float, horizon: float) -> Array:
 	var best := []
 	var pos := p.global_position
+	var modes: ModeView = arena.get("modes")
 	for b: Bullet in _bullets:
-		if b.dead or b.shooter_id == p.id:
+		if b.dead or b.shooter_id == p.id or (modes != null and modes.allies(b.shooter_id, p.id)):
 			continue
 		var head := b.origin + b.dir * b.dist
 		var to := pos - head
@@ -158,7 +156,7 @@ func _step(b: Bullet, delta: float, space: PhysicsDirectSpaceState2D, me: Player
 	var to := b.origin + b.dir * end_d
 	_query.from = from
 	_query.to = to
-	_query.collision_mask = MASK_WORLD | (MASK_PLAYERS if b.hit_players else 0)
+	_query.collision_mask = MASK_WORLD | MASK_PLAYERS
 	_query.exclude = b.exclude
 	var hit := space.intersect_ray(_query)
 	if hit.is_empty():

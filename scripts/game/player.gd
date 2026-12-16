@@ -666,6 +666,17 @@ func correct(pos: Vector2) -> void:
 
 # --- Game feel (visual only) -------------------------------------------------
 
+## Team colours (game modes): `body` for the body, name, light and trail,
+## `ring` (the plain team colour) for the feet ring and aim chevron.
+func recolor(body: Color, ring: Color) -> void:
+	color = body
+	_body.modulate = body
+	_light.color = body.lerp(Color.WHITE, 0.65)
+	_name_label.add_theme_color_override("font_color", body.lerp(Color.WHITE, 0.4))
+	_ring.modulate = Color(ring.lerp(Color.WHITE, 0.3), 0.95) if is_local else Color(ring, 0.75)
+	if _arrow != null:
+		_arrow.modulate = Color(ring.lerp(Color.WHITE, 0.5), 0.75)
+
 ## Coloured ring at the feet (readability with 8 players); the local
 ## player's is brighter and has a small chevron toward the aim.
 func _build_ring() -> void:

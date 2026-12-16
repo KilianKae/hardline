@@ -77,6 +77,8 @@ var _snap_seq := 0
 var _snap_timer := 0.0
 var _explosions: Array = []  # [due, pos, radius, damage, source, kind, gid]
 var rejected := 0
+## The game mode's rules (scripts/game/modes/): scoring, teams, spawns...
+var mode: GameMode
 ## Shots, hits, missiles, spawn shields, i-frames, power pads (arsenal_server.gd).
 var arsenal: ArsenalServer
 
@@ -90,6 +92,7 @@ func _init(arena_node: Node, map_data: MapData) -> void:
 		_props.append({"hp": Prop.MAX_HP[p.kind], "alive": true, "respawn_at": 0.0, "attacker": 0})
 	for _p: Pickup in arena.get("pickups"):
 		_pickups.append({"available": true, "respawn_at": 0.0})
+	mode = GameMode.create(str(arena.get("mode")), self)
 
 static func now() -> float:
 	return Net.now()
@@ -136,10 +139,12 @@ func _join(id: int, pname: String, bot := false) -> void:
 		Net.send_to(id, [Proto.WELCOME, id, Proto.PROTOCOL, _full_state(id)])
 	Net.broadcast([Proto.JOINED, id, rec.name, rec.color, bot], true, id)
 	print("[host] %s%s joined (%d players)" % [pname, " (bot)" if bot else "", players.size()])
+	mode.on_join(rec)
 
 func remove_player(id: int) -> void:
 	if players.erase(id):
 		Net.broadcast([Proto.LEFT, id])
+		mode.on_leave(id)
 		fill_bots()
 
 # --- Bots ----------------------------------------------------------------------
@@ -176,6 +181,7 @@ func _remove_bot(id: int) -> bool:
 	players.erase(id)
 	Net.remove_bot(id)
 	Net.broadcast([Proto.LEFT, id])
+	mode.on_leave(id)
 	print("[host] %s (bot) left to free a seat (%d players)" % [rec.name, players.size()])
 	return true
 
@@ -221,7 +227,8 @@ func _full_state(for_id: int) -> Dictionary:
 		pickups.append(s.available)
 	return {"phase": phase, "time_left": time_left, "frag_limit": frag_limit, "winner": winner,
 		"players": roster, "props": props, "pickups": pickups,
-		"map": arena.get("map_id"), "mode": arena.get("mode"), "fog": arena.get("fog_enabled")}
+		"map": arena.get("map_id"), "mode": arena.get("mode"), "fog": arena.get("fog_enabled"),
+		"mode_state": mode.full_state()}
 
 func _on_state(from: int, msg: Array) -> void:
 	var rec: Rec = players.get(from)
@@ -324,6 +331,8 @@ func _on_throw(from: int, msg: Array) -> void:
 func apply_damage(victim: Rec, attacker: int, amount: int, source: int) -> void:
 	if not victim.alive or phase != Phase.PLAYING or amount <= 0:
 		return
+	if not mode.can_damage(attacker, victim):
+		return  # friendly fire is off
 	# Spawn shield (-1: nothing lands) and overshield (takes its share first;
 	# the hit still counts, for the shooter's feedback).
 	var left := arsenal.absorb(victim, amount)
@@ -339,7 +348,7 @@ func apply_damage(victim: Rec, attacker: int, amount: int, source: int) -> void:
 func _kill(victim: Rec, attacker: int, source: int) -> void:
 	victim.alive = false
 	victim.deaths += 1
-	victim.respawn_at = now() + RESPAWN_DELAY
+	victim.respawn_at = now() + mode.respawn_delay()
 	var killer: Rec = players.get(attacker)
 	if killer == null or killer == victim:
 		victim.kills -= 1
@@ -347,7 +356,8 @@ func _kill(victim: Rec, attacker: int, source: int) -> void:
 	else:
 		killer.kills += 1
 	Net.broadcast([Proto.KILL, victim.id, killer.id, source, killer.kills, victim.deaths, victim.pos])
-	if killer != victim and killer.kills >= frag_limit:
+	mode.on_kill(victim, killer, source)  # KILL_EVENT, bonus frags, mode scores
+	if mode.goal_reached():
 		_end_match()
 
 func damage_prop(pid: int, amount: int, attacker: int) -> void:
@@ -411,6 +421,9 @@ func tick(delta: float) -> void:
 			_respawn(r)
 	_tick_pickups(t)
 	_tick_props(t)
+	mode.tick(delta)
+	if phase == Phase.PLAYING and mode.goal_reached():
+		_end_match()  # King of the Hill scores over time
 	for gid: int in _grenades.keys():
 		var g: Dictionary = _grenades[gid]
 		if t - float(g.born) >= Weapons.GRENADE_FUSE:
@@ -437,7 +450,8 @@ func _snapshot(t: float) -> void:
 	_snap_seq += 1
 	var rows := {}
 	for r: Rec in players.values():
-		rows[r.id] = [r.id, r.pos, r.aim, r.weapon, r.flags | arsenal.flags_of(r) | (Proto.FLAG_ALIVE if r.alive else 0),
+		rows[r.id] = [r.id, r.pos, r.aim, r.weapon,
+			r.flags | arsenal.flags_of(r) | (Proto.FLAG_ALIVE if r.alive else 0) | mode.status_flags(r),
 			maxi(0, r.hp), r.armor]
 	for viewer: Rec in players.values():
 		if viewer.bot:
@@ -449,7 +463,8 @@ func _snapshot(t: float) -> void:
 		Net.send_to(viewer.id, [Proto.SNAP, _snap_seq, t, mine, time_left], false)
 
 func _sees(viewer: Rec, target: Rec, t: float) -> bool:
-	if viewer == target or not target.alive or not arena.get("fog_enabled") or arsenal.always_seen(target):
+	if viewer == target or not target.alive or not arena.get("fog_enabled") or mode.always_visible(target) \
+			or arsenal.always_seen(target):
 		return true
 	if _line_of_sight(viewer.pos, target.pos):
 		viewer.seen[target.id] = t
@@ -483,24 +498,18 @@ func _respawn(r: Rec) -> void:
 	r.last_state_time = now()
 	r.last_seq = -1
 	r.respawn_at = 0.0
+	mode.on_respawn(r)
 	# Only the owner (and the host's own view) learns where it spawned.
 	for other: Rec in players.values():
 		if other.bot:
 			continue  # the host's own copy (with the position) drives its bots
 		var where := r.pos if other.id == r.id or other.id == Net.local_id else Vector2.ZERO
 		Net.send_to(other.id, [Proto.RESPAWN, r.id, r.life, where])
-	Net.send_to(r.id, [Proto.LOADOUT, r.ammo, r.clip, r.grenades, -1])
+	Net.send_to(r.id, mode.loadout(r))
 
+## Out of enemy sight, far from enemies and recent fights (SpawnPicker).
 func _spawn_point(me: Rec) -> Vector2:
-	var scored := []
-	for s: Vector2 in map.spawns:
-		var nearest := 1e9
-		for r: Rec in players.values():
-			if r != me and r.alive:
-				nearest = minf(nearest, s.distance_to(r.pos))
-		scored.append([nearest + randf() * 120.0, s])
-	scored.sort_custom(func(a: Array, b: Array) -> bool: return a[0] > b[0])
-	return scored[0][1] if not scored.is_empty() else map.pixel_size() / 2.0
+	return mode.spawn_point(me)
 
 func _tick_pickups(t: float) -> void:
 	var nodes: Array = arena.get("pickups")
@@ -521,6 +530,8 @@ func _tick_pickups(t: float) -> void:
 
 ## Applies a pickup to `r` if it wants it; the client mirrors the same rules.
 func _give(r: Rec, kind: String) -> bool:
+	if not mode.allows_pickup(kind):
+		return false
 	match kind:
 		"h":
 			if r.hp >= Player.MAX_HP:
@@ -568,12 +579,7 @@ func _end_match() -> void:
 		return
 	phase = Phase.ENDED
 	_end_timer = END_DELAY
-	winner = -1
-	var best := -999999
-	for r: Rec in players.values():
-		if r.kills > best:
-			best = r.kills
-			winner = r.id
+	winner = mode.match_winner()
 	Net.broadcast([Proto.MATCH, phase, 0.0, frag_limit, winner])
 	print("[host] match over at %.1fs, winner %d" % [Time.get_ticks_msec() / 1000.0, winner])
 
@@ -582,6 +588,7 @@ func _reset_match() -> void:
 	time_left = Settings.time_limit_min * 60.0
 	frag_limit = Settings.frag_limit
 	winner = -1
+	mode.begin_match()  # sets the mode's score limit
 	_grenades.clear()
 	_explosions.clear()
 	Net.broadcast([Proto.MATCH, phase, time_left, frag_limit, -1])

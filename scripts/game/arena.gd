@@ -45,6 +45,8 @@ var fog: Fog
 var juice: Juice
 ## Projectiles, missiles, power pads and power-ups (arsenal.gd).
 var arsenal: Arsenal
+## The game mode on this peer: teams, scores, hill, markers (mode_view.gd).
+var modes: ModeView
 
 var _grenades := {}   # gid -> Grenade
 var _predicted := {}  # token -> Grenade (own throws not confirmed yet)
@@ -97,6 +99,9 @@ func _ready() -> void:
 	Net.bot_message.connect(_on_bot_message)
 	Net.session_ended.connect(_on_session_ended)
 	Net.peer_gone.connect(_on_peer_gone)
+	modes = ModeView.new()
+	modes.setup(self)  # listens to Net after the arena
+	add_child(modes)
 	if Net.is_host():
 		server = MatchServer.new(self, map)
 		server.add_local(Net.local_id, Settings.player_name)
@@ -233,7 +238,7 @@ func _update_fog() -> void:
 		if p == local_player or not p.alive or p.host_hidden:
 			p.fog_visible = false
 			continue
-		p.fog_visible = _line_of_sight(space, eye, p.global_position)
+		p.fog_visible = _line_of_sight(space, eye, p.global_position) or modes.seen_through_fog(p)
 
 func _line_of_sight(space: PhysicsDirectSpaceState2D, from: Vector2, to: Vector2) -> bool:
 	var side := (to - from).orthogonal().normalized() * Player.RADIUS
@@ -261,6 +266,9 @@ func _print_summary() -> void:
 	for p: Player in players.values():
 		scores.append("%s%s=%d/%d" % [p.player_name, "[bot]" if p.is_bot else "", p.kills, p.deaths])
 	print("[scores] id=%d %s" % [Net.local_id, " ".join(scores)])
+	print("[mode] id=%d %s" % [Net.local_id, modes.summary()])
+	if server != null:
+		print("[mode-host] %s" % server.mode.summary())
 
 # --- Session -----------------------------------------------------------------
 

@@ -126,6 +126,36 @@ Grenades (start with 1, max 3, 1.8 s fuse, bounce off walls), dash (1.4 s cooldo
 armor +50 (absorbs 2/3 of damage). Crates block movement and bullets and break; explosive barrels
 chain-react and credit whoever set them off. Everything respawns on a timer.
 
+## Game modes
+
+Picked on the custom game page (or `--mode=`); each mode brings its own score limit, and the map
+list only offers maps whose `; modes:` line names it. The rules live on the host in
+`scripts/game/modes/` (a `GameMode` strategy the MatchServer asks about scoring, the winner,
+friendly fire, spawns, pickups and respawn time); every peer mirrors them in `ModeView`.
+
+| Mode | Goal | Rules |
+|---|---|---|
+| **Deathmatch** (`ffa`) | 15 frags (10 with 4 players or fewer at the start) or most at 5:00 | everyone for themselves; the leader wears a crown |
+| **Team Deathmatch** (`tdm`) | first team to 30 frags, or more at 5:00 | red vs blue; humans spread evenly, bots fill and switch sides to keep the teams even; each player gets a shade of the team colour; **friendly fire off** (shots pass through teammates, explosions spare them, your own still hurt you); team spawn sides; team score bar at the top, scoreboard grouped by team |
+| **Gun Game** (`gun`) | a kill with the last gun | SMG → burst → shotgun → rifle → launcher → pistol → rocket (guns this build lacks are skipped); you hold only your tier's gun, endless reserve; every kill is a tier up (LEVEL UP), a suicide a tier down; floor guns are off, fog is off, 2 s respawns; the HUD shows your tier in stars and the leader's |
+| **King of the Hill** (`koth`) | 100 points or most at 5:00 | one of the map's zones is live; alone inside it you score a point a second, with company it is contested and nobody scores; it moves every 45 s, the next one blinks 10 s ahead; the live zone shows through the fog, with an arrow at the screen edge when it is off screen |
+
+**Kill events (all modes).** The host tags every kill (`KILL_EVENT`) and every peer shows the same
+callouts: FIRST BLOOD, REVENGE (killing whoever last killed you), kill streaks (ON FIRE 3, RAMPAGE
+5, UNSTOPPABLE 8, LEGENDARY 12), and **bounties**: three kills without dying puts a flaming bounty
+marker over you that everyone sees through the fog; whoever ends it scores a bonus frag and a
+SHUTDOWN. Multi-kills (DOUBLE/TRIPLE KILL) stay a local timing callout. After three deaths in a row
+without a kill you respawn with +25 armor.
+
+**Spawns (all modes).** The host scores every candidate spawn (your team's side in Team
+Deathmatch): out of every living enemy's sight whenever any spawn is (the same three-ray line of
+sight as the fog), as far from enemies as possible, and away from where enemies stood or fought in
+the last 7 seconds.
+
+**Bots** never target teammates and drift toward their team between fights; in King of the Hill
+they head for the live zone and hold or contest it (fighting on the way, a gun pickup only if it is
+nearer than the hill); in Gun Game they leave guns on the floor and fight at their tier gun's range.
+
 ## Game feel
 
 Presentation only: nothing here touches rules, damage or the wire protocol (numbers from
@@ -285,6 +315,12 @@ airborne (`Traversal.host_check`).
   authority never share an array.
 - **Grenades** are simulated deterministically on every peer from the throw event (the thrower
   predicts immediately); only the host's EXPLODE decides where and when.
+- **Game modes** (ids 50–53): `MODE [state]` (the mode's state: limit, leader, team scores, tiers,
+  hill; on change at most 4 times a second, every 2 s anyway, and in the welcome with the team
+  roster), `TEAM [id, team, shade]`, `KILL_EVENT [victim, killer, events, streak, ended, frags]`
+  after each KILL, `MODE_EVENT [kind, id, value]` (level up, demoted, hill moved, team lead).
+  Snapshot flags `FLAG_BOUNTY` (32) and `FLAG_LEADER` (256) put the markers on players; bounty
+  players are always in everyone's snapshot.
 - **Wire ids:** SHOT 3 and SHOT_FX 25 carry the projectile layout; HIT 40, POWER 41 and PAD 42 are
   the arsenal's (40-49 are reserved for it).
 - Raise `Proto.PROTOCOL` on any wire change.
@@ -309,7 +345,18 @@ kills/deaths, bots marked; `rejected` should stay 0 with honest bots, `rows_per_
 fog-of-war filtering), `--frag-limit=<n>`, `--time-limit=<min>`, `--map=<id>`, `--mode=<id>`,
 `--overview` (camera shows the whole map; with `--no-fog` for map review), `--net-sim=rtt,jitter,loss`
 (e.g. `150,30,3`), `--screenshot=<path.png>` with `--screenshot-times=5,14,24` (windowed runs).
-Automated runs never write `user://settings.cfg`.
+Automated runs never write `user://settings.cfg`. `--mode` without `--frag-limit` uses the mode's
+score limit. Every peer also prints a `[mode]` line (team scores, tiers or hill points, frags,
+kill events seen, friendly-fire DAMAGE seen and seconds an owner held the wrong Gun Game gun, both
+should stay 0) and a `[mode-end]` line at each match end (compare peers); the host adds
+`[mode-host]` (blocked friendly fire, spawns picked, spawns in an enemy's sight).
+
+```sh
+# Game modes (tests keep to ports 24760-24769)
+$GODOT --headless --path . -- --host --bot --port=24760 --bots=7 --mode=koth --map=chasm --quit-after=120
+$GODOT --headless --path . -- --host --bot --port=24761 --bots=3 --mode=tdm --map=yard --time-limit=1 --quit-after=100 &
+$GODOT --headless --path . -- --join=127.0.0.1 --port=24761 --bot --name=CliA --net-sim=120,20,2 --quit-after=95
+```
 
 ```sh
 # teleporters, jump pads and the host's refusals of forged moves (exit code 1 on failure)
@@ -350,7 +397,10 @@ scripts/game/  arena.gd · match_server.gd · player.gd · bot_brain.gd · bot_n
                prop.gd · pickup.gd · grenade.gd · fog.gd · fx.gd
                world_builder.gd (map -> nodes) · map_feature.gd (pads, zones) · traversal.gd
                juice.gd · camera_rig.gd · particle_batch.gd · glow_batch.gd · casing_batch.gd
+scripts/game/modes/  mode.gd (GameMode: streaks, bounties, spawns hook) · ffa.gd · tdm.gd · gun.gd
+               koth.gd · spawns.gd (SpawnPicker) · mode_view.gd (every peer) · status_marker.gd
 scripts/ui/    main_menu.gd (+ menu_backdrop, player_preview, stepper, map_list) · hud.gd · hud_fx.gd · hud_powerups.gd
+               mode_hud.gd (mode banner, team bar, tiers, hill, scoreboard sections)
                crosshair.gd · hints.gd · ui_theme.gd
 tests/         pad_selftest.tscn · arsenal_test.gd (+ _check) · arsenal_showcase.gd (+ _run, perf_run)
 maps/          <id>.txt, generated by tools/gen_map.py · tests/ traversal_test.gd (+ _check)
