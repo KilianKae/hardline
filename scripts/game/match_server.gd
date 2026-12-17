@@ -32,6 +32,10 @@ const RESYNC_INTERVAL := 0.5
 const SEEN_GRACE := 0.35
 ## Host bots: the match holds 1 + Settings.bot_count players while humans
 ## are fewer; every human who joins takes a bot's seat.
+## LOOKs closer together than this are dropped (a flood re-broadcasts nothing).
+const LOOK_GAP := 1.0
+## Rejection lines printed per second at most (a flood is counted, not printed).
+const REJECT_LINES := 10
 const BOT_NAMES := ["Ziggy", "Bolt", "Mako", "Rook", "Vex", "Nova", "Pip", "Dune", "Jinx", "Echo", "Taz", "Kilo"]
 
 class Rec:
@@ -72,6 +76,8 @@ class Rec:
 	var budget := MOVE_CAP
 	## Jump pad being flown (-1 on the ground), see Traversal.host_check.
 	var air_link := -1
+	## When its last LOOK was taken (clients send one after the welcome).
+	var look_at := -10.0
 
 var arena: Node
 var map: MapData
@@ -93,6 +99,8 @@ var _snap_seq := 0
 var _snap_timer := 0.0
 var _explosions: Array = []  # [due, pos, radius, damage, source, kind, gid]
 var rejected := 0
+var _reject_second := 0
+var _reject_lines := 0
 ## The game mode's rules (scripts/game/modes/): scoring, teams, spawns...
 var mode: GameMode
 ## Shots, hits, missiles, spawn shields, i-frames, power pads (arsenal_server.gd).
@@ -189,12 +197,29 @@ func _join(id: int, pname: String, bot := false) -> void:
 		Net.broadcast([Proto.LOOK_SET, id, _look_color(rec), rec.hat], true, id)
 	print("[host] %s%s joined (%d players)" % [pname, " (bot)" if bot else "", players.size()])
 	mode.on_join(rec)
+	flow.joined(rec)
 
 func remove_player(id: int) -> void:
 	if players.erase(id):
 		Net.broadcast([Proto.LEFT, id])
-		mode.on_leave(id)
+		_forget(id)
 		fill_bots()
+
+## A seat emptied: everything kept under the id goes now, not on a later
+## tick, since bots reuse ids (Net.free_bot_id) and the bot that takes the
+## seat must not inherit a power-up, a streak, award numbers or a vote.
+func _forget(id: int) -> void:
+	mode.on_leave(id)
+	stats.forget(id)
+	arsenal.forget(id)
+	flow.forget(id)
+	# Its grenades and barrel blasts still go off, crediting nobody.
+	for g: Dictionary in _grenades.values():
+		if int(g.thrower) == id:
+			g.thrower = ArsenalServer.LEFT_SHOOTER
+	for e: Array in _explosions:
+		if int(e[4]) == id:
+			e[4] = ArsenalServer.LEFT_SHOOTER
 
 # --- Bots ----------------------------------------------------------------------
 
@@ -230,7 +255,7 @@ func _remove_bot(id: int) -> bool:
 	players.erase(id)
 	Net.remove_bot(id)
 	Net.broadcast([Proto.LEFT, id])
-	mode.on_leave(id)
+	_forget(id)
 	print("[host] %s (bot) left to free a seat (%d players)" % [rec.name, players.size()])
 	return true
 
@@ -304,8 +329,14 @@ func _on_look(from: int, msg: Array) -> void:
 	var rec: Rec = players.get(from)
 	if rec == null:
 		return
-	rec.color_pref = clampi(int(msg[1]), -1, Player.COLORS.size() - 1)
-	rec.hat = clampi(int(msg[2]), 0, Player.HATS)
+	var pref := clampi(int(msg[1]), -1, Player.COLORS.size() - 1)
+	var hat := clampi(int(msg[2]), 0, Player.HATS)
+	var t := now()
+	if (pref == rec.color_pref and hat == rec.hat) or t - rec.look_at < LOOK_GAP:
+		return  # nothing new, or a flood
+	rec.look_at = t
+	rec.color_pref = pref
+	rec.hat = hat
 	_assign_look(rec)
 	Net.broadcast([Proto.LOOK_SET, rec.id, _look_color(rec), rec.hat])
 
@@ -379,7 +410,15 @@ func _clear(a: Vector2, b: Vector2) -> bool:
 ## trigger one, so each line points at a bug or a cheat).
 func _reject(reason := "") -> void:
 	rejected += 1
-	print("[host] rejected %s" % reason)
+	var second := int(now())
+	if second != _reject_second:
+		_reject_second = second
+		_reject_lines = 0
+	_reject_lines += 1
+	if _reject_lines <= REJECT_LINES:
+		print("[host] rejected %s" % reason)
+	elif _reject_lines == REJECT_LINES + 1:
+		print("[host] rejected: more this second are counted, not printed")
 
 ## Sends the owner the host's view of its guns (after a refused shot or
 ## reload), at most every RESYNC_INTERVAL.
@@ -450,7 +489,8 @@ func _kill(victim: Rec, attacker: int, source: int) -> void:
 	victim.respawn_at = now() + mode.respawn_delay()
 	var killer: Rec = players.get(attacker)
 	if killer == null or killer == victim:
-		victim.kills -= 1
+		if attacker != ArsenalServer.LEFT_SHOOTER:
+			victim.kills -= 1  # a suicide; a departed player's blast costs nothing
 		killer = victim
 	else:
 		killer.kills += 1

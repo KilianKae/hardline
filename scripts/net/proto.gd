@@ -155,12 +155,102 @@ static func valid(msg: Variant) -> bool:
 		var v: Variant = a[i]
 		if (v is float and not is_finite(v)) or (v is Vector2 and not (v as Vector2).is_finite()):
 			return false
+		if v is PackedFloat32Array:
+			# Pellet angles: a NaN would fly (and burst) nowhere on every peer.
+			for f: float in v:
+				if not is_finite(f):
+					return false
 	return true
 
 static func encode(msg: Array) -> PackedByteArray:
 	return var_to_bytes(msg)
 
+## Every message is an encoded Array: anything else is junk, dropped before
+## decoding (the decoder logs an engine error for each malformed buffer).
+static func framed(bytes: PackedByteArray) -> bool:
+	return bytes.size() >= 8 and (bytes.decode_u32(0) & 0xFF) == TYPE_ARRAY
+
+## var_to_bytes header flag: a 64-bit int or float follows.
+const _FLAG_64 := 1 << 16
+
+## Host: the exact byte layout of a client message (var_to_bytes of an
+## untyped Array of ints, floats, strings, Vector2s and float arrays, the
+## only field types FROM_CLIENT kinds use), checked before decoding, so a
+## forged buffer (an object, a bad length, broken UTF-8) is dropped quietly
+## instead of making the decoder log an error.
+static func client_layout(b: PackedByteArray) -> bool:
+	var n := b.size()
+	if n < 8 or n % 4 != 0 or b.decode_u32(0) != TYPE_ARRAY:
+		return false
+	var count := b.decode_u32(4)
+	if count > 16:
+		return false
+	var at := 8
+	for i in range(count):
+		if at + 4 > n:
+			return false
+		var head := b.decode_u32(at)
+		at += 4
+		var size := 0
+		match head:
+			TYPE_INT, TYPE_FLOAT, TYPE_INT | _FLAG_64, TYPE_FLOAT | _FLAG_64, TYPE_VECTOR2:
+				size = 8 if head == TYPE_VECTOR2 or head & _FLAG_64 else 4
+			TYPE_STRING, TYPE_PACKED_FLOAT32_ARRAY:
+				if at + 4 > n:
+					return false
+				var length := b.decode_u32(at)
+				at += 4
+				if length > n:
+					return false
+				if head == TYPE_STRING:
+					if at + length > n or not _utf8(b, at, length):
+						return false
+					size = (length + 3) & ~3
+				else:
+					size = length * 4
+			_:
+				return false
+		at += size
+		if at > n:
+			return false
+	return at == n
+
+## Well-formed UTF-8 (what the decoder accepts without complaint).
+static func _utf8(b: PackedByteArray, from: int, length: int) -> bool:
+	var i := from
+	var end := from + length
+	while i < end:
+		var c := b[i]
+		var more := 0
+		var lo := 0x80
+		var hi := 0xBF
+		if c < 0x80:
+			i += 1
+			continue
+		elif c >= 0xC2 and c <= 0xDF:
+			more = 1
+		elif c >= 0xE0 and c <= 0xEF:
+			more = 2
+			lo = 0xA0 if c == 0xE0 else 0x80
+			hi = 0x9F if c == 0xED else 0xBF
+		elif c >= 0xF0 and c <= 0xF4:
+			more = 3
+			lo = 0x90 if c == 0xF0 else 0x80
+			hi = 0x8F if c == 0xF4 else 0xBF
+		else:
+			return false
+		if i + more >= end:
+			return false
+		for k in range(1, more + 1):
+			var cc := b[i + k]
+			if (k == 1 and (cc < lo or cc > hi)) or (k > 1 and (cc < 0x80 or cc > 0xBF)):
+				return false
+		i += more + 1
+	return true
+
+## The message in `bytes`, or null when it does not decode (objects are
+## never decoded). Check `framed` first.
 static func decode(bytes: PackedByteArray) -> Variant:
-	if bytes.size() < 4:
+	if not framed(bytes):
 		return null
 	return bytes_to_var(bytes)

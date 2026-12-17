@@ -7,7 +7,9 @@ signal peer_joined(id: int)
 signal peer_left(id: int)
 signal failed(reason: String)
 
-const MAX_CLIENTS := 7
+## Seven clients play; the spare slots let a full host answer a few more
+## with "The match is full" (Net refuses them) instead of ENet's silence.
+const MAX_CLIENTS := 10
 ## Channels: ordered reliable gameplay events, unreliable state.
 const RELIABLE_CHANNEL := 0
 const STATE_CHANNEL := 1

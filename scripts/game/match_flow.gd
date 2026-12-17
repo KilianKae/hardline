@@ -24,6 +24,9 @@ const FIRST_COUNTDOWN := 3.0
 const VOTE_SETTLE := 1.5
 const VOTE_MIN := 4.0
 const VOTE_MAPS := 3
+## Live tallies go out at most this often (a flood of vote changes is
+## coalesced, the latest tally wins).
+const VOTES_GAP := 0.1
 ## The vote option that picks a map for you.
 const RANDOM := "random"
 const EMOTES := 4
@@ -56,6 +59,8 @@ var _vote_opened := 0.0
 var _bot_votes := {}  # bot id -> Net.now() when it votes
 var _bot_emotes: Array = []  # [Net.now() when, id, emote]
 var _last_emote := {}  # id -> Net.now()
+var _votes_dirty := false
+var _votes_sent := -10.0
 var _rng := RandomNumberGenerator.new()
 
 func _init(match_server: MatchServer) -> void:
@@ -108,6 +113,7 @@ func match_over() -> void:
 
 func tick(_delta: float) -> void:
 	_tick_bot_emotes()
+	_flush_votes()
 	if server.phase == MatchServer.Phase.PLAYING:
 		return
 	var over := Net.now() >= _ends
@@ -188,11 +194,26 @@ func _on_vote(from: int, option: int) -> void:
 	if option < 0 or option >= options.size() or int(votes.get(from, -1)) == option:
 		return
 	votes[from] = option
-	_send_votes()
+	_votes_dirty = true
 	# Everyone has voted: close soon (the tally stays up a moment).
 	if _all_voted():
-		_ends = minf(_ends, maxf(Net.now() + VOTE_SETTLE, _vote_opened + VOTE_MIN))
-		Net.broadcast([Proto.FLOW, server.phase, phase_left])
+		var settle := maxf(Net.now() + VOTE_SETTLE, _vote_opened + VOTE_MIN)
+		if settle < _ends:
+			_ends = settle
+			Net.broadcast([Proto.FLOW, server.phase, phase_left])
+
+## A player left (MatchServer._forget): its vote, pending bot vote and
+## emote cooldown go, so a bot taking the id votes for itself.
+func forget(id: int) -> void:
+	if votes.erase(id):
+		_votes_dirty = true
+	_bot_votes.erase(id)
+	_last_emote.erase(id)
+
+## A player joined (MatchServer._add): a bot seated during the vote votes too.
+func joined(rec: MatchServer.Rec) -> void:
+	if rec.bot and server.phase == MatchServer.Phase.VOTE:
+		_bot_votes[rec.id] = Net.now() + _rng.randf_range(0.8, 2.5)
 
 ## Has everyone who can vote voted? An unattended host's own player (headless
 ## and not AI-driven: nobody sees the vote) is not waited for.
@@ -212,7 +233,13 @@ func _flat_votes() -> PackedInt32Array:
 	return flat
 
 func _send_votes() -> void:
+	_votes_dirty = false
+	_votes_sent = Net.now()
 	Net.broadcast([Proto.VOTES, options, _flat_votes()])
+
+func _flush_votes(now := false) -> void:
+	if _votes_dirty and (now or Net.now() - _votes_sent >= VOTES_GAP):
+		_send_votes()
 
 func _tick_bot_votes() -> void:
 	var t := Net.now()
@@ -223,6 +250,7 @@ func _tick_bot_votes() -> void:
 
 ## Most votes wins; ties (and no votes at all) pick at random among the tied.
 func _close_vote() -> void:
+	_flush_votes(true)  # the final tally before the map changes
 	var tally := PackedInt32Array()
 	tally.resize(options.size())
 	for id: int in votes:

@@ -24,6 +24,7 @@ extends Node
 ##   --hints                show the in-match hints even in automated runs
 ##   --hat=<0..12>          hat for this run (0 none)
 ##   --color=<-1..7>        colour wish for this run (-1 any)
+##   --soak                 print `[soak]` memory/node lines (every 60 s, after each map build)
 
 const PATH := "user://settings.cfg"
 const DEFAULT_PORT := 24690
@@ -86,6 +87,8 @@ var screenshot_path := ""
 var menu_page := ""
 var quick_play := false
 var discovery_port := 0
+## --soak: memory and node counts in the log (leak hunting).
+var soak := false
 var net_sim := PackedFloat32Array()
 ## Screenshot times (seconds since launch) for --screenshot=<path.png>;
 ## shot n is saved as <path>_n.png.
@@ -157,12 +160,14 @@ func _load() -> void:
 	show_hints = bool(cfg.get_value("player", "hints", show_hints))
 	aim_assist = bool(cfg.get_value("input", "aim_assist", aim_assist))
 
-## Test/automation switches on the command line (checked before loading).
+## Test/automation switches on the command line (checked before loading),
+## or a test script run (`-s res://tests/...`).
 static func _automated_launch() -> bool:
 	for arg in OS.get_cmdline_user_args():
 		if arg.get_slice("=", 0) in ["--host", "--join", "--bot", "--quit-after", "--screenshot"]:
 			return true
-	return false
+	var args := OS.get_cmdline_args()
+	return args.has("-s") or args.has("--script")
 
 ## True when launched with test/automation switches: never save then.
 ## Latched at launch, since the menu and arena consume some switches
@@ -239,6 +244,7 @@ func _parse_args() -> void:
 			"--quick-play": quick_play = true
 			"--discovery-port": discovery_port = clampi(value.to_int(), 0, 65535)
 			"--hints": hints_given = true
+			"--soak": soak = true
 			"--hat": hat = clampi(value.to_int(), 0, 12)
 			"--color": color_pref = clampi(value.to_int(), -1, 7)
 			"--net-sim":
@@ -246,7 +252,9 @@ func _parse_args() -> void:
 				net_sim = PackedFloat32Array([0.0, 0.0, 0.0])
 				for i in range(mini(3, parts.size())):
 					net_sim[i] = parts[i].to_float()
-	_launched_automated = automated()
+	# A `-s` test script counts too: it read no settings, so it must not save
+	# its own over the player's (Audio.quit_game and the pause menu save).
+	_launched_automated = automated() or _automated_launch()
 	if automated():
 		# Tests are reproducible: no hints, no bots unless asked for.
 		show_hints = hints_given
@@ -256,6 +264,35 @@ func _parse_args() -> void:
 		game_mode = "ffa"
 	if mode_given and not limit_given:
 		apply_mode_defaults()
+	if auto_host and map_name != "random":
+		_check_host_map()
+
+## --host: the map named on the command line must exist and support the
+## mode; else (said out loud) one that does, fitting 1 + bot_count players
+## if any does.
+func _check_host_map() -> void:
+	var maps := MapData.list_maps()
+	var fits: Array = []
+	var any: Array = []
+	for m: Dictionary in maps:
+		if not (m.modes as PackedStringArray).has(game_mode):
+			continue
+		if m.id == map_name:
+			return
+		any.append(m.id)
+		var players := 1 + bot_count
+		if players >= int(m.min_players) and players <= int(m.max_players):
+			fits.append(m.id)
+	var pool: Array = fits if not fits.is_empty() else any
+	var pick: String = pool.pick_random() if not pool.is_empty() else "arena"
+	var known := false
+	for m: Dictionary in maps:
+		known = known or m.id == map_name
+	if known:
+		print("[host] map %s does not support mode %s, using %s" % [map_name, game_mode, pick])
+	else:
+		print("[host] no map %s, using %s" % [map_name, pick])
+	map_name = pick
 
 ## The mode's default score limit (Gun Game keeps the frag limit: unused).
 func apply_mode_defaults() -> void:

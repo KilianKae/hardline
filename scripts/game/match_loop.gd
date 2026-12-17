@@ -124,6 +124,12 @@ func _on_flow(p: int, left: float) -> void:
 		MatchServer.Phase.PLAYING:
 			if old == MatchServer.Phase.COUNTDOWN:
 				_countdown().go()
+				# A match of a minute or less never crosses the minute: it is all
+				# final minute, announced just after GO.
+				var t: float = arena.get("time_left")
+				if not _final and t > 0.0 and t <= FINAL_MINUTE + 0.5:
+					_final = true
+					_later(1.0, _final_minute)
 				if Settings.bot:
 					# The AI-driven test player says hi at GO (emote coverage).
 					_later(0.8, func() -> void: _hud().get("emote_picker").call("play", 1))
@@ -256,8 +262,8 @@ func _process(_delta: float) -> void:
 			_second = s
 			Audio.flat("vote_tick", -8.0 if s > 3 else -3.0, 0.0, 1.0 if s > 3 else 1.12)
 	if p == MatchServer.Phase.PLAYING:
-		# Announced when the clock crosses a minute (not in a 1-minute match,
-		# nor when joining with less than a minute left).
+		# Announced when the clock crosses a minute (a 1-minute match at GO,
+		# see _on_flow; not when joining with less than a minute left).
 		var t: float = arena.get("time_left")
 		if not _final and _last_left > FINAL_MINUTE and t <= FINAL_MINUTE and t > 0.0:
 			_final = true

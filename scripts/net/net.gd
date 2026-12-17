@@ -325,6 +325,15 @@ func _drop_member(id: int) -> void:
 		print("[net] player %d left at %.1fs" % [id, Time.get_ticks_msec() / 1000.0])
 		peer_gone.emit(id)
 
+## Host: a peer sent data that does not decode: refused (joining) or
+## kicked (playing).
+func _drop_bad_peer(id: int) -> void:
+	print("[net] peer %d sent undecodable data: dropped" % id)
+	if members.has(id):
+		kick(id)
+	elif _awaiting.has(id):
+		refuse(id, "Invalid data")
+
 func _on_steam_join_requested(lobby: int, _friend: int) -> void:
 	# Accepting a friend's invite in the overlay: leave whatever we are in.
 	if active():
@@ -359,7 +368,16 @@ func _receive() -> void:
 		if per_peer[from] > MAX_PACKETS_PER_TICK and role == Role.HOST:
 			dropped_messages += 1
 			continue
+		if not (Proto.client_layout(bytes) if role == Role.HOST else Proto.framed(bytes)):
+			dropped_messages += 1
+			continue
 		var msg: Variant = Proto.decode(bytes)
+		if msg == null and role == Role.HOST:
+			# Framed like a message but undecodable (an encoded object, a
+			# forged length): no honest peer sends that. One strike.
+			dropped_messages += 1
+			_drop_bad_peer(from)
+			continue
 		if not Proto.valid(msg):
 			dropped_messages += 1
 			continue

@@ -1,0 +1,108 @@
+extends SceneTree
+## The host's checks on raw client packets (headless, no network):
+##
+##   $GODOT --headless --path . -s res://tests/proto_test.gd
+##
+## Every message an honest client can send (every FROM_CLIENT kind, 64-bit
+## ints and floats, multi-byte names, empty and long pellet arrays) must pass
+## Proto.client_layout and Proto.valid; forged buffers (encoded objects,
+## dictionaries, typed arrays, wrong field types, every truncation and many
+## byte flips of real messages, broken UTF-8) must either be refused by the
+## layout check or decode cleanly. NaN or INF anywhere (pellet angles too)
+## must fail Proto.valid. The log must stay free of decoder errors
+## (tests/qa_run.py checks). Prints one `[proto]` line; exit code 1 on failure.
+
+var P: GDScript
+var failures: Array[String] = []
+var checked := 0
+
+func _initialize() -> void:
+	P = load("res://scripts/net/proto.gd")
+	var honest := _honest()
+	for m: Array in honest:
+		var b := var_to_bytes(m)
+		checked += 1
+		if not P.client_layout(b):
+			failures.append("honest %s refused by the layout check" % str(m).left(60))
+		elif not P.valid(P.decode(b)):
+			failures.append("honest %s not valid" % str(m).left(60))
+	_forged(honest)
+	_non_finite()
+	print("[proto] checked=%d passed=%s failed=%d %s" % [checked, str(failures.is_empty()), failures.size(),
+		"; ".join(failures.slice(0, 8))])
+	quit(0 if failures.is_empty() else 1)
+
+func _honest() -> Array:
+	var out: Array = []
+	var proto := int(P.PROTOCOL)
+	for name: String in ["Player042", "", "Zoë", "日本語の名前", "😀 bot", "a".repeat(16), "x".repeat(300)]:
+		out.append([P.HELLO, proto, name])
+	for v: Variant in [0, 1, -1, 2147483647, -2147483648, 4294967296, -9007199254740993]:
+		out.append([P.STATE, v, v, Vector2(123.5, -77.25), 0.1, 3, 1 | 2 | 16])
+		out.append([P.RELOAD, v, 2])
+		out.append([P.VOTE, v])
+		out.append([P.LOOK, v, 12])
+		out.append([P.EMOTE, v])
+	for f: float in [0.0, 1.0, -3.14159, 1e30, 0.1, 1.0 / 3.0, 123456789.123456789]:
+		out.append([P.STATE, 4, 9, Vector2(f, f), f, 0, 1])
+	for n in [0, 1, 3, 12, 40]:
+		var a := PackedFloat32Array()
+		for i in range(n):
+			a.append(0.01 * i - 0.2)
+		out.append([P.SHOT, 3, 2, 77, Vector2(640, 320), a])
+	out.append([P.THROW, 2, 5, Vector2(10, 10), Vector2(-500, 250)])
+	out.append([P.HIT, 2, 77, 3, 0, 1743732464, Vector2(700.5, 300.25)])
+	out.append([P.BYE])
+	out.append([P.PING])
+	return out
+
+func _forged(honest: Array) -> void:
+	var cases: Array = []
+	cases.append(var_to_bytes_with_objects([P.EMOTE, RefCounted.new()]))
+	cases.append(var_to_bytes({"kind": P.STATE}))
+	cases.append(var_to_bytes([P.STATE, {"a": 1}]))
+	cases.append(var_to_bytes([P.VOTE, true]))
+	cases.append(var_to_bytes([P.VOTE, null]))
+	cases.append(var_to_bytes([P.VOTE, [1]]))
+	cases.append(var_to_bytes([P.SHOT, 0, 0, 1, Vector2.ZERO, PackedInt32Array([1])]))
+	cases.append(var_to_bytes([P.EMOTE, Vector3.ONE]))
+	var typed: Array[int] = [P.EMOTE, 1]
+	cases.append(var_to_bytes(typed))
+	# Broken UTF-8 in a name: overlong, a lone continuation, a surrogate, cut short.
+	for junk: PackedByteArray in [PackedByteArray([0xC0, 0x80]), PackedByteArray([0x80]),
+			PackedByteArray([0xED, 0xA0, 0x80]), PackedByteArray([0xE6, 0x97]), PackedByteArray([0xF5, 0x80, 0x80, 0x80])]:
+		var b := var_to_bytes([P.HELLO, 10, "abcdefgh"])
+		var at := b.size() - 8  # the name's bytes ("abcdefgh", no padding)
+		for i in range(junk.size()):
+			b[at + i] = junk[i]
+		cases.append(b)
+	# Every truncation and a sweep of byte flips of real messages.
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 11
+	for m: Array in honest.slice(0, 40):
+		var b := var_to_bytes(m)
+		for cut in range(0, b.size(), 3):
+			cases.append(b.slice(0, cut))
+		for k in range(12):
+			var f := b.duplicate()
+			f[rng.randi_range(0, f.size() - 1)] = rng.randi() % 256
+			cases.append(f)
+	for b: PackedByteArray in cases:
+		checked += 1
+		if not P.client_layout(b):
+			continue  # refused quietly: never decoded
+		# Accepted layouts must decode without complaint (errors would show
+		# in the log) to an array; Proto.valid decides the rest.
+		var v: Variant = P.decode(b)
+		if not v is Array:
+			failures.append("layout passed but decoding failed: %s" % b.hex_encode().left(48))
+
+func _non_finite() -> void:
+	for m: Array in [[P.STATE, 1, 1, Vector2(NAN, 0), 0.0, 0, 1], [P.STATE, 1, 1, Vector2.ZERO, INF, 0, 1],
+			[P.SHOT, 1, 0, 1, Vector2.ZERO, PackedFloat32Array([NAN])],
+			[P.SHOT, 1, 2, 1, Vector2.ZERO, PackedFloat32Array([0.0, 0.1, -INF])],
+			[P.HIT, 1, 1, 0, 0, 1, Vector2(0, INF)], [P.THROW, 1, 1, Vector2.ZERO, Vector2(NAN, NAN)]]:
+		checked += 1
+		var b := var_to_bytes(m)
+		if P.client_layout(b) and P.valid(P.decode(b)):
+			failures.append("non-finite %s passed" % str(m).left(60))
