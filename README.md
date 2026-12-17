@@ -101,13 +101,16 @@ every per-weapon table is sized by `Weapons.COUNT`); keys 1-7 pick the slots in 
 
 | # | Weapon | Damage | Rate | Mag | Reload | Projectile | Notes |
 |---|---|---|---|---|---|---|---|
-| 1 | Pistol | 25 | 0.30 s | 12 | 1.0 s | 2200 px/s, 2° spread | always carried, endless reserve |
-| 2 | SMG | 11 | 0.075 s | 30 | 1.6 s | 2000 px/s, 7° | `m`: 90 per pickup, max 180 |
-| 3 | Shotgun | 9 × 12 | 0.85 s | 6 | 2.1 s | 1800 px/s, 22° cone, 650 px | falls off to 50 % from 200 to 450 px; `s`: 14 per pickup |
+| 1 | Pistol | 20 | 0.32 s | 12 | 1.0 s | 2200 px/s, 4° spread, 1000 px | always carried, endless reserve; 5 hits (1.3 s) |
+| 2 | SMG | 9 | 0.075 s | 30 | 1.6 s | 2000 px/s, 7°, 1000 px | falls off to 60 % from 300 to 600 px; 12 hits (0.8 s) up close; `m`: 90 per pickup, max 180 |
+| 3 | Shotgun | 12 × 9 | 0.9 s | 6 | 2.1 s | 1800 px/s, 22° cone, 650 px | falls off to 50 % from 150 to 400 px: one shot point-blank, two at mid range; `s`: 14 per pickup |
 | 4 | Sniper | 95 | 1.1 s | 4 | 1.9 s | 4200 px/s | hold 0.35 s to charge (laser and dot for everyone, half speed), fires when full; `r`: 8 per pickup |
-| 5 | Burst rifle | 3 × 17 | 0.45 s per burst | 24 | 1.7 s | 2400 px/s, 3° | rounds 0.07 s apart; `b`: 48 per pickup, max 96 |
+| 5 | Burst rifle | 3 × 16 | 0.45 s per burst | 24 | 1.7 s | 2400 px/s, 3° | rounds 0.07 s apart; three bursts (1.0 s); `b`: 48 per pickup, max 96 |
 | 6 | Grenade launcher | 70 → 20 at r 130 | 0.6 s | 4 | 2.0 s | 900 px/s with drag, bounces | bursts on a player or after 1.0 s, 60 % on yourself; `n`: 8 per pickup, max 16 |
-| 7 | Rocket launcher | 100 → 40 at r 150 | 0.8 s | 4 | – | 700 px/s straight, smoke trail | power weapon (P pad only), bursts on contact, 50 % on yourself, no reserve |
+| 7 | Rocket launcher | 120 → 50 at r 160 | 0.8 s | 4 | – | 950 px/s straight, smoke trail | power weapon (P pad only), bursts within 60 px of a player (or on a wall), 50 % on yourself, no reserve |
+
+Times to kill are for 100 health, no armor, every round hitting; the measured numbers from bot
+matches and the reasons behind them are in `docs/research/balance_notes.md`.
 
 An empty magazine reloads on its own; R tops up early. Dashing or switching weapons cancels a
 reload, so committing to one mid-fight is a real choice. A gun picked up for the first time arrives
@@ -133,7 +136,7 @@ ends as soon as you fire.
 Everything outside your line of sight is dark and enemies there are invisible. Gunfire gives a
 shooter away (bullets and muzzle flash show through the dark), and so do thrown grenades.
 
-Grenades (start with 1, max 3, 1.8 s fuse, bounce off walls), dash (1.4 s cooldown), health +50,
+Grenades (start with 1, max 3, 1.5 s fuse, bounce off walls), dash (1.4 s cooldown), health +50,
 armor +50 (absorbs 2/3 of damage). Crates block movement and bullets and break; explosive barrels
 chain-react and credit whoever set them off. Everything respawns on a timer.
 
@@ -146,10 +149,10 @@ friendly fire, spawns, pickups and respawn time); every peer mirrors them in `Mo
 
 | Mode | Goal | Rules |
 |---|---|---|
-| **Deathmatch** (`ffa`) | 15 frags (10 with 4 players or fewer at the start) or most at 5:00 | everyone for themselves; the leader wears a crown |
-| **Team Deathmatch** (`tdm`) | first team to 30 frags, or more at 5:00 | red vs blue; humans spread evenly, bots fill and switch sides to keep the teams even; each player gets a shade of the team colour; **friendly fire off** (shots pass through teammates, explosions spare them, your own still hurt you); team spawn sides; team score bar at the top, scoreboard grouped by team |
-| **Gun Game** (`gun`) | a kill with the last gun | SMG → burst → shotgun → rifle → launcher → pistol → rocket (guns this build lacks are skipped); you hold only your tier's gun, endless reserve; every kill is a tier up (LEVEL UP), a suicide a tier down; floor guns are off, fog is off, 2 s respawns; the HUD shows your tier in stars and the leader's |
-| **King of the Hill** (`koth`) | 100 points or most at 5:00 | one of the map's zones is live; alone inside it you score a point a second, with company it is contested and nobody scores; it moves every 45 s, the next one blinks 10 s ahead; the live zone shows through the fog, with an arrow at the screen edge when it is off screen |
+| **Deathmatch** (`ffa`) | 25 frags (15 with 4 players or fewer at the start) or most at 5:00 | everyone for themselves; the leader wears a crown |
+| **Team Deathmatch** (`tdm`) | first team to 50 frags, or more at 5:00 | red vs blue; humans spread evenly, bots fill and switch sides to keep the teams even; each player gets a shade of the team colour; **friendly fire off** (shots pass through teammates, explosions spare them, your own still hurt you); team spawn sides; team score bar at the top, scoreboard grouped by team |
+| **Gun Game** (`gun`) | a kill with the last gun (19 tiers) | three laps of SMG → burst → shotgun → rifle → launcher → pistol, then the rocket launcher (`ModeGun.LAP`, `LAPS`; guns this build lacks are skipped); you hold only your tier's gun, endless reserve; every kill is a tier up (LEVEL UP), a suicide a tier down; floor guns are off, fog is off, 2 s respawns; the HUD shows your tier in stars and the leader's |
+| **King of the Hill** (`koth`) | 30 points or most at 5:00 | one of the map's zones is live; alone inside it you score a point a second, with company it is contested and nobody scores; it moves every 45 s, the next one blinks 10 s ahead; 2 s respawns; the live zone shows through the fog, with an arrow at the screen edge when it is off screen |
 
 **Kill events (all modes).** The host tags every kill (`KILL_EVENT`) and every peer shows the same
 callouts: FIRST BLOOD, REVENGE (killing whoever last killed you), kill streaks (ON FIRE 3, RAMPAGE
@@ -235,7 +238,7 @@ scoreboard. Hosting alone with bots is solo practice.
   through `Net.bot_message`, never the wire. Bot ids are small numbers no peer uses.
 - **Fair.** A bot only engages enemies in its own line of sight (walls block sight, crates block
   shots) within its view range, never the human's fog view; it reacts after a delay, aims with an
-  error that shrinks while it tracks, and hears gunfire and explosions (up to ~1200 px) like a
+  error that shrinks while it tracks, and hears gunfire and explosions (up to ~900 px) like a
   player.
 - **Navigation:** `AStarGrid2D` over the map tiles (`scripts/game/bot_nav.gd`; walls and standing
   crates/barrels solid), corner-cut smoothing with a body-sized shape cast, periodic re-planning,
@@ -250,11 +253,17 @@ scoreboard. Hosting alone with bots is solo practice.
   hard bots dash sideways out of a rocket's path or away from launcher grenades; hard bots now and
   then time a dash so its i-frames eat an incoming bullet.
 
-| Skill | Reaction | Aim error | Dash |
-|---|---|---|---|
-| Easy (0) | 0.45 s | ±12° | never |
-| Normal (1) | 0.30 s | ±6° | dodges when hit, near a grenade, 35 % of missiles |
-| Hard (2) | 0.18 s | ±3° | dodges more (60 % of missiles, some bullets); times pickups and power-ups |
+| Skill | Reaction | Aim error | Sees (across / up-down) | Dash |
+|---|---|---|---|---|
+| Easy (0) | 0.45 s | ±12° | 680 / 420 px | never |
+| Normal (1) | 0.30 s | ±6° | 780 / 480 px | dodges when hit, near a grenade, 35 % of missiles |
+| Hard (2) | 0.18 s | ±3° | 880 / 545 px | dodges more (60 % of missiles, some bullets); times pickups and power-ups |
+
+Sight is about what a player's 1280×720 view shows. Nobody (bot or not) can sidestep a rocket
+before their reaction time has passed since it was fired. Bots walk toward gunfire they hear only
+when healthy (70 / 60 / 45 health), fire rockets one aimed shot at a time (2.0 / 1.4 / 1.0 s apart),
+fetch a gun first when they only hold the pistol, and in King of the Hill head for the next zone a
+few seconds before it goes live and take no long detours off the hill for health.
 
 ## Maps
 
@@ -432,6 +441,7 @@ $GODOT --headless --path . -- --host --bots=5 --bot-skill=2 --quit-after=60   # 
 
 `--host`, `--join=<ip>`, `--port=`, `--name=`, `--bot` (AI drives the local player, with the same
 brain as host bots), `--bots=<0..7>` (host bots; automated runs default to 0), `--bot-skill=<0..2>`,
+`--self-skill=<0..2>` (the `--bot` player's own skill, for one-against-the-rest comparisons),
 `--quick-play` (press PLAY at once), `--menu-page=home|custom|join|profile|settings`,
 `--discovery-port=<n>` (LAN discovery on n, n-1, n-2, n-3), `--hints` (hints in automated runs),
 `--quit-after=<s>` (prints a `[summary]` line, plus a `[scores]` line with every player's
@@ -474,6 +484,12 @@ $GODOT --path . -s res://tests/arsenal_showcase.gd -- --map=reactor --port=24753
   --screenshot=test-output/showcase.png --screenshot-times=5,7 --quit-after=13
 $GODOT --path . -s res://tests/arsenal_showcase.gd -- --perf --map=arena --port=24753 --bots=7 --bot
 ```
+
+Every match a host finishes also prints `[balance]` (readable) and `[baljson]` lines
+(`scripts/game/balance_stats.gd`: length, end reason, kills per minute, life length, spawn deaths,
+time to the first real gun, score spread and lead changes, kills/time-to-kill/distance per weapon,
+pickup use, rocket and power-up use, KOTH hill time, Gun Game tier times, stuck bots). Add them up
+over many logs with `python3 tools/balance_report.py test-output/bal_*.log --by=mode,map`.
 
 The `--quit-after` summary adds `[arsenal]` lines: kills per weapon, rounds fired per weapon, hits
 your own bullets reported, power weapon and power-up pickups, and on the host the hits turned away

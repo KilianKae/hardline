@@ -90,14 +90,14 @@ func _place() -> void:
 	_goal.reset_size()
 	_goal.position = Vector2(c.x - _goal.size.x / 2.0, c.y + 104.0)
 
-## "DEATHMATCH · First to 15 frags" (the mode's line under the clock).
+## "DEATHMATCH · First to 25 frags" (the mode's line under the clock).
 func _goal_text() -> String:
 	if arena == null:
 		return ""
 	var mode := str(arena.get("mode"))
 	var hud: Node = arena.get("hud")
-	# Only the goal itself ("First to 15 frags"), not the live standing after it.
-	# (Gun Game's line has no standing: "7 guns · a rocket launcher kill wins".)
+	# Only the goal itself ("First to 25 frags"), not the live standing after it.
+	# (Gun Game's line has no standing: "19 guns · a rocket launcher kill wins".)
 	var goal: String = str(hud.call("goal_text")) if hud != null else ""
 	if mode != "gun":
 		goal = goal.get_slice(" · ", 0)

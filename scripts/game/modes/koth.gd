@@ -4,7 +4,7 @@ extends GameMode
 ## moves every MOVE_EVERY seconds to a different zone, shown PREVIEW seconds
 ## ahead. A player alone in the live zone scores a point a second; with two
 ## or more inside it is contested and nobody scores. First to the limit
-## (40) or the most points when the clock runs out (5:00). Kills only
+## (30) or the most points when the clock runs out (5:00). Kills only
 ## clear the hill.
 
 const MOVE_EVERY := 45.0

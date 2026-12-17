@@ -1001,8 +1001,8 @@ func _avoid_missiles(me: Player, out: Dictionary) -> void:
 		elif m.weapon == Weapons.LAUNCHER:
 			danger = to.length() < radius + 40.0
 			side = to.normalized() if to.length() > 1.0 else Vector2.RIGHT.rotated(_rng.randf() * TAU)
-		if not danger:
-			continue
+		if not danger or m.age < float(REACTION[skill]):
+			continue  # nobody sidesteps a shot before they could have seen it
 		var key := m.get_instance_id()
 		if not _dodged.has(key):
 			_dodged[key] = _rng.randf() < float(MISSILE_DODGE[skill])

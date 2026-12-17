@@ -1,7 +1,7 @@
 class_name ModeFfa
 extends GameMode
 ## Deathmatch: every player for themselves. First to the frag limit, or the
-## most frags when the clock runs out (5:00). The default limit (20) drops
+## most frags when the clock runs out (5:00). The default limit (25) drops
 ## to SMALL_LIMIT when a match starts with SMALL_LOBBY players or fewer.
 
 const SMALL_LOBBY := 4

@@ -38,7 +38,7 @@ const CHARGE_SLOW := 0.5
 ## host, default Missile.CONTACT).
 const DEFS := [
 	{"name": "PISTOL", "short": "PISTOL", "sprite": "gun_pistol", "item": "item_pistol", "sound": "shot_pistol",
-		"damage": 17, "rate": 0.32, "pellets": 1, "spread": 4.0, "range": 1000.0, "speed": 2200.0,
+		"damage": 20, "rate": 0.32, "pellets": 1, "spread": 4.0, "range": 1000.0, "speed": 2200.0,
 		"ammo": -1, "pickup": 0, "max": -1, "mag": 12, "reload": 1.0,
 		"kick": 2.5, "length": 34.0, "slow": 1.0, "size": 1.0, "trail": 0.03},
 	{"name": "SMG", "short": "SMG", "sprite": "gun_smg", "item": "item_smg", "sound": "shot_smg",
@@ -56,7 +56,7 @@ const DEFS := [
 		"ammo": 0, "pickup": 8, "max": 16, "mag": 4, "reload": 1.9, "charge": CHARGE_TIME,
 		"kick": 9.0, "length": 74.0, "slow": 0.85, "size": 1.6, "trail": 0.05},
 	{"name": "BURST RIFLE", "short": "BURST", "sprite": "gun_burst", "item": "item_burst", "sound": "shot_burst",
-		"damage": 17, "rate": 0.6, "pellets": 1, "spread": 3.0, "range": 1500.0, "speed": 2400.0,
+		"damage": 16, "rate": 0.45, "pellets": 1, "spread": 3.0, "range": 1500.0, "speed": 2400.0,
 		"ammo": 0, "pickup": 48, "max": 96, "mag": 24, "reload": 1.7, "burst": 3,
 		"kick": 3.0, "length": 63.0, "slow": 0.92, "size": 1.0, "trail": 0.03},
 	{"name": "GRENADE LAUNCHER", "short": "LAUNCHER", "sprite": "gun_launcher", "item": "item_launcher",

@@ -27,7 +27,7 @@ const SKILLS := ["Easy", "Normal", "Hard"]
 const STEP_W := 220.0
 const TIME_LIMITS := [3, 5, 8, 10]
 ## Score limits offered per mode (the first pick is Settings.MODE_SCORE).
-const SCORE_LIMITS := {"ffa": [10, 15, 20, 30, 50], "tdm": [20, 30, 50, 75], "koth": [50, 100, 150, 200]}
+const SCORE_LIMITS := {"ffa": [10, 15, 20, 25, 30, 50], "tdm": [20, 30, 50, 75], "koth": [20, 30, 40, 60]}
 const MODE_INFO := {
 	"ffa": "Every player for themselves. Most frags wins.",
 	"tdm": "Two teams. Team frags count.",
@@ -682,7 +682,9 @@ func _score_hint() -> String:
 		"koth": return "Hill points to win: a point a second while you hold the zone alone."
 		"tdm": return "Team frags to win."
 		"gun": return "Gun Game ends on a kill with the last gun."
-	return "Frags to win (10 when 4 players or fewer start the match)." if Settings.frag_limit == 15 else "Frags to win."
+	if Settings.frag_limit == int(Settings.MODE_SCORE["ffa"]):
+		return "Frags to win (%d when %d players or fewer start the match)." % [ModeFfa.SMALL_LIMIT, ModeFfa.SMALL_LOBBY]
+	return "Frags to win."
 
 func _stepper(options: Array, current: int) -> Stepper:
 	var s := Stepper.new()
