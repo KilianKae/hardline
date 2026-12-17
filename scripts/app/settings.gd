@@ -32,6 +32,8 @@ extends Node
 ##   --items / --no-items   race items on or off
 ##   --cup                  four-race cup with points
 ##   --body=<0..3>          car body for this run
+##   --paint=<0..7>         paint job for this run (if unlocked)
+##   --couch=<devs>         split screen on this machine: keys_a,keys_b,pad:0,... (2-4)
 ##   --soak                 print `[soak]` memory/node lines (every 60 s, after each map build)
 
 const PATH := "user://settings.cfg"
@@ -125,10 +127,15 @@ var race_cup := false
 var race_trial_minutes := 5.0
 ## Car body style (RaceCar.BODIES), cosmetic only.
 var car_body := 0
+## Paint job (RaceCar.PAINTS), used once unlocked (RaceRecords).
+var car_paint := 0
 ## Steer-only driving: the car accelerates by itself (brake still works).
 var auto_gas := false
 ## --race on the command line: open the racing menu.
 var race_launch := false
+## Couch race (split screen): one input device per local player, P1 first
+## ("keys_a", "keys_b", "pad:<n>"). Fewer than two means a normal race.
+var couch_devices := PackedStringArray()
 
 func _ready() -> void:
 	_register_inputs()
@@ -197,6 +204,7 @@ func _load() -> void:
 	race_items = bool(cfg.get_value("race", "items", race_items))
 	race_cup = bool(cfg.get_value("race", "cup", race_cup))
 	car_body = int(cfg.get_value("race", "body", car_body))
+	car_paint = int(cfg.get_value("race", "paint", car_paint))
 	auto_gas = bool(cfg.get_value("race", "auto_gas", auto_gas))
 
 ## Test/automation switches on the command line (checked before loading),
@@ -245,6 +253,7 @@ func save() -> void:
 	cfg.set_value("race", "items", race_saved.get("race_items", race_items))
 	cfg.set_value("race", "cup", race_saved.get("race_cup", race_cup))
 	cfg.set_value("race", "body", car_body)
+	cfg.set_value("race", "paint", car_paint)
 	cfg.set_value("race", "auto_gas", auto_gas)
 	cfg.save(PATH)
 
@@ -307,7 +316,9 @@ func _parse_args() -> void:
 			"--no-items": race_items = false
 			"--cup": race_cup = true
 			"--body": car_body = clampi(value.to_int(), 0, 3)
+			"--paint": car_paint = clampi(value.to_int(), 0, 7)
 			"--auto-gas": auto_gas = true
+			"--couch": couch_devices = value.split(",", false)
 			"--net-sim":
 				var parts := value.split(",")
 				net_sim = PackedFloat32Array([0.0, 0.0, 0.0])

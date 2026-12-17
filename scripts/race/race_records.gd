@@ -7,7 +7,8 @@ extends RefCounted
 ## AUTHOR time; GOLD, SILVER and BRONZE are 4 %, 13 % and 30 % slower. The
 ## reference is cached per track and physics version. Ghosts are the best
 ## lap's samples (20 per second) saved as bytes in user://race_ghosts/.
-## Automated test runs never write anything.
+## Automated test runs never write anything. Paint jobs unlock from these
+## records: races finished, wins, Time Trial medals and cup wins.
 
 const PATH := "user://race_records.cfg"
 const GHOST_DIR := "user://race_ghosts/"
@@ -17,6 +18,8 @@ const MEDALS := ["AUTHOR", "GOLD", "SILVER", "BRONZE"]
 const MEDAL_FACTORS := [1.0, 1.04, 1.13, 1.30]
 const MEDAL_COLORS := [Color("#3ae0d8"), Color("#ffc93a"), Color("#d7dde8"), Color("#d08a4e")]
 const GHOST_RATE := 20.0
+## What unlocks each paint job (RaceCar.PAINTS): [kind, count].
+const PAINT_GOALS := [["", 0], ["", 0], ["races", 3], ["wins", 1], ["wins", 5], ["gold", 3], ["author", 1], ["cups", 1]]
 
 static var _cfg: ConfigFile
 
@@ -55,7 +58,83 @@ static func submit_race(track_id: String, time: float, place: int) -> void:
 		_load().set_value("best_race", track_id, time)
 	if place == 1:
 		_load().set_value("wins", track_id, wins(track_id) + 1)
+	_load().set_value("stats", "races", races_done() + 1)
 	_save()
+
+static func add_cup_win() -> void:
+	_load().set_value("stats", "cups", cups_won() + 1)
+	_save()
+
+static func races_done() -> int:
+	return int(_load().get_value("stats", "races", 0))
+
+static func cups_won() -> int:
+	return int(_load().get_value("stats", "cups", 0))
+
+static func total_wins() -> int:
+	var cfg := _load()
+	var n := 0
+	if cfg.has_section("wins"):
+		for id: String in cfg.get_section_keys("wins"):
+			n += int(cfg.get_value("wins", id, 0))
+	return n
+
+## Tracks whose best lap earns medal `best_index` or better (0 AUTHOR, 1 GOLD).
+static func medal_count(best_index: int) -> int:
+	var cfg := _load()
+	var n := 0
+	if cfg.has_section("best_lap"):
+		for id: String in cfg.get_section_keys("best_lap"):
+			var m := cached_medal(id, best_lap(id))
+			if m >= 0 and m <= best_index:
+				n += 1
+	return n
+
+# --- Paint jobs ---------------------------------------------------------------------
+
+## [have, need] towards a paint job.
+static func paint_progress(i: int) -> Vector2i:
+	if i < 0 or i >= PAINT_GOALS.size():
+		return Vector2i(0, 1)
+	var goal: Array = PAINT_GOALS[i]
+	var need := int(goal[1])
+	var have := 0
+	match str(goal[0]):
+		"races": have = races_done()
+		"wins": have = total_wins()
+		"gold": have = medal_count(1)
+		"author": have = medal_count(0)
+		"cups": have = cups_won()
+	return Vector2i(mini(have, need), need)
+
+static func paint_unlocked(i: int) -> bool:
+	var p := paint_progress(i)
+	return p.y == 0 or p.x >= p.y
+
+static func paint_goal(i: int) -> String:
+	if i < 0 or i >= PAINT_GOALS.size():
+		return ""
+	var goal: Array = PAINT_GOALS[i]
+	var n := int(goal[1])
+	match str(goal[0]):
+		"races": return "Finish %d races" % n
+		"wins": return "Win a race" if n == 1 else "Win %d races" % n
+		"gold": return "Earn %d GOLD medals in Time Trial" % n
+		"author": return "Beat an AUTHOR time in Time Trial"
+		"cups": return "Win a 4-race cup"
+	return "Unlocked from the start"
+
+## The garage's paint if it is unlocked (or a test run asked for it), else Factory.
+static func paint_to_use() -> int:
+	var p := clampi(Settings.car_paint, 0, PAINT_GOALS.size() - 1)
+	return p if paint_unlocked(p) or Settings.automated() else 0
+
+static func unlocked_paints() -> Array[int]:
+	var out: Array[int] = []
+	for i in range(PAINT_GOALS.size()):
+		if paint_unlocked(i):
+			out.append(i)
+	return out
 
 ## Medal times [author, gold, silver, bronze] for a track (seconds per lap).
 static func medal_times(track: RaceTrack) -> PackedFloat32Array:

@@ -5,6 +5,9 @@ extends Node2D
 ## are simulated here and reported 30 times a second; the host's RaceServer
 ## receives every report through the Net loopback, like the shooter's
 ## MatchServer. Between races the world is rebuilt in place (change_track).
+## A couch race puts 2-4 players at this machine (RaceLocal) on split
+## screen: each pane is a SubViewport on the same world with its own camera
+## and HUD; the extra players are host-driven guests, like bots.
 
 const MENU := "res://scenes/race_menu.tscn"
 const STATE_INTERVAL := 1.0 / 30.0
@@ -21,7 +24,12 @@ var camera: RaceCamera
 var server: RaceServer
 var cars := {}           # id -> RaceCar
 var bots := {}           # id -> RaceBot (host)
+## Local cars on autopilot (finished, or --bot test runs): id -> RaceBot.
+## Kept apart from `bots` so a player's own car is theirs again next race.
+var _autopilot := {}
 var roster := {}         # id -> {name, color, body, bot, cup}
+## The players at this machine (P1 first); local_car is P1's car.
+var locals: Array[RaceLocal] = []
 var local_car: RaceCar
 var setup := {}
 var phase := RaceServer.Phase.WARMUP
@@ -30,13 +38,7 @@ var race_time := 0.0
 var laps := 3
 var mode := "race"
 var collisions := true
-## This peer's race: lap times, best, finish, medal targets, ghost.
-var my_laps: Array = []
-var my_best := 0.0
-var my_finish := 0.0
-var my_place := 0
 var medals := PackedFloat32Array()
-var spectate_id := -1
 var paused := false
 
 var _state_in := 0.0
@@ -45,18 +47,17 @@ var _reset_pending := {}
 var _inp := CarPhysics.CarInput.new()
 var _clock_offset := 0.0
 var _clock_ready := false
-var _wrong_way := 0.0
-var _wrong_shown := false
-var _final_lap_shown := false
-## Ghost: recording of the current lap and playback of the best.
+## Ghost (Time Trial, P1): recording of the current lap and playback of the best.
 var _rec := PackedVector3Array()
 var _rec_t := 0.0
-var _lap_clock := 0.0
 var _ghost := PackedVector3Array()
 var _ghost_car: GhostCar
 var _elapsed := 0.0
-var _laps_seen := 0
 var _finishes_seen := 0
+## Paint jobs unlocked when the race opened (new ones are announced).
+var _paints_had: Array[int] = []
+## Split screen: [container, subviewport, hud canvas, hud scale] per pane.
+var _panes: Array = []
 var _snaps := 0
 var _music_i := 0
 
@@ -71,6 +72,8 @@ func _ready() -> void:
 	else:
 		setup = welcome.get("setup", {})
 	_apply_setup_rules(setup)
+	_make_locals()
+	_paints_had = RaceRecords.unlocked_paints()
 	_build_world(str(setup.get("track", "greenhill")))
 	camera = RaceCamera.new()
 	add_child(camera)
@@ -79,6 +82,7 @@ func _ready() -> void:
 	hud = RaceHud.new()
 	hud.race = self
 	add_child(hud)
+	_build_views()
 	_music_i = randi() % MUSIC.size()
 	Audio.play_music(MUSIC[_music_i])
 	Input.mouse_mode = Input.MOUSE_MODE_HIDDEN
@@ -87,9 +91,120 @@ func _ready() -> void:
 	Net.session_ended.connect(_on_session_ended)
 	Net.peer_gone.connect(_on_peer_gone)
 	if server != null:
-		server.add_local(Net.local_id, Settings.player_name)
+		var names := PackedStringArray()
+		for i in range(1, locals.size()):
+			names.append("Player %d" % (i + 1))
+		var ids: Array = server.add_local(Net.local_id, Settings.player_name, names)
+		for i in range(ids.size()):
+			locals[i + 1].id = int(ids[i])
+		locals.resize(ids.size() + 1)
 	Net.set_dispatch(true)
-	print("[race] %s on %s (%s, %d laps)" % ["hosting" if Net.is_host() else "joined", track_id, mode, laps])
+	print("[race] %s on %s (%s, %d laps, %d local player%s)" % ["hosting" if Net.is_host() else "joined", track_id, mode, laps, locals.size(), "" if locals.size() == 1 else "s"])
+
+## P1, and on a couch host the guests (Settings.couch_devices, 2-4 devices;
+## Time Trial stays solo).
+func _make_locals() -> void:
+	locals.clear()
+	var devices := Settings.couch_devices
+	if Net.is_host() and mode != "trial" and devices.size() >= 2:
+		for i in range(mini(devices.size(), 4)):
+			locals.append(RaceLocal.new(i, devices[i]))
+	else:
+		locals.append(RaceLocal.new(0, ""))
+	locals[0].id = Net.local_id
+	locals[0].spectate_id = Net.local_id
+
+func is_split() -> bool:
+	return locals.size() > 1
+
+## The local player driving this car, or null.
+func local_of(car: RaceCar) -> RaceLocal:
+	if car == null or car.local_slot < 0 or car.local_slot >= locals.size():
+		return null
+	return locals[car.local_slot]
+
+func is_local_id(id: int) -> bool:
+	return _local_by_id(id) != null
+
+func _local_by_id(id: int) -> RaceLocal:
+	for lv: RaceLocal in locals:
+		if lv.id == id:
+			return lv
+	return null
+
+# --- Split screen -----------------------------------------------------------------------
+
+func _build_views() -> void:
+	if not is_split():
+		locals[0].camera = camera
+		hud.attach(locals[0])
+		return
+	var layer := CanvasLayer.new()
+	layer.layer = 1
+	add_child(layer)
+	var root := Control.new()
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(root)
+	# Each pane listens for its own player; the hidden main view draws nothing.
+	get_viewport().audio_listener_enable_2d = false
+	var k := 0.85 if locals.size() == 2 else 0.62
+	for lv: RaceLocal in locals:
+		var cont := SubViewportContainer.new()
+		cont.stretch = true
+		cont.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		root.add_child(cont)
+		var svp := SubViewport.new()
+		svp.world_2d = get_viewport().world_2d
+		svp.audio_listener_enable_2d = true
+		svp.gui_disable_input = true
+		svp.handle_input_locally = false
+		cont.add_child(svp)
+		var cam := RaceCamera.new()
+		cam.view_scale = 0.84 if locals.size() == 2 else 0.64
+		svp.add_child(cam)
+		cam.make_current()
+		cam.position = track.grid(lv.slot)[0]
+		lv.camera = cam
+		var hl := CanvasLayer.new()
+		hl.layer = 10
+		hl.scale = Vector2(k, k)
+		svp.add_child(hl)
+		var canvas := hud.make_pane(lv)
+		hl.add_child(canvas)
+		_panes.append([cont, svp, canvas, k])
+	hud.attach(null)
+	_layout_panes()
+	get_viewport().size_changed.connect(_layout_panes)
+
+## Two players side by side; three or four in quarters (with three, the
+## fourth quarter shows the whole field).
+static func pane_rects(n: int, sz: Vector2) -> Array[Rect2]:
+	var g := 3.0
+	var out: Array[Rect2] = []
+	var hw := (sz.x - g) * 0.5
+	var hh := (sz.y - g) * 0.5
+	if n == 2:
+		out.append(Rect2(0, 0, hw, sz.y))
+		out.append(Rect2(hw + g, 0, hw, sz.y))
+	else:
+		out.append(Rect2(0, 0, hw, hh))
+		out.append(Rect2(hw + g, 0, hw, hh))
+		out.append(Rect2(0, hh + g, hw, hh))
+		out.append(Rect2(hw + g, hh + g, hw, hh))
+	return out
+
+func _layout_panes() -> void:
+	var sz := get_viewport().get_visible_rect().size
+	var rects := pane_rects(locals.size(), sz)
+	for i in range(_panes.size()):
+		var cont: SubViewportContainer = _panes[i][0]
+		var canvas: Control = _panes[i][2]
+		var k: float = _panes[i][3]
+		cont.position = rects[i].position
+		cont.size = rects[i].size
+		canvas.position = Vector2.ZERO
+		canvas.size = rects[i].size / k
 
 func _exit_tree() -> void:
 	Lan.race_track = ""
@@ -147,17 +262,23 @@ func change_track(id: String) -> void:
 func _make_car(id: int) -> RaceCar:
 	if cars.has(id):
 		return cars[id]
-	var info: Dictionary = roster.get(id, {"name": "?", "color": 0, "body": 0, "bot": false})
-	var car := RaceCar.new().setup(self, id, str(info.name), int(info.color), int(info.body), bool(info.bot))
+	var info: Dictionary = roster.get(id, {"name": "?", "color": 0, "body": 0, "bot": false, "paint": 0})
+	var lv := _local_by_id(id)
+	var car := RaceCar.new()
+	car.local_slot = lv.slot if lv != null else -1
+	car.setup(self, id, str(info.name), int(info.color), int(info.body), bool(info.bot))
+	car.set_look(int(info.color), int(info.body), int(info.get("paint", 0)))
 	car.is_local = id == Net.local_id
 	car.owned = car.is_local or (Net.is_host() and Net.is_bot(id))
 	car.new_track(track, track.grid(0)[2])
 	cars[id] = car
 	add_child(car)
+	if lv != null:
+		lv.car = car
+		lv.spectate_id = id
 	if car.is_local:
 		local_car = car
-		spectate_id = id
-	if car.owned and Net.is_host() and Net.is_bot(id):
+	if car.owned and Net.is_host() and Net.is_bot(id) and lv == null:
 		bots[id] = RaceBot.new(car, Settings.bot_skill)
 	# Warm-up: owned cars drive at once from a free grid box. A host bot
 	# that fills a seat mid-race waits for the next start like a human.
@@ -188,6 +309,10 @@ func _remove_car(id: int) -> void:
 		car.queue_free()
 	cars.erase(id)
 	bots.erase(id)
+	_autopilot.erase(id)
+	var lv := local_of(car)
+	if lv != null:
+		lv.car = null
 	if car == local_car:
 		local_car = null
 
@@ -216,7 +341,7 @@ func reset_car(car: RaceCar) -> void:
 	car.place_at(track.at(s, 0.0), track.angle_at(s), s)
 	car.ghost_time = RESET_GHOST
 	_reset_pending[car.id] = true
-	if car.is_local:
+	if local_of(car) != null:
 		Audio.flat("race_wrong_way", -14.0, 0.0, 1.6)
 
 # --- Simulation ------------------------------------------------------------------------
@@ -227,6 +352,8 @@ func _physics_process(delta: float) -> void:
 		_quit_summary()
 		return
 	var frozen := phase == RaceServer.Phase.COUNTDOWN
+	if is_split():
+		_device_buttons()
 	var others_all: Array = []
 	for car: RaceCar in cars.values():
 		if car.visible:
@@ -262,12 +389,30 @@ func _physics_process(delta: float) -> void:
 		server.tick(delta)
 	_local_checks(delta)
 
+## Split screen: each player's item, reset and horn buttons on their device.
+func _device_buttons() -> void:
+	for lv: RaceLocal in locals:
+		var car := lv.car
+		var item := lv.pressed("item")
+		var reset := lv.pressed("reset")
+		var horn := lv.pressed("horn")
+		if car == null or not car.visible or paused or Settings.bot:
+			continue
+		if item and racing_now():
+			use_item(car)
+		if reset and phase in [RaceServer.Phase.RACING, RaceServer.Phase.WARMUP]:
+			reset_car(car)
+		if horn:
+			send_for(car, [Proto.R_HORN, car.body % 3])
+
 func _input_for(car: RaceCar, dt: float, others: Array) -> CarPhysics.CarInput:
-	if bots.has(car.id) or (car.is_local and (Settings.bot or car.finished or car.flags & RaceCar.F_FINISHED != 0)):
-		var b: RaceBot = bots.get(car.id)
+	var lv := local_of(car)
+	var auto: bool = bots.has(car.id) if lv == null else (Settings.bot or car.finished or car.flags & RaceCar.F_FINISHED != 0)
+	if auto:
+		var b: RaceBot = bots.get(car.id) if lv == null else _autopilot.get(car.id)
 		if b == null:
 			b = RaceBot.new(car, 2 if Settings.bot else 1)
-			bots[car.id] = b
+			_autopilot[car.id] = b
 		var inp := b.think(dt, self, others)
 		if racing_now() and car.item >= 0 and b.item_decision(dt, self, others):
 			use_item(car)
@@ -275,17 +420,17 @@ func _input_for(car: RaceCar, dt: float, others: Array) -> CarPhysics.CarInput:
 			inp.throttle *= 0.6
 		return inp
 	_inp.clear()
-	if paused or hud.blocks_input():
+	if paused or hud.blocks_input() or lv == null:
 		return _inp
-	_inp.throttle = Input.get_action_strength("race_gas")
-	_inp.brake = Input.get_action_strength("race_brake")
-	if Settings.auto_gas and _inp.brake < 0.2:
+	lv.read(_inp)
+	if Settings.auto_gas and lv.slot == 0 and _inp.brake < 0.2:
 		_inp.throttle = 1.0
-	var steer := Input.get_action_strength("race_right") - Input.get_action_strength("race_left")
-	_inp.analog = Pad.using_pad
-	_inp.steer = steer
-	_inp.drift = Input.is_action_pressed("race_drift")
 	return _inp
+
+func _input(event: InputEvent) -> void:
+	var key := event as InputEventKey
+	if key != null and key.keycode == KEY_SHIFT and key.location == KEY_LOCATION_RIGHT:
+		RaceLocal.right_shift = key.pressed
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("pause"):
@@ -293,6 +438,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if paused:
+		return
+	if is_split():
+		if event.is_action_pressed("ui_accept") and server != null and phase == RaceServer.Phase.WARMUP:
+			server.skip_warmup()
 		return
 	if event.is_action_pressed("race_item") and local_car != null and racing_now():
 		use_item(local_car)
@@ -302,15 +451,16 @@ func _unhandled_input(event: InputEvent) -> void:
 		Net.send_to_host([Proto.R_HORN, Settings.car_body % 3])
 	elif event.is_action_pressed("ui_accept") and server != null and phase == RaceServer.Phase.WARMUP:
 		server.skip_warmup()
-	elif event.is_action_pressed("race_spectate_next") and _spectating():
+	elif event.is_action_pressed("race_spectate_next") and spectating(locals[0]):
 		_cycle_spectate(1)
-	elif event.is_action_pressed("race_spectate_prev") and _spectating():
+	elif event.is_action_pressed("race_spectate_prev") and spectating(locals[0]):
 		_cycle_spectate(-1)
 
-func _spectating() -> bool:
-	return local_car == null or not local_car.visible or local_car.flags & RaceCar.F_OUT != 0
+func spectating(lv: RaceLocal) -> bool:
+	return lv.car == null or not lv.car.visible or lv.car.flags & RaceCar.F_OUT != 0
 
 func _cycle_spectate(dir: int) -> void:
+	var lv := locals[0]
 	var ids: Array = []
 	for car: RaceCar in cars.values():
 		if car.visible and car.flags & RaceCar.F_OUT == 0:
@@ -318,8 +468,8 @@ func _cycle_spectate(dir: int) -> void:
 	if ids.is_empty():
 		return
 	ids.sort()
-	var i := ids.find(spectate_id)
-	spectate_id = ids[(i + dir + ids.size()) % ids.size()]
+	var i := ids.find(lv.spectate_id)
+	lv.spectate_id = ids[(i + dir + ids.size()) % ids.size()]
 
 func use_item(car: RaceCar) -> void:
 	if car.item < 0 or car.st.spin > 0.0:
@@ -341,8 +491,9 @@ func use_item(car: RaceCar) -> void:
 		_:
 			car.item = -1
 	send_for(car, [Proto.R_USE, kind, car.st.pos, car.st.rot])
-	if car.is_local:
-		hud.item_used(kind)
+	var lv := local_of(car)
+	if lv != null:
+		hud.item_used(lv)
 
 func hazard_hit(car: RaceCar, kind: int) -> void:
 	if car.shield > 0.0:
@@ -351,8 +502,18 @@ func hazard_hit(car: RaceCar, kind: int) -> void:
 		return
 	CarPhysics.spin_out(car.st, kind == RaceItems.SPIN_ROCKET)
 	Audio.at("race_spin", car.position, -3.0)
-	if car == local_car:
-		camera.add_trauma(0.5)
+	_trauma(car, 0.5)
+
+## Camera shake for whichever local player drives this car.
+func _trauma(car: RaceCar, amount: float) -> void:
+	var lv := local_of(car)
+	if lv != null and lv.camera != null:
+		lv.camera.add_trauma(amount)
+
+func _punch(car: RaceCar, amount: float) -> void:
+	var lv := local_of(car)
+	if lv != null and lv.camera != null:
+		lv.camera.punch(amount)
 
 func _update_rubber_bands() -> void:
 	if not racing_now() or laps <= 0 or mode != "race":
@@ -365,40 +526,37 @@ func _update_rubber_bands() -> void:
 		return
 	for id: int in bots:
 		var car: RaceCar = cars.get(id)
-		if car == null or car.is_local:
+		if car == null or car.local_slot >= 0:
 			continue
 		var mine := car.tracker.distance()
 		(bots[id] as RaceBot).update_rubber(best_human - mine, mine / maxf(1.0, laps * track.length))
 
-## The local car's own checks: wrong way, final lap call, ghost recording.
+## Each local car's own checks: lap clock, wrong way, ghost recording (P1).
 func _local_checks(delta: float) -> void:
-	if local_car == null or not local_car.visible:
-		return
-	var car := local_car
-	if racing_now() and not car.finished:
-		_lap_clock += delta
+	for lv: RaceLocal in locals:
+		var car := lv.car
+		if car == null or not car.visible or not racing_now() or car.finished:
+			continue
+		lv.lap_clock += delta
 		var against := track.tangent_at(car.tracker.s).dot(car.st.vel) < -60.0
-		_wrong_way = _wrong_way + delta if against else maxf(0.0, _wrong_way - delta * 2.0)
-		if _wrong_way > 1.0 and not _wrong_shown:
-			_wrong_shown = true
+		lv.wrong_way = lv.wrong_way + delta if against else maxf(0.0, lv.wrong_way - delta * 2.0)
+		if lv.wrong_way > 1.0 and not lv.wrong_shown:
+			lv.wrong_shown = true
 			Audio.flat("race_wrong_way", -6.0)
-		elif _wrong_way <= 0.0:
-			_wrong_shown = false
-		if mode == "trial":
+		elif lv.wrong_way <= 0.0:
+			lv.wrong_shown = false
+		if mode == "trial" and lv.slot == 0:
 			_rec_t += delta
 			if _rec_t >= 1.0 / RaceRecords.GHOST_RATE:
 				_rec_t -= 1.0 / RaceRecords.GHOST_RATE
 				_rec.append(Vector3(car.st.pos.x, car.st.pos.y, car.st.rot))
 	_ghost_step()
 
-func wrong_way() -> bool:
-	return _wrong_way > 1.0
-
 func _ghost_step() -> void:
 	if _ghost.is_empty() or mode != "trial" or not racing_now() or local_car == null or local_car.tracker.crossings < 1:
 		_ghost_car.visible = false
 		return
-	var f := _lap_clock * RaceRecords.GHOST_RATE
+	var f := locals[0].lap_clock * RaceRecords.GHOST_RATE
 	var i := int(f)
 	if i >= _ghost.size() - 1:
 		_ghost_car.visible = false
@@ -418,7 +576,7 @@ func restart_trial() -> void:
 	local_car.place_at(g[0], g[1], g[2])
 	local_car.ghost_time = 0.3
 	_reset_pending[local_car.id] = true
-	_lap_clock = 0.0
+	locals[0].lap_clock = 0.0
 	_rec.clear()
 
 # --- Messages -------------------------------------------------------------------------
@@ -431,10 +589,11 @@ func _on_message(from: int, msg: Array) -> void:
 	match kind:
 		Proto.WELCOME: _on_welcome(msg[3])
 		Proto.JOINED:
-			roster[int(msg[1])] = {"name": str(msg[2]), "color": int(msg[3]), "body": 0, "bot": bool(msg[4]), "cup": 0}
+			roster[int(msg[1])] = {"name": str(msg[2]), "color": int(msg[3]), "body": 0, "bot": bool(msg[4]), "cup": 0, "paint": 0}
 			if phase == RaceServer.Phase.WARMUP or (Net.is_host() and Net.is_bot(int(msg[1]))):
 				_make_car(int(msg[1]))
-			hud.feed("%s joined" % str(msg[2]), Player.COLORS[clampi(int(msg[3]), 0, 7)])
+			if not bool(msg[4]):
+				hud.feed("%s joined" % str(msg[2]), Player.COLORS[clampi(int(msg[3]), 0, 7)])
 		Proto.LEFT:
 			var id := int(msg[1])
 			if roster.has(id) and not bool(roster[id].bot):
@@ -446,15 +605,16 @@ func _on_message(from: int, msg: Array) -> void:
 			if roster.has(id):
 				roster[id].color = int(msg[2])
 				roster[id].body = int(msg[3])
+				roster[id].paint = int(msg[4])
 			if cars.has(id):
-				(cars[id] as RaceCar).set_look(int(msg[2]), int(msg[3]))
+				(cars[id] as RaceCar).set_look(int(msg[2]), int(msg[3]), int(msg[4]))
 		Proto.R_SNAP: _on_snap(msg)
 		Proto.R_FLOW: _on_flow(int(msg[1]), float(msg[2]))
 		Proto.R_SETUP: _on_setup(msg[1])
 		Proto.R_LAP: _on_lap(int(msg[1]), int(msg[2]), float(msg[3]), float(msg[4]))
 		Proto.R_FINISH: _on_finish(int(msg[1]), int(msg[2]), float(msg[3]), float(msg[4]))
 		Proto.R_RESULTS:
-			_record_result()
+			_record_result(msg[2])
 			hud.show_results(msg[1], msg[2])
 		Proto.R_VOTES: hud.show_votes(msg[1], msg[2])
 		Proto.R_BOX: items.on_box(int(msg[1]), bool(msg[2]))
@@ -462,7 +622,7 @@ func _on_message(from: int, msg: Array) -> void:
 			if local_car != null:
 				local_car.item = int(msg[1])
 				local_car.item_count = 3 if local_car.item == RaceItems.TRIPLE else 1
-				hud.item_rolled(local_car.item)
+				hud.item_rolled(locals[0], local_car.item)
 		Proto.R_FX: _on_fx(msg)
 		Proto.R_SPIN: _on_spin(int(msg[1]), int(msg[2]), int(msg[3]))
 		Proto.R_GONE: items.on_gone(int(msg[1]), msg[2])
@@ -480,6 +640,9 @@ func _on_bot_message(id: int, msg: Array) -> void:
 	if int(msg[0]) == Proto.R_ITEM:
 		car.item = int(msg[1])
 		car.item_count = 3 if car.item == RaceItems.TRIPLE else 1
+		var lv := local_of(car)
+		if lv != null:
+			hud.item_rolled(lv, car.item)
 
 func _on_welcome(state: Dictionary) -> void:
 	setup = state.get("setup", setup)
@@ -489,7 +652,7 @@ func _on_welcome(state: Dictionary) -> void:
 		_build_world(tid)
 	for row: Array in state.get("roster", []):
 		var id := int(row[0])
-		roster[id] = {"name": str(row[1]), "color": int(row[2]), "body": int(row[3]), "bot": bool(row[4]), "cup": int(row[6])}
+		roster[id] = {"name": str(row[1]), "color": int(row[2]), "body": int(row[3]), "bot": bool(row[4]), "cup": int(row[6]), "paint": int(row[7]) if row.size() > 7 else 0}
 	var boxes: Array = state.get("boxes", [])
 	for b in range(mini(boxes.size(), items.box_ready.size())):
 		items.box_ready[b] = bool(boxes[b])
@@ -506,7 +669,7 @@ func _on_welcome(state: Dictionary) -> void:
 				_make_car(id)
 	if local_car == null and phase != RaceServer.Phase.WARMUP:
 		hud.banner("Race in progress: you join the next one", UiTheme.ACCENT_2)
-	Net.send_to_host([Proto.R_LOOK, Settings.color_pref, Settings.car_body])
+	Net.send_to_host([Proto.R_LOOK, Settings.color_pref, Settings.car_body, RaceRecords.paint_to_use()])
 	hud.rebuild()
 
 func _on_snap(msg: Array) -> void:
@@ -529,8 +692,9 @@ func _on_snap(msg: Array) -> void:
 			car = _make_car(id)
 		car.visible = true
 		car.apply_row(row, rtt * 0.5 + 0.017)
-		if car == local_car:
-			my_place = car.place
+		var lv := local_of(car)
+		if lv != null:
+			lv.place = car.place
 
 func _on_flow(p: int, left: float) -> void:
 	var old := phase
@@ -544,7 +708,8 @@ func _on_flow(p: int, left: float) -> void:
 		RaceServer.Phase.RACING:
 			Audio.flat("race_beep_go", -2.0)
 			hud.go()
-			_lap_clock = 0.0
+			for lv: RaceLocal in locals:
+				lv.lap_clock = 0.0
 			_rec.clear()
 			for car: RaceCar in owned_cars():
 				car.ghost_time = 2.5 if collisions else 9999.0
@@ -560,11 +725,8 @@ func _on_setup(s: Dictionary) -> void:
 	_apply_setup_rules(s)
 	change_track(str(s.get("track", track_id)))
 	items.reset_track()
-	my_laps.clear()
-	my_best = 0.0
-	my_finish = 0.0
-	_final_lap_shown = false
-	_laps_seen = 0
+	for lv: RaceLocal in locals:
+		lv.reset_race()
 	var grid: PackedInt32Array = s.get("grid", PackedInt32Array())
 	for id: int in grid:
 		if roster.has(id) and not cars.has(id):
@@ -582,8 +744,9 @@ func _on_setup(s: Dictionary) -> void:
 			car.tracker.crossings = 0
 			car.ghost_time = 0.0
 			car.visible = grid.has(car.id)
-	if local_car != null:
-		spectate_id = local_car.id
+	for lv: RaceLocal in locals:
+		if lv.car != null:
+			lv.spectate_id = lv.car.id
 	if collisions == false:
 		for car: RaceCar in owned_cars():
 			car.ghost_time = 9999.0
@@ -597,24 +760,28 @@ func _on_lap(id: int, lap: int, lap_time: float, best: float) -> void:
 	if car == null:
 		return
 	car.lap = lap
-	if car != local_car:
+	var lv := local_of(car)
+	if lv == null:
 		return
-	_laps_seen += 1
-	var prev_best := my_best
-	my_laps.append(lap_time)
-	my_best = best
-	_lap_clock = 0.0
-	var pb := RaceRecords.submit_lap(track_id, lap_time) if not Net.is_client() or true else false
-	if mode == "trial":
+	lv.laps_seen += 1
+	var prev_best := lv.best
+	lv.laps.append(lap_time)
+	lv.best = best
+	lv.lap_clock = 0.0
+	# Records and ghosts are P1's (this machine's owner).
+	var pb := RaceRecords.submit_lap(track_id, lap_time) if lv.slot == 0 else false
+	if mode == "trial" and lv.slot == 0:
 		if pb and _rec.size() > 10:
 			RaceRecords.save_ghost(track_id, _rec)
 			_ghost = _rec.duplicate()
 		_rec.clear()
-	hud.lap_done(lap, lap_time, prev_best, pb)
-	if laps > 0 and lap == laps and not _final_lap_shown:
-		_final_lap_shown = true
+	hud.lap_done(lv, lap, lap_time, prev_best, pb)
+	if pb and mode == "trial":
+		_check_unlocks()
+	if laps > 0 and lap == laps and not lv.final_lap_shown:
+		lv.final_lap_shown = true
 		Audio.flat("race_final_lap", -3.0)
-		hud.big("FINAL LAP", UiTheme.ACCENT_2)
+		hud.big_for(lv, "FINAL LAP", UiTheme.ACCENT_2)
 	elif laps <= 0 or lap <= laps:
 		Audio.flat("race_best_lap" if pb else "race_lap", -4.0)
 
@@ -627,15 +794,34 @@ func _on_finish(id: int, place: int, time: float, best: float) -> void:
 	_finishes_seen += 1
 	fx.confetti(car.position)
 	hud.feed("%s finished %s" % [car.pname, RaceHud.ordinal(place)], car.color)
-	if car == local_car:
-		my_finish = time
-		my_place = place
+	var lv := local_of(car)
+	if lv != null:
+		lv.finish = time
+		lv.place = place
 		Audio.flat("race_finish" if place <= 3 else "race_finish_lose", -2.0)
-		hud.finished(place, time, best)
-		RaceRecords.submit_race(track_id, time, place)
+		hud.finished(lv, place, time)
+		if lv.slot == 0:
+			RaceRecords.submit_race(track_id, time, place)
+			_check_unlocks()
 
-func _record_result() -> void:
-	pass
+## A cup won by P1 counts towards the Gold Leaf paint.
+func _record_result(cup_standings: Array) -> void:
+	var rounds := int(setup.get("rounds", 1))
+	if rounds > 1 and int(setup.get("round", 1)) >= rounds and not cup_standings.is_empty():
+		if int(cup_standings[0][0]) == Net.local_id:
+			RaceRecords.add_cup_win()
+	_check_unlocks()
+
+## Announces paint jobs this race unlocked (records are P1's).
+func _check_unlocks() -> void:
+	var now := RaceRecords.unlocked_paints()
+	for p: int in now:
+		if not _paints_had.has(p):
+			var paint_name: String = RaceCar.PAINTS[p]
+			hud.big_for(locals[0], "NEW PAINT: %s" % paint_name.to_upper(), UiTheme.ACCENT_2, 2.6)
+			hud.feed("%s paint unlocked: pick it in the GARAGE" % paint_name, UiTheme.ACCENT_2)
+			Audio.flat("race_best_lap", -4.0)
+	_paints_had = now
 
 func _on_fx(msg: Array) -> void:
 	var kind := int(msg[1])
@@ -666,13 +852,13 @@ func _on_spin(victim: int, by: int, kind: int) -> void:
 		Audio.at("race_rocket_hit", car.position, -1.0)
 		if car.owned:
 			hazard_hit(car, kind)
-		if car == local_car:
-			camera.add_trauma(0.8)
+		_trauma(car, 0.8)
 	if who != null and who != car:
 		var what := "rocketed" if kind == RaceItems.SPIN_ROCKET else "oiled"
 		hud.feed("%s %s %s" % [who.pname, what, car.pname], who.color)
-		if who == local_car:
-			hud.big("GOTCHA!", UiTheme.ACCENT_2, false)
+		var lv := local_of(who)
+		if lv != null:
+			hud.big_for(lv, "GOTCHA!", UiTheme.ACCENT_2)
 
 func _on_out(id: int, value: int) -> void:
 	if id < 0:
@@ -686,8 +872,9 @@ func _on_out(id: int, value: int) -> void:
 	car.ghost_time = 9999.0
 	Audio.flat("race_knockout", -3.0)
 	hud.feed("%s is knocked out (%s)" % [car.pname, RaceHud.ordinal(value)], UiTheme.ACCENT)
-	if car == local_car:
-		hud.big("KNOCKED OUT", UiTheme.ACCENT)
+	var lv := local_of(car)
+	if lv != null:
+		hud.big_for(lv, "KNOCKED OUT", UiTheme.ACCENT)
 
 func _on_peer_gone(id: int) -> void:
 	if server != null:
@@ -724,12 +911,21 @@ func car_fx_tick(car: RaceCar, _dt: float, sliding: bool, lateral: float) -> voi
 		fx.add(car.position + r * randf_range(-20, 20), -car.forward() * 300.0 + car.st.vel, 0.2, 2.0, Color(1, 1, 1, 0.6), 1.0, 1.0)
 
 func _on_screen(p: Vector2) -> bool:
-	return camera.position.distance_squared_to(p) < 1400.0 * 1400.0
+	for lv: RaceLocal in locals:
+		if lv.camera != null and lv.camera.position.distance_squared_to(p) < 1400.0 * 1400.0:
+			return true
+	return false
+
+func cast_vote(option: int) -> void:
+	Net.send_to_host([Proto.R_VOTE, option])
+	# Couch guests go along with P1's pick.
+	for lv: RaceLocal in locals:
+		if lv.slot > 0 and lv.id != 0:
+			Net.send_from(lv.id, [Proto.R_VOTE, option])
 
 func fx_boost(car: RaceCar) -> void:
-	Audio.at("race_boost", car.position, -3.0 if car.is_local else -8.0)
-	if car.is_local:
-		camera.punch(-0.05)
+	Audio.at("race_boost", car.position, -3.0 if car.local_slot >= 0 else -8.0)
+	_punch(car, -0.05)
 
 func fx_jump(car: RaceCar) -> void:
 	Audio.at("race_jump", car.position, -4.0)
@@ -737,41 +933,38 @@ func fx_jump(car: RaceCar) -> void:
 func fx_land(car: RaceCar) -> void:
 	Audio.at("race_land", car.position, -3.0)
 	fx.burst(car.position, 10, 160.0, 0.5, 7.0, Color(0.8, 0.75, 0.65, 0.6))
-	if car.is_local:
-		camera.add_trauma(0.25)
+	_trauma(car, 0.25)
 
 func fx_slip(car: RaceCar) -> void:
-	if car.is_local:
+	if car.local_slot >= 0:
 		Audio.flat("race_slipstream", -6.0)
 
 func fx_miniturbo(car: RaceCar, level: int) -> void:
-	Audio.at("race_miniturbo", car.position, -2.0 if car.is_local else -8.0)
+	Audio.at("race_miniturbo", car.position, -2.0 if car.local_slot >= 0 else -8.0)
 	var c: Color = [Color("#4ad8ff"), Color("#ffa02a"), Color("#d05cff")][clampi(level - 1, 0, 2)]
 	fx.burst(car.position - car.forward() * 20.0, 10 + level * 4, 260.0, 0.35, 3.5, c, 1.2, car.st.rot + PI)
-	if car.is_local:
-		camera.punch(-0.03 * level)
+	_punch(car, -0.03 * level)
 
 func fx_drift_level(car: RaceCar, level: int) -> void:
-	if car.is_local:
+	if car.local_slot >= 0:
 		Audio.flat("race_drift_charge_%d" % clampi(level, 1, 3), -6.0)
 
 func fx_wall(car: RaceCar, impact: float) -> void:
 	Audio.at("race_wall", car.position, clampf(-14.0 + impact / 40.0, -14.0, 0.0))
 	fx.burst(car.position, int(clampf(impact / 25.0, 4.0, 18.0)), 260.0, 0.3, 2.5, Color(1.0, 0.85, 0.4))
-	if car.is_local:
-		camera.add_trauma(clampf(impact / 900.0, 0.05, 0.45))
+	_trauma(car, clampf(impact / 900.0, 0.05, 0.45))
 
 func fx_bump(car: RaceCar, other: RaceCar, impact: float) -> void:
 	var mid := (car.position + other.position) * 0.5
 	Audio.at("race_bump", mid, clampf(-12.0 + impact / 40.0, -12.0, 0.0))
 	fx.burst(mid, 6, 200.0, 0.25, 2.5, Color(1, 1, 1, 0.9))
-	if car.is_local:
-		camera.add_trauma(clampf(impact / 800.0, 0.05, 0.4))
+	_trauma(car, clampf(impact / 800.0, 0.05, 0.4))
 
 func fx_box(pos: Vector2, car: RaceCar) -> void:
 	fx.burst(pos, 16, 260.0, 0.45, 4.0, Color.from_hsv(randf(), 0.5, 1.0))
-	if car.is_local:
-		hud.item_rolling()
+	var lv := local_of(car)
+	if lv != null:
+		hud.item_rolling(lv)
 
 func fx_rocket_trail(a: Vector2, _b: Vector2) -> void:
 	if randf() < 0.7:
@@ -787,13 +980,20 @@ func _process(delta: float) -> void:
 		phase_left = maxf(0.0, phase_left - delta)
 	elif phase == RaceServer.Phase.RACING and (mode == "trial" or phase_left > 0.0):
 		phase_left = maxf(0.0, phase_left - delta)
-	var target: RaceCar = cars.get(spectate_id)
-	if target == null or not target.visible:
-		target = _leader()
-		if target != null:
-			spectate_id = target.id
-	if target != null:
-		camera.follow(target, delta)
+	for lv: RaceLocal in locals:
+		var target: RaceCar = cars.get(lv.spectate_id)
+		if lv.car != null and lv.car.visible and lv.car.flags & RaceCar.F_OUT == 0:
+			target = lv.car
+		elif target == null or not target.visible:
+			target = _leader()
+			if target != null:
+				lv.spectate_id = target.id
+		if target != null and lv.camera != null:
+			lv.camera.follow(target, delta)
+	if is_split():
+		# The main view sits under the panes: park its camera off the map
+		# so it draws (almost) nothing.
+		camera.position = Vector2(-1.0e6, -1.0e6)
 	if phase == RaceServer.Phase.COUNTDOWN:
 		_countdown_beeps()
 
@@ -831,9 +1031,12 @@ func standings() -> Array:
 
 func _quit_summary() -> void:
 	Settings.quit_after = 0.0
-	var line := "[race-summary] id %d track %s mode %s phase %d snaps %d laps_seen %d finishes_seen %d place %d best %.2f dropped %d" % [
-		Net.local_id, track_id, mode, phase, _snaps, _laps_seen, _finishes_seen, my_place, my_best, Net.dropped_messages]
+	var line := "[race-summary] id %d track %s mode %s phase %d snaps %d laps_seen %d finishes_seen %d place %d best %.2f dropped %d fps %d" % [
+		Net.local_id, track_id, mode, phase, _snaps, locals[0].laps_seen, _finishes_seen, locals[0].place, locals[0].best, Net.dropped_messages, Engine.get_frames_per_second()]
 	print(line)
+	for lv: RaceLocal in locals:
+		if lv.slot > 0:
+			print("[race-guest] P%d %s id %d laps_seen %d place %d best %.2f finish %.2f" % [lv.slot + 1, lv.device, lv.id, lv.laps_seen, lv.place, lv.best, lv.finish])
 	if server != null:
 		print("[race-host-summary] " + server.summary())
 	var places: Array = []

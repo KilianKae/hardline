@@ -29,6 +29,9 @@ const F_SLIP := 2048
 const F_RESET := 4096     # put back on the road this update (host allows the jump)
 const F_LEVEL_SHIFT := 13 # drift spark level in bits 13-14
 const BODIES := ["Racer", "Buggy", "Coupe", "Truck"]
+## Paint jobs, unlocked by playing (RaceRecords.paint_unlocked).
+const PAINTS := ["Factory", "Twin Stripes", "Two-Tone", "Chequered", "Flames", "Lightning", "Neon Glow", "Gold Leaf"]
+const GOLD := Color("#e6b43c")
 const ENGINE_DB := -9.0
 
 var race: Node  # race.gd
@@ -37,9 +40,12 @@ var pname := ""
 var color_index := 0
 var color := Color.WHITE
 var body := 0
+var paint := 0
 var bot := false
 var owned := false
 var is_local := false
+## This machine's player number (0 = P1), -1 for everyone else.
+var local_slot := -1
 var st := CarPhysics.CarState.new()
 var tracker: RaceTrack.Tracker
 var flags := 0
@@ -89,10 +95,12 @@ func setup(r: Node, car_id: int, car_name: String, col: int, body_kind: int, is_
 	_font = UiTheme.bold_font()
 	return self
 
-func set_look(col: int, body_kind: int) -> void:
+func set_look(col: int, body_kind: int, paint_job := -1) -> void:
 	color_index = clampi(col, 0, Player.COLORS.size() - 1)
 	color = Player.COLORS[color_index]
 	body = clampi(body_kind, 0, BODIES.size() - 1)
+	if paint_job >= 0:
+		paint = clampi(paint_job, 0, PAINTS.size() - 1)
 	queue_redraw()
 
 func _ready() -> void:
@@ -341,7 +349,7 @@ func _process(delta: float) -> void:
 		var rev := clampf(sp / CarPhysics.MAX_SPEED, 0.0, 1.35)
 		var gear := fmod(rev * 3.2, 1.0) * 0.18
 		_engine.pitch_scale = 0.72 + rev * 1.35 + gear
-		_engine.volume_db = ENGINE_DB + (4.0 if is_local else 0.0) - (8.0 if flags & F_OUT != 0 else 0.0)
+		_engine.volume_db = ENGINE_DB + (4.0 if local_slot >= 0 else 0.0) - (8.0 if flags & F_OUT != 0 else 0.0)
 	if _skid != null and _skid.playing:
 		var want := -80.0
 		if sliding and sp > 120.0:
@@ -379,14 +387,14 @@ func _draw() -> void:
 		var pulse := 0.5 + 0.5 * sin(_t * 8.0)
 		draw_circle(Vector2.ZERO, 34.0, Color(0.4, 0.8, 1.0, 0.12 + 0.06 * pulse))
 		draw_arc(Vector2.ZERO, 34.0, 0, TAU, 32, Color(0.6, 0.9, 1.0, 0.7), 3.0)
-	# Name tag (others only).
-	if race != null and not is_local and _font != null and flags & F_OUT == 0:
+	# Name tag (others only; split screen tags every car).
+	if race != null and (local_slot < 0 or race.is_split()) and _font != null and flags & F_OUT == 0:
 		var tag := pname
 		var w := _font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
 		var at := Vector2(-w * 0.5, -36.0)
 		draw_string_outline(_font, at, tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 4, Color(0, 0, 0, 0.7))
 		draw_string(_font, at, tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, color.lightened(0.25))
-	elif is_local and ghost_time > 0.0:
+	elif local_slot >= 0 and ghost_time > 0.0:
 		draw_arc(Vector2.ZERO, 30.0, 0, TAU * ghost_time / 1.5, 24, Color(1, 1, 1, 0.6), 3.0)
 
 func _rounded(r: Rect2, radius: float, col: Color) -> void:
@@ -395,6 +403,53 @@ func _rounded(r: Rect2, radius: float, col: Color) -> void:
 	sb.set_corner_radius_all(int(radius))
 	sb.anti_aliasing = true
 	draw_style_box(sb, r)
+
+## The paint job over the body's colour (r: the body's flat top).
+func _paint(a: float, r: Rect2) -> void:
+	var white := Color(1, 1, 1, 0.85 * a)
+	match paint:
+		1:  # Twin Stripes, nose to tail.
+			draw_rect(Rect2(r.position.x, -r.size.y * 0.22 - 1.0, r.size.x, 2.0), white)
+			draw_rect(Rect2(r.position.x, r.size.y * 0.22 - 1.0, r.size.x, 2.0), white)
+		2:  # Two-Tone: a dark tail.
+			draw_rect(Rect2(r.position.x, r.position.y, r.size.x * 0.42, r.size.y), Color(color.darkened(0.55), a))
+			draw_line(Vector2(r.position.x + r.size.x * 0.42, r.position.y), Vector2(r.position.x + r.size.x * 0.42, r.end.y), white, 1.5)
+		3:  # Chequered tail.
+			var cell := maxf(3.0, r.size.y / 4.0)
+			var x := r.position.x
+			var col_i := 0
+			while x < r.position.x + r.size.x * 0.4:
+				var y := r.position.y
+				var row_i := 0
+				while y < r.end.y - 0.1:
+					var hgt := minf(cell, r.end.y - y)
+					var dark := (col_i + row_i) % 2 == 0
+					draw_rect(Rect2(x, y, cell, hgt), Color(0.05, 0.05, 0.06, 0.85 * a) if dark else white)
+					y += cell
+					row_i += 1
+				x += cell
+				col_i += 1
+		4:  # Flames licking back from the nose.
+			var nose := r.end.x - 1.0
+			for k in range(3):
+				var y := lerpf(r.position.y + r.size.y * 0.2, r.end.y - r.size.y * 0.2, k / 2.0)
+				var reach := r.size.x * (0.55 if k == 1 else 0.42)
+				var w := r.size.y * 0.16
+				draw_colored_polygon(PackedVector2Array([Vector2(nose, y - w), Vector2(nose - reach, y), Vector2(nose, y + w)]), Color(1.0, 0.45, 0.08, 0.95 * a))
+				draw_colored_polygon(PackedVector2Array([Vector2(nose, y - w * 0.5), Vector2(nose - reach * 0.6, y), Vector2(nose, y + w * 0.5)]), Color(1.0, 0.9, 0.3, a))
+		5:  # Lightning bolts down both flanks.
+			for side: float in [-1.0, 1.0]:
+				var y0 := side * (r.size.y * 0.5 - 1.6)
+				var y1 := side * (r.size.y * 0.5 - 4.0)
+				var pts := PackedVector2Array()
+				var n := 6
+				for k in range(n + 1):
+					pts.append(Vector2(lerpf(r.end.x - 2.0, r.position.x + 2.0, k / float(n)), y0 if k % 2 == 0 else y1))
+				draw_polyline(pts, Color(1.0, 0.92, 0.25, a), 1.8)
+		6:  # Neon Glow: a bright rim.
+			draw_rect(r.grow(-0.5), Color(color.lightened(0.55), 0.9 * a), false, 1.2)
+		7:  # Gold Leaf: a shine across the body.
+			draw_colored_polygon(PackedVector2Array([Vector2(r.position.x + r.size.x * 0.55, r.position.y), Vector2(r.position.x + r.size.x * 0.68, r.position.y), Vector2(r.position.x + r.size.x * 0.48, r.end.y), Vector2(r.position.x + r.size.x * 0.35, r.end.y)]), Color(1, 1, 0.9, 0.45 * a))
 
 func _wheel(at: Vector2, steer: float, size: Vector2, a: float) -> void:
 	var tr := Transform2D(steer, at)
@@ -407,8 +462,14 @@ func _wheel(at: Vector2, steer: float, size: Vector2, a: float) -> void:
 		draw_line(tr * Vector2(x, -size.y), tr * Vector2(x, size.y), Color(0.3, 0.3, 0.34, a), 1.5)
 
 func _draw_body(a: float) -> void:
-	var c := Color(color, a)
-	var dark := Color(color.darkened(0.45), a)
+	var base := GOLD if paint == 7 else color
+	var c := Color(base, a)
+	var dark := Color(base.darkened(0.45), a)
+	if paint == 6:
+		# Neon Glow: an underglow in the car's colour.
+		var pulse := 0.75 + 0.25 * sin(_t * 5.0)
+		draw_circle(Vector2.ZERO, 30.0, Color(color, 0.10 * a * pulse))
+		draw_circle(Vector2.ZERO, 22.0, Color(color.lightened(0.3), 0.16 * a * pulse))
 	var glass := Color(0.12, 0.16, 0.24, 0.92 * a)
 	var steer := st.steer * 0.45
 	var lights := Color(1, 0.15, 0.1, a) if flags & F_BRAKE != 0 else Color(0.5, 0.08, 0.06, a)
@@ -420,6 +481,7 @@ func _draw_body(a: float) -> void:
 			_wheel(Vector2(-13, 14), 0.0, Vector2(8, 5.5), a)
 			draw_colored_polygon(PackedVector2Array([Vector2(22, -5), Vector2(22, 5), Vector2(-18, 9), Vector2(-20, -9)]), dark)
 			draw_colored_polygon(PackedVector2Array([Vector2(20, -4), Vector2(20, 4), Vector2(-16, 7.5), Vector2(-18, -7.5)]), c)
+			_paint(a, Rect2(-16, -3.5, 34, 7))
 			draw_circle(Vector2(-3, 0), 6.5, Color(0.1, 0.1, 0.12, a))
 			draw_circle(Vector2(-3, 0), 4.0, c.lightened(0.3))
 			draw_line(Vector2(6, -9), Vector2(6, 9), Color(0.85, 0.85, 0.9, a), 2.5)
@@ -431,6 +493,7 @@ func _draw_body(a: float) -> void:
 			_wheel(Vector2(-13, 11), 0.0, Vector2(5.5, 3.5), a)
 			_rounded(Rect2(-22, -11.5, 45, 23), 10.0, dark)
 			_rounded(Rect2(-21, -10.5, 43, 21), 9.0, c)
+			_paint(a, Rect2(-18, -8.5, 38, 17))
 			_rounded(Rect2(-8, -8.5, 18, 17), 6.0, glass)
 			_rounded(Rect2(-4, -7, 8, 14), 3.0, c.lightened(0.15))
 			draw_line(Vector2(-21, -6), Vector2(-21, 6), lights, 3.0)
@@ -441,6 +504,7 @@ func _draw_body(a: float) -> void:
 			_wheel(Vector2(-14, 12), 0.0, Vector2(6, 4), a)
 			draw_rect(Rect2(-24, -12.5, 49, 25), dark)
 			draw_rect(Rect2(-23, -11.5, 47, 23), c)
+			_paint(a, Rect2(-22, -10.5, 45, 21))
 			draw_rect(Rect2(4, -10, 13, 20), glass)
 			draw_rect(Rect2(-21, -9, 20, 18), c.darkened(0.25))
 			draw_line(Vector2(-21, -5), Vector2(-3, -5), Color(0, 0, 0, 0.25 * a), 1.5)
@@ -455,6 +519,7 @@ func _draw_body(a: float) -> void:
 			draw_colored_polygon(outline, dark)
 			var inner := PackedVector2Array([Vector2(23.5, -3.2), Vector2(23.5, 3.2), Vector2(11, 9), Vector2(-19, 9.3), Vector2(-19.5, -9.3), Vector2(11, -9)])
 			draw_colored_polygon(inner, c)
+			_paint(a, Rect2(-19, -8.2, 40, 16.4))
 			draw_colored_polygon(PackedVector2Array([Vector2(9, -7), Vector2(9, 7), Vector2(-5, 7.5), Vector2(-5, -7.5)]), glass)
 			draw_rect(Rect2(-23, -12, 4, 24), dark)
 			draw_line(Vector2(23, 0), Vector2(-19, 0), Color(1, 1, 1, 0.55 * a), 3.0)

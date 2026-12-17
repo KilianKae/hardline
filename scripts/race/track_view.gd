@@ -111,6 +111,11 @@ func _band(n: Node2D, d0: float, d1: float, col: Color, i0 := 0, i1 := -1) -> vo
 		# a quad that folds over on the inside of a tight corner still draws.
 		n.draw_primitive(PackedVector2Array([pa + ra * d0, pb + rb * d0, pb + rb * d1, pa + ra * d1]), PackedColorArray([col]), PackedVector2Array())
 
+## A quad as two triangles: no triangulation, so one that folds over on
+## the inside of a tight corner still draws (and draws no error).
+func _quad(n: Node2D, pts: PackedVector2Array, col: Color) -> void:
+	n.draw_primitive(pts, PackedColorArray([col]), PackedVector2Array())
+
 func _edge(i: int, d: float) -> Vector2:
 	var k := i % track.count
 	return track.pts[k] + track.rights[k] * d
@@ -175,7 +180,7 @@ func _draw_road(n: Node2D) -> void:
 		for side: float in [-1.0, 1.0]:
 			var d0 := side * hw
 			var d1 := side * (hw + 16.0)
-			n.draw_colored_polygon(PackedVector2Array([_edge(a, d0), _edge(b, d0), _edge(b, d1), _edge(a, d1)]), col)
+			_quad(n, PackedVector2Array([_edge(a, d0), _edge(b, d0), _edge(b, d1), _edge(a, d1)]), col)
 	# Barriers: a dark band with alternating blocks.
 	var wall := hw + track.runoff
 	var bar := color(pal, "barrier")
@@ -185,7 +190,7 @@ func _draw_road(n: Node2D) -> void:
 			var d0 := side * wall
 			var d1 := side * (wall + 14.0)
 			var col := bar_b if (i / 3) % 2 == 0 else bar
-			n.draw_colored_polygon(PackedVector2Array([_edge(i, d0), _edge(i + 1, d0), _edge(i + 1, d1), _edge(i, d1)]), col)
+			_quad(n, PackedVector2Array([_edge(i, d0), _edge(i + 1, d0), _edge(i + 1, d1), _edge(i, d1)]), col)
 			n.draw_line(_edge(i, side * (wall + 15.0)), _edge(i + 1, side * (wall + 15.0)), Color(0, 0, 0, 0.35), 4.0)
 	# Start line: a chequered strip across the road, grid boxes behind it.
 	var cells := 12

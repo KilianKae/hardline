@@ -6,6 +6,9 @@ extends CanvasLayer
 ## slot and its roulette, the speedometer with boost and drift charge,
 ## countdown lights, callouts (GO, FINAL LAP, WRONG WAY...), the event feed,
 ## the warm-up banner, results, the track vote and the Time Trial medals.
+## Split screen: each local player's pane gets its own HudCanvas (place,
+## clock, item, speed, standings, minimap, callouts) and the full-screen one
+## keeps only the shared screens (warm-up, lights, results, vote).
 
 const SPEED_KMH := 0.32
 
@@ -16,21 +19,11 @@ var _pause_first: Button
 var _heavy: Font
 var _bold: Font
 var _t := 0.0
-# Callouts: [text, color, born, life]
-var _bigs: Array = []
+var _panes: Array[HudCanvas] = []
 var _feed: Array = []
 var _banner := ""
 var _banner_color := Color.WHITE
 var _banner_until := 0.0
-# Item slot.
-var _roll_until := 0.0
-var _roll_tick := 0.0
-var _item_flash := 0.0
-# Splits.
-var _split := 0.0
-var _split_until := 0.0
-var _last_lap := 0.0
-var _finished_text := ""
 # Screens.
 var _results: Array = []
 var _standings: Array = []
@@ -39,7 +32,6 @@ var _votes := {}
 var _my_vote := -1
 var _vote_thumbs := {}
 var _show_board := false
-var _medal_got := -1
 
 static func ordinal(n: int) -> String:
 	if n <= 0:
@@ -73,6 +65,21 @@ func _ready() -> void:
 func blocks_input() -> bool:
 	return _pause.visible
 
+## The full-screen canvas draws this player's HUD (solo), or with null only
+## the shared screens (split screen).
+func attach(lv: RaceLocal) -> void:
+	_canvas.lv = lv
+
+## A pane's HUD for one local player (the race puts it in that pane).
+func make_pane(lv: RaceLocal) -> HudCanvas:
+	var c := HudCanvas.new()
+	c.hud = self
+	c.lv = lv
+	c.pane = true
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_panes.append(c)
+	return c
+
 func rebuild() -> void:
 	_vote_thumbs.clear()
 
@@ -88,24 +95,26 @@ func banner(text: String, col: Color, secs := 5.0) -> void:
 	_banner_color = col
 	_banner_until = _t + secs
 
+## A callout for every local player.
 func big(text: String, col: Color, _sound := true, life := 1.6) -> void:
-	_bigs.append([text, col, _t, life])
-	if _bigs.size() > 3:
-		_bigs.pop_front()
+	for lv: RaceLocal in race.locals:
+		lv.big(text, col, _t, life)
+
+## A callout for one local player.
+func big_for(lv: RaceLocal, text: String, col: Color, life := 1.6) -> void:
+	lv.big(text, col, _t, life)
 
 func hide_screens() -> void:
 	_results.clear()
 	_vote_options = PackedStringArray()
-	_finished_text = ""
+	for lv: RaceLocal in race.locals:
+		lv.finished_text = ""
 
 func go() -> void:
 	big("GO!", UiTheme.HP_GOOD, true, 1.0)
 
 func new_race() -> void:
 	hide_screens()
-	_split_until = 0.0
-	_last_lap = 0.0
-	_medal_got = -1
 	_my_vote = -1
 	var name := TrackDefs.display_name(race.track_id)
 	var rounds := int(race.setup.get("rounds", 1))
@@ -125,38 +134,38 @@ func phase_changed(_old: int, now: int) -> void:
 	if now == RaceServer.Phase.WARMUP:
 		banner("WARM-UP", UiTheme.ACCENT_2, 3.0)
 
-func lap_done(lap: int, time: float, prev_best: float, pb: bool) -> void:
-	_last_lap = time
+func lap_done(lv: RaceLocal, lap: int, time: float, prev_best: float, pb: bool) -> void:
+	lv.last_lap = time
 	if prev_best > 0.0:
-		_split = time - prev_best
-		_split_until = _t + 3.5
+		lv.split = time - prev_best
+		lv.split_until = _t + 3.5
 	if race.mode == "trial":
 		var m := RaceRecords.medal_for(race.medals, time)
-		if m >= 0 and (_medal_got < 0 or m < _medal_got):
-			_medal_got = m
-			big("%s MEDAL" % RaceRecords.MEDALS[m], RaceRecords.MEDAL_COLORS[m])
+		if m >= 0 and (lv.medal_got < 0 or m < lv.medal_got):
+			lv.medal_got = m
+			big_for(lv, "%s MEDAL" % RaceRecords.MEDALS[m], RaceRecords.MEDAL_COLORS[m])
 	if pb:
-		big("NEW BEST LAP", UiTheme.DASH, false, 1.4)
+		big_for(lv, "NEW BEST LAP", UiTheme.DASH, 1.4)
 	elif race.laps > 0 and lap <= race.laps and lap > 1:
-		big("LAP %d" % lap, Color.WHITE, false, 1.1)
+		big_for(lv, "LAP %d" % lap, Color.WHITE, 1.1)
 
-func finished(place: int, time: float, _best: float) -> void:
-	_finished_text = "%s  ·  %s" % [ordinal(place), clock(time)]
-	big("FINISHED %s" % ordinal(place), UiTheme.ACCENT_2 if place <= 3 else Color.WHITE, true, 2.5)
+func finished(lv: RaceLocal, place: int, time: float) -> void:
+	lv.finished_text = "%s  ·  %s" % [ordinal(place), clock(time)]
+	big_for(lv, "FINISHED %s" % ordinal(place), UiTheme.ACCENT_2 if place <= 3 else Color.WHITE, 2.5)
 
-func item_rolling() -> void:
-	_roll_until = _t + 1.1
+func item_rolling(lv: RaceLocal) -> void:
+	lv.roll_until = _t + 1.1
 
-func item_rolled(kind: int) -> void:
+func item_rolled(lv: RaceLocal, kind: int) -> void:
 	if kind < 0:
 		return
-	_roll_until = maxf(_roll_until, _t + 0.6)
-	await get_tree().create_timer(maxf(0.0, _roll_until - _t)).timeout
+	lv.roll_until = maxf(lv.roll_until, _t + 0.6)
+	await get_tree().create_timer(maxf(0.0, lv.roll_until - _t)).timeout
 	Audio.flat("race_item_get", -4.0)
-	_item_flash = _t
+	lv.item_flash = _t
 
-func item_used(_kind: int) -> void:
-	_item_flash = _t
+func item_used(lv: RaceLocal) -> void:
+	lv.item_flash = _t
 
 func honk(_car: Node) -> void:
 	pass
@@ -176,7 +185,7 @@ func vote(option: int) -> void:
 		return
 	_my_vote = option
 	Audio.flat("ui_click", -6.0)
-	Net.send_to_host([Proto.R_VOTE, option])
+	race.cast_vote(option)
 
 # --- Pause menu ---------------------------------------------------------------------
 
@@ -264,12 +273,15 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _process(delta: float) -> void:
 	_t += delta
-	if _roll_until > _t:
-		_roll_tick -= delta
-		if _roll_tick <= 0.0:
-			_roll_tick = 0.08
-			Audio.flat("race_item_roll", -12.0)
+	for lv: RaceLocal in race.locals:
+		if lv.roll_until > _t:
+			lv.roll_tick -= delta
+			if lv.roll_tick <= 0.0:
+				lv.roll_tick = 0.08
+				Audio.flat("race_item_roll", -12.0)
 	_canvas.queue_redraw()
+	for c: HudCanvas in _panes:
+		c.queue_redraw()
 
 func thumb(id: String) -> PackedVector2Array:
 	if _vote_thumbs.has(id):
@@ -287,6 +299,10 @@ func thumb(id: String) -> PackedVector2Array:
 ## The drawing surface.
 class HudCanvas extends Control:
 	var hud: RaceHud
+	## Whose HUD this is (null: the shared full-screen layer in split screen).
+	var lv: RaceLocal
+	## A split-screen pane: personal parts only, smaller minimap.
+	var pane := false
 	var _cards: Array[Rect2] = []
 
 	func vote_card_at(p: Vector2) -> int:
@@ -310,32 +326,47 @@ class HudCanvas extends Control:
 			return
 		var sz := size
 		_cards.clear()
-		var me: RaceCar = race.local_car
+		var me: RaceCar = lv.car if lv != null else null
 		var racing: bool = race.phase == RaceServer.Phase.RACING
 		var phase: int = race.phase
+		var split: bool = race.is_split()
 		if phase in [RaceServer.Phase.WARMUP, RaceServer.Phase.COUNTDOWN, RaceServer.Phase.RACING]:
-			_draw_place(me)
-			_draw_clock(race, me)
-			_draw_minimap(race, sz)
-			_draw_standings(race)
-			if me != null and me.visible:
-				_draw_item(me, sz)
-				_draw_speed(me, sz)
-			if race.mode == "trial":
-				_draw_medals(race, sz)
-		_draw_feed(sz)
-		if phase == RaceServer.Phase.WARMUP:
-			_draw_warmup(race, sz)
-		if phase == RaceServer.Phase.COUNTDOWN:
-			_draw_lights(race, sz)
-		if racing and race.wrong_way():
-			var a := 0.6 + 0.4 * sin(hud._t * 10.0)
-			_text("WRONG WAY", Vector2(0, sz.y * 0.36), 46, Color(UiTheme.ACCENT, a), true, HORIZONTAL_ALIGNMENT_CENTER, sz.x)
-		if racing and race._spectating() and phase == RaceServer.Phase.RACING:
-			var target: RaceCar = race.cars.get(race.spectate_id)
-			var who := target.pname if target != null else "?"
-			_text("SPECTATING %s   ◂ ▸ switch" % who.to_upper(), Vector2(0, sz.y - 40), 18, UiTheme.MUTED, false, HORIZONTAL_ALIGNMENT_CENTER, sz.x)
-		_draw_bigs(sz)
+			if lv != null:
+				_draw_place(me)
+				_draw_clock(race, me)
+				_draw_minimap(race, sz)
+				_draw_standings(race)
+				if me != null and me.visible:
+					_draw_item(me, sz)
+					_draw_speed(me, sz)
+				if race.mode == "trial":
+					_draw_medals(race, sz)
+			elif split and race.locals.size() == 3:
+				_draw_overview(race, race.pane_rects(4, sz)[3])
+		if pane:
+			# A coloured edge tells the panes apart at a glance.
+			if me != null:
+				draw_rect(Rect2(Vector2.ZERO, sz), Color(me.color, 0.8), false, 6.0)
+				_text("P%d" % (lv.slot + 1), Vector2(228, 56), 30, me.color, true)
+		else:
+			if not split:
+				_draw_feed(sz)
+			if phase == RaceServer.Phase.WARMUP:
+				_draw_warmup(race, sz)
+			if phase == RaceServer.Phase.COUNTDOWN:
+				_draw_lights(race, sz)
+		if lv != null:
+			if racing and lv.wrong_way > 1.0:
+				var a := 0.6 + 0.4 * sin(hud._t * 10.0)
+				_text("WRONG WAY", Vector2(0, sz.y * 0.36), 46, Color(UiTheme.ACCENT, a), true, HORIZONTAL_ALIGNMENT_CENTER, sz.x)
+			if racing and race.spectating(lv):
+				var target: RaceCar = race.cars.get(lv.spectate_id)
+				var who := target.pname if target != null else "?"
+				var hint := "   ◂ ▸ switch" if not split else ""
+				_text("SPECTATING %s%s" % [who.to_upper(), hint], Vector2(0, sz.y - 40), 18, UiTheme.MUTED, false, HORIZONTAL_ALIGNMENT_CENTER, sz.x)
+			_draw_bigs(sz)
+		if pane:
+			return
 		if phase != RaceServer.Phase.COUNTDOWN:
 			_draw_banner(sz)
 		if phase == RaceServer.Phase.RESULTS and not hud._results.is_empty():
@@ -376,30 +407,47 @@ class HudCanvas extends Control:
 		var r := Rect2(sz.x * 0.5 - 150, 14, 300, 74)
 		_panel(r)
 		var t: float = race.race_time if race.phase == RaceServer.Phase.RACING else 0.0
-		if me != null and me.finished and race.my_finish > 0.0:
-			t = race.my_finish
+		if me != null and me.finished and lv.finish > 0.0:
+			t = lv.finish
 		var main_text := RaceHud.clock(t)
 		if race.mode == "trial" and race.phase == RaceServer.Phase.RACING:
-			main_text = RaceHud.clock(race._lap_clock)
+			main_text = RaceHud.clock(lv.lap_clock)
 		_text(main_text, Vector2(r.position.x, 56), 34, Color.WHITE, true, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
-		var sub := "BEST %s" % RaceHud.clock(race.my_best)
-		if hud._last_lap > 0.0:
-			sub += "   LAST %s" % RaceHud.clock(hud._last_lap)
+		var sub := "BEST %s" % RaceHud.clock(lv.best)
+		if lv.last_lap > 0.0:
+			sub += "   LAST %s" % RaceHud.clock(lv.last_lap)
 		if race.mode == "trial" and race.phase == RaceServer.Phase.RACING:
-			sub = "TIME LEFT %s   BEST %s" % [RaceHud.clock(race.phase_left, false), RaceHud.clock(race.my_best)]
+			sub = "TIME LEFT %s   BEST %s" % [RaceHud.clock(race.phase_left, false), RaceHud.clock(lv.best)]
 		elif race.phase == RaceServer.Phase.RACING and race.phase_left > 0.0 and race.mode == "race":
 			sub = "RACE ENDS IN %d" % int(ceil(race.phase_left))
 		_text(sub, Vector2(r.position.x, 80), 15, UiTheme.MUTED, false, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 3)
-		if hud._split_until > hud._t:
-			var s: float = hud._split
+		if lv.split_until > hud._t:
+			var s: float = lv.split
 			var col := UiTheme.HP_GOOD if s < 0.0 else UiTheme.ACCENT
 			_text("%s%.2f" % ["+" if s >= 0.0 else "", s], Vector2(r.position.x, 116), 26, col, true, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
-		if hud._finished_text != "":
-			_text(hud._finished_text, Vector2(r.position.x, 116), 24, UiTheme.ACCENT_2, true, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+		if lv.finished_text != "":
+			_text(lv.finished_text, Vector2(r.position.x, 116), 24, UiTheme.ACCENT_2, true, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 
 	func _draw_minimap(race: Node, sz: Vector2) -> void:
+		var box := Rect2(sz.x - 250, 16, 232, 170) if not pane else Rect2(sz.x - 198, 16, 180, 132)
+		_draw_map_in(race, box)
+
+	## The field in the empty quarter of a three-player split screen.
+	func _draw_overview(race: Node, r: Rect2) -> void:
+		draw_rect(r, Color(0.04, 0.05, 0.07, 1.0))
+		_text("THE FIELD", r.position + Vector2(24, 44), 24, Color.WHITE, true)
+		_draw_map_in(race, Rect2(r.position + Vector2(r.size.x * 0.38, 20), Vector2(r.size.x * 0.6 - 20, r.size.y - 40)))
+		var list: Array = race.standings()
+		for i in range(mini(list.size(), 8)):
+			var car: RaceCar = list[i]
+			var yy := r.position.y + 84 + i * 32
+			_text("%d" % car.place if car.place > 0 else "-", Vector2(r.position.x + 24, yy), 20, UiTheme.ACCENT_2 if car.place == 1 else Color.WHITE, true, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 3)
+			draw_rect(Rect2(r.position.x + 52, yy - 16, 5, 20), car.color)
+			var tag := ("P%d " % (car.local_slot + 1)) if car.local_slot >= 0 else ""
+			_text(tag + car.pname.substr(0, 11), Vector2(r.position.x + 64, yy), 18, Color.WHITE if car.local_slot >= 0 else Color("#c3c9d4"), false, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 3)
+
+	func _draw_map_in(race: Node, box: Rect2) -> void:
 		var t: RaceTrack = race.track
-		var box := Rect2(sz.x - 250, 16, 232, 170)
 		_panel(box)
 		var b := t.bounds.grow(-200.0)
 		var k := minf((box.size.x - 24) / b.size.x, (box.size.y - 24) / b.size.y)
@@ -418,7 +466,7 @@ class HudCanvas extends Control:
 		list.reverse()
 		for car: RaceCar in list:
 			var p := car.position * k + off
-			var big: bool = car == race.local_car
+			var big: bool = car == lv.car if lv != null else car.local_slot >= 0
 			if car.flags & RaceCar.F_OUT != 0:
 				continue
 			draw_circle(p, 7.0 if big else 5.0, Color(0, 0, 0, 0.7))
@@ -437,7 +485,7 @@ class HudCanvas extends Control:
 		for i in range(rows):
 			var car: RaceCar = list[i]
 			var yy := y + i * 26
-			var mine: bool = car == race.local_car
+			var mine: bool = lv != null and car == lv.car
 			if mine:
 				draw_rect(Rect2(24, yy - 2, 192, 24), Color(1, 1, 1, 0.1))
 			_text("%d" % car.place if car.place > 0 else "-", Vector2(30, yy + 17), 16, UiTheme.ACCENT_2 if car.place == 1 else Color.WHITE, true, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 3)
@@ -460,12 +508,12 @@ class HudCanvas extends Control:
 		var r := Rect2(24, sz.y - 124, 100, 100)
 		_panel(r)
 		var c := r.get_center()
-		var rolling: bool = hud._roll_until > hud._t
+		var rolling: bool = lv.roll_until > hud._t
 		var kind := me.item
 		if rolling:
 			kind = int(hud._t * 14.0) % RaceItems.COUNT
 		if kind >= 0:
-			var flash := clampf(1.0 - (hud._t - hud._item_flash) * 3.0, 0.0, 1.0)
+			var flash := clampf(1.0 - (hud._t - lv.item_flash) * 3.0, 0.0, 1.0)
 			if flash > 0.0:
 				draw_circle(c, 48.0, Color(1, 1, 1, 0.25 * flash))
 			_item_icon(kind, c, 1.0 if not rolling else 0.8)
@@ -475,7 +523,7 @@ class HudCanvas extends Control:
 					_text("x%d" % me.item_count, r.position + Vector2(70, 26), 16, Color.WHITE, true)
 		else:
 			_text("ITEM", Vector2(r.position.x, c.y + 6), 14, Color(1, 1, 1, 0.25), true, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 0)
-		var key := "LB" if Pad.using_pad else "E"
+		var key := lv.label("item")
 		draw_style_box(UiTheme.box(Color(1, 1, 1, 0.12), Color.TRANSPARENT, 4, 0, 0), Rect2(r.position + Vector2(6, 6), Vector2(26, 20)))
 		_text(key, r.position + Vector2(6, 21), 12, Color.WHITE, false, HORIZONTAL_ALIGNMENT_CENTER, 26.0, 0)
 
@@ -552,15 +600,27 @@ class HudCanvas extends Control:
 			y += 22
 
 	func _draw_warmup(race: Node, sz: Vector2) -> void:
-		var r := Rect2(sz.x * 0.5 - 300, sz.y - 150, 600, 120)
-		_panel(r, 0.8)
+		var split: bool = race.is_split()
+		var extra: float = (race.locals.size() * 24.0 - 6.0) if split else 0.0
+		var w := 720.0 if split else 600.0
+		var r := Rect2(sz.x * 0.5 - w * 0.5, sz.y - 150 - extra, w, 120 + extra)
+		_panel(r, 0.85)
 		var n := int(ceil(race.phase_left))
 		_text("WARM-UP  ·  RACE STARTS IN %d" % n, Vector2(r.position.x, r.position.y + 38), 26, UiTheme.ACCENT_2, true, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
-		var keys := "RT gas · LT brake · stick steer · RB drift · LB item · Y reset" if Pad.using_pad \
-			else "W gas · S brake · A D steer · SPACE drift · E item · R reset · H horn"
-		_text(keys, Vector2(r.position.x, r.position.y + 70), 16, Color.WHITE, false, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 3)
+		var y := r.position.y + 70
+		if split:
+			# One line per player, on their own device.
+			for p: RaceLocal in race.locals:
+				var col: Color = p.car.color if p.car != null else Color.WHITE
+				_text("P%d   %s" % [p.slot + 1, RaceLocal.device_help(p.device).replace("\n", " · ")], Vector2(r.position.x, y), 15, col, false, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 3)
+				y += 24
+		else:
+			var keys := "RT gas · LT brake · stick steer · RB drift · LB item · Y reset" if Pad.using_pad \
+				else "W gas · S brake · A D steer · SPACE drift · E item · R reset · H horn"
+			_text(keys, Vector2(r.position.x, y), 16, Color.WHITE, false, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 3)
+			y += 28
 		var host_hint := "Press %s to start now" % ("A" if Pad.using_pad else "ENTER") if Net.is_host() else "Waiting for the host"
-		_text("Hold DRIFT through corners for a mini-turbo.  " + host_hint, Vector2(r.position.x, r.position.y + 98), 14, UiTheme.MUTED, false, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 0)
+		_text("Hold DRIFT through corners for a mini-turbo.  " + host_hint, Vector2(r.position.x, y), 14, UiTheme.MUTED, false, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 0)
 
 	func _draw_lights(race: Node, sz: Vector2) -> void:
 		var left: float = race.phase_left
@@ -581,7 +641,7 @@ class HudCanvas extends Control:
 
 	func _draw_bigs(sz: Vector2) -> void:
 		var y := sz.y * 0.42
-		for e: Array in hud._bigs:
+		for e: Array in lv.bigs:
 			var age: float = hud._t - float(e[2])
 			var life: float = e[3]
 			if age > life:
@@ -630,7 +690,7 @@ class HudCanvas extends Control:
 		for i in range(rows.size()):
 			var row: Array = rows[i]
 			var yy := y + 14 + i * 40
-			var mine := int(row[0]) == Net.local_id
+			var mine: bool = race.is_local_id(int(row[0]))
 			if mine:
 				draw_rect(Rect2(r.position.x + 16, yy - 4, left_w - 32.0, 36), Color(1, 1, 1, 0.08))
 			var place := int(row[5])

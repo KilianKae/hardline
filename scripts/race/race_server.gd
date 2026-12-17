@@ -42,6 +42,7 @@ class Rec:
 	var color := -1
 	var color_pref := -1
 	var body := 0
+	var paint := 0
 	var in_race := false
 	var tracker: RaceTrack.Tracker
 	var pos := Vector2.ZERO
@@ -70,6 +71,10 @@ class Rec:
 
 var race: Node
 var players := {}
+## Couch guests (split screen): ids the host drives for its extra local
+## players. They count as humans; their messages come through the loopback
+## like a bot's.
+var guests := {}
 var phase := Phase.WARMUP
 var left := WARMUP_TIME
 var race_time := 0.0
@@ -163,14 +168,25 @@ func handle(from: int, msg: Array) -> void:
 		Proto.R_USE: _on_use(from, msg)
 		Proto.R_HIT: _on_hit(from, int(msg[1]))
 		Proto.R_VOTE: _on_vote(from, int(msg[1]))
-		Proto.R_LOOK: _on_look(from, int(msg[1]), int(msg[2]))
+		Proto.R_LOOK: _on_look(from, int(msg[1]), int(msg[2]), int(msg[3]))
 		Proto.R_HORN:
 			if players.has(from):
 				Net.broadcast([Proto.R_HONK, from, clampi(int(msg[1]), 0, 2)])
 
-func add_local(id: int, pname: String) -> void:
+## The host's own player, and its couch guests (returns their ids).
+func add_local(id: int, pname: String, guest_names := PackedStringArray()) -> Array:
 	_join(id, pname, false)
+	var ids: Array = []
+	for i in range(guest_names.size()):
+		if players.size() >= Net.MAX_PLAYERS:
+			break
+		var gid := Net.free_bot_id()
+		Net.add_bot(gid)
+		guests[gid] = true
+		_join(gid, guest_names[i], false, (Settings.car_body + i + 1) % RaceCar.BODIES.size())
+		ids.append(gid)
 	fill_bots()
+	return ids
 
 func _on_hello(from: int, pname: String) -> void:
 	if Net.is_bot(from):
@@ -188,7 +204,7 @@ func _on_hello(from: int, pname: String) -> void:
 		left = maxf(left, JOIN_EXTEND)
 		_send_flow()
 
-func _join(id: int, pname: String, bot: bool) -> void:
+func _join(id: int, pname: String, bot: bool, body := -1) -> void:
 	var rec := Rec.new()
 	rec.id = id
 	rec.name = pname
@@ -196,24 +212,28 @@ func _join(id: int, pname: String, bot: bool) -> void:
 	if id == Net.local_id:
 		rec.color_pref = Settings.color_pref
 		rec.body = clampi(Settings.car_body, 0, RaceCar.BODIES.size() - 1)
+		rec.paint = RaceRecords.paint_to_use()
 	elif bot:
 		rec.body = _rng.randi() % RaceCar.BODIES.size()
+		rec.paint = [0, 0, 1, 1, 2, 3, 4, 5][_rng.randi() % 8]
+	if body >= 0:
+		rec.body = body
 	rec.heard = now()
 	_assign_color(rec)
 	rec.tracker = RaceTrack.Tracker.new(race.track, race.track.grid(0)[2])
 	# Warm-up: everyone drives at once. Mid-race joiners watch until the next start.
 	rec.in_race = phase == Phase.WARMUP
 	players[id] = rec
-	if not bot:
+	if not bot and not guests.has(id):
 		Net.send_to(id, [Proto.WELCOME, id, Proto.PROTOCOL, _full_state(id)])
 	Net.broadcast([Proto.JOINED, id, rec.name, rec.color, bot], true, id)
-	Net.broadcast([Proto.R_LOOK_SET, id, rec.color, rec.body], true, id)
+	Net.broadcast([Proto.R_LOOK_SET, id, rec.color, rec.body, rec.paint], true, id)
 	print("[race-host] %s%s joined (%d players)" % [pname, " (bot)" if bot else "", players.size()])
 
 func _full_state(id: int) -> Dictionary:
 	var roster: Array = []
 	for r: Rec in players.values():
-		roster.append([r.id, r.name, r.color, r.body, r.bot, r.in_race, r.cup])
+		roster.append([r.id, r.name, r.color, r.body, r.bot, r.in_race, r.cup, r.paint])
 	var boxes: Array = []
 	_ensure_boxes()
 	for b: bool in _box_ready:
@@ -291,7 +311,7 @@ func _assign_color(rec: Rec) -> void:
 			rec.color = want
 			holder.color = -1
 			_assign_color(holder)
-			Net.broadcast([Proto.R_LOOK_SET, holder.id, holder.color, holder.body])
+			Net.broadcast([Proto.R_LOOK_SET, holder.id, holder.color, holder.body, holder.paint])
 			return
 	if rec.color >= 0 and not used.has(rec.color):
 		return
@@ -301,16 +321,17 @@ func _assign_color(rec: Rec) -> void:
 			return
 	rec.color = players.size() % n
 
-func _on_look(from: int, color: int, body: int) -> void:
+func _on_look(from: int, color: int, body: int, paint: int) -> void:
 	var rec: Rec = players.get(from)
 	if rec == null:
 		return
 	rec.color_pref = clampi(color, -1, Player.COLORS.size() - 1)
 	rec.body = clampi(body, 0, RaceCar.BODIES.size() - 1)
+	rec.paint = clampi(paint, 0, RaceCar.PAINTS.size() - 1)
 	if rec.color_pref >= 0 and rec.color != rec.color_pref:
 		rec.color = -1
 	_assign_color(rec)
-	Net.broadcast([Proto.R_LOOK_SET, from, rec.color, rec.body])
+	Net.broadcast([Proto.R_LOOK_SET, from, rec.color, rec.body, rec.paint])
 
 # --- Car state ---------------------------------------------------------------------
 

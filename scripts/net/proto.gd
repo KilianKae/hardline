@@ -6,7 +6,7 @@ extends RefCounted
 ## before the game sees it, and only accepts each kind from the side that
 ## may send it. Raise PROTOCOL for any layout or meaning change.
 
-const PROTOCOL := 11
+const PROTOCOL := 12
 
 # Client -> host
 const HELLO := 1     # [protocol:int, name:String]
@@ -76,7 +76,7 @@ const R_GRAB := 71    # [box:int]  drove through an item box
 const R_USE := 72     # [item:int, pos:Vector2, rot:float]  used the held item
 const R_HIT := 73     # [fid:int]  own car ran over a hazard (oil): the host removes it
 const R_VOTE := 74    # [option:int]
-const R_LOOK := 75    # [color:int, body:int]  colour wish (-1 any) and body style
+const R_LOOK := 75    # [color:int, body:int, paint:int]  colour wish (-1 any), body style, paint job
 const R_HORN := 76    # [horn:int]
 # Host -> client
 const R_SNAP := 80    # [seq:int, time:float, rows:Array, race_time:float]  rows: RaceCar.ROW layout
@@ -91,7 +91,7 @@ const R_FX := 88      # [kind:int, fid:int, owner:int, pos:Vector2, rot:float, t
 const R_SPIN := 89    # [victim:int, by:int, kind:int]  to everyone: the victim's owner spins it
 const R_GONE := 90    # [fid:int, pos:Vector2]  an oil slick or rocket is gone (rockets burst at pos)
 const R_VOTES := 91   # [options:PackedStringArray, votes:PackedInt32Array]
-const R_LOOK_SET := 92 # [id:int, color:int, body:int]
+const R_LOOK_SET := 92 # [id:int, color:int, body:int, paint:int]
 const R_HONK := 93    # [id:int, horn:int]
 const R_OUT := 94     # [id:int, place:int]  knocked out (Knockout mode)
 
@@ -143,7 +143,7 @@ const SCHEMA := {
 	R_USE: [TYPE_INT, TYPE_VECTOR2, TYPE_FLOAT],
 	R_HIT: [TYPE_INT],
 	R_VOTE: [TYPE_INT],
-	R_LOOK: [TYPE_INT, TYPE_INT],
+	R_LOOK: [TYPE_INT, TYPE_INT, TYPE_INT],
 	R_HORN: [TYPE_INT],
 	R_SNAP: [TYPE_INT, TYPE_FLOAT, TYPE_ARRAY, TYPE_FLOAT],
 	R_FLOW: [TYPE_INT, TYPE_FLOAT],
@@ -157,7 +157,7 @@ const SCHEMA := {
 	R_SPIN: [TYPE_INT, TYPE_INT, TYPE_INT],
 	R_GONE: [TYPE_INT, TYPE_VECTOR2],
 	R_VOTES: [TYPE_PACKED_STRING_ARRAY, TYPE_PACKED_INT32_ARRAY],
-	R_LOOK_SET: [TYPE_INT, TYPE_INT, TYPE_INT],
+	R_LOOK_SET: [TYPE_INT, TYPE_INT, TYPE_INT, TYPE_INT],
 	R_HONK: [TYPE_INT, TYPE_INT],
 	R_OUT: [TYPE_INT, TYPE_INT],
 }

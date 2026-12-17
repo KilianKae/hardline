@@ -2,14 +2,15 @@ extends Control
 ## Skidline's title screen (scenes/race_menu.tscn), the racing game's twin of
 ## Hardline's main menu: QUICK RACE (join a race on the network or start one
 ## against bots at once), the DAILY track, CUSTOM RACE, TIME TRIAL (solo,
-## medals and your best-lap ghost), JOIN RACE, GARAGE (name, colour, car),
-## HOW TO DRIVE, and a button back to Hardline. Mouse, keyboard and pad.
+## medals and your best-lap ghost), COUCH RACE (split screen for 2-4 players
+## at one machine), JOIN RACE, GARAGE (name, colour, car), HOW TO DRIVE, and
+## a button back to Hardline. Mouse, keyboard and pad.
 
 const RACE := "res://scenes/race.tscn"
 const ARENA := "res://scenes/arena.tscn"
 const SHOOTER_MENU := "res://scenes/main.tscn"
 const Stepper = preload("res://scripts/ui/stepper.gd")
-const PAGES := ["home", "custom", "trial", "join", "garage", "howto"]
+const PAGES := ["home", "custom", "trial", "couch", "join", "garage", "howto"]
 const QUICK_BOTS := 5
 const QUICK_WAIT := 1.2
 const QUICK_JOIN_TIMEOUT := 5.0
@@ -51,14 +52,24 @@ var _preview_info: Label
 var _lan_list: VBoxContainer
 var _home_list: VBoxContainer
 var _address_edit: LineEdit
+# Couch race: one device per player, P1 first.
+var _couch := PackedStringArray()
+var _couch_slots: Array = []
+var _couch_start: Button
+var _couch_info: Label
 # Garage.
 var _name_edit: LineEdit
 var _cars: Array = []
 var _body_label: Label
+var _paint_label: Label
+var _paint_note: Label
+var _paint_view := 0
+var _garage_car: CarPreview
 
 func _ready() -> void:
 	Settings.last_game = "race"
 	_restore_setup()
+	_couch = Settings.couch_devices.duplicate()
 	theme = UiTheme.get_theme()
 	_heavy = UiTheme.display_font()
 	_bold = UiTheme.bold_font()
@@ -114,6 +125,7 @@ func _build() -> void:
 	_pages.home = _build_home()
 	_pages.custom = _build_custom()
 	_pages.trial = _build_trial()
+	_pages.couch = _build_couch()
 	_pages.join = _build_join()
 	_pages.garage = _build_garage()
 	_pages.howto = _build_howto()
@@ -154,6 +166,7 @@ func _build_left() -> Control:
 	col.add_child(_nav_button("DAILY TRACK", "", _play_daily))
 	col.add_child(_nav_button("CUSTOM RACE", "custom"))
 	col.add_child(_nav_button("TIME TRIAL", "trial"))
+	col.add_child(_nav_button("COUCH RACE", "couch"))
 	col.add_child(_nav_button("JOIN RACE", "join"))
 	col.add_child(_nav_button("GARAGE", "garage"))
 	col.add_child(_nav_button("HOW TO DRIVE", "howto"))
@@ -179,7 +192,7 @@ func _nav_button(text: String, key: String, action: Callable = Callable()) -> Bu
 	var b := Button.new()
 	b.text = text
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	b.custom_minimum_size = Vector2(0, 46)
+	b.custom_minimum_size = Vector2(0, 40)
 	b.add_theme_font_size_override("font_size", 20)
 	b.add_theme_font_override("font", _bold)
 	for st in ["normal", "hover", "pressed", "focus"]:
@@ -398,9 +411,14 @@ func _build_custom() -> Control:
 	_on_custom_changed()
 	return f[0]
 
+func _sync_couch_later() -> void:
+	_sync_couch()
+
 func _on_custom_changed() -> void:
 	if _mode_step == null or _track_step == null or _preview == null:
 		return
+	if _couch_start != null:
+		_apply_custom()
 	var mode: String = RaceServer.MODES[_mode_step.index]
 	var id: String = _track_ids[_track_step.index]
 	_preview.set_track(id)
@@ -437,6 +455,105 @@ func _build_trial() -> Control:
 		grid.add_child(card)
 	v.add_child(grid)
 	return f[0]
+
+func _build_couch() -> Control:
+	var f := _page_frame("COUCH RACE", "Two to four players on this screen, split into panes, each on their own controls. Bots fill the grid and friends on your network can still join.")
+	var v: VBoxContainer = f[1]
+	var how := UiTheme.label("JOIN with your DRIFT button: SPACE (left keyboard), / or RIGHT SHIFT (right keyboard), RB or B (gamepad).  Leave with ITEM: E, period or LB.", 15, UiTheme.ACCENT_2)
+	how.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(how)
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 14)
+	grid.add_theme_constant_override("v_separation", 14)
+	_couch_slots.clear()
+	for i in range(4):
+		var card := CouchSlot.new()
+		card.slot = i
+		card.custom_minimum_size = Vector2(0, 112)
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		grid.add_child(card)
+		_couch_slots.append(card)
+	v.add_child(grid)
+	_couch_info = UiTheme.label("", 14, UiTheme.MUTED)
+	_couch_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(_couch_info)
+	var buttons := HBoxContainer.new()
+	buttons.add_theme_constant_override("separation", 10)
+	_couch_start = _button("START COUCH RACE", _start_couch, 240, true)
+	buttons.add_child(_couch_start)
+	buttons.add_child(_button("Race settings", func() -> void: _open_page("custom", true), 170))
+	v.add_child(buttons)
+	_sync_couch()
+	return f[0]
+
+func _sync_couch() -> void:
+	if _couch_start == null:
+		return
+	for i in range(_couch_slots.size()):
+		var card: CouchSlot = _couch_slots[i]
+		card.device = _couch[i] if i < _couch.size() else ""
+		card.queue_redraw()
+	_couch_start.disabled = _couch.size() < 2
+	var mode := Settings.race_mode if Settings.race_mode != "trial" else "race"
+	_couch_info.text = "%s  ·  %s  ·  %s  ·  %d bots  ·  items %s.   (Race settings change these; Time Trial is single-player.)" % [
+		RaceServer.MODE_NAMES.get(mode, "Race"), TrackDefs.display_name(Settings.race_track),
+		"track laps" if Settings.race_laps <= 0 else "%d laps" % Settings.race_laps, Settings.race_bots,
+		"on" if Settings.race_items else "off"]
+
+## Couch page: a device joins with its DRIFT button and leaves with ITEM.
+func _couch_input(event: InputEvent) -> bool:
+	var dev := ""
+	var join := false
+	var key := event as InputEventKey
+	if key != null and key.pressed and not key.echo:
+		match key.physical_keycode:
+			KEY_SPACE:
+				dev = "keys_a"
+				join = true
+			KEY_SLASH:
+				dev = "keys_b"
+				join = true
+			KEY_SHIFT:
+				if key.location == KEY_LOCATION_RIGHT:
+					dev = "keys_b"
+					join = true
+			KEY_E:
+				dev = "keys_a"
+			KEY_PERIOD:
+				dev = "keys_b"
+	var pad := event as InputEventJoypadButton
+	if pad != null and pad.pressed:
+		if pad.button_index in [JOY_BUTTON_RIGHT_SHOULDER, JOY_BUTTON_B]:
+			dev = "pad:%d" % pad.device
+			join = true
+		elif pad.button_index == JOY_BUTTON_LEFT_SHOULDER:
+			dev = "pad:%d" % pad.device
+	if dev == "":
+		return false
+	var i := _couch.find(dev)
+	if join and i < 0 and _couch.size() < 4:
+		_couch.append(dev)
+		Audio.flat("race_horn_%d" % (_couch.size() % 3 + 1), -6.0)
+	elif not join and i >= 0:
+		_couch.remove_at(i)
+		Audio.flat("ui_click", -6.0)
+	_sync_couch()
+	return true
+
+func _start_couch() -> void:
+	if _couch.size() < 2:
+		_set_status("A couch race needs two players: press DRIFT on a second device.", UiTheme.ACCENT)
+		return
+	_commit_name()
+	_begin_setup()
+	if Settings.race_mode == "trial":
+		Settings.race_mode = "race"
+	Settings.couch_devices = _couch.duplicate()
+	if not _host_on_free_port():
+		Settings.couch_devices = PackedStringArray()
+		_restore_setup()
+		_set_status("Could not host a race: the ports are busy.", UiTheme.ACCENT)
 
 func _build_join() -> Control:
 	var f := _page_frame("JOIN RACE", "Races hosted on your network show up here. Or type the host's address.")
@@ -495,10 +612,25 @@ func _build_garage() -> Control:
 	body_row.add_child(_body_label)
 	body_row.add_child(_button("▸", func() -> void: _step_body(1), 50))
 	v.add_child(_row("Car", body_row))
+	var paint_row := HBoxContainer.new()
+	paint_row.add_theme_constant_override("separation", 10)
+	paint_row.add_child(_button("◂", func() -> void: _step_paint(-1), 50))
+	_paint_label = UiTheme.label("", 20, UiTheme.TEXT)
+	_paint_label.custom_minimum_size.x = 160
+	_paint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	paint_row.add_child(_paint_label)
+	paint_row.add_child(_button("▸", func() -> void: _step_paint(1), 50))
+	_paint_note = UiTheme.label("", 14, UiTheme.MUTED)
+	paint_row.add_child(_paint_note)
+	v.add_child(_row("Paint", paint_row))
+	_paint_view = RaceRecords.paint_to_use()
 	var big := CarPreview.new()
 	big.custom_minimum_size = Vector2(300, 190)
 	big.zoom = 3.6
+	big.paint = _paint_view
+	_garage_car = big
 	_cars.append(big)
+	_sync_paint.call_deferred()
 	v.add_child(big)
 	var gas := CheckButton.new()
 	gas.text = "Auto-gas: the car accelerates by itself, you only steer (and brake)"
@@ -509,6 +641,31 @@ func _build_garage() -> Control:
 	v.add_child(gas)
 	return f[0]
 
+## Browses every paint job; locked ones show in the preview with their goal
+## but are not kept.
+func _step_paint(dir: int) -> void:
+	_paint_view = posmod(_paint_view + dir, RaceCar.PAINTS.size())
+	if RaceRecords.paint_unlocked(_paint_view):
+		Settings.car_paint = _paint_view
+		Settings.save()
+	_sync_paint()
+	_refresh_cars()
+
+func _sync_paint() -> void:
+	if _paint_label == null:
+		return
+	var open := RaceRecords.paint_unlocked(_paint_view)
+	_paint_label.text = RaceCar.PAINTS[_paint_view] if open else "🔒 " + RaceCar.PAINTS[_paint_view]
+	_paint_label.add_theme_color_override("font_color", UiTheme.TEXT if open else UiTheme.MUTED)
+	var got := RaceRecords.unlocked_paints().size()
+	if open:
+		_paint_note.text = "%d / %d paints unlocked" % [got, RaceCar.PAINTS.size()]
+		_paint_note.add_theme_color_override("font_color", UiTheme.MUTED)
+	else:
+		var p := RaceRecords.paint_progress(_paint_view)
+		_paint_note.text = "%s  (%d / %d)" % [RaceRecords.paint_goal(_paint_view), p.x, p.y]
+		_paint_note.add_theme_color_override("font_color", UiTheme.ACCENT_2)
+
 func _step_body(dir: int) -> void:
 	Settings.car_body = posmod(Settings.car_body + dir, RaceCar.BODIES.size())
 	_body_label.text = RaceCar.BODIES[Settings.car_body]
@@ -516,6 +673,8 @@ func _step_body(dir: int) -> void:
 	Settings.save()
 
 func _refresh_cars() -> void:
+	if _garage_car != null:
+		_garage_car.paint = _paint_view
 	for c: CarPreview in _cars:
 		c.refresh()
 
@@ -576,6 +735,9 @@ func _first_focus(node: Node) -> Control:
 	return null
 
 func _input(event: InputEvent) -> void:
+	if _page == "couch" and not _busy and _couch_input(event):
+		get_viewport().set_input_as_handled()
+		return
 	if event.is_action_pressed("ui_cancel"):
 		get_viewport().set_input_as_handled()
 		if _busy or _quick_pending:
@@ -655,6 +817,7 @@ func _host_auto() -> void:
 func _quick_race() -> void:
 	if _busy or _quick_pending:
 		return
+	Settings.couch_devices = PackedStringArray()
 	_commit_name()
 	if Lan.is_listening() and Lan.listen_age() < QUICK_WAIT and _best_open().is_empty():
 		_quick_pending = true
@@ -694,6 +857,7 @@ func _play_daily() -> void:
 	_start_trial(TrackDefs.daily_id())
 
 func _start_trial(id: String) -> void:
+	Settings.couch_devices = PackedStringArray()
 	_commit_name()
 	_begin_setup()
 	Settings.race_mode = "trial"
@@ -706,6 +870,7 @@ func _start_trial(id: String) -> void:
 		_set_status("Could not start: the ports are busy.", UiTheme.ACCENT)
 
 func _apply_custom() -> void:
+	_sync_couch_later.call_deferred()
 	Settings.race_mode = RaceServer.MODES[_mode_step.index]
 	Settings.race_track = _track_ids[_track_step.index]
 	Settings.race_laps = _laps_step.index
@@ -716,6 +881,7 @@ func _apply_custom() -> void:
 	Settings.save()
 
 func _host_custom_lan() -> void:
+	Settings.couch_devices = PackedStringArray()
 	_commit_name()
 	_apply_custom()
 	var port := _port_edit.text.strip_edges().to_int()
@@ -729,6 +895,7 @@ func _host_custom_lan() -> void:
 		_set_status("Port %d is busy. Try another port." % port, UiTheme.ACCENT)
 
 func _host_steam() -> void:
+	Settings.couch_devices = PackedStringArray()
 	_commit_name()
 	_apply_custom()
 	_begin_setup()
@@ -753,6 +920,7 @@ func _join_direct() -> void:
 	_join_address(address, port, "Connecting to %s:%d…" % [address, port])
 
 func _join_address(address: String, port: int, text: String) -> void:
+	Settings.couch_devices = PackedStringArray()
 	_commit_name()
 	if Net.join_lan(address, port) != OK:
 		_quick_joining = false
@@ -878,8 +1046,38 @@ class TrackPreview extends Control:
 		draw_circle(line[0], 4.0, Color.WHITE)
 
 ## Your car in its colour and body, turning slowly.
+## One player slot on the couch page: empty, or the device and its keys.
+class CouchSlot extends Control:
+	var slot := 0
+	var device := ""
+	var _t := 0.0
+	func _process(d: float) -> void:
+		_t += d
+		if device == "":
+			queue_redraw()
+	func _draw() -> void:
+		var col: Color = Player.COLORS[[0, 1, 2, 3][slot]]
+		var on := device != ""
+		draw_style_box(UiTheme.box(Color(col, 0.16) if on else Color(1, 1, 1, 0.03), col if on else Color(1, 1, 1, 0.12), 10, 2 if on else 1, 0), Rect2(Vector2.ZERO, size))
+		var heavy := UiTheme.display_font()
+		var bold := UiTheme.bold_font()
+		draw_string(heavy, Vector2(18, 46), "P%d" % (slot + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 34, col if on else Color(1, 1, 1, 0.25))
+		if on:
+			draw_string(bold, Vector2(84, 36), RaceLocal.device_name(device), HORIZONTAL_ALIGNMENT_LEFT, size.x - 100, 20, Color.WHITE)
+			# The key help on two lines (it is long for a quarter card).
+			var lines := RaceLocal.device_help(device).split("\n")
+			for k in range(lines.size()):
+				draw_string(bold, Vector2(84, 60 + k * 18), lines[k], HORIZONTAL_ALIGNMENT_LEFT, size.x - 96, 13, Color("#aab3c2"))
+			var who := Settings.player_name if slot == 0 else "Player %d" % (slot + 1)
+			draw_string(bold, Vector2(84, 100), who, HORIZONTAL_ALIGNMENT_LEFT, size.x - 100, 14, col.lightened(0.3))
+		else:
+			var a := 0.35 + 0.25 * sin(_t * 3.0 + slot)
+			draw_string(bold, Vector2(84, 62), "Press DRIFT to join", HORIZONTAL_ALIGNMENT_LEFT, size.x - 100, 18, Color(1, 1, 1, a))
+
 class CarPreview extends Control:
 	var zoom := 2.4
+	## Paint to show (-1: the one in use; the garage shows locked ones too).
+	var paint := -1
 	var _car: RaceCar
 	func _ready() -> void:
 		clip_contents = true
@@ -889,7 +1087,7 @@ class CarPreview extends Control:
 		refresh()
 	func refresh() -> void:
 		if _car != null:
-			_car.set_look(Settings.color_pref if Settings.color_pref >= 0 else 0, Settings.car_body)
+			_car.set_look(Settings.color_pref if Settings.color_pref >= 0 else 0, Settings.car_body, paint if paint >= 0 else RaceRecords.paint_to_use())
 	func _process(d: float) -> void:
 		if _car == null:
 			return

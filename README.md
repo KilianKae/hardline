@@ -577,7 +577,7 @@ scripts/game/modes/  mode.gd (GameMode: streaks, bounties, spawns hook) · ffa.g
                koth.gd · spawns.gd (SpawnPicker) · mode_view.gd (every peer) · status_marker.gd
 scripts/race/  race.gd (scene) · race_server.gd (host) · car.gd · car_physics.gd · race_bot.gd
                race_items.gd · track.gd · track_defs.gd · track_view.gd · race_fx.gd · race_hud.gd
-               race_camera.gd · race_records.gd · race_menu.gd   (Skidline)
+               race_camera.gd · race_records.gd · race_menu.gd · race_local.gd   (Skidline)
 scripts/ui/    main_menu.gd (+ menu_backdrop, player_preview, stepper, map_list) · how_to_play.gd
                hud.gd · hud_vitals.gd · hud_weapons.gd · hud_fx.gd · hud_powerups.gd
                mode_hud.gd (mode banner, team bar, tiers, hill, scoreboard sections)
@@ -619,12 +619,31 @@ rubber banding, top-down cameras, netcode) is in `docs/research/racing_design.md
 - **Bots:** three skills. They follow a racing line computed from the track, drift the tight
   corners, use items and recover when stuck. A light, capped catch-up (±4.5 % top speed) switches
   off in the last 20 % of the race.
-- **Records:** best lap, best race, wins and medals per track in `user://race_records.cfg`,
-  ghosts in `user://race_ghosts/`. The menu shows them.
+- **Couch race (split screen):** 2-4 players on one machine, each on their own controls: the
+  left keyboard half (WASD), the right half (arrows) or a gamepad each. On the **COUCH RACE**
+  page each player presses their DRIFT button to join and ITEM to leave. The screen splits side
+  by side for 2 and into quarters for 3-4 (the spare quarter shows the whole field). Each pane
+  has its own camera, HUD, callouts and engine sound. Bots fill the grid and online friends can
+  still join. Time Trial stays single-player, and records and ghosts belong to P1.
+- **Paint jobs:** 8 paints you unlock by playing: Factory and Twin Stripes from the start,
+  Two-Tone (finish 3 races), Chequered (win a race), Flames (5 wins), Lightning (3 GOLD medals),
+  Neon Glow (an AUTHOR medal) and Gold Leaf (win a cup). Pick one in the **GARAGE**. Locked
+  paints show their goal and progress there. A new unlock is announced in the race. Everyone
+  sees your paint online, and bots wear the easier ones.
+- **Records:** best lap, best race, wins, medals, races finished and cups won in
+  `user://race_records.cfg`, ghosts in `user://race_ghosts/`. The menu shows them.
 
 **Controls:** W gas · S brake/reverse · A/D steer · Space drift · E item · R back on the road ·
 H horn · Tab standings · Esc pause. Pad: RT gas · LT brake · stick · RB drift · LB item · Y reset.
 The garage has **auto-gas** (you only steer) for younger or casual players.
+
+**Couch controls:**
+
+| | gas / brake | steer | drift | item | reset | horn |
+|---|---|---|---|---|---|---|
+| Left keys | W / S | A D | Space or C | E or Q | R | H |
+| Right keys | ↑ / ↓ | ← → | / , Right Shift or Num 0 | . or Enter | , or Backspace | ; |
+| Gamepad | RT (A) / LT (X) | stick or d-pad | RB or B | LB | Y | L3 |
 
 **Netcode:**
 - Each peer simulates its own car and sends it 30 times a second. Other cars are drawn by dead
@@ -632,6 +651,8 @@ The garage has **auto-gas** (you only steer) for younger or casual players.
 - The host checks every car state: a speed budget, and a reset may only move a car back onto the
   road. The host then counts laps and places and sends snapshots 20 times a second.
 - Items, boxes, hits and knockouts are decided by the host.
+- Couch guests are host-owned ids (like bots, but driven from this machine's devices), so a split
+  screen race needs nothing new on the wire.
 - Messages 70-94 are in `scripts/net/proto.gd`. A WELCOME with game `race` routes a joining peer
   to the race scene, and LAN discovery tells race and arena hosts apart.
 
@@ -645,12 +666,16 @@ $GODOT --headless --path . -- --race --join=127.0.0.1 --bot --port=24864 --net-s
 $GODOT --headless --path . -- --race --host --bot --race-mode=knockout --race-bots=7 --quit-after=150
 $GODOT --headless --path . -- --race --host --bot --race-mode=trial --track=dunes --quit-after=70
 $GODOT --headless --path . -- --race --host --bot --cup --laps=1 --race-bots=3 --quit-after=170
-$GODOT --path . --resolution 1600x900 -- --race --menu-page=home|custom|trial|join|garage|howto --screenshot=test-output/m.png --screenshot-times=2.5
+$GODOT --headless --path . -- --race --host --bot --couch=keys_a,keys_b,pad:0 --race-mode=knockout --race-bots=5 --quit-after=110
+$GODOT --path . --resolution 1600x900 -- --race --host --bot --couch=keys_a,pad:0,keys_b,pad:1 --screenshot=test-output/split.png --screenshot-times=9
+$GODOT --path . --resolution 1600x900 -- --race --menu-page=home|custom|trial|couch|join|garage|howto --screenshot=test-output/m.png --screenshot-times=2.5
 ```
 
 Race switches: `--race` (open Skidline), `--race-mode=race|knockout|trial`,
 `--track=<id>|random|daily|random:<n>|daily:<yyyy-mm-dd>`, `--laps=<n>`, `--race-bots=<0..7>`,
-`--items` / `--no-items`, `--cup`, `--body=<0..3>`, `--auto-gas`. Combine them with `--host`,
+`--items` / `--no-items`, `--cup`, `--body=<0..3>`, `--paint=<0..7>`, `--auto-gas`,
+`--couch=<dev>,<dev>[,…]` (a split-screen race; devices `keys_a`, `keys_b`, `pad:<n>`).
+With `--couch`, every guest prints a `[race-guest]` line too. Combine them with `--host`,
 `--join`, `--bot`, `--port`, `--bot-skill`, `--net-sim` and `--screenshot` as for Hardline.
 `--quit-after` prints `[race-summary]` (every peer: snapshots, laps, finishes, place, best lap,
 dropped), `[race-host-summary]` (races, laps, finishes, items, rocket and oil hits, knockouts,
