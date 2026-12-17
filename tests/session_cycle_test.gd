@@ -2,7 +2,7 @@ extends SceneTree
 ## Host -> pause menu "Leave match" -> main menu -> host again, several times
 ## in one process (headless, no peers needed):
 ##
-##   $GODOT --headless --path . -s res://tests/session_cycle_test.gd -- --port=24905 --discovery-port=24909 --bots=3 --frag-limit=1 --cycles=4
+##   $GODOT --headless --path . -s res://tests/session_cycle_test.gd -- --port=24905 --discovery-port=24909 --bots=3 --frag-limit=1 --cycles=5
 ##
 ## Every cycle hosts through the menu (as `--host` does), waits for the match
 ## to run, opens the pause menu and leaves like its button does (one cycle

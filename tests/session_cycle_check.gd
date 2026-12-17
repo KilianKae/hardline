@@ -9,6 +9,8 @@ var cycles := 4
 var failures: Array[String] = []
 var notes: Array[String] = []
 var _base := {}
+var _base_census := {}
+var _base_nodes := 0
 var _elapsed := 0.0
 var _done := false
 
@@ -60,7 +62,34 @@ func _snapshot() -> Dictionary:
 	d["Pad.device_changed"] = pad.get_signal_connection_list("device_changed").size()
 	d["root_children"] = get_tree().root.get_child_count()
 	d["nodes"] = int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))
+	d["orphans"] = int(Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT))
 	return d
+
+## Nodes in the tree per "nearest named ancestor/class" (what differs when
+## counts grow; generated @names change with every new menu).
+func _census() -> Dictionary:
+	var out := {}
+	var stack: Array = [[get_tree().root, "root"]]
+	while not stack.is_empty():
+		var item: Array = stack.pop_back()
+		var n: Node = item[0]
+		var label: String = item[1] if str(n.name).begins_with("@") else str(n.name)
+		var key := "%s/%s" % [item[1], n.get_class()]
+		out[key] = int(out.get(key, 0)) + 1
+		for c in n.get_children():
+			stack.append([c, label])
+	return out
+
+func _census_diff(now: Dictionary) -> String:
+	var parts: Array[String] = []
+	for k: String in now:
+		var d := int(now[k]) - int(_base_census.get(k, 0))
+		if d != 0:
+			parts.append("%s%+d" % [k, d])
+	for k: String in _base_census:
+		if not now.has(k):
+			parts.append("%s%+d" % [k, -int(_base_census[k])])
+	return ", ".join(parts.slice(0, 12))
 
 func _check_menu(cycle: int) -> void:
 	var net := get_node("/root/Net")
@@ -83,17 +112,28 @@ func _check_menu(cycle: int) -> void:
 	if Input.mouse_mode != Input.MOUSE_MODE_VISIBLE:
 		failures.append("cycle %d: mouse mode %d in the menu" % [cycle, Input.mouse_mode])
 	var snap := _snapshot()
+	var census := _census()
+	notes.append("menu%d nodes=%d orphans=%d" % [cycle, snap.nodes, snap.orphans])
 	if _base.is_empty():
 		_base = snap
 		return
+	# The menu one returns to (custom page, preview, notices) is not the
+	# first one: node counts compare with the first return, then stay flat.
+	if _base_census.is_empty():
+		_base_census = census
+		_base_nodes = snap.nodes
 	for k: String in _base:
 		var grown := int(snap[k]) - int(_base[k])
 		if k == "nodes":
+			grown = int(snap.nodes) - _base_nodes
 			if grown > 30:
-				failures.append("cycle %d: %d more nodes in the menu than the first time" % [cycle, grown])
+				failures.append("cycle %d: %d more nodes in the menu than after the first match (%s)" % [cycle,
+					grown, _census_diff(census)])
+		elif k == "orphans":
+			if int(snap[k]) > 0:
+				failures.append("cycle %d: %d orphan nodes in the menu" % [cycle, snap[k]])
 		elif grown != 0:
 			failures.append("cycle %d: %s %d -> %d" % [cycle, k, _base[k], snap[k]])
-	notes.append("menu%d nodes=%d" % [cycle, snap.nodes])
 
 func _check_arena(cycle: int, arena: Node) -> void:
 	var net := get_node("/root/Net")

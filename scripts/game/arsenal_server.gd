@@ -85,7 +85,7 @@ class Arms:
 	func refill() -> void:
 		tokens = PackedFloat32Array()
 		for w in range(Weapons.COUNT):
-			tokens.append(Weapons.bucket_size(w))
+			tokens.append(ArsenalServer.bucket(w))
 
 class Flight:
 	var gid := 0
@@ -117,6 +117,10 @@ var ignored := 0
 ## Bullet hits reported on a teammate (owners' bullets pass through them, so
 ## only a team change mid-flight explains one): dropped, test counter.
 var friendly := 0
+## Rounds that bunch up in transit (jitter on the ordered channel, a resend
+## after a lost packet) arrive together: a weapon's rate bucket holds this
+## much fire, at least (the SMG's 3 rounds tripped it at 250 ms, 8% loss).
+const BUNCH_WINDOW := 0.3
 var arms := {}  # player id -> Arms
 ## Shooter of missiles whose shooter left (no player has this id).
 const LEFT_SHOOTER := -2
@@ -245,9 +249,9 @@ func on_shot(from: int, msg: Array) -> void:
 		_reject("shot: id used twice")
 		return
 	# Rate: a bucket refilled at the weapon's long-run rate (network jitter
-	# bunches shots up, bursts come three at once).
+	# bunches shots up: see bucket()).
 	var t := now()
-	a.tokens[w] = minf(Weapons.bucket_size(w), a.tokens[w] + (t - a.token_time[w]) / Weapons.round_interval(w))
+	a.tokens[w] = minf(bucket(w), a.tokens[w] + (t - a.token_time[w]) / Weapons.round_interval(w))
 	a.token_time[w] = t
 	if a.tokens[w] < 0.9:
 		_reject("shot: faster than fire rate (w%d)" % w)
@@ -547,6 +551,10 @@ func _track_players(t: float) -> void:
 				_end_power(id, a, false)
 			arms.erase(id)
 			_synced.erase(id)
+
+## Shots a player may fire back to back before the long-run rate applies.
+static func bucket(w: int) -> float:
+	return maxf(Weapons.bucket_size(w), 1.0 + ceilf(BUNCH_WINDOW / Weapons.round_interval(w)))
 
 ## A player left (MatchServer._forget): its power-up ends for everyone and
 ## its arms go now, before a bot can take the id. Its missiles still in the

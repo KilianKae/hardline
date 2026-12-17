@@ -423,11 +423,13 @@ def suite_soak():
         run.notes.append("soak_lines=%d" % len(soak))
         if len(soak) < max(1, int(SOAK_MINUTES) - 1):
             run.problems.append("only %d [soak] lines" % len(soak))
-        # Node count right after each rebuild, per map: must not grow.
+        # Node count right after each rebuild, per map: must not grow. The
+        # run's first line (the startup map, before the HUD, effect pools and
+        # kill feed fill in) is not a rebuild and is left out.
         per_map = {}
-        for l in grep(h, r"^\[soak\] map "):
+        for i, l in enumerate(grep(h, r"^\[soak\] map ")):
             m = re.search(r"map (\w+) nodes=(\d+) objects=(\d+)", l)
-            if m:
+            if m and i > 0:
                 per_map.setdefault(m.group(1), []).append((int(m.group(2)), int(m.group(3))))
         for mapid, counts in per_map.items():
             nodes = [c[0] for c in counts]
@@ -440,15 +442,18 @@ def suite_soak():
         mem = [float(x) for l in soak for x in re.findall(r"mem_mb=([\d.]+)", l)]
         if len(mem) >= 4:
             run.notes.append("mem_mb=%.1f..%.1f" % (min(mem), max(mem)))
-            if mem[-1] > mem[1] * 1.25 + 8.0:
-                run.problems.append("static memory grew from %.1f to %.1f MB" % (mem[1], mem[-1]))
+            # Warm-up (caches, each map's assets) fills the first minutes;
+            # the second half of the run must stay flat.
+            half = mem[len(mem) // 2]
+            if mem[-1] > half + 8.0:
+                run.problems.append("static memory grew from %.1f to %.1f MB in the second half" % (half, mem[-1]))
     return run_all([Run("soak", out, [host], secs + 60, [check_summaries, check_no_rejections, check_cycles(4), check])],
                    jobs=1)
 
 
 def suite_cycle():
     out = ROOT / "test-output/qa_cycle"
-    t = Proc("cycle", ["--port={port}", "--discovery-port=%d" % DISCOVERY, "--bots=3", "--frag-limit=1", "--cycles=4"],
+    t = Proc("cycle", ["--port={port}", "--discovery-port=%d" % DISCOVERY, "--bots=3", "--frag-limit=1", "--cycles=5"],
              out / "cycle.txt",
              cmd=[GODOT, "--headless", "--path", str(ROOT), "-s", "res://tests/session_cycle_test.gd", "--"])
     t.expect_summary = False
