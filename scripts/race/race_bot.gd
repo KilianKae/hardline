@@ -1,0 +1,157 @@
+class_name RaceBot
+extends RefCounted
+## AI driver: turns the track's racing line and speed profile into the same
+## CarInput a player gives (docs/research/racing_design.md, bots section).
+##
+## Steering aims at a point 90 + 0.35 * speed px ahead on the racing line
+## (plus this bot's lane bias and room for cars in the way); throttle and
+## brakes hold the lowest target speed coming up within braking distance,
+## scaled by skill. Normal and hard bots drift through tight corners and
+## fire the mini-turbo. Skill also sets a slow "form" wobble so bots are
+## beatable some laps, and a small bounded catch-up that switches off for
+## the last fifth of the race. A bot that stops moving reverses out, and
+## after 4 s asks to be put back on the road.
+
+const SKILL_SPEED := [0.84, 0.925, 0.985]
+const SKILL_LINE := [0.55, 0.8, 1.0]
+const SKILL_DRIFT := [false, true, true]
+
+var car: RaceCar
+var skill := 1
+var inp := CarPhysics.CarInput.new()
+var lane := 0.0
+var _phase := 0.0
+var _reverse := 0.0
+var _drift_hold := 0.0
+var _item_wait := 0.0
+var _t := 0.0
+## Catch-up multiplier last applied (for tests).
+var rubber := 1.0
+
+func _init(c: RaceCar, bot_skill: int) -> void:
+	car = c
+	skill = clampi(bot_skill, 0, 2)
+	lane = randf_range(-22.0, 22.0)
+	_phase = randf() * TAU
+	_item_wait = randf_range(0.5, 2.0)
+
+## Top speed multiplier this step (skill, form, catch-up).
+func top_mult() -> float:
+	var form := 1.0 + 0.025 * sin(_t * TAU / 100.0 + _phase)
+	return SKILL_SPEED[skill] * form * rubber
+
+## `leader_gap`: race distance of the best human minus this bot's
+## (positive when the bot is behind); `progress` 0..1 of the race.
+func update_rubber(leader_gap: float, progress: float) -> void:
+	if progress > 0.8:
+		rubber = move_toward(rubber, 1.0, 0.01)
+		return
+	var want := 1.0 + clampf(leader_gap / 3000.0, -1.0, 1.0) * 0.045
+	rubber = move_toward(rubber, want, 0.004)
+
+func think(dt: float, race: Node, others: Array) -> CarPhysics.CarInput:
+	_t += dt
+	var track: RaceTrack = race.track
+	inp.clear()
+	inp.analog = true
+	var st := car.st
+	var v := st.speed()
+	var tr := car.tracker
+	# Stuck: back out, then ask for a reset.
+	if car.stuck > 4.0:
+		race.reset_car(car)
+		return inp
+	if _reverse > 0.0:
+		_reverse -= dt
+		inp.brake = 1.0
+		var to_line := track.at(tr.s + 120.0, 0.0) - st.pos
+		inp.steer = -clampf(wrapf(to_line.angle() - st.rot, -PI, PI) * 2.0, -1.0, 1.0)
+		return inp
+	if car.stuck > 1.1 and st.spin <= 0.0:
+		_reverse = 0.9
+		car.stuck = 0.0
+		return inp
+	# Aim point on the racing line.
+	var look := 90.0 + 0.35 * maxf(v, 0.0)
+	var ti := track.index_at(tr.s + look)
+	var follow: float = SKILL_LINE[skill]
+	var lateral: float = track.line[ti] * follow + lane * (1.0 - follow * 0.5)
+	# Make room: a slower car ahead in our path pushes the aim aside.
+	var f := car.forward()
+	for o: RaceCar in others:
+		if o.ghosted():
+			continue
+		var to: Vector2 = o.position - st.pos
+		var dd := to.length()
+		if dd < 170.0 and dd > 1.0 and f.dot(to / dd) > 0.7:
+			var their_d: float = o.tracker.d if o.tracker != null else 0.0
+			var side := 1.0 if their_d < lateral else -1.0
+			if absf(their_d - lateral) < 60.0:
+				lateral += side * (60.0 - absf(their_d - lateral)) * 1.4
+	lateral = clampf(lateral, -track.hw + 24.0, track.hw - 24.0)
+	var target := track.at(tr.s + look, lateral)
+	var ang := wrapf((target - st.pos).angle() - st.rot, -PI, PI)
+	inp.steer = clampf(ang * 2.8, -1.0, 1.0)
+	# Wrong way (after a spin): turn round on the spot.
+	if track.tangent_at(tr.s).dot(f) < -0.2:
+		inp.steer = 1.0 if ang > 0.0 else -1.0
+		inp.throttle = 0.6
+		return inp
+	# Speed: the lowest target within braking reach.
+	var reach := int(clampf(v * v / (2.0 * 800.0) / (track.length / track.count), 2.0, 60.0))
+	var want := INF
+	for k in range(0, reach + 1, 2):
+		want = minf(want, track.line_speed[(tr.idx + k) % track.count])
+	want *= top_mult() * (1.0 if skill == 2 else 0.97)
+	if st.surface == CarPhysics.Surface.ICE:
+		want *= 0.85
+	if v > want * 1.04:
+		inp.brake = clampf((v - want) / 140.0, 0.25, 1.0)
+	else:
+		inp.throttle = 1.0
+	# Drift through tight corners (normal, hard), release for the mini-turbo.
+	if SKILL_DRIFT[skill] and st.surface != CarPhysics.Surface.ICE:
+		var tight := absf(ang) > 0.32 and v > 330.0
+		if st.drifting:
+			_drift_hold += dt
+			var level_goal := 2 if skill == 2 else 1
+			inp.drift = absf(ang) > 0.1 and (st.drift_level < level_goal or absf(ang) > 0.25) and _drift_hold < 3.2
+		elif tight:
+			inp.drift = true
+			_drift_hold = 0.0
+		if st.drifting:
+			inp.brake = 0.0
+			inp.throttle = 1.0
+	return inp
+
+## Item use: called every step while the bot holds one.
+func item_decision(dt: float, race: Node, others: Array) -> bool:
+	_item_wait -= dt
+	if _item_wait > 0.0 or car.item < 0:
+		return false
+	var f := car.forward()
+	var ahead := false
+	var behind := false
+	for o: RaceCar in others:
+		if o.ghosted():
+			continue
+		var to: Vector2 = o.position - car.position
+		var dd := to.length()
+		if dd < 900.0 and f.dot(to / maxf(dd, 1.0)) > 0.75:
+			ahead = true
+		if dd < 400.0 and f.dot(to / maxf(dd, 1.0)) < -0.6:
+			behind = true
+	var use := false
+	match car.item:
+		RaceItems.NITRO, RaceItems.TRIPLE:
+			var track: RaceTrack = race.track
+			use = absf(track.curv[(car.tracker.idx + 20) % track.count]) < 0.0012 and car.st.speed() > 250.0
+		RaceItems.OIL:
+			use = behind or randf() < 0.004
+		RaceItems.ROCKET:
+			use = ahead or randf() < 0.003
+		RaceItems.SHIELD:
+			use = true
+	if use:
+		_item_wait = randf_range(0.6, 1.8) / (1.0 + skill * 0.5)
+	return use

@@ -6,6 +6,8 @@ extends Control
 ## mouse, keyboard and gamepad. Moves to the arena once Net reports a session.
 
 const ARENA := "res://scenes/arena.tscn"
+const RACE := "res://scenes/race.tscn"
+const RACE_MENU := "res://scenes/race_menu.tscn"
 const SteamTransport = preload("res://scripts/net/transport_steam.gd")
 const MapList = preload("res://scripts/ui/map_list.gd")
 const Stepper = preload("res://scripts/ui/stepper.gd")
@@ -47,6 +49,7 @@ var _pages := {}          # page key -> page Control
 var _page := "home"
 var _play: Button
 var _quit: Button
+var _race: Button
 var _status: Label
 var _cancel: Button
 var _footer: HBoxContainer
@@ -104,6 +107,14 @@ var _heavy: FontVariation
 var _bold: FontVariation
 
 func _ready() -> void:
+	# The racing game opens instead when asked for (--race), or when it was
+	# the last one played (never in automated runs, unless --race).
+	if Settings.race_launch or (Settings.last_game == "race" and not Settings.automated()):
+		Settings.race_launch = false
+		set_process(false)
+		get_tree().change_scene_to_file.call_deferred(RACE_MENU)
+		return
+	Settings.last_game = "shooter"
 	_restore_setup()
 	theme = _menu_theme()
 	Input.mouse_mode = Input.MOUSE_MODE_HIDDEN if Pad.using_pad else Input.MOUSE_MODE_VISIBLE
@@ -339,6 +350,7 @@ func _build_left() -> Control:
 	col.add_child(_nav_button("HOW TO PLAY", "howto"))
 	col.add_child(_nav_button("PROFILE", "profile"))
 	col.add_child(_nav_button("SETTINGS", "settings"))
+	col.add_child(_race_button())
 
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -373,7 +385,7 @@ func _build_left() -> Control:
 	_quit.mouse_entered.connect(_hover_sound)
 	col.add_child(_quit)
 	# Vertical focus chain of the nav column.
-	var chain: Array[Control] = [_play, _nav.custom, _nav.join, _nav.howto, _nav.profile, _nav.settings, _quit]
+	var chain: Array[Control] = [_play, _nav.custom, _nav.join, _nav.howto, _nav.profile, _nav.settings, _race, _quit]
 	for i in range(chain.size()):
 		var c := chain[i]
 		c.focus_neighbor_top = c.get_path_to(chain[i - 1]) if i > 0 else NodePath("")
@@ -1263,7 +1275,7 @@ func _update_footer() -> void:
 		_footer.add_child(gap)
 
 func _intro() -> void:
-	var items: Array[Control] = [_play, _nav.custom, _nav.join, _nav.howto, _nav.profile, _nav.settings, _quit]
+	var items: Array[Control] = [_play, _nav.custom, _nav.join, _nav.howto, _nav.profile, _nav.settings, _race, _quit]
 	for i in range(items.size()):
 		var c := items[i]
 		c.modulate.a = 0.0
@@ -1490,7 +1502,34 @@ func _on_session_ended(reason: String) -> void:
 
 func _go_to_arena() -> void:
 	set_process(false)
-	get_tree().change_scene_to_file.call_deferred(ARENA)
+	# A race host's welcome says so: joining it from here opens the race.
+	var race := Net.is_client() and str(Net.welcome_state.get("game", "")) == "race"
+	get_tree().change_scene_to_file.call_deferred(RACE if race else ARENA)
+
+## SKIDLINE RACING: switches to the racing game's own menu.
+func _race_button() -> Button:
+	_race = Button.new()
+	_race.text = "SKIDLINE RACING  ▸"
+	_race.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_race.custom_minimum_size = Vector2(0, 50)
+	_race.add_theme_font_size_override("font_size", 20)
+	_race.add_theme_font_override("font", _heavy)
+	_race.add_theme_stylebox_override("normal", _nav_box(Color(UiTheme.DASH, 0.08), UiTheme.DASH))
+	_race.add_theme_stylebox_override("hover", _nav_box(Color(UiTheme.DASH, 0.18), UiTheme.DASH))
+	_race.add_theme_stylebox_override("pressed", _nav_box(Color(UiTheme.DASH, 0.3), UiTheme.DASH))
+	_race.add_theme_stylebox_override("focus", _nav_box(Color(UiTheme.DASH, 0.14), UiTheme.ACCENT_2))
+	_race.add_theme_color_override("font_color", UiTheme.DASH)
+	_race.add_theme_color_override("font_focus_color", Color.WHITE)
+	_race.add_theme_color_override("font_hover_color", Color.WHITE)
+	_race.tooltip_text = "Switch to Skidline, the top-down multiplayer racing game"
+	_race.pressed.connect(func() -> void:
+		Audio.flat("ui_click", -6.0)
+		Settings.last_game = "race"
+		Settings.save()
+		set_process(false)
+		get_tree().change_scene_to_file.call_deferred(RACE_MENU))
+	_race.mouse_entered.connect(_hover_sound)
+	return _race
 
 func _process(delta: float) -> void:
 	_t += delta

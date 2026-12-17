@@ -6,7 +6,7 @@ extends RefCounted
 ## before the game sees it, and only accepts each kind from the side that
 ## may send it. Raise PROTOCOL for any layout or meaning change.
 
-const PROTOCOL := 10
+const PROTOCOL := 11
 
 # Client -> host
 const HELLO := 1     # [protocol:int, name:String]
@@ -68,8 +68,35 @@ const VOTE := 66      # [option:int]
 const LOOK := 67      # [color:int, hat:int]  preferred colour (-1 any) and hat (0 none), right after the welcome
 const EMOTE := 68     # [emote:int]
 
+# Skidline racing (70-99; scripts/race/). A race host's WELCOME state has
+# game "race"; every peer routes to the race scene from it.
+# Client -> host
+const R_STATE := 70   # [seq:int, pos:Vector2, rot:float, vel:Vector2, steer:float, flags:int]  30 Hz, own car
+const R_GRAB := 71    # [box:int]  drove through an item box
+const R_USE := 72     # [item:int, pos:Vector2, rot:float]  used the held item
+const R_HIT := 73     # [fid:int]  own car ran over a hazard (oil): the host removes it
+const R_VOTE := 74    # [option:int]
+const R_LOOK := 75    # [color:int, body:int]  colour wish (-1 any) and body style
+const R_HORN := 76    # [horn:int]
+# Host -> client
+const R_SNAP := 80    # [seq:int, time:float, rows:Array, race_time:float]  rows: RaceCar.ROW layout
+const R_FLOW := 81    # [phase:int, left:float]  RaceServer.Phase and its seconds left
+const R_SETUP := 82   # [setup:Dictionary]  the next race: track, laps, mode, items, grid, round
+const R_LAP := 83     # [id:int, lap:int, lap_time:float, best:float]  lap is the one just started
+const R_FINISH := 84  # [id:int, place:int, time:float, best_lap:float]
+const R_RESULTS := 85 # [rows:Array, standings:Array]
+const R_BOX := 86     # [box:int, ready:bool, by:int]
+const R_ITEM := 87    # [item:int]  to the owner: the item it holds now (-1 none)
+const R_FX := 88      # [kind:int, fid:int, owner:int, pos:Vector2, rot:float, target:int]
+const R_SPIN := 89    # [victim:int, by:int, kind:int]  to everyone: the victim's owner spins it
+const R_GONE := 90    # [fid:int, pos:Vector2]  an oil slick or rocket is gone (rockets burst at pos)
+const R_VOTES := 91   # [options:PackedStringArray, votes:PackedInt32Array]
+const R_LOOK_SET := 92 # [id:int, color:int, body:int]
+const R_HONK := 93    # [id:int, horn:int]
+const R_OUT := 94     # [id:int, place:int]  knocked out (Knockout mode)
+
 const FROM_CLIENT := [HELLO, STATE, SHOT, THROW, BYE, PING, RELOAD, HIT,
-	VOTE, LOOK, EMOTE]
+	VOTE, LOOK, EMOTE, R_STATE, R_GRAB, R_USE, R_HIT, R_VOTE, R_LOOK, R_HORN]
 
 const SCHEMA := {
 	HELLO: [TYPE_INT, TYPE_STRING],
@@ -111,6 +138,28 @@ const SCHEMA := {
 	VOTE: [TYPE_INT],
 	LOOK: [TYPE_INT, TYPE_INT],
 	EMOTE: [TYPE_INT],
+	R_STATE: [TYPE_INT, TYPE_VECTOR2, TYPE_FLOAT, TYPE_VECTOR2, TYPE_FLOAT, TYPE_INT],
+	R_GRAB: [TYPE_INT],
+	R_USE: [TYPE_INT, TYPE_VECTOR2, TYPE_FLOAT],
+	R_HIT: [TYPE_INT],
+	R_VOTE: [TYPE_INT],
+	R_LOOK: [TYPE_INT, TYPE_INT],
+	R_HORN: [TYPE_INT],
+	R_SNAP: [TYPE_INT, TYPE_FLOAT, TYPE_ARRAY, TYPE_FLOAT],
+	R_FLOW: [TYPE_INT, TYPE_FLOAT],
+	R_SETUP: [TYPE_DICTIONARY],
+	R_LAP: [TYPE_INT, TYPE_INT, TYPE_FLOAT, TYPE_FLOAT],
+	R_FINISH: [TYPE_INT, TYPE_INT, TYPE_FLOAT, TYPE_FLOAT],
+	R_RESULTS: [TYPE_ARRAY, TYPE_ARRAY],
+	R_BOX: [TYPE_INT, TYPE_BOOL, TYPE_INT],
+	R_ITEM: [TYPE_INT],
+	R_FX: [TYPE_INT, TYPE_INT, TYPE_INT, TYPE_VECTOR2, TYPE_FLOAT, TYPE_INT],
+	R_SPIN: [TYPE_INT, TYPE_INT, TYPE_INT],
+	R_GONE: [TYPE_INT, TYPE_VECTOR2],
+	R_VOTES: [TYPE_PACKED_STRING_ARRAY, TYPE_PACKED_INT32_ARRAY],
+	R_LOOK_SET: [TYPE_INT, TYPE_INT, TYPE_INT],
+	R_HONK: [TYPE_INT, TYPE_INT],
+	R_OUT: [TYPE_INT, TYPE_INT],
 }
 
 ## Snapshot player row: [id, pos, aim, weapon, flags, hp, armor]

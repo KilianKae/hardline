@@ -24,6 +24,14 @@ extends Node
 ##   --hints                show the in-match hints even in automated runs
 ##   --hat=<0..12>          hat for this run (0 none)
 ##   --color=<-1..7>        colour wish for this run (-1 any)
+##   --race                 open Skidline (the racing game) instead of Hardline
+##   --race-mode=<id>       race, knockout or trial
+##   --track=<id>           greenhill, dunes, frostbite, neon, harbor, magma, random, daily, random:<seed>
+##   --laps=<n>             laps per race (0: the track's own)
+##   --race-bots=<0..7>     host: AI drivers
+##   --items / --no-items   race items on or off
+##   --cup                  four-race cup with points
+##   --body=<0..3>          car body for this run
 ##   --soak                 print `[soak]` memory/node lines (every 60 s, after each map build)
 
 const PATH := "user://settings.cfg"
@@ -72,6 +80,10 @@ var aim_assist := true
 ## Contextual hints already shown this session (never saved).
 var hints_seen := {}
 
+## Race setup fields Quick Race overrides for one session (as saved_setup).
+const RACE_SETUP_KEYS := ["race_mode", "race_track", "race_bots", "race_items", "race_cup"]
+var race_saved := {}
+
 ## Host setup fields Quick Play overrides for one session.
 const SETUP_KEYS := ["game_mode", "map_name", "bot_count", "fog", "frag_limit"]
 ## The player's own host setup while a session overrides it (Quick Play
@@ -99,6 +111,24 @@ var _launched_automated := false
 
 ## A message the main menu shows once (why a session ended).
 var menu_notice := ""
+
+# Skidline (racing). The host's choices travel in the welcome (R_SETUP).
+## Which game the app opens with: "shooter" or "race" (the last one played).
+var last_game := "shooter"
+var race_mode := "race"
+var race_track := "greenhill"
+## Laps per race; 0 uses the track's own count.
+var race_laps := 0
+var race_bots := 5
+var race_items := true
+var race_cup := false
+var race_trial_minutes := 5.0
+## Car body style (RaceCar.BODIES), cosmetic only.
+var car_body := 0
+## Steer-only driving: the car accelerates by itself (brake still works).
+var auto_gas := false
+## --race on the command line: open the racing menu.
+var race_launch := false
 
 func _ready() -> void:
 	_register_inputs()
@@ -159,6 +189,15 @@ func _load() -> void:
 	hat = int(cfg.get_value("player", "hat", hat))
 	show_hints = bool(cfg.get_value("player", "hints", show_hints))
 	aim_assist = bool(cfg.get_value("input", "aim_assist", aim_assist))
+	last_game = str(cfg.get_value("app", "last_game", last_game))
+	race_mode = str(cfg.get_value("race", "mode", race_mode))
+	race_track = str(cfg.get_value("race", "track", race_track))
+	race_laps = int(cfg.get_value("race", "laps", race_laps))
+	race_bots = int(cfg.get_value("race", "bots", race_bots))
+	race_items = bool(cfg.get_value("race", "items", race_items))
+	race_cup = bool(cfg.get_value("race", "cup", race_cup))
+	car_body = int(cfg.get_value("race", "body", car_body))
+	auto_gas = bool(cfg.get_value("race", "auto_gas", auto_gas))
 
 ## Test/automation switches on the command line (checked before loading),
 ## or a test script run (`-s res://tests/...`).
@@ -198,6 +237,15 @@ func save() -> void:
 	cfg.set_value("player", "hat", hat)
 	cfg.set_value("player", "hints", show_hints)
 	cfg.set_value("input", "aim_assist", aim_assist)
+	cfg.set_value("app", "last_game", last_game)
+	cfg.set_value("race", "mode", race_saved.get("race_mode", race_mode))
+	cfg.set_value("race", "track", race_saved.get("race_track", race_track))
+	cfg.set_value("race", "laps", race_laps)
+	cfg.set_value("race", "bots", race_saved.get("race_bots", race_bots))
+	cfg.set_value("race", "items", race_saved.get("race_items", race_items))
+	cfg.set_value("race", "cup", race_saved.get("race_cup", race_cup))
+	cfg.set_value("race", "body", car_body)
+	cfg.set_value("race", "auto_gas", auto_gas)
 	cfg.save(PATH)
 
 func _parse_args() -> void:
@@ -205,6 +253,7 @@ func _parse_args() -> void:
 	var hints_given := false
 	var mode_given := false
 	var limit_given := false
+	var race_bots_given := false
 	for arg in OS.get_cmdline_user_args():
 		var key := arg
 		var value := ""
@@ -247,6 +296,18 @@ func _parse_args() -> void:
 			"--soak": soak = true
 			"--hat": hat = clampi(value.to_int(), 0, 12)
 			"--color": color_pref = clampi(value.to_int(), -1, 7)
+			"--race": race_launch = true
+			"--race-mode": race_mode = value
+			"--track": race_track = value
+			"--laps": race_laps = clampi(value.to_int(), 0, 20)
+			"--race-bots":
+				race_bots = clampi(value.to_int(), 0, 7)
+				race_bots_given = true
+			"--items": race_items = true
+			"--no-items": race_items = false
+			"--cup": race_cup = true
+			"--body": car_body = clampi(value.to_int(), 0, 3)
+			"--auto-gas": auto_gas = true
 			"--net-sim":
 				var parts := value.split(",")
 				net_sim = PackedFloat32Array([0.0, 0.0, 0.0])
@@ -260,6 +321,8 @@ func _parse_args() -> void:
 		show_hints = hints_given
 		if not bots_given:
 			bot_count = 0
+		if not race_bots_given:
+			race_bots = 0
 	if not MODES.has(game_mode):
 		game_mode = "ffa"
 	if mode_given and not limit_given:
@@ -333,6 +396,33 @@ func _register_inputs() -> void:
 	_keys("pause", [KEY_ESCAPE])
 	# Emotes: tap for the last one, hold to pick (EmotePicker).
 	_keys("emote", [KEY_T])
+	# Skidline: driving (arrows or WASD), drift, item, reset, horn.
+	_keys("race_gas", [KEY_W, KEY_UP])
+	_keys("race_brake", [KEY_S, KEY_DOWN])
+	_keys("race_left", [KEY_A, KEY_LEFT])
+	_keys("race_right", [KEY_D, KEY_RIGHT])
+	_keys("race_drift", [KEY_SPACE, KEY_SHIFT])
+	_keys("race_item", [KEY_E, KEY_CTRL, KEY_ENTER])
+	_keys("race_reset", [KEY_R])
+	_keys("race_horn", [KEY_H])
+	_keys("race_spectate_next", [KEY_RIGHT, KEY_D])
+	_keys("race_spectate_prev", [KEY_LEFT, KEY_A])
+	_axis("race_gas", JOY_AXIS_TRIGGER_RIGHT, 1.0)
+	_axis("race_brake", JOY_AXIS_TRIGGER_LEFT, 1.0)
+	_axis("race_left", JOY_AXIS_LEFT_X, -1.0)
+	_axis("race_right", JOY_AXIS_LEFT_X, 1.0)
+	InputMap.action_set_deadzone("race_gas", 0.08)
+	InputMap.action_set_deadzone("race_brake", 0.08)
+	InputMap.action_set_deadzone("race_left", 0.15)
+	InputMap.action_set_deadzone("race_right", 0.15)
+	_pad("race_gas", [JOY_BUTTON_A])
+	_pad("race_brake", [JOY_BUTTON_X])
+	_pad("race_drift", [JOY_BUTTON_RIGHT_SHOULDER, JOY_BUTTON_B])
+	_pad("race_item", [JOY_BUTTON_LEFT_SHOULDER])
+	_pad("race_reset", [JOY_BUTTON_Y])
+	_pad("race_horn", [JOY_BUTTON_LEFT_STICK])
+	_pad("race_spectate_next", [JOY_BUTTON_DPAD_RIGHT])
+	_pad("race_spectate_prev", [JOY_BUTTON_DPAD_LEFT])
 	_pad("emote", [JOY_BUTTON_DPAD_DOWN])
 	# Gamepad, twin-stick: left stick moves, right stick aims (PlayerInput
 	# applies the radial dead zones), triggers fire and throw.

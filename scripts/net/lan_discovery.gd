@@ -93,8 +93,11 @@ func compatible(g: Dictionary) -> bool:
 	return int(g.get("protocol", -1)) == Proto.PROTOCOL
 
 ## Quick Play's pick: a compatible game with a free slot, fullest first.
-func best_open() -> Dictionary:
+## Races (mode "race", Skidline) are only picked when `race` is true.
+func best_open(race := false) -> Dictionary:
 	for g: Dictionary in list():
+		if (str(g.get("mode", "")) == "race") != race:
+			continue
 		if compatible(g) and int(g.players) < int(g.max):
 			return g
 	return {}
@@ -197,14 +200,18 @@ func _expire() -> void:
 	if not gone.is_empty():
 		games_changed.emit()
 
+## Set by a hosting race scene: the beacon then says mode "race" and the
+## track id as its map (the menus tell races and shooter games apart by it).
+var race_track := ""
+
 func beacon() -> Dictionary:
 	return {
 		"game": GAME,
 		"protocol": Proto.PROTOCOL,
 		"id": _instance,
 		"name": Settings.player_name,
-		"mode": Settings.game_mode,
-		"map": Settings.map_name,
+		"mode": "race" if race_track != "" else Settings.game_mode,
+		"map": race_track if race_track != "" else Settings.map_name,
 		"players": Net.members.size() + 1,
 		"max": Net.MAX_PLAYERS,
 		"port": Net.lan_port,
