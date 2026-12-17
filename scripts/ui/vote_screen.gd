@@ -45,10 +45,12 @@ func _ready() -> void:
 	_content.size = Vector2(W, 560)
 	add_child(_content)
 	_title = _label("VOTE FOR THE NEXT MAP", 40, UiTheme.TEXT, 8)
+	_title.add_theme_font_override("font", UiTheme.display_font())
 	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_title.size = Vector2(W, 52)
 	_title.position = Vector2(0, 0)
 	_timer = _label("", 20, UiTheme.ACCENT_2, 5)
+	_timer.add_theme_font_override("font", UiTheme.bold_font())
 	_timer.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_timer.size = Vector2(W, 28)
 	_timer.position = Vector2(0, 54)
@@ -184,14 +186,14 @@ func _card(i: int, id: String) -> Button:
 	var key := PanelContainer.new()
 	key.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	key.add_theme_stylebox_override("panel", UiTheme.box(Color("#2a303c"), Color("#4a5366"), 5, 1, 2))
-	var kl := UiTheme.label(str(i + 1), 16, UiTheme.TEXT)
+	var kl := UiTheme.bold(str(i + 1), 16, UiTheme.TEXT)
 	kl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	kl.custom_minimum_size = Vector2(14, 0)
 	key.add_child(kl)
 	top.add_child(key)
 	var random := id == MatchFlow.RANDOM
 	var info := {} if random else MapList.info(id)
-	var title := UiTheme.label("RANDOM" if random else str(info.get("name", id)).to_upper(), 22, UiTheme.TEXT, 3)
+	var title := UiTheme.display("RANDOM" if random else str(info.get("name", id)).to_upper(), 21, UiTheme.TEXT, 3)
 	title.clip_text = true
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(title)
@@ -203,7 +205,7 @@ func _card(i: int, id: String) -> Button:
 	thumb.texture = null if random else thumbnail(id)
 	v.add_child(thumb)
 	if random:
-		var q := UiTheme.label("?", 110, UiTheme.ACCENT_2, 8)
+		var q := UiTheme.display("?", 110, UiTheme.ACCENT_2, 8)
 		q.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		q.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		q.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -221,7 +223,7 @@ func _card(i: int, id: String) -> Button:
 	tally.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(tally)
 	_tallies.append(tally)
-	var pick := UiTheme.label("YOUR PICK", 14, GOLD, 3)
+	var pick := UiTheme.bold("YOUR PICK", 14, GOLD, 3)
 	pick.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	pick.visible = false
 	row.add_child(pick)

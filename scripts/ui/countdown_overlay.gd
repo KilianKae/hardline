@@ -3,32 +3,38 @@ extends Control
 ## The start of every match: "GET READY" with the map's name while the
 ## first countdown has more than 3 s, then a big 3-2-1 (sound `countdown`
 ## on each number) and GO! (sound `go`) when the host's FLOW says PLAYING.
-## Players can already move; nobody fires until GO.
+## Players can already move; nobody fires until GO. Under the number: the
+## map's name and the mode with its goal.
 
 const Y := 0.30  # number centre, share of the screen height (above the local player)
 const GO_COLOR := Color("#5ee06a")
 
+var arena: Node  # arena.gd (the mode's goal line, through its HUD)
 var _left := 0.0
 var _running := false
 var _shown := -1
 var _number: Label
 var _sub: Label
+var _goal: Label
 var _ready_label: Label
 var _go_tween: Tween
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_number = UiTheme.label("", 132, UiTheme.TEXT, 16)
+	_number = UiTheme.display("", 132, UiTheme.TEXT, 16)
 	_number.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_number.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	add_child(_number)
-	_ready_label = UiTheme.label("GET READY", 54, UiTheme.ACCENT_2, 10)
+	_ready_label = UiTheme.display("GET READY", 54, UiTheme.ACCENT_2, 10)
 	_ready_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	add_child(_ready_label)
-	_sub = UiTheme.label("", 24, UiTheme.TEXT, 6)
+	_sub = UiTheme.display("", 26, UiTheme.TEXT, 6)
 	_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	add_child(_sub)
+	_goal = UiTheme.bold("", 15, UiTheme.ACCENT_2, 5)
+	_goal.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	add_child(_goal)
 	visible = false
 
 ## Counts down `left` seconds (the host's COUNTDOWN phase) on `map_name`.
@@ -42,6 +48,8 @@ func start(left: float, map_name: String) -> void:
 	_number.modulate = Color.WHITE
 	_sub.text = map_name.to_upper()
 	_sub.modulate.a = 1.0
+	_goal.text = _goal_text()
+	_goal.modulate.a = 1.0
 	_ready_label.modulate.a = 1.0
 	visible = true
 	_place()
@@ -63,6 +71,7 @@ func go() -> void:
 	_go_tween.tween_interval(0.55)
 	_go_tween.tween_property(_number, "modulate:a", 0.0, 0.35)
 	_go_tween.parallel().tween_property(_sub, "modulate:a", 0.0, 0.35)
+	_go_tween.parallel().tween_property(_goal, "modulate:a", 0.0, 0.35)
 	_go_tween.tween_callback(func() -> void: visible = false)
 
 func hide_now() -> void:
@@ -77,7 +86,23 @@ func _place() -> void:
 	_ready_label.reset_size()
 	_ready_label.position = Vector2(c.x - _ready_label.size.x / 2.0, c.y - _ready_label.size.y / 2.0)
 	_sub.reset_size()
-	_sub.position = Vector2(c.x - _sub.size.x / 2.0, c.y + 72.0)
+	_sub.position = Vector2(c.x - _sub.size.x / 2.0, c.y + 70.0)
+	_goal.reset_size()
+	_goal.position = Vector2(c.x - _goal.size.x / 2.0, c.y + 104.0)
+
+## "DEATHMATCH · First to 15 frags" (the mode's line under the clock).
+func _goal_text() -> String:
+	if arena == null:
+		return ""
+	var mode := str(arena.get("mode"))
+	var hud: Node = arena.get("hud")
+	# Only the goal itself ("First to 15 frags"), not the live standing after it.
+	# (Gun Game's line has no standing: "7 guns · a rocket launcher kill wins".)
+	var goal: String = str(hud.call("goal_text")) if hud != null else ""
+	if mode != "gun":
+		goal = goal.get_slice(" · ", 0)
+	var mode_name := str(Settings.MODE_NAMES.get(mode, mode)).to_upper()
+	return mode_name if goal == "" else "%s  ·  %s" % [mode_name, goal]
 
 func _pop(from: float) -> void:
 	_number.scale = Vector2.ONE * from
@@ -116,7 +141,7 @@ func _draw() -> void:
 	var a := _number.modulate.a if _number.text != "" else 0.0
 	if a <= 0.01:
 		return
-	var c := Vector2(size.x / 2.0, size.y * Y + 24.0)
-	for i in range(6):
-		var k := 1.0 - i / 6.0
-		draw_circle(c, 70.0 + 26.0 * i, Color(0.0, 0.0, 0.02, 0.085 * a * k))
+	var c := Vector2(size.x / 2.0, size.y * Y + 34.0)
+	for i in range(7):
+		var k := 1.0 - i / 7.0
+		draw_circle(c, 70.0 + 28.0 * i, Color(0.0, 0.0, 0.02, 0.09 * a * k))

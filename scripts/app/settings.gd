@@ -129,6 +129,9 @@ func _exit_tree() -> void:
 	# Static caches would otherwise outlive the engine's resource cleanup.
 	Fx._tex.clear()
 	UiTheme._theme = null
+	UiTheme._bold = null
+	UiTheme._display = null
+	UiTheme._icon_mat = null
 
 func _load() -> void:
 	var cfg := ConfigFile.new()

@@ -1380,12 +1380,26 @@ def ui():
         '<path d="M12,2 C6,2 3,6 3,11 C3,14 5,16 7,17 V21 H17 V17 C19,16 21,14 21,11 C21,6 18,2 12,2 Z" fill="#f2f2f2"/>'
         '<circle cx="8.5" cy="11" r="2.6" fill="#1b1d22"/><circle cx="15.5" cy="11" r="2.6" fill="#1b1d22"/>'
         '<path d="M10,18 V21 M14,18 V21" stroke="#1b1d22" stroke-width="1.4"/>')
-    defs = radial("i", [(0, "#3a4252", 1), (1, "#161a21", 1)])
+    # App icon (also icon.svg): the logo's mark, the red slash of the I under
+    # the crosshair ring, on the menu's dark slate.
+    defs = (radial("i", [(0, "#262c38", 1), (1, "#0c0f15", 1)], cy="38%", r="70%")
+            + linear("ir", [(0, "#ff8a6a", 1), (0.5, RED, 1), (1, "#c8261a", 1)], x2=1, y2=0))
+    slash = pts_d([(46, 112), (70, 112), (84, 16), (60, 16)])
+    shine = pts_d([(66, 22), (70, 22), (58, 106), (54, 106)])
     svg("icon_game", 128, 128,
-        '<rect width="128" height="128" rx="24" fill="url(#i)"/>'
-        '<circle cx="64" cy="64" r="34" fill="none" stroke="#ff5a4a" stroke-width="8"/>'
-        '<path d="M64,14 V44 M64,84 V114 M14,64 H44 M84,64 H114" stroke="#ffffff" stroke-width="8" stroke-linecap="round"/>'
-        '<circle cx="64" cy="64" r="7" fill="#ffd34a"/>', defs)
+        '<rect width="128" height="128" rx="26" fill="url(#i)"/>'
+        '<rect x="1.5" y="1.5" width="125" height="125" rx="25" fill="none" stroke="#ffffff" stroke-opacity="0.07" stroke-width="3"/>'
+        # ring and ticks, dark under red
+        '<circle cx="65" cy="64" r="36" fill="none" stroke="#0b0c10" stroke-width="11"/>'
+        '<path d="M65,10 V34 M65,94 V118 M11,64 H35 M95,64 H119" stroke="#0b0c10" stroke-width="11" stroke-linecap="round"/>'
+        f'<circle cx="65" cy="64" r="36" fill="none" stroke="{RED}" stroke-width="5.5"/>'
+        f'<path d="M65,12 V34 M65,94 V116 M13,64 H35 M95,64 H117" stroke="{RED}" stroke-width="5.5" stroke-linecap="round"/>'
+        # the slash: extrusion, outline, face, shine
+        f'<path d="{slash}" transform="translate(4 5)" fill="#5a0f0a" stroke="#0b0c10" stroke-width="8" stroke-linejoin="round"/>'
+        f'<path d="{slash}" fill="#0b0c10" stroke="#0b0c10" stroke-width="8" stroke-linejoin="round"/>'
+        f'<path d="{slash}" fill="url(#ir)"/>'
+        f'<path d="{shine}" fill="#ffffff" opacity="0.35"/>'
+        '<circle cx="65" cy="64" r="6" fill="#ffffff" stroke="#0b0c10" stroke-width="3"/>', defs)
 
 
 # --- Game feel (juice) ------------------------------------------------------

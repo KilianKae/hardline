@@ -41,6 +41,10 @@ func _ready() -> void:
 func _view() -> ModeView:
 	return arena.get("modes") as ModeView
 
+## The mode id this HUD was built for ("ffa", "tdm", "gun", "koth").
+func mode() -> String:
+	return _mode
+
 ## Where the top-left column (the banner, then the info panel when shown)
 ## ends: other HUD parts stack below it.
 func left_column_end() -> float:
@@ -63,7 +67,7 @@ func _build_banner() -> void:
 	_banner_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_banner_icon.custom_minimum_size = Vector2(30, 30)
 	h.add_child(_banner_icon)
-	_banner_label = UiTheme.label(str(Settings.MODE_NAMES.get(_mode, _mode)).to_upper(), 16, UiTheme.TEXT, 4)
+	_banner_label = UiTheme.display(str(Settings.MODE_NAMES.get(_mode, _mode)).to_upper(), 16, UiTheme.TEXT, 4)
 	_banner_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	h.add_child(_banner_label)
 	add_child(h)
@@ -72,22 +76,27 @@ func _build_banner() -> void:
 func _build_info() -> void:
 	_info = PanelContainer.new()
 	_info.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_info.add_theme_stylebox_override("panel", UiTheme.box(Color(0.05, 0.06, 0.08, 0.62), Color.TRANSPARENT, 8, 0, 8))
+	var box := UiTheme.box(UiTheme.HUD_PANEL, UiTheme.HUD_EDGE, 8, 0, 7)
+	box.content_margin_left = 12
+	box.content_margin_right = 14
+	box.border_width_left = 3
+	box.border_color = Color(UiTheme.ACCENT_2, 0.8)
+	_info.add_theme_stylebox_override("panel", box)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 3)
 	_info.add_child(v)
-	_info_head = UiTheme.label("", 18, UiTheme.ACCENT_2, 3)
+	_info_head = UiTheme.display("", 18, UiTheme.ACCENT_2, 3)
 	v.add_child(_info_head)
 	_stars = HBoxContainer.new()
 	_stars.add_theme_constant_override("separation", 2)
 	_stars.visible = _mode == "gun"
 	v.add_child(_stars)
-	_info_body = UiTheme.label("", 14, UiTheme.TEXT, 3)
+	_info_body = UiTheme.label("", 13, UiTheme.TEXT, 3)
 	v.add_child(_info_body)
-	_info_status = UiTheme.label("", 16, UiTheme.TEXT, 3)
+	_info_status = UiTheme.bold("", 14, UiTheme.TEXT, 3)
 	v.add_child(_info_status)
 	add_child(_info)
-	_info.position = Vector2(16, 74)
+	_info.position = Vector2(16, 70)
 	_info.visible = false
 
 func _build_team_bar() -> void:
@@ -103,7 +112,7 @@ func _build_team_bar() -> void:
 		emblem.texture = Fx.tex("team_red" if team == GameMode.RED else "team_blue")
 		emblem.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
 		emblem.custom_minimum_size = Vector2(32, 32)
-		var score := UiTheme.label("0", 28, Color.WHITE, 5)
+		var score := UiTheme.display("0", 28, Color.WHITE, 5)
 		score.custom_minimum_size.x = 44
 		score.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		var bar := ProgressBar.new()
@@ -143,6 +152,7 @@ func _process(delta: float) -> void:
 		_: _update_ffa(view, me)
 	_info_body.visible = _info_body.text != ""
 	_info_status.visible = _info_status.text != ""
+	_info.size = _info.get_combined_minimum_size()  # shrinks when a line goes
 	queue_redraw()
 
 func _update_teams(view: ModeView, me: Player) -> void:
@@ -170,7 +180,7 @@ func _update_ffa(view: ModeView, me: Player) -> void:
 	for p: Player in arena.call("all_players"):
 		if p != me and view.score_of(p) > view.score_of(me):
 			rank += 1
-	_info_head.text = "%d FRAGS" % me.kills
+	_info_head.text = "%d FRAG%s" % [me.kills, "" if absi(me.kills) == 1 else "S"]
 	_info_body.text = "Place %d of %d · first to %d" % [rank, (arena.get("players") as Dictionary).size(), view.limit]
 	_info_status.text = ""
 
@@ -299,8 +309,9 @@ func goal_text() -> String:
 		"koth":
 			return "First to %d hill points · hold the zone alone" % view.limit
 	var lead := _leader(view)
-	var who := "%s leads with %d" % [lead.player_name, lead.kills] if lead != null else ""
-	return "First to %d frags · %s" % [view.limit, who]
+	if lead == null:
+		return "First to %d frags" % view.limit
+	return "First to %d frags · %s leads with %d" % [view.limit, lead.player_name, lead.kills]
 
 func winner_text(winner: int) -> String:
 	var view := _view()
@@ -345,10 +356,10 @@ func _team_header(team: int, score: int) -> Control:
 	emblem.texture = Fx.tex("team_red" if team == GameMode.RED else "team_blue")
 	emblem.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
 	h.add_child(emblem)
-	var name_label := UiTheme.label("%s TEAM" % GameMode.TEAM_NAMES[team], 22, GameMode.TEAM_TINT[team].lerp(Color.WHITE, 0.2))
+	var name_label := UiTheme.display("%s TEAM" % GameMode.TEAM_NAMES[team], 20, GameMode.TEAM_TINT[team].lerp(Color.WHITE, 0.2))
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	h.add_child(name_label)
-	h.add_child(UiTheme.label(str(score), 22, Color.WHITE))
+	h.add_child(UiTheme.display(str(score), 22, Color.WHITE))
 	return h
 
 ## A header row (p == null) or a player's row from hud.gd's builder, with
@@ -367,8 +378,9 @@ func _row_for(p: Player, extra: String, view: ModeView) -> Control:
 		var text := extra
 		if p != null:
 			text = "%d/%d" % [view.tier_of(p.id) + 1, view.tier_weapons.size()] if _mode == "gun" else str(view.score_of(p))
-		var l := UiTheme.label(text, 18, UiTheme.MUTED if p == null else ModeView.GOLD)
-		l.custom_minimum_size.x = 90
+		var l := UiTheme.bold(text, 11 if p == null else 17, UiTheme.DIM if p == null else ModeView.GOLD)
+		l.custom_minimum_size.x = 84
+		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		line.add_child(l)
 		line.move_child(l, line.get_child_count() - 3)

@@ -1,9 +1,9 @@
 extends Control
 ## Title screen. One big PLAY button (join a LAN game nearby, or host a bot
 ## match at once), then Custom game (host setup), Join (LAN games found by
-## discovery, direct IP, Steam friends' lobbies), Profile (name, colour,
-## hat) and Settings. Fully usable with mouse, keyboard and gamepad. Moves
-## to the arena once Net reports a session.
+## discovery, direct IP, Steam friends' lobbies), How to play (controls and
+## the modes), Profile (name, colour, hat) and Settings. Fully usable with
+## mouse, keyboard and gamepad. Moves to the arena once Net reports a session.
 
 const ARENA := "res://scenes/arena.tscn"
 const SteamTransport = preload("res://scripts/net/transport_steam.gd")
@@ -12,7 +12,7 @@ const Stepper = preload("res://scripts/ui/stepper.gd")
 const Backdrop = preload("res://scripts/ui/menu_backdrop.gd")
 const Preview = preload("res://scripts/ui/player_preview.gd")
 
-const PAGES := ["home", "custom", "join", "profile", "settings"]
+const PAGES := ["home", "custom", "join", "howto", "profile", "settings"]
 ## Quick Play listens this long for a beacon before deciding (one comes
 ## every second), then joins a discovered game or hosts.
 const QUICK_WAIT := 1.2
@@ -23,6 +23,8 @@ const QUICK_BOTS := 5
 const PORT_TRIES := 10
 const HATS := 12
 const SKILLS := ["Easy", "Normal", "Hard"]
+## Width of the custom game's pickers.
+const STEP_W := 220.0
 const TIME_LIMITS := [3, 5, 8, 10]
 ## Score limits offered per mode (the first pick is Settings.MODE_SCORE).
 const SCORE_LIMITS := {"ffa": [10, 15, 20, 30, 50], "tdm": [20, 30, 50, 75], "koth": [50, 100, 150, 200]}
@@ -63,13 +65,19 @@ var _quick_deadline := 0.0
 
 # Custom game.
 var _mode_step: Stepper
-var _mode_info: Label
 var _map_step: Stepper
-var _map_info: Label
 var _map_ids: Array = []
 var _score_step: Stepper
 var _score_values: Array = []
-var _score_info: Label
+var _pv_mode_icon: TextureRect
+var _pv_mode_name: Label
+var _pv_mode_goal: Label
+var _pv_thumb: TextureRect
+var _pv_random: Label
+var _pv_map_name: Label
+var _pv_map_info: Label
+var _hint_head: Label
+var _hint_body: Label
 var _port_edit: LineEdit
 var _steam_host: Button
 
@@ -142,44 +150,11 @@ func _exit_tree() -> void:
 
 # --- Look --------------------------------------------------------------------
 
+## The shared look (UiTheme: panels, buttons, sliders, both type styles).
 func _menu_theme() -> Theme:
-	var t: Theme = UiTheme.get_theme().duplicate()
-	var grab := _dot_texture(9, Color.WHITE, UiTheme.ACCENT)
-	t.set_icon("grabber", "HSlider", grab)
-	t.set_icon("grabber_highlight", "HSlider", _dot_texture(10, Color.WHITE, UiTheme.ACCENT_2))
-	var track := UiTheme.box(Color("#0b0d12"), Color("#353d4d"), 4, 1, 0)
-	track.content_margin_top = 4
-	track.content_margin_bottom = 4
-	t.set_stylebox("slider", "HSlider", track)
-	t.set_stylebox("focus", "HSlider", UiTheme.box(Color.TRANSPARENT, UiTheme.ACCENT_2, 6, 2, 2))
-	t.set_stylebox("scroll", "VScrollBar", UiTheme.box(Color(1, 1, 1, 0.03), Color.TRANSPARENT, 4, 0, 2))
-	t.set_stylebox("grabber", "VScrollBar", UiTheme.box(Color(1, 1, 1, 0.18), Color.TRANSPARENT, 4, 0, 2))
-	t.set_stylebox("grabber_highlight", "VScrollBar", UiTheme.box(Color(1, 1, 1, 0.3), Color.TRANSPARENT, 4, 0, 2))
-	t.set_stylebox("grabber_pressed", "VScrollBar", UiTheme.box(UiTheme.ACCENT, Color.TRANSPARENT, 4, 0, 2))
-	t.set_color("font_placeholder_color", "LineEdit", Color("#5b6372"))
-	t.set_stylebox("hover", "LineEdit", UiTheme.box(Color("#11141a"), Color("#4a5468"), 8, 1, 8))
-	_bold = FontVariation.new()
-	_bold.base_font = ThemeDB.fallback_font
-	_bold.variation_embolden = 0.7
-	_heavy = FontVariation.new()
-	_heavy.base_font = ThemeDB.fallback_font
-	_heavy.variation_embolden = 1.25
-	_heavy.spacing_glyph = 3
-	_heavy.variation_transform = Transform2D(Vector2(1, 0.16), Vector2(0, 1), Vector2.ZERO)
-	t.set_font("font", "Button", _bold)
-	return t
-
-func _dot_texture(radius: int, fill: Color, ring: Color) -> ImageTexture:
-	var d := radius * 2 + 2
-	var img := Image.create(d, d, false, Image.FORMAT_RGBA8)
-	var c := Vector2(d, d) / 2.0
-	for y in range(d):
-		for x in range(d):
-			var dist := Vector2(x + 0.5, y + 0.5).distance_to(c)
-			var a := clampf(radius - dist + 0.5, 0.0, 1.0)
-			var col := ring if dist > radius - 3.0 else fill
-			img.set_pixel(x, y, Color(col, a))
-	return ImageTexture.create_from_image(img)
+	_bold = UiTheme.bold_font() as FontVariation
+	_heavy = UiTheme.display_font() as FontVariation
+	return UiTheme.get_theme()
 
 ## Nav button: big left-aligned words with an accent edge on hover/focus.
 func _nav_button(text: String, key: String) -> Button:
@@ -252,12 +227,7 @@ func _section(text: String) -> Label:
 	return l
 
 func _keycap(text: String) -> PanelContainer:
-	var p := PanelContainer.new()
-	p.add_theme_stylebox_override("panel", UiTheme.box(Color(1, 1, 1, 0.08), Color(1, 1, 1, 0.22), 5, 1, 2))
-	var l := UiTheme.label(text, 13, UiTheme.TEXT)
-	l.add_theme_font_override("font", _bold)
-	p.add_child(l)
-	return p
+	return UiTheme.keycap(text, 13)
 
 # --- Building ----------------------------------------------------------------
 
@@ -283,6 +253,7 @@ func _build() -> void:
 	_pages["home"] = _build_home()
 	_pages["custom"] = _build_custom()
 	_pages["join"] = _build_join()
+	_pages["howto"] = _build_howto()
 	_pages["profile"] = _build_profile()
 	_pages["settings"] = _build_settings()
 	for key: String in PAGES:
@@ -314,7 +285,7 @@ func _build_left() -> Control:
 	logo.bold = _bold
 	col.add_child(logo)
 	var gap := Control.new()
-	gap.custom_minimum_size.y = 18
+	gap.custom_minimum_size.y = 10
 	col.add_child(gap)
 
 	_play = Button.new()
@@ -365,6 +336,7 @@ func _build_left() -> Control:
 
 	col.add_child(_nav_button("CUSTOM GAME", "custom"))
 	col.add_child(_nav_button("JOIN GAME", "join"))
+	col.add_child(_nav_button("HOW TO PLAY", "howto"))
 	col.add_child(_nav_button("PROFILE", "profile"))
 	col.add_child(_nav_button("SETTINGS", "settings"))
 
@@ -401,7 +373,7 @@ func _build_left() -> Control:
 	_quit.mouse_entered.connect(_hover_sound)
 	col.add_child(_quit)
 	# Vertical focus chain of the nav column.
-	var chain: Array[Control] = [_play, _nav.custom, _nav.join, _nav.profile, _nav.settings, _quit]
+	var chain: Array[Control] = [_play, _nav.custom, _nav.join, _nav.howto, _nav.profile, _nav.settings, _quit]
 	for i in range(chain.size()):
 		var c := chain[i]
 		c.focus_neighbor_top = c.get_path_to(chain[i - 1]) if i > 0 else NodePath("")
@@ -542,30 +514,35 @@ func _make_preview(zoom: float) -> Control:
 func _build_custom() -> Control:
 	var f := _page_frame("CUSTOM GAME", "Your rules, your server. Bots fill the empty slots.")
 	var v: VBoxContainer = f[1]
+	var body := HBoxContainer.new()
+	body.add_theme_constant_override("separation", 18)
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(body)
 	var grid := VBoxContainer.new()
 	grid.add_theme_constant_override("separation", 6)
-	v.add_child(grid)
+	body.add_child(grid)
+	body.add_child(_build_preview())
 
 	var mode_names: Array = []
 	for m: String in Settings.MODES:
 		mode_names.append(Settings.MODE_NAMES.get(m, m))
 	_mode_step = _stepper(mode_names, maxi(0, Settings.MODES.find(Settings.game_mode)))
-	_mode_info = _info_label()
 	_mode_step.changed.connect(func(i: int) -> void:
 		Settings.game_mode = Settings.MODES[i]
 		Settings.apply_mode_defaults()  # the mode's own score limit
 		_refresh_mode_options()
 		_refresh_custom_info()
 		_mark_dirty())
-	grid.add_child(_setup_row("Mode", _mode_step, _mode_info))
+	grid.add_child(_setup_row("Mode", _mode_step, func() -> String:
+		return "The rules of the match. The map list and the score limit follow the mode."))
 
 	_map_step = _stepper(["Random"], 0)
-	_map_info = _info_label()
 	_map_step.changed.connect(func(i: int) -> void:
 		Settings.map_name = _map_ids[i]
 		_refresh_custom_info()
 		_mark_dirty())
-	grid.add_child(_setup_row("Map", _map_step, _map_info))
+	grid.add_child(_setup_row("Map", _map_step, func() -> String:
+		return "Only maps made for this mode are listed. Random picks a different one every match."))
 
 	var bot_names: Array = []
 	for i in range(8):
@@ -575,14 +552,16 @@ func _build_custom() -> Control:
 	bots.changed.connect(func(i: int) -> void:
 		Settings.bot_count = i
 		_mark_dirty())
-	grid.add_child(_setup_row("Bots", bots, _info_label("Fill the empty slots")))
+	grid.add_child(_setup_row("Bots", bots, func() -> String:
+		return "AI players fill the match. Every friend who joins takes a bot's seat."))
 
 	var skill := _stepper(SKILLS, clampi(Settings.bot_skill, 0, 2))
 	skill.wrap = false
 	skill.changed.connect(func(i: int) -> void:
 		Settings.bot_skill = i
 		_mark_dirty())
-	grid.add_child(_setup_row("Bot skill", skill, _info_label("Aim and reaction time")))
+	grid.add_child(_setup_row("Bot skill", skill, func() -> String:
+		return "How fast bots react and how well they aim."))
 
 	var times: Array = []
 	for m: int in TIME_LIMITS:
@@ -590,37 +569,38 @@ func _build_custom() -> Control:
 	var time := _stepper(times, _nearest(TIME_LIMITS, Settings.time_limit_min))
 	time.changed.connect(func(i: int) -> void:
 		Settings.time_limit_min = TIME_LIMITS[i]
+		_refresh_custom_info()
 		_mark_dirty())
-	grid.add_child(_setup_row("Time limit", time, _info_label("Most points when time runs out wins")))
+	grid.add_child(_setup_row("Time limit", time, func() -> String:
+		return "When the clock runs out, the most points wins."))
 
 	_score_step = _stepper([""], 0)
-	_score_info = _info_label()
 	_score_step.changed.connect(func(i: int) -> void:
 		if i < _score_values.size():
 			Settings.frag_limit = _score_values[i]
 		_refresh_custom_info()
 		_mark_dirty())
-	grid.add_child(_setup_row("Score limit", _score_step, _score_info))
+	grid.add_child(_setup_row("Score limit", _score_step, _score_hint))
 	_refresh_mode_options()
 
 	var fog := _stepper(["Off", "On"], 1 if Settings.fog else 0)
 	fog.changed.connect(func(i: int) -> void:
 		Settings.fog = i == 1
+		_refresh_custom_info()
 		_mark_dirty())
-	grid.add_child(_setup_row("Fog of war", fog, _info_label("Enemies hide out of your line of sight")))
+	grid.add_child(_setup_row("Fog of war", fog, func() -> String:
+		return "Enemies out of your line of sight stay hidden; gunfire still gives them away."))
 
 	_port_edit = LineEdit.new()
 	_port_edit.text = str(Settings.port)
 	_port_edit.max_length = 5
-	_port_edit.custom_minimum_size = Vector2(250, 42)
+	_port_edit.custom_minimum_size = Vector2(STEP_W, 42)
 	_port_edit.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_port_edit.text_submitted.connect(func(_t: String) -> void: _host_custom_lan())
-	grid.add_child(_setup_row("LAN port", _port_edit, _info_label("UDP; forward it for internet play")))
+	grid.add_child(_setup_row("LAN port", _port_edit, func() -> String:
+		return "UDP port for LAN games. Forward it on your router for internet play."))
 	_refresh_custom_info()
 
-	var spacer := Control.new()
-	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	v.add_child(spacer)
 	var buttons := HBoxContainer.new()
 	buttons.add_theme_constant_override("separation", 12)
 	var lan := _button("HOST LAN MATCH", _host_custom_lan, 0, true)
@@ -638,27 +618,93 @@ func _build_custom() -> Control:
 	v.add_child(buttons)
 	return f[0]
 
+## The right-hand card of the custom game: the mode (icon, name, goal), the
+## map (minimap, name, players, theme) and what the focused row does.
+func _build_preview() -> Control:
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", UiTheme.box(Color(1, 1, 1, 0.03), Color(1, 1, 1, 0.08), 10, 1, 12))
+	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 6)
+	p.add_child(v)
+	var mode_row := HBoxContainer.new()
+	mode_row.add_theme_constant_override("separation", 10)
+	_pv_mode_icon = TextureRect.new()
+	_pv_mode_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_pv_mode_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_pv_mode_icon.custom_minimum_size = Vector2(40, 40)
+	_pv_mode_icon.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	mode_row.add_child(_pv_mode_icon)
+	var mv := VBoxContainer.new()
+	mv.add_theme_constant_override("separation", 0)
+	mv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_pv_mode_name = UiTheme.display("", 19, UiTheme.TEXT)
+	mv.add_child(_pv_mode_name)
+	_pv_mode_goal = UiTheme.label("", 12, UiTheme.MUTED)
+	_pv_mode_goal.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	mv.add_child(_pv_mode_goal)
+	mode_row.add_child(mv)
+	v.add_child(mode_row)
+	var frame := PanelContainer.new()
+	frame.add_theme_stylebox_override("panel", UiTheme.box(Color(0, 0, 0, 0.35), Color(1, 1, 1, 0.08), 6, 1, 3))
+	_pv_thumb = TextureRect.new()
+	_pv_thumb.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_pv_thumb.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_pv_thumb.custom_minimum_size = Vector2(0, 140)
+	frame.add_child(_pv_thumb)
+	_pv_random = UiTheme.display("?", 84, UiTheme.ACCENT_2, 6)
+	_pv_random.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_pv_random.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	frame.add_child(_pv_random)
+	v.add_child(frame)
+	_pv_map_name = UiTheme.display("", 17, UiTheme.TEXT)
+	v.add_child(_pv_map_name)
+	_pv_map_info = UiTheme.label("", 13, UiTheme.MUTED)
+	_pv_map_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(_pv_map_info)
+	var spacer := Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(spacer)
+	var line := ColorRect.new()
+	line.color = Color(1, 1, 1, 0.07)
+	line.custom_minimum_size.y = 1
+	v.add_child(line)
+	_hint_head = UiTheme.section("", 12)
+	v.add_child(_hint_head)
+	_hint_body = UiTheme.label("", 13, UiTheme.DIM)
+	_hint_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_hint_body.custom_minimum_size.y = 36
+	v.add_child(_hint_body)
+	return p
+
+func _score_hint() -> String:
+	match Settings.game_mode:
+		"koth": return "Hill points to win: a point a second while you hold the zone alone."
+		"tdm": return "Team frags to win."
+		"gun": return "Gun Game ends on a kill with the last gun."
+	return "Frags to win (10 when 4 players or fewer start the match)." if Settings.frag_limit == 15 else "Frags to win."
+
 func _stepper(options: Array, current: int) -> Stepper:
 	var s := Stepper.new()
-	s.setup(options, current, 250)
+	s.setup(options, current, STEP_W)
 	s.custom_minimum_size.y = 42
 	return s
 
-func _info_label(text := "") -> Label:
-	var l := UiTheme.label(text, 14, Color("#7d8696"))
-	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	return l
-
-func _setup_row(caption: String, control: Control, info: Label) -> HBoxContainer:
+func _setup_row(caption: String, control: Control, hint: Callable) -> HBoxContainer:
 	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 16)
-	var c := _caption(caption, 120)
+	h.add_theme_constant_override("separation", 14)
+	var c := _caption(caption, 100)
 	c.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	h.add_child(c)
 	h.add_child(control)
-	h.add_child(info)
+	# Focusing or hovering a row explains it at the foot of the preview card.
+	var explain := func() -> void:
+		_hint_head.text = caption.to_upper()
+		_hint_body.text = str(hint.call())
+	control.focus_entered.connect(explain)
+	control.mouse_entered.connect(explain)
+	if _hint_head.text == "":
+		explain.call()
 	return h
 
 func _nearest(values: Array, current: int) -> int:
@@ -702,30 +748,41 @@ func _refresh_mode_options() -> void:
 	_score_step.set_options(labels, maxi(0, _score_values.find(Settings.frag_limit)))
 
 func _refresh_custom_info() -> void:
-	_mode_info.text = str(MODE_INFO.get(Settings.game_mode, ""))
-	match Settings.game_mode:
-		"koth": _score_info.text = "Hill points to win"
-		"tdm": _score_info.text = "Team frags to win"
-		"gun": _score_info.text = "A kill with the last gun wins"
-		_: _score_info.text = "Frags to win (10 with 4 players or fewer)" if Settings.frag_limit == 15 else "Frags to win"
-	if Settings.map_name == MapList.RANDOM or not MapList.exists(Settings.map_name):
-		_map_info.text = "A different arena every match"
-		_map_info.add_theme_color_override("font_color", Color("#7d8696"))
+	var mode := Settings.game_mode
+	_pv_mode_icon.texture = Fx.tex("mode_%s" % mode)
+	_pv_mode_name.text = str(Settings.MODE_NAMES.get(mode, mode)).to_upper()
+	var line := "%d min" % Settings.time_limit_min
+	if mode != "gun":
+		line = "First to %d  ·  %s" % [Settings.frag_limit, line]
+	if Settings.fog:
+		line += "  ·  fog of war"
+	_pv_mode_goal.text = "%s\n%s" % [str(MODE_INFO.get(mode, "")), line]
+	if _hint_head.text == "SCORE LIMIT":
+		_hint_body.text = _score_hint()
+	var random := Settings.map_name == MapList.RANDOM or not MapList.exists(Settings.map_name)
+	_pv_random.visible = random
+	_pv_thumb.texture = null if random else VoteScreen.thumbnail(Settings.map_name)
+	if random:
+		_pv_map_name.text = "RANDOM MAP"
+		_pv_map_info.text = "A different arena every match, from the maps made for %s." % Settings.MODE_NAMES.get(mode, mode)
+		_pv_map_info.add_theme_color_override("font_color", UiTheme.MUTED)
 		return
 	var m := MapList.info(Settings.map_name)
+	_pv_map_name.text = str(m.name).to_upper()
+	var parts: Array = ["%s players" % VoteScreen._players_text(m)]
+	var theme := VoteScreen._theme_of(Settings.map_name)
+	if theme != "":
+		parts.append(theme.capitalize())
 	var modes: PackedStringArray = m.modes
-	var parts: Array = []
-	if str(m.players) != "":
-		parts.append("%s players" % m.players)
-	if not modes.is_empty() and not modes.has(Settings.game_mode):
+	if not modes.is_empty() and not modes.has(mode):
 		var names: Array = []
 		for id in modes:
 			names.append(Settings.MODE_NAMES.get(id, id))
-		parts.append("Made for " + ", ".join(names))
-		_map_info.add_theme_color_override("font_color", UiTheme.ACCENT_2)
+		parts.append("made for " + ", ".join(names))
+		_pv_map_info.add_theme_color_override("font_color", UiTheme.ACCENT_2)
 	else:
-		_map_info.add_theme_color_override("font_color", Color("#7d8696"))
-	_map_info.text = " · ".join(parts) if not parts.is_empty() else "Hand-built arena"
+		_pv_map_info.add_theme_color_override("font_color", UiTheme.MUTED)
+	_pv_map_info.text = "  ·  ".join(parts)
 
 # --- Join ----------------------------------------------------------------------
 
@@ -981,6 +1038,16 @@ func _hat_button(index: int, group: ButtonGroup) -> Button:
 		_mark_dirty())
 	return b
 
+# --- How to play -------------------------------------------------------------------
+
+func _build_howto() -> Control:
+	var f := _page_frame("HOW TO PLAY", "Frag the others, grab better guns, stay alive.")
+	var v: VBoxContainer = f[1]
+	var h := HowToPlay.new()
+	h.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(h)
+	return f[0]
+
 # --- Settings ------------------------------------------------------------------
 
 func _build_settings() -> Control:
@@ -1038,33 +1105,7 @@ func _build_settings() -> Control:
 	var cv: VBoxContainer = card[1]
 	cv.add_theme_constant_override("separation", 6)
 	cols.add_child(card[0])
-	cv.add_child(_section("CONTROLS"))
-	var grid := GridContainer.new()
-	grid.columns = 3
-	grid.add_theme_constant_override("h_separation", 12)
-	grid.add_theme_constant_override("v_separation", 7)
-	for h in ["", "KEYBOARD · MOUSE", "GAMEPAD"]:
-		var l := UiTheme.label(h, 11, UiTheme.MUTED)
-		l.add_theme_font_override("font", _bold)
-		grid.add_child(l)
-	for r: Array in [
-		["Move", "W A S D", "Left stick"],
-		["Aim", "Mouse", "Right stick"],
-		["Shoot", "Left click", "RT"],
-		["Grenade", "Right click · G", "LT"],
-		["Dash", "Space · Shift", "A · RB"],
-		["Reload", "R", "X"],
-		["Weapons", "1-4 · Wheel · Q", "Y · LB · D-pad"],
-		["Scores", "Tab", "Back"],
-		["Menu", "Esc", "Start"],
-	]:
-		var a := UiTheme.label(r[0], 14, UiTheme.MUTED)
-		grid.add_child(a)
-		for k in [r[1], r[2]]:
-			var l := UiTheme.label(k, 14, UiTheme.TEXT)
-			l.add_theme_font_override("font", _bold)
-			grid.add_child(l)
-	cv.add_child(grid)
+	cv.add_child(HowToPlay.controls_table())
 	return f[0]
 
 func _slider_row(caption: String, value: float, on_change: Callable) -> HBoxContainer:
@@ -1220,7 +1261,7 @@ func _update_footer() -> void:
 		_footer.add_child(gap)
 
 func _intro() -> void:
-	var items: Array[Control] = [_play, _nav.custom, _nav.join, _nav.profile, _nav.settings, _quit]
+	var items: Array[Control] = [_play, _nav.custom, _nav.join, _nav.howto, _nav.profile, _nav.settings, _quit]
 	for i in range(items.size()):
 		var c := items[i]
 		c.modulate.a = 0.0
@@ -1478,37 +1519,37 @@ class Logo extends Control:
 	var heavy: Font
 	var bold: Font
 	var _t := 0.0
+	var _tex: Texture2D
 
 	func _ready() -> void:
-		custom_minimum_size = Vector2(430, 150)
+		custom_minimum_size = Vector2(430, 140)
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		_tex = Fx.tex("logo")  # tools/gen_sprites.py: block letters, the slash-and-reticle I
 
 	func _process(delta: float) -> void:
 		_t += delta
-		if _t < 3.0 or fmod(_t, 6.0) < 1.2:
+		if _t < 2.0 or fmod(_t, 7.0) < 0.9:
 			queue_redraw()
 
 	func _draw() -> void:
-		var size_px := 82
-		var text := "HARDLINE"
-		var k := ease(clampf(_t / 0.55, 0.0, 1.0), 0.3)
-		var a := clampf(_t / 0.35, 0.0, 1.0)
-		var base := Vector2(lerpf(-30.0, 2.0, k), 86)
-		var w := heavy.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px).x
-		draw_string(heavy, base + Vector2(6, 6), text, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px, Color(UiTheme.ACCENT, 0.95 * a))
-		draw_string(heavy, base, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px, Color(UiTheme.TEXT, a))
-		# A glint sweeping over the letters every few seconds.
-		var g := fmod(_t, 6.0)
-		if _t > 1.0 and g < 1.2:
-			var gx := lerpf(-60.0, w + 60.0, g / 1.2)
-			for i in range(3):
-				var x := gx + i * 9.0
-				draw_line(Vector2(x + 18, base.y - 62), Vector2(x - 10, base.y + 6), Color(1, 1, 1, 0.10 - i * 0.03), 6.0)
+		var k := ease(clampf(_t / 0.5, 0.0, 1.0), 0.25)
+		var a := clampf(_t / 0.3, 0.0, 1.0)
+		# The sprite is 720x160 with margins; scaled to the column width.
+		var w := size.x + 26.0
+		var h := w * _tex.get_height() / _tex.get_width()
+		var at := Vector2(lerpf(-40.0, -18.0, k), -6.0)
+		# A beat every few seconds: the logo kicks like a shot.
+		var beat := fmod(_t, 7.0)
+		if _t > 2.0 and beat < 0.9:
+			var p := sin(beat / 0.9 * PI) * exp(-beat * 4.0)
+			at.x -= 6.0 * p
+		draw_texture_rect(_tex, Rect2(at, Vector2(w, h)), false, Color(1, 1, 1, a))
 		var bar := clampf((_t - 0.25) / 0.5, 0.0, 1.0)
-		draw_rect(Rect2(2, 102, (w + 8) * ease(bar, 0.4), 4), UiTheme.ACCENT)
-		draw_rect(Rect2(2, 102, 46 * ease(bar, 0.4), 4), UiTheme.ACCENT_2)
-		draw_string(bold, Vector2(2, 132), "TOP-DOWN ARENA SHOOTER", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(UiTheme.MUTED, bar))
-		draw_string(bold, Vector2(222, 132), "·  LAN + STEAM", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(UiTheme.ACCENT_2, bar * 0.9))
+		var y := h - 4.0
+		draw_string(bold, Vector2(4, y + 24), "TOP-DOWN ARENA SHOOTER", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(UiTheme.MUTED, bar))
+		var w1 := bold.get_string_size("TOP-DOWN ARENA SHOOTER", HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+		draw_string(bold, Vector2(4 + w1 + 8, y + 24), "·  LAN + STEAM", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(UiTheme.ACCENT_2, bar * 0.9))
 
 ## The "▶" on the PLAY button.
 class PlayArrow extends Control:
