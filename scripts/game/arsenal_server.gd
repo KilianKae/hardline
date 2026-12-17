@@ -118,6 +118,8 @@ var ignored := 0
 ## only a team change mid-flight explains one): dropped, test counter.
 var friendly := 0
 var arms := {}  # player id -> Arms
+## Shooter of missiles whose shooter left (no player has this id).
+const LEFT_SHOOTER := -2
 var slots: Array[Slot] = []
 var _flights: Array[Flight] = []
 var _next_gid := MISSILE_GID0
@@ -545,6 +547,19 @@ func _track_players(t: float) -> void:
 				_end_power(id, a, false)
 			arms.erase(id)
 			_synced.erase(id)
+
+## A player left (MatchServer._forget): its power-up ends for everyone and
+## its arms go now, before a bot can take the id. Its missiles still in the
+## air keep flying but credit nobody (a reused id would get the frag).
+func forget(id: int) -> void:
+	var a: Arms = arms.get(id)
+	if a != null and a.power >= 0:
+		_end_power(id, a, false)
+	arms.erase(id)
+	_synced.erase(id)
+	for f in _flights:
+		if f.shooter == id:
+			f.shooter = LEFT_SHOOTER
 
 ## Catch-up for a player who joined mid-match.
 func _sync(id: int) -> void:

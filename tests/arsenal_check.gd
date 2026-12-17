@@ -309,4 +309,7 @@ func _finish() -> void:
 		print("[arsenal] FAIL %s" % f)
 	Net.leave()
 	await get_tree().process_frame
-	get_tree().quit(1 if not failures.is_empty() else 0)
+	if failures.is_empty():
+		Audio.quit_game()  # stops the music first: nothing left in use at exit
+	else:
+		get_tree().quit(1)

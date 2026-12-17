@@ -67,6 +67,13 @@ func reset() -> void:
 	kill_log.clear()
 	_go_time = now()
 
+## A player left: its numbers go (a bot taking its id starts clean).
+func forget(id: int) -> void:
+	_lines.erase(id)
+	for l: Line in _lines.values():
+		if l.last_killer == id:
+			l.last_killer = -1
+
 ## The countdown is over: lives count from now.
 func start_clock() -> void:
 	_go_time = now()

@@ -72,6 +72,7 @@ var _nav: BotNav
 var _ambient: CanvasModulate
 ## What WorldBuilder added to the arena itself (fog, lamps, lights).
 var _world_extras: Array[Node] = []
+var _soak_next := 60.0
 
 func _ready() -> void:
 	if not Net.active():
@@ -119,6 +120,7 @@ func _ready() -> void:
 		server = MatchServer.new(self, map)
 		server.add_local(Net.local_id, Settings.player_name)
 	Net.set_dispatch(true)
+	_soak_map()
 
 func _exit_tree() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -195,6 +197,7 @@ func change_map(id: String, new_mode: String) -> bool:
 			p.bot = BotBrain.new((p.bot as BotBrain).skill)
 	print("[loop] id=%d map %s (%s) props=%d pickups=%d" % [Net.local_id, map_id, map.name, props.size(), pickups.size()])
 	map_changed.emit()
+	_soak_map()
 	return true
 
 # --- Queries used by players, bots and the server ------------------------------
@@ -267,6 +270,9 @@ func _process(delta: float) -> void:
 	_elapsed += delta
 	_update_camera(delta)
 	_update_fog()
+	if Settings.soak and _elapsed >= _soak_next:
+		_soak_next += 60.0
+		print("[soak] t=%.0f %s fps=%d" % [_elapsed, _soak_counts(), Engine.get_frames_per_second()])
 	if Settings.quit_after > 0.0 and _elapsed >= Settings.quit_after:
 		Settings.quit_after = 0.0
 		_print_summary()
@@ -315,6 +321,18 @@ func _line_of_sight(space: PhysicsDirectSpaceState2D, from: Vector2, to: Vector2
 		if space.intersect_ray(q).is_empty():
 			return true
 	return false
+
+## --soak: node and object counts once a fresh world has settled (the same
+## map must count the same every time it comes back).
+func _soak_map() -> void:
+	if Settings.soak:
+		loop._later(1.5, func() -> void: print("[soak] map %s %s" % [map_id, _soak_counts()]))
+
+static func _soak_counts() -> String:
+	return "nodes=%d objects=%d orphans=%d resources=%d mem_mb=%.1f" % [
+		Performance.get_monitor(Performance.OBJECT_NODE_COUNT), Performance.get_monitor(Performance.OBJECT_COUNT),
+		Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT), Performance.get_monitor(Performance.OBJECT_RESOURCE_COUNT),
+		Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0]
 
 func _print_summary() -> void:
 	var lp := local_player
