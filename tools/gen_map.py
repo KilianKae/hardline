@@ -139,9 +139,12 @@ def arena():
             g.put(x, y, ".")
     g.put(19, 12, "r")         # the centre rifle stays
     g.put(20, 13, "P")         # power weapon pad beside it
-    # Armour on one diagonal (two total), grenades on the other.
-    g.put(W - 1 - 10, 7, "g")
-    g.put(10, H - 1 - 7, "g")
+    # Armour on one diagonal (two total), grenade launchers on the other.
+    g.put(W - 1 - 10, 7, "n")
+    g.put(10, H - 1 - 7, "n")
+    # A burst rifle in the north and south halls, between their two spawns.
+    g.put(19, 3, "b")
+    g.put(20, H - 1 - 3, "b")
     # Power-up pad in the open north hall, beside its lamp.
     g.put(19, 8, "U")
     return g, dict(name="Foundry", players="4-8", modes="ffa,tdm,gun,koth", theme="foundry",

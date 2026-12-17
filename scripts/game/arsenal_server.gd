@@ -263,6 +263,7 @@ func on_shot(from: int, msg: Array) -> void:
 	rec.last_shot[w] = t
 	a.shield_until = 0.0  # firing drops the spawn shield
 	rec.fired_at = t  # soft fog: the shooter shows through the fog for a moment
+	server.balance.fired(w)
 	var mult := Powerups.DAMAGE_MULT if a.power == Powerups.Kind.DAMAGE else 1.0
 	if Weapons.is_missile(w):
 		var f := Flight.new()
@@ -627,6 +628,7 @@ func _take(slot: int, r: MatchServer.Rec, t: float) -> bool:
 		_give_power(r, s.item)
 		_schedule(s, t + Powerups.POWERUP_RESPAWN)
 	_send_slot(slot, r.id)
+	server.balance.power_taken(slot, s.item)
 	print("[host] %s took the %s at %.1fs" % [r.name, label, Time.get_ticks_msec() / 1000.0])
 	return true
 
@@ -675,7 +677,7 @@ func _tick_flights(delta: float) -> void:
 ## Where the missile's step from `a` to `b` touches a living player (host
 ## positions, generous radius), or INF.
 func _contact(f: Flight, a: Vector2, b: Vector2) -> Vector2:
-	var reach := Player.RADIUS + Missile.CONTACT
+	var reach := Player.RADIUS + float(Weapons.def(f.weapon).get("contact", Missile.CONTACT))
 	for r: MatchServer.Rec in server.players.values():
 		if not r.alive:
 			continue

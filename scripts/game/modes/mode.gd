@@ -106,7 +106,10 @@ static func create(mode_id: String, match_server: MatchServer) -> GameMode:
 	return m
 
 static func respawn_delay_for(mode_id: String) -> float:
-	return ModeGun.RESPAWN if mode_id == "gun" else MatchServer.RESPAWN_DELAY
+	match mode_id:
+		"gun": return ModeGun.RESPAWN
+		"koth": return ModeKoth.RESPAWN
+	return MatchServer.RESPAWN_DELAY
 
 ## The colour of `shade` in a team's palette (white without a team).
 static func team_color(team: int, shade: int) -> Color:

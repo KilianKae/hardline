@@ -33,8 +33,11 @@ const AIM_FLOOR := [0.4, 0.3, 0.2]
 const AIM_RATE := [6.0, 9.0, 14.0]
 ## Share of its own aim lag it leads a moving target by.
 const LEAD := [0.3, 0.7, 1.0]
-## Spotting range (px).
-const VIEW := [800.0, 950.0, 1100.0]
+## Spotting range (px) across the screen; up and down it reaches VIEW_TALL
+## of that (the screen is wider than tall: no bot sees further than a
+## player's camera would show).
+const VIEW := [680.0, 780.0, 880.0]
+const VIEW_TALL := 0.62
 ## Trigger held / released (seconds, random between x and y).
 const BURST := [Vector2(0.3, 0.7), Vector2(0.6, 1.3), Vector2(1.5, 3.0)]
 const PAUSE := [Vector2(0.35, 0.8), Vector2(0.12, 0.35), Vector2(0.0, 0.1)]
@@ -45,21 +48,31 @@ const DODGE := [0.0, 0.4, 0.6]
 ## Seconds before a grenade at its feet is noticed.
 const GRENADE_NOTICE := [0.6, 0.25, 0.1]
 ## Grenade tries per second while a throw makes sense.
-const GRENADE_RATE := [0.12, 0.35, 0.6]
+const GRENADE_RATE := [0.12, 0.45, 0.7]
 const THROW_ERROR := [70.0, 40.0, 18.0]
 ## Below this health it heads for a health pack (or armor).
 const LOW_HP := [25, 40, 50]
 ## Seconds between weapon changes.
 const SWITCH_DELAY := [2.0, 1.2, 0.8]
 
-const HEAR := 1200.0
+const HEAR := 900.0
+## It only walks toward gunfire it hears with at least this much health.
+const HUNT_HP := [70, 60, 45]
 ## Seconds a lost target is still hunted.
 const MEMORY := 3.0
 ## Per weapon (pistol, SMG, shotgun, sniper, burst, launcher, rocket): the
 ## range it likes to fight at, and the furthest it shoots from, px.
-const PREFERRED_RANGE := [380.0, 300.0, 170.0, 650.0, 420.0, 380.0, 400.0]
+const PREFERRED_RANGE := [360.0, 260.0, 170.0, 650.0, 420.0, 380.0, 420.0]
 ## It only pulls the trigger inside this distance, per weapon.
-const FIRE_RANGE := [1000.0, 750.0, 430.0, 1400.0, 950.0, 560.0, 950.0]
+const FIRE_RANGE := [820.0, 620.0, 430.0, 1400.0, 950.0, 560.0, 600.0]
+## Seconds between rockets (a power weapon is aimed, not sprayed).
+const ROCKET_GAP := [2.0, 1.4, 1.0]
+## A gun pickup this close (px) is worth grabbing mid-fight when it only
+## has the pistol.
+const GRAB_GUN := [0.0, 380.0, 480.0]
+## King of the Hill: seconds before the hill moves that it sets off for the
+## next zone (unless it is on the live one).
+const HILL_AHEAD := [0.0, 4.0, 7.0]
 ## Chance to dash aside from a rocket or launcher grenade coming its way.
 const MISSILE_DODGE := [0.0, 0.35, 0.6]
 ## Chance (per incoming bullet) a hard bot times a dash so its i-frames take it.
@@ -71,6 +84,11 @@ const POWER_EARLY := [-1.0, 0.0, 2.0]
 const SIGHT_MASK := 1
 const SHOOT_MASK := 1 | 2
 const WAYPOINT_REACH := 22.0
+
+## Test counters (BalanceStats, per match): unstick moves, and errands given
+## up after several of them in a row.
+static var stuck_moves := 0
+static var stuck_give_ups := 0
 
 var skill := NORMAL
 var _rng := RandomNumberGenerator.new()
@@ -134,6 +152,7 @@ var _strafe_timer := 0.0
 var _trigger := 0.0
 var _switch_cd := 0.0
 var _throw_cd := 0.0
+var _rocket_cd := 0.0
 var _last_hp := Player.MAX_HP
 var _dodge := false
 var _dodged := {}  # missile instance id -> true (decided once)
@@ -203,6 +222,7 @@ func _tick_timers(delta: float) -> void:
 	_react = maxf(0.0, _react - delta)
 	_switch_cd = maxf(0.0, _switch_cd - delta)
 	_throw_cd = maxf(0.0, _throw_cd - delta)
+	_rocket_cd = maxf(0.0, _rocket_cd - delta)
 	_flinch = maxf(0.0, _flinch - delta)
 	_bullet_cd = maxf(0.0, _bullet_cd - delta)
 	_goal_timer -= delta
@@ -223,7 +243,8 @@ func _perceive(me: Player, delta: float) -> void:
 		if p == me or not p.alive or p.host_hidden or _ally(me, p):
 			continue
 		var d := eye.distance_to(p.global_position)
-		if d > float(VIEW[skill]) or not _in_sight(space, eye, p.global_position):
+		var off := p.global_position - eye
+		if Vector2(off.x, off.y / VIEW_TALL).length() > float(VIEW[skill]) or not _in_sight(space, eye, p.global_position):
 			continue
 		var score := d
 		if p == _target:
@@ -307,9 +328,9 @@ func _heard(me: Player) -> Vector2:
 	if _noise_goal != Vector2.INF:
 		# Investigated (or gave up): mind its own errands for a while.
 		_noise_goal = Vector2.INF
-		_noise_cd = _time + _rng.randf_range(2.0, 5.0)
-	if _time < _noise_cd:
-		return Vector2.INF
+		_noise_cd = _time + _rng.randf_range(3.0, 6.0)
+	if _time < _noise_cd or me.hp < int(HUNT_HP[skill]):
+		return Vector2.INF  # hurt: patch up and pick things up before joining a fight
 	var noises: Array = me.arena.call("recent_noises")
 	var now := Net.now()
 	var best_d := HEAR
@@ -372,13 +393,23 @@ func _fight(me: Player, delta: float, out: Dictionary) -> void:
 		out.fire = _react <= 0.0 and line and in_range and on_target and _trigger > 0.0
 	if out.fire and Weapons.is_missile(w) and not _blast_clear(me, dist):
 		out.fire = false  # the blast would take us too
+	if w == Weapons.ROCKET and out.fire:
+		if _rocket_cd > 0.0:
+			out.fire = false  # one rocket at a time, each one aimed
+		else:
+			_rocket_cd = float(ROCKET_GAP[skill]) * _rng.randf_range(0.8, 1.2)
 	out.move = _fight_move(me, to, dist, delta)
 	_hold_hill(me, delta, out)
 	var power := _power_goal(me)
 	if power != Vector2.INF and eye.distance_to(power) < 320.0:
 		out.move = _follow(me, power, delta)  # grab it mid-fight
+	elif _only_pistol(me) and dist > 220.0 and not _hill_area.has_point(eye):
+		var gun := _nearest_pickup(me, ["m", "s", "r", "b", "n"], float(GRAB_GUN[skill]))
+		if gun != null:
+			out.move = _follow(me, gun.global_position, delta)  # a real gun first
 	if me.hp <= int(LOW_HP[skill]):
-		var heal := _nearest_pickup(me, ["h", "a"], 1400.0)
+		# King of the Hill: no long detours off a hill it is fighting for.
+		var heal := _nearest_pickup(me, ["h", "a"], 1400.0 if _hill_area == Rect2() else 600.0)
 		if heal != null:
 			out.move = _follow(me, heal.global_position, delta)
 			if skill > EASY and dist < 320.0 and me.dash_cooldown <= 0.0 and _rng.randf() < delta * 1.5:
@@ -435,6 +466,14 @@ func _choose_weapon(me: Player, dist: float, out: Dictionary) -> void:
 		order = [Weapons.RIFLE, Weapons.ROCKET, Weapons.BURST, Weapons.SMG, Weapons.PISTOL]
 	else:
 		order = [Weapons.RIFLE, Weapons.ROCKET, Weapons.BURST, Weapons.PISTOL, Weapons.SMG]
+	var cur := me.weapon
+	if cur != Weapons.PISTOL and me.clip[cur] <= 0 and me.ammo[cur] != 0 and order.has(cur) \
+			and (not order.has(Weapons.PISTOL) or order.find(cur) < order.find(Weapons.PISTOL)):
+		# Its magazine is changing (auto reload): a real gun is worth the wait
+		# more than the pistol.
+		if not me.reloading():
+			out.reload = true
+		return
 	var pick := -1
 	for w: int in order:
 		if me.clip[w] > 0:
@@ -486,7 +525,7 @@ func _barrel_near(me: Player) -> Prop:
 func _grenade_at_target(me: Player, dist: float, delta: float, out: Dictionary) -> void:
 	if me.grenades <= 0 or _throw_cd > 0.0 or _react > 0.0 or dist < 220.0 or dist > 600.0:
 		return
-	var rate := float(GRENADE_RATE[skill]) * (1.0 if not _shootable else 0.25)
+	var rate := float(GRENADE_RATE[skill]) * (1.0 if not _shootable else 0.35)
 	if _rng.randf() >= rate * delta:
 		return
 	var at := _target.global_position + _vel * (0.5 if skill == HARD else 0.2)
@@ -662,7 +701,7 @@ func _want(me: Player, kind: String) -> float:
 		"a":
 			return (1.0 - me.armor / float(Player.MAX_ARMOR)) * 1.0
 		"g":
-			return 0.3 * (Weapons.GRENADE_MAX - me.grenades)
+			return 0.5 * (Weapons.GRENADE_MAX - me.grenades)
 	if not Pickup.WEAPON.has(kind):
 		return 0.0
 	var w: int = Pickup.WEAPON[kind]
@@ -762,6 +801,10 @@ func _ally_id(me: Player, pid: int) -> bool:
 func _hill_spot(me: Player) -> Vector2:
 	var modes := _modes(me)
 	var r := modes.hill_rect() if modes != null else Rect2()
+	if r.has_area() and not r.has_point(me.global_position) and modes.hill_move_in() < float(HILL_AHEAD[skill]):
+		var ahead := modes.next_rect()
+		if ahead.has_area():
+			r = ahead  # be there when it goes live
 	if not r.has_area():
 		_hill_area = Rect2()
 		return Vector2.INF
@@ -875,11 +918,13 @@ func _unstick(me: Player, dir: Vector2, delta: float) -> Vector2:
 		_check_dir = _last_move.normalized()
 		if steady and moved < 30.0:
 			_stuck += 1
+			stuck_moves += 1
 			_repath = 0.0
 			_sidestep = dir.orthogonal() * (1.0 if _rng.randf() < 0.5 else -1.0)
 			_sidestep_time = 0.35
 			if _stuck >= 3:
 				_stuck = 0
+				stuck_give_ups += 1
 				_goal_timer = 0.0
 				_noise_goal = Vector2.INF
 				_last_seen = -100.0

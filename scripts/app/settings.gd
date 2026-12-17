@@ -33,7 +33,7 @@ var last_address := "127.0.0.1"
 var port := DEFAULT_PORT
 var music_volume := 0.6
 var sfx_volume := 0.8
-var frag_limit := 15
+var frag_limit := 20
 ## Set by --frag-limit: the menu keeps it even when it is not one of its choices.
 var frag_limit_from_args := false
 var time_limit_min := 5
@@ -48,12 +48,15 @@ const MODES := ["ffa", "tdm", "gun", "koth"]
 const MODE_NAMES := {"ffa": "Deathmatch", "tdm": "Team Deathmatch", "gun": "Gun Game", "koth": "King of the Hill"}
 ## Default score limit per mode (frags, team frags, hill points), applied
 ## when the menu or `--mode` picks a mode; Gun Game ends on its last gun (0).
-const MODE_SCORE := {"ffa": 15, "tdm": 30, "gun": 0, "koth": 100}
+const MODE_SCORE := {"ffa": 20, "tdm": 50, "gun": 0, "koth": 40}
 var game_mode := "ffa"
 ## Map id: maps/<id>.txt.
 var map_name := "arena"
 var bot_count := 3
 var bot_skill := 1
+## Test runs: the skill of the local player's own AI under `--bot`
+## (`--self-skill`, -1: the bots' skill), for 1-vs-7 skill comparisons.
+var self_skill := -1
 var fog := true
 
 # Look.
@@ -221,6 +224,7 @@ func _parse_args() -> void:
 				bot_count = clampi(value.to_int(), 0, 7)
 				bots_given = true
 			"--bot-skill": bot_skill = clampi(value.to_int(), 0, 2)
+			"--self-skill": self_skill = clampi(value.to_int(), 0, 2)
 			"--mode":
 				game_mode = value
 				mode_given = true

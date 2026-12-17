@@ -394,7 +394,7 @@ func _add_player(id: int, pname: String, color: int, is_bot := false) -> Player:
 	if is_me:
 		local_player = p
 		if Settings.bot:
-			p.bot = BotBrain.new(Settings.bot_skill)
+			p.bot = BotBrain.new(Settings.self_skill if Settings.self_skill >= 0 else Settings.bot_skill)
 	elif host_bot:
 		p.bot = BotBrain.new(Settings.bot_skill)
 	player_layer.add_child(p)

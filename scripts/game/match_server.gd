@@ -82,6 +82,8 @@ var frag_limit := 20
 var winner := -1
 ## Awards numbers and the loop between matches.
 var stats := MatchStats.new()
+## Balance metrics for test runs (a [balance] line per match).
+var balance: BalanceStats
 var flow: MatchFlow
 var _props: Array = []     # {hp, alive, respawn_at, attacker}
 var _pickups: Array = []   # {available, respawn_at}
@@ -100,6 +102,7 @@ func _init(arena_node: Node, map_data: MapData) -> void:
 	arena = arena_node
 	map = map_data
 	arsenal = ArsenalServer.new(self, arena_node, map_data)
+	balance = BalanceStats.new(self)
 	frag_limit = Settings.frag_limit
 	time_left = Settings.time_limit_min * 60.0
 	_init_world_state()
@@ -415,6 +418,7 @@ func _on_throw(from: int, msg: Array) -> void:
 	if not _clear(rec.pos, origin):
 		origin = rec.pos
 	rec.grenades -= 1
+	balance.thrown()
 	var gid := _next_gid
 	_next_gid += 1
 	_grenades[gid] = {"thrower": from, "born": now(), "origin": origin}
@@ -435,6 +439,7 @@ func apply_damage(victim: Rec, attacker: int, amount: int, source: int) -> void:
 	var absorbed := mini(victim.armor, roundi(left * 2.0 / 3.0))
 	victim.armor -= absorbed
 	victim.hp -= left - absorbed
+	balance.damaged(victim, attacker, left, source)
 	Net.broadcast([Proto.DAMAGE, victim.id, attacker, amount, maxi(0, victim.hp), victim.armor])
 	if victim.hp <= 0:
 		_kill(victim, attacker, source)
@@ -450,6 +455,7 @@ func _kill(victim: Rec, attacker: int, source: int) -> void:
 	else:
 		killer.kills += 1
 	stats.kill(victim.id, killer.id, source)
+	balance.kill(victim, killer, source)
 	Net.broadcast([Proto.KILL, victim.id, killer.id, source, killer.kills, victim.deaths, victim.pos])
 	mode.on_kill(victim, killer, source)  # KILL_EVENT, bonus frags, mode scores
 	if mode.goal_reached():
@@ -531,6 +537,7 @@ func tick(delta: float) -> void:
 		_explosions.erase(e)
 		_explode(e[1], e[2], e[3], e[4], e[5], e[6])
 	arsenal.tick(t, delta)
+	balance.tick(delta)
 	_snap_timer -= delta
 	if _snap_timer <= 0.0:
 		_snap_timer += SNAP_INTERVAL
@@ -595,6 +602,7 @@ func _respawn(r: Rec) -> void:
 	r.respawn_at = 0.0
 	mode.on_respawn(r)
 	stats.spawned(r.id)
+	balance.spawned(r)
 	# Only the owner (and the host's own view) learns where it spawned.
 	for other: Rec in players.values():
 		if other.bot:
@@ -615,12 +623,14 @@ func _tick_pickups(t: float) -> void:
 		if not s.available:
 			if t >= float(s.respawn_at):
 				s.available = true
+				balance.pickup_back(i)
 				Net.broadcast([Proto.PICKUP, i, true, 0])
 			continue
 		for r: Rec in players.values():
 			if r.alive and r.pos.distance_to(node.global_position) <= Pickup.RADIUS + Player.RADIUS and _give(r, node.kind):
 				s.available = false
 				s.respawn_at = t + float(Pickup.RESPAWN[node.kind])
+				balance.pickup_taken(i, node.kind)
 				Net.broadcast([Proto.PICKUP, i, false, r.id])
 				break
 
@@ -675,6 +685,7 @@ func _end_match() -> void:
 		return
 	phase = Phase.ENDED
 	winner = mode.match_winner()
+	balance.match_over()
 	Net.broadcast([Proto.MATCH, phase, 0.0, frag_limit, winner])
 	print("[host] match over at %.1fs, winner %d" % [Time.get_ticks_msec() / 1000.0, winner])
 	flow.match_over()
@@ -691,6 +702,7 @@ func _reset_match() -> void:
 	_explosions.clear()
 	arsenal.reset_match()  # missiles, power-ups and pads of the last match gone
 	stats.reset()
+	balance.reset()
 	Net.broadcast([Proto.MATCH, phase, time_left, frag_limit, -1])
 	print("[host] new match started at %.1fs" % [Time.get_ticks_msec() / 1000.0])
 	for i in range(_props.size()):

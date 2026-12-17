@@ -4,10 +4,13 @@ extends GameMode
 ## moves every MOVE_EVERY seconds to a different zone, shown PREVIEW seconds
 ## ahead. A player alone in the live zone scores a point a second; with two
 ## or more inside it is contested and nobody scores. First to the limit
-## (100) or the most points when the clock runs out (5:00). Kills only
+## (40) or the most points when the clock runs out (5:00). Kills only
 ## clear the hill.
 
 const MOVE_EVERY := 45.0
+## Shorter than the other modes' 3 s: back on the way to the hill sooner,
+## so it is less often empty and more often contested.
+const RESPAWN := 2.0
 const PREVIEW := 10.0
 const SCORE_TICK := 1.0
 ## `holder` values besides a player id.
@@ -39,6 +42,9 @@ func _setup() -> void:
 
 func score(rec: MatchServer.Rec) -> int:
 	return int(points.get(rec.id, 0))
+
+func respawn_delay() -> float:
+	return RESPAWN
 
 func on_leave(pid: int) -> void:
 	super(pid)

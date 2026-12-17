@@ -7,9 +7,13 @@ extends GameMode
 ## a suicide demotes one tier. Weapon pickups are off, the fog of war is off
 ## and respawns take RESPAWN seconds.
 
-## SMG, burst rifle, shotgun, sniper, grenade launcher, pistol, rocket
-## launcher (Weapons ids). Ids this build does not have are skipped.
-const TIERS := [1, 4, 2, 3, 5, 0, 6]
+## One lap of the ladder: SMG, burst rifle, shotgun, sniper, grenade
+## launcher, pistol (Weapons ids). Players go round it LAPS times, then the
+## rocket launcher (FINAL) decides: every kill is a new gun, and a match with
+## eight players lasts about three minutes (docs/research/balance_notes.md).
+const LAP := [1, 4, 2, 3, 5, 0]
+const LAPS := 3
+const FINAL := 6
 const RESPAWN := 2.0
 ## Seconds the host still honours the previous gun after a change of tier
 ## (shots and reloads the owner sent before its new gun arrived).
@@ -20,12 +24,16 @@ var tiers := {}  # id -> tier index into `weapons`
 var winner_id := -1
 var _grace := {}  # id -> [weapon, until, life]
 
-## The tier guns of this build (TIERS filtered by Weapons.valid_id).
+## The tier guns of this build: LAP, LAPS times, then FINAL (ids this
+## build does not have are skipped).
 static func tier_weapons() -> PackedInt32Array:
 	var out := PackedInt32Array()
-	for w: int in TIERS:
-		if Weapons.valid_id(w):
-			out.append(w)
+	for _lap in range(LAPS):
+		for w: int in LAP:
+			if Weapons.valid_id(w):
+				out.append(w)
+	if Weapons.valid_id(FINAL):
+		out.append(FINAL)
 	return out
 
 func _setup() -> void:

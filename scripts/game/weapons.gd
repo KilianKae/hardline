@@ -33,27 +33,30 @@ const CHARGE_SLOW := 0.5
 ## round of a burst); `speed` px/s; `range` px a bullet flies; `length` the
 ## muzzle's distance from the player's centre; `size` and `trail` (seconds of
 ## flight shown behind it) style the bullet. Missiles carry `fuse`, `radius`,
-## `edge` (damage at the blast edge) and `self` (share the shooter takes).
+## `edge` (damage at the blast edge), `self` (share the shooter takes) and
+## optionally `contact` (px beyond a player's radius that bursts it on the
+## host, default Missile.CONTACT).
 const DEFS := [
 	{"name": "PISTOL", "short": "PISTOL", "sprite": "gun_pistol", "item": "item_pistol", "sound": "shot_pistol",
-		"damage": 20, "rate": 0.30, "pellets": 1, "spread": 3.0, "range": 1200.0, "speed": 2200.0,
+		"damage": 17, "rate": 0.32, "pellets": 1, "spread": 4.0, "range": 1000.0, "speed": 2200.0,
 		"ammo": -1, "pickup": 0, "max": -1, "mag": 12, "reload": 1.0,
 		"kick": 2.5, "length": 34.0, "slow": 1.0, "size": 1.0, "trail": 0.03},
 	{"name": "SMG", "short": "SMG", "sprite": "gun_smg", "item": "item_smg", "sound": "shot_smg",
-		"damage": 11, "rate": 0.075, "pellets": 1, "spread": 7.0, "range": 1100.0, "speed": 2000.0,
+		"damage": 9, "rate": 0.075, "pellets": 1, "spread": 7.0, "range": 1000.0, "speed": 2000.0,
 		"ammo": 0, "pickup": 90, "max": 180, "mag": 30, "reload": 1.6,
-		"kick": 1.5, "length": 48.0, "slow": 0.95, "size": 0.85, "trail": 0.025},
+		"kick": 1.5, "length": 48.0, "slow": 0.95, "size": 0.85, "trail": 0.025,
+		"falloff_from": 300.0, "falloff_to": 600.0, "falloff_min": 0.6},
 	{"name": "SHOTGUN", "short": "SHOTGUN", "sprite": "gun_shotgun", "item": "item_shotgun", "sound": "shot_shotgun",
-		"damage": 12, "rate": 0.85, "pellets": 9, "spread": 22.0, "range": 650.0, "speed": 1800.0,
+		"damage": 12, "rate": 0.9, "pellets": 9, "spread": 22.0, "range": 650.0, "speed": 1800.0,
 		"ammo": 0, "pickup": 14, "max": 28, "mag": 6, "reload": 2.1,
 		"kick": 7.0, "length": 58.0, "slow": 0.9, "size": 0.75, "trail": 0.02,
-		"falloff_from": 200.0, "falloff_to": 450.0, "falloff_min": 0.5},
+		"falloff_from": 150.0, "falloff_to": 400.0, "falloff_min": 0.5},
 	{"name": "SNIPER", "short": "SNIPER", "sprite": "gun_rifle", "item": "item_rifle", "sound": "shot_rifle",
 		"damage": 95, "rate": 1.1, "pellets": 1, "spread": 0.3, "range": 2600.0, "speed": 4200.0,
 		"ammo": 0, "pickup": 8, "max": 16, "mag": 4, "reload": 1.9, "charge": CHARGE_TIME,
 		"kick": 9.0, "length": 74.0, "slow": 0.85, "size": 1.6, "trail": 0.05},
 	{"name": "BURST RIFLE", "short": "BURST", "sprite": "gun_burst", "item": "item_burst", "sound": "shot_burst",
-		"damage": 17, "rate": 0.45, "pellets": 1, "spread": 3.0, "range": 1500.0, "speed": 2400.0,
+		"damage": 17, "rate": 0.6, "pellets": 1, "spread": 3.0, "range": 1500.0, "speed": 2400.0,
 		"ammo": 0, "pickup": 48, "max": 96, "mag": 24, "reload": 1.7, "burst": 3,
 		"kick": 3.0, "length": 63.0, "slow": 0.92, "size": 1.0, "trail": 0.03},
 	{"name": "GRENADE LAUNCHER", "short": "LAUNCHER", "sprite": "gun_launcher", "item": "item_launcher",
@@ -63,15 +66,15 @@ const DEFS := [
 		"kick": 6.0, "length": 56.0, "slow": 0.88, "missile": true,
 		"fuse": 1.0, "radius": 130.0, "edge": 20, "self": 0.6, "drag": 1.2, "bounce": 0.6},
 	{"name": "ROCKET LAUNCHER", "short": "ROCKET", "sprite": "gun_rocket", "item": "item_rocket", "sound": "shot_rocket",
-		"damage": 100, "rate": 0.8, "pellets": 1, "spread": 0.0, "range": 2800.0, "speed": 700.0,
+		"damage": 120, "rate": 0.8, "pellets": 1, "spread": 0.0, "range": 2800.0, "speed": 950.0,
 		"ammo": 0, "pickup": 4, "max": 0, "mag": 4, "reload": 0.0, "power": true,
 		"kick": 10.0, "length": 66.0, "slow": 0.8, "missile": true,
-		"fuse": 4.0, "radius": 150.0, "edge": 40, "self": 0.5},
+		"fuse": 4.0, "radius": 160.0, "edge": 50, "self": 0.5, "contact": 60.0},
 ]
 
 const GRENADE_START := 1
 const GRENADE_MAX := 3
-const GRENADE_FUSE := 1.8
+const GRENADE_FUSE := 1.5
 const GRENADE_RADIUS := 170.0
 const GRENADE_DAMAGE := 95
 const GRENADE_THROW_SPEED := 820.0
