@@ -1,6 +1,6 @@
 ; name: Chasm
 ; players: 6-8
-; modes: koth,tdm,ffa
+; modes: koth,tdm,ffa,gun
 ; theme: void
 ; ambient: #5c5880
 ; lamp: #b9a4ff

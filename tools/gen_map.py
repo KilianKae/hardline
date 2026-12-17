@@ -217,7 +217,7 @@ def chasm():
     g.put(22, 14, ".")
     g.put(21, 4, "U")
     g.put(22, 23, "n")
-    return g, dict(name="Chasm", players="6-8", modes="koth,tdm,ffa", theme="void",
+    return g, dict(name="Chasm", players="6-8", modes="koth,tdm,ffa,gun", theme="void",
                    ambient="#5c5880", lamp="#b9a4ff"), "rot180"
 
 

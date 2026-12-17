@@ -273,7 +273,7 @@ few seconds before it goes live and take no long detours off the hill for health
 | `reactor` | Reactor | 4–8 | ffa tdm gun koth | 40×26 | mirror x+y | lab ring around a walled core; two teleporter pairs; four-colour lamps |
 | `blackout` | Blackout | 2–4 | ffa tdm gun koth | 30×21 | 180° rotation | dark motel, short corridors and rooms for duels |
 | `yard` | Freight Yard | 4–8 | tdm koth | 44×24 | mirror x | bases left/right, three lanes: warehouse, the yard with a crate vault around the power weapon (shoot it open), dock with low cover over the water |
-| `chasm` | Chasm | 6–8 | koth tdm ffa | 44×28 | 180° rotation | islands over the void, bridges, two jump pads across the chasm to the hill |
+| `chasm` | Chasm | 6–8 | koth tdm ffa gun | 44×28 | 180° rotation | islands over the void, bridges, two jump pads across the chasm to the hill |
 
 `Settings.map_name` (`--map=<id>`, the host's choice travels in the welcome) picks
 `maps/<id>.txt`; `MapData.list_maps()` returns `[{id, name, players, min_players, max_players,
