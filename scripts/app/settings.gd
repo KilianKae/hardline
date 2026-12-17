@@ -121,7 +121,8 @@ var race_mode := "race"
 var race_track := "greenhill"
 ## Laps per race; 0 uses the track's own count.
 var race_laps := 0
-var race_bots := 5
+## Bot cars in a race: none unless the player picks some (exactly that many).
+var race_bots := 0
 var race_items := true
 var race_cup := false
 var race_trial_minutes := 5.0
@@ -200,7 +201,7 @@ func _load() -> void:
 	race_mode = str(cfg.get_value("race", "mode", race_mode))
 	race_track = str(cfg.get_value("race", "track", race_track))
 	race_laps = int(cfg.get_value("race", "laps", race_laps))
-	race_bots = int(cfg.get_value("race", "bots", race_bots))
+	race_bots = clampi(int(cfg.get_value("race", "bot_cars", race_bots)), 0, 7)
 	race_items = bool(cfg.get_value("race", "items", race_items))
 	race_cup = bool(cfg.get_value("race", "cup", race_cup))
 	car_body = int(cfg.get_value("race", "body", car_body))
@@ -249,7 +250,7 @@ func save() -> void:
 	cfg.set_value("race", "mode", race_saved.get("race_mode", race_mode))
 	cfg.set_value("race", "track", race_saved.get("race_track", race_track))
 	cfg.set_value("race", "laps", race_laps)
-	cfg.set_value("race", "bots", race_saved.get("race_bots", race_bots))
+	cfg.set_value("race", "bot_cars", race_saved.get("race_bots", race_bots))
 	cfg.set_value("race", "items", race_saved.get("race_items", race_items))
 	cfg.set_value("race", "cup", race_saved.get("race_cup", race_cup))
 	cfg.set_value("race", "body", car_body)

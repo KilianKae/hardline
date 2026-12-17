@@ -595,7 +595,8 @@ addons/godotsteam/   GodotSteam GDExtension (copied from ~/zombie-game)
 ## Skidline (top-down racing)
 
 A second game in the same project: an arcade top-down racer for up to 8 players, LAN/direct IP or
-Steam, with bots filling every empty grid slot. It is reached from Hardline's main menu
+Steam. Bots are optional: there are none unless you pick a number (0-7) on the Quick Race, Custom
+Race or Couch Race page. It is reached from Hardline's main menu
 (**SKIDLINE RACING**), and the race menu has a way back (**◂ HARDLINE**). The game you played last
 opens next time. The design research (Micro Machines, Mario Kart, Circuit Superstars, Trackmania,
 rubber banding, top-down cameras, netcode) is in `docs/research/racing_design.md`.
@@ -623,7 +624,7 @@ rubber banding, top-down cameras, netcode) is in `docs/research/racing_design.md
   left keyboard half (WASD), the right half (arrows) or a gamepad each. On the **COUCH RACE**
   page each player presses their DRIFT button to join and ITEM to leave. The screen splits side
   by side for 2 and into quarters for 3-4 (the spare quarter shows the whole field). Each pane
-  has its own camera, HUD, callouts and engine sound. Bots fill the grid and online friends can
+  has its own camera, HUD, callouts and engine sound. Add bots if you like, and online friends can
   still join. Time Trial stays single-player, and records and ghosts belong to P1.
 - **Paint jobs:** 8 paints you unlock by playing: Factory and Twin Stripes from the start,
   Two-Tone (finish 3 races), Chequered (win a race), Flames (5 wins), Lightning (3 GOLD medals),

@@ -193,7 +193,9 @@ func _on_hello(from: int, pname: String) -> void:
 		_remove_bot(from)
 	if players.has(from):
 		return
-	_remove_bot(_last_bot())
+	# A bot gives up its seat only when the grid is full.
+	if players.size() >= Net.MAX_PLAYERS:
+		_remove_bot(_last_bot())
 	if players.size() >= Net.MAX_PLAYERS:
 		Net.refuse(from, "The race is full")
 		return
@@ -257,9 +259,10 @@ func fill_bots() -> void:
 			bots += 1
 		else:
 			humans += 1
-	var bot_count := 0 if mode == "trial" else Settings.race_bots
-	var total := mini(Net.MAX_PLAYERS, 1 + clampi(bot_count, 0, Net.MAX_PLAYERS - 1))
-	var want := maxi(0, total - humans)
+	# Exactly the bots the host picked (none by default); they only give up
+	# their places when the grid is full of people.
+	var bot_count := 0 if mode == "trial" else clampi(Settings.race_bots, 0, Net.MAX_PLAYERS - 1)
+	var want := clampi(bot_count, 0, maxi(0, Net.MAX_PLAYERS - humans))
 	while bots > want and _remove_bot(_last_bot()):
 		bots -= 1
 	while bots < want:

@@ -1,7 +1,7 @@
 extends Control
 ## Skidline's title screen (scenes/race_menu.tscn), the racing game's twin of
 ## Hardline's main menu: QUICK RACE (join a race on the network or start one
-## against bots at once), the DAILY track, CUSTOM RACE, TIME TRIAL (solo,
+## at once; bots only if picked), the DAILY track, CUSTOM RACE, TIME TRIAL (solo,
 ## medals and your best-lap ghost), COUCH RACE (split screen for 2-4 players
 ## at one machine), JOIN RACE, GARAGE (name, colour, car), HOW TO DRIVE, and
 ## a button back to Hardline. Mouse, keyboard and pad.
@@ -11,7 +11,6 @@ const ARENA := "res://scenes/arena.tscn"
 const SHOOTER_MENU := "res://scenes/main.tscn"
 const Stepper = preload("res://scripts/ui/stepper.gd")
 const PAGES := ["home", "custom", "trial", "couch", "join", "garage", "howto"]
-const QUICK_BOTS := 5
 const QUICK_WAIT := 1.2
 const QUICK_JOIN_TIMEOUT := 5.0
 const PORT_TRIES := 10
@@ -41,6 +40,8 @@ var _track_step: Stepper
 var _track_ids: Array = []
 var _laps_step: Stepper
 var _bots_step: Stepper
+## Every "Bots" picker (home, custom, couch) shows the same setting.
+var _bot_steps: Array[Stepper] = []
 var _skill_step: Stepper
 var _items_step: Stepper
 var _cup_step: Stepper
@@ -265,11 +266,34 @@ func _stepper(opts: Array, current: int) -> Stepper:
 	s.changed.connect(func(_i: int) -> void: _on_custom_changed())
 	return s
 
+static func bots_text(n: int) -> String:
+	return "No bots" if n <= 0 else ("1 bot" if n == 1 else "%d bots" % n)
+
+## A "Bots" picker: No bots, 1 bot … 7 bots. Saved at once and mirrored on
+## every page's picker.
+func _bots_picker() -> Stepper:
+	var opts: Array = []
+	for n in range(8):
+		opts.append(bots_text(n))
+	var s := Stepper.new()
+	s.setup(opts, clampi(Settings.race_bots, 0, 7), 230.0)
+	s.changed.connect(func(i: int) -> void:
+		Settings.race_bots = i
+		Settings.save()
+		for other: Stepper in _bot_steps:
+			if other != s and other.index != i:
+				other.set_index(i)
+		_on_custom_changed()
+		_sync_couch())
+	_bot_steps.append(s)
+	return s
+
 # --- Pages -----------------------------------------------------------------------------
 
 func _build_home() -> Control:
-	var f := _page_frame("START YOUR ENGINES", "QUICK RACE joins a race on your network, or starts one against %d bots in seconds. Friends can drop in during the warm-up." % QUICK_BOTS)
+	var f := _page_frame("START YOUR ENGINES", "QUICK RACE joins a race on your network, or starts your own in seconds. Friends can drop in during the warm-up. Bots only race if you add them.")
 	var v: VBoxContainer = f[1]
+	v.add_child(_row("Bots", _bots_picker()))
 	var top := HBoxContainer.new()
 	top.add_theme_constant_override("separation", 20)
 	var car := CarPreview.new()
@@ -349,7 +373,7 @@ func _record_card(id: String) -> Control:
 	return card
 
 func _build_custom() -> Control:
-	var f := _page_frame("CUSTOM RACE", "Host a race with your rules. Bots fill empty seats; humans take them over.")
+	var f := _page_frame("CUSTOM RACE", "Host a race with your rules. Bots are optional: pick how many race (they give up seats only when the grid is full).")
 	var v: VBoxContainer = f[1]
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 24)
@@ -373,10 +397,7 @@ func _build_custom() -> Control:
 		lap_opts.append("%d laps" % n if n > 1 else "1 lap")
 	_laps_step = _stepper(lap_opts, clampi(Settings.race_laps, 0, 9))
 	left.add_child(_row("Laps", _laps_step))
-	var bot_opts: Array = []
-	for n in range(8):
-		bot_opts.append("%d bots" % n if n != 1 else "1 bot")
-	_bots_step = _stepper(bot_opts, clampi(Settings.race_bots, 0, 7))
+	_bots_step = _bots_picker()
 	left.add_child(_row("Bots", _bots_step))
 	_skill_step = _stepper(SKILLS, clampi(Settings.bot_skill, 0, 2))
 	left.add_child(_row("Bot skill", _skill_step))
@@ -457,7 +478,7 @@ func _build_trial() -> Control:
 	return f[0]
 
 func _build_couch() -> Control:
-	var f := _page_frame("COUCH RACE", "Two to four players on this screen, split into panes, each on their own controls. Bots fill the grid and friends on your network can still join.")
+	var f := _page_frame("COUCH RACE", "Two to four players on this screen, split into panes, each on their own controls. Add bots if you like; friends on your network can still join.")
 	var v: VBoxContainer = f[1]
 	var how := UiTheme.label("JOIN with your DRIFT button: SPACE (left keyboard), / or RIGHT SHIFT (right keyboard), RB or B (gamepad).  Leave with ITEM: E, period or LB.", 15, UiTheme.ACCENT_2)
 	how.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -475,6 +496,7 @@ func _build_couch() -> Control:
 		grid.add_child(card)
 		_couch_slots.append(card)
 	v.add_child(grid)
+	v.add_child(_row("Bots", _bots_picker()))
 	_couch_info = UiTheme.label("", 14, UiTheme.MUTED)
 	_couch_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(_couch_info)
@@ -496,9 +518,9 @@ func _sync_couch() -> void:
 		card.queue_redraw()
 	_couch_start.disabled = _couch.size() < 2
 	var mode := Settings.race_mode if Settings.race_mode != "trial" else "race"
-	_couch_info.text = "%s  ·  %s  ·  %s  ·  %d bots  ·  items %s.   (Race settings change these; Time Trial is single-player.)" % [
+	_couch_info.text = "%s  ·  %s  ·  %s  ·  %s  ·  items %s.   (Race settings change these; Time Trial is single-player.)" % [
 		RaceServer.MODE_NAMES.get(mode, "Race"), TrackDefs.display_name(Settings.race_track),
-		"track laps" if Settings.race_laps <= 0 else "%d laps" % Settings.race_laps, Settings.race_bots,
+		"track laps" if Settings.race_laps <= 0 else "%d laps" % Settings.race_laps, bots_text(Settings.race_bots),
 		"on" if Settings.race_items else "off"]
 
 ## Couch page: a device joins with its DRIFT button and leaves with ITEM.
@@ -846,7 +868,6 @@ func _host_quick() -> void:
 	_begin_setup()
 	Settings.race_mode = "race"
 	Settings.race_track = TrackDefs.RANDOM if randf() < 0.25 else str(TrackDefs.ids().pick_random())
-	Settings.race_bots = QUICK_BOTS
 	Settings.race_items = true
 	Settings.race_cup = false
 	if not _host_on_free_port():
