@@ -134,13 +134,13 @@ func _build_row(key: String) -> void:
 	for i in range(pairs.size()):
 		if i > 0:
 			var dot := UiTheme.label("·", 18, UiTheme.MUTED)
+			dot.custom_minimum_size.x = 16
+			dot.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			_row.add_child(dot)
-		var cap := PanelContainer.new()
-		cap.add_theme_stylebox_override("panel", UiTheme.box(Color(1, 1, 1, 0.1), Color(1, 1, 1, 0.35), 5, 1, 2))
-		var k := UiTheme.label(pairs[i][0], 14, UiTheme.ACCENT_2)
-		cap.add_child(k)
+		var cap := UiTheme.keycap(pairs[i][0], 14, UiTheme.ACCENT_2)
+		cap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		_row.add_child(cap)
-		_row.add_child(UiTheme.label(pairs[i][1], 17, UiTheme.TEXT, 3))
+		_row.add_child(UiTheme.bold(pairs[i][1], 17, UiTheme.TEXT, 3))
 	_box.reset_size()
 
 func _layout() -> void:
@@ -148,3 +148,10 @@ func _layout() -> void:
 	var s := _box.get_combined_minimum_size()
 	_box.size = s
 	_box.position = Vector2((view.x - s.x) / 2.0, view.y - s.y - 118.0)
+	# Never over the local player (near the bottom edge of a map the camera
+	# stops following): then the hint sits under the clock instead.
+	var me: Player = arena.get("local_player")
+	if me != null and me.is_inside_tree():
+		var at := me.get_global_transform_with_canvas().origin
+		if _box.get_rect().grow(56.0).has_point(at):
+			_box.position.y = 128.0
