@@ -35,6 +35,7 @@ var _demo_start := 0.0
 var _demo_quit := 60.0
 var _demo_ready := true
 var _demo_back := 0.0
+var _demo_setup := 0.0
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -63,6 +64,7 @@ func _ready() -> void:
 			"--party-demo-quit": _demo_quit = v.to_float()
 			"--party-ready": _demo_ready = v == "1"
 			"--party-demo-back": _demo_back = v.to_float()
+			"--party-demo-setup": _demo_setup = v.to_float()
 	if out_dir == "":
 		out_dir = OS.get_user_data_dir().path_join("party_test_%d" % OS.get_process_id())
 	if role == "client":
@@ -337,6 +339,9 @@ func _demo_host() -> void:
 	await _wait(3.0)
 	if _demo_pick != "":
 		party.select(_demo_pick)
+	if _demo_setup > 0.0:
+		await _wait(maxf(0.0, _demo_setup - _elapsed))
+		party.open_setup(_demo_pick)
 	if _demo_start > 0.0:
 		await _wait(maxf(0.0, _demo_start - _elapsed))
 		party.start(_demo_pick)
