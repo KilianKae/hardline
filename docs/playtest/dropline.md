@@ -120,6 +120,13 @@ Screenshots: `test-output/` (local, not committed). The callouts sit above the m
 3-player leader quarter has its standings, and knock rings show at the start pack and at the
 Copper sweeper.
 
+Host cost of the bots' sweeper planning (8 bots, 25 s, physics plus bots per 60 Hz tick):
+playing every plan out each replan cost up to 14 ms in a tick (p99 about 9 ms). Now a bot plays
+out only rolling on and a dash, and the crawl and stop only when both of those go over the
+edge: average 0.8-1.0 ms, p99 5-6 ms, worst 10-11 ms. A coarser 3-tick rollout step was
+cheaper still (worst 5-8 ms) but made bots misjudge Copper's second sweeper (one field took
+115 s), so it was dropped. Staggering the replans didn't help on its own.
+
 ## Still needs a human hand-test
 
 - **Planks with a keyboard.** In the model they are by far the top fall spot for key players

@@ -135,9 +135,9 @@ func _line(course: MarbleCourse, pos: Vector3, speed: float, i: int, wobble: flo
 ## Sweeper arms: the speed to roll at past them. A bar that spans the
 ## platform crosses your line somewhere whatever you do, and when it meets
 ## you on its leading side it bulldozes you off, so the bot plays it out:
-## a few times a second it runs MarblePhysics ahead on a copy of its marble
-## for each plan (roll on, dash, crawl, and before the arms' reach, stop)
-## and keeps the one that gets furthest without falling. Easy bots look
+## a few times a second it runs MarblePhysics ahead on a copy of its marble:
+## rolling on and a dash, and if both go over the edge, a crawl and (before
+## the arms' reach) a stop, keeping the one that gets furthest. Easy bots look
 ## less far ahead and so misjudge more often.
 const SWEEP_LOOK := [0.8, 1.3, 1.7]
 const SWEEP_EVERY := 0.1
@@ -155,25 +155,34 @@ func _sweep_speed(course: MarbleCourse, st: MarblePhysics.MarbleState, vmax: flo
 				outside = false
 	if not near:
 		_plan_v = -1.0
+		_plan_in = _rng.randf_range(0.0, SWEEP_EVERY)
 		return vmax
 	_plan_in -= dt
 	if _plan_in > 0.0 and _plan_v >= 0.0:
 		return minf(_plan_v, vmax * 1.3) if _plan_v > 0.0 else 0.0
-	_plan_in = SWEEP_EVERY
+	# Bots replan at staggered moments: a pack arriving together would
+	# otherwise all play their plans out in the same tick.
+	_plan_in = SWEEP_EVERY * _rng.randf_range(0.6, 1.4)
 	var horizon: float = SWEEP_LOOK[skill]
-	var plans := [vmax, minf(vmax * 1.3, 12.0), 3.5]
-	if outside:
-		plans.append(0.0)
+	# Rolling on and a dash are always played out (rolling on wins ties
+	# within a metre: no dithering at the bar); a crawl and a stop only
+	# when both of those go over the edge.
 	var best := vmax
-	var best_score := -INF
-	for v: float in plans:
-		var score := _rollout(course, st, v, t, horizon)
-		# Rolling on wins ties (within a metre): no dithering at the bar.
-		if v == vmax:
-			score += 1.0
-		if score > best_score:
-			best_score = score
-			best = v
+	var best_score := _rollout(course, st, vmax, t, horizon) + 1.0
+	var dash := minf(vmax * 1.3, 12.0)
+	var ds := _rollout(course, st, dash, t, horizon)
+	if ds > best_score:
+		best_score = ds
+		best = dash
+	if best_score < -900.0:
+		var plans := [3.5]
+		if outside:
+			plans.append(0.0)
+		for v: float in plans:
+			var score := _rollout(course, st, v, t, horizon)
+			if score > best_score:
+				best_score = score
+				best = v
 	_plan_v = best
 	return best
 
