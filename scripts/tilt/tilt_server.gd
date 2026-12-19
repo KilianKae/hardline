@@ -47,6 +47,8 @@ class Rec:
 	var over := false
 	var over_at := 0.0
 	var target_started := 0.0
+	## Seconds the bonus has waited since (balls being returned).
+	var held := 0.0
 	var bar := Vector2(TiltSim.BAR_MIN, TiltSim.BAR_MIN)
 	var ball := Vector2.ZERO
 	var ball_state := 0
@@ -73,7 +75,7 @@ var _snap_in := 0.0
 var _flow_in := 0.0
 var _boards := {}
 var _rng := RandomNumberGenerator.new()
-var stats := {"rounds": 0, "targets": 0, "misses": 0, "clears": 0, "rejected": 0, "fixes": 0}
+var stats := {"rounds": 0, "targets": 0, "misses": 0, "clears": 0, "rejected": 0, "fixes": 0, "clamped": 0}
 
 func _init(s: Node) -> void:
 	scene = s
@@ -260,9 +262,12 @@ func _on_event(from: int, kind: int, code: int, bonus: int, at: Vector2) -> void
 			stats.rejected += 1
 			_fix(rec)
 			return
-		var allowed := maxf(TiltSim.BONUS_FLOOR, TiltSim.BONUS_START - TiltSim.BONUS_DRAIN * maxf(0.0, now() - rec.target_started - 1.0))
+		var ran := now() - rec.target_started - rec.held - 1.0
+		var allowed := maxf(TiltSim.BONUS_FLOOR, TiltSim.bonus_start(t) - TiltSim.BONUS_DRAIN * maxf(0.0, ran))
 		var got := int(clampf(float(bonus), TiltSim.BONUS_FLOOR, allowed))
-		var pts := t * 100 + got
+		if got < bonus:
+			stats.clamped += 1
+		var pts := TiltSim.star_points(t, bn) + got
 		rec.score += pts
 		rec.targets += 1
 		stats.targets += 1
@@ -277,9 +282,11 @@ func _on_event(from: int, kind: int, code: int, bonus: int, at: Vector2) -> void
 			stats.clears += 1
 		rec.code = bn * 16 + t
 		rec.target_started = now()
+		rec.held = TiltSim.hold_time(at)
 		Net.broadcast([Proto.T_SCORE, rec.id, rec.score, rec.code, rec.balls, ev, pts])
 	else:
 		rec.balls -= 1
+		rec.held += TiltSim.hold_time(at)
 		stats.misses += 1
 		var ev2 := EV_MISS
 		if rec.balls <= 0:
@@ -365,6 +372,7 @@ func _go() -> void:
 	var t := now()
 	for r: Rec in players.values():
 		r.target_started = t
+		r.held = 0.0
 	stats.rounds += 1
 	_send_flow()
 
@@ -420,5 +428,5 @@ func _send_snapshot() -> void:
 	Net.broadcast([Proto.T_SNAP, _seq, now(), rows, maxf(0.0, left) if phase == Phase.PLAYING else 0.0], false)
 
 func summary() -> String:
-	return "rounds=%d targets=%d misses=%d clears=%d rejected=%d fixes=%d players=%d" % [
-		stats.rounds, stats.targets, stats.misses, stats.clears, stats.rejected, stats.fixes, players.size()]
+	return "rounds=%d targets=%d misses=%d clears=%d rejected=%d fixes=%d clamped=%d players=%d" % [
+		stats.rounds, stats.targets, stats.misses, stats.clears, stats.rejected, stats.fixes, stats.clamped, players.size()]

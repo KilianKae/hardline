@@ -10,6 +10,9 @@ extends RefCounted
 ## Skill 0..2 sets how long it looks at a new board position before it
 ## moves, how fast it dares to lift and to roll the ball, and how steady its
 ## hands are (a slow drift of its aim: the cause of its misses in tight gaps).
+## Each bot also has its own temperament around its skill (a quicker or
+## slower hand, more or less thought, a steadier or shakier aim), so a row of
+## bots of one skill does not play like clones.
 ## Next to a hole it waits until the ball is lined up under the path before
 ## it lifts; where nothing dangerous is above the ball it lifts on a looser
 ## line-up, like a person does in open space (and so it never hovers for
@@ -39,11 +42,18 @@ var _wobble_t := 0.0
 var _best_idx := 0
 var _stall := 0.0
 var _think := 0.0
+## Its temperament: factors on lift and roll speed, think time, hand drift.
+var _pace := 1.0
+var _ponder := 1.0
+var _shake := 1.0
 
 func _init(machine: TiltSim, bot_skill := 1, rng_seed := 0) -> void:
 	sim = machine
 	skill = clampi(bot_skill, 0, 2)
 	_rng.seed = rng_seed if rng_seed != 0 else randi()
+	_pace = _rng.randf_range(0.85, 1.12)
+	_ponder = _rng.randf_range(0.7, 1.5)
+	_shake = _rng.randf_range(0.8, 1.25)
 
 ## Stick inputs for this frame: Vector2(left, right), each -1..1.
 func update(dt: float) -> Vector2:
@@ -59,7 +69,7 @@ func update(dt: float) -> Vector2:
 		_idx = 0
 		_best_idx = 0
 		_stall = 0.0
-		_think = THINK[skill] * _rng.randf_range(0.7, 1.3)
+		_think = THINK[skill] * _ponder * _rng.randf_range(0.7, 1.3)
 		if path.is_empty():
 			return Vector2(0.4, 0.4)
 	if _think > 0.0:
@@ -93,10 +103,11 @@ func update(dt: float) -> Vector2:
 	_wobble_t -= dt
 	if _wobble_t <= 0.0:
 		_wobble_t = _rng.randf_range(0.3, 0.9)
-		_wobble = _rng.randf_range(-1.0, 1.0) * STEADY[skill]
+		_wobble = _rng.randf_range(-1.0, 1.0) * STEADY[skill] * _shake
 	var ex := aim.x + _wobble - c.x
 	# Sideways: pick a tilt that brings the ball's speed to what the error wants.
-	var v_want := clampf(ex * 4.0, -ROLL_MAX[skill], ROLL_MAX[skill])
+	var roll_max: float = ROLL_MAX[skill] * _pace
+	var v_want := clampf(ex * 4.0, -roll_max, roll_max)
 	var a_want := (v_want - vs) * 6.0
 	var s := clampf(-a_want / (TiltSim.ROLL * TiltSim.G_PLANE), -0.16, 0.16)
 	var d_want := TiltSim.W * s / sqrt(1.0 - s * s)
@@ -107,9 +118,9 @@ func update(dt: float) -> Vector2:
 	var dy := aim.y - c.y
 	var lined_up := (absf(ex) < TIGHT and absf(vs) < 0.03) or (absf(ex) < LOOSE and _clear_above(c, vs, dy + 0.006))
 	if dy > 0.002 and lined_up:
-		vm = TiltSim.MOTOR_SPEED * LIFT[skill] * clampf(dy / 0.008, 0.3, 1.0)
+		vm = TiltSim.MOTOR_SPEED * LIFT[skill] * _pace * clampf(dy / 0.008, 0.3, 1.0)
 	elif dy < -0.003:
-		vm = -TiltSim.MOTOR_SPEED * LIFT[skill] * clampf(-dy / 0.008, 0.3, 1.0)
+		vm = -TiltSim.MOTOR_SPEED * LIFT[skill] * _pace * clampf(-dy / 0.008, 0.3, 1.0)
 	# Tilt about the ball: its height only follows vm.
 	var f := clampf(sim.u / TiltSim.W, 0.0, 1.0)
 	var vl := vm - vd * f

@@ -376,7 +376,7 @@ func _build_howto() -> Control:
 		"Push both up to lift the ball. Raise one end more than the other and the ball rolls downhill; level the rod to stop it. It is real rolling physics: the steeper the rod, the faster it goes, and it keeps rolling.",
 		"Bring the ball under the lit star, then lift it in. Any other hole swallows the ball: you have 3.",
 		"Stars 1 to 10 form a constellation. Finish it for +3,000, an extra ball and a fresh, tighter board.",
-		"Every star scores 100 x its number plus the bonus, which drains while you play, so speed pays.",
+		"Star n scores n x 100 (times the board number) plus its bonus: 500 for star 1 up to 1,400 for star 10. The bonus drains while the ball is on the rod, so speed pays.",
 		"Everyone plays the same boards at once. The best score when all balls are gone (or the clock runs out) wins.",
 	]:
 		var l := UiTheme.label("•  " + line, 16, UiTheme.TEXT)

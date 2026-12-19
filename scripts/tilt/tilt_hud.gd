@@ -1,17 +1,25 @@
 class_name TiltHud
 extends CanvasLayer
-## Tiltline's screen overlay: round clock and phase (top left), standings
+## Tiltline's screen overlay: round clock and phase, and under them your
+## machine's star, balls and draining bonus (top left; the close view does
+## not show the machine's own display), standings
 ## (top right), callouts for stars, lost balls and finished constellations
 ## (centre), the countdown, a feed of what others did (bottom left), the
 ## controls (bottom), the results card and the pause menu. The machine's
 ## own amber display carries score, bonus, star and balls in the world.
 
 const GOLD := Color("#ffc93a")
-const PANEL := Color(0.03, 0.035, 0.06, 0.78)
+const PANEL := Color(0.03, 0.035, 0.06, 0.88)
 
 var scene: Node
 var _phase: Label
 var _clock: Label
+var _mine: VBoxContainer
+var _star: Label
+var _balls: Label
+var _bonus: Label
+var _bonus_fill: ColorRect
+var _bonus_back: ColorRect
 var _list: VBoxContainer
 var _callout: VBoxContainer
 var _call_title: Label
@@ -61,6 +69,33 @@ func _ready() -> void:
 	tlv.add_child(_phase)
 	_clock = UiTheme.display("", 34, UiTheme.TEXT)
 	tlv.add_child(_clock)
+	# Your machine: star and balls, then the bonus as a draining bar.
+	_mine = VBoxContainer.new()
+	_mine.add_theme_constant_override("separation", 3)
+	tlv.add_child(_mine)
+	var sr := HBoxContainer.new()
+	sr.add_theme_constant_override("separation", 10)
+	_mine.add_child(sr)
+	_star = UiTheme.bold("", 17, GOLD)
+	sr.add_child(_star)
+	_balls = UiTheme.label("", 14, UiTheme.DASH)
+	_balls.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sr.add_child(_balls)
+	var br := HBoxContainer.new()
+	br.add_theme_constant_override("separation", 8)
+	_mine.add_child(br)
+	_bonus_back = ColorRect.new()
+	_bonus_back.color = Color(1, 1, 1, 0.1)
+	_bonus_back.custom_minimum_size = Vector2(118, 9)
+	_bonus_back.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	br.add_child(_bonus_back)
+	_bonus_fill = ColorRect.new()
+	_bonus_fill.color = GOLD
+	_bonus_fill.size = Vector2(118, 9)
+	_bonus_back.add_child(_bonus_fill)
+	_bonus = UiTheme.bold("", 15, UiTheme.TEXT)
+	_bonus.custom_minimum_size.x = 44
+	br.add_child(_bonus)
 	# Top right: standings.
 	var tr := PanelContainer.new()
 	tr.add_theme_stylebox_override("panel", UiTheme.box(PANEL, UiTheme.HUD_EDGE, 10, 1, 8))
@@ -158,6 +193,7 @@ func _process(delta: float) -> void:
 	_big.modulate.a = clampf(_big_t * 2.0, 0.0, 1.0)
 	_toast.modulate.a = clampf(_toast_t * 2.0, 0.0, 1.0)
 	_banner.modulate.a = clampf(_banner_t, 0.0, 1.0)
+	_sync_mine()
 	var p: int = scene.phase
 	var left: float = scene.phase_left
 	match p:
@@ -190,6 +226,24 @@ func _process(delta: float) -> void:
 			_phase.text = "RESULTS"
 			_clock.text = "%d" % ceili(left)
 			_results_next.text = ("Next round in %d s" % ceili(left)) + ("  ·  Enter: now" if Net.is_host() else "")
+
+## Star, balls and bonus of the machine at this screen.
+func _sync_mine() -> void:
+	var sim: TiltSim = scene.local_sim()
+	_mine.visible = sim != null and sim.ball != TiltSim.Ball.OVER and scene.phase != TiltServer.Phase.RESULTS
+	if not _mine.visible:
+		return
+	_star.text = "STAR %d%s" % [sim.target, "" if sim.board.number <= 1 else "  ·  C%d" % sim.board.number]
+	_balls.text = "practice" if sim.practice else "●".repeat(clampi(sim.balls, 0, TiltSim.MAX_BALLS))
+	var full := TiltSim.bonus_start(sim.target)
+	var f := clampf((sim.bonus - TiltSim.BONUS_FLOOR) / (full - TiltSim.BONUS_FLOOR), 0.0, 1.0)
+	_bonus_fill.size = Vector2(_bonus_back.custom_minimum_size.x * f, _bonus_back.custom_minimum_size.y)
+	var col := GOLD if f > 0.5 else (Color("#ff9a3a") if f > 0.2 else UiTheme.ACCENT)
+	if f <= 0.0:
+		col = UiTheme.MUTED
+	_bonus_fill.color = col
+	_bonus.text = str(int(sim.bonus))
+	_bonus.add_theme_color_override("font_color", col if f < 0.2 else UiTheme.TEXT)
 
 func _fade(c: Control, delta: float, t: float) -> void:
 	var want := 1.0 if t > 0.0 else 0.0

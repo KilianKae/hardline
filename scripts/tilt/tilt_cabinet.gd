@@ -55,7 +55,7 @@ var _stick_r: Node3D
 var _start_mat: StandardMaterial3D
 var _spot: SpotLight3D
 var _t := 0.0
-var _target_at := 0.0
+var _bonus_ran := 0.0
 
 # What is drawn (remote machines ease toward the latest snapshot).
 var _left := TiltSim.BAR_MIN
@@ -243,9 +243,10 @@ func _build_cabinet() -> void:
 	_spot.position = Vector3(0, HEIGHT - 0.27, 0.1)
 	_spot.light_color = Color(1.0, 0.95, 0.86)
 	_spot.light_energy = 2.4
-	# A fluorescent tube mirrors as a long soft streak, not a hot point:
-	# keep the spot's own highlight faint (it made a glare blob that hid holes).
-	_spot.light_specular = 0.12
+	# A spot's highlight is a hot point, and from where you stand it lands
+	# right on the glossy board's upper holes as a glare blob that hides them.
+	# The tube's mirror image is drawn on the ball (tilt_ball.gdshader).
+	_spot.light_specular = 0.0
 	_spot.spot_range = 1.9
 	_spot.spot_angle = 52.0
 	_spot.spot_attenuation = 0.6
@@ -475,13 +476,14 @@ func set_board(b: TiltBoard) -> void:
 	set_target(target)
 
 ## Someone else's machine: the bonus is not in the snapshot, so it is
-## counted down here from when their star last changed.
+## counted down here while their ball is on the rod, from when their star
+## last changed.
 func estimated_bonus() -> int:
-	return int(maxf(TiltSim.BONUS_FLOOR, TiltSim.BONUS_START - TiltSim.BONUS_DRAIN * (_t - _target_at)))
+	return int(maxf(TiltSim.BONUS_FLOOR, TiltSim.bonus_start(target) - TiltSim.BONUS_DRAIN * _bonus_ran))
 
 func set_target(t: int) -> void:
 	if t != target:
-		_target_at = _t
+		_bonus_ran = 0.0
 	target = t
 	_board_mat.set_shader_parameter("target", t)
 	if board == null:
@@ -564,6 +566,8 @@ func _set_state(s: int, at: Vector2) -> void:
 func _process(delta: float) -> void:
 	_t += delta
 	_state_t += delta
+	if _state == TiltSim.Ball.ON_BAR:
+		_bonus_ran += delta
 	_board_mat.set_shader_parameter("pulse", 0.5 + 0.5 * sin(_t * 7.0))
 	var beat := 0.5 + 0.5 * sin(_t * 7.0)
 	_glow_mat.emission_energy_multiplier = 0.22 + 0.3 * beat

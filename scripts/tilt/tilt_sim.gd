@@ -62,9 +62,15 @@ const STEP := 1.0 / 240.0
 
 const BALLS := 3
 const MAX_BALLS := 5
-const BONUS_START := 1000.0
+## Scoring: star n on board b pays n·100·b plus its bonus. The bonus of
+## star n starts at BONUS_BASE + BONUS_STEP·n (the higher stars are harder,
+## and take longer to climb to) and drains BONUS_DRAIN a second down to
+## BONUS_FLOOR, but only while the ball is on the rod: it waits while the
+## machine winds the rod down and feeds a ball back.
+const BONUS_BASE := 400.0
+const BONUS_STEP := 100.0
 const BONUS_FLOOR := 100.0
-const BONUS_DRAIN := 30.0
+const BONUS_DRAIN := 25.0
 const CLEAR_BONUS := 3000
 
 var board: TiltBoard
@@ -90,7 +96,7 @@ var rim_hole := -1
 ## Ball spin about its axis, for drawing (radians).
 var spin := 0.0
 var target := 1
-var bonus := BONUS_START
+var bonus := bonus_start(1)
 var balls := BALLS
 var score := 0
 ## Practice (warm-up): a lost ball is given straight back, nothing scores.
@@ -119,7 +125,7 @@ func reset(board_seed: int, is_practice := false) -> void:
 	ball = Ball.ON_BAR
 	sink_hole = -1
 	target = 1
-	bonus = BONUS_START
+	bonus = bonus_start(1)
 	balls = BALLS
 	score = 0
 	rim_depth = 0.0
@@ -131,6 +137,17 @@ func board_number() -> int:
 ## Target and board in one int for the wire: board * 16 + target.
 func code() -> int:
 	return board.number * 16 + target
+
+static func bonus_start(star: int) -> float:
+	return BONUS_BASE + BONUS_STEP * star
+
+static func star_points(star: int, board_no: int) -> int:
+	return star * 100 * maxi(1, board_no)
+
+## How long the bonus waits after a ball drops at `at`: the drop, then the
+## rod winding down from there (at least the tray's roll) before the feed.
+static func hold_time(at: Vector2) -> float:
+	return SINK_TIME + maxf(RETURN_TIME, maxf(0.0, at.y - BAR_MIN) / MOTOR_SPEED + 0.15)
 
 static func slope_sin(l: float, r: float) -> float:
 	var d := r - l
@@ -165,7 +182,7 @@ func _tick(dt: float, in_l: float, in_r: float) -> void:
 		# The machine runs the rod back down by itself.
 		in_l = -1.0 if ball == Ball.RETURNING else 0.0
 		in_r = in_l
-	if ball != Ball.OVER:
+	if ball == Ball.ON_BAR:
 		bonus = maxf(BONUS_FLOOR, bonus - BONUS_DRAIN * dt)
 	_motors(dt, in_l, in_r)
 	match ball:
@@ -279,12 +296,12 @@ func _sunk() -> void:
 	var code_then := code()
 	if kind == target:
 		var b := int(bonus)
-		var pts := target * 100 + b
+		var pts := star_points(target, board.number) + b
 		if not practice:
 			score += pts
 		_event(["target", target, b, pts, code_then, return_from])
 		target += 1
-		bonus = BONUS_START
+		bonus = bonus_start(mini(target, TiltBoard.TARGETS))
 		if target > TiltBoard.TARGETS:
 			if not practice:
 				score += CLEAR_BONUS
@@ -292,6 +309,7 @@ func _sunk() -> void:
 			var next := board.number + 1
 			board = TiltBoard.make(seed, next)
 			target = 1
+			bonus = bonus_start(1)
 			_event(["clear", next])
 	else:
 		if not practice:
