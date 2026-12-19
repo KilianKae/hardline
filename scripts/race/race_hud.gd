@@ -124,6 +124,26 @@ func new_race() -> void:
 		sub = "CUP RACE %d / %d  ·  %s" % [int(race.setup.get("round", 1)), rounds, _laps_text()]
 	banner("%s\n%s" % [name.to_upper(), sub], Color.WHITE, 4.0)
 
+## Knockout: when the next car goes out (the host's schedule, from the
+## shared race clock).
+static func ko_next(t: float) -> float:
+	if t < RaceServer.KO_FIRST:
+		return RaceServer.KO_FIRST
+	return RaceServer.KO_FIRST + (floorf((t - RaceServer.KO_FIRST) / RaceServer.KO_INTERVAL) + 1.0) * RaceServer.KO_INTERVAL
+
+## Knockout: the last car still running, or null when no knockout is due.
+static func ko_last(race: Node) -> RaceCar:
+	if race.mode != "knockout":
+		return null
+	var last: RaceCar = null
+	var running := 0
+	for car: RaceCar in race.standings():
+		if car.flags & RaceCar.F_OUT != 0 or car.out:
+			continue
+		running += 1
+		last = car
+	return last if running > 1 else null
+
 func _laps_text() -> String:
 	if race.mode == "trial":
 		return "best lap wins"
@@ -449,6 +469,8 @@ class HudCanvas extends Control:
 			sub = "TIME LEFT %s   BEST %s" % [RaceHud.clock(race.phase_left, false), RaceHud.clock(lv.best)]
 		elif race.phase == RaceServer.Phase.RACING and race.phase_left > 0.0 and race.mode == "race":
 			sub = "RACE ENDS IN %d" % int(ceil(race.phase_left))
+		elif race.phase == RaceServer.Phase.RACING and race.mode == "knockout" and RaceHud.ko_last(race) != null:
+			sub = "NEXT KNOCKOUT IN %d" % int(ceil(RaceHud.ko_next(race.race_time) - race.race_time))
 		_text(sub, Vector2(r.position.x, 80), 15, UiTheme.MUTED, false, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 3)
 		if lv.split_until > hud._t:
 			var s: float = lv.split
@@ -507,6 +529,8 @@ class HudCanvas extends Control:
 		var list: Array = race.standings()
 		if list.is_empty():
 			return
+		# Knockout: the car that goes out next, if nothing changes.
+		var drop: RaceCar = RaceHud.ko_last(race) if race.phase == RaceServer.Phase.RACING else null
 		var y := 140.0
 		var leader: RaceCar = list[0]
 		var rows := mini(list.size(), 8)
@@ -515,7 +539,9 @@ class HudCanvas extends Control:
 			var car: RaceCar = list[i]
 			var yy := y + i * 26
 			var mine: bool = lv != null and car == lv.car
-			if mine:
+			if car == drop:
+				draw_rect(Rect2(24, yy - 2, 192, 24), Color(UiTheme.ACCENT, 0.22 + 0.12 * sin(hud._t * 6.0)))
+			elif mine:
 				draw_rect(Rect2(24, yy - 2, 192, 24), Color(1, 1, 1, 0.1))
 			_text("%d" % car.place if car.place > 0 else "-", Vector2(30, yy + 17), 16, UiTheme.ACCENT_2 if car.place == 1 else Color.WHITE, true, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 3)
 			draw_rect(Rect2(52, yy + 3, 5, 16), car.color)
@@ -529,7 +555,9 @@ class HudCanvas extends Control:
 			elif car != leader and race.mode != "trial":
 				var d: float = leader.dist - car.dist
 				gap = "+%.1f" % (d / 480.0) if d < race.track.length else "+%dL" % int(d / race.track.length)
-			_text(gap, Vector2(24, yy + 17), 14, UiTheme.MUTED, false, HORIZONTAL_ALIGNMENT_RIGHT, 188.0, 3)
+			if car == drop:
+				gap = "KO"
+			_text(gap, Vector2(24, yy + 17), 14, UiTheme.ACCENT if car == drop else UiTheme.MUTED, car == drop, HORIZONTAL_ALIGNMENT_RIGHT, 188.0, 3)
 
 	func _draw_item(me: RaceCar, sz: Vector2) -> void:
 		if not hud.race.setup.get("items", true):
