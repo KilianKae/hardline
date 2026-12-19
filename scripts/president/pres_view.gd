@@ -38,6 +38,8 @@ var _moods := {}
 ## Card -> born: freshly received (taxes, gifts).
 var _new_cards := {}
 var _deal_born := -10.0
+## When the next swap showcase may start (they queue).
+var _show_free := 0.0
 var _deal_step := 0.03
 var _shake := 0.0
 var _sel_shake := -10.0
@@ -187,7 +189,7 @@ func event(kind: int, seat: int, cards: Array, arg: int) -> void:
 			var n: int = maxi(1, game.seat_count())
 			for k in range(52):
 				var s := k % n
-				_fly([0], false, pile_center(), seat_pos(s) if rel(s) != 0 or game.my_seat < 0 else Vector2(size.x * 0.5, hand_y()),
+				_fly([0], false, pile_center(), seat_pos(s) + Vector2(38, -8) if rel(s) != 0 or game.my_seat < 0 else Vector2(size.x * 0.5, hand_y()),
 					0.28, k * _deal_step, 0.25, 0.3, Vector2.ZERO, 0.0, _rng.randf_range(-1.0, 1.0))
 			callout("ROUND %d" % arg, "of %d" % game.rounds, UiTheme.TEXT, 1.6, 52)
 			Audio.flat("pres_deal", -4.0)
@@ -209,7 +211,10 @@ func _on_play(seat: int, cards: Array, left: int) -> void:
 	var entry := {"seat": seat, "cards": cards, "land": _t + 0.28, "rot": _rng.randf_range(-0.12, 0.12),
 		"off": Vector2(_rng.randf_range(-16, 16), _rng.randf_range(-10, 10))}
 	if seat == game.my_seat and _mine_launched(cards):
-		entry.land = _t + 0.02
+		# Land where (and when) the cards already flying from the hand arrive.
+		entry.land = maxf(_t, _launch_land)
+		entry.off = _launch_off
+		entry.rot = _launch_rot
 	else:
 		_fly(cards, true, seat_pos(seat), pile_center() + entry.off, 0.28, 0.0, 0.5, PILE_SCALE, Vector2.ZERO, 0.0, entry.rot)
 	pile.append(entry)
@@ -235,6 +240,9 @@ func _on_play(seat: int, cards: Array, left: int) -> void:
 		Audio.flat("pres_alarm", -6.0)
 
 var _launched: Array = []
+var _launch_land := 0.0
+var _launch_off := Vector2.ZERO
+var _launch_rot := 0.0
 
 ## Your own play leaves the hand at once (before the host answers).
 func launch_mine(cards: Array) -> void:
@@ -249,6 +257,9 @@ func launch_mine(cards: Array) -> void:
 		var to := pile_center() + off + Vector2((i - (cards.size() - 1) * 0.5) * PILE_SPREAD * PILE_SCALE, 0).rotated(rot)
 		_fly([cards[i]], true, from, to, 0.22, 0.0, HAND_SCALE, PILE_SCALE, Vector2.ZERO, 0.0, rot, 0.4)
 	_launched = cards.duplicate()
+	_launch_land = _t + 0.22
+	_launch_off = off
+	_launch_rot = rot
 	Audio.flat("pres_swoosh", -10.0, 0.1)
 
 func _mine_launched(cards: Array) -> bool:
@@ -272,8 +283,11 @@ func _showcase(from_seat: int, to_seat: int, cards: Array, caption: String, sub:
 	var mid := pile_center() + Vector2(0, -36)
 	var src := seat_pos(from_seat) if rel(from_seat) != 0 or game.my_seat < 0 else Vector2(size.x * 0.5, hand_y())
 	var dst := seat_pos(to_seat) if rel(to_seat) != 0 or game.my_seat < 0 else Vector2(size.x * 0.5, hand_y())
-	var f := _fly(cards, true, src, dst, 2.6, 0.0, 0.4, 0.5, mid, 0.0)
+	var delay := maxf(0.0, _show_free - _t)
+	var f := _fly(cards, true, src, dst, PresServer.SHOW_EACH - 0.1, delay, 0.4, 0.5, mid, 0.0)
+	_show_free = _t + delay + PresServer.SHOW_EACH
 	f.mid_scale = 1.15
+	f.top = true
 	f.caption = caption
 	f.sub = sub
 	f.col = col
@@ -282,7 +296,7 @@ func _fly(cards: Array, face: bool, from: Vector2, to: Vector2, dur: float, dela
 		mid: Vector2, hold: float, rot := 0.0, arc := 0.25) -> Dictionary:
 	var f := {"cards": cards, "face": face, "from": from, "to": to, "mid": mid, "born": _t + delay, "dur": dur,
 		"hold": hold, "rot0": _rng.randf_range(-0.5, 0.5), "rot1": rot, "s0": s0, "s1": s1, "arc": arc,
-		"caption": "", "sub": "", "col": Color.WHITE, "mid_scale": 1.0}
+		"caption": "", "sub": "", "col": Color.WHITE, "mid_scale": 1.0, "top": false}
 	flyers.append(f)
 	return f
 
@@ -329,6 +343,9 @@ func sync_pile() -> void:
 
 func round_over() -> void:
 	_round_born = _t
+	for e: Dictionary in pile:
+		e.land = _t + 2.0  # keep it in view: hidden by the next deal
+
 
 func phase_changed(_old: int, now: int) -> void:
 	if now == PresServer.Phase.PLAY:
@@ -442,9 +459,10 @@ func _draw() -> void:
 	PresArt.table(self, center(), radii(), _t)
 	draw_set_transform_matrix(Transform2D.IDENTITY)
 	_draw_pile()
+	_draw_flyers(false)
 	for s in range(game.seat_count()):
 		_draw_plate(s)
-	_draw_flyers()
+	_draw_flyers(true)
 	_draw_hand()
 	_draw_controls()
 	_draw_top()
@@ -529,9 +547,9 @@ func _draw_pile() -> void:
 		var top: Dictionary = pile[pile.size() - 1]
 		var who := int(top.seat)
 		var txt := "%s · %s" % ["You" if who == game.my_seat else game.seat_name(who), PresCards.play_text(top.cards)]
-		_text(txt, pc + Vector2(-220, 88), 15, Color(1, 1, 1, 0.8), false, HORIZONTAL_ALIGNMENT_CENTER, 440, 4)
+		_text(txt, pc + Vector2(-220, 104), 15, Color(1, 1, 1, 0.8), false, HORIZONTAL_ALIGNMENT_CENTER, 440, 4)
 		var need := "nothing beats a 2" if game.lead_rank() == PresCards.TWO else "beat it: %s higher than %s" % [PresCards.SET_WORDS[lc] if lc > 1 else "a single", PresCards.RANK_NAMES[game.lead_rank()]]
-		_text(need, pc + Vector2(-220, 108), 13, Color(PresArt.GOLD, 0.75), false, HORIZONTAL_ALIGNMENT_CENTER, 440, 3)
+		_text(need, pc + Vector2(-220, 124), 13, Color(PresArt.GOLD, 0.75), false, HORIZONTAL_ALIGNMENT_CENTER, 440, 3)
 	# Sweeps.
 	for i in range(_sweeps.size() - 1, -1, -1):
 		var s: Dictionary = _sweeps[i]
@@ -597,8 +615,6 @@ func _draw_plate(seat: int) -> void:
 	_text(nm, p + Vector2(-70, PLATE_R + 20), 15, Color.WHITE if not mine else PresArt.GOLD, true, HORIZONTAL_ALIGNMENT_CENTER, 140, 4)
 	if role >= 0:
 		PresArt.badge(self, p + Vector2(0, PLATE_R + 36), role, 0.9)
-	if bool(info.get("bot", false)) and not mine:
-		_text("BOT", p + Vector2(-PLATE_R - 26, -PLATE_R + 6), 10, Color(1, 1, 1, 0.4), false, HORIZONTAL_ALIGNMENT_LEFT, -1, 0)
 
 func _draw_bubbles() -> void:
 	for seat: int in _bubbles.keys():
@@ -624,9 +640,11 @@ func _draw_bubbles() -> void:
 		if pop >= 1.0:
 			draw_string(_bold, Vector2(r.position.x, p.y + 5), text, HORIZONTAL_ALIGNMENT_CENTER, w, 15, Color(0.1, 0.1, 0.14, a) if text != "LAST CARD!" else Color(1, 1, 1, a))
 
-func _draw_flyers() -> void:
+func _draw_flyers(top: bool) -> void:
 	for i in range(flyers.size() - 1, -1, -1):
 		var f: Dictionary = flyers[i]
+		if bool(f.top) != top:
+			continue
 		var age := _t - float(f.born)
 		if age < 0.0:
 			continue
@@ -783,7 +801,8 @@ func _draw_controls() -> void:
 	var ok: bool = my_turn and game.selection_legal()
 	var label := "PLAY"
 	if not sel.is_empty() and game.selection_legal():
-		label = "PLAY %s" % ("×%d " % sel.size() if sel.size() > 1 else "") + PresCards.RANK_NAMES[PresCards.rank(sel[0])]
+		var rn: String = PresCards.RANK_NAMES[PresCards.rank(int(sel[0]))]
+		label = "PLAY FOUR %sS" % rn if sel.size() >= 4 else "PLAY " + " ".join(PackedStringArray(Array(sel).map(func(_c): return rn)))
 	_button("play", Rect2(x, size.y - 158, 186, 60), label, "A" if pad else "ENTER / SPACE / click", PresArt.GOLD, ok)
 	var can_pass: bool = my_turn and game.lead_count() > 0
 	_button("pass", Rect2(x, size.y - 90, 186, 46), "PASS", "X" if pad else "P / X / BACKSPACE", Color("#8e97a8"), can_pass)
@@ -861,9 +880,10 @@ func _draw_warmup() -> void:
 
 func _draw_round_end() -> void:
 	var fin: PackedInt32Array = game.table.get("finished", PackedInt32Array())
-	if fin.is_empty():
+	# The Scum's callout plays out first.
+	var age := _t - _round_born - 2.0
+	if fin.is_empty() or age < 0.0:
 		return
-	var age := _t - _round_born
 	var n := fin.size()
 	var w := 460.0
 	var h := 70.0 + n * 34.0

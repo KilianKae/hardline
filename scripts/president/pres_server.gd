@@ -17,16 +17,16 @@ const WARMUP_TIME := 8.0
 const WARMUP_SOLO := 2.0
 const JOIN_EXTEND := 6.0
 const DEAL_TIME := 2.4
-## Swap steps: the taxes fly, the President / Vice pick, the gifts fly.
-const TAX_SHOW := 3.0
+## Swap steps: the taxes fly, the President / Vice pick, the gifts fly. Each
+## swap is shown on its own for SHOW_EACH (clients queue them).
+const SHOW_EACH := 2.5
 const GIVE_TIME := 15.0
-const GIFT_SHOW := 3.0
-const ROUND_END_TIME := 6.0
+const ROUND_END_TIME := 7.5
 const RESULTS_TIME := 16.0
 ## A human with nothing that beats the pile passes by itself after this.
-const AUTO_PASS := 0.7
+const AUTO_PASS := 0.22
 ## The pile stays on the table this long after everyone passed.
-const CLEAR_PAUSE := 1.0
+const CLEAR_PAUSE := 0.85
 ## After someone goes out, a beat for the callout.
 const OUT_PAUSE := 1.2
 const FLOW_INTERVAL := 1.0
@@ -379,9 +379,9 @@ func _flush_round_events() -> void:
 		match kind:
 			PresRound.Ev.CLEAR:
 				stats.tricks += 1
-				_hold = maxf(_hold, CLEAR_PAUSE)
+				_hold = maxf(_hold, CLEAR_PAUSE / PresConfig.speed)
 			PresRound.Ev.OUT:
-				_hold = maxf(_hold, OUT_PAUSE)
+				_hold = maxf(_hold, OUT_PAUSE / PresConfig.speed)
 
 # --- Client actions -----------------------------------------------------------------------
 
@@ -508,7 +508,7 @@ func tick(dt: float) -> void:
 
 func _set_phase(p: Phase, secs: float) -> void:
 	phase = p
-	left = secs
+	left = secs / PresConfig.speed
 	_send_flow()
 
 func _new_match() -> void:
@@ -585,7 +585,7 @@ func _begin_swaps() -> void:
 		_emit(EV_TAX, low, tax, high)
 		stats.swaps += 1
 	swap_step = 0
-	_set_phase(Phase.SWAP, TAX_SHOW)
+	_set_phase(Phase.SWAP, SHOW_EACH * swaps.size() + 0.3)
 	_send_table()
 	_send_hands(HAND_TAX)
 
@@ -634,7 +634,7 @@ func _apply_gifts() -> void:
 		(round.hands[low] as Array).sort()
 		_emit(EV_GIFT, high, s[4], low)
 	swap_step = 2
-	_set_phase(Phase.SWAP, GIFT_SHOW)
+	_set_phase(Phase.SWAP, SHOW_EACH * swaps.size() + 0.3)
 	_send_table()
 	_send_hands(HAND_GIFT)
 
@@ -660,12 +660,12 @@ func _new_turn() -> void:
 		_act_in = 0.3
 	elif rec.bot:
 		var forced := not round.can_beat(seat)
-		var think := _rng.randf_range(0.25, 0.5) if forced else _rng.randf_range(0.7, 1.5)
+		var think := AUTO_PASS if forced else _rng.randf_range(0.5, 1.0)
 		if round.lead_count == 0:
-			think += 0.3
+			think += 0.25
 		_act_in = think / PresConfig.speed
 	elif not round.can_beat(seat):
-		_act_in = AUTO_PASS
+		_act_in = AUTO_PASS / PresConfig.speed
 	else:
 		_act_in = 0.0
 
@@ -744,7 +744,7 @@ func _round_end() -> void:
 	for s: int in round.finished:
 		var r := rec_at(s)
 		order.append(r.name if r != null else "?")
-	print("[pres-host] round %d: %s (%d tricks)" % [round_no, ", ".join(order), round.trick_no])
+	print("[pres-host] round %d: %s (%d tricks, %d plays) at %.1fs" % [round_no, ", ".join(order), round.trick_no, round.plays, Time.get_ticks_msec() / 1000.0])
 
 func standings() -> Array:
 	var list: Array = []

@@ -12,6 +12,11 @@ extends RefCounted
 
 var skill := 1
 var rng := RandomNumberGenerator.new()
+## Hard bots: play-outs per candidate move (0 turns the lookahead off).
+var rollouts := 30
+## Look ahead only once the hand is this small: earlier, greedy play-outs
+## misjudge the long game (they burn aces and twos).
+var mc_from := 7
 
 func _init(p_skill := 1, seed := 0) -> void:
 	skill = clampi(p_skill, 0, 2)
@@ -38,6 +43,10 @@ func choose(view: Dictionary) -> Array:
 		return []
 	var cnt := PresCards.counts(hand)
 	var lead_count := int(view.lead_count)
+	if skill >= 2 and view.has("sizes") and rollouts > 0 and hand.size() <= mc_from:
+		var mc := _mc(view, cnt)
+		if not mc.is_empty():
+			return [] if int(mc[1]) == 0 else _cards(hand, mc[0], mc[1])
 	if lead_count == 0:
 		var lr := _lead(view, cnt)
 		return _cards(hand, lr[0], lr[1])
@@ -185,3 +194,208 @@ func give_back(hand: Array, k: int) -> Array:
 		if not picked.has(int(c)):
 			picked.append(int(c))
 	return picked
+
+# --- Hard: Monte Carlo lookahead ---------------------------------------------------------
+# Each candidate move is tried against `rollouts` guesses of the rivals'
+# hands (the unseen cards dealt at random to the sizes everyone holds), and
+# the rest of the round is played out on rank counts with a quick greedy
+# policy. The move with the best average finishing score wins.
+
+func _mc(view: Dictionary, cnt: PackedInt32Array) -> Array:
+	var me := int(view.seat)
+	var sizes: PackedInt32Array = view.sizes
+	var outs: PackedInt32Array = view.out
+	var n := sizes.size()
+	var lc := int(view.lead_count)
+	var lrank := int(view.lead_rank)
+	var cands: Array = []
+	if lc == 0:
+		for r in range(PresCards.RANKS):
+			if cnt[r] > 0:
+				cands.append([r, cnt[r]])
+				if cnt[r] > 1:
+					cands.append([r, 1])
+	else:
+		cands.append([-1, 0])
+		for r in range(lrank + 1, PresCards.RANKS):
+			if cnt[r] >= lc:
+				cands.append([r, lc])
+	if cands.size() <= 1:
+		return cands[0] if not cands.is_empty() else []
+	# Unseen cards, by rank.
+	var pool := PackedInt32Array()
+	var gone: PackedInt32Array = view.gone
+	for r in range(PresCards.RANKS):
+		for k in range(4 - gone[r] - cnt[r]):
+			pool.append(r)
+	var others := 0
+	for i in range(n):
+		if i != me and outs[i] == 0:
+			others += sizes[i]
+	if others != pool.size():
+		return []  # the view does not add up (a hand mid-update): fall back
+	var best: Array = []
+	var best_score := -1e9
+	var deals: Array = []
+	for k in range(rollouts):
+		deals.append(_guess(pool, sizes, outs, me, cnt))
+	var last := int(view.get("last", -1))
+	for c: Array in cands:
+		var total := 0.0
+		for d: Array in deals:
+			total += _playout(d, me, n, outs, lc, lrank, last, c)
+		# Small tie-breaks: keep twos, don't break sets.
+		var score := total / deals.size()
+		if int(c[1]) > 0:
+			if int(c[0]) == PresCards.TWO:
+				score -= 0.05
+			if cnt[int(c[0])] > int(c[1]):
+				score -= 0.03
+		if score > best_score:
+			best_score = score
+			best = c
+	return best
+
+## Rank counts per seat: our own hand, the pool dealt at random to the rest.
+func _guess(pool: PackedInt32Array, sizes: PackedInt32Array, outs: PackedInt32Array, me: int, mine: PackedInt32Array) -> Array:
+	var p := pool.duplicate()
+	for i in range(p.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var t := p[i]
+		p[i] = p[j]
+		p[j] = t
+	var hands: Array = []
+	var at := 0
+	for i in range(sizes.size()):
+		var h := PackedInt32Array()
+		h.resize(PresCards.RANKS)
+		if i == me:
+			h = mine.duplicate()
+		elif outs[i] == 0:
+			for k in range(sizes[i]):
+				h[p[at]] += 1
+				at += 1
+		hands.append(h)
+	return hands
+
+## The play-out policy (everyone, ourselves after the first move): the
+## normal bot's habits, deterministic. Returns (rank, count); count 0 passes.
+static func _policy(hc: PackedInt32Array, left: int, lc: int, lrank: int, rival: int) -> Vector2i:
+	if lc == 0:
+		for x in range(PresCards.RANKS):
+			if hc[x] > 0:
+				return Vector2i(x, hc[x])
+		return Vector2i(-1, 0)
+	var best := -1
+	var best_score := 1e9
+	for x in range(lrank + 1, PresCards.RANKS):
+		if hc[x] < lc:
+			continue
+		if hc[x] == lc and left == lc:
+			return Vector2i(x, lc)  # out
+		var sc := float(x) + 3.5 * (hc[x] - lc)
+		if x == PresCards.TWO:
+			sc += 4.0
+		elif x == PresCards.ACE:
+			sc += 2.0
+		if sc < best_score:
+			best_score = sc
+			best = x
+	if best < 0:
+		return Vector2i(-1, 0)
+	var danger := rival <= lc + 1 or rival <= 2
+	if best >= PresCards.ACE and left > 5 and not danger:
+		return Vector2i(-1, 0)
+	if hc[best] > lc and left > 6 and not danger:
+		return Vector2i(-1, 0)
+	return Vector2i(best, lc)
+
+## Plays the round out from `first` (our move) with the greedy policy;
+## returns our score (role points for the place we finish).
+static func _playout(deal: Array, me: int, n: int, outs: PackedInt32Array, lc: int, lrank: int, last: int, first: Array) -> float:
+	var h: Array = []
+	var left := PackedInt32Array()
+	var out := PackedByteArray()
+	out.resize(n)
+	var active := 0
+	var finished := 0
+	for i in range(n):
+		h.append((deal[i] as PackedInt32Array).duplicate())
+		var tot := 0
+		for r in range(PresCards.RANKS):
+			tot += h[i][r]
+		left.append(tot)
+		out[i] = 1 if outs[i] != 0 else 0
+		if out[i] == 0:
+			active += 1
+		else:
+			finished += 1
+	var base_place := finished
+	var passed := PackedByteArray()
+	passed.resize(n)
+	var turn := me
+	var steps := 0
+	var move: Array = first
+	while active > 1 and steps < 400:
+		steps += 1
+		var r := -1
+		var k := 0
+		if steps == 1:
+			r = int(move[0])
+			k = int(move[1])
+		else:
+			var rival := 99
+			for i in range(n):
+				if i != turn and out[i] == 0:
+					rival = mini(rival, left[i])
+			var pk := _policy(h[turn], left[turn], lc, lrank, rival)
+			r = pk.x
+			k = pk.y
+		if k > 0:
+			h[turn][r] -= k
+			left[turn] -= k
+			lc = k
+			lrank = r
+			last = turn
+			for i in range(n):
+				passed[i] = 0
+			if left[turn] == 0:
+				out[turn] = 1
+				active -= 1
+				if turn == me:
+					return float(PresRound.ROLE_POINTS[PresRound.role_for(finished, n)])
+				finished += 1
+		else:
+			if lc == 0:
+				return 0.0  # cannot happen: a lead always plays
+			passed[turn] = 1
+		# Next seat still in.
+		var nxt := turn
+		for s in range(1, n + 1):
+			var c := (turn + s) % n
+			if out[c] == 0:
+				nxt = c
+				break
+		turn = nxt
+		# Trick over?
+		var all_passed := true
+		for i in range(n):
+			if out[i] == 0 and i != last and passed[i] == 0:
+				all_passed = false
+				break
+		if all_passed and lc > 0:
+			lc = 0
+			lrank = -1
+			for i in range(n):
+				passed[i] = 0
+			if out[last] == 0:
+				turn = last
+			else:
+				for s in range(1, n + 1):
+					var c := (last + s) % n
+					if out[c] == 0:
+						turn = c
+						break
+	if out[me] == 0:
+		return float(PresRound.ROLE_POINTS[PresRound.role_for(n - 1, n)])
+	return float(PresRound.ROLE_POINTS[PresRound.role_for(base_place, n)])

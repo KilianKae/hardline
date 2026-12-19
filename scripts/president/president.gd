@@ -37,6 +37,8 @@ var paused := false
 ## Selection: a rank group of the hand and how many of it.
 var cursor := 0
 var sel_count := 1
+## The player moved the selection since their last turn: keep it then.
+var picked := false
 ## Card swap: cards picked to hand back, the cursor over the hand, sent.
 var gift_pick: Array = []
 var gift_cursor := 0
@@ -201,6 +203,7 @@ func play_selection() -> void:
 		view.shake_selection()
 		return
 	pending = sel.duplicate()
+	picked = false
 	view.launch_mine(sel)
 	Net.send_to_host([Proto.PR_PLAY, int(table.get("move", 0)), PresCards.mask_of(sel)])
 	stats.plays += 1
@@ -213,10 +216,12 @@ func pass_turn() -> void:
 		Audio.flat("denied", -10.0)
 		return
 	pending = [-1]
+	picked = false
 	Net.send_to_host([Proto.PR_PLAY, int(table.get("move", 0)), 0])
 	stats.passes += 1
 
 func move_cursor(step: int, legal_only := false) -> void:
+	picked = true
 	var gs := groups()
 	if gs.is_empty():
 		return
@@ -231,6 +236,7 @@ func move_cursor(step: int, legal_only := false) -> void:
 	Audio.flat("pres_tick", -12.0, 0.0, 1.0 + 0.04 * PresCards.rank(int(gs[cursor][1][0])))
 
 func change_count(step: int) -> void:
+	picked = true
 	var gs := groups()
 	if cursor < 0 or cursor >= gs.size() or lead_count() > 0:
 		return
@@ -257,6 +263,7 @@ func click_card(gi: int, ci: int, double := false) -> void:
 	if gi < 0 or gi >= gs.size():
 		return
 	var was := gi == cursor
+	picked = true
 	cursor = gi
 	var n := (gs[gi][1] as Array).size()
 	if lead_count() > 0:
@@ -467,8 +474,11 @@ func _on_table(t: Dictionary) -> void:
 		_last_turn_key = key
 		if old_turn != my_seat:
 			Audio.flat("pres_your_turn", -6.0)
-		if not selection_legal():
+		if not picked or not selection_legal():
 			suggest()
+		picked = false
+	elif phase == PresServer.Phase.PLAY and not picked and my_seat >= 0 and turn != my_seat:
+		suggest()  # preview what we would play against the new top
 	if phase == PresServer.Phase.SWAP and int(t.get("swap_step", 0)) == 1 and old_step != 1 and giving():
 		_suggest_gift()
 		Audio.flat("pres_your_turn", -6.0)
@@ -525,18 +535,18 @@ func _autoplay(delta: float) -> void:
 		return
 	if giving():
 		_auto_in -= delta
-		if _auto_in <= -1.5:
+		if _auto_in <= -3.0:
 			_auto_in = 0.0
 			gift_pick = _auto.give_back(hand, gift_need())
 			send_gift()
 		return
 	if not is_my_turn():
-		_auto_in = 0.9
+		_auto_in = 0.9 / PresConfig.speed
 		return
 	_auto_in -= delta
 	if _auto_in > 0.0:
 		return
-	_auto_in = 0.9
+	_auto_in = 0.9 / PresConfig.speed
 	var view_d := {"seat": my_seat, "hand": hand.duplicate(), "lead_count": lead_count(), "lead_rank": lead_rank(),
 		"gone": table.get("gone", PackedInt32Array()), "sizes": sizes(), "out": _out_flags(), "last": int(table.get("last", -1))}
 	var pick := _auto.choose(view_d)

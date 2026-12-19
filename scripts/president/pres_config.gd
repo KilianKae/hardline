@@ -12,7 +12,7 @@ extends RefCounted
 ##   --pres-rounds=<1..9>    rounds in a match
 ##   --pres-pace=<0..2>      turn timer: relaxed 25 s, normal 15 s, fast 8 s
 ##   --pres-warmup=<sec>     warm-up length (tests)
-##   --pres-speed=<x>        bots think this many times faster (tests)
+##   --pres-speed=<x>        every timer runs this many times faster (tests)
 ##   --pres-seed=<n>         the first deal's seed (tests)
 
 const PATH := "user://president.cfg"

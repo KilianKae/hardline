@@ -59,11 +59,16 @@ static func play_text(cards: Array) -> String:
 		3: return "three %s" % RANK_PLURAL[r]
 		_: return "FOUR %s" % RANK_PLURAL[r].to_upper()
 
+## "a 2 and an A" (ranks only: suits never matter in Crownline, and the
+## UI fonts have no suit glyphs).
 static func list_text(cards: Array) -> String:
 	var parts := PackedStringArray()
 	for c in cards:
-		parts.append(card_name(int(c)))
-	return " ".join(parts)
+		var nm: String = RANK_NAMES[rank(int(c))]
+		parts.append(("an " if nm in ["A", "8"] else "a ") + nm)
+	if parts.size() <= 1:
+		return "".join(parts)
+	return ", ".join(parts.slice(0, parts.size() - 1)) + " and " + parts[parts.size() - 1]
 
 ## The best `k` cards of a hand (highest ranks, then suits).
 static func best(hand: Array, k: int) -> Array:
