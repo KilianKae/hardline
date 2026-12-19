@@ -92,11 +92,11 @@ func list() -> Array:
 func compatible(g: Dictionary) -> bool:
 	return int(g.get("protocol", -1)) == Proto.PROTOCOL
 
-## Which game a beacon is for: "race" (Skidline), "tilt" (Tiltline) or
-## "" (a Hardline match).
+## Which game a beacon is for: "" for a Hardline match (a Hardline mode),
+## else that game's tag ("race" Skidline, "tilt" Tiltline, "keep" Keepline...).
 static func game_kind(g: Dictionary) -> String:
 	var m := str(g.get("mode", ""))
-	return m if m in ["race", "tilt"] else ""
+	return "" if Settings.MODES.has(m) else m
 
 ## Quick Play's pick: a compatible game of this kind (see `game_kind`)
 ## with a free slot, fullest first.
@@ -211,6 +211,10 @@ func _expire() -> void:
 var race_track := ""
 ## Set by a hosting Tiltline scene: mode "tilt", map "round <n>".
 var tilt_round := 0
+## Set by a hosting scene of another game (Keepline: "keep"): the beacon then
+## says mode `game_tag` and map `game_map`.
+var game_tag := ""
+var game_map := ""
 
 func beacon() -> Dictionary:
 	return {
@@ -218,8 +222,8 @@ func beacon() -> Dictionary:
 		"protocol": Proto.PROTOCOL,
 		"id": _instance,
 		"name": Settings.player_name,
-		"mode": "tilt" if tilt_round > 0 else ("race" if race_track != "" else Settings.game_mode),
-		"map": "round %d" % tilt_round if tilt_round > 0 else (race_track if race_track != "" else Settings.map_name),
+		"mode": game_tag if game_tag != "" else ("tilt" if tilt_round > 0 else ("race" if race_track != "" else Settings.game_mode)),
+		"map": game_map if game_tag != "" else ("round %d" % tilt_round if tilt_round > 0 else (race_track if race_track != "" else Settings.map_name)),
 		"players": Net.members.size() + 1,
 		"max": Net.MAX_PLAYERS,
 		"port": Net.lan_port,

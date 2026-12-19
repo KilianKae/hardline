@@ -112,9 +112,25 @@ const T_SETUP := 112  # [setup:Dictionary]  seed, round, minutes
 const T_SCORE := 113  # [id:int, score:int, code:int, balls:int, event:int, points:int]
 const T_RESULTS := 114 # [rows:Array]  [id, name, score, code, color] in final order
 
+# Keepline (160-179; scripts/keep/). A Keepline host's WELCOME state has
+# game "keep"; every peer routes to the keep scene from it. The host
+# simulates the sparks; each player reports its own ward.
+# Client -> host
+const K_STATE := 160  # [seq:int, off:float, move:float, flags:int]  30 Hz: own ward offset, input, KeepServer.F_HOLD
+const K_LOOK := 161   # [color:int]  colour wish (-1 any), right after the welcome
+# Host -> client
+## seats: [off, bricks, flags, ward_mul] x4; balls: [id, pos, vel, held_by, last, wait]; orb: [kind, pos, left]
+const K_SNAP := 170   # [seq:int, time:float, seats:Array, balls:Array, orb:Array, round_time:float]
+const K_FLOW := 171   # [phase:int, left:float]  KeepServer.Phase and its seconds left
+const K_SETUP := 172  # [setup:Dictionary]  seats, roster, round, wins, best of
+## KeepSim.Ev at host time `time` (clients play it when their view gets there).
+const K_EVENT := 173  # [kind:int, seat:int, arg:int, pos:Vector2, time:float]
+const K_RESULTS := 174 # [rows:Array]  [id, name, color, bot, wins, kos, smashed] in final order
+
 const FROM_CLIENT := [HELLO, STATE, SHOT, THROW, BYE, PING, RELOAD, HIT,
 	VOTE, LOOK, EMOTE, R_STATE, R_GRAB, R_USE, R_HIT, R_VOTE, R_LOOK, R_HORN,
-	T_STATE, T_EVENT]
+	T_STATE, T_EVENT,
+	K_STATE, K_LOOK]
 
 const SCHEMA := {
 	HELLO: [TYPE_INT, TYPE_STRING],
@@ -185,6 +201,13 @@ const SCHEMA := {
 	T_SETUP: [TYPE_DICTIONARY],
 	T_SCORE: [TYPE_INT, TYPE_INT, TYPE_INT, TYPE_INT, TYPE_INT, TYPE_INT],
 	T_RESULTS: [TYPE_ARRAY],
+	K_STATE: [TYPE_INT, TYPE_FLOAT, TYPE_FLOAT, TYPE_INT],
+	K_LOOK: [TYPE_INT],
+	K_SNAP: [TYPE_INT, TYPE_FLOAT, TYPE_ARRAY, TYPE_ARRAY, TYPE_ARRAY, TYPE_FLOAT],
+	K_FLOW: [TYPE_INT, TYPE_FLOAT],
+	K_SETUP: [TYPE_DICTIONARY],
+	K_EVENT: [TYPE_INT, TYPE_INT, TYPE_INT, TYPE_VECTOR2, TYPE_FLOAT],
+	K_RESULTS: [TYPE_ARRAY],
 }
 
 ## Snapshot player row: [id, pos, aim, weapon, flags, hp, armor]

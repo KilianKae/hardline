@@ -1,0 +1,531 @@
+class_name KeepServer
+extends RefCounted
+## The Keepline host's authority (lives on the host's keep scene). Runs the
+## round's KeepSim, seats players in the corners, drives bots, and runs the
+## match: WARMUP (wards move, people join) -> COUNTDOWN -> PLAY -> ROUND_OVER
+## -> ... until someone has won enough rounds (best of 3 or 5) -> RESULTS ->
+## the next match.
+##
+## Remote players report their own ward 30 times a second (K_STATE); the host
+## checks the move against the ward's top speed and uses it. The host's own
+## player and its couch guests are read directly from this machine's input;
+## bots think here. Snapshots go out 40 times a second, events (bounces,
+## bricks, knock-outs) reliably with their host time.
+
+enum Phase { WARMUP, COUNTDOWN, PLAY, ROUND_OVER, RESULTS }
+
+const WARMUP_TIME := 9.0
+const WARMUP_SOLO := 2.5
+const JOIN_EXTEND := 6.0
+const COUNTDOWN_TIME := 4.0
+const ROUND_OVER_TIME := 3.5
+const RESULTS_TIME := 11.0
+const SNAP_INTERVAL := 1.0 / 40.0
+const FLOW_INTERVAL := 1.0
+const F_HOLD := 1
+## Snapshot seat flags.
+const S_ACTIVE := 1
+const S_ALIVE := 2
+const S_HOLD := 4
+const S_WIDE := 8
+const LAYOUTS := {2: [0, 2], 3: [0, 1, 2], 4: [0, 1, 2, 3]}
+const BOT_NAMES := ["Flint", "Moss", "Cobble", "Slate", "Basalt", "Quartz", "Ember", "Gravel", "Shale", "Onyx", "Tuff", "Marble"]
+## Slack on a reported ward move (network jitter), radians.
+const MOVE_SLACK := 0.06
+
+class Rec:
+	var id := 0
+	var name := ""
+	var bot := false
+	## On this machine (the host's own player or a couch guest).
+	var local := false
+	var color := -1
+	var color_pref := -1
+	var seat := -1
+	var wins := 0
+	var kos := 0
+	var smashed := 0
+	var rounds_won_total := 0
+	var seq := -1
+	var heard := 0.0
+	var off := 0.0
+	var rejected := 0
+
+var keep: Node
+var sim: KeepSim
+var players := {}
+## seat -> player id (0: empty) for the round being played.
+var seat_ids: Array[int] = [0, 0, 0, 0]
+var ai := {}  # seat -> KeepBot
+var phase := Phase.WARMUP
+var left := WARMUP_TIME
+var round := 0
+var best_of := 3
+var powerups := true
+var match_no := 1
+var last_winner := 0
+var _seq := 0
+var _snap_in := 0.0
+var _flow_in := 0.0
+var _rng := RandomNumberGenerator.new()
+var _join_order := 0
+var stats := {"rounds": 0, "matches": 0, "kos": 0, "bricks": 0, "catches": 0, "powers": 0, "rejected": 0}
+
+func _init(k: Node) -> void:
+	keep = k
+	_rng.randomize()
+	best_of = 5 if Settings.keep_rounds >= 5 else 3
+	powerups = Settings.keep_powerups
+	sim = KeepSim.new(_rng.randi())
+	sim.powerups = powerups
+	sim.running = false
+
+static func now() -> float:
+	return Net.now()
+
+func need() -> int:
+	return floori(best_of / 2.0) + 1
+
+# --- Roster -------------------------------------------------------------------------
+
+func handle(from: int, msg: Array) -> void:
+	match int(msg[0]):
+		Proto.HELLO: _on_hello(from, str(msg[2]))
+		Proto.K_STATE: _on_state(from, msg)
+		Proto.K_LOOK: _on_look(from, int(msg[1]))
+
+## The host's own player and its couch guests (returns their ids, P1 first).
+func add_local(id: int, pname: String, guest_names := PackedStringArray()) -> Array:
+	var ids: Array = [id]
+	_join(id, pname, false, true, Settings.color_pref)
+	for i in range(guest_names.size()):
+		var gid := Net.free_bot_id()
+		Net.add_bot(gid)
+		_join(gid, guest_names[i], false, true, -1)
+		ids.append(gid)
+	fill_bots()
+	_seat_warmup()
+	_send_setup()
+	return ids
+
+func humans() -> int:
+	var n := 0
+	for r: Rec in players.values():
+		if not r.bot:
+			n += 1
+	return n
+
+func _on_hello(from: int, pname: String) -> void:
+	if players.has(from):
+		return
+	if humans() >= KeepSim.SEATS:
+		Net.refuse(from, "Every keep is taken")
+		return
+	Net.accept(from)
+	var rec := _join(from, Settings.clean_name(pname), false, false, -1)
+	# A bot hands its keep over at once (mid-round too); otherwise the new
+	# player takes a free corner from the next round.
+	var bot_seat := -1
+	for r: Rec in players.values():
+		if r.bot and r.seat >= 0:
+			bot_seat = r.seat
+	if bot_seat >= 0 and phase != Phase.WARMUP:
+		_remove(_rec_at(bot_seat).id)
+		_take_seat(rec, bot_seat)
+	else:
+		fill_bots()
+	if phase == Phase.WARMUP:
+		left = maxf(left, JOIN_EXTEND)
+		_seat_warmup()
+	_send_setup()
+	_send_flow()
+
+func _join(id: int, pname: String, bot: bool, local: bool, color_pref: int) -> Rec:
+	var rec := Rec.new()
+	rec.id = id
+	rec.name = pname
+	rec.bot = bot
+	rec.local = local
+	rec.color_pref = color_pref
+	rec.heard = now()
+	_join_order += 1
+	players[id] = rec
+	_assign_color(rec)
+	if not bot and not local:
+		Net.send_to(id, [Proto.WELCOME, id, Proto.PROTOCOL, _full_state(id)])
+	print("[keep-host] %s%s joined (%d players)" % [pname, " (bot)" if bot else "", players.size()])
+	return rec
+
+func _full_state(id: int) -> Dictionary:
+	return {"game": "keep", "setup": setup(), "phase": phase, "left": left, "you": id}
+
+func remove_player(id: int) -> void:
+	var rec: Rec = players.get(id)
+	if rec == null:
+		return
+	var seat := rec.seat
+	_remove(id)
+	# A bot keeps the leaver's keep standing until the round ends.
+	if seat >= 0 and phase in [Phase.COUNTDOWN, Phase.PLAY, Phase.ROUND_OVER]:
+		var b := _add_bot()
+		_take_seat(b, seat)
+	elif phase == Phase.WARMUP:
+		fill_bots()
+		_seat_warmup()
+	_send_setup()
+
+func _remove(id: int) -> void:
+	var rec: Rec = players.get(id)
+	if rec == null:
+		return
+	players.erase(id)
+	if rec.seat >= 0:
+		seat_ids[rec.seat] = 0
+		ai.erase(rec.seat)
+		sim.seats[rec.seat].remote = false
+	if rec.bot or rec.local:
+		Net.remove_bot(id)
+	Net.broadcast([Proto.LEFT, id])
+
+## Exactly the bots that make up the keeps: Settings.keep_bots of them (3 =
+## fill every free corner), never fewer than one opponent.
+func fill_bots() -> void:
+	var h := humans()
+	var want := clampi(Settings.keep_bots, 0, KeepSim.SEATS - 1)
+	want = clampi(want, 0, KeepSim.SEATS - h)
+	if h + want < 2:
+		want = 2 - h
+	var bots: Array = []
+	for r: Rec in players.values():
+		if r.bot:
+			bots.append(r)
+	while bots.size() > want:
+		var b: Rec = bots.pop_back()
+		_remove(b.id)
+	while bots.size() < want:
+		bots.append(_add_bot())
+
+func _add_bot() -> Rec:
+	var id := Net.free_bot_id()
+	Net.add_bot(id)
+	var rec := _join(id, _bot_name(), true, false, -1)
+	return rec
+
+func _bot_name() -> String:
+	var used := {}
+	for r: Rec in players.values():
+		used[r.name.to_lower()] = true
+	var names: Array = BOT_NAMES.duplicate()
+	names.shuffle()
+	for n: String in names:
+		if not used.has(n.to_lower()):
+			return n
+	return "Bot%d" % (players.size() + 1)
+
+func _assign_color(rec: Rec) -> void:
+	var used := {}
+	for r: Rec in players.values():
+		if r != rec and r.color >= 0:
+			used[r.color] = r
+	var n := Player.COLORS.size()
+	var want := rec.color_pref
+	if want >= 0 and want < n:
+		var holder: Rec = used.get(want)
+		if holder == null:
+			rec.color = want
+			return
+		if holder.bot and not rec.bot:
+			rec.color = want
+			holder.color = -1
+			_assign_color(holder)
+			return
+	if rec.color >= 0 and not used.has(rec.color):
+		return
+	for i in range(n):
+		if not used.has(i):
+			rec.color = i
+			return
+	rec.color = players.size() % n
+
+func _on_look(from: int, color: int) -> void:
+	var rec: Rec = players.get(from)
+	if rec == null:
+		return
+	rec.color_pref = clampi(color, -1, Player.COLORS.size() - 1)
+	if rec.color_pref >= 0 and rec.color != rec.color_pref:
+		rec.color = -1
+	_assign_color(rec)
+	_send_setup()
+
+func _rec_at(seat: int) -> Rec:
+	var id := seat_ids[seat]
+	return players.get(id) if id != 0 else null
+
+func _take_seat(rec: Rec, seat: int) -> void:
+	if rec.seat >= 0 and rec.seat != seat:
+		seat_ids[rec.seat] = 0
+	rec.seat = seat
+	seat_ids[seat] = rec.id
+	sim.seats[seat].remote = not rec.bot and not rec.local
+	sim.seats[seat].move = 0.0
+	sim.seats[seat].hold = false
+	rec.off = sim.seats[seat].off
+	rec.seq = -1
+	if rec.bot:
+		ai[seat] = KeepBot.new(seat, Settings.bot_skill, _rng.randi())
+	else:
+		ai.erase(seat)
+
+## Corners for everyone, in join order (humans first): opposite corners
+## for two, three corners for three.
+func _arrange() -> void:
+	var list: Array = players.values()
+	list.sort_custom(func(a: Rec, b: Rec) -> bool:
+		if a.bot != b.bot:
+			return not a.bot
+		return a.id < b.id if a.local == b.local else a.local)
+	list = list.slice(0, KeepSim.SEATS)
+	var layout: Array = LAYOUTS.get(clampi(list.size(), 2, 4), [0, 2])
+	for i in range(KeepSim.SEATS):
+		seat_ids[i] = 0
+	ai.clear()
+	for r: Rec in players.values():
+		r.seat = -1
+	for i in range(mini(list.size(), layout.size())):
+		_take_seat(list[i], int(layout[i]))
+	for s: KeepSim.Seat in sim.seats:
+		if seat_ids[s.index] == 0:
+			s.remote = false
+
+## Warm-up: everyone already sits at a keep and can slide the ward.
+func _seat_warmup() -> void:
+	_arrange()
+	var active: Array = []
+	for i in range(KeepSim.SEATS):
+		if seat_ids[i] != 0:
+			active.append(i)
+	sim.start_round(active)
+	sim.running = false
+	sim.balls.clear()
+
+func setup() -> Dictionary:
+	var roster: Array = []
+	for r: Rec in players.values():
+		roster.append([r.id, r.name, r.color, r.bot, r.wins, r.seat])
+	return {
+		"round": round, "best_of": best_of, "need": need(), "seats": PackedInt32Array(seat_ids),
+		"roster": roster, "powerups": powerups, "match": match_no, "last_winner": last_winner,
+	}
+
+func _send_setup() -> void:
+	Net.broadcast([Proto.K_SETUP, setup()])
+
+func _send_flow() -> void:
+	_flow_in = FLOW_INTERVAL
+	Net.broadcast([Proto.K_FLOW, phase, maxf(left, 0.0)])
+
+# --- Ward reports -------------------------------------------------------------------
+
+func _on_state(from: int, msg: Array) -> void:
+	var rec: Rec = players.get(from)
+	if rec == null or rec.seat < 0 or rec.bot or rec.local:
+		return
+	var seq := int(msg[1])
+	if seq <= rec.seq:
+		return
+	var t := now()
+	var dt := clampf(t - rec.heard, 1.0 / 60.0, 0.5)
+	rec.seq = seq
+	rec.heard = t
+	var s := sim.seats[rec.seat]
+	var off := float(msg[2])
+	var lim := sim.off_limit(rec.seat)
+	# No faster than the ward can slide (with slack for jitter).
+	var budget := KeepSim.WARD_SPEED * dt * 1.25 + MOVE_SLACK
+	if absf(off - rec.off) > budget:
+		rec.rejected += 1
+		stats.rejected += 1
+		off = rec.off + signf(off - rec.off) * budget
+	rec.off = clampf(off, -lim, lim)
+	if sim.held_ball(rec.seat) == null:
+		s.off = rec.off
+	else:
+		rec.off = s.off  # the ward stands still while it holds a spark
+	s.move = clampf(float(msg[3]), -1.0, 1.0)
+	s.hold = int(msg[4]) & F_HOLD != 0
+
+# --- Tick ----------------------------------------------------------------------------
+
+func tick(dt: float) -> void:
+	for seat: int in ai:
+		(ai[seat] as KeepBot).think(sim, dt)
+	sim.step(dt)
+	for ev: Array in sim.drain_events():
+		_count(ev)
+		Net.broadcast([Proto.K_EVENT, ev[0], ev[1], ev[2], ev[3], now()])
+	_snap_in -= dt
+	if _snap_in <= 0.0:
+		_snap_in = SNAP_INTERVAL
+		_send_snapshot()
+	_flow_in -= dt
+	if _flow_in <= 0.0:
+		_send_flow()
+	match phase:
+		Phase.WARMUP:
+			if humans() <= 1:
+				left = minf(left, WARMUP_SOLO)
+			left -= dt
+			if left <= 0.0:
+				_new_match()
+		Phase.COUNTDOWN:
+			left -= dt
+			if left <= 0.0:
+				phase = Phase.PLAY
+				sim.running = true
+				_send_flow()
+		Phase.PLAY:
+			if sim.over:
+				_round_over()
+		Phase.ROUND_OVER:
+			left -= dt
+			if left <= 0.0:
+				var champ := _champion()
+				if champ != null:
+					_results(champ)
+				else:
+					_start_round()
+		Phase.RESULTS:
+			left -= dt
+			if left <= 0.0:
+				_new_match()
+
+func _count(ev: Array) -> void:
+	match int(ev[0]):
+		KeepSim.Ev.HEART: stats.kos += 1
+		KeepSim.Ev.BRICK: stats.bricks += 1
+		KeepSim.Ev.CATCH: stats.catches += 1
+		KeepSim.Ev.POWER: stats.powers += 1
+
+## Host: start now (warm-up skip from the host's keyboard or pad).
+func skip_warmup() -> void:
+	if phase == Phase.WARMUP:
+		left = 0.0
+
+func _new_match() -> void:
+	round = 0
+	last_winner = 0
+	for r: Rec in players.values():
+		r.wins = 0
+		r.kos = 0
+		r.smashed = 0
+	fill_bots()
+	_start_round()
+
+func _start_round() -> void:
+	round += 1
+	if round == 1:
+		_arrange()
+	else:
+		# Someone waiting for a corner (joined mid-match) gets one now.
+		var waiting := false
+		for r: Rec in players.values():
+			if r.seat < 0 and not r.bot:
+				waiting = true
+		if waiting:
+			fill_bots()
+			_arrange()
+	var active: Array = []
+	for i in range(KeepSim.SEATS):
+		if seat_ids[i] != 0:
+			active.append(i)
+	sim.powerups = powerups
+	sim.start_round(active)
+	sim.running = false
+	for seat: int in ai:
+		ai[seat] = KeepBot.new(seat, Settings.bot_skill, _rng.randi())
+	phase = Phase.COUNTDOWN
+	left = COUNTDOWN_TIME
+	_send_setup()
+	_send_flow()
+	print("[keep-host] round %d of match %d (best of %d): %d keeps" % [round, match_no, best_of, active.size()])
+
+func _round_over() -> void:
+	stats.rounds += 1
+	var win_id := seat_ids[sim.winner] if sim.winner >= 0 else 0
+	last_winner = win_id
+	for s: KeepSim.Seat in sim.seats:
+		var r := _rec_at(s.index)
+		if r != null:
+			r.kos += s.kos
+			r.smashed += s.smashed
+	var w: Rec = players.get(win_id)
+	if w != null:
+		w.wins += 1
+		w.rounds_won_total += 1
+	phase = Phase.ROUND_OVER
+	left = ROUND_OVER_TIME
+	_send_setup()
+	_send_flow()
+	print("[keep-host] round %d won by %s at %.1fs" % [round, w.name if w != null else "nobody", sim.time])
+
+func _champion() -> Rec:
+	for r: Rec in players.values():
+		if r.wins >= need():
+			return r
+	return null
+
+func _results(champ: Rec) -> void:
+	stats.matches += 1
+	var list: Array = players.values()
+	list.sort_custom(func(a: Rec, b: Rec) -> bool:
+		if a == champ or b == champ:
+			return a == champ
+		if a.wins != b.wins:
+			return a.wins > b.wins
+		if a.kos != b.kos:
+			return a.kos > b.kos
+		return a.smashed > b.smashed)
+	var rows: Array = []
+	for r: Rec in list:
+		rows.append([r.id, r.name, r.color, r.bot, r.wins, r.kos, r.smashed])
+	Net.broadcast([Proto.K_RESULTS, rows])
+	phase = Phase.RESULTS
+	left = RESULTS_TIME
+	match_no += 1
+	_send_flow()
+	print("[keep-host] match won by %s (%s)" % [champ.name, ", ".join(rows.map(func(r: Array) -> String: return "%s %d" % [r[1], r[4]]))])
+
+# --- Snapshot -------------------------------------------------------------------------
+
+## [seats, balls, orb] as the snapshot carries them (the host draws these too).
+func view_rows() -> Array:
+	var seats: Array = []
+	for s: KeepSim.Seat in sim.seats:
+		var f := 0
+		if s.active:
+			f |= S_ACTIVE
+		if s.alive:
+			f |= S_ALIVE
+		if s.hold:
+			f |= S_HOLD
+		if s.wide > 0.0:
+			f |= S_WIDE
+		seats.append([s.off, s.bricks, f, sim.ward_mul(s.index), s.aim, s.catch_cd])
+	var balls: Array = []
+	for b: KeepSim.Ball in sim.balls:
+		balls.append([b.id, b.pos, b.vel, b.held_by, b.last, b.wait])
+	var orb: Array = [sim.orb_kind, sim.orb_pos, sim.orb_left]
+	return [seats, balls, orb]
+
+func _send_snapshot() -> void:
+	_seq += 1
+	var rows := view_rows()
+	Net.broadcast([Proto.K_SNAP, _seq, now(), rows[0], rows[1], rows[2], sim.time], false)
+
+## Summary for --quit-after runs.
+func summary() -> String:
+	var rej := 0
+	for r: Rec in players.values():
+		rej += r.rejected
+	return "matches %d rounds %d kos %d bricks %d catches %d powers %d rejected %d players %d" % [
+		stats.matches, stats.rounds, stats.kos, stats.bricks, stats.catches, stats.powers, rej, players.size()]

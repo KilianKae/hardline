@@ -1,0 +1,426 @@
+class_name KeepHud
+extends CanvasLayer
+## Keepline's screen layer: a name plate with round-win pips beside each keep,
+## the round clock with what comes next (more sparks, crumbling, shrinking
+## wards), callouts, the warm-up card, the 3-2-1 (Hardline's
+## CountdownOverlay), the round winner, the match podium and the pause menu.
+
+const FEED_LIFE := 5.0
+const GOLD := Color("#ffd24a")
+
+var keep: Node
+var _canvas: HudCanvas
+var _countdown: CountdownOverlay
+var _pause: PanelContainer
+var _pause_first: Button
+var _heavy: Font
+var _bold: Font
+var _t := 0.0
+## [text, color, born]
+var _feed: Array = []
+## [text, color, born, life, seat (-1 centre)]
+var _bigs: Array = []
+var _banner := ""
+var _banner_col := Color.WHITE
+var _banner_until := 0.0
+var _round_text := ""
+var _round_col := Color.WHITE
+var _round_born := -10.0
+var _results: Array = []
+var _results_born := 0.0
+
+func _ready() -> void:
+	layer = 10
+	_heavy = UiTheme.display_font()
+	_bold = UiTheme.bold_font()
+	_canvas = HudCanvas.new()
+	_canvas.hud = self
+	_canvas.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_canvas)
+	_countdown = CountdownOverlay.new()
+	add_child(_countdown)
+	_build_pause()
+
+func blocks_input() -> bool:
+	return _pause != null and _pause.visible
+
+func feed(text: String, col: Color) -> void:
+	_feed.append([text, col, _t])
+	if _feed.size() > 6:
+		_feed.pop_front()
+
+func banner(text: String, col: Color, secs := 5.0) -> void:
+	_banner = text
+	_banner_col = col
+	_banner_until = _t + secs
+
+func big(text: String, col: Color, life := 1.8) -> void:
+	_bigs.append([text, col, _t, life, -1])
+	if _bigs.size() > 3:
+		_bigs.pop_front()
+
+## A callout next to a keep (the local player's own news).
+func big_at(seat: int, text: String, col: Color, life := 1.8) -> void:
+	_bigs.append([text, col, _t, life, seat])
+
+func countdown(left: float) -> void:
+	_results.clear()
+	_round_born = -10.0
+	_countdown.start(left, "ROUND %d" % keep.round)
+	var bits := ["BEST OF %d" % keep.best_of]
+	if keep.round > 1:
+		var lead := _leader_line()
+		if lead != "":
+			bits.append(lead)
+	_countdown._goal.text = "  ·  ".join(bits)
+	_countdown._place()
+
+func go() -> void:
+	_countdown.go()
+	Audio.flat("keep_launch", -4.0)
+
+func round_over(winner_id: int) -> void:
+	var info: Dictionary = keep.roster.get(winner_id, {})
+	_round_born = _t
+	if info.is_empty():
+		_round_text = "NO KEEP STANDS"
+		_round_col = UiTheme.MUTED
+	else:
+		_round_text = "%s TAKES ROUND %d" % [str(info.name).to_upper(), keep.round]
+		_round_col = Player.COLORS[clampi(int(info.color), 0, 7)]
+
+func phase_changed(_old: int, now: int) -> void:
+	if now == KeepServer.Phase.WARMUP:
+		_results.clear()
+
+func show_results(rows: Array) -> void:
+	_results = rows
+	_results_born = _t
+	_round_born = -10.0
+	var mine := false
+	if not rows.is_empty():
+		for lv: KeepLocal in keep.locals:
+			mine = mine or int(rows[0][0]) == lv.id
+	Audio.flat("keep_match_win" if mine else "keep_round_lose", -2.0)
+
+func _leader_line() -> String:
+	var best: Dictionary = {}
+	for id: int in keep.roster:
+		var r: Dictionary = keep.roster[id]
+		if best.is_empty() or int(r.wins) > int(best.wins):
+			best = r
+	if best.is_empty() or int(best.wins) == 0:
+		return ""
+	return "%s LEADS %d-%d" % [str(best.name).to_upper(), int(best.wins), _second_wins(best)]
+
+func _second_wins(top: Dictionary) -> int:
+	var w := 0
+	for id: int in keep.roster:
+		var r: Dictionary = keep.roster[id]
+		if r != top:
+			w = maxi(w, int(r.wins))
+	return w
+
+# --- Pause menu --------------------------------------------------------------------------
+
+func _build_pause() -> void:
+	_pause = PanelContainer.new()
+	_pause.theme = UiTheme.get_theme()
+	_pause.add_theme_stylebox_override("panel", UiTheme.box(Color(0.05, 0.06, 0.09, 0.95), UiTheme.PANEL_EDGE, 14, 1, 26))
+	_pause.visible = false
+	add_child(_pause)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	v.custom_minimum_size = Vector2(360, 0)
+	_pause.add_child(v)
+	var title := UiTheme.label("PAUSED", 30, UiTheme.TEXT)
+	title.add_theme_font_override("font", _heavy)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(title)
+	var note := UiTheme.label("The round keeps going behind this menu.", 14, UiTheme.MUTED)
+	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(note)
+	_pause_first = _pause_button(v, "RESUME", toggle_pause)
+	_pause_button(v, "INVITE STEAM FRIENDS", func() -> void: Net.invite_friends())
+	var sl := HBoxContainer.new()
+	sl.add_child(UiTheme.label("Music", 15, UiTheme.MUTED))
+	var music := HSlider.new()
+	music.min_value = 0.0
+	music.max_value = 1.0
+	music.step = 0.05
+	music.value = Settings.music_volume
+	music.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	music.value_changed.connect(func(x: float) -> void:
+		Settings.music_volume = x
+		Audio.apply_volumes())
+	sl.add_child(music)
+	v.add_child(sl)
+	_pause_button(v, "LEAVE GAME", func() -> void: keep.leave_game())
+
+func _pause_button(parent: Control, text: String, cb: Callable) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.custom_minimum_size = Vector2(0, 44)
+	b.pressed.connect(func() -> void:
+		Audio.flat("ui_click", -6.0)
+		cb.call())
+	parent.add_child(b)
+	return b
+
+func toggle_pause() -> void:
+	_pause.visible = not _pause.visible
+	keep.paused = _pause.visible
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if _pause.visible and not Pad.using_pad else Input.MOUSE_MODE_HIDDEN
+	if _pause.visible:
+		_pause.reset_size()
+		_pause.position = (_canvas.size - _pause.size) * 0.5
+		_pause_first.grab_focus()
+
+func _process(delta: float) -> void:
+	_t += delta
+	_feed = _feed.filter(func(f: Array) -> bool: return _t - float(f[2]) < FEED_LIFE)
+	_bigs = _bigs.filter(func(b: Array) -> bool: return _t - float(b[2]) < float(b[3]))
+	_canvas.queue_redraw()
+
+static func clock(t: float) -> String:
+	var s := maxi(0, int(t))
+	return "%d:%02d" % [s / 60, s % 60]
+
+## Everything drawn on the screen layer.
+class HudCanvas extends Control:
+	var hud: KeepHud
+
+	func _text(t: String, at: Vector2, size_px: int, col: Color, heavy := false, align := HORIZONTAL_ALIGNMENT_LEFT, width := -1.0, outline := 6) -> void:
+		var f: Font = hud._heavy if heavy else hud._bold
+		if outline > 0:
+			draw_string_outline(f, at, t, align, width, size_px, outline, Color(0, 0, 0, 0.7 * col.a))
+		draw_string(f, at, t, align, width, size_px, col)
+
+	func _panel(r: Rect2, alpha := 0.74) -> void:
+		draw_style_box(UiTheme.box(Color(0.05, 0.06, 0.085, alpha), Color(1, 1, 1, 0.09), 10, 1, 0), r)
+
+	func _draw() -> void:
+		var k: Node = hud.keep
+		if k == null:
+			return
+		var sz := size
+		_draw_clock(k)
+		_draw_plates(k, sz)
+		_draw_feed(sz)
+		_draw_controls(k, sz)
+		_draw_bigs(k, sz)
+		if hud._t < hud._banner_until:
+			var a := clampf(hud._banner_until - hud._t, 0.0, 1.0)
+			_text(hud._banner, Vector2(0, sz.y - 70), 20, Color(hud._banner_col, a), false, HORIZONTAL_ALIGNMENT_CENTER, sz.x)
+		match k.phase:
+			KeepServer.Phase.WARMUP:
+				_draw_warmup(k, sz)
+			KeepServer.Phase.ROUND_OVER:
+				_draw_round_over(k, sz)
+			KeepServer.Phase.RESULTS:
+				_draw_results(k, sz)
+
+	func _draw_clock(k: Node) -> void:
+		var r := Rect2(18, 18, 250, 104)
+		_panel(r)
+		_text("KEEPLINE", Vector2(34, 46), 18, UiTheme.ACCENT_2, true)
+		var rnd: String = "WARM-UP" if k.phase == KeepServer.Phase.WARMUP else "ROUND %d  ·  BEST OF %d" % [maxi(1, k.round), k.best_of]
+		_text(rnd, Vector2(34, 70), 14, UiTheme.MUTED)
+		var t: float = k.round_time
+		_text(KeepHud.clock(t), Vector2(34, 104), 30, UiTheme.TEXT, true)
+		if k.phase == KeepServer.Phase.PLAY:
+			var next := _next_pace(t)
+			if next != "":
+				_text(next, Vector2(124, 100), 13, UiTheme.ACCENT_2, false, HORIZONTAL_ALIGNMENT_LEFT, 140)
+
+	func _next_pace(t: float) -> String:
+		var steps := [[KeepSim.MULTI_AT[0], "2nd spark"], [KeepSim.MULTI_AT[1], "3rd spark"],
+			[KeepSim.CRUMBLE_AT, "keeps crumble"], [KeepSim.SHRINK_AT, "wards shrink"]]
+		for s: Array in steps:
+			if t < float(s[0]):
+				return "%s in %d" % [s[1], ceili(float(s[0]) - t)]
+		return "sudden death"
+
+	## A plate beside each keep: name, round wins, YOU / P2..., OUT.
+	func _draw_plates(k: Node, sz: Vector2) -> void:
+		var center := sz * 0.5
+		for seat in range(KeepSim.SEATS):
+			var id: int = k.seat_ids[seat]
+			if id == 0:
+				continue
+			var info: Dictionary = k.roster.get(id, {})
+			if info.is_empty():
+				continue
+			var corner: Vector2 = k.to_screen(KeepSim.corner(seat))
+			var out := (corner - center).normalized()
+			var col: Color = Player.COLORS[clampi(int(info.color), 0, 7)]
+			var row: Array = k.view.seats[seat] if seat < k.view.seats.size() else [0.0, 0, 0, 1.0, 0.0, 0.0]
+			var alive: bool = int(row[2]) & KeepServer.S_ALIVE != 0 or k.phase == KeepServer.Phase.WARMUP
+			var w := 200.0
+			var h := 62.0
+			# Beside the corner: left or right of it, never over the courtyard.
+			var pos := corner + out * 26.0
+			if absf(out.x) > 0.6:
+				pos.x += 12.0 * signf(out.x) + (0.0 if out.x > 0 else -w)
+				pos.y -= h * 0.5
+			else:
+				pos.x += 40.0
+				pos.y += -h * 0.5 if out.y > 0 else -h * 0.5
+			pos.x = clampf(pos.x, 8.0, sz.x - w - 8.0)
+			pos.y = clampf(pos.y, 8.0, sz.y - h - 8.0)
+			var r := Rect2(pos, Vector2(w, h))
+			draw_style_box(UiTheme.box(Color(col.darkened(0.75), 0.82 if alive else 0.45), Color(col, 0.9 if alive else 0.3), 8, 2, 0), r)
+			var tag := ""
+			for lv: KeepLocal in k.locals:
+				if lv.id == id:
+					tag = "YOU" if k.locals.size() == 1 else "P%d" % (lv.slot + 1)
+			if bool(info.bot):
+				tag = "BOT"
+			var name_col := Color.WHITE if alive else Color(1, 1, 1, 0.45)
+			_text(str(info.name), pos + Vector2(12, 26), 18, name_col, false, HORIZONTAL_ALIGNMENT_LEFT, w - 60.0)
+			if tag != "":
+				_text(tag, pos + Vector2(w - 50, 24), 12, col.lightened(0.4) if tag != "BOT" else UiTheme.MUTED, true, HORIZONTAL_ALIGNMENT_RIGHT, 40.0, 4)
+			# Round-win pips.
+			for p in range(int(k.need)):
+				var c := pos + Vector2(20 + p * 22, 44)
+				if p < int(info.wins):
+					draw_circle(c, 7.0, KeepHud.GOLD)
+					draw_arc(c, 7.0, 0.0, TAU, 16, Color.WHITE, 1.5, true)
+				else:
+					draw_arc(c, 7.0, 0.0, TAU, 16, Color(1, 1, 1, 0.35), 1.5, true)
+			if not alive:
+				_text("OUT", pos + Vector2(w - 50, 52), 14, UiTheme.ACCENT, true, HORIZONTAL_ALIGNMENT_RIGHT, 40.0, 4)
+			elif k.phase == KeepServer.Phase.PLAY and float(row[5]) <= 0.0 and k.is_local_seat(seat):
+				_text("CATCH READY", pos + Vector2(w - 110, 52), 11, UiTheme.DASH, false, HORIZONTAL_ALIGNMENT_RIGHT, 100.0, 4)
+
+	func _draw_feed(sz: Vector2) -> void:
+		var y := 150.0
+		for f: Array in hud._feed:
+			var age: float = hud._t - float(f[2])
+			var a := clampf((KeepHud.FEED_LIFE - age) / 1.0, 0.0, 1.0)
+			_text(str(f[0]), Vector2(sz.x - 380, y), 15, Color(f[1], a), false, HORIZONTAL_ALIGNMENT_RIGHT, 360.0)
+			y += 24.0
+
+	func _draw_controls(k: Node, sz: Vector2) -> void:
+		if k.phase == KeepServer.Phase.RESULTS:
+			return
+		var lines: Array = []
+		if k.locals.size() == 1:
+			var pad := Pad.using_pad
+			lines.append(("Stick: slide your ward  ·  hold A: catch, steer to aim, let go to fire" if pad
+				else "← → / A D: slide your ward  ·  hold SPACE: catch, steer to aim, let go to fire"))
+		else:
+			for lv: KeepLocal in k.locals:
+				lines.append("P%d  %s" % [lv.slot + 1, KeepLocal.device_help(lv.device)])
+		var y := sz.y - 22.0 - (lines.size() - 1) * 20.0
+		for l: String in lines:
+			_text(l, Vector2(18, y), 13, Color(1, 1, 1, 0.55), false, HORIZONTAL_ALIGNMENT_LEFT, -1, 4)
+			y += 20.0
+
+	func _draw_bigs(k: Node, sz: Vector2) -> void:
+		var stack := 0
+		for b: Array in hud._bigs:
+			var age: float = hud._t - float(b[2])
+			var life := float(b[3])
+			var a := clampf((life - age) / 0.4, 0.0, 1.0)
+			var pop := 1.0 + 0.4 * maxf(0.0, 1.0 - age / 0.18)
+			var seat := int(b[4])
+			var col: Color = b[1]
+			if seat >= 0:
+				var at: Vector2 = k.to_screen(KeepSim.heart_pos(seat)).lerp(sz * 0.5, 0.35)
+				_text(str(b[0]), at + Vector2(-300, 0), int(30 * pop), Color(col, a), true, HORIZONTAL_ALIGNMENT_CENTER, 600.0, 8)
+			else:
+				_text(str(b[0]), Vector2(0, sz.y * 0.34 + stack * 54.0), int(44 * pop), Color(col, a), true, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 10)
+				stack += 1
+
+	func _draw_warmup(k: Node, sz: Vector2) -> void:
+		var r := Rect2(sz.x * 0.5 - 220, sz.y * 0.5 - 92, 440, 184)
+		_panel(r, 0.86)
+		_text("WARM-UP", Vector2(r.position.x, r.position.y + 46), 34, UiTheme.ACCENT_2, true, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+		_text("First to %d round wins  ·  match starts in %d" % [k.need, ceili(k.phase_left)], Vector2(r.position.x, r.position.y + 80), 16, UiTheme.TEXT, false, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+		var names: Array = []
+		for id: int in k.roster:
+			names.append(str(k.roster[id].name))
+		_text(" · ".join(names), Vector2(r.position.x + 20, r.position.y + 112), 14, UiTheme.MUTED, false, HORIZONTAL_ALIGNMENT_CENTER, r.size.x - 40)
+		var hint := "Slide your ward now to get the feel of it."
+		if k.server != null:
+			hint = "%s: start now  ·  friends on your network can still join" % ("A" if Pad.using_pad else "ENTER")
+		_text(hint, Vector2(r.position.x + 10, r.position.y + 150), 13, UiTheme.DASH, false, HORIZONTAL_ALIGNMENT_CENTER, r.size.x - 20)
+
+	func _draw_round_over(k: Node, sz: Vector2) -> void:
+		var age: float = hud._t - hud._round_born
+		if age > 10.0:
+			return
+		var a := clampf(age / 0.25, 0.0, 1.0)
+		var pop := 1.0 + 0.35 * maxf(0.0, 1.0 - age / 0.2)
+		var y := sz.y * 0.42
+		draw_rect(Rect2(0, y - 60, sz.x, 110), Color(0, 0, 0, 0.45 * a))
+		_text(hud._round_text, Vector2(0, y), int(46 * pop), Color(hud._round_col, a), true, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 10)
+		var parts: Array = []
+		for id: int in k.roster:
+			var r: Dictionary = k.roster[id]
+			if int(r.seat) >= 0 or int(r.wins) > 0:
+				parts.append("%s %d" % [str(r.name), int(r.wins)])
+		_text("  ·  ".join(parts) + "   (first to %d)" % k.need, Vector2(0, y + 36), 16, Color(1, 1, 1, 0.8 * a), false, HORIZONTAL_ALIGNMENT_CENTER, sz.x)
+
+	## The match podium: champion in the middle, then the table.
+	func _draw_results(k: Node, sz: Vector2) -> void:
+		var rows: Array = hud._results
+		if rows.is_empty():
+			return
+		var age: float = hud._t - hud._results_born
+		var a := clampf(age / 0.35, 0.0, 1.0)
+		draw_rect(Rect2(Vector2.ZERO, sz), Color(0.02, 0.025, 0.04, 0.82 * a))
+		var champ: Array = rows[0]
+		var ccol: Color = Player.COLORS[clampi(int(champ[2]), 0, 7)]
+		_text("%s WINS THE MATCH" % str(champ[1]).to_upper(), Vector2(0, 96), 48, Color(ccol, a), true, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 10)
+		_text("Next match in %d" % ceili(k.phase_left), Vector2(0, 130), 16, Color(UiTheme.MUTED, a), false, HORIZONTAL_ALIGNMENT_CENTER, sz.x)
+		# Podium: 2nd, 1st, 3rd.
+		var order := [1, 0, 2]
+		var heights := [110.0, 160.0, 80.0]
+		var bw := 170.0
+		var base_y := 420.0
+		for i in range(3):
+			var idx: int = order[i]
+			if idx >= rows.size():
+				continue
+			var rise := clampf((age - 0.3 - i * 0.15) / 0.4, 0.0, 1.0)
+			var row: Array = rows[idx]
+			var col: Color = Player.COLORS[clampi(int(row[2]), 0, 7)]
+			var hgt: float = heights[i] * ease(rise, 0.4)
+			var x := sz.x * 0.5 + (i - 1) * (bw + 14.0) - bw * 0.5
+			var r := Rect2(x, base_y - hgt, bw, hgt)
+			draw_style_box(UiTheme.box(col.darkened(0.45), col, 6, 2, 0), r)
+			_text(str(idx + 1), Vector2(x, base_y - 14), 40, Color(1, 1, 1, 0.5 * rise), true, HORIZONTAL_ALIGNMENT_CENTER, bw)
+			# A little keep on top: the winner's crystal.
+			var top := Vector2(x + bw * 0.5, base_y - hgt - 34.0)
+			if rise > 0.0:
+				var pts := PackedVector2Array()
+				for q in range(6):
+					pts.append(top + Vector2.from_angle(hud._t * 0.8 + q * TAU / 6.0) * (22.0 if q % 2 == 0 else 17.0))
+				draw_colored_polygon(pts, Color(col.lightened(0.2), rise))
+				if idx == 0:
+					draw_circle(top, 34.0 + 3.0 * sin(hud._t * 4.0), Color(KeepHud.GOLD, 0.18 * rise))
+				_text(str(row[1]), Vector2(x - 20, top.y - 32), 18, Color(1, 1, 1, rise), false, HORIZONTAL_ALIGNMENT_CENTER, bw + 40)
+		# Table.
+		var tx := sz.x * 0.5 - 300
+		var ty := base_y + 40.0
+		_text("ROUNDS", Vector2(tx + 300, ty), 12, UiTheme.MUTED, false, HORIZONTAL_ALIGNMENT_CENTER, 90)
+		_text("KEEPS BROKEN", Vector2(tx + 390, ty), 12, UiTheme.MUTED, false, HORIZONTAL_ALIGNMENT_CENTER, 110)
+		_text("BRICKS", Vector2(tx + 500, ty), 12, UiTheme.MUTED, false, HORIZONTAL_ALIGNMENT_CENTER, 90)
+		ty += 10.0
+		for i in range(rows.size()):
+			var row: Array = rows[i]
+			var col: Color = Player.COLORS[clampi(int(row[2]), 0, 7)]
+			var y := ty + 30.0 * (i + 1)
+			var mine := false
+			for lv: KeepLocal in k.locals:
+				mine = mine or lv.id == int(row[0])
+			if mine:
+				draw_rect(Rect2(tx - 10, y - 21, 620, 28), Color(col, 0.18))
+			draw_circle(Vector2(tx + 10, y - 7), 7.0, col)
+			_text("%d.  %s%s" % [i + 1, str(row[1]), "  (bot)" if bool(row[3]) else ""], Vector2(tx + 28, y), 17, Color.WHITE)
+			_text(str(row[4]), Vector2(tx + 300, y), 17, KeepHud.GOLD, true, HORIZONTAL_ALIGNMENT_CENTER, 90)
+			_text(str(row[5]), Vector2(tx + 390, y), 17, UiTheme.TEXT, false, HORIZONTAL_ALIGNMENT_CENTER, 110)
+			_text(str(row[6]), Vector2(tx + 500, y), 17, UiTheme.TEXT, false, HORIZONTAL_ALIGNMENT_CENTER, 90)
