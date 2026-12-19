@@ -711,6 +711,7 @@ func _process(delta: float) -> void:
 		if shown.is_empty():
 			continue
 		in_now[id] = true
+		b.crowded = _crowded(id, b)
 		b.show_state(shown[0], shown[1], shown[2], shown[3], delta)
 	for i in range(locals.size()):
 		var lv: MarbleLocal = locals[i]
@@ -782,6 +783,19 @@ func _spectate(lv: MarbleLocal) -> int:
 		return lv.spectate_id
 	lv.spectate_id = _leader()
 	return lv.spectate_id
+
+## A marble right next to one placed ahead of it (not your own): its tag fades.
+func _crowded(id: int, b: MarbleBall) -> bool:
+	if b.local_slot >= 0 or not places.has(id):
+		return false
+	var mine := int(places[id])
+	for oid: int in places:
+		if oid == id or int(places[oid]) >= mine:
+			continue
+		var o: MarbleBall = balls.get(oid)
+		if o != null and o.visible and o.position.distance_squared_to(b.position) < 1.6 * 1.6:
+			return true
+	return false
 
 ## The marble in first place now (-1: none).
 func _leader() -> int:

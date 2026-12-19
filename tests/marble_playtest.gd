@@ -11,13 +11,17 @@ extends SceneTree
 const P := preload("res://scripts/marble/marble_physics.gd")
 const DT := 1.0 / 60.0
 
-## name, reaction ticks, keys (true) or stick, greed (speed x), bot skill
+## name, reaction ticks, keys (true) or stick, greed (speed x), bot skill,
+## key ramp (seconds a key takes to reach a full push; 0 = instant)
 const MODELS := [
-	["kid-keys", 14, true, 1.25, 0],
-	["casual-keys", 11, true, 1.12, 1],
-	["casual-stick", 11, false, 1.12, 1],
-	["good-stick", 8, false, 1.05, 2],
+	["kid-keys", 14, true, 1.25, 0, 0.0],
+	["casual-keys", 11, true, 1.12, 1, 0.0],
+	["casual-stick", 11, false, 1.12, 1, 0.0],
+	["good-stick", 8, false, 1.05, 2, 0.0],
 ]
+
+## The key ramp the game uses (MarbleLocal.KEY_RAMP), or this for a test.
+var key_ramp := 0.12
 
 var _runs := 12
 var _verbose := false
@@ -82,7 +86,7 @@ func _course(id: String) -> void:
 		var top := []
 		for sp: String in spots.slice(0, 5):
 			top.append("%s x%d" % [sp, falls_at[sp]])
-		print("  %-13s falls/run %.2f  median %.1f s  worst %.1f s  dnf %d  stuck-resets %d  | %s" % [
+		print("  %-16s falls/run %.2f  median %.1f s  worst %.1f s  dnf %d  stuck-resets %d  | %s" % [
 			m[0], float(falls) / _runs, med, worst, dnf, resets, ", ".join(top)])
 	# Full fields of normal bots (a few seeds): knocks, pile-ups, stalls.
 	for seed in [77, 5, 13, 21]:
@@ -108,6 +112,7 @@ func _solo(c: MarbleCourse, m: Array, seed: int, pieces: PackedStringArray) -> D
 	var still := 0
 	var axes := _screen_axes()
 	var pending := Vector2.ZERO
+	var ramp := float(m[5]) if float(m[5]) >= 0.0 else key_ramp
 	while t < c.par * 3.0:
 		# The human sees the past: think on a copy of the state `delay` ticks old.
 		hist.append(st.copy())
@@ -125,7 +130,10 @@ func _solo(c: MarbleCourse, m: Array, seed: int, pieces: PackedStringArray) -> D
 				push = _keys(push, axes)
 			# Hands are jittery.
 			push = (push + Vector2(rng.randf_range(-0.08, 0.08), rng.randf_range(-0.08, 0.08))).limit_length(1.0)
-		pending = push
+		if keys and ramp > 0.0:
+			pending = pending.move_toward(push, DT / ramp)
+		else:
+			pending = push
 		var buttons := 0
 		if st.grounded and st.vel.length() < 0.3 and not st.finished:
 			still += 1
@@ -144,6 +152,8 @@ func _solo(c: MarbleCourse, m: Array, seed: int, pieces: PackedStringArray) -> D
 		if st.finished:
 			return {"time": t, "falls": falls, "where": where, "resets": resets}
 		t += DT
+	if _verbose:
+		print("    dnf: ended at %s (sample %d/%d, %s) vel %s" % [st.pos, st.idx, c.path.size(), pieces[clampi(st.idx, 0, pieces.size() - 1)], st.vel])
 	return {"time": -1.0, "falls": falls, "where": where, "resets": resets}
 
 ## MarbleCamera.screen_axes() without loading the camera (it needs autoloads).

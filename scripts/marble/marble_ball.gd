@@ -67,6 +67,8 @@ var _ring: MeshInstance3D
 var _marker: Label3D
 var _t := 0.0
 var _flash := 0.0
+## Packed in behind a rival: the name tag fades (a pack's tags pile up).
+var crowded := false
 ## Squash on a knock: the axis it was hit along and how much.
 var _squash_dir := Vector3.RIGHT
 var _squash := 0.0
@@ -191,6 +193,6 @@ func show_state(pos: Vector3, vel: Vector3, ghost: float, falling: bool, dt: flo
 		_ring.global_basis = Basis.IDENTITY
 		var pulse := 1.0 + 0.06 * sin(_t * 5.0)
 		_ring.scale = Vector3(pulse, 1.0, pulse)
-	_tag.modulate.a = 0.35 if falling else 0.9
+	_tag.modulate.a = 0.35 if falling or crowded else 0.9
 	if _marker != null:
 		_marker.position.y = 1.0 + 0.08 * sin(_t * 6.0)
