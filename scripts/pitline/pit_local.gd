@@ -7,10 +7,13 @@ extends RefCounted
 ## Two knobs, one per hand. On a gamepad the left stick's x turns the front
 ## knob (roll) and the right stick's y the side knob (pitch): the stick says
 ## how far the board should lean. On a keyboard a key turns its knob while
-## held and the knob stays where you leave it, like the real thing; LEVEL
-## (Space / Enter) winds both back to flat.
+## held, slowly, so a tap is a small nudge and holding leans further; let go
+## and the knob springs back to level. LEVEL (Space / Enter) levels at once.
 
-const KNOB_SPEED := 1.7
+## Knob travel per second while a key is held (full lean after ~1.1 s).
+const KNOB_SPEED := 0.9
+## How fast a released knob springs back to level.
+const KNOB_RETURN := 2.6
 const DEAD := 0.12
 const KEYS_A := {"left": [KEY_A], "right": [KEY_D], "up": [KEY_W], "down": [KEY_S], "level": [KEY_SPACE]}
 const KEYS_B := {"left": [KEY_LEFT], "right": [KEY_RIGHT], "up": [KEY_UP], "down": [KEY_DOWN],
@@ -57,10 +60,14 @@ func read(dt: float) -> Vector2:
 	if device == "" or device.begins_with("keys"):
 		var dir := Vector2(_axis("left", "right"), _axis("up", "down"))
 		for k in range(2):
-			if dir[k] != 0.0:
-				_knob[k] = clampf(_knob[k] + dir[k] * KNOB_SPEED * dt, -1.0, 1.0)
-			elif _down("level"):
-				_knob[k] = move_toward(_knob[k], 0.0, KNOB_SPEED * 1.4 * dt)
+			if _down("level"):
+				_knob[k] = move_toward(_knob[k], 0.0, KNOB_RETURN * 3.0 * dt)
+			elif dir[k] != 0.0:
+				# Turning against the lean first unwinds it at spring speed.
+				var rate := KNOB_RETURN if signf(_knob[k]) == -dir[k] else KNOB_SPEED
+				_knob[k] = clampf(_knob[k] + dir[k] * rate * dt, -1.0, 1.0)
+			else:
+				_knob[k] = move_toward(_knob[k], 0.0, KNOB_RETURN * dt)
 	if stick != Vector2.ZERO:
 		_knob = stick
 		return stick
@@ -83,12 +90,12 @@ func _stick(joy: int) -> Vector2:
 		y = 1.0
 	return Vector2(x, y)
 
-## Dead zone, then a gentle curve: fine control near level.
+## Dead zone, then a curve: small stick moves make small leans.
 static func _shape(v: float) -> float:
 	if absf(v) < DEAD:
 		return 0.0
 	var k := (absf(v) - DEAD) / (1.0 - DEAD)
-	return signf(v) * pow(k, 1.4)
+	return signf(v) * pow(k, 1.8)
 
 func _axis(neg: String, pos: String) -> float:
 	return (1.0 if _down(pos) else 0.0) - (1.0 if _down(neg) else 0.0)

@@ -913,7 +913,7 @@ HOW TO PLAY, best times per maze, and **◂ HARDLINE** to go back.
   - Walls bounce it with restitution 0.42 and some side friction.
   - Over a hole, the edge pulls the ball in along the rim. A fast ball skims across: from about
     0.5 m/s it hops a hole it crosses through the middle.
-  - The knobs are geared: tilt is limited in rate and acceleration, up to ±5.5°.
+  - The knobs are geared: tilt is limited in rate and acceleration, up to ±4°.
   - The board is to scale: 35 × 27.5 cm, a 12.7 mm ball and 16 mm holes.
 - **Mazes** are ASCII grids in `pit_mazes.gd` (`#` wall, `o` hole, `S` start, `G` goal, `1-9`
   checkpoints). `PitMaze` validates each one and computes a racing line with Dijkstra, which it
@@ -930,10 +930,12 @@ HOW TO PLAY, best times per maze, and **◂ HARDLINE** to go back.
   split screen. On the COUCH DUEL page, press LEVEL to join and Q / Backspace / B to leave.
 
 **Controls:** A/D or ←/→ turn the front knob (roll), W/S or ↑/↓ the side knob (pitch). On the
-keyboard the knob stays where you leave it, and Space (or Enter) winds both knobs back to level.
+keyboard a held key leans the board gradually: a tap is a small nudge and a 1 s hold leans all the
+way. Let go and the knob springs back to level. Space (or Enter) levels it at once.
 On a gamepad, the left stick ↔ is roll and the right stick ↕ is pitch (the D-pad works too).
 The sticks set the tilt directly, so letting go levels the board. Esc pauses. The host ends the
-warm-up early with START NOW in the pause menu, or A on a pad.
+warm-up early with START NOW in the pause menu, or A on a pad. On the results table, Enter (Space,
+A) starts the next round now on the host and hides the table on a guest.
 
 **Netcode:**
 - There is no shared physics: each peer simulates only its own balls and sends their state 20

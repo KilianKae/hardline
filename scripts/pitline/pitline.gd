@@ -24,6 +24,8 @@ var bots := {}    # host: id -> PitBot (its sim is bot.sim)
 var ghosts := {}
 var results: Array = []
 var match_over := false
+# When the results table came up (msec): a key already in flight doesn't skip it.
+var _results_shown := 0
 var paused := false
 var hud: PitHud
 var _stage: Node3D
@@ -533,6 +535,7 @@ func _on_message(from: int, msg: Array) -> void:
 				if roster.has(int(row[0])):
 					roster[int(row[0])].wins = int(row[6])
 			hud.show_results()
+			_results_shown = Time.get_ticks_msec()
 			if not results.is_empty() and bool(results[0][7]):
 				var win_id := int(results[0][0])
 				Audio.flat("pit_win" if is_local(win_id) else "pit_round", -3.0)
@@ -613,6 +616,20 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event.is_action_pressed("ui_accept") and server != null and phase == PitServer.Phase.WARMUP and not _is_level_key(event):
 		server.skip_warmup()
+	# On the results screen Enter / Space / A moves on: the host starts the
+	# next round now, a guest just hides the table.
+	elif phase == PitServer.Phase.RESULTS and not results.is_empty() and _is_continue(event) \
+			and Time.get_ticks_msec() - _results_shown > 800:
+		get_viewport().set_input_as_handled()
+		if server != null:
+			server.skip_results()
+		else:
+			results.clear()
+
+static func _is_continue(event: InputEvent) -> bool:
+	if event.is_echo():
+		return false
+	return event.is_action_pressed("ui_accept") or (event is InputEventKey and event.pressed and _is_level_key(event))
 
 ## Space and Enter level the board on the keyboard: they never skip the warm-up.
 static func _is_level_key(event: InputEvent) -> bool:

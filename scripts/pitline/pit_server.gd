@@ -296,6 +296,11 @@ func skip_warmup() -> void:
 	if phase == Phase.WARMUP:
 		left = 0.0
 
+## Enter on the results screen: on to the next round (or match) now.
+func skip_results() -> void:
+	if phase == Phase.RESULTS:
+		left = 0.0
+
 func _start_countdown() -> void:
 	phase = Phase.COUNTDOWN
 	left = COUNTDOWN

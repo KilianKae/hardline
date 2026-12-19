@@ -288,4 +288,4 @@ class HudCanvas extends Control:
 			_text(Vector2(x + 500 * k, y), str(int(row[6])), 18 * k, UiTheme.ACCENT_2)
 			y += 34 * k
 		var next := PitMazes.display_name(PitMazes.next_id((g.get("maze") as PitMaze).id))
-		_text(Vector2(r.position.x, r.end.y - 18 * k), "%s  ·  next: %s in %d" % ["new match" if over else "next round", next, int(ceil(float(g.get("phase_left"))))], 14 * k, UiTheme.MUTED, null, HORIZONTAL_ALIGNMENT_CENTER, w)
+		_text(Vector2(r.position.x, r.end.y - 18 * k), "%s  ·  next: %s in %d  ·  %s" % ["new match" if over else "next round", next, int(ceil(float(g.get("phase_left")))), "ENTER to start it now" if g.get("server") != null else "ENTER to hide"], 14 * k, UiTheme.MUTED, null, HORIZONTAL_ALIGNMENT_CENTER, w)
