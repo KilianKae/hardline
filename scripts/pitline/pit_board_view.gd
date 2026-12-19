@@ -1,0 +1,582 @@
+class_name PitBoardView
+extends Node3D
+## One Pitline board in 3D: the walnut box with its two brass knobs (front:
+## roll, right side: pitch), and inside it the maple board that tilts, with
+## its walls, real holes (cut by the wood shader, lined by short tubes over
+## the felt catch tray), burnt-ink path and hole rings, enamel checkpoint
+## badges, the brass goal cup, the steel ball and the rivals' ghost balls.
+## Board coordinates are PitMaze's: metres from the centre of the floor's
+## top face, x right, z toward the player.
+
+const WOOD := preload("res://assets/pitline/wood.gdshader")
+const FLOOR_T := 0.008
+const GAP := 0.008
+const FRAME := 0.02
+const BOX_TOP := 0.022
+const BOX_BOTTOM := -0.05
+const TRAY_Y := -0.034
+const INK_PX := 4000.0  # pixels per metre (4 per mm)
+const ENAMEL := Color("#9e2b25")
+const CREAM := Color("#f3e6c8")
+
+static var _wall_meshes := {}
+static var _ink := {}
+static var _mats := {}
+
+var maze: PitMaze
+var color := Color.WHITE
+var board: Node3D
+var ball: MeshInstance3D
+var _box: Node3D
+var _knob_roll: Node3D
+var _knob_pitch: Node3D
+var _hold_ring: MeshInstance3D
+var _ghosts := {}  # id -> MeshInstance3D
+var _spin := Basis.IDENTITY
+var _rng := RandomNumberGenerator.new()
+var _t := 0.0
+
+func build(m: PitMaze, ball_color: Color) -> void:
+	maze = m
+	color = ball_color
+	for c in get_children():
+		c.queue_free()
+	_ghosts.clear()
+	_build_box()
+	board = Node3D.new()
+	board.name = "Board"
+	add_child(board)
+	_build_floor()
+	var walls := MeshInstance3D.new()
+	walls.mesh = _wall_mesh(m)
+	walls.material_override = _wood("wall")
+	board.add_child(walls)
+	_build_holes()
+	_build_marks()
+	ball = MeshInstance3D.new()
+	var sphere := SphereMesh.new()
+	sphere.radius = PitSim.BALL_R
+	sphere.height = PitSim.BALL_R * 2.0
+	sphere.radial_segments = 48
+	sphere.rings = 24
+	ball.mesh = sphere
+	ball.material_override = _steel()
+	board.add_child(ball)
+	_hold_ring = MeshInstance3D.new()
+	var tor := TorusMesh.new()
+	tor.inner_radius = PitSim.BALL_R * 1.25
+	tor.outer_radius = PitSim.BALL_R * 1.5
+	tor.rings = 32
+	tor.ring_segments = 8
+	_hold_ring.mesh = tor
+	var hm := StandardMaterial3D.new()
+	hm.albedo_color = Color(ball_color, 0.8)
+	hm.emission_enabled = true
+	hm.emission = ball_color
+	hm.emission_energy_multiplier = 1.5
+	hm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	hm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_hold_ring.material_override = hm
+	_hold_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	board.add_child(_hold_ring)
+	var probe := ReflectionProbe.new()
+	probe.size = Vector3(PitMaze.W + 0.3, 0.3, PitMaze.H + 0.3)
+	probe.origin_offset = Vector3(0, 0.05, 0)
+	probe.box_projection = true
+	probe.intensity = 1.0
+	probe.max_distance = 2.0
+	probe.update_mode = ReflectionProbe.UPDATE_ONCE
+	probe.position = Vector3(0, 0.06, 0)
+	add_child(probe)
+
+# --- Building ----------------------------------------------------------------
+
+func _build_box() -> void:
+	_box = Node3D.new()
+	_box.name = "Box"
+	add_child(_box)
+	var iw := PitMaze.W * 0.5 + GAP
+	var ih := PitMaze.H * 0.5 + GAP
+	var ow := iw + FRAME
+	var oh := ih + FRAME
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# Four walls and the bottom.
+	_add_box(st, Vector3(-ow, BOX_BOTTOM, -oh), Vector3(ow, BOX_TOP, -ih))
+	_add_box(st, Vector3(-ow, BOX_BOTTOM, ih), Vector3(ow, BOX_TOP, oh))
+	_add_box(st, Vector3(-ow, BOX_BOTTOM, -ih), Vector3(-iw, BOX_TOP, ih))
+	_add_box(st, Vector3(iw, BOX_BOTTOM, -ih), Vector3(ow, BOX_TOP, ih))
+	st.generate_tangents()
+	var frame := MeshInstance3D.new()
+	frame.mesh = st.commit()
+	frame.material_override = _wood("walnut")
+	_box.add_child(frame)
+	# Felt catch tray under the board (seen through the holes).
+	var tray := MeshInstance3D.new()
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(iw * 2.0, ih * 2.0)
+	tray.mesh = plane
+	tray.position.y = TRAY_Y
+	tray.material_override = _felt()
+	_box.add_child(tray)
+	# Knobs: front (roll, shaft along z) and right side (pitch, shaft along x).
+	_knob_roll = _knob()
+	_knob_roll.position = Vector3(0.0, -0.012, oh + 0.001)
+	_knob_roll.rotation.x = PI * 0.5
+	_box.add_child(_knob_roll)
+	_knob_pitch = _knob()
+	_knob_pitch.position = Vector3(ow + 0.001, -0.012, 0.0)
+	_knob_pitch.rotation.z = -PI * 0.5
+	_box.add_child(_knob_pitch)
+
+## A brass knob whose shaft is its local y axis (the outer face at +y).
+func _knob() -> Node3D:
+	var root := Node3D.new()
+	var spin := Node3D.new()
+	spin.name = "Spin"
+	root.add_child(spin)
+	var body := MeshInstance3D.new()
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.017
+	cyl.bottom_radius = 0.019
+	cyl.height = 0.016
+	cyl.radial_segments = 28
+	body.mesh = cyl
+	body.position.y = 0.012
+	body.material_override = _brass()
+	spin.add_child(body)
+	var shaft := MeshInstance3D.new()
+	var sc := CylinderMesh.new()
+	sc.top_radius = 0.005
+	sc.bottom_radius = 0.005
+	sc.height = 0.008
+	shaft.mesh = sc
+	shaft.position.y = 0.003
+	shaft.material_override = _brass()
+	spin.add_child(shaft)
+	# Knurl ridges and a pointer, so the turning shows.
+	for i in range(14):
+		var ridge := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.0022, 0.014, 0.003)
+		ridge.mesh = bm
+		var a := TAU * i / 14.0
+		ridge.position = Vector3(cos(a) * 0.0183, 0.012, sin(a) * 0.0183)
+		ridge.rotation.y = -a
+		ridge.material_override = _brass()
+		spin.add_child(ridge)
+	var dot := MeshInstance3D.new()
+	var dm := CylinderMesh.new()
+	dm.top_radius = 0.0028
+	dm.bottom_radius = 0.0028
+	dm.height = 0.001
+	dot.mesh = dm
+	dot.position = Vector3(0.0, 0.0205, -0.011)
+	var dmat := StandardMaterial3D.new()
+	dmat.albedo_color = ENAMEL
+	dmat.roughness = 0.35
+	dot.material_override = dmat
+	spin.add_child(dot)
+	return root
+
+## The floor is built with its top face at y = 0 in its own object space,
+## which the wood shader uses for the grain, the holes and the ink.
+func _build_floor() -> void:
+	var floor := MeshInstance3D.new()
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_add_box(st, Vector3(-PitMaze.W * 0.5, -FLOOR_T, -PitMaze.H * 0.5), Vector3(PitMaze.W * 0.5, 0.0, PitMaze.H * 0.5), true)
+	st.generate_tangents()
+	floor.mesh = st.commit()
+	var mat := ShaderMaterial.new()
+	mat.shader = WOOD
+	_wood_params(mat, "maple")
+	var pts := PackedVector2Array()
+	for h in maze.holes:
+		pts.append(h)
+	mat.set_shader_parameter("hole_count", mini(pts.size(), 40))
+	mat.set_shader_parameter("holes", pts)
+	mat.set_shader_parameter("hole_r", PitMaze.HOLE_R)
+	mat.set_shader_parameter("use_ink", true)
+	mat.set_shader_parameter("ink", _ink_texture(maze))
+	mat.set_shader_parameter("ink_size", Vector2(PitMaze.W, PitMaze.H))
+	floor.material_override = mat
+	board.add_child(floor)
+
+func _build_holes() -> void:
+	var tube := CylinderMesh.new()
+	tube.top_radius = PitMaze.HOLE_R
+	tube.bottom_radius = PitMaze.HOLE_R
+	tube.height = FLOOR_T
+	tube.cap_top = false
+	tube.cap_bottom = false
+	tube.radial_segments = 32
+	var inner := StandardMaterial3D.new()
+	inner.albedo_color = Color("#5a3a20")
+	inner.roughness = 0.8
+	inner.cull_mode = BaseMaterial3D.CULL_DISABLED
+	for i in range(maze.holes.size()):
+		var t := MeshInstance3D.new()
+		t.mesh = tube
+		t.material_override = inner
+		var h := maze.holes[i]
+		t.position = Vector3(h.x, -FLOOR_T * 0.5, h.y)
+		board.add_child(t)
+	# The goal cup: a brass ring round the hole and a felt-lined cup.
+	var ring := MeshInstance3D.new()
+	var tor := TorusMesh.new()
+	tor.inner_radius = PitMaze.HOLE_R
+	tor.outer_radius = PitMaze.HOLE_R + 0.0026
+	tor.rings = 48
+	tor.ring_segments = 10
+	ring.mesh = tor
+	ring.scale = Vector3(1.0, 0.35, 1.0)
+	ring.position = Vector3(maze.goal.x, 0.0002, maze.goal.y)
+	ring.material_override = _brass()
+	board.add_child(ring)
+	var cup := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = PitMaze.HOLE_R
+	cm.bottom_radius = PitMaze.HOLE_R * 0.8
+	cm.height = 0.012
+	cm.cap_top = false
+	cm.radial_segments = 32
+	cup.mesh = cm
+	cup.position = Vector3(maze.goal.x, -FLOOR_T - 0.006, maze.goal.y)
+	var cmat := StandardMaterial3D.new()
+	cmat.albedo_color = Color("#1f4a33")
+	cmat.roughness = 1.0
+	cmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	cup.material_override = cmat
+	board.add_child(cup)
+
+## Checkpoint numbers (on their enamel badges, painted in the ink) and the
+## start mark.
+func _build_marks() -> void:
+	for i in range(maze.checkpoints.size()):
+		var c := maze.checkpoints[i]
+		var l := _flat_label(str(i + 1), 120, CREAM)
+		l.position = Vector3(c.x, 0.00025, c.y + 0.0006)
+		board.add_child(l)
+	var s := _flat_label("S", 84, Color("#3b1d0c"))
+	s.position = Vector3(maze.start.x, 0.00025, maze.start.y + 0.0005)
+	board.add_child(s)
+
+func _flat_label(text: String, size: int, col: Color) -> Label3D:
+	var l := Label3D.new()
+	l.text = text
+	l.font = _badge_font()
+	l.font_size = size
+	l.pixel_size = 0.0001
+	l.modulate = col
+	l.outline_size = 0
+	l.rotation.x = -PI * 0.5
+	l.shaded = true
+	l.double_sided = false
+	l.alpha_cut = Label3D.ALPHA_CUT_OPAQUE_PREPASS
+	return l
+
+# --- Per frame -----------------------------------------------------------------
+
+## Draws `sim` (null: just the board) and the rivals: rows of
+## [id, pos:Vector2, state:int, color:Color, y:float].
+func sync(sim: PitSim, delta: float, rivals: Array) -> void:
+	_t += delta
+	if sim != null:
+		board.basis = PitSim.board_basis(sim.tilt)
+		_knob_roll.get_node("Spin").rotation.y = -sim.tilt.x / PitSim.MAX_TILT * PI * 0.8
+		_knob_pitch.get_node("Spin").rotation.y = sim.tilt.y / PitSim.MAX_TILT * PI * 0.8
+		var shake := sim.shake / PitSim.JOLT_TIME
+		if shake > 0.0:
+			var k := shake * shake * 0.0025
+			position = _base_pos + Vector3(_rng.randf_range(-k, k), _rng.randf_range(-k, k) * 0.4, _rng.randf_range(-k, k))
+		else:
+			position = _base_pos
+		var away := sim.state == PitSim.State.AWAY
+		ball.visible = not away
+		ball.position = Vector3(sim.pos.x, sim.y, sim.pos.y)
+		var v := Vector3(sim.vel.x, 0.0, sim.vel.y)
+		if v.length() > 1e-5:
+			var axis := Vector3(v.z, 0.0, -v.x).normalized()
+			_spin = Basis(axis, v.length() / PitSim.BALL_R * delta) * _spin
+			_spin = _spin.orthonormalized()
+		ball.basis = _spin
+		_hold_ring.visible = sim.state == PitSim.State.HOLD and sim.hold_left > 0.0
+		if _hold_ring.visible:
+			var p := 1.0 + 0.15 * sin(_t * 12.0)
+			_hold_ring.position = Vector3(sim.pos.x, 0.0006, sim.pos.y)
+			_hold_ring.scale = Vector3(p, 0.3, p)
+	var seen := {}
+	for row: Array in rivals:
+		var id: int = row[0]
+		seen[id] = true
+		var g: MeshInstance3D = _ghosts.get(id)
+		if g == null:
+			g = _make_ghost(row[3])
+			_ghosts[id] = g
+		var st: int = row[2]
+		g.visible = st != PitSim.State.AWAY and st != PitSim.State.DONE
+		var target := Vector3((row[1] as Vector2).x, float(row[4]), (row[1] as Vector2).y)
+		g.position = target if g.position.distance_to(target) > 0.05 else g.position.lerp(target, minf(1.0, delta * 18.0))
+	for id: int in _ghosts.keys():
+		if not seen.has(id):
+			(_ghosts[id] as Node).queue_free()
+			_ghosts.erase(id)
+
+var _base_pos := Vector3.ZERO
+
+func place(at: Vector3) -> void:
+	_base_pos = at
+	position = at
+
+func _make_ghost(col: Color) -> MeshInstance3D:
+	var g := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = PitSim.BALL_R
+	sm.height = PitSim.BALL_R * 2.0
+	sm.radial_segments = 24
+	sm.rings = 12
+	g.mesh = sm
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(col, 0.42)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.emission_enabled = true
+	m.emission = col
+	m.emission_energy_multiplier = 0.6
+	m.metallic = 0.4
+	m.roughness = 0.25
+	m.rim_enabled = true
+	m.rim = 0.8
+	g.material_override = m
+	g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	board.add_child(g)
+	return g
+
+# --- Materials and meshes ---------------------------------------------------------
+
+static func _wood_params(mat: ShaderMaterial, kind: String) -> void:
+	match kind:
+		"maple":
+			mat.set_shader_parameter("early_color", Color("#e6c99a"))
+			mat.set_shader_parameter("late_color", Color("#c99a62"))
+			mat.set_shader_parameter("ring_freq", 170.0)
+			mat.set_shader_parameter("warp", 1.4)
+			mat.set_shader_parameter("seed", 0.3)
+			mat.set_shader_parameter("coat", 0.7)
+			mat.set_shader_parameter("roughness_base", 0.38)
+		"wall":
+			mat.set_shader_parameter("early_color", Color("#d9b47c"))
+			mat.set_shader_parameter("late_color", Color("#a8743f"))
+			mat.set_shader_parameter("ring_freq", 260.0)
+			mat.set_shader_parameter("warp", 1.0)
+			mat.set_shader_parameter("seed", 2.7)
+			mat.set_shader_parameter("coat", 0.5)
+			mat.set_shader_parameter("roughness_base", 0.45)
+		"walnut":
+			mat.set_shader_parameter("early_color", Color("#5e3a22"))
+			mat.set_shader_parameter("late_color", Color("#2e1a0e"))
+			mat.set_shader_parameter("ring_freq", 120.0)
+			mat.set_shader_parameter("warp", 2.2)
+			mat.set_shader_parameter("seed", 5.1)
+			mat.set_shader_parameter("coat", 0.8)
+			mat.set_shader_parameter("roughness_base", 0.34)
+		"table":
+			mat.set_shader_parameter("early_color", Color("#4d3420"))
+			mat.set_shader_parameter("late_color", Color("#2b1b10"))
+			mat.set_shader_parameter("ring_freq", 45.0)
+			mat.set_shader_parameter("warp", 2.6)
+			mat.set_shader_parameter("streak", 0.14)
+			mat.set_shader_parameter("seed", 8.4)
+			mat.set_shader_parameter("coat", 0.3)
+			mat.set_shader_parameter("roughness_base", 0.55)
+
+static func _wood(kind: String) -> ShaderMaterial:
+	if not _mats.has(kind):
+		var mat := ShaderMaterial.new()
+		mat.shader = WOOD
+		_wood_params(mat, kind)
+		_mats[kind] = mat
+	return _mats[kind]
+
+static var _font: FontVariation
+
+## Bold upright numbers for the badges (no UiTheme here: tests run this
+## without autoloads).
+static func _badge_font() -> Font:
+	if _font == null:
+		_font = FontVariation.new()
+		_font.base_font = ThemeDB.fallback_font
+		_font.variation_embolden = 1.1
+	return _font
+
+static func table_material() -> ShaderMaterial:
+	return _wood("table")
+
+static func _steel() -> StandardMaterial3D:
+	if not _mats.has("steel"):
+		var m := StandardMaterial3D.new()
+		m.albedo_color = Color(0.86, 0.87, 0.9)
+		m.metallic = 1.0
+		m.roughness = 0.07
+		m.metallic_specular = 0.6
+		_mats["steel"] = m
+	return _mats["steel"]
+
+static func _brass() -> StandardMaterial3D:
+	if not _mats.has("brass"):
+		var m := StandardMaterial3D.new()
+		m.albedo_color = Color(0.8, 0.6, 0.3)
+		m.metallic = 1.0
+		m.roughness = 0.3
+		_mats["brass"] = m
+	return _mats["brass"]
+
+static func _felt() -> StandardMaterial3D:
+	if not _mats.has("felt"):
+		var m := StandardMaterial3D.new()
+		m.albedo_color = Color("#1c3a2a")
+		m.roughness = 1.0
+		_mats["felt"] = m
+	return _mats["felt"]
+
+## Wall cells merged into rectangles (runs along rows, stacked down while
+## the same run repeats), each a box WALL_H tall. Cached per maze.
+static func _wall_mesh(m: PitMaze) -> ArrayMesh:
+	if _wall_meshes.has(m.id):
+		return _wall_meshes[m.id]
+	var rects: Array = []  # [c0, c1, r0, r1]
+	var open := {}
+	for r in range(PitMaze.ROWS):
+		var runs := {}
+		var c := 0
+		while c < PitMaze.COLS:
+			if m.is_wall(c, r):
+				var c0 := c
+				while c < PitMaze.COLS and m.is_wall(c, r):
+					c += 1
+				runs[Vector2i(c0, c - 1)] = true
+			else:
+				c += 1
+		var next_open := {}
+		for key: Vector2i in runs:
+			if open.has(key):
+				var rect: Array = open[key]
+				rect[3] = r
+				next_open[key] = rect
+			else:
+				var rect := [key.x, key.y, r, r]
+				rects.append(rect)
+				next_open[key] = rect
+		open = next_open
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for rect: Array in rects:
+		var lo := Vector3(int(rect[0]) * PitMaze.CELL - PitMaze.W * 0.5, 0.0, int(rect[2]) * PitMaze.CELL - PitMaze.H * 0.5)
+		var hi := Vector3((int(rect[1]) + 1) * PitMaze.CELL - PitMaze.W * 0.5, PitMaze.WALL_H, (int(rect[3]) + 1) * PitMaze.CELL - PitMaze.H * 0.5)
+		_add_box(st, lo, hi)
+	st.generate_tangents()
+	var mesh := st.commit()
+	_wall_meshes[m.id] = mesh
+	return mesh
+
+## An axis-aligned box (no bottom face unless asked) with UVs from x/z.
+static func _add_box(st: SurfaceTool, lo: Vector3, hi: Vector3, bottom := false) -> void:
+	var faces: Array = [
+		[Vector3.UP, [Vector3(lo.x, hi.y, lo.z), Vector3(hi.x, hi.y, lo.z), Vector3(hi.x, hi.y, hi.z), Vector3(lo.x, hi.y, hi.z)]],
+		[Vector3.BACK, [Vector3(lo.x, lo.y, hi.z), Vector3(lo.x, hi.y, hi.z), Vector3(hi.x, hi.y, hi.z), Vector3(hi.x, lo.y, hi.z)]],
+		[Vector3.FORWARD, [Vector3(hi.x, lo.y, lo.z), Vector3(hi.x, hi.y, lo.z), Vector3(lo.x, hi.y, lo.z), Vector3(lo.x, lo.y, lo.z)]],
+		[Vector3.RIGHT, [Vector3(hi.x, lo.y, hi.z), Vector3(hi.x, hi.y, hi.z), Vector3(hi.x, hi.y, lo.z), Vector3(hi.x, lo.y, lo.z)]],
+		[Vector3.LEFT, [Vector3(lo.x, lo.y, lo.z), Vector3(lo.x, hi.y, lo.z), Vector3(lo.x, hi.y, hi.z), Vector3(lo.x, lo.y, hi.z)]],
+	]
+	if bottom:
+		faces.append([Vector3.DOWN, [Vector3(lo.x, lo.y, hi.z), Vector3(hi.x, lo.y, hi.z), Vector3(hi.x, lo.y, lo.z), Vector3(lo.x, lo.y, lo.z)]])
+	for f: Array in faces:
+		var nrm: Vector3 = f[0]
+		var q: Array = f[1]
+		for idx: int in [0, 1, 2, 0, 2, 3]:
+			var v: Vector3 = q[idx]
+			st.set_normal(nrm)
+			st.set_uv(Vector2(v.x + v.y, v.z + v.y) * 8.0)
+			st.add_vertex(v)
+
+# --- Ink: the burnt path line, hole rings, badges ---------------------------------
+
+static func _ink_texture(m: PitMaze) -> ImageTexture:
+	if _ink.has(m.id):
+		return _ink[m.id]
+	var w := int(PitMaze.W * INK_PX)
+	var h := int(PitMaze.H * INK_PX)
+	var img := Image.create(w, h, true, Image.FORMAT_RGBA8)
+	img.fill(Color(0.16, 0.08, 0.04, 0.0))
+	var burnt := Color(0.2, 0.09, 0.03)
+	# The path: a thin burnt line with small dots every 6 mm.
+	for i in range(m.path.size() - 1):
+		_line(img, m.path[i], m.path[i + 1], 0.00045, burnt, 0.55)
+	var s := 0.0
+	while s < m.length:
+		_disc(img, m.point_at(s), 0.0009, burnt, 0.6)
+		s += 0.006
+	# Scorched rims and a fine ring round every hole.
+	for i in range(m.holes.size() - 1):
+		_ring(img, m.holes[i], PitMaze.HOLE_R, PitMaze.HOLE_R + 0.0016, burnt, 0.75, true)
+		_ring(img, m.holes[i], PitMaze.HOLE_R + 0.0026, PitMaze.HOLE_R + 0.0032, burnt, 0.7)
+	# The goal: a target of rings.
+	for k in range(4):
+		var r0 := PitMaze.HOLE_R + 0.004 + k * 0.0032
+		_ring(img, m.goal, r0, r0 + 0.0012, Color("#1f4a33") if k % 2 == 0 else burnt, 0.75)
+	# Checkpoint badges: enamel discs with a cream ring.
+	for c in m.checkpoints:
+		_disc(img, c, 0.0072, ENAMEL, 0.95)
+		_ring(img, c, 0.0072, 0.0082, CREAM, 0.95)
+		_ring(img, c, 0.0082, 0.0089, burnt, 0.8)
+	# Start: a burnt ring.
+	_ring(img, m.start, 0.0068, 0.0078, burnt, 0.8)
+	img.generate_mipmaps()
+	var tex := ImageTexture.create_from_image(img)
+	_ink[m.id] = tex
+	return tex
+
+static func _px(p: Vector2) -> Vector2:
+	return Vector2((p.x + PitMaze.W * 0.5) * INK_PX, (p.y + PitMaze.H * 0.5) * INK_PX)
+
+static func _blend(img: Image, x: int, y: int, col: Color, a: float) -> void:
+	if x < 0 or y < 0 or x >= img.get_width() or y >= img.get_height() or a <= 0.0:
+		return
+	var d := img.get_pixel(x, y)
+	var out_a := a + d.a * (1.0 - a)
+	var rgb := (Color(col.r, col.g, col.b) * a + Color(d.r, d.g, d.b) * d.a * (1.0 - a)) * (1.0 / maxf(out_a, 1e-4))
+	img.set_pixel(x, y, Color(rgb.r, rgb.g, rgb.b, out_a))
+
+static func _line(img: Image, a: Vector2, b: Vector2, half_w: float, col: Color, alpha: float) -> void:
+	var pa := _px(a)
+	var pb := _px(b)
+	var hw := half_w * INK_PX
+	var lo := pa.min(pb) - Vector2(hw + 2, hw + 2)
+	var hi := pa.max(pb) + Vector2(hw + 2, hw + 2)
+	var ab := pb - pa
+	var len2 := maxf(ab.length_squared(), 1e-6)
+	for y in range(int(lo.y), int(hi.y) + 1):
+		for x in range(int(lo.x), int(hi.x) + 1):
+			var p := Vector2(x + 0.5, y + 0.5)
+			var t := clampf((p - pa).dot(ab) / len2, 0.0, 1.0)
+			var d := p.distance_to(pa + ab * t)
+			var k := clampf(hw + 0.5 - d, 0.0, 1.0)
+			if k > 0.0:
+				_blend(img, x, y, col, alpha * k)
+
+static func _disc(img: Image, c: Vector2, r: float, col: Color, alpha: float) -> void:
+	_ring(img, c, 0.0, r, col, alpha)
+
+## A ring from r0 to r1 (metres); `fade` fades it out toward r1 (scorch).
+static func _ring(img: Image, c: Vector2, r0: float, r1: float, col: Color, alpha: float, fade := false) -> void:
+	var pc := _px(c)
+	var a := r0 * INK_PX
+	var b := r1 * INK_PX
+	for y in range(int(pc.y - b - 2), int(pc.y + b + 3)):
+		for x in range(int(pc.x - b - 2), int(pc.x + b + 3)):
+			var d := Vector2(x + 0.5, y + 0.5).distance_to(pc)
+			var k := clampf(d - a + 0.5, 0.0, 1.0) * clampf(b + 0.5 - d, 0.0, 1.0)
+			if fade and b > a:
+				k *= 1.0 - clampf((d - a) / (b - a), 0.0, 1.0)
+			if k > 0.0:
+				_blend(img, x, y, col, alpha * k)

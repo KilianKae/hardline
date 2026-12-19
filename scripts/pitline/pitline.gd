@@ -1,0 +1,635 @@
+extends Node3D
+## The Pitline scene, the same on every peer (scenes/pitline.tscn). Every
+## player has a board of their own; this peer simulates its own balls (its
+## player, and on the host its couch guests and bots) at 240 Hz, reports
+## them 20 times a second and claims checkpoints and the finish. The host's
+## PitServer receives all of it through the Net loopback. Rivals appear on
+## every board as ghost balls (from the host's M_SNAP) and in the HUD's
+## progress bars. Split screen puts each local board in its own pane.
+
+const MENU := "res://scenes/pitline_menu.tscn"
+const STATE_INTERVAL := 0.05
+const BOARD_SPACING := 0.75
+const SNAP_DELAY := 0.1
+
+var server: PitServer
+var setup := {}
+var maze: PitMaze
+var phase := PitServer.Phase.WARMUP
+var phase_left := 0.0
+var roster := {}  # id -> {name, color, bot, wins}
+var locals: Array[PitLocal] = []
+var bots := {}    # host: id -> PitBot (its sim is bot.sim)
+## Rival balls from the snapshots: id -> {pos, prev, t, state, progress, cp}.
+var ghosts := {}
+var results: Array = []
+var match_over := false
+var paused := false
+var hud: PitHud
+var _stage: Node3D
+var _state_in := 0.0
+var _seq := 0
+var _panes: Array = []
+var _roll_players: Array[AudioStreamPlayer] = []
+var _clock_offset := 0.0
+var _beeped := -1
+# Test-run counters (the --quit-after summary).
+var _elapsed := 0.0
+var _snaps := 0
+var _cps_seen := 0
+var _finishes_seen := 0
+var _rounds_seen := 0
+var _resets_seen := 0
+
+func _ready() -> void:
+	PitConfig.ensure()
+	Settings.last_game = "pitline"
+	if not Net.active():
+		Net.host_lan(Settings.port)
+	if Net.is_host():
+		server = PitServer.new(self)
+		setup = server.setup
+		phase = server.phase
+		phase_left = server.left
+	else:
+		_take_welcome(Net.welcome_state)
+	_make_locals()
+	_stage = Node3D.new()
+	add_child(_stage)
+	PitStage.build(_stage, Vector2(maxf(3.0, BOARD_SPACING * locals.size() + 2.0), 2.0))
+	hud = PitHud.new()
+	hud.game = self
+	add_child(hud)
+	_build_world(str(setup.get("maze", PitMazes.ORDER[0])))
+	_build_views()
+	Audio.play_music("pit_loop")
+	Input.mouse_mode = Input.MOUSE_MODE_HIDDEN
+	Net.message.connect(_on_message)
+	Net.bot_message.connect(_on_bot_message)
+	Net.session_ended.connect(_on_session_ended)
+	Net.peer_gone.connect(_on_peer_gone)
+	if server != null:
+		var names := PackedStringArray()
+		for i in range(1, locals.size()):
+			names.append("Player %d" % (i + 1))
+		var ids: Array = server.add_local(Net.local_id, Settings.player_name, names)
+		for i in range(ids.size()):
+			locals[i + 1].id = int(ids[i])
+		locals.resize(ids.size() + 1)
+		_lan_tag()
+	if Settings.bot:
+		for lv in locals:
+			lv.autopilot = PitBot.new(lv.sim, 2, 900 + lv.slot)
+	Net.set_dispatch(true)
+	_enter_phase(phase)
+	print("[pitline] %s on %s (%d local player%s)" % ["hosting" if Net.is_host() else "joined", maze.id, locals.size(), "" if locals.size() == 1 else "s"])
+
+func _exit_tree() -> void:
+	Lan.game_tag = ""
+	Lan.game_map = ""
+	Net.set_dispatch(false)
+	for p in _roll_players:
+		p.stop()
+		p.stream = null
+
+func _lan_tag() -> void:
+	if Net.is_host():
+		Lan.game_tag = "pitline"
+		Lan.game_map = maze.id
+
+## P1, and on a couch host the guests (PitConfig.couch, 2-4 devices).
+func _make_locals() -> void:
+	locals.clear()
+	var devices := PitConfig.couch
+	if Net.is_host() and devices.size() >= 2:
+		for i in range(mini(devices.size(), 4)):
+			locals.append(PitLocal.new(i, devices[i]))
+	else:
+		locals.append(PitLocal.new(0, ""))
+	locals[0].id = Net.local_id
+
+func is_split() -> bool:
+	return locals.size() > 1
+
+func local_by_id(id: int) -> PitLocal:
+	for lv in locals:
+		if lv.id == id:
+			return lv
+	return null
+
+func is_local(id: int) -> bool:
+	return local_by_id(id) != null
+
+func color_of(id: int) -> Color:
+	var r: Dictionary = roster.get(id, {})
+	return Player.COLORS[clampi(int(r.get("color", 0)), 0, Player.COLORS.size() - 1)]
+
+func name_of(id: int) -> String:
+	return str(roster.get(id, {}).get("name", "?"))
+
+# --- World ------------------------------------------------------------------------
+
+func _build_world(id: String) -> void:
+	maze = PitMazes.get_maze(id)
+	for lv in locals:
+		if lv.view != null:
+			lv.view.queue_free()
+		lv.sim = PitSim.new(maze, 31 + lv.slot)
+		if lv.autopilot != null:
+			lv.autopilot = PitBot.new(lv.sim, 2, 900 + lv.slot)
+		lv.view = PitBoardView.new()
+		_stage.add_child(lv.view)
+		lv.view.place(Vector3(lv.slot * BOARD_SPACING, 0.0, 0.0))
+		lv.view.build(maze, color_of(lv.id) if roster.has(lv.id) else Player.COLORS[lv.slot])
+		lv.level_knobs()
+	var round_seed := int(setup.get("round", 1)) * 131 + int(setup.get("match", 1)) * 7919
+	for id2: int in bots:
+		var b: PitBot = bots[id2]
+		bots[id2] = PitBot.new(PitSim.new(maze, id2 + round_seed), b.skill, id2 * 7 + round_seed)
+	ghosts.clear()
+	_lan_tag()
+
+## The host moves everyone to the next maze (PitServer calls this; clients
+## follow M_SETUP).
+func change_maze(id: String) -> void:
+	if maze == null or id != maze.id:
+		_build_world(id)
+		_recolor()
+	hud.maze_changed()
+
+func _recolor() -> void:
+	for lv in locals:
+		if roster.has(lv.id) and lv.view != null:
+			lv.view.build(maze, color_of(lv.id))
+
+func _build_views() -> void:
+	if not is_split():
+		var cam := _make_camera(locals[0])
+		add_child(cam)
+		cam.make_current()
+		hud.attach(locals[0], null)
+		return
+	var layer := CanvasLayer.new()
+	layer.layer = 1
+	add_child(layer)
+	var root := Control.new()
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(root)
+	for lv in locals:
+		var cont := SubViewportContainer.new()
+		cont.stretch = true
+		cont.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		root.add_child(cont)
+		var svp := SubViewport.new()
+		svp.gui_disable_input = true
+		svp.handle_input_locally = false
+		svp.msaa_3d = Viewport.MSAA_4X
+		cont.add_child(svp)
+		var cam := _make_camera(lv)
+		svp.add_child(cam)
+		cam.make_current()
+		var hl := CanvasLayer.new()
+		hl.layer = 10
+		svp.add_child(hl)
+		var canvas := hud.make_pane(lv)
+		hl.add_child(canvas)
+		_panes.append([cont, svp, canvas])
+	hud.attach(null, root)
+	_layout_panes()
+	get_viewport().size_changed.connect(_layout_panes)
+
+func _make_camera(lv: PitLocal) -> Camera3D:
+	var cam := Camera3D.new()
+	cam.fov = 34.0 if not is_split() else 38.0
+	var at := Vector3(lv.slot * BOARD_SPACING, 0.0, 0.0)
+	var eye := at + (Vector3(0.0, 0.47, 0.37) if locals.size() != 2 else Vector3(0.0, 0.62, 0.36))
+	cam.position = eye
+	cam.basis = Basis.looking_at(at + Vector3(0, -0.01, 0.012) - eye)
+	lv.camera = cam
+	return cam
+
+static func pane_rects(n: int, sz: Vector2) -> Array[Rect2]:
+	var g := 3.0
+	var out: Array[Rect2] = []
+	var hw := (sz.x - g) * 0.5
+	var hh := (sz.y - g) * 0.5
+	if n == 2:
+		out.append(Rect2(0, 0, hw, sz.y))
+		out.append(Rect2(hw + g, 0, hw, sz.y))
+	else:
+		for i in range(4):
+			out.append(Rect2((i % 2) * (hw + g), (i / 2) * (hh + g), hw, hh))
+	return out
+
+func _layout_panes() -> void:
+	var sz := get_viewport().get_visible_rect().size
+	var rects := pane_rects(locals.size(), sz)
+	for i in range(_panes.size()):
+		var cont: SubViewportContainer = _panes[i][0]
+		cont.position = rects[i].position
+		cont.size = rects[i].size
+		var canvas: Control = _panes[i][2]
+		canvas.size = rects[i].size
+
+# --- Simulation -----------------------------------------------------------------------
+
+func _physics_process(delta: float) -> void:
+	for lv in locals:
+		var inp := Vector2.ZERO if paused and lv.autopilot == null else lv.read(delta)
+		if phase == PitServer.Phase.RESULTS and lv.autopilot == null:
+			inp = Vector2.ZERO
+		lv.sim.input = inp
+		lv.sim.advance(delta)
+		_events(lv.id, lv.sim, lv)
+	for id: int in bots:
+		var b: PitBot = bots[id]
+		b.sim.input = b.drive(delta) if phase != PitServer.Phase.RESULTS else Vector2.ZERO
+		b.sim.advance(delta)
+		_events(id, b.sim, null)
+	_state_in -= delta
+	if _state_in <= 0.0:
+		_state_in += STATE_INTERVAL
+		_seq += 1
+		for lv in locals:
+			_send(lv.id, _state_msg(lv.sim), false)
+		for id: int in bots:
+			_send(id, _state_msg((bots[id] as PitBot).sim), false)
+	if server != null:
+		server.tick(delta)
+		_sync_bots()
+
+func _state_msg(s: PitSim) -> Array:
+	return [Proto.M_STATE, _seq, s.pos, s.tilt, int(s.state), s.progress()]
+
+## P1 talks to the host directly; guests and bots through the loopback.
+func _send(id: int, msg: Array, reliable := true) -> void:
+	if id == Net.local_id:
+		Net.send_to_host(msg, reliable)
+	else:
+		Net.send_from(id, msg, reliable)
+
+## Claims and sounds from a sim's events.
+func _events(id: int, s: PitSim, lv: PitLocal) -> void:
+	var racing := phase == PitServer.Phase.RACE and s.running
+	for e: Array in s.events:
+		match e[0]:
+			"cp":
+				if racing:
+					_send(id, [Proto.M_CHECK, int(e[1]), float(e[2])])
+				if lv != null:
+					Audio.flat("pit_check", -4.0, 0.0, 1.0 + 0.06 * int(e[1]))
+					lv.cp_flash = 1.0
+			"finish":
+				if racing:
+					_send(id, [Proto.M_FINISH, float(e[1])])
+				if lv != null:
+					Audio.flat("pit_goal", -2.0)
+			"sink":
+				if lv != null:
+					Audio.flat("pit_drop", -3.0, 0.05)
+			"fall":
+				_send(id, [Proto.M_FALL, int(e[1])])
+				if lv != null:
+					lv.fall_flash = 1.0
+					hud.big_for(lv, "MISSED A CHECKPOINT" if bool(e[2]) else "IN THE HOLE", UiTheme.ACCENT, 1.4)
+			"respawn":
+				if lv != null:
+					Audio.flat("pit_place", -6.0, 0.05)
+			"wall":
+				if lv != null:
+					var v := float(e[1])
+					Audio.flat("pit_clack", clampf(-26.0 + 40.0 * v, -26.0, 0.0), 0.12, clampf(0.9 + v, 0.9, 1.3))
+			"rim":
+				if lv != null:
+					Audio.flat("pit_rim", clampf(-20.0 + 40.0 * float(e[1]), -20.0, -2.0), 0.1)
+			"land":
+				if lv != null:
+					Audio.flat("pit_clack", -18.0, 0.2, 1.4)
+	s.events.clear()
+
+## Host: bot sims follow the roster (a bot that joined gets a board).
+func _sync_bots() -> void:
+	for r: PitServer.Rec in server.players.values():
+		if r.bot and not bots.has(r.id):
+			var s := PitSim.new(maze, r.id)
+			var b := PitBot.new(s, PitConfig.skill, r.id * 7 + 1)
+			bots[r.id] = b
+			_prime(s)
+	for id: int in bots.keys():
+		if not server.players.has(id):
+			bots.erase(id)
+
+## A new sim joins whatever phase it is.
+func _prime(s: PitSim) -> void:
+	match phase:
+		PitServer.Phase.WARMUP: s.practice()
+		PitServer.Phase.COUNTDOWN, PitServer.Phase.RESULTS: s.reset()
+		PitServer.Phase.RACE: s.reset()
+
+func all_sims() -> Array:
+	var out: Array = []
+	for lv in locals:
+		out.append(lv.sim)
+	for b: PitBot in bots.values():
+		out.append(b.sim)
+	return out
+
+func _enter_phase(p: int) -> void:
+	var old := phase
+	phase = p as PitServer.Phase
+	match phase:
+		PitServer.Phase.WARMUP:
+			for s: PitSim in all_sims():
+				if s.state == PitSim.State.HOLD and s.hold_left < 0.0:
+					s.practice()
+		PitServer.Phase.COUNTDOWN:
+			results.clear()
+			_beeped = -1
+			for s: PitSim in all_sims():
+				s.reset()
+			for lv in locals:
+				lv.level_knobs()
+				lv.finish_text = ""
+				lv.new_best = false
+			hud.round_starting()
+		PitServer.Phase.RACE:
+			for s: PitSim in all_sims():
+				s.release()
+			if old != PitServer.Phase.RACE:
+				Audio.flat("go", -4.0)
+				for lv in locals:
+					hud.big_for(lv, "ROLL!", UiTheme.ACCENT_2, 0.9)
+		PitServer.Phase.RESULTS:
+			pass
+
+func _process(delta: float) -> void:
+	_elapsed += delta
+	if Settings.quit_after > 0.0 and _elapsed >= Settings.quit_after:
+		_quit_summary()
+	phase_left = maxf(0.0, phase_left - delta)
+	if phase == PitServer.Phase.COUNTDOWN:
+		var n := int(ceil(phase_left))
+		if n != _beeped and n >= 1 and n <= 3:
+			_beeped = n
+			Audio.flat("countdown", -5.0)
+	var t := Net.now()
+	for lv in locals:
+		lv.view.sync(lv.sim, delta, _rivals_for(lv.id, t))
+		lv.cp_flash = maxf(0.0, lv.cp_flash - delta * 1.5)
+		lv.fall_flash = maxf(0.0, lv.fall_flash - delta * 1.5)
+	_roll_audio()
+
+## Rows for a board's ghosts: every other player (local ones exactly, the
+## rest from snapshots, interpolated SNAP_DELAY behind).
+func _rivals_for(me: int, t: float) -> Array:
+	var rows: Array = []
+	for lv in locals:
+		if lv.id != me:
+			rows.append([lv.id, lv.sim.pos, int(lv.sim.state), color_of(lv.id), lv.sim.y])
+	for id: int in bots:
+		if id != me:
+			var s: PitSim = (bots[id] as PitBot).sim
+			rows.append([id, s.pos, int(s.state), color_of(id), s.y])
+	for id: int in ghosts:
+		if id == me or is_local(id) or bots.has(id):
+			continue
+		var g: Dictionary = ghosts[id]
+		var k := clampf((t - SNAP_DELAY - float(g.t0)) / maxf(0.001, float(g.t1) - float(g.t0)), 0.0, 1.2)
+		var p: Vector2 = (g.prev as Vector2).lerp(g.pos, k)
+		var y := PitSim.BALL_R if int(g.state) != PitSim.State.SINK else -0.004
+		rows.append([id, p, int(g.state), color_of(id), y])
+	return rows
+
+## Progress rows for the HUD: [id, progress, cp, state, finished_time].
+func standings() -> Array:
+	var out: Array = []
+	for id: int in roster:
+		var pr := 0.0
+		var cp := 0
+		var st := 0
+		var lv := local_by_id(id)
+		if lv != null:
+			pr = lv.sim.progress()
+			cp = lv.sim.cp
+			st = int(lv.sim.state)
+		elif bots.has(id):
+			var s: PitSim = (bots[id] as PitBot).sim
+			pr = s.progress()
+			cp = s.cp
+			st = int(s.state)
+		elif ghosts.has(id):
+			pr = float(ghosts[id].progress)
+			cp = int(ghosts[id].cp)
+			st = int(ghosts[id].state)
+		out.append([id, pr, cp, st, float(roster[id].get("time", 0.0))])
+	out.sort_custom(func(a: Array, b: Array) -> bool:
+		if (float(a[4]) > 0.0) != (float(b[4]) > 0.0):
+			return float(a[4]) > 0.0
+		if float(a[4]) > 0.0:
+			return float(a[4]) < float(b[4])
+		return float(a[1]) > float(b[1]))
+	return out
+
+func _roll_audio() -> void:
+	while _roll_players.size() < locals.size():
+		var p := AudioStreamPlayer.new()
+		p.bus = "SFX"
+		p.stream = Audio.streams.get("pit_roll_loop")
+		p.volume_db = -60.0
+		add_child(p)
+		if p.stream != null:
+			p.play()
+		_roll_players.append(p)
+	for i in range(locals.size()):
+		var s := locals[i].sim
+		var p := _roll_players[i]
+		var v := s.speed() if s.state == PitSim.State.ROLL and s.on_floor else 0.0
+		var target := -60.0 if v < 0.004 else clampf(-30.0 + 30.0 * sqrt(v / 0.4), -30.0, -4.0) - (3.0 if is_split() else 0.0)
+		p.volume_db = lerpf(p.volume_db, target, 0.3)
+		p.pitch_scale = clampf(0.7 + v * 1.4, 0.7, 1.6)
+
+# --- Messages ----------------------------------------------------------------------------
+
+func _take_welcome(state: Dictionary) -> void:
+	setup = state.get("setup", setup)
+	phase = int(state.get("phase", 0)) as PitServer.Phase
+	phase_left = float(state.get("left", 0.0))
+	for row: Array in state.get("roster", []):
+		roster[int(row[0])] = {"name": str(row[1]), "color": int(row[2]), "bot": bool(row[3]), "wins": int(row[4]), "time": 0.0}
+
+func _on_message(from: int, msg: Array) -> void:
+	var kind: int = msg[0]
+	if server != null and kind in Proto.FROM_CLIENT:
+		server.handle(from, msg)
+		return
+	match kind:
+		Proto.WELCOME:
+			var old := str(setup.get("maze", ""))
+			_take_welcome(msg[3])
+			if str(setup.get("maze", "")) != maze.id or old != maze.id:
+				change_maze(str(setup.maze))
+			_recolor()
+			_enter_phase(phase)
+			Net.send_to_host([Proto.LOOK, Settings.color_pref, 0])
+			hud.rebuild()
+		Proto.JOINED:
+			var id := int(msg[1])
+			roster[id] = {"name": str(msg[2]), "color": int(msg[3]), "bot": bool(msg[4]), "wins": 0, "time": 0.0}
+			if is_local(id):
+				_recolor()
+			if not bool(msg[4]) and not is_local(id):
+				hud.feed("%s joined" % str(msg[2]), color_of(id))
+			hud.rebuild()
+		Proto.LEFT:
+			var id := int(msg[1])
+			if roster.has(id) and not bool(roster[id].bot):
+				hud.feed("%s left" % name_of(id), UiTheme.MUTED)
+			roster.erase(id)
+			ghosts.erase(id)
+			hud.rebuild()
+		Proto.LOOK_SET:
+			var id := int(msg[1])
+			if roster.has(id):
+				roster[id].color = int(msg[2])
+				if is_local(id):
+					_recolor()
+		Proto.M_SNAP: _on_snap(msg)
+		Proto.M_FLOW:
+			phase_left = float(msg[2])
+			if int(msg[1]) != int(phase) or int(msg[1]) == PitServer.Phase.COUNTDOWN:
+				_enter_phase(int(msg[1]))
+		Proto.M_SETUP:
+			setup = msg[1]
+			change_maze(str(setup.get("maze", maze.id)))
+		Proto.M_CP:
+			var id := int(msg[1])
+			var cp := int(msg[2])
+			_cps_seen += 1
+			if bool(setup.get("jolts", true)):
+				for s: PitSim in _sims_except(id):
+					s.jolt()
+				if not is_local(id) or is_split():
+					Audio.flat("pit_jolt", -8.0, 0.1)
+			if not is_local(id):
+				hud.feed("%s passed %d" % [name_of(id), cp + 1], color_of(id))
+		Proto.M_FINISHED:
+			var id := int(msg[1])
+			var t := float(msg[2])
+			_finishes_seen += 1
+			if roster.has(id):
+				roster[id].time = t
+			var lv := local_by_id(id)
+			if lv != null:
+				lv.finish_text = PitConfig.time_text(t)
+				lv.new_best = not Settings.bot and PitConfig.record(maze.id, t)
+				hud.big_for(lv, "FINISHED  " + lv.finish_text, UiTheme.ACCENT_2, 2.4)
+			hud.feed("%s finished  %s" % [name_of(id), PitConfig.time_text(t)], color_of(id))
+		Proto.M_RESULTS:
+			results = msg[1]
+			match_over = bool(msg[2])
+			_rounds_seen += 1
+			for row: Array in results:
+				if roster.has(int(row[0])):
+					roster[int(row[0])].wins = int(row[6])
+			hud.show_results()
+			if not results.is_empty() and bool(results[0][7]):
+				var win_id := int(results[0][0])
+				Audio.flat("pit_win" if is_local(win_id) else "pit_round", -3.0)
+			for id: int in roster:
+				roster[id].time = 0.0
+		Proto.M_RESET:
+			var lv := local_by_id(int(msg[1]))
+			_resets_seen += 1
+			if lv != null:
+				lv.sim.put_back(int(msg[2]))
+				hud.big_for(lv, "BACK TO %s" % ("THE START" if int(msg[2]) == 0 else "CHECKPOINT %d" % int(msg[2])), UiTheme.ACCENT, 1.4)
+		Proto.M_FELL:
+			var id := int(msg[1])
+			if not is_local(id) and not bool(roster.get(id, {}).get("bot", false)):
+				hud.feed("%s fell in" % name_of(id), UiTheme.MUTED)
+
+## Host: messages addressed to a couch guest or a bot.
+func _on_bot_message(id: int, msg: Array) -> void:
+	if int(msg[0]) != Proto.M_RESET:
+		return
+	var lv := local_by_id(id)
+	if lv != null:
+		lv.sim.put_back(int(msg[2]))
+	elif bots.has(id):
+		(bots[id] as PitBot).sim.put_back(int(msg[2]))
+
+func _sims_except(id: int) -> Array:
+	var out: Array = []
+	for lv in locals:
+		if lv.id != id:
+			out.append(lv.sim)
+	for bid: int in bots:
+		if bid != id:
+			out.append((bots[bid] as PitBot).sim)
+	return out
+
+func _on_snap(msg: Array) -> void:
+	_snaps += 1
+	var t := Net.now()
+	for row: Array in msg[2]:
+		var id := int(row[0])
+		if is_local(id) or bots.has(id):
+			continue
+		var g: Dictionary = ghosts.get(id, {})
+		var p: Vector2 = row[1]
+		if g.is_empty():
+			g = {"pos": p, "prev": p, "t0": t - 0.05, "t1": t}
+		else:
+			var jump := (g.pos as Vector2).distance_to(p) > 0.05
+			g.prev = p if jump else g.pos
+			g.pos = p
+			g.t0 = g.t1
+			g.t1 = t
+		g.state = int(row[2])
+		g.progress = float(row[3])
+		g.cp = int(row[4])
+		ghosts[id] = g
+
+func _on_peer_gone(id: int) -> void:
+	if server != null:
+		server.remove_player(id)
+
+func _on_session_ended(reason: String) -> void:
+	Settings.menu_notice = reason
+	get_tree().change_scene_to_file.call_deferred(MENU)
+
+func leave_game() -> void:
+	Net.leave()
+	Settings.menu_notice = ""
+	get_tree().change_scene_to_file.call_deferred(MENU)
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("pause"):
+		hud.toggle_pause()
+		get_viewport().set_input_as_handled()
+		return
+	if paused:
+		return
+	if event.is_action_pressed("ui_accept") and server != null and phase == PitServer.Phase.WARMUP and not _is_level_key(event):
+		server.skip_warmup()
+
+## Space and Enter level the board on the keyboard: they never skip the warm-up.
+static func _is_level_key(event: InputEvent) -> bool:
+	var k := event as InputEventKey
+	return k != null and k.physical_keycode in [KEY_SPACE, KEY_ENTER, KEY_KP_ENTER]
+
+func _quit_summary() -> void:
+	Settings.quit_after = 0.0
+	print("[pit-summary] id %d maze %s phase %d snaps %d ghosts %d cps_seen %d finishes_seen %d rounds_seen %d resets %d roster %d locals %d dropped %d fps %d" % [
+		Net.local_id, maze.id, phase, _snaps, ghosts.size(), _cps_seen, _finishes_seen, _rounds_seen, _resets_seen,
+		roster.size(), locals.size(), Net.dropped_messages, Engine.get_frames_per_second()])
+	for lv in locals:
+		print("[pit-local] P%d %s id %d cp %d falls %d state %d progress %.2f" % [lv.slot + 1, lv.device, lv.id, lv.sim.cp, lv.sim.falls, lv.sim.state, lv.sim.progress()])
+	if server != null:
+		print("[pit-host-summary] " + server.summary())
+	Audio.quit_game()
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and server != null:
+		print("[pit-host] ", server.summary())
