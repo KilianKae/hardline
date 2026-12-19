@@ -53,6 +53,9 @@ var _tmp := MarblePhysics.MarbleState.new()
 var _axes: Array = []
 var _elapsed := 0.0
 var _panes: Array = []
+## Three players on split screen: the fourth quarter follows the leader.
+var _watch_cam: MarbleCamera
+var _watch_cont: SubViewportContainer
 var _music_i := 0
 var _roll: Array = []    # per local: AudioStreamPlayer
 # Test stats.
@@ -218,7 +221,8 @@ func _build_views() -> void:
 		svp.handle_input_locally = false
 		cont.add_child(svp)
 		var cam := MarbleCamera.new()
-		cam.view_scale = 1.0 if locals.size() == 2 else 0.75
+		# Two tall panes: a little more course across; quarters: a little closer.
+		cam.view_scale = 1.15 if locals.size() == 2 else 0.8
 		svp.add_child(cam)
 		cam.make_current()
 		lv.camera = cam
@@ -229,6 +233,20 @@ func _build_views() -> void:
 		var pane := hud.make_pane(lv)
 		hl.add_child(pane)
 		_panes.append([cont, svp, pane, k])
+	if locals.size() == 3:
+		_watch_cont = SubViewportContainer.new()
+		_watch_cont.stretch = true
+		_watch_cont.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		root.add_child(_watch_cont)
+		var wvp := SubViewport.new()
+		wvp.world_3d = get_viewport().world_3d
+		wvp.gui_disable_input = true
+		wvp.handle_input_locally = false
+		_watch_cont.add_child(wvp)
+		_watch_cam = MarbleCamera.new()
+		_watch_cam.view_scale = 1.15
+		wvp.add_child(_watch_cam)
+		_watch_cam.make_current()
 	_layout_panes()
 	get_viewport().size_changed.connect(_layout_panes)
 
@@ -243,6 +261,15 @@ func _layout_panes() -> void:
 		cont.size = rects[i].size
 		pane.position = Vector2.ZERO
 		pane.size = rects[i].size / k
+	if _watch_cont != null and rects.size() > 3:
+		_watch_cont.position = rects[3].position
+		_watch_cont.size = rects[3].size
+
+## The leader's quarter on a 3-player split (empty Rect2 otherwise).
+func watch_rect() -> Rect2:
+	if _watch_cont == null:
+		return Rect2()
+	return Rect2(_watch_cont.position, _watch_cont.size)
 
 # --- Simulation ------------------------------------------------------------------------
 
@@ -291,7 +318,7 @@ func _autopilot(lv: MarbleLocal) -> Array:
 		var o := _state_of(id)
 		if o != null:
 			others.append(o)
-	return [_auto.think(st, course, others, P.DT), 0]
+	return [_auto.think(st, course, others, P.DT, _course_clock()), 0]
 
 ## Each local player's own input history (repeated for loss).
 var _sent_by := {}
@@ -325,23 +352,52 @@ func _predict_step(inp: Array) -> void:
 	var k := _seq
 	var t := float(_snap_tick + (k - _snap_ack)) * P.DT
 	P.step(_pred, inp[0], P.DT, course, t, int(inp[1]))
-	_knock_remotes(k)
+	_knock_remotes(k, true)
 	_local_events(locals[0], _pred)
 
+## A knock we predicted on a remote marble, until the host's snapshots
+## include it: the remote is drawn (and knocked again) with this much
+## extra velocity from our seq `kick_seq` on, so a rival you hit flies at
+## once instead of a round trip later.
+const KICK_HOLD := 0.4
+
 ## Our predicted marble against where the others are at our seq `k`.
-func _knock_remotes(k: int) -> void:
+## `live`: a new step (not a replay), so a knock is remembered as a kick.
+func _knock_remotes(k: int, live := false) -> void:
 	for id: int in _remote:
 		var rm: Dictionary = _remote[id]
 		var st: MarblePhysics.MarbleState = rm.st
 		if not st.solid():
 			continue
 		var lead := clampf(float(k - _snap_ack) * P.DT, 0.0, 0.4)
-		_tmp.pos = st.pos + st.vel * lead
-		_tmp.vel = st.vel
+		_tmp.pos = st.pos + st.vel * lead + _kick_offset(rm, k)
+		_tmp.vel = st.vel + (rm.kick_dv as Vector3 if _kicked(rm, k) else Vector3.ZERO)
 		_tmp.fall = -1.0
 		_tmp.ghost = 0.0
 		_tmp.frozen = false
-		P.knock(_pred, _tmp, true)
+		var v0 := _pred.vel
+		var hit := P.knock(_pred, _tmp, true)
+		if hit > 0.0 and live:
+			# Equal masses: the remote gains what we lost.
+			var dv := v0 - _pred.vel
+			dv.y = 0.0
+			rm.kick_dv = (rm.kick_dv as Vector3 if _kicked(rm, k) else Vector3.ZERO) + dv
+			rm.kick_seq = k
+			if hit >= MarbleServer.BUMP_LOUD:
+				# Our own knocks spark now; the host's word on them comes later.
+				rm.fx_at = _elapsed
+				_bump_fx(Net.local_id, id, hit)
+
+## A predicted kick still waiting for the host (its seq is after the last acknowledged input).
+func _kicked(rm: Dictionary, k: int) -> bool:
+	var ks := int(rm.get("kick_seq", -1))
+	return ks >= 0 and ks > _snap_ack and k > ks and float(k - ks) * P.DT < KICK_HOLD
+
+## How far a kick has carried the remote by our seq `k`.
+func _kick_offset(rm: Dictionary, k: int) -> Vector3:
+	if not _kicked(rm, k):
+		return Vector3.ZERO
+	return (rm.kick_dv as Vector3) * (float(k - int(rm.kick_seq)) * P.DT)
 
 func _trim_history() -> void:
 	if _history.size() <= HISTORY_KEEP:
@@ -425,15 +481,30 @@ func _on_message(from: int, msg: Array) -> void:
 			if not is_local_id(id) and balls.has(id):
 				_sound_at("marble_fall", (balls[id] as MarbleBall).position, -8.0)
 		Proto.MB_BUMP:
-			var a: MarbleBall = balls.get(int(msg[1]))
-			var b: MarbleBall = balls.get(int(msg[2]))
-			if a != null and b != null:
-				var mid := (a.position + b.position) * 0.5
-				var speed := float(msg[3])
-				_sound_at("marble_knock", mid, clampf(-14.0 + speed * 1.2, -14.0, 0.0))
-				for lv: MarbleLocal in locals:
-					if (lv.id == a.id or lv.id == b.id) and lv.camera != null:
-						lv.camera.add_trauma(clampf(speed / 30.0, 0.08, 0.4))
+			var ida := int(msg[1])
+			var idb := int(msg[2])
+			# A client already sparked the knocks it predicted itself.
+			if server == null and (ida == Net.local_id or idb == Net.local_id):
+				var other: Dictionary = _remote.get(idb if ida == Net.local_id else ida, {})
+				if _elapsed - float(other.get("fx_at", -10.0)) < 0.6:
+					return
+			_bump_fx(ida, idb, float(msg[3]))
+
+## A knock between two marbles: sound, sparks, flashes, a shake for the players in it.
+func _bump_fx(ida: int, idb: int, speed: float) -> void:
+	var a: MarbleBall = balls.get(ida)
+	var b: MarbleBall = balls.get(idb)
+	if a == null or b == null or not a.visible or not b.visible:
+		return
+	var mid := (a.position + b.position) * 0.5
+	_sound_at("marble_knock", mid, clampf(-14.0 + speed * 1.2, -14.0, 0.0))
+	view.burst(mid, a.color.lerp(b.color, 0.5), speed)
+	var along := b.position - a.position
+	a.hit(speed, along)
+	b.hit(speed, along)
+	for lv: MarbleLocal in locals:
+		if (lv.id == ida or lv.id == idb) and lv.camera != null:
+			lv.camera.add_trauma(clampf(speed / 30.0, 0.08, 0.4))
 
 func _on_welcome(state: Dictionary) -> void:
 	setup = state.get("setup", setup)
@@ -473,7 +544,7 @@ func _on_snap(msg: Array) -> void:
 			continue
 		var rm: Dictionary = _remote.get(id, {})
 		if rm.is_empty():
-			rm = {"st": MarblePhysics.MarbleState.new(), "shown": row[1], "fresh": true}
+			rm = {"st": MarblePhysics.MarbleState.new(), "shown": row[1], "fresh": true, "kick_dv": Vector3.ZERO, "kick_seq": -1}
 			_remote[id] = rm
 		MarbleServer.apply_row(rm.st, row)
 		rm.seq = _seq
@@ -652,6 +723,14 @@ func _process(delta: float) -> void:
 		elif lv.camera != null and course != null:
 			lv.camera.follow(course.grid(0), Vector3.ZERO, false, delta)
 		_roll_sound(i, lv)
+	if _watch_cam != null:
+		var lead := _leader()
+		var lb: MarbleBall = balls.get(lead)
+		var lst := _state_of(lead)
+		if lb != null and lb.visible:
+			_watch_cam.follow(lb.position, lst.vel if lst != null else Vector3.ZERO, lst != null and lst.falling(), delta)
+		elif course != null:
+			_watch_cam.follow(course.grid(0), Vector3.ZERO, false, delta)
 	if is_split():
 		main_camera.global_position = Vector3(0, -1000, 0)
 	if phase == MarbleServer.Phase.COUNTDOWN:
@@ -686,7 +765,7 @@ func _draw_state(id: int, delta: float) -> Array:
 	var st: MarblePhysics.MarbleState = rm.st
 	# Dead reckoning to the present: as far ahead as our own marble runs.
 	var lead := clampf(float(_seq - _snap_ack) * P.DT if _predicting else float(_seq - int(rm.seq)) * P.DT + Net.ping_ms() / 2000.0, 0.0, 0.35)
-	var want := st.pos + st.vel * lead
+	var want := st.pos + st.vel * lead + _kick_offset(rm, _seq)
 	if st.grounded and not st.falling():
 		want.y = maxf(want.y, st.pos.y - 0.2)
 	var shown: Vector3 = rm.shown
@@ -701,13 +780,17 @@ func _draw_state(id: int, delta: float) -> Array:
 func _spectate(lv: MarbleLocal) -> int:
 	if places.has(lv.spectate_id) and balls.has(lv.spectate_id):
 		return lv.spectate_id
+	lv.spectate_id = _leader()
+	return lv.spectate_id
+
+## The marble in first place now (-1: none).
+func _leader() -> int:
 	var best := -1
 	var bp := 99
 	for id: int in places:
 		if int(places[id]) < bp and balls.has(id):
 			bp = int(places[id])
 			best = id
-	lv.spectate_id = best
 	return best
 
 func spectate_name(lv: MarbleLocal) -> String:

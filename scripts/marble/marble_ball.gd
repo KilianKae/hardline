@@ -12,6 +12,7 @@ render_mode blend_mix, cull_back;
 uniform vec4 base : source_color = vec4(1.0, 0.3, 0.2, 1.0);
 uniform int pattern = 0;
 uniform float ghost = 0.0;
+uniform float flash = 0.0;
 varying vec3 n_obj;
 void vertex() {
 	n_obj = normalize(VERTEX);
@@ -40,11 +41,12 @@ void fragment() {
 		a = 0.55 + 0.35 * core;
 	}
 	float fres = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
+	c = mix(c, vec3(1.0), flash * 0.45);
 	ALBEDO = c;
 	ROUGHNESS = 0.12;
 	METALLIC = 0.05;
 	SPECULAR = 0.8;
-	EMISSION = c * 0.06 + vec3(fres * 0.25);
+	EMISSION = c * 0.06 + vec3(fres * 0.25) + vec3(flash * 0.5);
 	ALPHA = a * (1.0 - ghost * 0.55);
 }
 """
@@ -64,6 +66,10 @@ var _tag: Label3D
 var _ring: MeshInstance3D
 var _marker: Label3D
 var _t := 0.0
+var _flash := 0.0
+## Squash on a knock: the axis it was hit along and how much.
+var _squash_dir := Vector3.RIGHT
+var _squash := 0.0
 
 func setup(p_id: int, p_name: String, col: int, pat: int, slot := -1) -> MarbleBall:
 	id = p_id
@@ -146,6 +152,15 @@ func show_tag(on: bool) -> void:
 	if _marker != null and on:
 		_tag.position.y = 1.45
 
+## A knock: a white flash and a quick squash along `along` (world).
+func hit(power: float, along: Vector3) -> void:
+	# Soft bumps barely glint; a real slam flashes white.
+	_flash = maxf(_flash, clampf((power - 2.0) / 7.0, 0.12, 0.9))
+	var a := Vector3(along.x, 0.0, along.z)
+	if a.length() > 0.01:
+		_squash_dir = a.normalized()
+		_squash = clampf(power / 30.0, 0.08, 0.22)
+
 ## Draws the marble at `pos` rolling with `vel` (horizontal roll only).
 func show_state(pos: Vector3, vel: Vector3, ghost: float, falling: bool, dt: float) -> void:
 	_t += dt
@@ -159,6 +174,17 @@ func show_state(pos: Vector3, vel: Vector3, ghost: float, falling: bool, dt: flo
 	if ghost > 0.0:
 		blink = 0.5 + 0.5 * sin(_t * 24.0)
 	_mat.set_shader_parameter("ghost", blink)
+	_flash = maxf(0.0, _flash - dt * 6.0)
+	_mat.set_shader_parameter("flash", _flash)
+	# The squash rides on this node's scale (the mesh keeps its roll).
+	_squash = maxf(0.0, _squash - dt * 1.6)
+	if _squash > 0.001:
+		var d := _squash_dir
+		var side := Vector3.UP.cross(d).normalized()
+		var sq := Basis(d, Vector3.UP, side) * Basis.from_scale(Vector3(1.0 - _squash, 1.0 + _squash * 0.4, 1.0 + _squash * 0.5)) * Basis(d, Vector3.UP, side).transposed()
+		_mesh.transform.basis = sq * _mesh.basis.orthonormalized()
+	else:
+		_mesh.basis = _mesh.basis.orthonormalized()
 	if _ring != null:
 		_ring.visible = not falling
 		_ring.global_position = pos + Vector3(0, -MarblePhysics.RADIUS + 0.04, 0)

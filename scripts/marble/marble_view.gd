@@ -76,6 +76,57 @@ func mark_passed(cp: int) -> void:
 		(banner.material_override as StandardMaterial3D).albedo_color = col
 		(banner.material_override as StandardMaterial3D).emission = col * 0.5
 
+## A knock: a shock ring on the ground and a spray of sparks at `at`,
+## bigger for harder knocks (`power`: closing speed, m/s).
+func burst(at: Vector3, col: Color, power: float) -> void:
+	var k := clampf((power - 2.0) / 8.0, 0.15, 1.0)
+	var ring := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = 0.40
+	tm.outer_radius = 0.5
+	tm.rings = 24
+	tm.ring_segments = 6
+	ring.mesh = tm
+	var rm := StandardMaterial3D.new()
+	rm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	rm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	rm.albedo_color = Color(col.lightened(0.45), 0.95)
+	ring.material_override = rm
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(ring)
+	ring.position = at - Vector3(0, MarblePhysics.RADIUS * 0.6, 0)
+	var life := 0.28 + 0.12 * k
+	var tw := ring.create_tween().set_parallel()
+	tw.tween_property(ring, "scale", Vector3.ONE * (1.8 + 2.6 * k), life).from(Vector3.ONE * 0.6).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	tw.tween_property(rm, "albedo_color:a", 0.0, life).set_ease(Tween.EASE_IN)
+	tw.chain().tween_callback(ring.queue_free)
+	var sparks := CPUParticles3D.new()
+	sparks.one_shot = true
+	sparks.explosiveness = 1.0
+	sparks.amount = 6 + int(12 * k)
+	sparks.lifetime = 0.5
+	var sm := SphereMesh.new()
+	sm.radius = 0.06
+	sm.height = 0.12
+	sm.radial_segments = 6
+	sm.rings = 3
+	var spm := StandardMaterial3D.new()
+	spm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	spm.albedo_color = Color(1.0, 0.95, 0.75).lerp(col, 0.25)
+	sm.material = spm
+	sparks.mesh = sm
+	sparks.direction = Vector3.UP
+	sparks.spread = 75.0
+	sparks.initial_velocity_min = 2.5 + 3.0 * k
+	sparks.initial_velocity_max = 4.5 + 5.0 * k
+	sparks.gravity = Vector3(0, -16, 0)
+	sparks.scale_amount_min = 0.6
+	sparks.scale_amount_max = 1.3
+	add_child(sparks)
+	sparks.position = at
+	sparks.emitting = true
+	sparks.finished.connect(sparks.queue_free)
+
 # --- Pieces -------------------------------------------------------------------------
 
 func _tint_color(tint: int) -> Color:
