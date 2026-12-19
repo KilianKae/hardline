@@ -13,7 +13,7 @@ extends RefCounted
 const PATH := "user://race_records.cfg"
 const GHOST_DIR := "user://race_ghosts/"
 ## Bump when the car physics change (old reference laps go stale).
-const PHYSICS_VERSION := 1
+const PHYSICS_VERSION := 2
 const MEDALS := ["AUTHOR", "GOLD", "SILVER", "BRONZE"]
 const MEDAL_FACTORS := [1.0, 1.04, 1.13, 1.30]
 const MEDAL_COLORS := [Color("#3ae0d8"), Color("#ffc93a"), Color("#d7dde8"), Color("#d08a4e")]

@@ -55,12 +55,15 @@ const DRIFT_KEEP_SPEED := 160.0
 const DRIFT_STEER := 1.3
 ## Seconds of drifting for spark levels 1, 2, 3, and the mini-turbo each gives.
 const DRIFT_LEVELS := [0.8, 1.7, 2.7]
-const DRIFT_BOOSTS := [0.35, 0.7, 1.1]
+const DRIFT_BOOSTS := [0.4, 0.85, 1.4]
 ## Walls: restitution of the inward speed and the scrape along them.
 const WALL_BOUNCE := 0.3
 const WALL_SCRAPE := 0.9
-## Spin-out (oil, rocket): input ignored, heading spins, speed bleeds.
-const SPIN_RATE := 10.0
+## Spin-out (oil, rocket): input ignored, the heading whirls round whole
+## turns (fast, then slowing) and ends where it started, so a hit costs
+## time but never leaves the car facing a wall. Speed bleeds meanwhile.
+const SPIN_TURNS_OIL := 1.0
+const SPIN_TURNS_ROCKET := 2.0
 const SPIN_DRAG := 2.2
 ## Jumps: air time grows with speed; no steering or grip changes in the air.
 const JUMP_MIN_SPEED := 260.0
@@ -85,6 +88,9 @@ class CarState:
 	var drift_level := 0
 	var boost := 0.0          # seconds of boost left
 	var spin := 0.0           # seconds of spin-out left
+	var spin_total := 0.0     # length of this spin-out
+	var spin_from := 0.0      # heading when it started (and when it ends)
+	var spin_turns := 1.0
 	var air := 0.0            # seconds in the air left
 	var air_total := 0.0
 	var slip := 0.0           # slipstream charge 0..SLIP_CHARGE (+ hold)
@@ -106,6 +112,7 @@ class CarState:
 		pos = o.pos; vel = o.vel; rot = o.rot; steer = o.steer
 		drifting = o.drifting; drift_dir = o.drift_dir; drift_time = o.drift_time
 		drift_level = o.drift_level; boost = o.boost; spin = o.spin; air = o.air
+		spin_total = o.spin_total; spin_from = o.spin_from; spin_turns = o.spin_turns
 		air_total = o.air_total; slip = o.slip; surface = o.surface
 
 	## The two collision circle centres.
@@ -168,8 +175,10 @@ static func step(c: CarState, inp: CarInput, dt: float, top_mult := 1.0) -> void
 
 	# Spin-out: heading whirls, speed bleeds, no input.
 	if c.spin > 0.0:
-		c.spin -= dt
-		c.rot = wrapf(c.rot + SPIN_RATE * dt * (1.0 if c.drift_dir >= 0 else -1.0), -PI, PI)
+		c.spin = maxf(0.0, c.spin - dt)
+		var k := 1.0 - c.spin / maxf(c.spin_total, 0.01)
+		var turned := (1.0 - (1.0 - k) * (1.0 - k)) * TAU * c.spin_turns
+		c.rot = wrapf(c.spin_from + turned * (1.0 if c.drift_dir >= 0 else -1.0), -PI, PI)
 		c.vel *= exp(-SPIN_DRAG * dt)
 		c.pos += c.vel * dt
 		c.drifting = false
@@ -195,8 +204,10 @@ static func step(c: CarState, inp: CarInput, dt: float, top_mult := 1.0) -> void
 	c.braking = false
 	c.reversing = false
 	if controllable:
-		if c.boost > 0.0:
-			vf += BOOST_ACCEL * dt
+		# A boost pushes up to the boost top speed, never past it (the soft
+		# cap alone let it run on to 2.4x top speed).
+		if c.boost > 0.0 and vf < limit:
+			vf = minf(vf + BOOST_ACCEL * dt, limit)
 		if inp.throttle > 0.0 and vf >= -10.0:
 			var share := clampf(vf / limit, 0.0, 1.0)
 			vf += ACCEL * inp.throttle * (1.0 - share * share) * dt
@@ -343,6 +354,10 @@ static func launch(c: CarState) -> bool:
 ## Spin-out (oil: `hard` false; rocket: true, nearly stops the car).
 static func spin_out(c: CarState, hard: bool) -> void:
 	c.spin = 1.25 if hard else 0.9
+	c.spin_total = c.spin
+	# Spin from the way the car is travelling, so it ends pointing down the road.
+	c.spin_from = c.vel.angle() if c.vel.length() > 60.0 else c.rot
+	c.spin_turns = SPIN_TURNS_ROCKET if hard else SPIN_TURNS_OIL
 	c.drift_dir = 1 if randf() < 0.5 else -1
 	if hard:
 		c.vel *= 0.25
