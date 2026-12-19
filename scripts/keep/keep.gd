@@ -435,6 +435,8 @@ func _play_event(ev: Array) -> void:
 		KeepSim.Ev.RELEASE:
 			Audio.at("keep_release", at, -2.0)
 			view.ring(pos, 8.0, 260.0, 0.3, seat_color(seat), 4.0)
+			if is_local_seat(seat):
+				_shake = maxf(_shake, 0.2)  # your power shot kicks
 		KeepSim.Ev.LAUNCH:
 			Audio.flat("keep_launch", -7.0)
 			view.ring(pos, 10.0, 300.0, 0.4, KeepView.SPARK, 3.0)
