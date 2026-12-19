@@ -96,8 +96,11 @@ func compatible(g: Dictionary) -> bool:
 ## Races (mode "race", Skidline) are only picked when `race` is true.
 func best_open(race := false) -> Dictionary:
 	for g: Dictionary in list():
-		if (str(g.get("mode", "")) == "race") != race:
+		var mode := str(g.get("mode", ""))
+		if (mode == "race") != race:
 			continue
+		if not race and not Settings.MODES.has(mode):
+			continue  # another game's host (marble, maze...): not the shooter's
 		if compatible(g) and int(g.players) < int(g.max):
 			return g
 	return {}
@@ -203,6 +206,10 @@ func _expire() -> void:
 ## Set by a hosting race scene: the beacon then says mode "race" and the
 ## track id as its map (the menus tell races and shooter games apart by it).
 var race_track := ""
+## Set by a hosting scene of another game (e.g. "marble", "maze"): the
+## beacon says that as its mode and `game_map` as its map.
+var game_tag := ""
+var game_map := ""
 
 func beacon() -> Dictionary:
 	return {
@@ -210,8 +217,8 @@ func beacon() -> Dictionary:
 		"protocol": Proto.PROTOCOL,
 		"id": _instance,
 		"name": Settings.player_name,
-		"mode": "race" if race_track != "" else Settings.game_mode,
-		"map": race_track if race_track != "" else Settings.map_name,
+		"mode": "race" if race_track != "" else (game_tag if game_tag != "" else Settings.game_mode),
+		"map": race_track if race_track != "" else (game_map if game_tag != "" else Settings.map_name),
 		"players": Net.members.size() + 1,
 		"max": Net.MAX_PLAYERS,
 		"port": Net.lan_port,

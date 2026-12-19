@@ -8,6 +8,8 @@ extends Control
 const ARENA := "res://scenes/arena.tscn"
 const RACE := "res://scenes/race.tscn"
 const RACE_MENU := "res://scenes/race_menu.tscn"
+const MARBLE := "res://scenes/marble.tscn"
+const MARBLE_MENU := "res://scenes/marble_menu.tscn"
 const SteamTransport = preload("res://scripts/net/transport_steam.gd")
 const MapList = preload("res://scripts/ui/map_list.gd")
 const Stepper = preload("res://scripts/ui/stepper.gd")
@@ -50,6 +52,7 @@ var _page := "home"
 var _play: Button
 var _quit: Button
 var _race: Button
+var _marble: Button
 var _status: Label
 var _cancel: Button
 var _footer: HBoxContainer
@@ -113,6 +116,11 @@ func _ready() -> void:
 		Settings.race_launch = false
 		set_process(false)
 		get_tree().change_scene_to_file.call_deferred(RACE_MENU)
+		return
+	# Dropline (marble racing) likewise: --marble, or the last one played.
+	if MarbleConfig.take_launch() or (Settings.last_game == "marble" and not Settings.automated()):
+		set_process(false)
+		get_tree().change_scene_to_file.call_deferred(MARBLE_MENU)
 		return
 	Settings.last_game = "shooter"
 	_restore_setup()
@@ -351,6 +359,7 @@ func _build_left() -> Control:
 	col.add_child(_nav_button("PROFILE", "profile"))
 	col.add_child(_nav_button("SETTINGS", "settings"))
 	col.add_child(_race_button())
+	col.add_child(_marble_button())
 
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -385,7 +394,7 @@ func _build_left() -> Control:
 	_quit.mouse_entered.connect(_hover_sound)
 	col.add_child(_quit)
 	# Vertical focus chain of the nav column.
-	var chain: Array[Control] = [_play, _nav.custom, _nav.join, _nav.howto, _nav.profile, _nav.settings, _race, _quit]
+	var chain: Array[Control] = [_play, _nav.custom, _nav.join, _nav.howto, _nav.profile, _nav.settings, _race, _marble, _quit]
 	for i in range(chain.size()):
 		var c := chain[i]
 		c.focus_neighbor_top = c.get_path_to(chain[i - 1]) if i > 0 else NodePath("")
@@ -1275,7 +1284,7 @@ func _update_footer() -> void:
 		_footer.add_child(gap)
 
 func _intro() -> void:
-	var items: Array[Control] = [_play, _nav.custom, _nav.join, _nav.howto, _nav.profile, _nav.settings, _race, _quit]
+	var items: Array[Control] = [_play, _nav.custom, _nav.join, _nav.howto, _nav.profile, _nav.settings, _race, _marble, _quit]
 	for i in range(items.size()):
 		var c := items[i]
 		c.modulate.a = 0.0
@@ -1504,6 +1513,9 @@ func _go_to_arena() -> void:
 	set_process(false)
 	# A race host's welcome says so: joining it from here opens the race.
 	var race := Net.is_client() and str(Net.welcome_state.get("game", "")) == "race"
+	if Net.is_client() and str(Net.welcome_state.get("game", "")) == "marble":
+		get_tree().change_scene_to_file.call_deferred(MARBLE)
+		return
 	get_tree().change_scene_to_file.call_deferred(RACE if race else ARENA)
 
 ## SKIDLINE RACING: switches to the racing game's own menu.
@@ -1530,6 +1542,32 @@ func _race_button() -> Button:
 		get_tree().change_scene_to_file.call_deferred(RACE_MENU))
 	_race.mouse_entered.connect(_hover_sound)
 	return _race
+
+## DROPLINE MARBLES: switches to the marble racing game's own menu.
+func _marble_button() -> Button:
+	var tint := Color("#7ad8ff")
+	_marble = Button.new()
+	_marble.text = "DROPLINE MARBLES  ▸"
+	_marble.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_marble.custom_minimum_size = Vector2(0, 50)
+	_marble.add_theme_font_size_override("font_size", 20)
+	_marble.add_theme_font_override("font", _heavy)
+	_marble.add_theme_stylebox_override("normal", _nav_box(Color(tint, 0.08), tint))
+	_marble.add_theme_stylebox_override("hover", _nav_box(Color(tint, 0.18), tint))
+	_marble.add_theme_stylebox_override("pressed", _nav_box(Color(tint, 0.3), tint))
+	_marble.add_theme_stylebox_override("focus", _nav_box(Color(tint, 0.14), UiTheme.ACCENT_2))
+	_marble.add_theme_color_override("font_color", tint)
+	_marble.add_theme_color_override("font_focus_color", Color.WHITE)
+	_marble.add_theme_color_override("font_hover_color", Color.WHITE)
+	_marble.tooltip_text = "Switch to Dropline, the isometric marble race for up to 8 players"
+	_marble.pressed.connect(func() -> void:
+		Audio.flat("ui_click", -6.0)
+		Settings.last_game = "marble"
+		Settings.save()
+		set_process(false)
+		get_tree().change_scene_to_file.call_deferred(MARBLE_MENU))
+	_marble.mouse_entered.connect(_hover_sound)
+	return _marble
 
 func _process(delta: float) -> void:
 	_t += delta
