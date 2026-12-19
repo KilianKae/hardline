@@ -175,13 +175,13 @@ func _dodge_oil(race: Node, lateral: float) -> float:
 	if items == null or items.oils.is_empty():
 		return lateral
 	var track: RaceTrack = race.track
-	var clear := RaceItems.OIL_RADIUS + 30.0
+	var clear := RaceItems.OIL_RADIUS + 40.0
 	for fid: int in items.oils:
 		var o: Dictionary = items.oils[fid]
 		if not o.has("s") or (skill == 0 and fid % 2 == 0):
 			continue
 		var ahead := track.ds(car.tracker.s, float(o.s))
-		if ahead < 0.0 or ahead > 420.0:
+		if ahead < 0.0 or ahead > 480.0:
 			continue
 		var off := lateral - float(o.d)
 		if absf(off) < clear:

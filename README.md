@@ -721,6 +721,7 @@ Tests (keep to ports 24850-24879):
 
 ```sh
 $GODOT --headless --path . -s res://tests/race_tracks.gd                     # every circuit + random seeds; exit 1 on problems
+$GODOT --headless --path . -s res://tests/race_sim_test.gd                   # boosts, spins, bot laps/drifts/oil on every circuit
 $GODOT --headless --path . -- --race --host --bot --race-bots=7 --track=magma --quit-after=75
 $GODOT --headless --path . -- --race --host --bot --race-bots=3 --track=harbor --port=24864 --quit-after=110 &
 $GODOT --headless --path . -- --race --join=127.0.0.1 --bot --port=24864 --net-sim=120,20,2 --quit-after=100
