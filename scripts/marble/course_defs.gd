@@ -8,6 +8,9 @@ extends RefCounted
 ## [chute, len, drop, w?, bank?] [funnel, len, w_to] [turn, ±1 (right/left)]
 ## [drop, h] [gap, len] [kicker, len, rise] [sweeper, len, w?, spin?, phase?]
 ## [posts, len, w?, rows?] [checkpoint] [finish_line, pad?, w?]
+##
+## Checkpoints sit shortly before the hard bits (planks, sweepers), so a
+## fall there costs a quick retry, not a long roll back.
 
 const IDS := ["meadow", "copper", "glacier", "dusk"]
 
@@ -19,7 +22,7 @@ const DEFS := {
 		"pieces": [
 			["flat", 5.0], ["ramp", 14.0, 2.5], ["flat", 4.0], ["turn", 1],
 			["ramp", 14.0, 3.0, 6.0], ["checkpoint"], ["funnel", 7.0, 3.6], ["flat", 9.0], ["funnel", 5.0, 6.0],
-			["checkpoint"], ["chute", 22.0, 5.0, 6.0], ["flat", 4.0], ["turn", -1],
+			["chute", 22.0, 5.0, 6.0], ["flat", 4.0], ["checkpoint"], ["turn", -1],
 			["ramp", 10.0, 2.0], ["bridge", 9.0, 2.4], ["flat", 5.0, 6.0], ["checkpoint"],
 			["drop", 1.4], ["flat", 5.0], ["ramp", 16.0, 3.5, 5.0], ["turn", 1], ["flat", 3.0],
 			["ramp", 10.0, 2.0], ["finish_line", 8.0, 7.0],
@@ -32,7 +35,7 @@ const DEFS := {
 		"pieces": [
 			["flat", 5.0], ["ramp", 12.0, 2.5], ["sweeper", 10.0, 8.0, 1.1], ["flat", 3.0], ["checkpoint"],
 			["turn", -1], ["ramp", 14.0, 3.0, 5.0], ["posts", 14.0, 6.0, 3], ["flat", 3.0], ["checkpoint"],
-			["drop", 2.0], ["flat", 4.0], ["turn", 1], ["bridge", 8.0, 2.2], ["flat", 4.0, 6.0],
+			["drop", 2.0], ["flat", 4.0], ["turn", 1], ["bridge", 8.0, 2.2], ["flat", 4.0, 6.0], ["checkpoint"],
 			["sweeper", 10.0, 8.0, -1.4, 0.8], ["flat", 3.0], ["checkpoint"], ["funnel", 6.0, 3.2],
 			["ramp", 16.0, 4.0], ["funnel", 4.0, 6.0], ["turn", -1], ["flat", 3.0], ["ramp", 10.0, 2.0],
 			["finish_line", 8.0, 7.0],
@@ -57,7 +60,7 @@ const DEFS := {
 		"start": [Vector3(0, 60, 0), Vector3(1, 0, 0), 7.0],
 		"pieces": [
 			["flat", 4.0], ["ramp", 10.0, 2.5, 6.0], ["funnel", 6.0, 2.2], ["bridge", 13.0, 2.2],
-			["funnel", 4.0, 6.0], ["checkpoint"], ["turn", 1], ["sweeper", 10.0, 7.0, 1.6],
+			["funnel", 4.0, 6.0], ["checkpoint"], ["turn", 1], ["sweeper", 10.0, 8.0, 1.2],
 			["chute", 18.0, 4.0, 5.0], ["flat", 3.0], ["checkpoint"], ["turn", -1], ["posts", 12.0, 6.0, 3],
 			["drop", 2.0], ["bridge", 10.0, 1.9], ["flat", 4.0, 6.0], ["checkpoint"], ["ramp", 14.0, 4.0, 4.0],
 			["ice", 8.0, 5.0], ["flat", 2.0], ["turn", 1], ["ramp", 10.0, 2.0], ["finish_line", 8.0, 7.0],

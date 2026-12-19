@@ -40,7 +40,8 @@ const FLOW_INTERVAL := 1.0
 const INPUT_BACKLOG := 6
 const INPUT_KEEP := 3
 ## Knocks at least this hard are announced (sound and sparks everywhere).
-const BUMP_LOUD := 4.0
+## Softer ones are the constant jostle of a pack: no fuss.
+const BUMP_LOUD := 2.5
 const BOT_NAMES := ["Pebble", "Taw", "Glint", "Onyx", "Cobalt", "Quartz", "Mica", "Jasper", "Flint", "Opal", "Shale", "Agate"]
 
 class Rec:
@@ -353,7 +354,7 @@ func tick_once(dt: float) -> void:
 		var push := Vector2.ZERO
 		var buttons := 0
 		if r.bot:
-			push = r.brain.think(r.st, course, states, dt)
+			push = r.brain.think(r.st, course, states, dt, t)
 			if r.st.grounded and r.st.vel.length() < 0.3 and phase == Phase.RACING and not r.st.finished:
 				r.starved += 1
 				if r.starved > 240:
