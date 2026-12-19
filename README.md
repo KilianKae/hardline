@@ -900,26 +900,32 @@ A third game in the project, in 3D: a wooden labyrinth board with two brass knob
 made into an arcade race for 2-4 players (up to 8 online) plus optional bots. Everyone plays the
 same maze on their own board at the same time. Opponents show as translucent ghost balls and on a
 progress bar. Pass the numbered checkpoints in order and sink the ball in the brass cup. A fall
-puts you back at your last checkpoint after about two seconds. The first player in the cup wins
-the round, and the first to 3 round wins takes the match. Rounds cycle through **Maple Run** (3
+puts you back at your last checkpoint after about two seconds. A ring on the board marks the
+checkpoint (then the cup) to make for next. The first player in the cup wins the round, and the
+first to 3 round wins takes the match. Everyone gets to finish: the 10 s grace for the rest starts
+with the first *person* in the cup, so a bot winning doesn't cut a new player's run short. Rounds cycle through **Maple Run** (3
 checkpoints), **Switchback** (4) and **Whirlpool** (a spiral to a centre goal, 4). When you pass a
-checkpoint, your rivals' boards get a small jolt. You can turn this off. Reach it from Hardline's
+checkpoint, your rivals' boards get a small jolt, which never knocks a ball straight into a hole
+(the kick picks a way clear of holes). You can turn this off. Reach it from Hardline's
 main menu (**PITLINE**, beside SKIDLINE). Its menu has PLAY, CUSTOM GAME, COUCH DUEL, JOIN GAME,
 HOW TO PLAY, best times per maze, and **◂ HARDLINE** to go back.
 
 - **Physics:** a fixed 240 Hz sim in `PitSim` (RefCounted, headless).
   - The ball rolls without slipping, so it accelerates at 5/7 · g · sin θ. Rolling resistance
-    stops it creeping at under half a degree.
+    stops it creeping at under half a degree, and a rolling drag (`PitSim.AIR`, 1.8/s) settles it
+    within about a second once the board is level, so letting go is how you stop. Top speed at
+    full tilt is about 0.27 m/s.
   - Walls bounce it with restitution 0.42 and some side friction.
-  - Over a hole, the edge pulls the ball in along the rim. A fast ball skims across: from about
-    0.5 m/s it hops a hole it crosses through the middle.
+  - Over a hole, the edge pulls the ball in along the rim. A fast ball skims past a rim's edge,
+    but at the speeds the board allows, one over the middle of a hole always drops in.
   - The knobs are geared: tilt is limited in rate and acceleration, up to ±4°.
   - The board is to scale: 35 × 27.5 cm, a 12.7 mm ball and 16 mm holes.
 - **Mazes** are ASCII grids in `pit_mazes.gd` (`#` wall, `o` hole, `S` start, `G` goal, `1-9`
   checkpoints). `PitMaze` validates each one and computes a racing line with Dijkstra, which it
   burns into the board as a dotted line. Progress and the bots use that line.
-- **Bots** (easy, normal, hard) steer for a point ahead on the line. They allow for knob lag and
-  have some reaction delay and hand noise. Hard bots run a maze in 16-22 s.
+- **Bots** (easy, normal, hard; easy by default) steer for a point ahead on the line. They allow
+  for knob lag and the rolling drag, and have some reaction delay and hand noise. On Maple Run
+  easy bots take about 34 s (a new player's pace), normal about 22 s and hard about 14 s.
 - **Look:** a procedural wood shader (`assets/pitline/wood.gdshader`) with rings, grain, pores and
   a clear coat, and the holes cut out of it. A runtime ink texture adds the scorched hole rims,
   the path and the enamel badges. There are a walnut frame, a felt tray, brass knobs and cup, and
@@ -930,8 +936,9 @@ HOW TO PLAY, best times per maze, and **◂ HARDLINE** to go back.
   split screen. On the COUCH DUEL page, press LEVEL to join and Q / Backspace / B to leave.
 
 **Controls:** A/D or ←/→ turn the front knob (roll), W/S or ↑/↓ the side knob (pitch). On the
-keyboard a held key leans the board gradually: a tap is a small nudge and a 1 s hold leans all the
-way. Let go and the knob springs back to level. Space (or Enter) levels it at once.
+keyboard a held key leans the board gradually: a tap is a small nudge and a 1.4 s hold leans all
+the way. Let go and the knob springs back to level, and the ball soon rolls to a stop. Space (or
+Enter) levels it at once.
 On a gamepad, the left stick ↔ is roll and the right stick ↕ is pitch (the D-pad works too).
 The sticks set the tilt directly, so letting go levels the board. Esc pauses. The host ends the
 warm-up early with START NOW in the pause menu, or A on a pad. On the results table, Enter (Space,
@@ -954,6 +961,7 @@ Tests (keep to ports 24780-24799):
 
 ```sh
 $GODOT --headless --path . -s res://tests/pitline_sim_test.gd    # physics, holes, checkpoints, bots on every maze; exit 1 on failure
+$GODOT --headless --path . -s res://tests/pitline_feel_test.gd   # model people (keys, pad) on every maze, fair jolts; exit 1 if maze 1 isn't easy
 $GODOT --headless --path . -- --pitline --host --bot --pit-bots=2 --pit-skill=2 --quit-after=60
 $GODOT --headless --path . -- --pitline --host --port=24790 --bot --pit-bots=1 --quit-after=40 &
 $GODOT --headless --path . -- --pitline --join=127.0.0.1 --port=24790 --bot --quit-after=36

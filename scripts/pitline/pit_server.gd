@@ -13,7 +13,8 @@ extends RefCounted
 ## Rounds: warm-up (free rolling while people join) -> countdown -> race ->
 ## results -> the next maze. The first ball in the goal cup wins the round
 ## (by claimed time: a short window lets a faster claim still in flight
-## win); the others get FINISH_GRACE to finish for places. First to `wins`
+## win); the others get FINISH_GRACE to finish for places, counted from the
+## first person's finish (bots alone don't start it while people race). First to `wins`
 ## round wins takes the match, and a new match starts on the next maze.
 
 enum Phase { WARMUP, COUNTDOWN, RACE, RESULTS }
@@ -65,6 +66,9 @@ var setup := {}
 var race_t := 0.0
 var maze: PitMaze
 var _first_at := -1.0
+## The finish grace is running; a person (not a bot) has finished.
+var _grace := false
+var _people_done := false
 var _winner := -1
 var _snap_in := 0.0
 var _match_over := false
@@ -111,7 +115,7 @@ func fill_bots() -> void:
 	while have < PitConfig.bots and players.size() < MAX_PLAYERS:
 		var id := Net.free_bot_id()
 		Net.add_bot(id)
-		_join(id, PitBot.bot_name(id + _rng.randi() % 3), true)
+		_join(id, _free_bot_name(id + _rng.randi() % 3), true)
 		have += 1
 	while have > PitConfig.bots:
 		for r: Rec in players.values():
@@ -120,6 +124,17 @@ func fill_bots() -> void:
 				Net.remove_bot(r.id)
 				break
 		have -= 1
+
+## A bot name nobody in the game has yet (starting from `i` in the list).
+func _free_bot_name(i: int) -> String:
+	var taken := {}
+	for r: Rec in players.values():
+		taken[r.name] = true
+	for k in range(PitBot.NAMES.size()):
+		var n := PitBot.bot_name(i + k)
+		if not taken.has(n):
+			return n
+	return PitBot.bot_name(i)
 
 func _join(id: int, pname: String, bot: bool, guest := false) -> void:
 	var rec := Rec.new()
@@ -160,6 +175,7 @@ func _full_state(id: int) -> Dictionary:
 func remove_player(id: int) -> void:
 	if players.erase(id):
 		Net.broadcast([Proto.LEFT, id])
+		_maybe_grace()
 		_check_round_end()
 
 func _on_hello(from: int, pname: String) -> void:
@@ -247,9 +263,28 @@ func _on_finish(rec: Rec, t: float) -> void:
 	print("[pit-host] %s finished in %.2f s (%d falls)" % [rec.name, t, rec.falls])
 	if _first_at < 0.0:
 		_first_at = race_t
+	if not rec.bot:
+		_people_done = true
+	_maybe_grace()
+	_check_round_end()
+
+## The FINISH_GRACE countdown starts with the first person in the cup, or
+## with a bot's finish once no person is still racing: a new player beaten
+## by a bot still gets to roll into the cup (they race on until the round
+## limit), but nobody waits long for the last one.
+func _maybe_grace() -> void:
+	if phase != Phase.RACE or _grace or _first_at < 0.0:
+		return
+	if _people_done or not _people_racing():
+		_grace = true
 		left = minf(left, FINISH_GRACE)
 		_send_flow()
-	_check_round_end()
+
+func _people_racing() -> bool:
+	for r: Rec in players.values():
+		if not r.bot and r.in_round and not r.finished:
+			return true
+	return false
 
 func _reject(rec: Rec, what: String) -> void:
 	_rejects += 1
@@ -307,6 +342,8 @@ func _start_countdown() -> void:
 	race_t = 0.0
 	_first_at = -1.0
 	_winner = -1
+	_grace = false
+	_people_done = false
 	for r: Rec in players.values():
 		r.in_round = true
 		r.cp = 0
