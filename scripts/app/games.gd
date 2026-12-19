@@ -32,7 +32,8 @@ extends RefCounted
 ##         return
 ##
 ## (in a party the host takes everyone back to the party view; a member
-## leaves the party). Nothing else: a party host that opens the game's menu
+## leaves the party). Optional: name the pause menu's leave button with
+## `Party.leave_label("LEAVE RACE")`. Nothing else: a party host that opens the game's menu
 ## and presses any host button starts it for the party (Net.host_lan and
 ## host_steam reuse the party's connection then).
 ##

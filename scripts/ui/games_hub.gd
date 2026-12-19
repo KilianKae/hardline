@@ -13,7 +13,8 @@ extends Control
 const CFG := "user://start.cfg"
 const PANEL_W := 360.0
 const CARD_MIN_W := 252.0
-const CARD_H := 268.0
+const CARD_H := 236.0
+const PIC_H := 88.0
 const GAP := 14
 const SteamTransport = preload("res://scripts/net/transport_steam.gd")
 
@@ -191,7 +192,7 @@ func _card(g: Dictionary) -> Button:
 
 	var pic := GamePreview.new()
 	pic.setup(g)
-	pic.custom_minimum_size = Vector2(0, 104)
+	pic.custom_minimum_size = Vector2(0, PIC_H)
 	v.add_child(pic)
 	# Party tags over the picture: the host's pick / now playing / wishes.
 	var tag := UiTheme.bold("", 12, Color.BLACK)
@@ -202,7 +203,7 @@ func _card(g: Dictionary) -> Button:
 	var wants := UiTheme.bold("", 12, Color.WHITE)
 	wants.visible = false
 	wants.add_theme_stylebox_override("normal", UiTheme.box(Color(0, 0, 0, 0.7), Color(1, 1, 1, 0.3), 4, 1, 2))
-	wants.position = Vector2(8, 104 - 28)
+	wants.position = Vector2(8, PIC_H - 28)
 	pic.add_child(wants)
 
 	var row := HBoxContainer.new()
@@ -258,23 +259,24 @@ func _card(g: Dictionary) -> Button:
 	cta.offset_top = 8
 	cta.visible = false
 	pic.add_child(cta)
-	b.focus_entered.connect(func() -> void: _show_cta(cta, true))
-	b.focus_exited.connect(func() -> void: _show_cta(cta, b.is_hovered()))
-	b.mouse_entered.connect(func() -> void: _show_cta(cta, true))
-	b.mouse_exited.connect(func() -> void: _show_cta(cta, b.has_focus()))
+	b.focus_entered.connect(func() -> void: _show_cta(cta, id, true))
+	b.focus_exited.connect(func() -> void: _show_cta(cta, id, b.is_hovered()))
+	b.mouse_entered.connect(func() -> void: _show_cta(cta, id, true))
+	b.mouse_exited.connect(func() -> void: _show_cta(cta, id, b.has_focus()))
 	_cards[id] = {"button": b, "preview": pic, "tag": tag, "wants": wants, "cta": cta}
 	return b
 
-func _show_cta(cta: Label, on: bool) -> void:
+func _show_cta(cta: Label, id: String, on: bool) -> void:
 	cta.visible = on
-	cta.text = _cta_text()
+	cta.text = _cta_text(id)
 
-func _cta_text() -> String:
+## What pressing this card does now.
+func _cta_text(id: String) -> String:
 	if not _party.in_party():
 		return " ▶ PLAY "
 	if _party.is_host():
-		return " ▶ PICK "
-	return " ♥ SUGGEST "
+		return " ▶ START " if id == _party.pick else " ✓ PICK "
+	return " ♥ UNDO " if id == _party.my_pick else " ♥ SUGGEST "
 
 func _all(n: Node) -> Array:
 	var out: Array = []
@@ -570,6 +572,11 @@ func _focus_last() -> void:
 	var b: Button = _cards.get(id, {}).get("button") if _cards.has(id) else (_buttons[0] if not _buttons.is_empty() else null)
 	if b != null:
 		b.grab_focus.call_deferred()
+		# Once laid out, scroll it into view (the game played last may be far down).
+		await get_tree().process_frame
+		await get_tree().process_frame
+		if is_instance_valid(b) and b.is_inside_tree():
+			_scroll.ensure_control_visible(b)
 
 # --- Refresh ------------------------------------------------------------------------
 
@@ -578,6 +585,8 @@ func _sync_party() -> void:
 		return
 	var on := _party.in_party()
 	var host := _party.is_host()
+	if not on and not Net.active() and not Lan.is_listening():
+		Lan.listen(true)  # the party ended: look for others again
 	_solo_box.visible = not on
 	_party_box.visible = on
 	_name_edit.editable = not on
@@ -586,8 +595,8 @@ func _sync_party() -> void:
 	_lan_btn.text = "HOST A LAN PARTY" if steam else "START A PARTY (LAN)"
 	if not on:
 		_p_via.visible = false
-		_p_info.text = "Play together: start a party, invite friends, pick a game. Everyone moves into it at once, and back here after." \
-			+ ("" if steam else "\nSteam isn't running, so parties are LAN / direct IP.")
+		_p_info.text = "One party for the whole night: friends stay together from game to game." \
+			+ ("" if steam else " Steam isn't running, so parties are LAN / direct IP for now.")
 	else:
 		_p_via.visible = true
 		_p_via.text = " STEAM " if Net.is_steam() else " LAN "
@@ -647,7 +656,7 @@ func _sync_party() -> void:
 		var w: Label = card.wants
 		tag.visible = on and (id == pick or id == _party.my_pick)
 		if on and id == pick:
-			tag.text = " HOST PICK " if not host else " YOUR PICK · PRESS AGAIN TO START "
+			tag.text = " HOST PICK " if not host else " YOUR PICK "
 			tag.add_theme_stylebox_override("normal", UiTheme.box(UiTheme.ACCENT_2, Color.TRANSPARENT, 4, 0, 2))
 		elif on and id == _party.my_pick:
 			tag.text = " YOU SUGGESTED "
@@ -666,7 +675,7 @@ func _sync_party() -> void:
 	_notice.text = _party.notice
 	for id: String in _cards:
 		var cta: Label = _cards[id].cta
-		cta.text = _cta_text()
+		cta.text = _cta_text(id)
 	_sync_overlay()
 	_fix_focus()
 

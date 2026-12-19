@@ -188,7 +188,7 @@ func _ready() -> void:
 		Settings.quick_play = false
 		_quick_play.call_deferred()
 	else:
-		var lobby := SteamTransport.launch_lobby()
+		var lobby := Party.get_party().take_launch_lobby()  # once per launch
 		if lobby != 0:
 			_join_steam.call_deferred(lobby)
 
@@ -1288,6 +1288,10 @@ func _input(event: InputEvent) -> void:
 		_focus(_play)
 	elif f != _play:
 		_focus(_play)
+	else:
+		# Like every game's menu: Esc / B on the home page goes back to the start screen.
+		Audio.flat("ui_click", -6.0)
+		_open_instead(HUB)
 
 ## Up/down never leaves the open page for the nav column (left and Esc do).
 func _keep_focus_in_page(side: Side) -> void:

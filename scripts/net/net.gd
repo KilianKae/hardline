@@ -153,7 +153,8 @@ func invite_friends() -> void:
 
 ## The Steam lobby of this session (0 on LAN or before it exists).
 func steam_lobby() -> int:
-	return int(transport.get("lobby_id")) if transport != null and is_steam() else 0
+	var v: Variant = transport.get("lobby_id") if transport != null and is_steam() else null
+	return int(v) if v != null else 0
 
 func is_steam() -> bool:
 	return kind_label.begins_with("STEAM")

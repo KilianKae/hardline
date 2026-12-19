@@ -78,6 +78,13 @@ static func leave_game() -> bool:
 	_inst._leave_game_now()
 	return true
 
+## Optional: the words for a game's leave button ("LEAVE RACE" alone;
+## "BACK TO THE PARTY" for a party host, "LEAVE THE PARTY" for a member).
+static func leave_label(alone: String) -> String:
+	if not active():
+		return alone
+	return "BACK TO THE PARTY" if _inst.is_host() else "LEAVE THE PARTY"
+
 ## In a party right now (host or member, connected).
 static func active() -> bool:
 	return _inst != null and _inst.in_party()
@@ -169,6 +176,13 @@ func host_from_menu() -> bool:
 	var id := Settings.last_game
 	if Games.by_id(id).is_empty():
 		id = pick
+	if roster.size() > Games.max_players(id):
+		# The game would refuse the extra players (and they would lose the
+		# party): back to the party view instead.
+		notice = "%s seats %d: the party has %d." % [str(Games.by_id(id).get("title", id)).capitalize(), Games.max_players(id), roster.size()]
+		setting_up = ""
+		get_tree().change_scene_to_file.call_deferred(START)
+		return true
 	Settings.couch_devices = PackedStringArray()
 	_go(id)
 	print("[party] %s's menu started it for the party" % id)
@@ -484,7 +498,7 @@ func _on_session_ended(reason: String) -> void:
 	var was := hosting or member or _joining
 	_reset()
 	if was:
-		notice = reason
+		notice = "The party is over: %s" % reason if reason != "" else "The party is over."
 		changed.emit()
 
 func _reset() -> void:
