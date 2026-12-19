@@ -962,6 +962,7 @@ Tests (keep to ports 24780-24799):
 ```sh
 $GODOT --headless --path . -s res://tests/pitline_sim_test.gd    # physics, holes, checkpoints, bots on every maze; exit 1 on failure
 $GODOT --headless --path . -s res://tests/pitline_feel_test.gd   # model people (keys, pad) on every maze, fair jolts; exit 1 if maze 1 isn't easy
+$GODOT --headless --path . -s res://tests/pitline_input_test.gd  # real key events: tap, hold, spring back, couch halves, the ball settles
 $GODOT --headless --path . -- --pitline --host --bot --pit-bots=2 --pit-skill=2 --quit-after=60
 $GODOT --headless --path . -- --pitline --host --port=24790 --bot --pit-bots=1 --quit-after=40 &
 $GODOT --headless --path . -- --pitline --join=127.0.0.1 --port=24790 --bot --quit-after=36
