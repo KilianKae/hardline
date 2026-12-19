@@ -476,7 +476,7 @@ func _build_howto() -> Control:
 	var v: VBoxContainer = f[1]
 	for line: String in [
 		"Two knobs tilt your board: the FRONT knob leans it left and right, the SIDE knob toward and away from you. One hand on each.",
-		"Gamepad: LEFT STICK left/right and RIGHT STICK up/down (the D-pad works too). Keyboard: A D and W S, or the arrow keys. A key turns its knob while you hold it and the knob stays put; SPACE (or ENTER) winds the board level.",
+		"Gamepad: LEFT STICK left/right and RIGHT STICK up/down (the D-pad works too). Keyboard: A D and W S, or the arrow keys. Hold a key to lean the board (a tap is a small nudge, holding leans further); let go and it springs back to level. SPACE (or ENTER) levels it at once.",
 		"The board follows the knobs through gearing: it lags. Lean early, level early, and let the ball's weight do the work.",
 		"Roll through every numbered checkpoint in order, then drop the ball in the brass cup. A ball in a hole goes back to your last checkpoint, and that costs about two seconds.",
 		"A ball on a rim's edge gets pulled in. Hug a wall to slip past a hole; speed can carry you over a rim, but not over the middle of a hole.",

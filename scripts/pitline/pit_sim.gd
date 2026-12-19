@@ -32,8 +32,8 @@ const MAX_STEPS := 24
 const G := 9.81
 const BALL_R := 0.00635
 const ROLL := 5.0 / 7.0
-## 5.5 degrees.
-const MAX_TILT := 0.096
+## 4 degrees: enough to race, gentle enough to steer.
+const MAX_TILT := 0.07
 const TILT_RATE := 0.36
 const TILT_ACCEL := 3.6
 const TILT_GAIN := 14.0
