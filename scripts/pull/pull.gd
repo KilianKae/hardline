@@ -506,6 +506,12 @@ func _on_message(from: int, msg: Array) -> void:
 			_snaps.clear()
 			results.clear()
 			last_loser = -1 if int(setup.get("round", 1)) == 1 else last_loser
+			if int(setup.get("round", 1)) == 1:
+				final = false
+				for id: int in roster:
+					roster[id].points = 0
+					roster[id].pulls = 0
+					roster[id].falls = 0
 			if server != null:
 				Lan.game_map = "round %d" % int(setup.round)
 		Proto.P_TURN:

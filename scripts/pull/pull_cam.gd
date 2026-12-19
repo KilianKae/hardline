@@ -65,7 +65,8 @@ func follow(dt: float, ctx: Dictionary) -> void:
 			want_yaw = atan2(dir.x, dir.z)
 			want_focus = p + ax * 2.2
 			want_dist = 15.5
-			want_pitch = deg_to_rad(7.0 + 3.0 * sin(_t * 0.6))
+			# Low blocks: look down onto them rather than along the stump top.
+			want_pitch = deg_to_rad(7.0 + 3.0 * sin(_t * 0.6) + 3.2 * maxf(0.0, 4.0 - p.y))
 			rate = 2.6
 		Mode.PLACE:
 			var top: Vector3 = ctx.get("top", Vector3(0, h, 0))

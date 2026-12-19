@@ -1040,7 +1040,7 @@ a dusk clearing, three blocks a layer, each layer crossed over the last. Players
 your turn you pick a block below the top layers, slide it out by hand and set it on top. Then the
 tower has to stand for a moment. Whoever topples it, or runs out of time, loses the round, and
 everyone else scores a point. A match is 3 rounds (1, 3, 5 or 7), and the loser of a round starts
-the next. Reach it from the GAMES hub (**TIMBERLINE**). Its menu has PLAY (joins a Timberline game
+the next. Ties on points go to whoever made more clean pulls. Reach it from the GAMES hub (**TIMBERLINE**). Its menu has PLAY (joins a Timberline game
 on your network with room, else hosts one with bots), CUSTOM GAME (bots 0-7, skill, rounds, tower
 of 12 / 15 / 18 layers, turn clock, 1-4 players passing the pad, name, port, HOST LAN or HOST
 STEAM), JOIN GAME, HOW TO PLAY and **◂ HARDLINE**. Behind it a bot plays a tower of its own.
@@ -1117,6 +1117,7 @@ Tests (keep to ports 24940-24959):
 
 ```sh
 $GODOT --headless --fixed-fps 240 --path . -s res://tests/pull_sim_test.gd            # rules, settling, loose vs pinched pulls, bot rounds per skill; exit 1 on failure
+$GODOT --headless --fixed-fps 240 --path . -s res://tests/pull_input_test.gd           # keys through PullInput: cursor, hold, let go, eased pull, slot, set down; exit 1 on failure
 $GODOT --headless --fixed-fps 240 --path . -s res://tests/pull_probe.gd -- --seed=7 --rate=0.5   # tuning aid: pull each block of a settled tower, print strain and falls
 $GODOT --headless --path . -- --pull --host --bot --pull-bots=3 --port=24942 --quit-after=120
 $GODOT --headless --path . -- --pull --host --bot --pull-bots=2 --port=24941 --quit-after=150 &

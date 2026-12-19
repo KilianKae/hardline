@@ -113,8 +113,20 @@ func fill_bots() -> void:
 	while have < PullConfig.bots and players.size() < MAX_PLAYERS:
 		var id := Net.free_bot_id()
 		Net.add_bot(id)
-		_join(id, PullBot.bot_name(id + _rng.randi() % 5), true)
+		_join(id, _free_bot_name(), true)
 		have += 1
+
+## A tree name no one at the table has yet, from a random start.
+func _free_bot_name() -> String:
+	var taken := {}
+	for r: Rec in players.values():
+		taken[r.name] = true
+	var start := _rng.randi()
+	for k in range(PullBot.NAMES.size()):
+		var nm := PullBot.bot_name(start + k)
+		if not taken.has(nm):
+			return nm
+	return PullBot.bot_name(start)
 
 func _join(id: int, pname: String, bot: bool, guest := false) -> void:
 	var rec := Rec.new()

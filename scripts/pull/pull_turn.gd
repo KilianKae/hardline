@@ -28,6 +28,7 @@ var start := PackedFloat32Array()
 var locked := PackedInt32Array()
 var slots: Array = []
 var slot_i := 1
+var _drop_asked := false
 var limit := 30.0
 var time_left := 30.0
 var timed_out := false
@@ -53,6 +54,7 @@ func begin(state: PackedFloat32Array, p_limit: float, p_corner: int) -> void:
 	limit = p_limit
 	time_left = p_limit
 	timed_out = false
+	_drop_asked = false
 	corner = p_corner
 	stage = Stage.SELECT
 	t_stage = 0.0
@@ -259,7 +261,11 @@ func _place(dt: float, intent: Dictionary) -> void:
 	var b := tower.blocks[taken]
 	var cur := b.global_transform
 	b.global_transform = Transform3D(cur.basis.slerp(want.basis, minf(1.0, dt * 10.0)), cur.origin.lerp(want.origin, minf(1.0, dt * 9.0)))
-	if bool(intent.get("drop", false)) and t_stage > 0.25:
+	# A press while the block is still swinging over is kept, not lost.
+	if bool(intent.get("drop", false)):
+		_drop_asked = true
+	if _drop_asked and t_stage > 0.25:
+		_drop_asked = false
 		_target = _drop_target()
 		_set_stage(Stage.LOWER)
 		events.append(["drop", slot_i])

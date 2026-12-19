@@ -141,10 +141,12 @@ class Canvas extends Control:
 		match phase:
 			PullServer.Phase.LOBBY:
 				var host := g.get("server") != null
+				_panel(Rect2(c.x - 360 * k, 18 * k, 720 * k, 88 * k))
 				_text(Vector2(c.x - 400 * k, 54 * k), "WAITING FOR PLAYERS", 30 * k, PullHud.WOOD, UiTheme.display_font(), HORIZONTAL_ALIGNMENT_CENTER, 800 * k)
 				var sub := "Starting in %d  ·  %s" % [int(ceil(maxf(0.0, left))), "ENTER / A to start now" if host else "the host starts the game"]
 				_text(Vector2(c.x - 400 * k, 84 * k), sub, 17 * k, UiTheme.MUTED, null, HORIZONTAL_ALIGNMENT_CENTER, 800 * k)
 			PullServer.Phase.BUILD:
+				_panel(Rect2(c.x - 360 * k, 18 * k, 720 * k, 88 * k))
 				_text(Vector2(c.x - 400 * k, 54 * k), "STACKING A FRESH TOWER", 30 * k, PullHud.WOOD, UiTheme.display_font(), HORIZONTAL_ALIGNMENT_CENTER, 800 * k)
 				_text(Vector2(c.x - 400 * k, 84 * k), "Whoever topples it loses the round. Everyone else scores.", 17 * k, UiTheme.MUTED, null, HORIZONTAL_ALIGNMENT_CENTER, 800 * k)
 			PullServer.Phase.TURN, PullServer.Phase.FALL:
@@ -291,10 +293,10 @@ class Canvas extends Control:
 
 	func _podium(g: Node, rows: Array, k: float, a: float) -> void:
 		var cx := size.x * 0.5
-		var base := size.y * 0.78
-		_panel(Rect2(cx - 380 * k, size.y * 0.12, 760 * k, size.y * 0.74), 0.82 * a)
-		_text(Vector2(cx - 380 * k, size.y * 0.12 + 54 * k), "MATCH OVER", 40 * k, Color(PullHud.WOOD, a), UiTheme.display_font(), HORIZONTAL_ALIGNMENT_CENTER, 760 * k)
-		var spots := [[1, 0.0, 190.0], [0, -220.0, 150.0], [2, 220.0, 110.0]]
+		var base := size.y * 0.68
+		_panel(Rect2(cx - 380 * k, size.y * 0.1, 760 * k, size.y * 0.82), 0.82 * a)
+		_text(Vector2(cx - 380 * k, size.y * 0.1 + 54 * k), "MATCH OVER", 40 * k, Color(PullHud.WOOD, a), UiTheme.display_font(), HORIZONTAL_ALIGNMENT_CENTER, 760 * k)
+		var spots := [[0, 0.0, 190.0], [1, -220.0, 150.0], [2, 220.0, 110.0]]
 		# rows are in final order; places may tie.
 		for s: Array in spots:
 			var i: int = s[0]
@@ -309,9 +311,9 @@ class Canvas extends Control:
 			_text(Vector2(x - 80 * k, base - hh + 44 * k), "%d" % int(row[7]), 34 * k, Color(1, 1, 1, a), UiTheme.display_font(), HORIZONTAL_ALIGNMENT_CENTER, 160 * k)
 			_text(Vector2(x - 120 * k, base - hh - 40 * k), str(row[1]), 22 * k, Color(col.lightened(0.3), a), null, HORIZONTAL_ALIGNMENT_CENTER, 240 * k)
 			_text(Vector2(x - 120 * k, base - hh - 16 * k), "%d pts · %d pulls" % [int(row[3]), int(row[4])], 14 * k, Color(UiTheme.TEXT, a), null, HORIZONTAL_ALIGNMENT_CENTER, 240 * k)
-		var y := base + 36 * k
+		var y := base + 34 * k
 		for i in range(3, rows.size()):
 			var row: Array = rows[i]
 			_text(Vector2(cx - 300 * k, y), "%d.  %s   %d pts" % [int(row[7]), str(row[1]), int(row[3])], 16 * k, Color(UiTheme.MUTED, a), null, HORIZONTAL_ALIGNMENT_CENTER, 600 * k)
 			y += 22 * k
-		_text(Vector2(cx - 380 * k, size.y * 0.86 - 14 * k), "New match in %d  ·  ENTER / A to go on" % int(ceil(float(g.get("phase_left")))), 14 * k, Color(UiTheme.MUTED, a), null, HORIZONTAL_ALIGNMENT_CENTER, 760 * k)
+		_text(Vector2(cx - 380 * k, size.y * 0.92 - 18 * k), "New match in %d  ·  ENTER / A to go on" % int(ceil(float(g.get("phase_left")))), 14 * k, Color(UiTheme.MUTED, a), null, HORIZONTAL_ALIGNMENT_CENTER, 760 * k)

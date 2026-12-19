@@ -92,10 +92,10 @@ static func _environment() -> Environment:
 	e.ssao_radius = 1.2
 	e.ssao_intensity = 1.6
 	e.fog_enabled = true
-	e.fog_light_color = Color(0.62, 0.52, 0.55)
-	e.fog_density = 0.0065
+	e.fog_light_color = Color(0.4, 0.43, 0.54)
+	e.fog_density = 0.0048
 	e.fog_sky_affect = 0.25
-	e.fog_aerial_perspective = 0.4
+	e.fog_aerial_perspective = 0.25
 	e.adjustment_enabled = true
 	e.adjustment_saturation = 1.08
 	e.adjustment_contrast = 1.04
@@ -192,8 +192,8 @@ void vertex() { w = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 void fragment() {
 	float n = vn(w.xz * 0.15) * 0.6 + vn(w.xz * 0.9) * 0.4;
 	vec3 moss = mix(vec3(0.07, 0.09, 0.05), vec3(0.16, 0.17, 0.08), n);
-	vec3 needles = vec3(0.22, 0.13, 0.07);
-	ALBEDO = mix(moss, needles, smoothstep(0.55, 0.8, vn(w.xz * 0.4 + 7.0)));
+	vec3 needles = vec3(0.17, 0.12, 0.07);
+	ALBEDO = mix(moss, needles, 0.75 * smoothstep(0.5, 0.85, vn(w.xz * 0.4 + 7.0)));
 	ROUGHNESS = 0.95;
 }
 """
