@@ -440,7 +440,14 @@ func _play_event(ev: Array) -> void:
 			view.ring(pos, 10.0, 300.0, 0.4, KeepView.SPARK, 3.0)
 		KeepSim.Ev.MULTI:
 			Audio.flat("keep_multi", -3.0)
-			hud.big("%s SPARK!" % ["", "", "SECOND", "THIRD"][clampi(arg, 0, 3)], UiTheme.ACCENT_2)
+			hud.big("%s SPARK!" % ["", "", "SECOND", "THIRD", "FOURTH"][clampi(arg, 0, 4)], UiTheme.ACCENT_2)
+		KeepSim.Ev.HOT:
+			Audio.flat("keep_hot", -3.0)
+			hud.big("SPARKS BURN HOT", KeepView.HOT)
+			hud.feed("A miss now breaks through a brick", KeepView.HOT)
+		KeepSim.Ev.SHRINK:
+			Audio.flat("keep_rumble", -6.0)
+			hud.big("WARDS SHRINK", UiTheme.ACCENT)
 		KeepSim.Ev.ORB:
 			if arg >= 0:
 				Audio.flat("keep_orb", -8.0)
