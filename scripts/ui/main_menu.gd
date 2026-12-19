@@ -141,6 +141,7 @@ func _ready() -> void:
 	if PitConfig.take_launch() or (Settings.last_game == "pitline" and not Settings.automated()):
 		set_process(false)
 		get_tree().change_scene_to_file.call_deferred(PITLINE_MENU)
+		return
 	# Dropline (marble racing) likewise: --marble, or the last one played.
 	if MarbleConfig.take_launch() or (Settings.last_game == "marble" and not Settings.automated()):
 		set_process(false)
