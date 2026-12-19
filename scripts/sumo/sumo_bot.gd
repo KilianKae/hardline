@@ -1,0 +1,250 @@
+class_name SumoBot
+extends RefCounted
+## An Edgeline bot: reads its marble, the rivals and the ring, and returns
+## a push and buttons like a player's stick. Like Dropline's MarbleBot it
+## steers by the difference between the velocity it wants and the one it
+## has, so it handles momentum the way a player must.
+##
+## What it wants, in order: not to fall (if where it will be in a moment is
+## no ground, or is about to crumble, it brakes and heads for the middle);
+## to get on the inside of a rival (between them and the middle) and push
+## them outward; and to dash when lined up and close, so the ram lands.
+## Harder bots look further ahead, keep a wider margin from the edge, aim
+## better, dash more readily and sidestep incoming dashes.
+
+const SKILL_SPEED := [6.2, 8.0, 9.4]
+const SKILL_MARGIN := [0.9, 1.5, 2.0]
+const SKILL_LOOK := [0.35, 0.5, 0.62]
+const SKILL_GAIN := [2.0, 2.6, 3.2]
+## Seconds of patience after the dash is ready before it may be used again (min, max).
+const SKILL_PATIENCE := [[1.5, 4.0], [0.8, 2.6], [0.4, 1.6]]
+const SKILL_DODGE := [0.0, 0.4, 0.8]
+const SKILL_THINK := [0.32, 0.18, 0.09]
+const SKILL_AIM := [0.32, 0.16, 0.05]
+## Brake from full speed takes about this many metres per (m/s)^2.
+const BRAKE := 1.0 / (2.0 * 21.0)
+
+var skill := 1
+var target_id := -1
+var _rng := RandomNumberGenerator.new()
+var _think_in := 0.0
+var _aim_err := 0.0
+var _patience := 1.0
+var _dodge := Vector2.ZERO
+var _dodge_t := 0.0
+var _hold := 0.0
+var _wander := Vector2.ZERO
+## Temperament: a hunter chases anyone; a holder keeps the middle and only
+## engages rivals that come within `reach` of it.
+var reach := INF
+var _post := Vector2.ZERO
+var _idle := 0.0
+
+func _init(p_skill := 1, seed_value := 0) -> void:
+	skill = clampi(p_skill, 0, 2)
+	_rng.seed = seed_value if seed_value != 0 else randi()
+	if _rng.randf() < 0.45:
+		reach = _rng.randf_range(4.0, 6.0)
+		_post = Vector2.from_angle(_rng.randf() * TAU) * _rng.randf_range(0.5, 2.5)
+
+## [push (world xz, length <= 1), buttons] for this step. `rivals` maps
+## id -> SumoState for every other marble in the round.
+func think(me: SumoPhysics.SumoState, arena: SumoArena, rivals: Dictionary, t: float, dt: float) -> Array:
+	if not me.alive() or me.frozen:
+		return [Vector2.ZERO, 0]
+	var p := Vector2(me.pos.x, me.pos.z)
+	var v := Vector2(me.vel.x, me.vel.z)
+	var speed := v.length()
+	_think_in -= dt
+	_hold -= dt
+	_dodge_t -= dt
+	if me.dash_cd > 0.0:
+		_patience = _rng.randf_range(SKILL_PATIENCE[skill][0], SKILL_PATIENCE[skill][1])
+	else:
+		_patience -= dt
+	if _think_in <= 0.0:
+		_think_in = float(SKILL_THINK[skill]) * _rng.randf_range(0.7, 1.3)
+		_aim_err = _rng.randf_range(-1.0, 1.0) * float(SKILL_AIM[skill])
+		_pick_target(me, arena, rivals, t)
+		_check_dodge(me, rivals)
+		if _rng.randf() < 0.3:
+			_wander = Vector2.from_angle(_rng.randf() * TAU) * 0.6
+	var margin: float = SKILL_MARGIN[skill]
+	var look: float = SKILL_LOOK[skill]
+	# The turntable's post owns the very middle: hold a ring round it.
+	var core := _core(arena, t)
+	var home := Vector2.ZERO
+	if core > 0.0:
+		home = (p.normalized() if p.length() > 0.1 else Vector2(1, 0)) * (core + 0.9)
+	var to_home := home - p
+	var home_dir := to_home.normalized() if to_home.length() > 0.3 else Vector2.ZERO
+	# Danger: where we stop if we brake now, and where we'll be in a moment.
+	var stop_at := p + (v.normalized() * (speed * speed * BRAKE + margin * 0.5) if speed > 0.3 else Vector2.ZERO)
+	var soon := p + v * look
+	var warn := t + SumoArena.WARN * 0.8
+	var here_ok := arena.floor_ok(p, warn)
+	var danger := 0.0
+	if not arena.floor_ok(stop_at, warn) or not arena.floor_ok(soon, warn):
+		danger = 1.0
+	elif not here_ok:
+		danger = 0.8
+	else:
+		# Close to the edge in the way we roll (or outward when still).
+		var probe := v.normalized() if speed > 1.0 else -home_dir
+		if probe != Vector2.ZERO:
+			var room := arena.edge_distance(p, probe, warn, margin + 2.0)
+			danger = clampf(1.0 - room / (margin + 1.5), 0.0, 1.0) * 0.6
+	var want := Vector2.ZERO
+	var buttons := 0
+	var target: SumoPhysics.SumoState = rivals.get(target_id)
+	if target != null and not target.alive():
+		target = null
+	if target != null:
+		var tp := Vector2(target.pos.x, target.pos.z)
+		var tv := Vector2(target.vel.x, target.vel.z)
+		var lead := tp + tv * clampf(p.distance_to(tp) / 10.0, 0.05, 0.35)
+		var out_dir := tp.normalized() if tp.length() > 0.3 else Vector2.from_angle(target.pos.x + target.pos.z)
+		if core > 0.0 and tp.length() < core + 0.3:
+			# Hiding by the post: shove it straight off the hub.
+			out_dir = (tp - p).normalized()
+		# Get on the inside: behind them as seen from the edge, then charge.
+		var stage := tp - out_dir * 1.8
+		var to_t := lead - p
+		var inside := p.dot(out_dir) < tp.dot(out_dir) - 0.4
+		if inside and core > 0.0 and p.length() > core and tp.length() > core \
+				and Geometry2D.get_closest_point_to_segment(Vector2.ZERO, p, tp).length() < core * 0.8:
+			inside = false
+		var aim: Vector2
+		if inside or p.distance_to(tp) < 1.6:
+			aim = to_t.normalized()
+		else:
+			# Round them on the side we are already on.
+			var side := signf(out_dir.cross(p - tp))
+			if core > 0.0:
+				# Round the post, not through it.
+				stage = stage.normalized() * maxf(stage.length(), core + 0.8)
+			if side == 0.0:
+				side = 1.0
+			aim = (stage - p).normalized() + out_dir.orthogonal() * side * 0.35
+			aim = aim.normalized()
+		aim = aim.rotated(_aim_err)
+		want = aim * float(SKILL_SPEED[skill])
+		# Dash: lined up, close, rival further out than us, and safe beyond.
+		var dist := p.distance_to(tp)
+		# Near the edge it is a finisher: no patience needed.
+		var room := arena.edge_distance(tp, (tp - p).normalized(), warn, 6.0)
+		var ready := _patience <= 0.0 or room < 3.0
+		if ready and me.dash_cd <= 0.0 and danger < 0.3 and dist < 3.4 and inside:
+			var line := to_t.normalized()
+			var facing := line.dot(v.normalized()) if speed > 1.5 else 1.0
+			if line.dot(aim) > 0.95 and facing > 0.6:
+				var land := p + line * 3.0
+				if arena.floor_ok(land, warn) or arena.floor_ok(tp, warn):
+					buttons |= SumoPhysics.BTN_DASH
+	else:
+		# No one to go for: drift to our spot near the middle.
+		var spot := _post * clampf(arena.safe_radius(t) / SumoArena.RING, 0.2, 1.0)
+		if core > 0.0:
+			spot = (spot if spot.length() > 0.1 else Vector2(1, 0)).normalized() * maxf(spot.length(), core + 1.0)
+		want = (spot - p).limit_length(3.0) * 1.6 + _wander * 2.0
+	# Don't pile on: shy away from marbles crowding us (not the target).
+	var crowd_push := Vector2.ZERO
+	for id: int in rivals:
+		if id == target_id:
+			continue
+		var o: SumoPhysics.SumoState = rivals[id]
+		if not o.alive():
+			continue
+		var rel := p - Vector2(o.pos.x, o.pos.z)
+		var dd := rel.length()
+		if dd < 2.2 and dd > 0.01:
+			crowd_push += rel / dd * (2.2 - dd)
+	want += crowd_push * 2.0
+	# Hold the middle: the closer the edge behind us, the stronger the pull in.
+	if home_dir != Vector2.ZERO:
+		var behind := arena.edge_distance(p, -home_dir, warn, margin + 3.0)
+		if behind < margin + 2.5:
+			want += home_dir * (margin + 2.5 - behind) * 2.2
+	if _dodge_t > 0.0 and danger < 0.6:
+		want = want * 0.3 + _dodge * float(SKILL_SPEED[skill])
+	if danger > 0.0:
+		var back := home_dir if home_dir != Vector2.ZERO else -v.normalized()
+		var safe_v := back * float(SKILL_SPEED[skill]) * 0.8
+		want = want.lerp(safe_v, clampf(danger * 1.2, 0.0, 1.0))
+		if danger >= 1.0:
+			# Brake hard against the roll first.
+			want = back * 4.0 - v * 0.6
+	var push: Vector2 = (want - v) * (float(SKILL_GAIN[skill]) / maxf(4.0, float(SKILL_SPEED[skill])))
+	if push.length() > 1.0:
+		push = push.normalized()
+	return [push, buttons]
+
+## The rival to go for: near, and the nearer the edge the juicier. Sticks
+## with one for a moment so it commits.
+func _pick_target(me: SumoPhysics.SumoState, arena: SumoArena, rivals: Dictionary, t: float) -> void:
+	if _hold > 0.0 and rivals.has(target_id) and (rivals[target_id] as SumoPhysics.SumoState).alive():
+		return
+	var p := Vector2(me.pos.x, me.pos.z)
+	var best := -1
+	var best_score := INF
+	var ring := maxf(2.0, arena.safe_radius(t))
+	var core := _core(arena, t)
+	# A holder waits for rivals to come near, but not for ever, and never
+	# in a duel.
+	var alive := 0
+	for id: int in rivals:
+		if (rivals[id] as SumoPhysics.SumoState).alive():
+			alive += 1
+	var limit := reach + _idle * 1.5 if alive > 1 else INF
+	for id: int in rivals:
+		var o: SumoPhysics.SumoState = rivals[id]
+		if not o.alive() or o.ghost > 0.0:
+			continue
+		var op := Vector2(o.pos.x, o.pos.z)
+		var d := p.distance_to(op)
+		if d > limit:
+			continue
+		# A rival already in a scrum is less tempting (spreads the fights out).
+		var crowd := 0
+		for id2: int in rivals:
+			var o2: SumoPhysics.SumoState = rivals[id2]
+			if id2 != id and o2.alive() and Vector2(o2.pos.x - op.x, o2.pos.z - op.y).length() < 2.6:
+				crowd += 1
+		var score := d - (op.length() / ring) * 4.0 + crowd * 2.8 + _rng.randf() * 2.0
+		if op.length() < core + 0.5:
+			score += 4.0
+		if score < best_score:
+			best_score = score
+			best = id
+	target_id = best
+	_idle = 0.0 if best >= 0 else _idle + _hold_or_think()
+	_hold = _rng.randf_range(1.2, 2.6)
+
+## A rival dashing at us: step aside (harder bots, sometimes).
+func _check_dodge(me: SumoPhysics.SumoState, rivals: Dictionary) -> void:
+	if _dodge_t > 0.0 or _rng.randf() >= float(SKILL_DODGE[skill]):
+		return
+	var p := Vector2(me.pos.x, me.pos.z)
+	for id: int in rivals:
+		var o: SumoPhysics.SumoState = rivals[id]
+		if not o.alive() or o.ram <= 0.0:
+			continue
+		var rel := p - Vector2(o.pos.x, o.pos.z)
+		var ov := Vector2(o.vel.x, o.vel.z)
+		if rel.length() < 4.5 and ov.length() > 4.0 and rel.normalized().dot(ov.normalized()) > 0.8:
+			var side := ov.normalized().orthogonal()
+			# Sidestep towards the middle, not off the edge.
+			if side.dot(-p) < 0.0:
+				side = -side
+			_dodge = side
+			_dodge_t = 0.35
+			return
+
+## Radius of the turntable's post-and-hub the bots keep clear of (0: none).
+static func _core(arena: SumoArena, t: float) -> float:
+	if arena.post == null or not arena.table_alive(t):
+		return 0.0
+	return 1.6
+
+func _hold_or_think() -> float:
+	return float(SKILL_THINK[skill])

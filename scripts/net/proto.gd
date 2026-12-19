@@ -162,12 +162,31 @@ const MB_FALL := 156   # [id:int, cp:int]  fell off (respawns at checkpoint cp)
 const MB_LOOK_SET := 157 # [id:int, color:int, pattern:int]
 const MB_BUMP := 158   # [a:int, b:int, speed:float]  a hard knock (sound, sparks)
 
+# Edgeline sumo marbles (280-299; scripts/sumo/). A sumo host's WELCOME state
+# has game "sumo"; like Dropline the host simulates every marble and clients
+# predict their own, replaying unacknowledged inputs on each snapshot.
+# Client -> host
+const SU_INPUT := 280  # [seq:int, pushes:PackedFloat32Array]  60 Hz: the last few (x, z, buttons) triples, oldest first, ending at seq
+const SU_LOOK := 281   # [color:int, pattern:int]  colour wish (-1 any) and marble pattern
+# Host -> client
+const SU_SNAP := 285   # [tick:int, round_time:float, rows:Array]  30 Hz; rows: SumoServer.row() layout
+const SU_FLOW := 286   # [phase:int, left:float]  SumoServer.Phase and its seconds left
+const SU_SETUP := 287  # [setup:Dictionary]  arena, seed, round, wins to take, spawn order
+const SU_OUT := 288    # [id:int, by:int, place:int, time:float]  fell off (by: last knocker or -1)
+const SU_ROUND := 289  # [winner:int, standings:Array, match_over:bool]  winner -1: a draw
+const SU_RESULTS := 290 # [rows:Array]  the match podium
+const SU_LOOK_SET := 291 # [id:int, color:int, pattern:int]
+const SU_BUMP := 292   # [a:int, b:int, speed:float, rammer:int]  a hard knock (rammer -1: none)
+const SU_BOING := 293  # [bumper:int, id:int]  a bumper flung a marble
+const SU_DASH := 294   # [id:int]
+
 const FROM_CLIENT := [HELLO, STATE, SHOT, THROW, BYE, PING, RELOAD, HIT,
 	VOTE, LOOK, EMOTE, R_STATE, R_GRAB, R_USE, R_HIT, R_VOTE, R_LOOK, R_HORN,
 	T_STATE, T_EVENT,
 	K_STATE, K_LOOK,
 	M_STATE, M_CHECK, M_FALL, M_FINISH,
-	MB_INPUT, MB_LOOK]
+	MB_INPUT, MB_LOOK,
+	SU_INPUT, SU_LOOK]
 
 const SCHEMA := {
 	HELLO: [TYPE_INT, TYPE_STRING],
@@ -268,6 +287,18 @@ const SCHEMA := {
 	MB_FALL: [TYPE_INT, TYPE_INT],
 	MB_LOOK_SET: [TYPE_INT, TYPE_INT, TYPE_INT],
 	MB_BUMP: [TYPE_INT, TYPE_INT, TYPE_FLOAT],
+	SU_INPUT: [TYPE_INT, TYPE_PACKED_FLOAT32_ARRAY],
+	SU_LOOK: [TYPE_INT, TYPE_INT],
+	SU_SNAP: [TYPE_INT, TYPE_FLOAT, TYPE_ARRAY],
+	SU_FLOW: [TYPE_INT, TYPE_FLOAT],
+	SU_SETUP: [TYPE_DICTIONARY],
+	SU_OUT: [TYPE_INT, TYPE_INT, TYPE_INT, TYPE_FLOAT],
+	SU_ROUND: [TYPE_INT, TYPE_ARRAY, TYPE_BOOL],
+	SU_RESULTS: [TYPE_ARRAY],
+	SU_LOOK_SET: [TYPE_INT, TYPE_INT, TYPE_INT],
+	SU_BUMP: [TYPE_INT, TYPE_INT, TYPE_FLOAT, TYPE_INT],
+	SU_BOING: [TYPE_INT, TYPE_INT],
+	SU_DASH: [TYPE_INT],
 }
 
 ## Snapshot player row: [id, pos, aim, weapon, flags, hp, armor]
