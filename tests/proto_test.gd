@@ -63,6 +63,11 @@ func _honest() -> Array:
 		out.append([P.M_CHECK, 2, f])
 		out.append([P.M_FINISH, f])
 	out.append([P.M_FALL, 7])
+	# Slapline: a slap names a flip and a host-clock moment; clock pings.
+	for f: float in [0.0, 12.5, 1234567.891, 1e9]:
+		out.append([P.SL_SLAP, 41, f])
+		out.append([P.SL_SYNC, f, 0.042])
+	out.append([P.SL_SLAP, 2147483647, 3.0])
 	out.append([P.BYE])
 	out.append([P.PING])
 	return out

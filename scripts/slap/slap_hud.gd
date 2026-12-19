@@ -1,0 +1,287 @@
+class_name SlapHud
+extends CanvasLayer
+## Slapline's HUD over the table: the clock and phase (top left), the active
+## slap rules as chips with example cards (left), joins and knock-outs
+## (top right), the big callouts ("PAIR!") above the pile, the lobby card,
+## the pause menu and the results podium with the rematch countdown.
+
+const RULE_EXAMPLES := {
+	SlapRules.JACK: [10], SlapRules.PAIR: [6, 19], SlapRules.SANDWICH: [4, 47, 30], SlapRules.TENS: [2, 45],
+	SlapRules.RUN: [3, 17, 31], SlapRules.ROYALS: [11, 25],
+}
+
+var game: Node
+var canvas: HudCanvas
+var _pause: PanelContainer
+var _pause_first: Button
+var _big := {}
+var _feed: Array = []
+var _results_t := 0.0
+
+func _ready() -> void:
+	layer = 5
+	canvas = HudCanvas.new()
+	canvas.hud = self
+	canvas.set_anchors_preset(Control.PRESET_FULL_RECT)
+	canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(canvas)
+	_build_pause()
+
+func rebuild() -> void:
+	canvas.queue_redraw()
+
+## A callout over the pile: `text` huge, `sub` under it.
+func big(text: String, col: Color, life: float, sub := "", sub_col := UiTheme.TEXT) -> void:
+	_big = {"text": text, "color": col, "t": 0.0, "life": life, "sub": sub, "sub_color": sub_col}
+
+func feed(text: String, col: Color) -> void:
+	_feed.append({"text": text, "color": col, "t": 0.0})
+	if _feed.size() > 5:
+		_feed.pop_front()
+
+func show_results() -> void:
+	_results_t = 0.0
+
+func _process(delta: float) -> void:
+	if not _big.is_empty():
+		_big.t = float(_big.t) + delta
+		if float(_big.t) > float(_big.life):
+			_big = {}
+	var keep: Array = []
+	for f: Dictionary in _feed:
+		f.t = float(f.t) + delta
+		if float(f.t) < 7.0:
+			keep.append(f)
+	_feed = keep
+	_results_t += delta
+	canvas.queue_redraw()
+
+func _build_pause() -> void:
+	_pause = PanelContainer.new()
+	_pause.add_theme_stylebox_override("panel", UiTheme.box(UiTheme.PANEL, UiTheme.PANEL_EDGE, 12, 1, 22))
+	_pause.visible = false
+	_pause.theme = UiTheme.get_theme()
+	add_child(_pause)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	_pause.add_child(v)
+	v.add_child(UiTheme.display("PAUSED", 34, UiTheme.ACCENT_2))
+	v.add_child(UiTheme.label("The cards keep flipping while you're here.", 15, UiTheme.MUTED))
+	_pause_first = UiTheme.button("RESUME", toggle_pause, 300)
+	v.add_child(_pause_first)
+	if game != null and game.get("server") != null:
+		v.add_child(UiTheme.button("DEAL NOW (SKIP THE LOBBY)", func() -> void:
+			toggle_pause()
+			var s: SlapServer = game.get("server")
+			if s != null:
+				s.skip_lobby(), 300))
+	v.add_child(UiTheme.button("INVITE STEAM FRIENDS", func() -> void: Net.invite_friends(), 300))
+	v.add_child(UiTheme.button("LEAVE GAME", func() -> void: game.call("leave_game"), 300))
+
+func toggle_pause() -> void:
+	_pause.visible = not _pause.visible
+	game.set("paused", _pause.visible)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if _pause.visible and not Pad.using_pad else Input.MOUSE_MODE_HIDDEN
+	if not _pause.visible and game.locals.size() <= 1 and not Settings.bot:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	if _pause.visible:
+		_pause.reset_size()
+		_pause.position = (canvas.size - _pause.size) * 0.5
+		_pause_first.grab_focus()
+
+class HudCanvas extends Control:
+	var hud: SlapHud
+	var _font: Font
+	var _bold: Font
+	var _faces := {}
+
+	func _ready() -> void:
+		_font = UiTheme.display_font()
+		_bold = UiTheme.bold_font()
+
+	func _face(c: int) -> Texture2D:
+		if not _faces.has(c):
+			_faces[c] = load("res://assets/slap/card_%d.svg" % c)
+		return _faces[c]
+
+	func _draw() -> void:
+		var g: Node = hud.game
+		if g == null:
+			return
+		_clock(g)
+		_rules(g)
+		_feed()
+		_lobby(g)
+		_callout()
+		if int(g.phase) == SlapServer.Phase.RESULTS and not (g.results as Array).is_empty():
+			_podium(g)
+
+	func _panel(r: Rect2, edge := UiTheme.HUD_EDGE) -> void:
+		draw_style_box(UiTheme.box(UiTheme.HUD_PANEL, edge, 10, 1, 0), r)
+
+	func _clock(g: Node) -> void:
+		var ph: int = g.phase
+		var r := Rect2(16, 14, 236, 70)
+		var sudden := ph == SlapServer.Phase.SUDDEN
+		_panel(r, UiTheme.ACCENT if sudden else UiTheme.HUD_EDGE)
+		var l := float(g.left)
+		var big := "%d:%02d" % [int(l) / 60, int(l) % 60]
+		var cap := ""
+		var col := UiTheme.TEXT
+		match ph:
+			SlapServer.Phase.LOBBY:
+				cap = "LOBBY · DEAL IN"
+				big = "%d" % int(ceil(l))
+			SlapServer.Phase.DEAL:
+				cap = "DEALING"
+				big = "%d CARDS" % (52 * 2)
+			SlapServer.Phase.PLAY:
+				cap = "TIME TO SUDDEN DEATH"
+				if l <= 10.0:
+					col = UiTheme.ACCENT if int(l * 4.0) % 2 == 0 else UiTheme.ACCENT_2
+			SlapServer.Phase.SUDDEN:
+				cap = "SUDDEN DEATH · NEXT CUT"
+				big = "%.1f" % l if l < 5.0 else "%d" % int(ceil(l))
+				col = UiTheme.ACCENT
+			SlapServer.Phase.RESULTS:
+				cap = "REMATCH IN"
+				big = "%d" % int(ceil(l))
+		draw_string(_bold, r.position + Vector2(14, 22), cap, HORIZONTAL_ALIGNMENT_LEFT, 220, 13, UiTheme.MUTED)
+		draw_string(_font, r.position + Vector2(14, 58), big, HORIZONTAL_ALIGNMENT_LEFT, 220, 34, col)
+		if g.playing():
+			var pile := (g.up as Array).size() + int(g.down)
+			draw_string(_bold, r.position + Vector2(130, 58), "PILE %d" % pile, HORIZONTAL_ALIGNMENT_RIGHT, 92, 16, UiTheme.ACCENT_2)
+
+	func _rules(g: Node) -> void:
+		var list := SlapRules.rule_list(int(g.rules))
+		var y := 96.0
+		draw_string(_bold, Vector2(18, y + 12), "SLAP ON", HORIZONTAL_ALIGNMENT_LEFT, 200, 13, UiTheme.MUTED)
+		y += 20.0
+		for rule: int in list:
+			var r := Rect2(16, y, 210, 50)
+			var col: Color = SlapRules.COLORS[rule]
+			_panel(r, Color(col, 0.45))
+			var cards: Array = RULE_EXAMPLES[rule]
+			var x := r.position.x + 8.0
+			for c: int in cards:
+				_mini(Vector2(x, r.position.y + 7), c)
+				x += 17.0
+			x += 14.0
+			draw_string(_font, Vector2(x, r.position.y + 23), SlapRules.NAMES[rule], HORIZONTAL_ALIGNMENT_LEFT, 226 - x, 18, col)
+			draw_string(_bold, Vector2(x, r.position.y + 41), SlapRules.HELP[rule], HORIZONTAL_ALIGNMENT_LEFT, 224 - x, 11, UiTheme.MUTED)
+			y += 56.0
+		var foot := "Wrong slap: 1 card under the pile" if int(g.phase) != SlapServer.Phase.SUDDEN else "Wrong slap: 2 cards"
+		draw_string(_bold, Vector2(18, y + 12), foot, HORIZONTAL_ALIGNMENT_LEFT, 220, 12, UiTheme.ACCENT if int(g.phase) == SlapServer.Phase.SUDDEN else UiTheme.MUTED)
+
+	## A tiny card for a rule chip: white, its rank big in its suit colour.
+	func _mini(at: Vector2, c: int) -> void:
+		var r := Rect2(at, Vector2(26, 36))
+		draw_style_box(UiTheme.box(Color("#fbf5e6"), Color(0, 0, 0, 0.5), 4, 1, 0), r)
+		var col: Color = SlapRules.SUIT_COLORS[SlapRules.suit(c)].darkened(0.15)
+		var txt: String = SlapRules.RANK_TEXT[SlapRules.rank(c)]
+		draw_string(_font, at + Vector2(0, 26), txt, HORIZONTAL_ALIGNMENT_CENTER, 26, 19 if txt.length() == 1 else 14, col)
+
+	func _feed() -> void:
+		var y := 30.0
+		for f: Dictionary in hud._feed:
+			var a := clampf(7.0 - float(f.t), 0.0, 1.0)
+			draw_string_outline(_bold, Vector2(size.x - 420, y), str(f.text), HORIZONTAL_ALIGNMENT_RIGHT, 400, 16, 5, Color(0, 0, 0, a * 0.7))
+			draw_string(_bold, Vector2(size.x - 420, y), str(f.text), HORIZONTAL_ALIGNMENT_RIGHT, 400, 16, Color(f.color, a))
+			y += 22.0
+
+	func _lobby(g: Node) -> void:
+		var ph: int = g.phase
+		if ph != SlapServer.Phase.LOBBY:
+			return
+		var c := Vector2(SlapTable.CENTER.x, 368)
+		var r := Rect2(c - Vector2(250, 92), Vector2(500, 184))
+		_panel(r, UiTheme.ACCENT_2)
+		draw_string(_font, r.position + Vector2(0, 46), "SLAPLINE", HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 40, UiTheme.ACCENT_2)
+		var n: int = (g.roster as Dictionary).size()
+		draw_string(_bold, r.position + Vector2(0, 82), "%d at the table · up to 8 · bots fill in" % n, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 18, UiTheme.TEXT)
+		var how := "First to slap a pattern takes the pile. Wrong slap: lose a card."
+		draw_string(_bold, r.position + Vector2(0, 112), how, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 15, UiTheme.MUTED)
+		var hint := "Host: SLAP to deal now" if g.get("server") != null else "Waiting for the host to deal…"
+		if n < 2:
+			hint = "Waiting for a second player…"
+		draw_string(_bold, r.position + Vector2(0, 150), hint, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 16, UiTheme.ACCENT_2)
+
+	func _callout() -> void:
+		var b: Dictionary = hud._big
+		if b.is_empty():
+			return
+		var t := float(b.t)
+		var life := float(b.life)
+		var pop := 1.0 + 0.7 * maxf(0.0, 1.0 - t / 0.12)
+		var a := 1.0 if t < life - 0.3 else maxf(0.0, (life - t) / 0.3)
+		var c := Vector2(SlapTable.CENTER.x, 330)
+		var sz := int(82 * pop)
+		var col: Color = b.color
+		draw_string_outline(_font, c + Vector2(-600, sz * 0.36), str(b.text), HORIZONTAL_ALIGNMENT_CENTER, 1200, sz, 16, Color(0, 0, 0, 0.85 * a))
+		draw_string(_font, c + Vector2(-600, sz * 0.36), str(b.text), HORIZONTAL_ALIGNMENT_CENTER, 1200, sz, Color(col, a))
+		var sub := str(b.sub)
+		if sub != "":
+			draw_string_outline(_bold, c + Vector2(-600, 60), sub, HORIZONTAL_ALIGNMENT_CENTER, 1200, 22, 8, Color(0, 0, 0, 0.8 * a))
+			draw_string(_bold, c + Vector2(-600, 60), sub, HORIZONTAL_ALIGNMENT_CENTER, 1200, 22, Color(b.sub_color, a))
+
+	func _podium(g: Node) -> void:
+		var k := clampf(hud._results_t / 0.35, 0.0, 1.0)
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.02, 0.04, 0.9 * k))
+		var rows: Array = g.results
+		var cx := size.x * 0.5
+		draw_string(_font, Vector2(0, 92), "%s WINS!" % str(rows[0][1]).to_upper(), HORIZONTAL_ALIGNMENT_CENTER, size.x, 54,
+			Color(g.color_of(int(rows[0][0])), k))
+		# The podium: 2nd left, 1st middle, 3rd right.
+		var spots := [[1, Vector2(cx - 220, 0), 150.0], [0, Vector2(cx, 0), 210.0], [2, Vector2(cx + 220, 0), 110.0]]
+		var base := 470.0
+		for sp: Array in spots:
+			var i: int = sp[0]
+			if i >= rows.size():
+				continue
+			var row: Array = rows[i]
+			var col: Color = g.color_of(int(row[0]))
+			var hgt: float = float(sp[2]) * (0.3 + 0.7 * clampf((hud._results_t - 0.2 * i) / 0.4, 0.0, 1.0))
+			var r := Rect2(Vector2(sp[1].x - 95, base - hgt), Vector2(190, hgt))
+			draw_style_box(UiTheme.box(col.darkened(0.62), col, 8, 2, 0), r)
+			draw_string(_font, Vector2(r.position.x, base - 16), str(i + 1), HORIZONTAL_ALIGNMENT_CENTER, 190, 52, Color(col, 0.8))
+			draw_string(_font, Vector2(r.position.x - 30, r.position.y - 46), str(row[1]), HORIZONTAL_ALIGNMENT_CENTER, 250, 26, Color.WHITE)
+			var piles := "1 pile" if int(row[5]) == 1 else "%d piles" % int(row[5])
+			var stat := "%s · best %.2f s" % [piles, int(row[7]) / 1000.0] if int(row[7]) > 0 else piles
+			draw_string(_bold, Vector2(r.position.x - 30, r.position.y - 20), stat, HORIZONTAL_ALIGNMENT_CENTER, 250, 14, UiTheme.MUTED)
+			if i == 0:
+				_crown(Vector2(sp[1].x, r.position.y - 92), col)
+		# Everyone, in order.
+		var y := base + 34.0
+		var xs := [0, 66, 236, 302, 370, 440, 506]
+		var head := ["PLACE", "PLAYER", "PILES", "BEST", "AVG", "WRONG", "WINS"]
+		for j in range(head.size()):
+			draw_string(_bold, Vector2(cx - 275 + xs[j], y), head[j], HORIZONTAL_ALIGNMENT_LEFT, 170, 13, UiTheme.MUTED)
+		y += 22.0
+		for row: Array in rows:
+			var col: Color = g.color_of(int(row[0]))
+			var cells := [_ord(int(row[3])), str(row[1]), str(row[5]), _secs(int(row[7])), _secs(int(row[8])), str(row[6]), str(row[9])]
+			for j in range(cells.size()):
+				draw_string(_bold, Vector2(cx - 275 + xs[j], y), cells[j], HORIZONTAL_ALIGNMENT_LEFT, 170, 15,
+					col if j == 1 else (Color.WHITE if g.is_local(int(row[0])) else UiTheme.TEXT))
+			y += 19.0
+			if y > size.y - 40:
+				break
+		var again := "Rematch in %d  ·  SLAP to deal now" % int(ceil(float(g.left))) if g.get("server") != null else "Rematch in %d" % int(ceil(float(g.left)))
+		draw_string(_bold, Vector2(0, size.y - 18), again, HORIZONTAL_ALIGNMENT_CENTER, size.x, 18, UiTheme.ACCENT_2)
+
+	func _crown(c: Vector2, col: Color) -> void:
+		var pts := PackedVector2Array([c + Vector2(-34, 20), c + Vector2(-34, -8), c + Vector2(-17, 6), c + Vector2(0, -20),
+			c + Vector2(17, 6), c + Vector2(34, -8), c + Vector2(34, 20)])
+		draw_colored_polygon(pts, UiTheme.ACCENT_2)
+		draw_polyline(pts + PackedVector2Array([pts[0]]), col.darkened(0.4), 3.0, true)
+
+	static func _secs(ms: int) -> String:
+		return "—" if ms <= 0 else "%.2f" % (ms / 1000.0)
+
+	static func _ord(n: int) -> String:
+		if n <= 0:
+			return "—"
+		var suf := "th"
+		if n % 100 < 11 or n % 100 > 13:
+			suf = {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
+		return "%d%s" % [n, suf]
