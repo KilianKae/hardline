@@ -1,0 +1,128 @@
+extends SceneTree
+## Arcline's rules, headless:
+##
+##   $GODOT --headless --path . -s res://tests/artillery_sim_test.gd
+##
+## Terrain cuts settle (a cut never raises ground, the dirt above a cave
+## falls), cannons fall and take fall damage, every shell type resolves,
+## replaying a record's cuts on a copy of the terrain gives the host's
+## terrain exactly, and bot duels end with a winner. Prints `[arc-sim]`
+## lines; exit code 1 on failure.
+
+var failures: Array[String] = []
+
+func _initialize() -> void:
+	_cut_settles()
+	_falls()
+	_shells_and_replay()
+	_bots()
+	print("[arc-sim] passed=%s failed=%d %s" % [str(failures.is_empty()), failures.size(), "; ".join(failures.slice(0, 8))])
+	quit(0 if failures.is_empty() else 1)
+
+func _check(ok: bool, what: String) -> void:
+	if not ok:
+		failures.append(what)
+
+func _flat(w := 1920.0, y := 700.0) -> ArcSim:
+	var s := ArcSim.new()
+	s.width = w
+	s.top.resize(int(w / ArcSim.COL))
+	s.top.fill(y)
+	return s
+
+func _cut_settles() -> void:
+	var s := _flat()
+	s.cut(Vector2(500, 700), 40.0)
+	_check(absf(s.surface(500) - 740.0) < 0.5, "surface blast digs a bowl as deep as the radius (%f)" % s.surface(500))
+	_check(is_equal_approx(s.surface(600), 700.0), "outside the blast untouched")
+	# A cave deep inside: the ground above sinks by the hole's height.
+	s.cut(Vector2(900, 850), 30.0)
+	_check(absf(s.surface(900) - 760.0) < 0.5, "buried cut caves in (%f)" % s.surface(900))
+	# Never below the bedrock.
+	for i in range(40):
+		s.cut(Vector2(1300, 1000), 60.0)
+	_check(s.surface(1300) <= ArcSim.BEDROCK + 0.01, "bedrock holds")
+
+func _falls() -> void:
+	var s := _flat()
+	s.place([0, 1])
+	var c := s.cannon(0)
+	var hp := c.hp
+	var y0 := c.y
+	# Undermine it from deep below: no blast damage, only the drop.
+	s._events = []
+	s._stats = {"damage": {}, "kills": {}, "self": 0}
+	s._blast(0.0, Vector2(c.x, y0 + 160.0), ArcSim.Shell.DIGGER, 1, false)
+	_check(c.y > y0 + 40.0, "undermined cannon fell (%f -> %f)" % [y0, c.y])
+	_check(c.hp < hp, "the fall hurt (%d)" % c.hp)
+
+func _shells_and_replay() -> void:
+	for kind in range(4):
+		for style in range(4):
+			var s := ArcSim.new()
+			s.generate(1234 + style * 7 + kind, style, 1920.0)
+			s.place([0, 1, 2])
+			s.wind = 3.0
+			var copy := s.top.duplicate()
+			var c := s.cannon(0)
+			var t0 := Time.get_ticks_usec()
+			var rec := s.fire(0, 60.0 if c.x < 960.0 else 120.0, 70.0, kind)
+			var us := Time.get_ticks_usec() - t0
+			_check(not rec.is_empty(), "shell %d fired" % kind)
+			var booms := 0
+			var replay := ArcSim.new()
+			replay.width = s.width
+			replay.top = copy
+			for e: Array in rec.events:
+				if int(e[1]) in [ArcSim.Ev.BOOM, ArcSim.Ev.DIG]:
+					replay.cut(e[4], float(e[5]))
+					booms += 1
+			_check(replay.top == s.top, "replayed cuts match (shell %d style %d)" % [kind, style])
+			_check(float(rec.duration) > 0.2 and float(rec.duration) < ArcSim.MAX_FLIGHT + 3.0, "duration sane %f" % float(rec.duration))
+			if style == 0:
+				print("[arc-sim] shell %s: %d segs, %d events, %d cuts, %.2fs, dealt %d, %d us" % [
+					ArcSim.SHELL_NAMES[kind], (rec.segs as Array).size(), (rec.events as Array).size(), booms, float(rec.duration), int(rec.dealt), us])
+			if kind == ArcSim.Shell.CLUSTER:
+				_check((rec.segs as Array).size() >= 1 + ArcSim.BOMBLETS or booms == 1, "scatter split (%d segs)" % (rec.segs as Array).size())
+			var bytes := var_to_bytes(rec).size()
+			_check(bytes < 7000, "record fits a packet (%d bytes)" % bytes)
+
+func _bots() -> void:
+	var totals := {"turns": 0, "rounds": 0, "think_ms": 0.0, "hits": 0, "shots": 0}
+	for g in range(6):
+		var n := 2 + g % 3
+		var s := ArcSim.new()
+		s.generate(900 + g, g % 4, 1920.0 if n <= 4 else 2560.0)
+		var order: Array = []
+		for k in range(n):
+			order.append(k)
+		s.place(order)
+		s.roll_wind(true)
+		var bots: Array[ArcBot] = []
+		for k in range(n):
+			bots.append(ArcBot.new(k, 2 if g % 2 == 0 else 1, 77 + g * 10 + k))
+		var turn := 0
+		var seat := 0
+		while s.alive_count() > 1 and turn < 120:
+			var c := s.cannon(seat)
+			if c.alive:
+				var b := bots[seat]
+				var t0 := Time.get_ticks_usec()
+				b.begin(s)
+				var frames := 0
+				while not b.ready and frames < 2000:
+					b.think(1.0 / 60.0)
+					frames += 1
+				totals.think_ms += (Time.get_ticks_usec() - t0) / 1000.0
+				var rec := s.fire(seat, b.angle, b.power, b.shell)
+				totals.shots += 1
+				if int(rec.dealt) > 0:
+					totals.hits += 1
+				turn += 1
+				s.roll_wind()
+			seat = (seat + 1) % n
+		totals.turns += turn
+		totals.rounds += 1
+		_check(s.alive_count() <= 1, "bot game %d (%d cannons) ended (turns %d)" % [g, n, turn])
+	print("[arc-sim] bots: %d rounds, %d turns, hit rate %.0f%%, think %.1f ms/turn" % [
+		totals.rounds, totals.turns, 100.0 * totals.hits / maxf(1, totals.shots), totals.think_ms / maxf(1, totals.shots)])

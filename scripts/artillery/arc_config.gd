@@ -1,0 +1,62 @@
+class_name ArcConfig
+extends RefCounted
+## Arcline's own settings (user://artillery.cfg), apart from the shooter's
+## Settings. The player name, LAN port, volumes and the generic test
+## switches (--host, --join, --bot, --quit-after, --screenshot) stay there.
+##
+## Command line (after `--`):
+##   --artillery            open Arcline instead of Hardline
+##   --arc-bots=<0..7>      AI cannons (automated runs default to 1)
+##   --arc-skill=<0..2>     bot skill: easy, normal, hard
+##   --arc-wins=<1..5>      round wins that take the match
+##   --arc-timer=<s>        seconds per turn (8..60)
+##   --arc-hotseat=<2..8>   pass-the-pad: this many players share this machine
+##   --arc-warmup=<s>       warm-up length (tests)
+##   --arc-seed=<n>         first round's terrain seed (tests, screenshots)
+
+const PATH := "user://artillery.cfg"
+
+static var bots := 3
+static var skill := 1
+static var wins := 3
+static var timer := 20
+## Pass-the-pad players on this machine (1: just you).
+static var hotseat := 1
+static var warmup := -1.0
+static var seed_v := 0
+static var _loaded := false
+
+static func ensure() -> void:
+	if _loaded:
+		return
+	_loaded = true
+	if not Settings.automated():
+		var cfg := ConfigFile.new()
+		if cfg.load(PATH) == OK:
+			bots = clampi(int(cfg.get_value("artillery", "bots", bots)), 0, 7)
+			skill = clampi(int(cfg.get_value("artillery", "skill", skill)), 0, 2)
+			wins = clampi(int(cfg.get_value("artillery", "wins", wins)), 1, 5)
+			timer = clampi(int(cfg.get_value("artillery", "timer", timer)), 8, 60)
+	else:
+		bots = 1
+	for arg in OS.get_cmdline_user_args():
+		var key := arg.get_slice("=", 0)
+		var value := arg.substr(key.length() + 1)
+		match key:
+			"--arc-bots": bots = clampi(value.to_int(), 0, 7)
+			"--arc-skill": skill = clampi(value.to_int(), 0, 2)
+			"--arc-wins": wins = clampi(value.to_int(), 1, 5)
+			"--arc-timer": timer = clampi(value.to_int(), 8, 60)
+			"--arc-hotseat": hotseat = clampi(value.to_int(), 1, 8)
+			"--arc-warmup": warmup = value.to_float()
+			"--arc-seed": seed_v = value.to_int()
+
+static func save() -> void:
+	if Settings.automated():
+		return
+	var cfg := ConfigFile.new()
+	cfg.set_value("artillery", "bots", bots)
+	cfg.set_value("artillery", "skill", skill)
+	cfg.set_value("artillery", "wins", wins)
+	cfg.set_value("artillery", "timer", timer)
+	cfg.save(PATH)

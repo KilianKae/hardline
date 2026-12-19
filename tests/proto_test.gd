@@ -63,6 +63,11 @@ func _honest() -> Array:
 		out.append([P.M_CHECK, 2, f])
 		out.append([P.M_FINISH, f])
 	out.append([P.M_FALL, 7])
+	# Arcline (artillery): aim reports, the shot, the colour wish.
+	for v: Variant in [0, 1, 2147483647, 4294967296]:
+		out.append([P.A_AIM, v, 47.5, 63.25, 2])
+		out.append([P.A_FIRE, v, 180.0, 100, 0])
+	out.append([P.A_LOOK, -1])
 	out.append([P.BYE])
 	out.append([P.PING])
 	return out

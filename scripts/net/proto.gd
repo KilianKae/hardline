@@ -162,12 +162,32 @@ const MB_FALL := 156   # [id:int, cp:int]  fell off (respawns at checkpoint cp)
 const MB_LOOK_SET := 157 # [id:int, color:int, pattern:int]
 const MB_BUMP := 158   # [a:int, b:int, speed:float]  a hard knock (sound, sparks)
 
+# Arcline artillery duel (320-339; scripts/artillery/). An Arcline host's
+# WELCOME state has game "artillery". The host owns turns and terrain: it
+# simulates each shot and sends its record (shell segments, timed blasts
+# with their circle cuts, damage, falls); every peer replays it.
+# Client -> host
+const A_AIM := 320     # [seq:int, angle:float, power:float, shell:int]  ~15 Hz on your turn
+const A_FIRE := 321    # [turn:int, angle:float, power:float, shell:int]  ArcSim.Shell
+const A_LOOK := 322    # [color:int]  colour wish (-1 any), right after the welcome
+# Host -> client
+const A_SETUP := 330   # [setup:Dictionary]  roster, round, wins to take, match
+const A_FLOW := 331    # [phase:int, left:float]  ArcServer.Phase and its seconds left
+## A new round: terrain (seed, style, width, tops), cannons, wind, turn order.
+const A_ROUND := 332   # [round:Dictionary]
+## Whose turn, the wind, seconds to fire, the host's terrain and cannon rows.
+const A_TURN := 333    # [turn:int, seat:int, wind:float, left:float, tops:PackedFloat32Array, cannons:Array]
+const A_AIMING := 334  # [seat:int, angle:float, power:float, shell:int]  the active cannon's aim, ~15 Hz
+const A_SHOT := 335    # [turn:int, record:Dictionary]  ArcSim.fire's record
+const A_RESULTS := 336 # [rows:Array]  [id, name, color, bot, wins, kills, damage] in final order
+
 const FROM_CLIENT := [HELLO, STATE, SHOT, THROW, BYE, PING, RELOAD, HIT,
 	VOTE, LOOK, EMOTE, R_STATE, R_GRAB, R_USE, R_HIT, R_VOTE, R_LOOK, R_HORN,
 	T_STATE, T_EVENT,
 	K_STATE, K_LOOK,
 	M_STATE, M_CHECK, M_FALL, M_FINISH,
-	MB_INPUT, MB_LOOK]
+	MB_INPUT, MB_LOOK,
+	A_AIM, A_FIRE, A_LOOK]
 
 const SCHEMA := {
 	HELLO: [TYPE_INT, TYPE_STRING],
@@ -268,6 +288,16 @@ const SCHEMA := {
 	MB_FALL: [TYPE_INT, TYPE_INT],
 	MB_LOOK_SET: [TYPE_INT, TYPE_INT, TYPE_INT],
 	MB_BUMP: [TYPE_INT, TYPE_INT, TYPE_FLOAT],
+	A_AIM: [TYPE_INT, TYPE_FLOAT, TYPE_FLOAT, TYPE_INT],
+	A_FIRE: [TYPE_INT, TYPE_FLOAT, TYPE_FLOAT, TYPE_INT],
+	A_LOOK: [TYPE_INT],
+	A_SETUP: [TYPE_DICTIONARY],
+	A_FLOW: [TYPE_INT, TYPE_FLOAT],
+	A_ROUND: [TYPE_DICTIONARY],
+	A_TURN: [TYPE_INT, TYPE_INT, TYPE_FLOAT, TYPE_FLOAT, TYPE_PACKED_FLOAT32_ARRAY, TYPE_ARRAY],
+	A_AIMING: [TYPE_INT, TYPE_FLOAT, TYPE_FLOAT, TYPE_INT],
+	A_SHOT: [TYPE_INT, TYPE_DICTIONARY],
+	A_RESULTS: [TYPE_ARRAY],
 }
 
 ## Snapshot player row: [id, pos, aim, weapon, flags, hp, armor]
