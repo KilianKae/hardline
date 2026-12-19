@@ -94,6 +94,49 @@ func invite() -> void:
 	if steam != null and lobby_id != 0:
 		steam.call("activateGameOverlayInviteDialog", lobby_id)
 
+## Invites one friend to this lobby (a Steam chat invite they accept in
+## their overlay or friends list).
+func invite_user(friend_id: int) -> bool:
+	if steam == null or lobby_id == 0:
+		return false
+	return bool(steam.call("inviteUserToLobby", lobby_id, friend_id))
+
+## Host: lobby data friends see before joining (the party's pick...).
+func set_data(key: String, value: String) -> void:
+	if steam != null and lobby_id != 0 and is_host:
+		steam.call("setLobbyData", lobby_id, key, value)
+
+## Rich presence line in friends lists ("In a party · Skidline").
+func set_status(text: String) -> void:
+	if steam != null:
+		steam.call("setRichPresence", "status", text)
+
+## Every Steam friend online now: [{id, name, here, lobby}], those playing
+## this game (`here`) first. `lobby` is the Hardline lobby they are in, if
+## any (cached lobby data only, like hosting_friends).
+static func online_friends() -> Array:
+	var out := []
+	var s := api()
+	if s == null:
+		return out
+	var app_id: int = s.call("getAppID")
+	var count: int = s.call("getFriendCount", FRIEND_FLAG_IMMEDIATE)
+	for i in range(count):
+		var id: int = s.call("getFriendByIndex", i, FRIEND_FLAG_IMMEDIATE)
+		if int(s.call("getFriendPersonaState", id)) == PERSONA_OFFLINE:
+			continue
+		var played: Dictionary = s.call("getFriendGamePlayed", id)
+		var here := int(played.get("id", 0)) == app_id
+		var lobby: int = played.get("lobby", 0) if here else 0
+		if lobby != 0 and str(s.call("getLobbyData", lobby, "game")) != LOBBY_GAME:
+			lobby = 0
+		out.append({"id": id, "name": str(s.call("getFriendPersonaName", id)), "here": here, "lobby": lobby})
+	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if bool(a.here) != bool(b.here):
+			return bool(a.here)
+		return str(a.name).naturalnocasecmp_to(str(b.name)) < 0)
+	return out
+
 ## Online friends hosting a Hardline lobby right now:
 ## [{id, name, lobby, members, limit}]. Lobbies whose data is not cached yet
 ## are requested; Steam's lobby_data_update then makes a refresh show them.
@@ -147,6 +190,8 @@ func _on_lobby_created(result: int, lobby: int) -> void:
 	steam.call("setLobbyData", lobby, "host", steam.call("getPersonaName"))
 	steam.call("setLobbyJoinable", lobby, true)
 	steam.call("setRichPresence", "status", "Hosting a Hardline match")
+	# "Join game" in a friend's Steam friends list starts us with this.
+	steam.call("setRichPresence", "connect", "+connect_lobby %d" % lobby)
 	lobby_ready.emit(lobby)
 
 func _on_lobby_joined(lobby: int, _permissions: int, _locked: bool, response: int) -> void:
@@ -248,6 +293,7 @@ func close() -> void:
 		steam.call("leaveLobby", lobby_id)
 		lobby_id = 0
 	steam.call("setRichPresence", "status", "")
+	steam.call("setRichPresence", "connect", "")
 	steam.disconnect("lobby_created", _on_lobby_created)
 	steam.disconnect("lobby_joined", _on_lobby_joined)
 	steam.disconnect("lobby_chat_update", _on_lobby_chat_update)

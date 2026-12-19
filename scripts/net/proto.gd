@@ -162,12 +162,25 @@ const MB_FALL := 156   # [id:int, cp:int]  fell off (respawns at checkpoint cp)
 const MB_LOOK_SET := 157 # [id:int, color:int, pattern:int]
 const MB_BUMP := 158   # [a:int, b:int, speed:float]  a hard knock (sound, sparks)
 
+# Party (340-359; scripts/net/party.gd). A party is one Net session that
+# outlives the games: while everyone sits in the party view the host's
+# WELCOME state has game "party"; P_GO moves everyone (a fresh HELLO /
+# WELCOME with the next game's host scene). Net handles these kinds itself,
+# outside the game's message stream.
+# Client -> host
+const P_PICK := 340    # [game:String]  a member's suggestion (a Games id, "" none)
+const P_READY := 341   # [ready:int]  1 ready, 0 not
+# Host -> client
+const P_STATE := 350   # [state:Dictionary]  Party.state(): members, pick, playing (on change, every 2 s)
+const P_GO := 351      # [game:String]  everyone moves to this game ("party": back to the party view) and says hello again
+
 const FROM_CLIENT := [HELLO, STATE, SHOT, THROW, BYE, PING, RELOAD, HIT,
 	VOTE, LOOK, EMOTE, R_STATE, R_GRAB, R_USE, R_HIT, R_VOTE, R_LOOK, R_HORN,
 	T_STATE, T_EVENT,
 	K_STATE, K_LOOK,
 	M_STATE, M_CHECK, M_FALL, M_FINISH,
-	MB_INPUT, MB_LOOK]
+	MB_INPUT, MB_LOOK,
+	P_PICK, P_READY]
 
 const SCHEMA := {
 	HELLO: [TYPE_INT, TYPE_STRING],
@@ -268,6 +281,10 @@ const SCHEMA := {
 	MB_FALL: [TYPE_INT, TYPE_INT],
 	MB_LOOK_SET: [TYPE_INT, TYPE_INT, TYPE_INT],
 	MB_BUMP: [TYPE_INT, TYPE_INT, TYPE_FLOAT],
+	P_PICK: [TYPE_STRING],
+	P_READY: [TYPE_INT],
+	P_STATE: [TYPE_DICTIONARY],
+	P_GO: [TYPE_STRING],
 }
 
 ## Snapshot player row: [id, pos, aim, weapon, flags, hp, armor]

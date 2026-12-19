@@ -224,7 +224,7 @@ func beacon() -> Dictionary:
 		"name": Settings.player_name,
 		"mode": game_tag if game_tag != "" else ("tilt" if tilt_round > 0 else ("race" if race_track != "" else Settings.game_mode)),
 		"map": game_map if game_tag != "" else ("round %d" % tilt_round if tilt_round > 0 else (race_track if race_track != "" else Settings.map_name)),
-		"players": Net.members.size() + 1,
+		"players": Net.peer_ids().size() + 1,
 		"max": Net.MAX_PLAYERS,
 		"port": Net.lan_port,
 	}

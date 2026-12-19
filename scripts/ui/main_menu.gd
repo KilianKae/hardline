@@ -59,7 +59,7 @@ var _pages := {}          # page key -> page Control
 var _page := "home"
 var _play: Button
 var _quit: Button
-## Opens the GAMES hub (scripts/ui/games_hub.gd).
+## Back to the start screen (scripts/ui/games_hub.gd): every game, the party.
 var _hub: Button
 var _status: Label
 var _cancel: Button
@@ -118,41 +118,39 @@ var _heavy: FontVariation
 var _bold: FontVariation
 
 func _ready() -> void:
-	# The racing game opens instead when asked for (--race), or when it was
-	# the last one played (never in automated runs, unless --race).
-	if Settings.race_launch or (Settings.last_game == "race" and not Settings.automated() and not _other_launch()):
+	# A game asked for on the command line opens its own menu instead.
+	if Settings.race_launch:
 		Settings.race_launch = false
-		set_process(false)
-		get_tree().change_scene_to_file.call_deferred(RACE_MENU)
+		_open_instead(RACE_MENU)
 		return
-	# Tiltline the same way (--tilt, or the last game played).
-	if Settings.tilt_launch or (Settings.last_game == "tilt" and not Settings.automated()):
+	if Settings.tilt_launch:
 		Settings.tilt_launch = false
-		set_process(false)
-		get_tree().change_scene_to_file.call_deferred(TILT_MENU)
+		_open_instead(TILT_MENU)
 		return
-	# Keepline the same way (--keep, or the last game played).
-	if Settings.keep_launch or (Settings.last_game == "keep" and not Settings.automated()):
+	if Settings.keep_launch:
 		Settings.keep_launch = false
-		set_process(false)
-		get_tree().change_scene_to_file.call_deferred(KEEP_MENU)
+		_open_instead(KEEP_MENU)
 		return
-	# Pitline (the tilt-maze duel) likewise: --pitline, or played last.
-	if PitConfig.take_launch() or (Settings.last_game == "pitline" and not Settings.automated()):
-		set_process(false)
-		get_tree().change_scene_to_file.call_deferred(PITLINE_MENU)
-	# Dropline (marble racing) likewise: --marble, or the last one played.
-	if MarbleConfig.take_launch() or (Settings.last_game == "marble" and not Settings.automated()):
-		set_process(false)
-		get_tree().change_scene_to_file.call_deferred(MARBLE_MENU)
+	if PitConfig.take_launch():
+		_open_instead(PITLINE_MENU)
 		return
-	# Registry games with their own `flag` (Games.LIST): the flag, or played last.
+	if MarbleConfig.take_launch():
+		_open_instead(MARBLE_MENU)
+		return
 	var want := Games.take_launch()
-	if want == "" and Games.handles_start(Settings.last_game) and not Settings.automated():
-		want = Settings.last_game
 	if want != "":
-		set_process(false)
-		get_tree().change_scene_to_file.call_deferred(str(Games.by_id(want).menu))
+		_open_instead(str(Games.by_id(want).menu))
+		return
+	# The start screen comes first: at start-up (it focuses the game played
+	# last), when a game's own menu goes "back" here, and in a party unless
+	# the host opened this menu to set up a Hardline match.
+	var party := Party.get_party()
+	var from_game_menu := false
+	for g: Dictionary in Games.LIST:
+		if str(g.menu) == party.came_from(scene_file_path) and str(g.menu) != scene_file_path:
+			from_game_menu = true
+	if party.take_boot() or from_game_menu or (party.in_party() and party.setting_up != "shooter"):
+		_open_instead(HUB)
 		return
 	Settings.last_game = "shooter"
 	_restore_setup()
@@ -390,7 +388,7 @@ func _build_left() -> Control:
 	col.add_child(_nav_button("HOW TO PLAY", "howto"))
 	col.add_child(_nav_button("PROFILE", "profile"))
 	col.add_child(_nav_button("SETTINGS", "settings"))
-	# Every other game (Games.LIST) is one button away, in the GAMES hub.
+	# Every other game (Games.LIST) and the party: the start screen.
 	col.add_child(_hub_button())
 
 	var spacer := Control.new()
@@ -1557,10 +1555,9 @@ func _go_to_arena() -> void:
 
 
 
-## Another game asked for on the command line (it opens instead of Skidline).
-func _other_launch() -> bool:
-	return Settings.tilt_launch or Settings.keep_launch or PitConfig.wants_launch() or MarbleConfig.wants_launch() \
-		or Games.wants_launch() != ""
+func _open_instead(scene: String) -> void:
+	set_process(false)
+	get_tree().change_scene_to_file.call_deferred(scene)
 
 
 
@@ -1570,7 +1567,7 @@ func _hub_button() -> Button:
 	var names: PackedStringArray = []
 	for g: Dictionary in Games.LIST:
 		names.append(str(g.title).capitalize())
-	_hub.text = "GAMES  ▸"
+	_hub.text = "◂  ALL GAMES"
 	_hub.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_hub.custom_minimum_size = Vector2(0, 50)
 	_hub.add_theme_font_size_override("font_size", 20)
@@ -1583,7 +1580,7 @@ func _hub_button() -> Button:
 	_hub.add_theme_color_override("font_color", c)
 	_hub.add_theme_color_override("font_focus_color", Color.WHITE)
 	_hub.add_theme_color_override("font_hover_color", Color.WHITE)
-	_hub.tooltip_text = "%d more games: %s" % [names.size(), ", ".join(names)]
+	_hub.tooltip_text = "The start screen: %s" % ", ".join(names)
 	var count := UiTheme.label("%d games" % names.size(), 14, Color(c, 0.8))
 	count.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
 	count.offset_left = -160
