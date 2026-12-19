@@ -18,7 +18,7 @@ extends RefCounted
 const PATH := "user://pitline.cfg"
 
 static var bots := 1
-static var skill := 1
+static var skill := 0
 static var maze := "maple_run"
 static var wins := 3
 static var jolts := true

@@ -477,11 +477,11 @@ func _build_howto() -> Control:
 	for line: String in [
 		"Two knobs tilt your board: the FRONT knob leans it left and right, the SIDE knob toward and away from you. One hand on each.",
 		"Gamepad: LEFT STICK left/right and RIGHT STICK up/down (the D-pad works too). Keyboard: A D and W S, or the arrow keys. Hold a key to lean the board (a tap is a small nudge, holding leans further); let go and it springs back to level. SPACE (or ENTER) levels it at once.",
-		"The board follows the knobs through gearing: it lags. Lean early, level early, and let the ball's weight do the work.",
+		"The board follows the knobs through gearing: it lags. Lean gently and let go early: on a level board the ball soon rolls to a stop. To stop quickly, lean the other way for a moment.",
 		"Roll through every numbered checkpoint in order, then drop the ball in the brass cup. A ball in a hole goes back to your last checkpoint, and that costs about two seconds.",
-		"A ball on a rim's edge gets pulled in. Hug a wall to slip past a hole; speed can carry you over a rim, but not over the middle of a hole.",
-		"Everyone races the same maze on their own board: rivals roll as ghost balls on yours. With jolts on, each checkpoint a rival passes shakes your board.",
-		"First ball in the cup wins the round. First to the round target takes the match.",
+		"A ball on a rim's edge gets pulled in. Give holes room, or hug a wall to slip past one: lean a little into the wall and it guides you.",
+		"Everyone races the same maze on their own board: rivals roll as ghost balls on yours. With jolts on, each checkpoint a rival passes nudges your ball a little, never straight into a hole.",
+		"First ball in the cup wins the round, and everyone gets to finish: once the first player is in, the rest have 10 seconds. First to the round target takes the match.",
 	]:
 		var l := UiTheme.label("•  " + line, 16, UiTheme.TEXT)
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

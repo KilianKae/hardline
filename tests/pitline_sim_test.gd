@@ -98,10 +98,13 @@ func _rolling() -> void:
 	while t < 0.25:
 		s.step(PitSim.STEP)
 		t += PitSim.STEP
-	var expect := 5.0 / 7.0 * PitSim.G * sin(0.06) - PitSim.C_RR * PitSim.G
-	var got := s.vel.x / t
-	print("[pitline-test] rolling: %.3f m/s² (5/7 g sin θ - C_rr g = %.3f)" % [got, expect])
-	check(absf(got - expect) / expect < 0.04, "rolling accel %.3f, want %.3f" % [got, expect])
+	# Rolling drag k: v(t) = a / k · (1 - e^(-k t)).
+	var acc := 5.0 / 7.0 * PitSim.G * sin(0.06) - PitSim.C_RR * PitSim.G
+	var k := PitSim.AIR
+	var expect := acc / k * (1.0 - exp(-k * t)) if k > 0.0 else acc * t
+	var got := s.vel.x
+	print("[pitline-test] rolling: %.3f m/s after %.2f s (5/7 g sin θ - C_rr g with drag %.1f/s: %.3f)" % [got, t, k, expect])
+	check(absf(got - expect) / expect < 0.04, "rolling speed %.3f, want %.3f" % [got, expect])
 	check(absf(s.vel.y) < 1e-6, "rolling drifted sideways")
 	# Pitch rolls it toward the player.
 	var s2 := _roll_sim(m, PitMaze.cell_center(4, 8))
@@ -138,7 +141,9 @@ func _resistance() -> void:
 		s.tilt = Vector2.ZERO
 		stop_t += PitSim.STEP
 	print("[pitline-test] coast from 0.15 m/s: %.2f s, %.3f m" % [stop_t, s.pos.x - PitMaze.cell_center(11, 3).x])
-	check(stop_t > 2.0 and stop_t < 6.0, "coasting took %.2f s" % stop_t)
+	# Let go and it settles: soon, but it still rolls on a little.
+	check(stop_t > 0.6 and stop_t < 2.0, "coasting took %.2f s" % stop_t)
+	check(s.pos.x - PitMaze.cell_center(11, 3).x > 0.03, "coasted only %.3f m" % (s.pos.x - PitMaze.cell_center(11, 3).x))
 
 ## The knobs: input asks, gearing limits the turning speed and the hand's
 ## spin-up.
@@ -171,13 +176,19 @@ func _walls() -> void:
 	var s := _roll_sim(m, PitMaze.cell_center(11, 4))
 	s.vel = Vector2(-0.3, 0.0)
 	var min_x := 1.0
+	var v_in := 0.0
+	var v_out := 0.0
 	for i in range(120):
+		var before := s.vel.x
 		s.step(PitSim.STEP)
 		min_x = minf(min_x, s.pos.x)
+		if before < 0.0 and s.vel.x > 0.0:
+			v_in = -before
+			v_out = s.vel.x
 	var wall_face := -PitMaze.W * 0.5 + PitMaze.CELL
 	check(min_x >= wall_face + PitSim.BALL_R - 0.0002, "ball went into the wall (%.4f < %.4f)" % [min_x, wall_face + PitSim.BALL_R])
 	check(s.vel.x > 0.0, "ball did not bounce back")
-	var ratio := s.vel.x / 0.3
+	var ratio := v_out / maxf(v_in, 1e-6)
 	print("[pitline-test] wall bounce keeps %.2f of the speed" % ratio)
 	check(ratio > 0.3 and ratio < 0.5, "bounce ratio %.2f" % ratio)
 	var hit := false

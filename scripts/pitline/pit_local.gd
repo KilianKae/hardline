@@ -10,10 +10,11 @@ extends RefCounted
 ## held, slowly, so a tap is a small nudge and holding leans further; let go
 ## and the knob springs back to level. LEVEL (Space / Enter) levels at once.
 
-## Knob travel per second while a key is held (full lean after ~1.1 s).
-const KNOB_SPEED := 0.9
+## Knob travel per second while a key is held (full lean after ~1.4 s).
+## Static vars, not consts, so tests/pitline_feel_test.gd can try others.
+static var KNOB_SPEED := 0.7
 ## How fast a released knob springs back to level.
-const KNOB_RETURN := 2.6
+static var KNOB_RETURN := 2.6
 const DEAD := 0.12
 const KEYS_A := {"left": [KEY_A], "right": [KEY_D], "up": [KEY_W], "down": [KEY_S], "level": [KEY_SPACE]}
 const KEYS_B := {"left": [KEY_LEFT], "right": [KEY_RIGHT], "up": [KEY_UP], "down": [KEY_DOWN],
@@ -58,20 +59,26 @@ func read(dt: float) -> Vector2:
 			if s.length() > stick.length():
 				stick = s
 	if device == "" or device.begins_with("keys"):
-		var dir := Vector2(_axis("left", "right"), _axis("up", "down"))
-		for k in range(2):
-			if _down("level"):
-				_knob[k] = move_toward(_knob[k], 0.0, KNOB_RETURN * 3.0 * dt)
-			elif dir[k] != 0.0:
-				# Turning against the lean first unwinds it at spring speed.
-				var rate := KNOB_RETURN if signf(_knob[k]) == -dir[k] else KNOB_SPEED
-				_knob[k] = clampf(_knob[k] + dir[k] * rate * dt, -1.0, 1.0)
-			else:
-				_knob[k] = move_toward(_knob[k], 0.0, KNOB_RETURN * dt)
+		_knob = key_knobs(_knob, Vector2(_axis("left", "right"), _axis("up", "down")), _down("level"), dt)
 	if stick != Vector2.ZERO:
 		_knob = stick
 		return stick
 	return _knob
+
+## The keyboard knobs after `dt` with keys `dir` held (-1, 0, 1 per axis):
+## a held key turns its knob, a released one springs back to level, LEVEL
+## levels both fast. Static so the headless difficulty tests drive the same.
+static func key_knobs(knob: Vector2, dir: Vector2, level: bool, dt: float) -> Vector2:
+	for k in range(2):
+		if level:
+			knob[k] = move_toward(knob[k], 0.0, KNOB_RETURN * 3.0 * dt)
+		elif dir[k] != 0.0:
+			# Turning against the lean first unwinds it at spring speed.
+			var rate := KNOB_RETURN if signf(knob[k]) == -dir[k] else KNOB_SPEED
+			knob[k] = clampf(knob[k] + dir[k] * rate * dt, -1.0, 1.0)
+		else:
+			knob[k] = move_toward(knob[k], 0.0, KNOB_RETURN * dt)
+	return knob
 
 ## Board was reset (new round, put back): the knobs go back to level.
 func level_knobs() -> void:
