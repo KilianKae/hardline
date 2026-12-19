@@ -64,6 +64,8 @@ var item := -1
 var item_count := 0
 ## Seconds this car has been still / slow while racing (bots and resets).
 var stuck := 0.0
+## Test summaries: hard wall hits (> 250 px/s), resets, seconds off the road, spins.
+var stats := {"walls": 0, "resets": 0, "offroad": 0.0, "spins": 0}
 var _on_bridge := false
 
 # Remote (dead reckoning).
@@ -82,6 +84,9 @@ var _skid: AudioStreamPlayer2D
 var _wheel_spin := 0.0
 var _t := 0.0
 var _hop := 0.0
+## Drawn yaw into the corner while drifting (rad). The physics keep the
+## travel direction on the nose, so without it a drift looks like grip.
+var _slip_vis := 0.0
 var _bump_cool := 0.0
 var _slip_was := false
 var _font: Font
@@ -217,6 +222,10 @@ func simulate(dt: float, inp: CarPhysics.CarInput, others: Array, top_mult := 1.
 			hit = maxf(hit, CarPhysics.hit_wall(st, inward, absf(p.y) - limit))
 	if hit > 90.0:
 		race.fx_wall(self, hit)
+	if hit > 250.0:
+		stats.walls += 1
+	if st.surface == CarPhysics.Surface.OFFROAD or st.surface == CarPhysics.Surface.MUD:
+		stats.offroad += dt
 	# Other cars (same level of a bridge crossing, nobody ghosted).
 	if not ghosted() and ghost_time <= 0.0 and st.air <= 0.0:
 		for o: RaceCar in others:
@@ -337,6 +346,7 @@ func _process(delta: float) -> void:
 	_wheel_spin += sp * delta * 0.08
 	var hop := CarPhysics.air_height(st)
 	_hop = hop
+	_slip_vis = lerpf(_slip_vis, _slip_target(), 1.0 - exp(-9.0 * delta))
 	# Slide amount: sideways speed share.
 	var f := forward()
 	var lateral := absf(st.vel.dot(Vector2(-f.y, f.x)))
@@ -357,8 +367,27 @@ func _process(delta: float) -> void:
 		_skid.volume_db = lerpf(_skid.volume_db, want, 1.0 - exp(-12.0 * delta))
 	queue_redraw()
 
+## How far the body is drawn turned into a drift: about 16-24 degrees, more
+## when steering into it. Remote cars only send the drift flag, so their
+## side comes from how their heading turns.
+func _slip_target() -> float:
+	if st.air > 0.0 or flags & F_SPIN != 0:
+		return 0.0
+	if owned:
+		if not st.drifting:
+			return 0.0
+		return st.drift_dir * (0.28 + 0.14 * clampf(st.steer * st.drift_dir, 0.0, 1.0))
+	if flags & F_DRIFT == 0:
+		return 0.0
+	var side := signf(_r_rot_rate) if absf(_r_rot_rate) > 0.3 else signf(st.steer)
+	return side * 0.33
+
+## The angle the body is drawn at.
+func draw_rot() -> float:
+	return st.rot + _slip_vis
+
 func _emit_skids(sliding: bool) -> void:
-	var f := forward()
+	var f := Vector2.from_angle(draw_rot())
 	var r := Vector2(-f.y, f.x)
 	var rear := position - f * 13.0
 	var wheels := [rear + r * 9.0, rear - r * 9.0]
@@ -377,9 +406,10 @@ func _draw() -> void:
 	var scale_k := 1.0 + hop * 0.28
 	var out_alpha := 0.35 if flags & F_OUT != 0 else (0.55 if ghosted() or ghost_time > 0.0 else 1.0)
 	# Shadow (drops away during a jump).
-	draw_set_transform(Vector2(5.0 + hop * 26.0, 7.0 + hop * 30.0), st.rot, Vector2.ONE * (1.0 - hop * 0.15))
+	var rot := draw_rot()
+	draw_set_transform(Vector2(5.0 + hop * 26.0, 7.0 + hop * 30.0), rot, Vector2.ONE * (1.0 - hop * 0.15))
 	_rounded(Rect2(-23, -13, 46, 26), 8.0, Color(0, 0, 0, 0.3 * out_alpha))
-	draw_set_transform(Vector2(0, -hop * 10.0), st.rot, Vector2.ONE * scale_k)
+	draw_set_transform(Vector2(0, -hop * 10.0), rot, Vector2.ONE * scale_k)
 	_draw_body(out_alpha)
 	draw_set_transform_matrix(Transform2D.IDENTITY)
 	# Shield bubble.
