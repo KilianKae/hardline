@@ -41,6 +41,11 @@ func _ready() -> void:
 func _view() -> ModeView:
 	return arena.get("modes") as ModeView
 
+## Sudden death after a tied finish (ModeView.overtime).
+func in_overtime() -> bool:
+	var view := _view()
+	return view != null and view.overtime
+
 ## The mode id this HUD was built for ("ffa", "tdm", "gun", "koth").
 func mode() -> String:
 	return _mode
@@ -298,6 +303,8 @@ func goal_text() -> String:
 	var view := _view()
 	if view == null:
 		return ""
+	if view.overtime:
+		return "OVERTIME · %s" % view.overtime_rule()
 	match _mode:
 		"tdm":
 			var diff: int = view.team_score[0] - view.team_score[1]

@@ -668,6 +668,8 @@ func _process(delta: float) -> void:
 	var final := bool(arena.get("loop").call("in_final_minute"))
 	_timer_label.add_theme_color_override("font_color", UiTheme.ACCENT if t < 30.0 else (MatchLoop.FINAL_COLOR if final else UiTheme.TEXT))
 	_goal_label.text = _mode_hud.goal_text()
+	var ot := _mode_hud.in_overtime()
+	_goal_label.add_theme_color_override("font_color", ModeView.GOLD if ot else Color("#b4bccb"))
 	var ping := Net.ping_ms()
 	_net_label.text = "%s · %s · %d players" % [Net.kind_label, "HOST" if Net.is_host() else ("%d ms" % ping if ping >= 0 else "…"),
 		(arena.get("players") as Dictionary).size()]
