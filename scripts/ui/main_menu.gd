@@ -8,6 +8,8 @@ extends Control
 const ARENA := "res://scenes/arena.tscn"
 const RACE := "res://scenes/race.tscn"
 const RACE_MENU := "res://scenes/race_menu.tscn"
+const KEEP := "res://scenes/keep.tscn"
+const KEEP_MENU := "res://scenes/keep_menu.tscn"
 const SteamTransport = preload("res://scripts/net/transport_steam.gd")
 const MapList = preload("res://scripts/ui/map_list.gd")
 const Stepper = preload("res://scripts/ui/stepper.gd")
@@ -50,6 +52,7 @@ var _page := "home"
 var _play: Button
 var _quit: Button
 var _race: Button
+var _keep: Button
 var _status: Label
 var _cancel: Button
 var _footer: HBoxContainer
@@ -109,10 +112,16 @@ var _bold: FontVariation
 func _ready() -> void:
 	# The racing game opens instead when asked for (--race), or when it was
 	# the last one played (never in automated runs, unless --race).
-	if Settings.race_launch or (Settings.last_game == "race" and not Settings.automated()):
+	if Settings.race_launch or (Settings.last_game == "race" and not Settings.automated() and not Settings.keep_launch):
 		Settings.race_launch = false
 		set_process(false)
 		get_tree().change_scene_to_file.call_deferred(RACE_MENU)
+		return
+	# Keepline the same way (--keep, or the last game played).
+	if Settings.keep_launch or (Settings.last_game == "keep" and not Settings.automated()):
+		Settings.keep_launch = false
+		set_process(false)
+		get_tree().change_scene_to_file.call_deferred(KEEP_MENU)
 		return
 	Settings.last_game = "shooter"
 	_restore_setup()
@@ -350,7 +359,7 @@ func _build_left() -> Control:
 	col.add_child(_nav_button("HOW TO PLAY", "howto"))
 	col.add_child(_nav_button("PROFILE", "profile"))
 	col.add_child(_nav_button("SETTINGS", "settings"))
-	col.add_child(_race_button())
+	col.add_child(_games_row([_race_button(), _keep_button()]))
 
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -391,6 +400,12 @@ func _build_left() -> Control:
 		c.focus_neighbor_top = c.get_path_to(chain[i - 1]) if i > 0 else NodePath("")
 		c.focus_neighbor_bottom = c.get_path_to(chain[i + 1]) if i < chain.size() - 1 else NodePath("")
 		c.focus_neighbor_left = c.get_path_to(c)
+	# KEEPLINE sits beside SKIDLINE in the games row.
+	_keep.focus_neighbor_top = _keep.get_path_to(_nav.settings)
+	_keep.focus_neighbor_bottom = _keep.get_path_to(_quit)
+	_keep.focus_neighbor_left = _keep.get_path_to(_race)
+	_keep.focus_neighbor_right = _keep.get_path_to(_keep)
+	_race.focus_neighbor_right = _race.get_path_to(_keep)
 	_cancel.focus_neighbor_bottom = _cancel.get_path_to(_quit)
 	return col
 
@@ -1275,7 +1290,7 @@ func _update_footer() -> void:
 		_footer.add_child(gap)
 
 func _intro() -> void:
-	var items: Array[Control] = [_play, _nav.custom, _nav.join, _nav.howto, _nav.profile, _nav.settings, _race, _quit]
+	var items: Array[Control] = [_play, _nav.custom, _nav.join, _nav.howto, _nav.profile, _nav.settings, _race, _keep, _quit]
 	for i in range(items.size()):
 		var c := items[i]
 		c.modulate.a = 0.0
@@ -1503,8 +1518,8 @@ func _on_session_ended(reason: String) -> void:
 func _go_to_arena() -> void:
 	set_process(false)
 	# A race host's welcome says so: joining it from here opens the race.
-	var race := Net.is_client() and str(Net.welcome_state.get("game", "")) == "race"
-	get_tree().change_scene_to_file.call_deferred(RACE if race else ARENA)
+	var game := str(Net.welcome_state.get("game", "")) if Net.is_client() else ""
+	get_tree().change_scene_to_file.call_deferred(RACE if game == "race" else (KEEP if game == "keep" else ARENA))
 
 ## SKIDLINE RACING: switches to the racing game's own menu.
 func _race_button() -> Button:
@@ -1530,6 +1545,42 @@ func _race_button() -> Button:
 		get_tree().change_scene_to_file.call_deferred(RACE_MENU))
 	_race.mouse_entered.connect(_hover_sound)
 	return _race
+
+## The other games' buttons side by side, so the nav column still fits 720 px.
+func _games_row(buttons: Array[Button]) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	for b in buttons:
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.add_theme_font_size_override("font_size", 16)
+		row.add_child(b)
+	return row
+
+## KEEPLINE: switches to the four-keep paddle game's own menu.
+func _keep_button() -> Button:
+	var col := Color("#ffb347")
+	_keep = Button.new()
+	_keep.text = "KEEPLINE  ▸"
+	_keep.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_keep.custom_minimum_size = Vector2(0, 50)
+	_keep.add_theme_font_size_override("font_size", 20)
+	_keep.add_theme_font_override("font", _heavy)
+	_keep.add_theme_stylebox_override("normal", _nav_box(Color(col, 0.08), col))
+	_keep.add_theme_stylebox_override("hover", _nav_box(Color(col, 0.18), col))
+	_keep.add_theme_stylebox_override("pressed", _nav_box(Color(col, 0.3), col))
+	_keep.add_theme_stylebox_override("focus", _nav_box(Color(col, 0.14), UiTheme.ACCENT_2))
+	_keep.add_theme_color_override("font_color", col)
+	_keep.add_theme_color_override("font_focus_color", Color.WHITE)
+	_keep.add_theme_color_override("font_hover_color", Color.WHITE)
+	_keep.tooltip_text = "Switch to Keepline: four keeps, one ward each, last keep standing"
+	_keep.pressed.connect(func() -> void:
+		Audio.flat("ui_click", -6.0)
+		Settings.last_game = "keep"
+		Settings.save()
+		set_process(false)
+		get_tree().change_scene_to_file.call_deferred(KEEP_MENU))
+	_keep.mouse_entered.connect(_hover_sound)
+	return _keep
 
 func _process(delta: float) -> void:
 	_t += delta

@@ -6,7 +6,7 @@ extends RefCounted
 ## before the game sees it, and only accepts each kind from the side that
 ## may send it. Raise PROTOCOL for any layout or meaning change.
 
-const PROTOCOL := 12
+const PROTOCOL := 13
 
 # Client -> host
 const HELLO := 1     # [protocol:int, name:String]
@@ -95,8 +95,24 @@ const R_LOOK_SET := 92 # [id:int, color:int, body:int, paint:int]
 const R_HONK := 93    # [id:int, horn:int]
 const R_OUT := 94     # [id:int, place:int]  knocked out (Knockout mode)
 
+# Keepline (160-179; scripts/keep/). A Keepline host's WELCOME state has
+# game "keep"; every peer routes to the keep scene from it. The host
+# simulates the sparks; each player reports its own ward.
+# Client -> host
+const K_STATE := 160  # [seq:int, off:float, move:float, flags:int]  30 Hz: own ward offset, input, KeepServer.F_HOLD
+const K_LOOK := 161   # [color:int]  colour wish (-1 any), right after the welcome
+# Host -> client
+## seats: [off, bricks, flags, ward_mul] x4; balls: [id, pos, vel, held_by, last, wait]; orb: [kind, pos, left]
+const K_SNAP := 170   # [seq:int, time:float, seats:Array, balls:Array, orb:Array, round_time:float]
+const K_FLOW := 171   # [phase:int, left:float]  KeepServer.Phase and its seconds left
+const K_SETUP := 172  # [setup:Dictionary]  seats, roster, round, wins, best of
+## KeepSim.Ev at host time `time` (clients play it when their view gets there).
+const K_EVENT := 173  # [kind:int, seat:int, arg:int, pos:Vector2, time:float]
+const K_RESULTS := 174 # [rows:Array]  [id, name, color, bot, wins, kos, smashed] in final order
+
 const FROM_CLIENT := [HELLO, STATE, SHOT, THROW, BYE, PING, RELOAD, HIT,
-	VOTE, LOOK, EMOTE, R_STATE, R_GRAB, R_USE, R_HIT, R_VOTE, R_LOOK, R_HORN]
+	VOTE, LOOK, EMOTE, R_STATE, R_GRAB, R_USE, R_HIT, R_VOTE, R_LOOK, R_HORN,
+	K_STATE, K_LOOK]
 
 const SCHEMA := {
 	HELLO: [TYPE_INT, TYPE_STRING],
@@ -160,6 +176,13 @@ const SCHEMA := {
 	R_LOOK_SET: [TYPE_INT, TYPE_INT, TYPE_INT, TYPE_INT],
 	R_HONK: [TYPE_INT, TYPE_INT],
 	R_OUT: [TYPE_INT, TYPE_INT],
+	K_STATE: [TYPE_INT, TYPE_FLOAT, TYPE_FLOAT, TYPE_INT],
+	K_LOOK: [TYPE_INT],
+	K_SNAP: [TYPE_INT, TYPE_FLOAT, TYPE_ARRAY, TYPE_ARRAY, TYPE_ARRAY, TYPE_FLOAT],
+	K_FLOW: [TYPE_INT, TYPE_FLOAT],
+	K_SETUP: [TYPE_DICTIONARY],
+	K_EVENT: [TYPE_INT, TYPE_INT, TYPE_INT, TYPE_VECTOR2, TYPE_FLOAT],
+	K_RESULTS: [TYPE_ARRAY],
 }
 
 ## Snapshot player row: [id, pos, aim, weapon, flags, hp, armor]

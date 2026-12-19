@@ -34,6 +34,10 @@ extends Node
 ##   --body=<0..3>          car body for this run
 ##   --paint=<0..7>         paint job for this run (if unlocked)
 ##   --couch=<devs>         split screen on this machine: keys_a,keys_b,pad:0,... (2-4)
+##   --keep                 open Keepline (the four-keep paddle game)
+##   --keep-bots=<0..3>     host: bot keeps (3 fills every free corner)
+##   --keep-rounds=<3|5>    best of 3 or 5 rounds
+##   --powerups / --no-powerups   Keepline power-ups on or off
 ##   --soak                 print `[soak]` memory/node lines (every 60 s, after each map build)
 
 const PATH := "user://settings.cfg"
@@ -138,6 +142,15 @@ var race_launch := false
 ## ("keys_a", "keys_b", "pad:<n>"). Fewer than two means a normal race.
 var couch_devices := PackedStringArray()
 
+# Keepline (four keeps, one ward each). The host's choices travel in K_SETUP.
+## Bot keeps: 3 fills every corner nobody sits in.
+var keep_bots := 3
+## Best of 3 or 5 rounds.
+var keep_rounds := 3
+var keep_powerups := true
+## --keep on the command line: open Keepline's menu.
+var keep_launch := false
+
 func _ready() -> void:
 	_register_inputs()
 	if not _automated_launch():
@@ -207,6 +220,9 @@ func _load() -> void:
 	car_body = int(cfg.get_value("race", "body", car_body))
 	car_paint = int(cfg.get_value("race", "paint", car_paint))
 	auto_gas = bool(cfg.get_value("race", "auto_gas", auto_gas))
+	keep_bots = clampi(int(cfg.get_value("keep", "bots", keep_bots)), 0, 3)
+	keep_rounds = 5 if int(cfg.get_value("keep", "rounds", keep_rounds)) >= 5 else 3
+	keep_powerups = bool(cfg.get_value("keep", "powerups", keep_powerups))
 
 ## Test/automation switches on the command line (checked before loading),
 ## or a test script run (`-s res://tests/...`).
@@ -256,6 +272,9 @@ func save() -> void:
 	cfg.set_value("race", "body", car_body)
 	cfg.set_value("race", "paint", car_paint)
 	cfg.set_value("race", "auto_gas", auto_gas)
+	cfg.set_value("keep", "bots", keep_bots)
+	cfg.set_value("keep", "rounds", keep_rounds)
+	cfg.set_value("keep", "powerups", keep_powerups)
 	cfg.save(PATH)
 
 func _parse_args() -> void:
@@ -320,6 +339,11 @@ func _parse_args() -> void:
 			"--paint": car_paint = clampi(value.to_int(), 0, 7)
 			"--auto-gas": auto_gas = true
 			"--couch": couch_devices = value.split(",", false)
+			"--keep": keep_launch = true
+			"--keep-bots": keep_bots = clampi(value.to_int(), 0, 3)
+			"--keep-rounds": keep_rounds = 5 if value.to_int() >= 5 else 3
+			"--powerups": keep_powerups = true
+			"--no-powerups": keep_powerups = false
 			"--net-sim":
 				var parts := value.split(",")
 				net_sim = PackedFloat32Array([0.0, 0.0, 0.0])
