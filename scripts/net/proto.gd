@@ -6,7 +6,7 @@ extends RefCounted
 ## before the game sees it, and only accepts each kind from the side that
 ## may send it. Raise PROTOCOL for any layout or meaning change.
 
-const PROTOCOL := 12
+const PROTOCOL := 13
 
 # Client -> host
 const HELLO := 1     # [protocol:int, name:String]
@@ -95,8 +95,26 @@ const R_LOOK_SET := 92 # [id:int, color:int, body:int, paint:int]
 const R_HONK := 93    # [id:int, horn:int]
 const R_OUT := 94     # [id:int, place:int]  knocked out (Knockout mode)
 
+# Tiltline (100-119; scripts/tilt/). A Tiltline host's WELCOME state has
+# game "tilt". Each peer simulates its own machine; the host checks claims
+# and keeps the score.
+# Client -> host
+## 30 Hz: rod ends (left, right), the ball's centre, TiltSim.Ball, board*16+target, ball speed.
+const T_STATE := 100  # [seq:int, bar:Vector2, ball:Vector2, ball_state:int, code:int, speed:float]
+## The ball fell into a hole: kind 0 the lit target (with the bonus shown), 1 any other.
+const T_EVENT := 101  # [kind:int, code:int, bonus:int, at:Vector2]
+# Host -> client
+## rows: [id, bar:Vector2, ball:Vector2, ball_state, code, balls, score, speed]
+const T_SNAP := 110   # [seq:int, time:float, rows:Array, round_left:float]
+const T_FLOW := 111   # [phase:int, left:float]  TiltServer.Phase and its seconds left
+const T_SETUP := 112  # [setup:Dictionary]  seed, round, minutes
+## The host's count after an event: TiltServer.EV_* (target, miss, clear, over, fix).
+const T_SCORE := 113  # [id:int, score:int, code:int, balls:int, event:int, points:int]
+const T_RESULTS := 114 # [rows:Array]  [id, name, score, code, color] in final order
+
 const FROM_CLIENT := [HELLO, STATE, SHOT, THROW, BYE, PING, RELOAD, HIT,
-	VOTE, LOOK, EMOTE, R_STATE, R_GRAB, R_USE, R_HIT, R_VOTE, R_LOOK, R_HORN]
+	VOTE, LOOK, EMOTE, R_STATE, R_GRAB, R_USE, R_HIT, R_VOTE, R_LOOK, R_HORN,
+	T_STATE, T_EVENT]
 
 const SCHEMA := {
 	HELLO: [TYPE_INT, TYPE_STRING],
@@ -160,6 +178,13 @@ const SCHEMA := {
 	R_LOOK_SET: [TYPE_INT, TYPE_INT, TYPE_INT, TYPE_INT],
 	R_HONK: [TYPE_INT, TYPE_INT],
 	R_OUT: [TYPE_INT, TYPE_INT],
+	T_STATE: [TYPE_INT, TYPE_VECTOR2, TYPE_VECTOR2, TYPE_INT, TYPE_INT, TYPE_FLOAT],
+	T_EVENT: [TYPE_INT, TYPE_INT, TYPE_INT, TYPE_VECTOR2],
+	T_SNAP: [TYPE_INT, TYPE_FLOAT, TYPE_ARRAY, TYPE_FLOAT],
+	T_FLOW: [TYPE_INT, TYPE_FLOAT],
+	T_SETUP: [TYPE_DICTIONARY],
+	T_SCORE: [TYPE_INT, TYPE_INT, TYPE_INT, TYPE_INT, TYPE_INT, TYPE_INT],
+	T_RESULTS: [TYPE_ARRAY],
 }
 
 ## Snapshot player row: [id, pos, aim, weapon, flags, hp, armor]

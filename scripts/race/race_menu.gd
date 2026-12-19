@@ -981,7 +981,7 @@ func _on_session_ended(reason: String) -> void:
 func _go_to_game() -> void:
 	set_process(false)
 	var game := str(Net.welcome_state.get("game", "race")) if Net.is_client() else "race"
-	get_tree().change_scene_to_file.call_deferred(RACE if game == "race" else ARENA)
+	get_tree().change_scene_to_file.call_deferred(RACE if game == "race" else ("res://scenes/tilt.tscn" if game == "tilt" else ARENA))
 
 func _switch_to_shooter() -> void:
 	Settings.last_game = "shooter"

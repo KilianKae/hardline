@@ -1,0 +1,147 @@
+shader_type spatial;
+// Tiltline playfield: glossy navy enamel with a faint star field, the
+// board's constellation (gold lines from star to star, bright up to the lit
+// target), brass hole rims and an LED ring round every numbered target.
+// The holes themselves are cut out (discard), so the hole tubes and the
+// dark cavity behind the board show through. Coordinates are metres on the
+// board, from UV: x = UV.x * size.x, y = (1 - UV.y) * size.y.
+
+render_mode cull_disabled;
+
+uniform vec2 size = vec2(0.46, 0.96);
+uniform float hole_r = 0.017;
+uniform int hole_count = 0;
+// xy: centre (m); z: 0 plain, k target k.
+uniform vec4 holes[96];
+uniform int target = 1;
+uniform float pulse = 1.0;
+uniform vec3 lit_color : source_color = vec3(1.0, 0.72, 0.25);
+uniform vec3 done_color : source_color = vec3(0.35, 0.95, 0.75);
+uniform vec3 enamel_lo : source_color = vec3(0.012, 0.022, 0.06);
+uniform vec3 enamel_hi : source_color = vec3(0.025, 0.05, 0.13);
+uniform float board_tint = 0.0;
+
+float hash(vec2 p) {
+	p = fract(p * vec2(123.34, 456.21));
+	p += dot(p, p + 45.32);
+	return fract(p.x * p.y);
+}
+
+float vnoise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	float a = hash(i);
+	float b = hash(i + vec2(1.0, 0.0));
+	float c = hash(i + vec2(0.0, 1.0));
+	float d = hash(i + vec2(1.0, 1.0));
+	return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
+float seg_dist(vec2 p, vec2 a, vec2 b) {
+	vec2 pa = p - a;
+	vec2 ba = b - a;
+	float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-8), 0.0, 1.0);
+	return length(pa - ba * h);
+}
+
+void fragment() {
+	vec2 p = vec2(UV.x * size.x, (1.0 - UV.y) * size.y);
+	float dmin = 1e9;
+	int imin = -1;
+	for (int i = 0; i < hole_count; i++) {
+		vec2 d = p - holes[i].xy;
+		float dd = dot(d, d);
+		if (dd < dmin) {
+			dmin = dd;
+			imin = i;
+		}
+	}
+	float d = sqrt(dmin);
+	if (d < hole_r) {
+		discard;
+	}
+	float kind = imin >= 0 ? holes[imin].z : 0.0;
+
+	// Enamel: a vertical gradient, slow nebula clouds, tiny stars.
+	vec2 q = p / size;
+	vec3 col = mix(enamel_lo, enamel_hi, q.y);
+	float neb = vnoise(p * 9.0) * 0.6 + vnoise(p * 23.0) * 0.4;
+	col += vec3(0.045, 0.01, 0.07) * smoothstep(0.55, 0.95, neb) * (0.6 + board_tint);
+	col += vec3(0.0, 0.02, 0.03) * smoothstep(0.5, 0.9, vnoise(p * 6.0 + 7.0));
+	vec2 sc = floor(p * 900.0);
+	float st = hash(sc);
+	float star = step(0.9965, st) * (0.5 + 0.5 * hash(sc + 3.1));
+	col += vec3(0.9, 0.92, 1.0) * star * 0.55;
+
+	// The constellation: target k to k+1.
+	float line = 1e9;
+	float line_done = 1e9;
+	for (int k = 0; k < 9; k++) {
+		if (k + 1 >= hole_count) break;
+		float sd = seg_dist(p, holes[k].xy, holes[k + 1].xy);
+		// Keep the lines off the target rings.
+		float cut = min(length(p - holes[k].xy), length(p - holes[k + 1].xy));
+		if (cut < hole_r + 0.011) sd = 1e9;
+		if (k + 2 <= target) {
+			line_done = min(line_done, sd);
+		} else {
+			line = min(line, sd);
+		}
+	}
+	float lw = 0.0009;
+	col = mix(col, vec3(0.55, 0.45, 0.22), (1.0 - smoothstep(lw, lw + 0.0006, line)) * 0.55);
+	vec3 emit = vec3(0.0);
+	float ld = 1.0 - smoothstep(lw, lw + 0.0008, line_done);
+	col = mix(col, done_color * 0.6, ld);
+	emit += done_color * ld * 0.6;
+
+	float metal = 0.0;
+	float rough = 0.22;
+	// Brass rim round every hole (a turned bevel: brighter on its inner edge).
+	float rim = 1.0 - smoothstep(hole_r + 0.0016, hole_r + 0.0024, d);
+	vec3 brass = vec3(0.78, 0.6, 0.3) * (0.75 + 0.35 * (1.0 - (d - hole_r) / 0.0024));
+	// Numbered targets: an LED ring just outside the rim.
+	if (kind > 0.5) {
+		float ring = smoothstep(hole_r + 0.0032, hole_r + 0.0042, d) * (1.0 - smoothstep(hole_r + 0.0072, hole_r + 0.0082, d));
+		// Twelve LEDs round the ring.
+		vec2 rel = p - holes[imin].xy;
+		float ang = atan(rel.y, rel.x);
+		float led = smoothstep(0.55, 0.95, 0.5 + 0.5 * cos(ang * 12.0));
+		float k = kind;
+		vec3 ring_col;
+		float on;
+		if (abs(k - float(target)) < 0.5) {
+			ring_col = lit_color;
+			on = (0.45 + 0.55 * pulse) * 5.0;
+		} else if (k < float(target)) {
+			ring_col = done_color;
+			on = 0.9;
+		} else {
+			ring_col = vec3(0.6, 0.2, 0.12);
+			on = 0.0;
+		}
+		vec3 lens = mix(vec3(0.08, 0.03, 0.02), ring_col, 0.35 + 0.65 * led * step(0.01, on));
+		col = mix(col, lens, ring);
+		emit += ring_col * ring * led * on;
+		// A soft halo on the enamel round the lit target.
+		if (abs(k - float(target)) < 0.5) {
+			float halo = exp(-(d - hole_r) * 160.0);
+			emit += lit_color * halo * (0.3 + 0.5 * pulse);
+		}
+	}
+	col = mix(col, brass, rim);
+	metal = mix(metal, 1.0, rim);
+	rough = mix(rough, 0.32, rim);
+	// A darker worn ring just inside each rim, like real wear from the ball.
+	col *= mix(1.0, 0.75, (1.0 - smoothstep(hole_r + 0.0024, hole_r + 0.006, d)) * (1.0 - rim));
+	// Orange peel in the enamel.
+	float peel = vnoise(p * 1800.0);
+	ALBEDO = col;
+	METALLIC = metal;
+	ROUGHNESS = rough + (peel - 0.5) * 0.06;
+	SPECULAR = 0.5;
+	CLEARCOAT = (1.0 - rim) * 0.6;
+	CLEARCOAT_ROUGHNESS = 0.15;
+	EMISSION = emit;
+}

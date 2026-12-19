@@ -1,0 +1,424 @@
+class_name TiltServer
+extends RefCounted
+## The Tiltline host's authority (lives on the host's tilt scene and, like
+## RaceServer, only sees messages: its own player's and its bots' come
+## through the Net loopback).
+##
+## Every player plays their own machine on the same boards (one seed per
+## round). Owners simulate their machine and report it 30 times a second;
+## the host checks every report (the rod's ends can only move at motor
+## speed) and every claim (a sunk target must be the lit one, on the board
+## the player is on, where that hole is; the bonus can be no more than the
+## host's own clock allows). The host's count of score, balls, star and
+## board wins and goes back to everyone (T_SCORE).
+##
+## Phases: WARMUP (practice while people join; Enter on the host starts) ->
+## COUNTDOWN -> PLAYING (until everyone is out of balls or the clock runs
+## out) -> RESULTS -> COUNTDOWN on a new seed. Joining mid-round: practice
+## at your machine until the next one.
+
+enum Phase { WARMUP, COUNTDOWN, PLAYING, RESULTS }
+const EV_TARGET := 0
+const EV_MISS := 1
+const EV_CLEAR := 2
+const EV_OVER := 3
+const EV_FIX := 4
+
+const WARMUP_TIME := 30.0
+const WARMUP_SOLO := 5.0
+const JOIN_EXTEND := 10.0
+const COUNTDOWN_TIME := 4.0
+const RESULTS_TIME := 12.0
+const SNAP_INTERVAL := 0.05
+const FLOW_INTERVAL := 1.0
+## A report may move a rod end this much further than the motor allows (jitter).
+const BAR_SLACK := 0.02
+const BOT_NAMES := ["Orbit", "Vega", "Lyra", "Comet", "Pulsar", "Nova", "Quasar", "Rigel", "Atlas", "Deneb"]
+
+class Rec:
+	var id := 0
+	var name := ""
+	var bot := false
+	var color := 0
+	var in_round := false
+	var score := 0
+	var code := 17
+	var balls := TiltSim.BALLS
+	var over := false
+	var over_at := 0.0
+	var target_started := 0.0
+	var bar := Vector2(TiltSim.BAR_MIN, TiltSim.BAR_MIN)
+	var ball := Vector2.ZERO
+	var ball_state := 0
+	var speed := 0.0
+	var seq := -1
+	var heard := 0.0
+	var rejected := 0
+	## Until this host time, reports may move the rod anywhere (a machine
+	## reset for the round, or a new player).
+	var free_until := 0.0
+	var targets := 0
+	var place := 0
+
+var scene: Node
+var players := {}
+var phase := Phase.WARMUP
+var left := WARMUP_TIME
+var round := 0
+var seed := 1
+var minutes := 3
+var setup := {}
+var _seq := 0
+var _snap_in := 0.0
+var _flow_in := 0.0
+var _boards := {}
+var _rng := RandomNumberGenerator.new()
+var stats := {"rounds": 0, "targets": 0, "misses": 0, "clears": 0, "rejected": 0, "fixes": 0}
+
+func _init(s: Node) -> void:
+	scene = s
+	_rng.randomize()
+	minutes = clampi(Settings.tilt_minutes, 1, 10)
+	seed = Settings.tilt_seed if Settings.tilt_seed != 0 else _rng.randi_range(1, 999999)
+	setup = _make_setup()
+
+static func now() -> float:
+	return Net.now()
+
+func _make_setup() -> Dictionary:
+	return {"seed": seed, "round": round, "minutes": minutes}
+
+func board(board_seed: int, number: int) -> TiltBoard:
+	var key := "%d:%d" % [board_seed, number]
+	if not _boards.has(key):
+		if _boards.size() > 24:
+			_boards.clear()
+		_boards[key] = TiltBoard.make(board_seed, number)
+	return _boards[key]
+
+# --- Roster --------------------------------------------------------------------------
+
+func handle(from: int, msg: Array) -> void:
+	match int(msg[0]):
+		Proto.HELLO: _on_hello(from, str(msg[2]))
+		Proto.T_STATE: _on_state(from, msg)
+		Proto.T_EVENT: _on_event(from, int(msg[1]), int(msg[2]), int(msg[3]), msg[4])
+
+func add_local(id: int, pname: String) -> void:
+	_join(id, pname, false)
+	fill_bots()
+
+func _on_hello(from: int, pname: String) -> void:
+	if Net.is_bot(from):
+		_remove_bot(from)
+	if players.has(from):
+		return
+	if players.size() >= Net.MAX_PLAYERS:
+		_remove_bot(_last_bot())
+	if players.size() >= Net.MAX_PLAYERS:
+		Net.refuse(from, "The arcade is full")
+		return
+	Net.accept(from)
+	_join(from, Settings.clean_name(pname), false)
+	fill_bots()
+	if phase == Phase.WARMUP:
+		left = maxf(left, JOIN_EXTEND)
+		_send_flow()
+
+func _join(id: int, pname: String, bot: bool) -> void:
+	var rec := Rec.new()
+	rec.id = id
+	rec.name = pname
+	rec.bot = bot
+	rec.heard = now()
+	rec.color = _free_color(id)
+	rec.in_round = false
+	rec.target_started = now()
+	rec.free_until = now() + 2.0
+	players[id] = rec
+	if not bot:
+		Net.send_to(id, [Proto.WELCOME, id, Proto.PROTOCOL, _full_state(id)])
+	Net.broadcast([Proto.JOINED, id, rec.name, rec.color, bot], true, id)
+	print("[tilt-host] %s%s joined (%d players)" % [pname, " (bot)" if bot else "", players.size()])
+
+func _free_color(id: int) -> int:
+	var used := {}
+	for r: Rec in players.values():
+		used[r.color] = true
+	if id == Net.local_id and Settings.color_pref >= 0 and not used.has(Settings.color_pref):
+		return Settings.color_pref
+	for c in range(8):
+		if not used.has(c):
+			return c
+	return players.size() % 8
+
+func _full_state(id: int) -> Dictionary:
+	var roster: Array = []
+	for r: Rec in players.values():
+		roster.append([r.id, r.name, r.color, r.bot, r.in_round, r.score, r.code, r.balls])
+	return {"game": "tilt", "setup": setup, "phase": phase, "left": left, "roster": roster, "you": id}
+
+func remove_player(id: int) -> void:
+	if players.erase(id):
+		Net.broadcast([Proto.LEFT, id])
+		fill_bots()
+		_check_round_end()
+
+func fill_bots() -> void:
+	var humans := 0
+	var bots := 0
+	for r: Rec in players.values():
+		if r.bot:
+			bots += 1
+		else:
+			humans += 1
+	var want := clampi(Settings.tilt_bots, 0, maxi(0, Net.MAX_PLAYERS - humans))
+	while bots > want and _remove_bot(_last_bot()):
+		bots -= 1
+	while bots < want:
+		var id := Net.free_bot_id()
+		Net.add_bot(id)
+		_join(id, _bot_name(), true)
+		bots += 1
+
+func _remove_bot(id: int) -> bool:
+	var rec: Rec = players.get(id)
+	if rec == null or not rec.bot:
+		return false
+	players.erase(id)
+	Net.remove_bot(id)
+	Net.broadcast([Proto.LEFT, id])
+	return true
+
+func _last_bot() -> int:
+	var found := -1
+	for r: Rec in players.values():
+		if r.bot:
+			found = r.id
+	return found
+
+func _bot_name() -> String:
+	var used := {}
+	for r: Rec in players.values():
+		used[r.name.to_lower()] = true
+	var names: Array = BOT_NAMES.duplicate()
+	names.shuffle()
+	for n: String in names:
+		if not used.has(n.to_lower()):
+			return n
+	return "Bot%d" % (players.size() + 1)
+
+# --- Reports and claims ----------------------------------------------------------------
+
+func _on_state(from: int, msg: Array) -> void:
+	var rec: Rec = players.get(from)
+	if rec == null:
+		return
+	var seq := int(msg[1])
+	if seq <= rec.seq:
+		return
+	var bar: Vector2 = msg[2]
+	var t := now()
+	var dt := clampf(t - rec.heard, 0.0, 1.0) if rec.seq >= 0 else 1.0
+	rec.heard = t
+	rec.seq = seq
+	var budget := TiltSim.MOTOR_SPEED * dt * 1.3 + BAR_SLACK
+	var inside := bar.x >= TiltSim.BAR_MIN - 0.001 and bar.x <= TiltSim.BAR_MAX + 0.001 \
+		and bar.y >= TiltSim.BAR_MIN - 0.001 and bar.y <= TiltSim.BAR_MAX + 0.001 \
+		and absf(bar.x - bar.y) <= TiltSim.MAX_DIFF + 0.002
+	if not inside:
+		rec.rejected += 1
+		stats.rejected += 1
+		return
+	# Faster than the motors: counted (the claims are what score; the rod is
+	# only drawn), and drawn from where it is now.
+	if t > rec.free_until and (absf(bar.x - rec.bar.x) > budget or absf(bar.y - rec.bar.y) > budget):
+		rec.rejected += 1
+		stats.rejected += 1
+	rec.bar = bar
+	var b: Vector2 = msg[3]
+	rec.ball = Vector2(clampf(b.x, 0.0, TiltSim.W), clampf(b.y, -0.1, TiltSim.H))
+	rec.ball_state = clampi(int(msg[4]), 0, TiltSim.Ball.OVER)
+	rec.speed = clampf(float(msg[6]), -2.0, 2.0)
+
+func _on_event(from: int, kind: int, code: int, bonus: int, at: Vector2) -> void:
+	var rec: Rec = players.get(from)
+	if rec == null:
+		return
+	if phase != Phase.PLAYING or not rec.in_round or rec.over:
+		return
+	if code != rec.code:
+		_fix(rec)
+		return
+	var bn := rec.code / 16
+	var t := rec.code % 16
+	var b := board(seed, bn)
+	if kind == 0:
+		# The lit target, where that hole is, with no more bonus than our clock allows.
+		if at.distance_to(b.target_pos(t)) > TiltSim.HOLE_R * 1.5:
+			rec.rejected += 1
+			stats.rejected += 1
+			_fix(rec)
+			return
+		var allowed := maxf(TiltSim.BONUS_FLOOR, TiltSim.BONUS_START - TiltSim.BONUS_DRAIN * maxf(0.0, now() - rec.target_started - 1.0))
+		var got := int(clampf(float(bonus), TiltSim.BONUS_FLOOR, allowed))
+		var pts := t * 100 + got
+		rec.score += pts
+		rec.targets += 1
+		stats.targets += 1
+		var ev := EV_TARGET
+		t += 1
+		if t > TiltBoard.TARGETS:
+			rec.score += TiltSim.CLEAR_BONUS
+			rec.balls = mini(rec.balls + 1, TiltSim.MAX_BALLS)
+			bn += 1
+			t = 1
+			ev = EV_CLEAR
+			stats.clears += 1
+		rec.code = bn * 16 + t
+		rec.target_started = now()
+		Net.broadcast([Proto.T_SCORE, rec.id, rec.score, rec.code, rec.balls, ev, pts])
+	else:
+		rec.balls -= 1
+		stats.misses += 1
+		var ev2 := EV_MISS
+		if rec.balls <= 0:
+			rec.balls = 0
+			rec.over = true
+			rec.over_at = now()
+			ev2 = EV_OVER
+		Net.broadcast([Proto.T_SCORE, rec.id, rec.score, rec.code, rec.balls, ev2, 0])
+		_check_round_end()
+
+## The owner's machine disagrees with ours: tell it what we counted.
+func _fix(rec: Rec) -> void:
+	stats.fixes += 1
+	Net.send_to(rec.id, [Proto.T_SCORE, rec.id, rec.score, rec.code, rec.balls, EV_FIX, 0])
+
+# --- Phases ----------------------------------------------------------------------------
+
+func tick(dt: float) -> void:
+	left -= dt
+	match phase:
+		Phase.WARMUP:
+			if _humans() <= 1 and left > WARMUP_SOLO and not Settings.automated():
+				pass
+			if left <= 0.0:
+				_start_countdown()
+		Phase.COUNTDOWN:
+			if left <= 0.0:
+				_go()
+		Phase.PLAYING:
+			if left <= 0.0:
+				_end_round()
+		Phase.RESULTS:
+			if left <= 0.0:
+				_next_round()
+	_snap_in -= dt
+	if _snap_in <= 0.0:
+		_snap_in = SNAP_INTERVAL
+		_send_snapshot()
+	_flow_in -= dt
+	if _flow_in <= 0.0:
+		_flow_in = FLOW_INTERVAL
+		_send_flow()
+
+func _humans() -> int:
+	var n := 0
+	for r: Rec in players.values():
+		if not r.bot:
+			n += 1
+	return n
+
+## Enter on the host: start now (warm-up or results).
+func skip_wait() -> void:
+	if phase == Phase.WARMUP or phase == Phase.RESULTS:
+		left = 0.0
+
+func _send_flow() -> void:
+	Net.broadcast([Proto.T_FLOW, phase, maxf(0.0, left)], false)
+
+func _start_countdown() -> void:
+	round += 1
+	if round > 1:
+		seed = _rng.randi_range(1, 999999)
+	setup = _make_setup()
+	Lan.tilt_round = round
+	for r: Rec in players.values():
+		r.in_round = true
+		r.score = 0
+		r.code = 17
+		r.balls = TiltSim.BALLS
+		r.over = false
+		r.targets = 0
+		r.place = 0
+		r.free_until = now() + 1.5
+	Net.broadcast([Proto.T_SETUP, setup])
+	phase = Phase.COUNTDOWN
+	left = COUNTDOWN_TIME
+	_send_flow()
+	print("[tilt-host] round %d on seed %d (%d players, %d min)" % [round, seed, players.size(), minutes])
+
+func _go() -> void:
+	phase = Phase.PLAYING
+	left = minutes * 60.0
+	var t := now()
+	for r: Rec in players.values():
+		r.target_started = t
+	stats.rounds += 1
+	_send_flow()
+
+func _check_round_end() -> void:
+	if phase != Phase.PLAYING:
+		return
+	var any := false
+	for r: Rec in players.values():
+		if r.in_round and not r.over:
+			any = true
+	if not any:
+		_end_round()
+
+func ranked() -> Array:
+	var rows: Array = []
+	for r: Rec in players.values():
+		if r.in_round:
+			rows.append(r)
+	rows.sort_custom(func(a: Rec, b: Rec) -> bool:
+		if a.score != b.score:
+			return a.score > b.score
+		if a.code != b.code:
+			return a.code > b.code
+		return a.id < b.id)
+	return rows
+
+func _end_round() -> void:
+	if phase != Phase.PLAYING:
+		return
+	phase = Phase.RESULTS
+	left = RESULTS_TIME
+	var rows: Array = []
+	var place := 1
+	for r: Rec in ranked():
+		r.place = place
+		rows.append([r.id, r.name, r.score, r.code, r.color])
+		place += 1
+	Net.broadcast([Proto.T_RESULTS, rows])
+	_send_flow()
+	var line := PackedStringArray()
+	for row: Array in rows:
+		line.append("%s=%d" % [row[1], row[2]])
+	print("[tilt-host] round %d over: %s" % [round, ", ".join(line)])
+
+func _next_round() -> void:
+	_start_countdown()
+
+func _send_snapshot() -> void:
+	_seq += 1
+	var rows: Array = []
+	for r: Rec in players.values():
+		rows.append([r.id, r.bar, r.ball, r.ball_state, r.code, r.balls, r.score, r.speed])
+	Net.broadcast([Proto.T_SNAP, _seq, now(), rows, maxf(0.0, left) if phase == Phase.PLAYING else 0.0], false)
+
+func summary() -> String:
+	return "rounds=%d targets=%d misses=%d clears=%d rejected=%d fixes=%d players=%d" % [
+		stats.rounds, stats.targets, stats.misses, stats.clears, stats.rejected, stats.fixes, players.size()]

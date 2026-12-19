@@ -8,6 +8,8 @@ extends Control
 const ARENA := "res://scenes/arena.tscn"
 const RACE := "res://scenes/race.tscn"
 const RACE_MENU := "res://scenes/race_menu.tscn"
+const TILT := "res://scenes/tilt.tscn"
+const TILT_MENU := "res://scenes/tilt_menu.tscn"
 const SteamTransport = preload("res://scripts/net/transport_steam.gd")
 const MapList = preload("res://scripts/ui/map_list.gd")
 const Stepper = preload("res://scripts/ui/stepper.gd")
@@ -50,6 +52,7 @@ var _page := "home"
 var _play: Button
 var _quit: Button
 var _race: Button
+var _tilt: Button
 var _status: Label
 var _cancel: Button
 var _footer: HBoxContainer
@@ -109,10 +112,16 @@ var _bold: FontVariation
 func _ready() -> void:
 	# The racing game opens instead when asked for (--race), or when it was
 	# the last one played (never in automated runs, unless --race).
-	if Settings.race_launch or (Settings.last_game == "race" and not Settings.automated()):
+	if Settings.race_launch or (Settings.last_game == "race" and not Settings.automated() and not Settings.tilt_launch):
 		Settings.race_launch = false
 		set_process(false)
 		get_tree().change_scene_to_file.call_deferred(RACE_MENU)
+		return
+	# Tiltline the same way (--tilt, or the last game played).
+	if Settings.tilt_launch or (Settings.last_game == "tilt" and not Settings.automated()):
+		Settings.tilt_launch = false
+		set_process(false)
+		get_tree().change_scene_to_file.call_deferred(TILT_MENU)
 		return
 	Settings.last_game = "shooter"
 	_restore_setup()
@@ -350,7 +359,14 @@ func _build_left() -> Control:
 	col.add_child(_nav_button("HOW TO PLAY", "howto"))
 	col.add_child(_nav_button("PROFILE", "profile"))
 	col.add_child(_nav_button("SETTINGS", "settings"))
-	col.add_child(_race_button())
+	# The other two games, side by side.
+	var games := HBoxContainer.new()
+	games.add_theme_constant_override("separation", 8)
+	games.add_child(_race_button())
+	games.add_child(_tilt_button())
+	_race.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_tilt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.add_child(games)
 
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -391,6 +407,12 @@ func _build_left() -> Control:
 		c.focus_neighbor_top = c.get_path_to(chain[i - 1]) if i > 0 else NodePath("")
 		c.focus_neighbor_bottom = c.get_path_to(chain[i + 1]) if i < chain.size() - 1 else NodePath("")
 		c.focus_neighbor_left = c.get_path_to(c)
+	# Tiltline sits right of Skidline in the same row.
+	_race.focus_neighbor_right = _race.get_path_to(_tilt)
+	_tilt.focus_neighbor_left = _tilt.get_path_to(_race)
+	_tilt.focus_neighbor_right = _tilt.get_path_to(_tilt)
+	_tilt.focus_neighbor_top = _tilt.get_path_to(_nav.settings)
+	_tilt.focus_neighbor_bottom = _tilt.get_path_to(_quit)
 	_cancel.focus_neighbor_bottom = _cancel.get_path_to(_quit)
 	return col
 
@@ -892,6 +914,8 @@ func _fill_row(row: Dictionary, g: Dictionary, show_address: bool) -> void:
 	(row.title as Label).text = "%s's game" % g.name
 	var parts: Array = [Settings.MODE_NAMES.get(g.mode, str(g.mode).capitalize()), MapList.display_name(str(g.map)),
 		"%d/%d players" % [g.players, g.max]]
+	if str(g.mode) == "tilt":
+		parts = ["Tiltline arcade", str(g.map).capitalize(), "%d/%d players" % [g.players, g.max]]
 	if show_address:
 		parts.append("%s:%d" % [g.address, g.port])
 	var b: Button = row.button
@@ -1275,7 +1299,7 @@ func _update_footer() -> void:
 		_footer.add_child(gap)
 
 func _intro() -> void:
-	var items: Array[Control] = [_play, _nav.custom, _nav.join, _nav.howto, _nav.profile, _nav.settings, _race, _quit]
+	var items: Array[Control] = [_play, _nav.custom, _nav.join, _nav.howto, _nav.profile, _nav.settings, _race, _tilt, _quit]
 	for i in range(items.size()):
 		var c := items[i]
 		c.modulate.a = 0.0
@@ -1503,13 +1527,39 @@ func _on_session_ended(reason: String) -> void:
 func _go_to_arena() -> void:
 	set_process(false)
 	# A race host's welcome says so: joining it from here opens the race.
-	var race := Net.is_client() and str(Net.welcome_state.get("game", "")) == "race"
-	get_tree().change_scene_to_file.call_deferred(RACE if race else ARENA)
+	var game := str(Net.welcome_state.get("game", "")) if Net.is_client() else ""
+	get_tree().change_scene_to_file.call_deferred(RACE if game == "race" else (TILT if game == "tilt" else ARENA))
+
+## TILTLINE ARCADE: switches to the 3D bar-and-ball game's own menu.
+func _tilt_button() -> Button:
+	_tilt = Button.new()
+	_tilt.text = "TILTLINE  ▸"
+	_tilt.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_tilt.custom_minimum_size = Vector2(0, 50)
+	_tilt.add_theme_font_size_override("font_size", 20)
+	_tilt.add_theme_font_override("font", _heavy)
+	var c := UiTheme.ACCENT_2
+	_tilt.add_theme_stylebox_override("normal", _nav_box(Color(c, 0.08), c))
+	_tilt.add_theme_stylebox_override("hover", _nav_box(Color(c, 0.18), c))
+	_tilt.add_theme_stylebox_override("pressed", _nav_box(Color(c, 0.3), c))
+	_tilt.add_theme_stylebox_override("focus", _nav_box(Color(c, 0.14), UiTheme.DASH))
+	_tilt.add_theme_color_override("font_color", c)
+	_tilt.add_theme_color_override("font_focus_color", Color.WHITE)
+	_tilt.add_theme_color_override("font_hover_color", Color.WHITE)
+	_tilt.tooltip_text = "Switch to Tiltline, the 3D steel-ball arcade machine game"
+	_tilt.pressed.connect(func() -> void:
+		Audio.flat("ui_click", -6.0)
+		Settings.last_game = "tilt"
+		Settings.save()
+		set_process(false)
+		get_tree().change_scene_to_file.call_deferred(TILT_MENU))
+	_tilt.mouse_entered.connect(_hover_sound)
+	return _tilt
 
 ## SKIDLINE RACING: switches to the racing game's own menu.
 func _race_button() -> Button:
 	_race = Button.new()
-	_race.text = "SKIDLINE RACING  ▸"
+	_race.text = "SKIDLINE  ▸"
 	_race.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_race.custom_minimum_size = Vector2(0, 50)
 	_race.add_theme_font_size_override("font_size", 20)

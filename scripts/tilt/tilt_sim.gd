@@ -1,0 +1,308 @@
+class_name TiltSim
+extends RefCounted
+## One Tiltline machine, simulated: two motors drive the ends of a steel rod
+## up and down their guide rails, and a steel ball rolls along the rod while
+## it leans back against the playfield. Units are metres and seconds.
+##
+## The physics, step by step (240 Hz):
+## - Each motor follows its stick with a short spin-up (MOTOR_ACCEL) up to
+##   MOTOR_SPEED; the rod's ends may differ by at most MAX_DIFF (its pivots).
+## - The playfield leans back LEAN from vertical, so gravity in its plane is
+##   g·cos(LEAN). A solid ball rolling without slipping on the tilted rod
+##   accelerates at 5/7·g·sin(θ). The rod's own vertical acceleration under
+##   the ball adds to g (lifting hard presses the ball on, dropping lightens it).
+## - Rolling resistance and a little air drag; the side walls bounce it back.
+## - Over a hole's rim the ball dips toward the hole (a pull along the rod);
+##   once its centre is inside the capture ring it falls in.
+## - A sunk ball returns along the tray under the playfield while both
+##   motors run the rod back down, then rolls in from the left feeder.
+##
+## The machine also keeps the game: target (1..10), bonus, balls, score,
+## board number. The owner's machine is authoritative for what it predicts;
+## the host checks each claim (TiltServer) and its score wins.
+
+enum Ball { ON_BAR, SINKING, RETURNING, OVER }
+
+const W := 0.46
+const H := 0.96
+const BALL_R := 0.0127
+const HOLE_R := 0.017
+const ROD_R := 0.004
+const BAR_MIN := 0.03
+const BAR_MAX := 0.93
+const MAX_DIFF := 0.2
+const MOTOR_SPEED := 0.17
+const MOTOR_ACCEL := 2.4
+## Playfield lean back from vertical (14°), and gravity in its plane.
+const LEAN := 0.2443
+const G_PLANE := 9.519
+const ROLL := 5.0 / 7.0
+const ROLL_DRAG := 0.035
+const AIR := 0.12
+const WALL_E := 0.32
+## The ball falls in once its centre is this close to a hole's centre.
+const CAPTURE := HOLE_R - 0.3 * BALL_R
+## Over the rim (from CAPTURE out to RIM) the ball dips toward the hole.
+const RIM := HOLE_R + 0.15 * BALL_R
+const RIM_PULL := 2.2
+const SINK_TIME := 0.42
+## The ball's trip down the return tray before it can roll in again.
+const RETURN_TIME := 1.3
+const FEED_SPEED := 0.07
+const STEP := 1.0 / 240.0
+
+const BALLS := 3
+const MAX_BALLS := 5
+const BONUS_START := 1000.0
+const BONUS_FLOOR := 100.0
+const BONUS_DRAIN := 30.0
+const CLEAR_BONUS := 3000
+
+var board: TiltBoard
+var seed := 1
+## Rod end heights (centre line at the rails) and their speeds.
+var left := BAR_MIN
+var right := BAR_MIN
+var v_left := 0.0
+var v_right := 0.0
+var _a_left := 0.0
+var _a_right := 0.0
+## The ball: x of its centre and speed along the rod.
+var u := BALL_R + 0.01
+var vs := 0.0
+var ball := Ball.ON_BAR
+var sink_hole := -1
+var sink_t := 0.0
+var return_t := 0.0
+var return_from := Vector2.ZERO
+## 0..1: how far the ball has dipped into a rim (drawing).
+var rim_depth := 0.0
+var rim_hole := -1
+## Ball spin about its axis, for drawing (radians).
+var spin := 0.0
+var target := 1
+var bonus := BONUS_START
+var balls := BALLS
+var score := 0
+## Practice (warm-up): a lost ball is given straight back, nothing scores.
+var practice := false
+## Events since the owner last read them: ["wall", speed], ["drop", hole,
+## kind], ["target", star, bonus, points, code, at], ["miss", kind, balls,
+## code, at], ["clear", next_board], ["over", score], ["fed"].
+var events: Array = []
+var _acc := 0.0
+
+func _init(board_seed := 1) -> void:
+	seed = board_seed
+	board = TiltBoard.make(seed, 1)
+
+## A new game on board 1 of `board_seed`.
+func reset(board_seed: int, is_practice := false) -> void:
+	seed = board_seed
+	board = TiltBoard.make(seed, 1)
+	practice = is_practice
+	left = BAR_MIN
+	right = BAR_MIN
+	v_left = 0.0
+	v_right = 0.0
+	u = BALL_R + 0.01
+	vs = FEED_SPEED
+	ball = Ball.ON_BAR
+	sink_hole = -1
+	target = 1
+	bonus = BONUS_START
+	balls = BALLS
+	score = 0
+	rim_depth = 0.0
+	events.clear()
+
+func board_number() -> int:
+	return board.number
+
+## Target and board in one int for the wire: board * 16 + target.
+func code() -> int:
+	return board.number * 16 + target
+
+static func slope_sin(l: float, r: float) -> float:
+	var d := r - l
+	return d / sqrt(W * W + d * d)
+
+func bar_y(x: float) -> float:
+	return lerpf(left, right, x / W)
+
+## The ball's centre on the playfield (metres).
+func ball_pos() -> Vector2:
+	match ball:
+		Ball.SINKING:
+			return board.holes[sink_hole] if sink_hole >= 0 else Vector2(u, bar_y(u))
+		Ball.RETURNING:
+			return return_from
+	var d := right - left
+	var cos_t := W / sqrt(W * W + d * d)
+	return Vector2(u, bar_y(u) + (BALL_R + ROD_R) / cos_t)
+
+## Advance by dt with stick inputs in [-1, 1] (up positive).
+func step(dt: float, in_left: float, in_right: float) -> void:
+	_acc += minf(dt, 0.1)
+	while _acc >= STEP:
+		_acc -= STEP
+		_tick(STEP, clampf(in_left, -1.0, 1.0), clampf(in_right, -1.0, 1.0))
+
+func _tick(dt: float, in_l: float, in_r: float) -> void:
+	if ball == Ball.OVER:
+		in_l = 0.0
+		in_r = 0.0
+	elif ball == Ball.RETURNING or ball == Ball.SINKING:
+		# The machine runs the rod back down by itself.
+		in_l = -1.0 if ball == Ball.RETURNING else 0.0
+		in_r = in_l
+	if ball != Ball.OVER:
+		bonus = maxf(BONUS_FLOOR, bonus - BONUS_DRAIN * dt)
+	_motors(dt, in_l, in_r)
+	match ball:
+		Ball.ON_BAR:
+			_roll(dt)
+		Ball.SINKING:
+			sink_t += dt
+			if sink_t >= SINK_TIME:
+				_sunk()
+		Ball.RETURNING:
+			return_t += dt
+			if return_t >= RETURN_TIME and left <= BAR_MIN + 0.0005 and right <= BAR_MIN + 0.0005:
+				ball = Ball.ON_BAR
+				u = BALL_R + 0.004
+				vs = FEED_SPEED
+				_event(["fed"])
+
+func _motors(dt: float, in_l: float, in_r: float) -> void:
+	var old_l := v_left
+	var old_r := v_right
+	v_left = move_toward(v_left, in_l * MOTOR_SPEED, MOTOR_ACCEL * dt)
+	v_right = move_toward(v_right, in_r * MOTOR_SPEED, MOTOR_ACCEL * dt)
+	var nl := left + v_left * dt
+	var nr := right + v_right * dt
+	if nl < BAR_MIN or nl > BAR_MAX:
+		nl = clampf(nl, BAR_MIN, BAR_MAX)
+		v_left = 0.0
+	if nr < BAR_MIN or nr > BAR_MAX:
+		nr = clampf(nr, BAR_MIN, BAR_MAX)
+		v_right = 0.0
+	# The rod's pivots: the ends can only be MAX_DIFF apart. The end that
+	# moved into the limit stops there.
+	if absf(nl - nr) > MAX_DIFF:
+		if absf(nl - left) >= absf(nr - right):
+			nl = nr + signf(nl - nr) * MAX_DIFF
+			v_left = 0.0
+		else:
+			nr = nl + signf(nr - nl) * MAX_DIFF
+			v_right = 0.0
+	_a_left = (v_left - old_l) / dt
+	_a_right = (v_right - old_r) / dt
+	left = nl
+	right = nr
+
+func _roll(dt: float) -> void:
+	var d := right - left
+	var rod_len := sqrt(W * W + d * d)
+	var sin_t := d / rod_len
+	var cos_t := W / rod_len
+	var a_bar := lerpf(_a_left, _a_right, clampf(u / W, 0.0, 1.0))
+	var g := maxf(0.5, G_PLANE + a_bar)
+	var a := -ROLL * g * sin_t
+	# Rims: dip toward the nearest open hole; fall in inside the capture ring.
+	var c := Vector2(u, bar_y(u) + (BALL_R + ROD_R) / cos_t)
+	var tangent := Vector2(cos_t, sin_t)
+	rim_depth = 0.0
+	rim_hole = -1
+	var holes := board.holes
+	for i in range(holes.size()):
+		var h := holes[i]
+		var dy := h.y - c.y
+		if dy > RIM or dy < -RIM:
+			continue
+		var dx := h.x - c.x
+		if dx > RIM or dx < -RIM:
+			continue
+		var dist := sqrt(dx * dx + dy * dy)
+		if dist < CAPTURE:
+			_capture(i)
+			return
+		if dist < RIM:
+			var depth := (RIM - dist) / (RIM - CAPTURE)
+			a += RIM_PULL * depth * Vector2(dx, dy).dot(tangent) / maxf(dist, 0.0001)
+			if depth > rim_depth:
+				rim_depth = depth
+				rim_hole = i
+	# Rolling resistance (more while dipped into a rim) and air.
+	var drag := ROLL_DRAG * (1.0 + 2.0 * rim_depth)
+	if absf(vs) < 0.004 and absf(a) <= drag * g / G_PLANE * 1.2:
+		vs = 0.0
+	else:
+		vs += a * dt
+		vs -= signf(vs) * minf(absf(vs), drag * dt)
+		vs -= vs * AIR * dt
+	u += vs * cos_t * dt
+	spin += vs * dt / BALL_R
+	var lo := BALL_R
+	var hi := W - BALL_R
+	if u < lo or u > hi:
+		u = clampf(u, lo, hi)
+		if absf(vs) > 0.03:
+			_event(["wall", absf(vs)])
+		vs = -vs * WALL_E
+
+func _capture(i: int) -> void:
+	ball = Ball.SINKING
+	sink_hole = i
+	sink_t = 0.0
+	vs = 0.0
+	rim_depth = 1.0
+	_event(["drop", i, board.kinds[i]])
+
+func _sunk() -> void:
+	var kind := board.kinds[sink_hole]
+	return_from = board.holes[sink_hole]
+	var code_then := code()
+	if kind == target:
+		var b := int(bonus)
+		var pts := target * 100 + b
+		if not practice:
+			score += pts
+		_event(["target", target, b, pts, code_then, return_from])
+		target += 1
+		bonus = BONUS_START
+		if target > TiltBoard.TARGETS:
+			if not practice:
+				score += CLEAR_BONUS
+				balls = mini(balls + 1, MAX_BALLS)
+			var next := board.number + 1
+			board = TiltBoard.make(seed, next)
+			target = 1
+			_event(["clear", next])
+	else:
+		if not practice:
+			balls -= 1
+		_event(["miss", kind, balls, code_then, return_from])
+	sink_hole = -1
+	if balls <= 0:
+		ball = Ball.OVER
+		_event(["over", score])
+		return
+	ball = Ball.RETURNING
+	return_t = 0.0
+
+func _event(e: Array) -> void:
+	if events.size() < 64:
+		events.append(e)
+
+## The host's word wins: score, balls, target and board as it counted them.
+func apply_authority(new_score: int, code_value: int, new_balls: int) -> void:
+	score = new_score
+	balls = new_balls
+	var bn := code_value / 16
+	var t := code_value % 16
+	if bn != board.number:
+		board = TiltBoard.make(seed, bn)
+	target = clampi(t, 1, TiltBoard.TARGETS)
+	if balls <= 0 and ball != Ball.SINKING:
+		ball = Ball.OVER

@@ -1,0 +1,374 @@
+class_name TiltHud
+extends CanvasLayer
+## Tiltline's screen overlay: round clock and phase (top left), standings
+## (top right), callouts for stars, lost balls and finished constellations
+## (centre), the countdown, a feed of what others did (bottom left), the
+## controls (bottom), the results card and the pause menu. The machine's
+## own amber display carries score, bonus, star and balls in the world.
+
+const GOLD := Color("#ffc93a")
+const PANEL := Color(0.03, 0.035, 0.06, 0.78)
+
+var scene: Node
+var _phase: Label
+var _clock: Label
+var _list: VBoxContainer
+var _callout: VBoxContainer
+var _call_title: Label
+var _call_sub: Label
+var _call_t := 0.0
+var _big: Label
+var _big_t := 0.0
+var _toast: Label
+var _toast_t := 0.0
+var _banner: Label
+var _banner_t := 0.0
+var _feed: VBoxContainer
+var _hints: Label
+var _results: PanelContainer
+var _results_rows: VBoxContainer
+var _results_next: Label
+var _pause: PanelContainer
+var _board_big := false
+var _root: Control
+
+static func thousands(n: int) -> String:
+	var s := str(absi(n))
+	var out := ""
+	while s.length() > 3:
+		out = "," + s.substr(s.length() - 3) + out
+		s = s.substr(0, s.length() - 3)
+	return ("-" if n < 0 else "") + s + out
+
+func _ready() -> void:
+	layer = 5
+	_root = Control.new()
+	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.theme = UiTheme.get_theme()
+	add_child(_root)
+	# Top left: phase and clock.
+	var tl := PanelContainer.new()
+	tl.add_theme_stylebox_override("panel", UiTheme.box(PANEL, UiTheme.HUD_EDGE, 10, 1, 10))
+	tl.position = Vector2(24, 20)
+	_root.add_child(tl)
+	var tlv := VBoxContainer.new()
+	tlv.add_theme_constant_override("separation", 0)
+	tl.add_child(tlv)
+	var title := UiTheme.display("TILTLINE", 22, GOLD)
+	tlv.add_child(title)
+	_phase = UiTheme.label("", 15, UiTheme.MUTED)
+	tlv.add_child(_phase)
+	_clock = UiTheme.display("", 34, UiTheme.TEXT)
+	tlv.add_child(_clock)
+	# Top right: standings.
+	var tr := PanelContainer.new()
+	tr.add_theme_stylebox_override("panel", UiTheme.box(PANEL, UiTheme.HUD_EDGE, 10, 1, 8))
+	tr.anchor_left = 1.0
+	tr.anchor_right = 1.0
+	tr.offset_left = -330
+	tr.offset_right = -24
+	tr.offset_top = 20
+	tr.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_root.add_child(tr)
+	_list = VBoxContainer.new()
+	_list.add_theme_constant_override("separation", 2)
+	tr.add_child(_list)
+	# Centre callouts and the big countdown.
+	_callout = VBoxContainer.new()
+	_callout.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_callout.offset_top = 120
+	_callout.offset_left = -400
+	_callout.offset_right = 400
+	_callout.alignment = BoxContainer.ALIGNMENT_CENTER
+	_callout.modulate.a = 0.0
+	_root.add_child(_callout)
+	_call_title = UiTheme.display("", 54, GOLD, 8)
+	_call_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_callout.add_child(_call_title)
+	_call_sub = UiTheme.bold("", 22, UiTheme.TEXT, 6)
+	_call_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_callout.add_child(_call_sub)
+	_big = UiTheme.display("", 140, GOLD, 12)
+	_big.set_anchors_preset(Control.PRESET_CENTER)
+	_big.offset_left = -400
+	_big.offset_right = 400
+	_big.offset_top = -120
+	_big.offset_bottom = 60
+	_big.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_big.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_big.modulate.a = 0.0
+	_root.add_child(_big)
+	_toast = UiTheme.bold("", 18, UiTheme.TEXT, 5)
+	_toast.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_toast.offset_top = -110
+	_toast.offset_left = -300
+	_toast.offset_right = 300
+	_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_toast.modulate.a = 0.0
+	_root.add_child(_toast)
+	_banner = UiTheme.bold("", 18, UiTheme.ACCENT_2, 5)
+	_banner.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_banner.offset_top = 26
+	_banner.offset_left = -360
+	_banner.offset_right = 360
+	_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_banner.modulate.a = 0.0
+	_root.add_child(_banner)
+	# Bottom: feed and controls.
+	_feed = VBoxContainer.new()
+	_feed.anchor_top = 1.0
+	_feed.anchor_bottom = 1.0
+	_feed.offset_left = 24
+	_feed.offset_top = -200
+	_feed.offset_bottom = -60
+	_feed.offset_right = 520
+	_feed.alignment = BoxContainer.ALIGNMENT_END
+	_root.add_child(_feed)
+	_hints = UiTheme.label("", 14, Color(1, 1, 1, 0.6), 4)
+	_hints.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_hints.offset_top = -40
+	_hints.offset_left = -500
+	_hints.offset_right = 500
+	_hints.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_root.add_child(_hints)
+	_build_results()
+	_build_pause()
+	Pad.device_changed.connect(func(_p: bool) -> void: _sync_hints())
+	_sync_hints()
+	rebuild()
+
+func _sync_hints() -> void:
+	if Pad.using_pad:
+		_hints.text = "Left stick: left motor  ·  Right stick: right motor  ·  Y camera  ·  View scores  ·  Start menu"
+	else:
+		_hints.text = "W / S left motor  ·  ↑ / ↓ right motor  ·  both together to lift  ·  C camera  ·  Tab scores  ·  Esc menu"
+
+func blocks_input() -> bool:
+	return _pause.visible
+
+# --- Live -------------------------------------------------------------------------------
+
+func _process(delta: float) -> void:
+	_fade(_callout, delta, _call_t)
+	_call_t -= delta
+	_big_t -= delta
+	_toast_t -= delta
+	_banner_t -= delta
+	_big.modulate.a = clampf(_big_t * 2.0, 0.0, 1.0)
+	_toast.modulate.a = clampf(_toast_t * 2.0, 0.0, 1.0)
+	_banner.modulate.a = clampf(_banner_t, 0.0, 1.0)
+	var p: int = scene.phase
+	var left: float = scene.phase_left
+	match p:
+		TiltServer.Phase.WARMUP:
+			_phase.text = "PRACTICE"
+			_clock.text = "%d" % ceili(left)
+			if Net.is_host():
+				_phase.text = "PRACTICE  ·  Enter starts the round"
+			if _banner_t <= 0.0:
+				_banner.text = "Practise: nothing counts yet. The round starts in %d s." % ceili(left)
+				_banner.modulate.a = 0.85
+		TiltServer.Phase.COUNTDOWN:
+			_phase.text = "ROUND %d" % int(scene.setup.get("round", 1))
+			_clock.text = "--:--"
+			var n := ceili(left)
+			if n >= 1 and n <= 3:
+				_big.text = str(n)
+				_big.modulate.a = 1.0
+				_big_t = 0.4
+		TiltServer.Phase.PLAYING:
+			_phase.text = "ROUND %d" % int(scene.setup.get("round", 1))
+			var s := ceili(scene.round_left)
+			_clock.text = "%d:%02d" % [s / 60, s % 60]
+			_clock.add_theme_color_override("font_color", UiTheme.ACCENT if s <= 30 else UiTheme.TEXT)
+			var sim: TiltSim = scene.local_sim()
+			if sim != null and (sim.ball == TiltSim.Ball.OVER or sim.practice) and _banner_t <= 0.0:
+				_banner.text = ("Out of balls: watching. Q / E switch machines" if sim.ball == TiltSim.Ball.OVER else "A round is on: practise until the next one starts. Q / E watch others")
+				_banner.modulate.a = 0.85
+		TiltServer.Phase.RESULTS:
+			_phase.text = "RESULTS"
+			_clock.text = "%d" % ceili(left)
+			_results_next.text = ("Next round in %d s" % ceili(left)) + ("  ·  Enter: now" if Net.is_host() else "")
+
+func _fade(c: Control, delta: float, t: float) -> void:
+	var want := 1.0 if t > 0.0 else 0.0
+	c.modulate.a = move_toward(c.modulate.a, want, delta * (6.0 if want > 0.0 else 2.5))
+
+func callout(title: String, sub: String, col: Color, secs := 1.8) -> void:
+	_call_title.text = title
+	_call_title.add_theme_color_override("font_color", col)
+	_call_sub.text = sub
+	_call_t = secs
+	_callout.scale = Vector2(1.08, 1.08)
+	_callout.pivot_offset = _callout.size * 0.5
+	var tw := create_tween()
+	tw.tween_property(_callout, "scale", Vector2.ONE, 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+func big(text: String, col: Color) -> void:
+	_big.text = text
+	_big.add_theme_color_override("font_color", col)
+	_big_t = 1.2
+
+func toast(text: String) -> void:
+	_toast.text = text
+	_toast_t = 1.6
+
+func banner(text: String, col: Color) -> void:
+	_banner.text = text
+	_banner.add_theme_color_override("font_color", col)
+	_banner_t = 5.0
+
+func feed(text: String, col: Color) -> void:
+	var l := UiTheme.bold(text, 15, col, 4)
+	_feed.add_child(l)
+	while _feed.get_child_count() > 5:
+		_feed.get_child(0).queue_free()
+		_feed.remove_child(_feed.get_child(0))
+	var tw := create_tween()
+	tw.tween_interval(6.0)
+	tw.tween_property(l, "modulate:a", 0.0, 1.0)
+	tw.tween_callback(l.queue_free)
+
+## Standings: rank, colour, name, score, constellation and star, balls.
+func rebuild() -> void:
+	if _list == null:
+		return
+	for c in _list.get_children():
+		c.queue_free()
+	var head := UiTheme.section("STANDINGS", 12)
+	_list.add_child(head)
+	var rank := 1
+	for r: Dictionary in scene.standings():
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		var n := UiTheme.bold("%d" % rank, 15, UiTheme.MUTED)
+		n.custom_minimum_size.x = 18
+		row.add_child(n)
+		var dot := ColorRect.new()
+		dot.color = r.color
+		dot.custom_minimum_size = Vector2(8, 18)
+		row.add_child(dot)
+		var name := UiTheme.bold(str(r.name) + (" (bot)" if r.bot else ""), 15, UiTheme.TEXT if int(r.id) != Net.local_id else GOLD)
+		name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		name.clip_text = true
+		name.custom_minimum_size.x = 100
+		row.add_child(name)
+		var code := int(r.code)
+		var info := UiTheme.label("%s★%d" % ["" if code / 16 <= 1 else "C%d " % (code / 16), code % 16], 14, UiTheme.MUTED)
+		row.add_child(info)
+		var balls := UiTheme.label("●".repeat(clampi(int(r.balls), 0, 5)), 12, UiTheme.DASH)
+		balls.custom_minimum_size.x = 44
+		row.add_child(balls)
+		var sc := UiTheme.bold(thousands(int(r.score)), 15, UiTheme.TEXT)
+		sc.custom_minimum_size.x = 62
+		sc.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		row.add_child(sc)
+		_list.add_child(row)
+		rank += 1
+		if rank > (8 if _board_big else 5):
+			break
+
+func show_board(on: bool) -> void:
+	_board_big = on
+	rebuild()
+
+# --- Results -----------------------------------------------------------------------------
+
+func _build_results() -> void:
+	_results = PanelContainer.new()
+	_results.add_theme_stylebox_override("panel", UiTheme.box(Color(0.03, 0.035, 0.06, 0.94), GOLD, 14, 2, 24))
+	_results.set_anchors_preset(Control.PRESET_CENTER)
+	_results.offset_left = -300
+	_results.offset_right = 300
+	_results.offset_top = -220
+	_results.offset_bottom = 220
+	_results.visible = false
+	_root.add_child(_results)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	_results.add_child(v)
+	var t := UiTheme.display("ROUND OVER", 40, GOLD)
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(t)
+	_results_rows = VBoxContainer.new()
+	_results_rows.add_theme_constant_override("separation", 6)
+	_results_rows.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(_results_rows)
+	_results_next = UiTheme.label("", 15, UiTheme.MUTED)
+	_results_next.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(_results_next)
+
+func show_results(rows: Array) -> void:
+	for c in _results_rows.get_children():
+		c.queue_free()
+	var place := 1
+	for row: Array in rows:
+		var h := HBoxContainer.new()
+		h.add_theme_constant_override("separation", 12)
+		var pl := UiTheme.display("%d" % place, 30 if place == 1 else 22, GOLD if place == 1 else UiTheme.TEXT)
+		pl.custom_minimum_size.x = 36
+		h.add_child(pl)
+		var dot := ColorRect.new()
+		dot.color = Player.COLORS[clampi(int(row[4]), 0, 7)]
+		dot.custom_minimum_size = Vector2(10, 26)
+		h.add_child(dot)
+		var nm := UiTheme.bold(str(row[1]), 22, GOLD if int(row[0]) == Net.local_id else UiTheme.TEXT)
+		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		h.add_child(nm)
+		var code := int(row[3])
+		h.add_child(UiTheme.label("constellation %d · star %d" % [code / 16, code % 16], 14, UiTheme.MUTED))
+		var sc := UiTheme.display(thousands(int(row[2])), 24, UiTheme.TEXT)
+		sc.custom_minimum_size.x = 110
+		sc.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		h.add_child(sc)
+		_results_rows.add_child(h)
+		place += 1
+	_results.visible = true
+	if not rows.is_empty() and int(rows[0][0]) == Net.local_id and rows.size() > 1:
+		callout("YOU WIN!", "", GOLD, 3.0)
+
+func hide_results() -> void:
+	_results.visible = false
+
+# --- Pause -------------------------------------------------------------------------------
+
+func _build_pause() -> void:
+	_pause = PanelContainer.new()
+	_pause.add_theme_stylebox_override("panel", UiTheme.box(Color(0.03, 0.035, 0.06, 0.95), UiTheme.PANEL_EDGE, 14, 1, 24))
+	_pause.set_anchors_preset(Control.PRESET_CENTER)
+	_pause.offset_left = -260
+	_pause.offset_right = 260
+	_pause.offset_top = -230
+	_pause.offset_bottom = 230
+	_pause.visible = false
+	_pause.mouse_filter = Control.MOUSE_FILTER_STOP
+	_root.add_child(_pause)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	_pause.add_child(v)
+	v.add_child(UiTheme.display("MENU", 34, GOLD))
+	v.add_child(UiTheme.label("The game keeps running while this is open.", 14, UiTheme.MUTED))
+	var resume := UiTheme.button("Resume", toggle_pause)
+	v.add_child(resume)
+	v.add_child(UiTheme.button("Camera: next view (C)", func() -> void: scene.set_cam_mode(scene.cam_mode + 1)))
+	if Net.is_steam():
+		v.add_child(UiTheme.button("Invite Steam friends", func() -> void: Net.invite_friends()))
+	var how := UiTheme.label(
+		"Each joystick drives one end of the rod. Push both up to lift the ball, " +
+		"tilt to roll it sideways. Drop it into the lit star; every other hole costs a ball. " +
+		"Stars 1 to 10 make a constellation: finish it for a bonus and an extra ball. " +
+		"The bonus drains while you think.", 14, UiTheme.TEXT)
+	how.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	how.custom_minimum_size.x = 440
+	v.add_child(how)
+	var leave := UiTheme.button("Leave to the Tiltline menu", func() -> void: scene.leave())
+	v.add_child(leave)
+
+func toggle_pause() -> void:
+	_pause.visible = not _pause.visible
+	scene.paused = _pause.visible
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if _pause.visible or not Pad.using_pad else Input.MOUSE_MODE_HIDDEN
+	if _pause.visible:
+		(_pause.get_child(0).get_child(2) as Control).grab_focus()
+	Audio.flat("ui_click", -6.0)

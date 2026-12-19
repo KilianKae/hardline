@@ -52,6 +52,11 @@ func _honest() -> Array:
 		out.append([P.SHOT, 3, 2, 77, Vector2(640, 320), a])
 	out.append([P.THROW, 2, 5, Vector2(10, 10), Vector2(-500, 250)])
 	out.append([P.HIT, 2, 77, 3, 0, 1743732464, Vector2(700.5, 300.25)])
+	# Tiltline: a machine's 30 Hz report and its sink claims.
+	for v: Variant in [0, 1, 2147483647, 4294967296]:
+		out.append([P.T_STATE, v, Vector2(0.03, 0.21), Vector2(0.2301, 0.4417), 0, 3 * 16 + 7, -0.0625])
+		out.append([P.T_EVENT, 0, 17, v, Vector2(0.183, 0.179)])
+	out.append([P.T_EVENT, 1, 33, 0, Vector2.ZERO])
 	out.append([P.BYE])
 	out.append([P.PING])
 	return out

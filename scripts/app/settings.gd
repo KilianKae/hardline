@@ -34,6 +34,11 @@ extends Node
 ##   --body=<0..3>          car body for this run
 ##   --paint=<0..7>         paint job for this run (if unlocked)
 ##   --couch=<devs>         split screen on this machine: keys_a,keys_b,pad:0,... (2-4)
+##   --tilt                 open Tiltline (the 3D bar-and-ball arcade game)
+##   --tilt-bots=<0..7>     host: AI players at their own machines
+##   --tilt-minutes=<n>     host: round length in minutes
+##   --tilt-seed=<n>        host: the first round's board seed (tests)
+##   --tilt-camera=<0..2>   standing, close or arcade view
 ##   --soak                 print `[soak]` memory/node lines (every 60 s, after each map build)
 
 const PATH := "user://settings.cfg"
@@ -115,7 +120,7 @@ var _launched_automated := false
 var menu_notice := ""
 
 # Skidline (racing). The host's choices travel in the welcome (R_SETUP).
-## Which game the app opens with: "shooter" or "race" (the last one played).
+## Which game the app opens with: "shooter", "race" or "tilt" (the last one played).
 var last_game := "shooter"
 var race_mode := "race"
 var race_track := "greenhill"
@@ -134,6 +139,19 @@ var car_paint := 0
 var auto_gas := false
 ## --race on the command line: open the racing menu.
 var race_launch := false
+
+# Tiltline (3D bar-and-ball arcade). The host's choices travel in the welcome.
+## AI players, each at its own machine (none unless picked).
+var tilt_bots := 0
+var tilt_bot_skill := 1
+## Round length in minutes.
+var tilt_minutes := 3
+## First round's board seed; 0 picks one at random.
+var tilt_seed := 0
+## --tilt on the command line: open the Tiltline menu.
+var tilt_launch := false
+## Camera view at the machine (TiltCamera.Mode), kept between rounds.
+var tilt_camera := 0
 ## Couch race (split screen): one input device per local player, P1 first
 ## ("keys_a", "keys_b", "pad:<n>"). Fewer than two means a normal race.
 var couch_devices := PackedStringArray()
@@ -169,6 +187,7 @@ func _process(delta: float) -> void:
 func _exit_tree() -> void:
 	# Static caches would otherwise outlive the engine's resource cleanup.
 	Fx._tex.clear()
+	TiltCabinet._mats.clear()
 	UiTheme._theme = null
 	UiTheme._bold = null
 	UiTheme._display = null
@@ -207,6 +226,10 @@ func _load() -> void:
 	car_body = int(cfg.get_value("race", "body", car_body))
 	car_paint = int(cfg.get_value("race", "paint", car_paint))
 	auto_gas = bool(cfg.get_value("race", "auto_gas", auto_gas))
+	tilt_bots = clampi(int(cfg.get_value("tilt", "bots", tilt_bots)), 0, 7)
+	tilt_bot_skill = clampi(int(cfg.get_value("tilt", "bot_skill", tilt_bot_skill)), 0, 2)
+	tilt_minutes = clampi(int(cfg.get_value("tilt", "minutes", tilt_minutes)), 1, 10)
+	tilt_camera = clampi(int(cfg.get_value("tilt", "camera", tilt_camera)), 0, 2)
 
 ## Test/automation switches on the command line (checked before loading),
 ## or a test script run (`-s res://tests/...`).
@@ -256,6 +279,10 @@ func save() -> void:
 	cfg.set_value("race", "body", car_body)
 	cfg.set_value("race", "paint", car_paint)
 	cfg.set_value("race", "auto_gas", auto_gas)
+	cfg.set_value("tilt", "bots", tilt_bots)
+	cfg.set_value("tilt", "bot_skill", tilt_bot_skill)
+	cfg.set_value("tilt", "minutes", tilt_minutes)
+	cfg.set_value("tilt", "camera", tilt_camera)
 	cfg.save(PATH)
 
 func _parse_args() -> void:
@@ -264,6 +291,7 @@ func _parse_args() -> void:
 	var mode_given := false
 	var limit_given := false
 	var race_bots_given := false
+	var tilt_bots_given := false
 	for arg in OS.get_cmdline_user_args():
 		var key := arg
 		var value := ""
@@ -290,7 +318,9 @@ func _parse_args() -> void:
 			"--bots":
 				bot_count = clampi(value.to_int(), 0, 7)
 				bots_given = true
-			"--bot-skill": bot_skill = clampi(value.to_int(), 0, 2)
+			"--bot-skill":
+				bot_skill = clampi(value.to_int(), 0, 2)
+				tilt_bot_skill = bot_skill
 			"--self-skill": self_skill = clampi(value.to_int(), 0, 2)
 			"--mode":
 				game_mode = value
@@ -320,6 +350,13 @@ func _parse_args() -> void:
 			"--paint": car_paint = clampi(value.to_int(), 0, 7)
 			"--auto-gas": auto_gas = true
 			"--couch": couch_devices = value.split(",", false)
+			"--tilt": tilt_launch = true
+			"--tilt-bots":
+				tilt_bots = clampi(value.to_int(), 0, 7)
+				tilt_bots_given = true
+			"--tilt-minutes": tilt_minutes = clampi(value.to_int(), 1, 10)
+			"--tilt-seed": tilt_seed = value.to_int()
+			"--tilt-camera": tilt_camera = clampi(value.to_int(), 0, 2)
 			"--net-sim":
 				var parts := value.split(",")
 				net_sim = PackedFloat32Array([0.0, 0.0, 0.0])
@@ -335,6 +372,8 @@ func _parse_args() -> void:
 			bot_count = 0
 		if not race_bots_given:
 			race_bots = 0
+		if not tilt_bots_given:
+			tilt_bots = 0
 	if not MODES.has(game_mode):
 		game_mode = "ffa"
 	if mode_given and not limit_given:
@@ -436,6 +475,26 @@ func _register_inputs() -> void:
 	_pad("race_spectate_next", [JOY_BUTTON_DPAD_RIGHT])
 	_pad("race_spectate_prev", [JOY_BUTTON_DPAD_LEFT])
 	_pad("emote", [JOY_BUTTON_DPAD_DOWN])
+	# Tiltline: each end of the rod has its own motor. Keyboard: W/S the
+	# left end, Up/Down (or I/K) the right; pad: the left and right sticks.
+	_keys("tilt_left_up", [KEY_W])
+	_keys("tilt_left_down", [KEY_S])
+	_keys("tilt_right_up", [KEY_UP, KEY_I])
+	_keys("tilt_right_down", [KEY_DOWN, KEY_K])
+	_keys("tilt_camera", [KEY_C])
+	_keys("tilt_start", [KEY_ENTER, KEY_KP_ENTER])
+	_keys("tilt_watch_next", [KEY_E, KEY_RIGHT])
+	_keys("tilt_watch_prev", [KEY_Q, KEY_LEFT])
+	_axis("tilt_left_up", JOY_AXIS_LEFT_Y, -1.0)
+	_axis("tilt_left_down", JOY_AXIS_LEFT_Y, 1.0)
+	_axis("tilt_right_up", JOY_AXIS_RIGHT_Y, -1.0)
+	_axis("tilt_right_down", JOY_AXIS_RIGHT_Y, 1.0)
+	for a: String in ["tilt_left_up", "tilt_left_down", "tilt_right_up", "tilt_right_down"]:
+		InputMap.action_set_deadzone(a, 0.12)
+	_pad("tilt_camera", [JOY_BUTTON_Y])
+	_pad("tilt_start", [JOY_BUTTON_A])
+	_pad("tilt_watch_next", [JOY_BUTTON_RIGHT_SHOULDER, JOY_BUTTON_DPAD_RIGHT])
+	_pad("tilt_watch_prev", [JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_DPAD_LEFT])
 	# Gamepad, twin-stick: left stick moves, right stick aims (PlayerInput
 	# applies the radial dead zones), triggers fire and throw.
 	_axis("move_left", JOY_AXIS_LEFT_X, -1.0)
