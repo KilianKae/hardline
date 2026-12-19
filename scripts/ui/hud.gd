@@ -89,6 +89,7 @@ func _ready() -> void:
 	_play.add_child(_powerups)
 	gunfire = GunfireIndicator.new()
 	gunfire.arena = arena
+	gunfire.blockers = panel_rects
 	_play.add_child(gunfire)
 	_build_death()
 	_reload_bar = _bar(UiTheme.ACCENT_2, 46)
@@ -113,6 +114,20 @@ func _ready() -> void:
 	_build_pause()
 	_crosshair = Crosshair.new()
 	_root.add_child(_crosshair)
+
+## Global rects of the panels at the screen's edges (vitals, weapons, the
+## clock, the mode column, power-up timers, the kill feed): the gunfire
+## chevrons stop at their edges.
+func panel_rects() -> Array[Rect2]:
+	var out: Array[Rect2] = []
+	for c: Control in [_vitals, _weapons, _clock_pill]:
+		if c.is_visible_in_tree():
+			out.append(c.get_global_rect())
+	if _feed.get_child_count() > 0:
+		out.append(_feed.get_global_rect())
+	out.append_array(_mode_hud.panel_rects())
+	out.append_array(_powerups.panel_rects())
+	return out
 
 func blocks_input() -> bool:
 	return _pause_open

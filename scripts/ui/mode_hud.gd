@@ -41,6 +41,22 @@ func _ready() -> void:
 func _view() -> ModeView:
 	return arena.get("modes") as ModeView
 
+## Global rects of its panels (banner, standing, team bars) for the
+## gunfire chevrons to stay clear of.
+func panel_rects() -> Array[Rect2]:
+	var out: Array[Rect2] = []
+	var nodes: Array[Control] = []
+	if _banner_icon != null:
+		nodes.append(_banner_icon.get_parent() as Control)
+	if _info != null:
+		nodes.append(_info)
+	for p: PanelContainer in _team_panels:
+		nodes.append(p)
+	for c: Control in nodes:
+		if c != null and c.is_visible_in_tree():
+			out.append(c.get_global_rect())
+	return out
+
 ## Sudden death after a tied finish (ModeView.overtime).
 func in_overtime() -> bool:
 	var view := _view()
