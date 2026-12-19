@@ -34,6 +34,9 @@ const LIST := [
 	{"id": "marble", "title": "DROPLINE", "blurb": "Isometric marble racing with no rails. Bump rivals off.",
 		"players": "1-8", "color": "#7ad8ff", "menu": "res://scenes/marble_menu.tscn",
 		"scene": "res://scenes/marble.tscn", "join_title": "Dropline marbles"},
+	{"id": "pull", "title": "TIMBERLINE", "blurb": "One wobbly timber tower, everyone's turn. Slide a block out; don't topple it.",
+		"players": "1-8", "color": "#8fd16a", "menu": "res://scenes/pull_menu.tscn",
+		"scene": "res://scenes/pull.tscn", "join_title": "Timberline tower", "flag": "--pull"},
 ]
 
 ## Message id blocks in `Proto`, by game id. New games take the next free one.
