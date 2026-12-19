@@ -119,6 +119,7 @@ func _plan(keep_turns := false) -> void:
 	_plan_falls = tower.falls
 	_replan = 1.0
 	var surf := read_surface()
+	var mass := tower_mass()
 	var cands: Array = []
 	var turns := StackPieces.distinct_turns(a.kind)
 	var base_angle := tower.active_angle()
@@ -128,7 +129,7 @@ func _plan(keep_turns := false) -> void:
 		var ang := base_angle - r * PI * 0.5
 		var x := -6.0
 		while x <= 6.001:
-			var sc := score(a.kind, a.flags, x, ang, surf)
+			var sc := score(a.kind, a.flags, x, ang, surf, mass)
 			if sc[0] > -INF:
 				cands.append([sc[0], x, r, sc[1]])
 			x += StackTower.STEP
@@ -137,13 +138,47 @@ func _plan(keep_turns := false) -> void:
 		_target_turns = _turns_done
 		return
 	cands.sort_custom(func(p: Array, q: Array) -> bool: return float(p[0]) > float(q[0]))
-	var pick: Array = cands[0]
-	if _rng.randf() < SLIP[skill] and cands.size() > 2:
-		pick = cands[_rng.randi_range(1, mini(4, cands.size() - 1))]
+	# Check the best few with a real drop: the samples are a quarter cell
+	# apart, so a neighbour poking a hair over the edge would snag the piece
+	# high on its corner. Spots where the real landing differs are dropped.
+	var good: Array = []
+	var from_y := tower.height + 12.0
+	for c in cands:
+		if good.size() >= 5 or (good.size() > 0 and float(c[0]) < float(good[0][0]) - 2.5):
+			break
+		var ang := base_angle - int(c[2]) * PI * 0.5
+		var pivot := tower.drop_pivot(float(c[1]), ang, from_y)
+		if pivot == -INF:
+			continue
+		var low := INF
+		for k in StackPieces.corners(a.kind, Vector2(float(c[1]), pivot), ang, a.flags):
+			low = minf(low, k.y)
+		if absf(low - float(c[3])) < 0.12:
+			good.append(c)
+	if good.is_empty():
+		good.append(cands[0])
+	var pick: Array = good[0]
+	if _rng.randf() < SLIP[skill] and good.size() > 1:
+		# A slip: some other spot that still looked fair.
+		pick = good[_rng.randi_range(1, good.size() - 1)]
 	last_score = float(pick[0])
 	_target_x = float(pick[1])
 	_target_turns = _turns_done + int(pick[2])
 	_land_y = float(pick[3])
+
+## The blocks on the tower now: [sum of cell x, cell count] (cells weigh the
+## same; a bloated one counts its area).
+func tower_mass() -> Vector2:
+	var sx := 0.0
+	var m := 0.0
+	for p in tower.pieces:
+		if p.lost:
+			continue
+		var k := StackPieces.scale_for(p.flags)
+		for c in StackPieces.world_cells(p.kind, Vector2(p.body.position.x, -p.body.position.y) / StackTower.PX, -p.body.rotation, p.flags):
+			sx += c.x * k * k
+			m += k * k
+	return Vector2(sx, m)
 
 static func _surface_under(surf: PackedFloat32Array, x0: float, x1: float) -> float:
 	var hi := -INF
@@ -155,7 +190,7 @@ static func _surface_under(surf: PackedFloat32Array, x0: float, x1: float) -> fl
 
 ## [score, landing bottom y] for the piece at x turned to `ang`, dropped onto
 ## the surface (score -INF where it would rest on nothing).
-static func score(kind: int, flags: int, x: float, ang: float, surf: PackedFloat32Array) -> Array:
+static func score(kind: int, flags: int, x: float, ang: float, surf: PackedFloat32Array, mass := Vector2.ZERO) -> Array:
 	var s := StackPieces.scale_for(flags)
 	var h := 0.5 * s
 	var cells := StackPieces.world_cells(kind, Vector2(x, 0.0), ang, flags)
@@ -210,6 +245,26 @@ static func score(kind: int, flags: int, x: float, ang: float, surf: PackedFloat
 			gaps += gap
 	com /= cells.size()
 	var sc := 0.0
+	# The whole tower must stay over its plinth: lean costs, blocks out past
+	# the edge cost (whatever holds them up is leaning out too).
+	var edge := StackTower.BASE_W * 0.5
+	var out_cells := 0
+	for c in cells:
+		if absf(c.x) > edge:
+			out_cells += 1
+	var w := s * s
+	var total_com := (mass.x + com * cells.size() * w) / maxf(0.001, mass.y + cells.size() * w)
+	sc -= maxf(0.0, absf(total_com) - 0.6) * 7.0
+	sc -= out_cells * 1.4
+	# Lying down beats standing up: a tall, narrow piece pivots on its foot.
+	var lo_x := INF
+	var hi_x := -INF
+	for c in cells:
+		lo_x = minf(lo_x, c.x - h)
+		hi_x = maxf(hi_x, c.x + h)
+	var tall := (top - bottom) - (hi_x - lo_x)
+	if tall > 0.0:
+		sc -= tall * 0.9
 	sc -= top * 1.0
 	sc -= gaps * 2.2
 	sc -= overhang * 2.6

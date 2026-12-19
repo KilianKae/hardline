@@ -53,6 +53,9 @@ const GUST_TIME := 6.0
 const GUST_DRIFT := 1.7
 const GUST_FORCE := 9.0
 const LIVES := 3
+## Survival: each piece let go makes the next fall this much faster, up to a cap.
+const SURVIVAL_RAMP := 0.012
+const SURVIVAL_RAMP_MAX := 1.6
 
 class Piece:
 	var n := 0
@@ -255,7 +258,10 @@ func _control(dt: float) -> void:
 		if absf(at.origin.x / PX) <= REACH and not b.test_move(global_transform * at, Vector2.ZERO):
 			b.transform = at
 	var hit := KinematicCollision2D.new()
-	if b.test_move(b.global_transform, motion, hit, 0.08):
+	if b.position.y > 1.0 * PX:
+		# Steered clear of the plinth: below its top it is on its own.
+		_release(minf(sp, RELEASE_MAX))
+	elif b.test_move(b.global_transform, motion, hit, 0.08):
 		b.position += hit.get_travel()
 		_release(minf(sp, RELEASE_MAX))
 	else:
@@ -272,6 +278,8 @@ func _release(speed: float) -> void:
 	p.falls_at_release = falls
 	pieces.append(p)
 	placed += 1
+	if mode == "survival" and not practice:
+		speed_mul = minf(SURVIVAL_RAMP_MAX, 1.0 + SURVIVAL_RAMP * placed)
 	_next_in = NEXT_DELAY
 	events.append(["drop", p.n, speed])
 
@@ -408,6 +416,30 @@ func _fits(xf: Transform2D) -> bool:
 		if not space.intersect_shape(q, 1).is_empty():
 			return false
 	return true
+
+## Where the piece in play, moved to x and turned to `ang` (cells, y up),
+## would stop if let fall straight down from `from_y`: the pivot's y, or -INF
+## when it misses the tower and the plinth. A shape cast, so it sees a block
+## that pokes a hair over an edge, which a few rays down would miss.
+func drop_pivot(x: float, ang: float, from_y: float) -> float:
+	var space := get_world_2d().direct_space_state
+	var q := PhysicsShapeQueryParameters2D.new()
+	q.collision_mask = _layer
+	var dist := from_y + BASE_H + 1.0
+	q.motion = Vector2(0.0, dist * PX)
+	var xf := global_transform * Transform2D(-ang, _px(Vector2(x, from_y)))
+	var safe := 1.0
+	for child in active.body.get_children():
+		var cs := child as CollisionShape2D
+		if cs == null:
+			continue
+		q.shape = cs.shape
+		q.transform = xf * Transform2D(0.0, cs.position)
+		var r := space.cast_motion(q)
+		safe = minf(safe, r[0])
+	if safe >= 1.0:
+		return -INF
+	return from_y - safe * dist
 
 ## The wire rows for this tower (see StackPieces.ROW), the piece in play last.
 func rows() -> PackedFloat32Array:

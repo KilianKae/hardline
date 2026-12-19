@@ -11,15 +11,18 @@ var shots := PackedFloat32Array([20.0, 40.0])
 var shot_path := "test-output/stack_look.png"
 var taken := 0
 var speed := 1
+var seed := 1234
 
 func _initialize() -> void:
 	var n := 3
+	seed = 1234
 	var mode := "race"
 	for a in OS.get_cmdline_user_args():
 		var v := a.get_slice("=", 1)
 		match a.get_slice("=", 0):
 			"--n": n = v.to_int()
 			"--mode": mode = v
+			"--seed": seed = v.to_int()
 			"--shot": shot_path = v
 			"--times":
 				shots = PackedFloat32Array()
@@ -33,12 +36,13 @@ func _initialize() -> void:
 	for i in range(n):
 		var tw := StackTower.new(i)
 		vp.add_child(tw)
-		tw.reset(1234, mode, 15.0)
+		tw.reset(seed + i * 0, mode, 15.0)
 		tw.start()
 		towers.append(tw)
 		bots.append(StackBot.new(tw, 2 - (i % 3), 99 + i))
 		var v = load("res://scripts/stack/stack_view.gd").new()
 		v.player_name = "Bot %d (skill %d)" % [i + 1, 2 - (i % 3)]
+		v.mine = true
 		v.color = [Color("#ff5a4a"), Color("#4aa8ff"), Color("#5ee06a"), Color("#ffc93a")][i % 4]
 		v.mode = mode
 		v.big = i == 0
@@ -58,8 +62,14 @@ func _tick() -> void:
 		var v = views[i]
 		for e in tw.events:
 			match e[0]:
-				"drop": v.puff(tw.pieces[-1].body.position / Vector2(32, -32), 0.6)
-				"lost": v.debris(e[2], Color.WHITE)
+				"drop":
+					v.puff(tw.pieces[-1].body.position / Vector2(32, -32), 0.6)
+					if OS.get_cmdline_user_args().has("--log"):
+						print("[%5.1f] T%d drop n%d kind %d at %s rot %.2f plan x %.1f score %.2f" % [t, i, e[1], tw.pieces[-1].kind, tw.pieces[-1].body.position / Vector2(32, -32), tw.pieces[-1].body.rotation, bots[i]._target_x, bots[i].last_score])
+				"lost":
+					v.debris(e[2], Color.WHITE)
+					if OS.get_cmdline_user_args().has("--log"):
+						print("[%5.1f] T%d LOST n%d at %s" % [t, i, e[1], e[2]])
 				"clean": v.sparkle(tw.pieces[-1].body.position / Vector2(32, -32), Color.WHITE, 6)
 		tw.events.clear()
 
@@ -74,6 +84,7 @@ func _frame() -> void:
 		v.rows = tw.rows()
 		v.height = tw.height
 		v.lives = tw.lives
+		v.out = tw.out
 		v.hold = tw.hold_t
 		v.finished = tw.finished
 		v.gust = tw.gust_left
