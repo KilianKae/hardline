@@ -175,8 +175,9 @@ const A_SETUP := 330   # [setup:Dictionary]  roster, round, wins to take, match
 const A_FLOW := 331    # [phase:int, left:float]  ArcServer.Phase and its seconds left
 ## A new round: terrain (seed, style, width, tops), cannons, wind, turn order.
 const A_ROUND := 332   # [round:Dictionary]
-## Whose turn, the wind, seconds to fire, the host's terrain and cannon rows.
-const A_TURN := 333    # [turn:int, seat:int, wind:float, left:float, tops:PackedFloat32Array, cannons:Array]
+## Whose turn, the wind, seconds to fire, the host's terrain and cannon rows,
+## the sudden-death flood's surface (ArcSim.NO_TIDE: none yet).
+const A_TURN := 333    # [turn:int, seat:int, wind:float, left:float, tops:PackedFloat32Array, cannons:Array, tide:float]
 const A_AIMING := 334  # [seat:int, angle:float, power:float, shell:int]  the active cannon's aim, ~15 Hz
 const A_SHOT := 335    # [turn:int, record:Dictionary]  ArcSim.fire's record
 const A_RESULTS := 336 # [rows:Array]  [id, name, color, bot, wins, kills, damage] in final order
@@ -294,7 +295,7 @@ const SCHEMA := {
 	A_SETUP: [TYPE_DICTIONARY],
 	A_FLOW: [TYPE_INT, TYPE_FLOAT],
 	A_ROUND: [TYPE_DICTIONARY],
-	A_TURN: [TYPE_INT, TYPE_INT, TYPE_FLOAT, TYPE_FLOAT, TYPE_PACKED_FLOAT32_ARRAY, TYPE_ARRAY],
+	A_TURN: [TYPE_INT, TYPE_INT, TYPE_FLOAT, TYPE_FLOAT, TYPE_PACKED_FLOAT32_ARRAY, TYPE_ARRAY, TYPE_FLOAT],
 	A_AIMING: [TYPE_INT, TYPE_FLOAT, TYPE_FLOAT, TYPE_INT],
 	A_SHOT: [TYPE_INT, TYPE_DICTIONARY],
 	A_RESULTS: [TYPE_ARRAY],

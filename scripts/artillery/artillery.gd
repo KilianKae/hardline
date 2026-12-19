@@ -64,6 +64,8 @@ var _slow := 0.0
 var _pending_turn: Array = []
 var _pending_wait := 0.0
 var _apex_played := {}
+var _direct_called := false
+var _marked := false
 var _trail_in := 0.0
 var _last_boom := Vector2.ZERO
 var _boom_hold := 0.0
@@ -490,6 +492,9 @@ func _on_flow(p: int, left: float) -> void:
 		turn_left = left
 	if phase == old:
 		return
+	if ArcConfig.boomshots != "" and phase in [ArcServer.Phase.ROUND_OVER, ArcServer.Phase.RESULTS]:
+		for d: float in [0.6, 2.0]:
+			get_tree().create_timer(d).timeout.connect(_boomshot)
 	match phase:
 		ArcServer.Phase.ROUND_OVER:
 			hud.round_over(last_winner)
@@ -526,7 +531,22 @@ func _apply_turn(msg: Array) -> void:
 	wind = float(msg[3])
 	turn_left = float(msg[4])
 	var before := view.sim.top.duplicate()
+	var was_alive := {}
+	for c in view.sim.cannons:
+		was_alive[c.seat] = c.alive
+	var old_tide := view.sim.tide
 	view.resync(msg[5], msg[6])
+	view.sim.tide = float(msg[7])
+	if old_tide >= ArcSim.NO_TIDE and view.sim.tide < ArcSim.NO_TIDE:
+		hud.big("SUDDEN DEATH", UiTheme.ACCENT, 2.2)
+		hud.banner("The flood is rising: low ground goes under first", UiTheme.ACCENT_2, 6.0)
+		Audio.flat("arc_round", -4.0, 0.0, 0.8)
+	for c in view.sim.cannons:
+		if bool(was_alive.get(c.seat, false)) and not c.alive:
+			view.sink(c.seat)
+			hud.feed("%s went under" % seat_name(c.seat), seat_color(c.seat))
+			Audio.flat("arc_fall", -2.0, 0.0, 0.6)
+			shake(0.4)
 	if before.size() == (msg[5] as PackedFloat32Array).size() and before != msg[5]:
 		_stats.resyncs += 1
 	view.sim.wind = wind
@@ -564,6 +584,8 @@ func _on_shot(t: int, rec: Dictionary) -> void:
 	_ev_i = 0
 	_slow = 0.0
 	_apex_played.clear()
+	_direct_called = false
+	_marked = false
 	turn = t
 	var seat := int(rec.seat)
 	view.muzzle(seat, float(rec.angle))
@@ -643,6 +665,9 @@ func _play_event(e: Array, quiet := false) -> void:
 			if quiet:
 				return
 			view.boom(pos, r, int(e[2]))
+			if not _marked:
+				_marked = true
+				view.last_hit[int(_shot.seat)] = pos
 			_last_boom = pos
 			_boom_hold = 0.9
 			var big := r >= 35.0
@@ -650,6 +675,9 @@ func _play_event(e: Array, quiet := false) -> void:
 			Audio.at("arc_dirt", to_screen(pos), -10.0, 0.1)
 			shake(0.75 if big else 0.4)
 			_kick = 1.0 if big else 0.5
+			if ArcConfig.boomshots != "":
+				for d: float in [0.05, 0.25, 0.6]:
+					get_tree().create_timer(d).timeout.connect(_boomshot)
 		ArcSim.Ev.DIG:
 			view.apply_cut(pos, float(e[5]))
 			if not quiet:
@@ -673,9 +701,11 @@ func _play_event(e: Array, quiet := false) -> void:
 		ArcSim.Ev.DIRECT:
 			if not quiet:
 				view.ding(pos, int(e[2]))
-				_slow = 0.09
-				hud.big("DIRECT HIT!", UiTheme.ACCENT_2)
-				Audio.flat("arc_hit", -2.0)
+				Audio.flat("arc_hit", -2.0 if not _direct_called else -8.0)
+				if not _direct_called:
+					_direct_called = true
+					_slow = 0.09
+					hud.big("DIRECT HIT!", UiTheme.ACCENT_2)
 		ArcSim.Ev.DAMAGE:
 			var seat := int(e[2])
 			var dmg := int(e[5])
@@ -688,7 +718,7 @@ func _play_event(e: Array, quiet := false) -> void:
 				c.hp = maxi(0, c.hp - dmg)
 			if not quiet and c != null:
 				var at := Vector2(c.x, view.cannon_y(seat, _shot_t) - 30.0)
-				hud.pop_text(at, "-%d" % dmg, Color("#ffd24a") if float(e[6]) < 0.5 else Color("#ffa06a"), float(e[6]) > 0.5)
+				hud.pop_damage(seat, at, dmg, float(e[6]) > 0.5)
 				if float(e[6]) > 0.5:
 					Audio.at("arc_fall", to_screen(at), -4.0, 0.1)
 					shake(0.35)
@@ -727,6 +757,13 @@ func _play_event(e: Array, quiet := false) -> void:
 				hud.big("KNOCKOUT!", UiTheme.ACCENT_2)
 			else:
 				hud.big("%s IS OUT" % seat_name(seat).to_upper(), seat_color(seat))
+
+var _boomshot_n := 0
+
+func _boomshot() -> void:
+	_boomshot_n += 1
+	var path := "%s_%02d.png" % [ArcConfig.boomshots.get_basename(), _boomshot_n]
+	get_viewport().get_texture().get_image().save_png(path)
 
 # --- Session ---------------------------------------------------------------------------------
 

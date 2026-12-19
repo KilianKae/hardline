@@ -69,7 +69,7 @@ var _prev_local := -1
 var _aim_in := 0.0
 var _flow_in := 0.0
 var _rng := RandomNumberGenerator.new()
-var stats := {"rounds": 0, "matches": 0, "shots": 0, "kills": 0, "timeouts": 0, "rejected": 0, "falls": 0}
+var stats := {"rounds": 0, "matches": 0, "shots": 0, "kills": 0, "timeouts": 0, "rejected": 0, "falls": 0, "sunk": 0}
 
 func _init(g: Node) -> void:
 	game = g
@@ -289,7 +289,7 @@ func _send_flow() -> void:
 
 func round_info() -> Dictionary:
 	return {"round": round, "style": style, "seed": round_seed, "width": sim.width, "tops": sim.top,
-		"cannons": sim.cannon_rows(), "wind": sim.wind, "order": _order, "name": STYLE_NAMES[style % 4]}
+		"cannons": sim.cannon_rows(), "wind": sim.wind, "order": _order, "name": STYLE_NAMES[style % 4], "tide": sim.tide}
 
 # --- Aim and fire --------------------------------------------------------------------------
 
@@ -425,6 +425,15 @@ func _next_turn() -> void:
 	if sim.alive_count() <= 1:
 		_round_over()
 		return
+	if turn_in_round >= _order.size() * ArcSim.FLOOD_AFTER:
+		var sunk := sim.rise()
+		stats.sunk += sunk.size()
+		for s: int in sunk:
+			print("[arc-host] the flood took %s" % (rec_at(s).name if rec_at(s) != null else "?"))
+		if sim.alive_count() <= 1:
+			_send_turn()
+			_round_over()
+			return
 	var seat := _first_seat
 	if active >= 0:
 		var i := _order.find(active)
@@ -463,7 +472,7 @@ func _next_turn() -> void:
 	_send_flow()
 
 func _send_turn() -> void:
-	Net.broadcast([Proto.A_TURN, turn, active, sim.wind, left, sim.top, sim.cannon_rows()])
+	Net.broadcast([Proto.A_TURN, turn, active, sim.wind, left, sim.top, sim.cannon_rows(), sim.tide])
 
 func _round_over() -> void:
 	stats.rounds += 1
@@ -564,5 +573,5 @@ func tick(dt: float) -> void:
 				_new_match()
 
 func summary() -> String:
-	return "matches %d rounds %d shots %d kills %d falls %d timeouts %d rejected %d players %d" % [
-		stats.matches, stats.rounds, stats.shots, stats.kills, stats.falls, stats.timeouts, stats.rejected, players.size()]
+	return "matches %d rounds %d shots %d kills %d falls %d sunk %d timeouts %d rejected %d players %d" % [
+		stats.matches, stats.rounds, stats.shots, stats.kills, stats.falls, stats.sunk, stats.timeouts, stats.rejected, players.size()]

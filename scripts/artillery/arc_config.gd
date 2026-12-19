@@ -13,6 +13,9 @@ extends RefCounted
 ##   --arc-hotseat=<2..8>   pass-the-pad: this many players share this machine
 ##   --arc-warmup=<s>       warm-up length (tests)
 ##   --arc-seed=<n>         first round's terrain seed (tests, screenshots)
+##   --arc-boomshots=<path> save frames 0.05, 0.25 and 0.6 s after each blast
+##                          (<path>_<n>.png; looking at impacts while tuning)
+##   --arc-force-shell=<k>  bots fire this shell whenever they have one (looks)
 
 const PATH := "user://artillery.cfg"
 
@@ -24,6 +27,7 @@ static var timer := 20
 static var hotseat := 1
 static var warmup := -1.0
 static var seed_v := 0
+static var boomshots := ""
 static var _loaded := false
 
 static func ensure() -> void:
@@ -50,6 +54,8 @@ static func ensure() -> void:
 			"--arc-hotseat": hotseat = clampi(value.to_int(), 1, 8)
 			"--arc-warmup": warmup = value.to_float()
 			"--arc-seed": seed_v = value.to_int()
+			"--arc-boomshots": boomshots = value
+			"--arc-force-shell": ArcBot.force_shell = clampi(value.to_int(), 0, 3)
 
 static func save() -> void:
 	if Settings.automated():

@@ -11,6 +11,8 @@ const NOISE_ANGLE := [5.5, 2.4, 0.9]
 const NOISE_POWER := [6.5, 3.0, 1.2]
 const THINK := [2.0, 1.5, 1.1]
 const BATCH := 36
+## Look tuning (--arc-force-shell): fire this shell whenever there is one.
+static var force_shell := -1
 
 var seat := 0
 var skill := 1
@@ -157,8 +159,15 @@ func _finish() -> void:
 		for dp in [-1.5, -3.0]:
 			options.append([ArcSim.Shell.DIGGER, float(_best[0]), float(_best[1]) + dp])
 	if ammo[ArcSim.Shell.BOUNCER] > 0:
-		for dp in [-4.0, -8.0, -12.0]:
-			options.append([ArcSim.Shell.BOUNCER, float(_best[0]), float(_best[1]) + dp])
+		# Skippers want a flatter, softer throw that lands short and hops in.
+		var flat := -1.0 if float(_best[0]) < 90.0 else 1.0
+		for da in [0.0, 8.0, 16.0]:
+			for dp in [-6.0, -12.0, -18.0]:
+				options.append([ArcSim.Shell.BOUNCER, clampf(float(_best[0]) + da * flat, 5.0, 175.0), clampf(float(_best[1]) + dp, 10.0, 100.0)])
+	if force_shell >= 0:
+		options = options.filter(func(o: Array) -> bool: return int(o[0]) == force_shell or int(o[0]) == 0)
+		if options.size() > 1:
+			options.pop_front()
 	var pick: Array = options[0]
 	var pick_v := -INF
 	for o: Array in options:
@@ -167,6 +176,10 @@ func _finish() -> void:
 			v += 6.0  # specials are scarce: only for a clear gain
 		else:
 			v += rng.randf_range(-4.0, 4.0)
+			# A skipper that lands at all is worth showing off: hops read
+			# well and the lower damage is offset by the surprise angle.
+			if int(o[0]) == ArcSim.Shell.BOUNCER and v > 25.0:
+				v += 14.0
 		if v > pick_v:
 			pick_v = v
 			pick = o

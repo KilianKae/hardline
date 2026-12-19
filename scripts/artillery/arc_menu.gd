@@ -132,7 +132,8 @@ func _process(delta: float) -> void:
 	var vp := get_viewport().get_visible_rect().size
 	var z := vp.x / 1920.0 * 1.15
 	_cam.zoom = Vector2(z, z)
-	_cam.position = Vector2(1920.0 * 0.62 + sin(_t * 0.05) * 120.0, ArcSim.H + 18.0 - vp.y / (2.0 * z))
+	var half := vp.x / (2.0 * z)
+	_cam.position = Vector2(clampf(1920.0 * 0.58 + sin(_t * 0.05) * 140.0, half, 1920.0 - half), ArcSim.H + 18.0 - vp.y / (2.0 * z))
 	_sky.cam_x = _cam.position.x
 	_sky.wind = sin(_t * 0.1) * 6.0
 	_view.sim.wind = _sky.wind

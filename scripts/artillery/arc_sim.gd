@@ -40,10 +40,10 @@ const STEP := 1.0 / 120.0
 const MAX_FLIGHT := 16.0
 const HP := 100
 ## Cannon footprint half-width, body centre height above the ground, hit radius.
-const FOOT := 14.0
-const BODY_UP := 12.0
-const HIT_R := 18.0
-const BARREL := 31.0
+const FOOT := 15.0
+const BODY_UP := 13.0
+const HIT_R := 19.0
+const BARREL := 34.0
 ## A shell ignores its own cannon this long after leaving the barrel.
 const SELF_SAFE := 0.25
 ## Falls: no damage up to FALL_FREE units, then FALL_DMG per unit.
@@ -90,8 +90,16 @@ class Cannon:
 	func row() -> Array:
 		return [x, y, hp, alive, ammo[1], ammo[2], ammo[3]]
 
+## Sudden death: the flood's surface (y); NO_TIDE until it starts.
+const NO_TIDE := 100000.0
+const TIDE_START := 70.0
+const TIDE_RISE := 22.0
+## Sudden death (the flood) once every cannon has had this many turns.
+const FLOOD_AFTER := 4
+
 var width := 1920.0
 var top := PackedFloat32Array()
+var tide := NO_TIDE
 var cannons: Array[Cannon] = []
 var wind := 0.0
 var _rng := RandomNumberGenerator.new()
@@ -239,10 +247,10 @@ func alive_count() -> int:
 	return n
 
 func roll_wind(first := false) -> void:
-	if first or _rng.randf() < 0.22:
-		wind = _rng.randf_range(-WIND_MAX, WIND_MAX) * (0.4 if first else 1.0)
+	if first or _rng.randf() < 0.25:
+		wind = _rng.randf_range(-WIND_MAX, WIND_MAX) * (0.7 if first else 1.0)
 	else:
-		wind = clampf(wind + _rng.randf_range(-3.5, 3.5), -WIND_MAX, WIND_MAX)
+		wind = clampf(wind + _rng.randf_range(-4.5, 4.5), -WIND_MAX, WIND_MAX)
 	wind = snappedf(wind, 0.1)
 
 func accel() -> Vector2:
@@ -531,6 +539,25 @@ func _hurt(t: float, c: Cannon, dmg: int, by: int, at: Vector2, fall := false) -
 		if c.seat != by:
 			_stats.kills[c.seat] = true
 
+## The flood rises one step (starting just under the lowest cannon). Returns
+## the seats it sank.
+func rise() -> Array:
+	if tide >= NO_TIDE:
+		var low := 0.0
+		for c in cannons:
+			if c.alive:
+				low = maxf(low, c.y)
+		tide = low + TIDE_START
+	else:
+		tide -= TIDE_RISE
+	var sunk: Array = []
+	for c in cannons:
+		if c.alive and c.y > tide - 2.0:
+			c.alive = false
+			c.hp = 0
+			sunk.append(c.seat)
+	return sunk
+
 # --- Snapshots of the whole state (welcome, turns) --------------------------------------
 
 func cannon_rows() -> Array:
@@ -557,5 +584,6 @@ func clone() -> ArcSim:
 	s.width = width
 	s.top = top.duplicate()
 	s.wind = wind
+	s.tide = tide
 	s.load_rows(cannon_rows())
 	return s

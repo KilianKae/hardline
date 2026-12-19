@@ -88,11 +88,18 @@ func _shells_and_replay() -> void:
 			_check(bytes < 7000, "record fits a packet (%d bytes)" % bytes)
 
 func _bots() -> void:
-	var totals := {"turns": 0, "rounds": 0, "think_ms": 0.0, "hits": 0, "shots": 0}
-	for g in range(6):
-		var n := 2 + g % 3
+	var by_n := {}
+	var shells := [0, 0, 0, 0]
+	var dmg := {"blast": 0, "fall": 0, "self": 0}
+	var hits := 0
+	var shots := 0
+	var think_ms := 0.0
+	var games := [[2, 2], [2, 1], [2, 0], [3, 1], [4, 2], [4, 1], [8, 1], [8, 2]]
+	for g in range(games.size()):
+		var n: int = games[g][0]
+		var skill: int = games[g][1]
 		var s := ArcSim.new()
-		s.generate(900 + g, g % 4, 1920.0 if n <= 4 else 2560.0)
+		s.generate(900 + g * 13, g % 4, 1920.0 if n <= 4 else 2560.0)
 		var order: Array = []
 		for k in range(n):
 			order.append(k)
@@ -100,12 +107,15 @@ func _bots() -> void:
 		s.roll_wind(true)
 		var bots: Array[ArcBot] = []
 		for k in range(n):
-			bots.append(ArcBot.new(k, 2 if g % 2 == 0 else 1, 77 + g * 10 + k))
+			bots.append(ArcBot.new(k, skill, 77 + g * 10 + k))
 		var turn := 0
 		var seat := 0
-		while s.alive_count() > 1 and turn < 120:
+		var sunk := 0
+		while s.alive_count() > 1 and turn < 160:
 			var c := s.cannon(seat)
-			if c.alive:
+			if c.alive and turn >= n * ArcSim.FLOOD_AFTER:
+				sunk += s.rise().size()
+			if c.alive and s.alive_count() > 1 and c.alive:
 				var b := bots[seat]
 				var t0 := Time.get_ticks_usec()
 				b.begin(s)
@@ -113,16 +123,27 @@ func _bots() -> void:
 				while not b.ready and frames < 2000:
 					b.think(1.0 / 60.0)
 					frames += 1
-				totals.think_ms += (Time.get_ticks_usec() - t0) / 1000.0
+				think_ms += (Time.get_ticks_usec() - t0) / 1000.0
 				var rec := s.fire(seat, b.angle, b.power, b.shell)
-				totals.shots += 1
+				shells[int(rec.shell)] += 1
+				shots += 1
 				if int(rec.dealt) > 0:
-					totals.hits += 1
+					hits += 1
+				for e: Array in rec.events:
+					if int(e[1]) == ArcSim.Ev.DAMAGE:
+						if int(e[2]) == seat:
+							dmg.self += int(e[5])
+						elif float(e[6]) > 0.5:
+							dmg.fall += int(e[5])
+						else:
+							dmg.blast += int(e[5])
 				turn += 1
 				s.roll_wind()
 			seat = (seat + 1) % n
-		totals.turns += turn
-		totals.rounds += 1
 		_check(s.alive_count() <= 1, "bot game %d (%d cannons) ended (turns %d)" % [g, n, turn])
-	print("[arc-sim] bots: %d rounds, %d turns, hit rate %.0f%%, think %.1f ms/turn" % [
-		totals.rounds, totals.turns, 100.0 * totals.hits / maxf(1, totals.shots), totals.think_ms / maxf(1, totals.shots)])
+		_check(turn <= n * ArcSim.FLOOD_AFTER + 30, "the flood ends a stalemate (%d turns, %d cannons)" % [turn, n])
+		var key := "%d cannons skill %d" % [n, skill]
+		by_n[key] = "%d turns, %d sunk" % [turn, sunk]
+	print("[arc-sim] turns per round: %s" % str(by_n))
+	print("[arc-sim] bots: hit rate %.0f%%, shells %s, damage %s, think %.1f ms/turn" % [
+		100.0 * hits / maxf(1, shots), str(shells), str(dmg), think_ms / maxf(1, shots)])

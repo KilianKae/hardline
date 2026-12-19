@@ -124,6 +124,10 @@ var aim_alpha := 0.0
 ## Shells in flight: [kind, pos, vel, id, bomblet]
 var shells: Array = []
 var time := 0.0
+## seat -> where its last shot first went off (drawn on its next turn).
+var last_hit := {}
+## The flood as drawn (eases up to sim.tide).
+var _tide_shown := ArcSim.NO_TIDE
 
 class Look:
 	var y := 0.0
@@ -162,6 +166,8 @@ func load_round(info: Dictionary) -> void:
 	sim.width = float(info.get("width", 1920.0))
 	sim.top = (info.get("tops", PackedFloat32Array()) as PackedFloat32Array).duplicate()
 	sim.wind = float(info.get("wind", 0.0))
+	sim.tide = float(info.get("tide", ArcSim.NO_TIDE))
+	_tide_shown = sim.tide
 	sim.load_rows(info.get("cannons", []))
 	shown = sim.top.duplicate()
 	_fall_v = PackedFloat32Array()
@@ -169,6 +175,7 @@ func load_round(info: Dictionary) -> void:
 	scorch = PackedFloat32Array()
 	scorch.resize(shown.size())
 	looks.clear()
+	last_hit.clear()
 	for c in sim.cannons:
 		var l := Look.new()
 		l.y = c.y
@@ -311,6 +318,11 @@ func _process(delta: float) -> void:
 				if c != null:
 					fx.smoke(Vector2(c.x + randf_range(-6, 6), l.y - 10.0), 0.6, Color(0.12, 0.11, 0.11, 0.55), sim.wind)
 	aim_alpha = move_toward(aim_alpha, 1.0 if not aim.is_empty() else 0.0, delta * 5.0)
+	if sim.tide < ArcSim.NO_TIDE:
+		_tide_shown = minf(_tide_shown, ArcSim.H + 60.0)
+		_tide_shown = move_toward(_tide_shown, sim.tide, delta * 40.0)
+	else:
+		_tide_shown = ArcSim.NO_TIDE
 	units.queue_redraw()
 
 ## Where a cannon is drawn at playback time `t` (falls run on the record's clock).
@@ -371,6 +383,19 @@ func death(seat: int) -> void:
 	for i in range(10):
 		fx.chunk(at, Vector2(randf_range(-260, 260), randf_range(-520, -200)), color_of(seat).darkened(randf_range(0.1, 0.5)), randf_range(3.0, 6.0))
 
+## The flood took a cannon: bubbles, the wreck goes dark.
+func sink(seat: int) -> void:
+	var c := sim.cannon(seat)
+	var l: Look = looks.get(seat)
+	if c == null or l == null:
+		return
+	l.dead = true
+	for i in range(18):
+		fx.smoke(Vector2(c.x + randf_range(-14, 14), l.y - 6), 0.8, Color(0.8, 0.92, 1.0, 0.5), 0.0, Vector2(0, randf_range(-80, -30)))
+
+func tide_y() -> float:
+	return _tide_shown
+
 ## A shell lands on a cannon: sparks and a ding.
 func ding(at: Vector2, seat: int) -> void:
 	var l: Look = looks.get(seat)
@@ -392,19 +417,36 @@ class UnitLayer extends Node2D:
 			if l == null:
 				continue
 			_cannon(c, l, v.cannon_y(c.seat, v.play_clock()), v.color_of(c.seat), c.seat == v.active)
+		var ty := v.tide_y()
+		if ty < ArcSim.H + 50.0:
+			_flood(ty, t)
 		if not v.aim.is_empty() and v.active >= 0 and v.aim_alpha > 0.01:
+			if v.last_hit.has(v.active):
+				_last_mark(v.last_hit[v.active], v.color_of(v.active), v.aim_alpha)
 			_aim(v.active, float(v.aim[0]), float(v.aim[1]))
 		for s: Array in v.shells:
 			_shell(int(s[0]), s[1], s[2], bool(s[4]), t)
 
+	func _flood(ty: float, t: float) -> void:
+		var w := view.sim.width
+		var water := Color(0.13, 0.42, 0.62, 0.72)
+		draw_rect(Rect2(-200, ty, w + 400, ArcSim.H + 200 - ty), water)
+		var pts := PackedVector2Array()
+		var x := -200.0
+		while x <= w + 200.0:
+			pts.append(Vector2(x, ty + sin(x * 0.03 + t * 2.4) * 3.0 + sin(x * 0.011 - t * 1.3) * 2.0))
+			x += 12.0
+		draw_polyline(pts, Color(0.75, 0.92, 1.0, 0.85), 3.0)
+		draw_rect(Rect2(-200, ty + 6, w + 400, 10), Color(0.4, 0.7, 0.9, 0.25))
+
 	## Drawn in local units scaled by K around the ground point under it.
-	const K := 1.3
+	const K := 1.45
 
 	func _cannon(c: ArcSim.Cannon, l: Look, y: float, col: Color, on_turn: bool) -> void:
 		var x := c.x
 		if on_turn:
 			var pulse := 0.5 + 0.5 * sin(view.time * 6.0)
-			draw_arc(Vector2(x, y - 12), 30.0 + pulse * 4.0, 0, TAU, 40, Color(col, 0.3 + pulse * 0.3), 2.5)
+			draw_arc(Vector2(x, y - 12), 34.0 + pulse * 4.0, 0, TAU, 40, Color(col, 0.3 + pulse * 0.3), 2.5)
 		draw_set_transform(Vector2(x, y), 0.0, Vector2(K, K))
 		if l.dead:
 			# A wreck: a scorched hull, the barrel askew.
@@ -444,6 +486,16 @@ class UnitLayer extends Node2D:
 		draw_circle(pivot + Vector2(-3, -3), 2.2, Color(1, 1, 1, 0.55))
 		draw_set_transform(Vector2.ZERO)
 
+	## Where this cannon's last shot landed: a small cross to correct from.
+	func _last_mark(p: Vector2, col: Color, a: float) -> void:
+		var s := 9.0
+		var c := Color(col.lightened(0.4), 0.85 * a)
+		draw_line(p + Vector2(-s, -s), p + Vector2(s, s), Color(0, 0, 0, 0.5 * a), 6.0)
+		draw_line(p + Vector2(-s, s), p + Vector2(s, -s), Color(0, 0, 0, 0.5 * a), 6.0)
+		draw_line(p + Vector2(-s, -s), p + Vector2(s, s), c, 3.0)
+		draw_line(p + Vector2(-s, s), p + Vector2(s, -s), c, 3.0)
+		draw_arc(p, 16.0 + sin(view.time * 3.0) * 2.0, 0, TAU, 24, Color(c, 0.4 * a), 2.0)
+
 	## The first moments of the shot only (gravity, no wind): enough to see
 	## the line it leaves on, not where it lands.
 	func _aim(seat: int, angle: float, power: float) -> void:
@@ -458,19 +510,21 @@ class UnitLayer extends Node2D:
 		var p0 := Vector2(c.x, y - ArcSim.BODY_UP - 3.0) + dir * ArcSim.BARREL
 		var vel := ArcSim.launch_velocity(angle, power)
 		var g := Vector2(0, ArcSim.GRAVITY)
-		var dots := 9
-		var span := 0.30
+		var dots := 11
+		var span := 0.40
 		for k in range(1, dots + 1):
 			var tt := span * k / dots
 			var p := p0 + vel * tt + g * (0.5 * tt * tt)
-			var fade := (1.0 - float(k) / (dots + 1)) * v.aim_alpha
-			var flow := fmod(view.time * 2.0 + k * 0.11, 1.0)
-			draw_circle(p, 3.2 - k * 0.18, Color(col.lightened(0.3), fade * (0.55 + 0.45 * flow)))
+			var fade := (1.0 - float(k - 1) / dots) * v.aim_alpha
+			var flow := 0.75 + 0.25 * sin(view.time * 7.0 - k * 0.6)
+			var r := 4.2 - k * 0.2
+			draw_circle(p, r + 1.6, Color(0, 0, 0, 0.45 * fade))
+			draw_circle(p, r, Color(col.lightened(0.55), fade * flow))
 		# A power gauge arc around the cannon.
 		var pf := clampf(power / 100.0, 0.0, 1.0)
 		var base := Vector2(c.x, y - 10)
-		draw_arc(base, 34.0, -a - 0.5, -a + 0.5, 12, Color(0, 0, 0, 0.35 * v.aim_alpha), 5.0)
-		draw_arc(base, 34.0, -a - 0.5, -a - 0.5 + pf, 12, Color(col.lightened(0.2), 0.9 * v.aim_alpha), 3.0)
+		draw_arc(base, 40.0, -a - 0.5, -a + 0.5, 12, Color(0, 0, 0, 0.4 * v.aim_alpha), 6.0)
+		draw_arc(base, 40.0, -a - 0.5, -a - 0.5 + pf, 12, Color(col.lightened(0.3), 0.95 * v.aim_alpha), 4.0)
 
 	func _shell(kind: int, p: Vector2, vel: Vector2, bomblet: bool, t: float) -> void:
 		var d := vel.normalized() if vel.length() > 1.0 else Vector2.RIGHT
@@ -565,9 +619,16 @@ class Sparks extends Node2D:
 			var sp := randf_range(180.0, 560.0) * (0.7 + big * 0.45)
 			var col := dirt.darkened(randf_range(-0.15, 0.35)) if i % 4 != 0 else lip
 			chunk(at + Vector2.from_angle(ang) * r * 0.3, Vector2.from_angle(ang) * sp, col, randf_range(2.0, 4.6) * (0.8 + big * 0.3))
+		# Fire: dark red billows outside, a hot yellow-white core.
 		for i in range(int(8 + r * 0.25)):
-			var off := Vector2.from_angle(randf() * TAU) * randf_range(0.0, r * 0.6)
-			_add(at + off, off * 3.5 + Vector2(0, -80), randf_range(0.3, 0.6), randf_range(r * 0.3, r * 0.55), Color(1.0, randf_range(0.45, 0.8), 0.2, 0.9), FIRE, r * 0.9)
+			var off := Vector2.from_angle(randf() * TAU) * randf_range(r * 0.2, r * 0.75)
+			_add(at + off, off * 3.0 + Vector2(0, -90), randf_range(0.35, 0.65), randf_range(r * 0.28, r * 0.45), Color(0.85, randf_range(0.22, 0.4), 0.1, 0.85), FIRE, r * 0.8)
+		for i in range(int(5 + r * 0.15)):
+			var off := Vector2.from_angle(randf() * TAU) * randf_range(0.0, r * 0.4)
+			_add(at + off, off * 2.5 + Vector2(0, -60), randf_range(0.2, 0.4), randf_range(r * 0.22, r * 0.36), Color(1.0, randf_range(0.75, 0.95), 0.45, 0.95), FIRE, r * 0.6)
+		# A few big clods thrown high.
+		for i in range(int(3 + r * 0.08)):
+			chunk(at, Vector2(randf_range(-240, 240), randf_range(-700, -380)), dirt.darkened(randf_range(0.05, 0.3)), randf_range(5.0, 8.0))
 		for i in range(int(6 + r * 0.2)):
 			var off := Vector2.from_angle(randf() * TAU) * randf_range(0.0, r * 0.7)
 			_add(at + off + Vector2(0, -r * 0.2), Vector2(wind * 5.0 + randf_range(-25, 25), randf_range(-70, -25)), randf_range(1.6, 2.8), randf_range(r * 0.2, r * 0.35), Color(0.24, 0.22, 0.21, 0.6), SMOKE, r * 0.5)
@@ -644,7 +705,9 @@ class Sparks extends Node2D:
 				SMOKE, DUST:
 					draw_circle(pos, s, Color(col, col.a * f * f))
 				FIRE:
-					draw_circle(pos, s, Color(col.r, col.g * f + 0.2 * (1.0 - f), col.b, col.a * f))
+					var c2 := col.lerp(Color(0.25, 0.12, 0.08), (1.0 - f) * 0.8)
+					draw_circle(pos, s, Color(c2, col.a * minf(1.0, f * 1.6)))
+					draw_circle(pos + Vector2(-s * 0.2, -s * 0.25), s * 0.55, Color(c2.lightened(0.25), col.a * f * 0.7))
 				SPARK, EMBER:
 					var vel: Vector2 = p[1]
 					draw_line(pos, pos - vel * 0.025, Color(col, f), s)
@@ -656,4 +719,9 @@ class Sparks extends Node2D:
 		for fl: Array in flashes:
 			var f := float(fl[2]) / float(fl[3])
 			var col: Color = fl[4]
-			draw_circle(fl[0], float(fl[1]) * (0.7 + 0.3 * f), Color(col, f * 0.9))
+			var r := float(fl[1]) * (0.75 + 0.35 * (1.0 - f))
+			# A soft glow: rings of falling alpha, a hot core.
+			for k in range(5):
+				var rr := r * (1.0 - k * 0.17)
+				draw_circle(fl[0], rr, Color(col, f * (0.12 + k * 0.07)))
+			draw_circle(fl[0], r * 0.22, Color(1, 1, 1, f * 0.8))

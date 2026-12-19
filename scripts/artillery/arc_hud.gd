@@ -63,7 +63,18 @@ func big(text: String, col: Color, life := 1.3) -> void:
 		_bigs.pop_front()
 
 func pop_text(world: Vector2, text: String, col: Color, large := false) -> void:
-	_pops.append([world, text, col, _t, large])
+	_pops.append([world, text, col, _t, large, -1, 0])
+
+## Damage numbers: hits on the same cannon close together add up in one.
+func pop_damage(seat: int, world: Vector2, dmg: int, fall: bool) -> void:
+	for p: Array in _pops:
+		if int(p[5]) == seat and _t - float(p[3]) < 0.6 and bool(p[4]) == fall:
+			p[6] = int(p[6]) + dmg
+			p[1] = ("FALL -%d" if fall else "-%d") % int(p[6])
+			p[3] = _t - 0.05
+			return
+	var col := Color("#ffd24a") if not fall else Color("#ffa06a")
+	_pops.append([world, ("FALL -%d" if fall else "-%d") % dmg, col, _t, fall, seat, dmg])
 
 func round_intro() -> void:
 	_intro_born = _t
@@ -225,7 +236,7 @@ class Canvas extends Control:
 			var l: ArcView.Look = v.looks.get(c.seat)
 			if l == null:
 				continue
-			var at: Vector2 = g.to_screen(Vector2(c.x, v.cannon_y(c.seat, v.play_clock()) - 34.0))
+			var at: Vector2 = g.to_screen(Vector2(c.x, v.cannon_y(c.seat, v.play_clock()) - 66.0))
 			var col: Color = g.seat_color(c.seat)
 			var name: String = g.seat_name(c.seat)
 			if l.dead:
@@ -460,8 +471,8 @@ class Canvas extends Control:
 			draw_rect(r, col.darkened(0.35))
 			draw_rect(Rect2(r.position, Vector2(w, 6)), col)
 			_text(str(i + 1), Vector2(x, base - h + 58), 46, Color(1, 1, 1, 0.85 * rise), true, HORIZONTAL_ALIGNMENT_CENTER, w, 6)
-			_text(str(row[1]), Vector2(x - 20, base - h - 40), 20, col.lightened(0.2), true, HORIZONTAL_ALIGNMENT_CENTER, w + 40, 6)
-			_text("%d wins · %d KO" % [int(row[4]), int(row[5])], Vector2(x - 20, base - h - 16), 14, UiTheme.TEXT, false, HORIZONTAL_ALIGNMENT_CENTER, w + 40, 4)
+			_text(str(row[1]), Vector2(x - 20, base - h - 66), 20, col.lightened(0.2), true, HORIZONTAL_ALIGNMENT_CENTER, w + 40, 6)
+			_text("%d win%s · %d KO" % [int(row[4]), "" if int(row[4]) == 1 else "s", int(row[5])], Vector2(x - 20, base - h - 44), 14, UiTheme.TEXT, false, HORIZONTAL_ALIGNMENT_CENTER, w + 40, 4)
 			# A little cannon on each step.
 			var cp := Vector2(x + w * 0.5, base - h)
 			draw_rect(Rect2(cp + Vector2(-14, -7), Vector2(28, 7)), Color(0.1, 0.1, 0.12, rise))
