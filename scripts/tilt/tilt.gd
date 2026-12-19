@@ -441,8 +441,13 @@ func _update_camera(delta: float) -> void:
 			pos = origin + Vector3(0.0, 1.64, 1.32) + breathe
 			fov = 47.0
 		Cam.CLOSE:
-			var bx := sim.ball_pos().x if sim != null else TiltSim.W * 0.5
-			var f := cab.world_point(Vector2(lerpf(TiltSim.W * 0.5, bx, 0.35), clampf(by + 0.06, 0.2, TiltSim.H - 0.2)))
+			var bx := sim.ball_pos().x if sim != null else (cab._goal_ball.x if cab._goal_ball != Vector2.ZERO else TiltSim.W * 0.5)
+			# Lean toward the lit star, so you see where the ball is going
+			# (the view is about half the board tall: the ball stays in it).
+			var tp := cab.board.target_pos(cab.target) if cab.board != null else Vector2(bx, by)
+			var fx := lerpf(TiltSim.W * 0.5, lerpf(bx, tp.x, 0.35), 0.5)
+			var fy := by + clampf((tp.y - by) * 0.5, -0.1, 0.16)
+			var f := cab.world_point(Vector2(fx, clampf(fy, 0.2, TiltSim.H - 0.2)))
 			var n := cab.field.global_transform.basis.z.normalized()
 			look = f
 			pos = f + n * 0.62 + Vector3(0, 0.06, 0) + breathe
