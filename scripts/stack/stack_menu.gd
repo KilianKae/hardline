@@ -61,7 +61,7 @@ func _ready() -> void:
 	if Settings.menu_notice != "":
 		_set_status(Settings.menu_notice, UiTheme.ACCENT)
 		Settings.menu_notice = ""
-	_open_page("home")
+	_open_page(Settings.menu_page if Settings.menu_page in ["custom", "couch", "join", "howto"] else "home")
 	_play.grab_focus.call_deferred()
 	if Settings.auto_host:
 		Settings.auto_host = false
@@ -95,6 +95,7 @@ func _build_backdrop() -> void:
 	_view.color = Player.COLORS[3]
 	_view.mode = "survival"
 	_view.big = true
+	_view.bare = true
 	add_child(_view)
 	_view.set_anchors_and_offsets_preset(Control.PRESET_RIGHT_WIDE)
 	_view.offset_left = -560
@@ -350,7 +351,7 @@ func _build_custom() -> Control:
 		modes.append(StackConfig.MODE_NAMES[m])
 	v.add_child(_row("Mode", _stepper(modes, maxi(0, StackConfig.MODES.find(StackConfig.mode)), func(i: int) -> void: StackConfig.mode = StackConfig.MODES[i])))
 	v.add_child(_row("Match", _stepper(["First to 1", "First to 2", "First to 3", "First to 4", "First to 5"], clampi(StackConfig.wins - 1, 0, 4), func(i: int) -> void: StackConfig.wins = i + 1)))
-	v.add_child(_row("Hexes", _stepper(["On: clean drops charge curses", "Off"], 0 if StackConfig.hexes else 1, func(i: int) -> void: StackConfig.hexes = i == 0)))
+	v.add_child(_row("Hexes", _stepper(["On", "Off"], 0 if StackConfig.hexes else 1, func(i: int) -> void: StackConfig.hexes = i == 0)))
 	_name_edit = LineEdit.new()
 	_name_edit.text = Settings.player_name
 	_name_edit.max_length = 16
@@ -474,8 +475,8 @@ func _build_howto() -> Control:
 		"Blocks fall onto your own little stone plinth. Slide them, turn them and drop them where they should go. The moment a block touches the tower it is real: it wobbles, slides and topples.",
 		"Keyboard: A D or ← → slide, W or ↑ turns (Q or . turns back), S or ↓ drops fast, E or ENTER sends a hex. Gamepad: stick or D-pad slides, A turns, X turns back, down drops, Y sends a hex.",
 		"RACE: build up to the gold ribbon and stay over it for 3 seconds. First one there wins; the rest place by height.",
-		"SURVIVAL: three lives. Every block that falls off your tower costs one. Last tower standing wins.",
-		"HEXES: a clean drop (the block comes to rest flat and nothing falls) fills a pip. Three pips roll a hex: FROST (an icy block), BLOAT (a huge block), GUST (six seconds of wind) or RUSH (three fast blocks). It goes to whoever is leading.",
+		"SURVIVAL: three lives. A collapse (blocks falling off, one after another) costs one. Blocks fall faster as you go. Last tower standing wins.",
+		"HEXES: a clean drop (the block comes to rest flat and nothing falls) fills a pip. Five pips roll a hex: FROST (an icy block), BLOAT (a huge block), GUST (six seconds of wind) or RUSH (three fast blocks). It goes to whoever is leading.",
 		"Everyone gets the same blocks in the same order. Build low and wide before you build tall.",
 	]:
 		var l := UiTheme.label("•  " + line, 16, UiTheme.TEXT)

@@ -40,7 +40,7 @@ const HEIGHT_TOL := 0.35
 const HOLD_SEEN := 2.0
 const MAX_PLAYERS := 8
 ## A tower just hexed is spared the next one for this long (if anyone else can take it).
-const HEX_BREATHER := 5.0
+const HEX_BREATHER := 8.0
 ## Board row layout.
 const B_ID := 0
 const B_HEIGHT := 1
@@ -71,6 +71,8 @@ class Rec:
 	var charge := 0
 	var curse := -1
 	var falls := 0
+	var lives_lost := 0
+	var collapse_at := -100.0
 	var standing := 0
 	var height := 0.0
 	var best := 0.0
@@ -236,8 +238,7 @@ func handle(from: int, msg: Array) -> void:
 		Proto.S_CLEAN: _on_clean(rec, int(msg[1]))
 		Proto.S_FALL:
 			if _counting(rec):
-				rec.falls = maxi(rec.falls, clampi(int(msg[1]), 0, rec.placed))
-				_check_lives(rec)
+				_note_falls(rec, clampi(int(msg[1]), 0, rec.placed))
 		Proto.S_CURSE: _on_curse(rec, int(msg[1]))
 		Proto.S_FINISH: _on_finish(rec)
 		Proto.S_LOOK:
@@ -263,20 +264,28 @@ func _on_state(rec: Rec, seq: int, rows: PackedFloat32Array, flags: int) -> void
 	rec.standing = StackPieces.settled_count(rows)
 	# Pieces let go that are not on the tower any more were lost (allow the
 	# newest one or two to be in flight between the reports).
-	var missing := rec.placed - rec.standing - 1
-	if missing > rec.falls:
-		rec.falls = missing
-		_check_lives(rec)
+	_note_falls(rec, rec.placed - rec.standing - 1)
 	if str(setup.mode) == "race" and rec.height >= float(setup.finish) - HEIGHT_TOL:
 		if rec.above_since < 0.0:
 			rec.above_since = build_t
 	else:
 		rec.above_since = -1.0
 
+## Blocks lost so far (claimed, or missing from the tower). A loss more than
+## COLLAPSE after the one before starts a new collapse, which costs a life.
+func _note_falls(rec: Rec, n: int) -> void:
+	if n <= rec.falls:
+		return
+	rec.falls = n
+	if build_t - rec.collapse_at > StackTower.COLLAPSE:
+		rec.lives_lost += 1
+	rec.collapse_at = build_t
+	_check_lives(rec)
+
 func _check_lives(rec: Rec) -> void:
 	if str(setup.mode) != "survival" or rec.out:
 		return
-	if rec.falls >= StackTower.LIVES:
+	if rec.lives_lost >= StackTower.LIVES:
 		rec.out = true
 		rec.out_at = build_t
 		Net.broadcast([Proto.S_OUT, rec.id])
@@ -321,8 +330,8 @@ func _next_target(from: Rec, not_this: Rec) -> Rec:
 	for r: Rec in players.values():
 		if r == from or r == not_this or not r.in_round or r.out or r.finished or build_t - r.hexed_at < HEX_BREATHER:
 			continue
-		var sc := r.height + (100.0 * (StackTower.LIVES - r.falls) if str(setup.mode) == "survival" else 0.0)
-		var bsc := -INF if best == null else best.height + (100.0 * (StackTower.LIVES - best.falls) if str(setup.mode) == "survival" else 0.0)
+		var sc := r.height + (100.0 * (StackTower.LIVES - r.lives_lost) if str(setup.mode) == "survival" else 0.0)
+		var bsc := -INF if best == null else best.height + (100.0 * (StackTower.LIVES - best.lives_lost) if str(setup.mode) == "survival" else 0.0)
 		if sc > bsc:
 			best = r
 	return best
@@ -377,7 +386,7 @@ func _send_board() -> void:
 	var rows: Array = []
 	for r: Rec in players.values():
 		var f := (BF_OUT if r.out else 0) | (BF_FINISHED if r.finished else 0) | (BF_HOLD if r.above_since >= 0.0 else 0)
-		rows.append([r.id, r.height, StackTower.LIVES - mini(r.falls, StackTower.LIVES), r.charge, r.curse, r.placed, f])
+		rows.append([r.id, r.height, StackTower.LIVES - mini(r.lives_lost, StackTower.LIVES), r.charge, r.curse, r.placed, f])
 	Net.broadcast([Proto.S_BOARD, rows], false)
 
 func _send_flow() -> void:
@@ -404,6 +413,8 @@ func _start_countdown() -> void:
 		r.charge = 0
 		r.curse = -1
 		r.falls = 0
+		r.lives_lost = 0
+		r.collapse_at = -100.0
 		r.standing = 0
 		r.height = 0.0
 		r.best = 0.0
@@ -466,8 +477,8 @@ func ranked() -> Array:
 				return not a.out
 			if a.out and b.out and a.out_at != b.out_at:
 				return a.out_at > b.out_at
-			if a.falls != b.falls:
-				return a.falls < b.falls
+			if a.lives_lost != b.lives_lost:
+				return a.lives_lost < b.lives_lost
 			return a.best > b.best
 		if a.finished != b.finished:
 			return a.finished
@@ -486,7 +497,7 @@ func _end_round() -> void:
 	for i in range(rk.size()):
 		var r: Rec = rk[i]
 		r.place = i + 1
-		rows.append([r.id, r.name, r.color, r.place, r.best if str(setup.mode) == "survival" else r.height, StackTower.LIVES - mini(r.falls, StackTower.LIVES),
+		rows.append([r.id, r.name, r.color, r.place, r.best if str(setup.mode) == "survival" else r.height, StackTower.LIVES - mini(r.lives_lost, StackTower.LIVES),
 			r.placed, r.wins, r.finished, r.out, r.hexes_sent, r.in_round])
 		if r.wins >= int(setup.wins):
 			_match_over = true

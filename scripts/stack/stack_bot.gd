@@ -13,6 +13,9 @@ extends RefCounted
 
 const REACT := [0.2, 0.11, 0.06]
 const SLIP := [0.3, 0.12, 0.03]
+## A bot's taste: a little noise on every spot's score, so two bots dealt the
+## same pieces do not build the same tower.
+const TASTE := [1.0, 0.6, 0.3]
 const DROP_ABOVE := [99.0, 3.2, 2.4]
 const CURSE_WAIT := [Vector2(2.0, 6.0), Vector2(0.8, 3.0), Vector2(0.3, 1.2)]
 const NAMES := ["Mortar", "Plinth", "Corbel", "Lintel", "Keystone", "Buttress", "Gable", "Cornice"]
@@ -131,7 +134,7 @@ func _plan(keep_turns := false) -> void:
 		while x <= 6.001:
 			var sc := score(a.kind, a.flags, x, ang, surf, mass)
 			if sc[0] > -INF:
-				cands.append([sc[0], x, r, sc[1]])
+				cands.append([float(sc[0]) + _rng.randf_range(-1.0, 1.0) * TASTE[skill], x, r, sc[1]])
 			x += StackTower.STEP
 	if cands.is_empty():
 		_target_x = 0.0

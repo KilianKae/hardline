@@ -135,7 +135,7 @@ class Canvas extends Control:
 			var b: Dictionary = g.board.get(lv.id, {})
 			var curse := int(b.get("curse", -1))
 			var charge := int(b.get("charge", 0))
-			var mr := Rect2(r.position.x + 10.0, r.position.y + 40.0 * s, 170.0 * s, 58.0 * s)
+			var mr := Rect2(r.position.x + 10.0, r.position.y + 40.0 * s, (40.0 + StackCurses.PIPS * 22.0 + 72.0) * s, 58.0 * s)
 			_panel(mr)
 			if curse >= 0:
 				var pulse := 0.6 + 0.4 * sin(hud.now() * 8.0)
@@ -149,11 +149,11 @@ class Canvas extends Control:
 				_text(mr.position + Vector2(10, 20) * s, "HEX METER", 13.0 * s, UiTheme.MUTED)
 				for i in range(StackCurses.PIPS):
 					var on := i < charge
-					var pc := mr.position + Vector2(20 + i * 24, 40) * s
+					var pc := mr.position + Vector2(20 + i * 22, 40) * s
 					draw_circle(pc, 9.0 * s, Color(1, 1, 1, 0.12))
 					if on:
 						draw_circle(pc, 7.5 * s, Color("#e9d8ff"))
-				_text(mr.position + Vector2(108, 45) * s, "clean drops", 11.0 * s, UiTheme.MUTED)
+				_text(mr.position + Vector2(12 + StackCurses.PIPS * 22, 45) * s, "clean drops", 11.0 * s, UiTheme.MUTED)
 		# Pending curses on this tower.
 		var warn := ""
 		if not t.pending.is_empty():
@@ -182,7 +182,7 @@ class Canvas extends Control:
 		# Warm-up help.
 		if g.phase == StackServer.Phase.WARMUP:
 			var help := StackLocal.device_help(lv.device)
-			_text(Vector2(r.position.x, r.end.y - 18.0), help, 14.0 * s, Color(1, 1, 1, 0.85), null, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+			_text(Vector2(r.position.x, r.end.y - 62.0 * s), help, 14.0 * s, Color(1, 1, 1, 0.85), null, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 
 	func _top(g: Node, k: float) -> void:
 		var m: String = g.mode()
@@ -230,7 +230,7 @@ class Canvas extends Control:
 	func _results(g: Node, k: float) -> void:
 		var age := hud.now() - hud._results_at
 		var a := clampf(age * 3.0, 0.0, 1.0)
-		draw_rect(Rect2(Vector2.ZERO, size), Color(0.03, 0.02, 0.06, 0.72 * a))
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.03, 0.02, 0.06, 0.86 * a))
 		var cx := size.x * 0.5
 		var title := "MATCH WINNER" if g.match_over else "ROUND %d" % int(g.setup.get("round", 1))
 		_text(Vector2(0, 80.0 * k), title, 48.0 * k, UiTheme.ACCENT_2, UiTheme.display_font(), HORIZONTAL_ALIGNMENT_CENTER, size.x, 10)

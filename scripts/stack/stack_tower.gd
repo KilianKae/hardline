@@ -51,8 +51,10 @@ const FLAT_TOL := deg_to_rad(10.0)
 const HOLD := 3.0
 const GUST_TIME := 6.0
 const GUST_DRIFT := 1.7
-const GUST_FORCE := 9.0
+const GUST_FORCE := 6.0
 const LIVES := 3
+## Blocks lost less than this apart are one collapse, which costs one life.
+const COLLAPSE := 2.5
 ## Survival: each piece let go makes the next fall this much faster, up to a cap.
 const SURVIVAL_RAMP := 0.012
 const SURVIVAL_RAMP_MAX := 1.6
@@ -97,6 +99,7 @@ var gust_left := 0.0
 var gust_dir := 1.0
 var speed_mul := 1.0
 var clock := 0.0
+var _collapse_at := -100.0
 ## [kind, args...] since the last read (the scene plays sounds and sends claims).
 var events: Array = []
 # Input for this tick (set by a player, a bot or the autopilot): a step
@@ -148,6 +151,7 @@ func reset(p_seed: int, p_mode := "race", p_finish := 15.0) -> void:
 	placed = 0
 	falls = 0
 	lives = LIVES
+	_collapse_at = -100.0
 	height = 0.0
 	hold_t = 0.0
 	finished = false
@@ -303,7 +307,9 @@ func _watch(dt: float) -> void:
 			continue
 		var v := b.linear_velocity.length() / PX
 		var w := absf(b.angular_velocity)
-		if gust_left > 0.0 and not b.sleeping:
+		# The wind catches fresh blocks, not the whole tower (pushing every
+		# block at once tips the tower like tilting gravity).
+		if gust_left > 0.0 and not b.sleeping and p.age < SETTLE_WINDOW:
 			b.apply_central_force(Vector2(gust_dir * GUST_FORCE * PX * b.mass, 0))
 		var at_rest := b.sleeping or (v < SETTLE_V and w < SETTLE_W)
 		p.still = p.still + dt if at_rest else 0.0
@@ -342,8 +348,9 @@ func _lose(p: Piece) -> void:
 	p.body.collision_layer = 0
 	p.body.collision_mask = 0
 	falls += 1
-	if mode == "survival" and not practice:
+	if mode == "survival" and not practice and clock - _collapse_at > COLLAPSE:
 		lives = maxi(0, lives - 1)
+	_collapse_at = clock
 	events.append(["lost", p.n, _cells(p.body.position)])
 
 ## Within FLAT_TOL of a quarter turn.

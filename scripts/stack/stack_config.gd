@@ -17,7 +17,7 @@ extends RefCounted
 
 const PATH := "user://stack.cfg"
 const MODES := ["mixed", "race", "survival"]
-const MODE_NAMES := {"mixed": "Mixed (race, then survival)", "race": "Race to the ribbon", "survival": "Survival (3 lives)"}
+const MODE_NAMES := {"mixed": "Mixed", "race": "Race", "survival": "Survival"}
 
 static var bots := 3
 static var skill := 1

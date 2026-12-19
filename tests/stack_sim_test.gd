@@ -97,7 +97,18 @@ func _server_checks() -> void:
 	srv.handle(id, [Proto.S_PLACED, 9])
 	check(me.placed == 5, "out-of-order placement ignored")
 	srv.handle(id, [Proto.S_STATE, 2, rows, 2.0, 0])  # 5 let go, 1 standing, 1 may be in flight -> 3 lost
-	check(me.falls == 3 and me.out, "missing pieces cost lives (falls %d, out %s)" % [me.falls, str(me.out)])
+	check(me.falls == 3 and me.lives_lost == 1 and not me.out, "one collapse costs one life (falls %d, lives lost %d)" % [me.falls, me.lives_lost])
+	srv.build_t += 1.0
+	srv.handle(id, [Proto.S_FALL, 4])
+	check(me.lives_lost == 1, "a block lost in the same collapse is free")
+	srv.build_t += StackTower.COLLAPSE + 0.5
+	srv.handle(id, [Proto.S_FALL, 5])
+	srv.build_t += StackTower.COLLAPSE + 0.5
+	srv.handle(id, [Proto.S_FALL, 9])
+	check(me.falls == 5 and me.lives_lost == 2 and not me.out, "fall claims are capped by pieces let go (%d, %d)" % [me.falls, me.lives_lost])
+	srv.handle(id, [Proto.S_PLACED, 5])
+	srv.handle(id, [Proto.S_FALL, 6])
+	check(me.lives_lost == 3 and me.out, "third collapse: out (%s)" % str(me.out))
 	# Hexes: one pip per clean piece that was let go, once each.
 	srv.setup.mode = "race"
 	srv.left = 100.0
@@ -338,8 +349,8 @@ func _t_bots_survival(w: int) -> bool:
 	if w == 0:
 		_towers.clear()
 		_bots.clear()
-		for i in range(3):
-			var t := _fresh("survival", 9 + i)
+		for i in range(6):
+			var t := _fresh("survival", i)
 			t.reset(1300 + i * 7, "survival", 15.0)
 			t.start()
 			_towers.append(t)
@@ -351,7 +362,7 @@ func _t_bots_survival(w: int) -> bool:
 		(_bots[i] as StackBot).drive(1.0 / 60.0)
 		(_towers[i] as StackTower).step(1.0 / 60.0)
 		(_towers[i] as StackTower).events.clear()
-	if _phase_t < 40.0:
+	if _phase_t < 45.0:
 		return false
 	var alive := 0
 	for i in range(_towers.size()):
@@ -360,5 +371,5 @@ func _t_bots_survival(w: int) -> bool:
 		check(t.placed >= 14, "survival bot keeps placing (%d)" % t.placed)
 		if t.lives >= 1:
 			alive += 1
-	check(alive >= 2, "most hard bots survive 40 s (%d of 3)" % alive)
+	check(alive >= 3, "most hard bots survive 45 s (%d of 6)" % alive)
 	return true

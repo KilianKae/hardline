@@ -18,7 +18,7 @@ const NAMES := ["FROST", "BLOAT", "GUST", "RUSH"]
 const BLURBS := ["next piece is ice", "next piece is huge", "six seconds of wind", "three fast pieces"]
 const COLORS := [Color("#9fe8ff"), Color("#d77bff"), Color("#c8f0d0"), Color("#ff7a4a")]
 ## Clean placements to fill the meter.
-const PIPS := 4
+const PIPS := 5
 
 static func name_of(kind: int) -> String:
 	return NAMES[kind] if kind >= 0 and kind < COUNT else ""

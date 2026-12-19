@@ -26,6 +26,8 @@ var place := 0
 var gust := 0.0
 var gust_dir := 1.0
 var big := true
+## No name bar (the menu's backdrop tower).
+var bare := false
 ## A local tower (shows the drop beam and the next piece is yours).
 var mine := false
 var charge := 0
@@ -129,7 +131,8 @@ func _draw() -> void:
 		var lit := clampf(hold / StackTower.HOLD, 0.0, 1.0)
 		StackArt.ribbon(self, 0.0, size.x, fy, _ppc, t, lit)
 		if big:
-			_text(Vector2(8, fy - _ppc * 0.32), "FINISH", maxf(11.0, _ppc * 0.36), Color(StackArt.GOLD, 0.9))
+			# Centred under the line: the HUD panels sit in the top corners.
+			_text(Vector2(0, fy + _ppc * 0.75), "FINISH  %d m" % int(round(finish)), maxf(11.0, _ppc * 0.36), Color(StackArt.GOLD, 0.9), null, HORIZONTAL_ALIGNMENT_CENTER)
 	# Pieces (the one in play last, with its drop beam).
 	var i := 0
 	while i + StackPieces.ROW <= rows.size():
@@ -160,7 +163,8 @@ func _draw() -> void:
 	if t - hit_t < 1.2 and hit_kind >= 0:
 		var k2 := 1.0 - (t - hit_t) / 1.2
 		draw_rect(r, Color(StackCurses.color_of(hit_kind), 0.18 * k2))
-	_overlay()
+	if not bare:
+		_overlay()
 
 func _beam(kind: int, pos: Vector2, ang: float, flags: int) -> void:
 	var lo := INF
