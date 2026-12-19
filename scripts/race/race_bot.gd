@@ -3,11 +3,12 @@ extends RefCounted
 ## AI driver: turns the track's racing line and speed profile into the same
 ## CarInput a player gives (docs/research/racing_design.md, bots section).
 ##
-## Steering aims at a point 90 + 0.35 * speed px ahead on the racing line
-## (plus this bot's lane bias and room for cars in the way); throttle and
-## brakes hold the lowest target speed coming up within braking distance,
-## scaled by skill. Normal and hard bots drift through tight corners and
-## fire the mini-turbo. Skill also sets a slow "form" wobble so bots are
+## Steering arcs (pure pursuit) onto a point 70 + 0.26 * speed px ahead on
+## the racing line (plus this bot's lane bias, room for cars in the way and
+## oil slicks to miss); throttle and brakes hold the lowest target speed
+## coming up within braking distance, scaled by skill. Normal and hard bots
+## drift the bends, steering the slide to their aim point, and let go for
+## the mini-turbo as the road straightens. Skill also sets a slow "form" wobble so bots are
 ## beatable some laps, and a small bounded catch-up that switches off for
 ## the last fifth of the race. A bot that stops moving reverses out, and
 ## after 4 s asks to be put back on the road.
@@ -15,6 +16,9 @@ extends RefCounted
 const SKILL_SPEED := [0.84, 0.925, 0.985]
 const SKILL_LINE := [0.55, 0.8, 1.0]
 const SKILL_DRIFT := [false, true, true]
+## How hard the road must turn in the next ~0.8 s, as a share of the
+## drift's yaw rate at this speed, before a bot drifts.
+const DRIFT_BEND := [9.0, 0.3, 0.24]
 
 var car: RaceCar
 var skill := 1
@@ -23,6 +27,7 @@ var lane := 0.0
 var _phase := 0.0
 var _reverse := 0.0
 var _drift_hold := 0.0
+var _drift_cool := 0.0
 var _item_wait := 0.0
 var _t := 0.0
 ## Catch-up multiplier last applied (for tests).
@@ -72,7 +77,8 @@ func think(dt: float, race: Node, others: Array) -> CarPhysics.CarInput:
 		car.stuck = 0.0
 		return inp
 	# Aim point on the racing line.
-	var look := 90.0 + 0.35 * maxf(v, 0.0)
+	# (Short enough that the chord to it does not cut the apex onto the grass.)
+	var look := 70.0 + 0.26 * maxf(v, 0.0)
 	var ti := track.index_at(tr.s + look)
 	var follow: float = SKILL_LINE[skill]
 	var lateral: float = track.line[ti] * follow + lane * (1.0 - follow * 0.5)
@@ -88,10 +94,19 @@ func think(dt: float, race: Node, others: Array) -> CarPhysics.CarInput:
 			var side := 1.0 if their_d < lateral else -1.0
 			if absf(their_d - lateral) < 60.0:
 				lateral += side * (60.0 - absf(their_d - lateral)) * 1.4
+	lateral = _dodge_oil(race, lateral)
 	lateral = clampf(lateral, -track.hw + 24.0, track.hw - 24.0)
 	var target := track.at(tr.s + look, lateral)
 	var ang := wrapf((target - st.pos).angle() - st.rot, -PI, PI)
-	inp.steer = clampf(ang * 2.8, -1.0, 1.0)
+	# Pure pursuit: the yaw rate that arcs the car onto the aim point, as a
+	# share of what the steering gives at this speed (slow: just point at it).
+	var dist := maxf(st.pos.distance_to(target), 1.0)
+	var yaw_aim := 2.0 * maxf(v, 0.0) * sin(ang) / dist
+	var grip_yaw := CarPhysics.STEER_RATE * CarPhysics.steer_factor(v)
+	if v > 120.0 and grip_yaw > 0.3:
+		inp.steer = clampf(yaw_aim / grip_yaw * 1.15, -1.0, 1.0)
+	else:
+		inp.steer = clampf(ang * 2.8, -1.0, 1.0)
 	# Wrong way (after a spin): turn round on the spot.
 	if track.tangent_at(tr.s).dot(f) < -0.2:
 		inp.steer = 1.0 if ang > 0.0 else -1.0
@@ -109,20 +124,73 @@ func think(dt: float, race: Node, others: Array) -> CarPhysics.CarInput:
 		inp.brake = clampf((v - want) / 140.0, 0.25, 1.0)
 	else:
 		inp.throttle = 1.0
-	# Drift through tight corners (normal, hard), release for the mini-turbo.
-	if SKILL_DRIFT[skill] and st.surface != CarPhysics.Surface.ICE:
-		var tight := absf(ang) > 0.32 and v > 330.0
+	# Drift the bends (normal, hard). A drift turns at its own rate
+	# (CarPhysics: 0.2-1.1 of the drift yaw, set by the stick), so the bot
+	# works out the yaw that arcs it onto its aim point and steers the slide
+	# to match. It drifts where the road's own turn sits well inside that
+	# range, and lets go when the slide would turn tighter than the road
+	# (the mini-turbo fires on release).
+	_drift_cool = maxf(0.0, _drift_cool - dt)
+	if SKILL_DRIFT[skill] and st.surface != CarPhysics.Surface.ICE and st.air <= 0.0 and v > CarPhysics.DRIFT_KEEP_SPEED:
+		var base := CarPhysics.STEER_RATE * CarPhysics.DRIFT_STEER * CarPhysics.steer_factor(v)
 		if st.drifting:
 			_drift_hold += dt
+			var dir := float(st.drift_dir)
+			var amount := yaw_aim * dir / maxf(base, 0.01)
 			var level_goal := 2 if skill == 2 else 1
-			inp.drift = absf(ang) > 0.1 and (st.drift_level < level_goal or absf(ang) > 0.25) and _drift_hold < 3.2
-		elif tight:
-			inp.drift = true
-			_drift_hold = 0.0
-		if st.drifting:
+			var road := _bend(track, tr.s + v * 0.15, maxf(v, 300.0) * 0.4) * dir
+			# Hold on while the slide can follow the aim, the road still bends
+			# our way (or a spark level is nearly there) and not for ever.
+			# Nearly at the next spark level: worth holding a moment longer.
+			var near := st.drift_level < level_goal and st.drift_time > float(CarPhysics.DRIFT_LEVELS[st.drift_level]) - 0.35
+			var can := amount > 0.22 or _drift_hold < 0.3 or (near and amount > 0.08)
+			var keep := can and (road > 0.06 or (near and road > -0.1)) and _drift_hold < 4.0
+			inp.drift = keep
+			if keep:
+				inp.steer = clampf(dir * (amount - 0.62) / 0.48, -1.0, 1.0)
+			else:
+				_drift_cool = 0.7
+		elif _drift_cool <= 0.0 and v > CarPhysics.DRIFT_MIN_SPEED + 60.0:
+			var bend := _bend(track, tr.s, maxf(v, 300.0) * 0.8)
+			var need := absf(bend) / 0.8 / maxf(base, 0.01)
+			if need > DRIFT_BEND[skill] and yaw_aim * signf(bend) > 0.0:
+				inp.drift = true
+				inp.steer = signf(bend) * maxf(absf(inp.steer), 0.5)
+				_drift_hold = 0.0
+		if inp.drift:
 			inp.brake = 0.0
 			inp.throttle = 1.0
 	return inp
+
+## Signed heading change of the road from s over the next `span` px
+## (positive turns right, like the steering).
+func _bend(track: RaceTrack, s: float, span: float) -> float:
+	return track.tangent_at(s).angle_to(track.tangent_at(s + span))
+
+## Oil slicks coming up on our line push the aim aside (easy bots miss
+## some of them; a slick is only dodged once it is close enough to see).
+func _dodge_oil(race: Node, lateral: float) -> float:
+	# The offline reference lap (RaceRecords.SimRace) has no items.
+	var items := race.get("items") as RaceItems
+	if items == null or items.oils.is_empty():
+		return lateral
+	var track: RaceTrack = race.track
+	var clear := RaceItems.OIL_RADIUS + 30.0
+	for fid: int in items.oils:
+		var o: Dictionary = items.oils[fid]
+		if not o.has("s") or (skill == 0 and fid % 2 == 0):
+			continue
+		var ahead := track.ds(car.tracker.s, float(o.s))
+		if ahead < 0.0 or ahead > 420.0:
+			continue
+		var off := lateral - float(o.d)
+		if absf(off) < clear:
+			var side := signf(off) if absf(off) > 4.0 else (1.0 if float(o.d) < 0.0 else -1.0)
+			# Dodge to whichever side has room.
+			if absf(float(o.d) + side * clear) > track.hw - 24.0:
+				side = -side
+			lateral = float(o.d) + side * clear
+	return lateral
 
 ## Item use: called every step while the bot holds one.
 func item_decision(dt: float, race: Node, others: Array) -> bool:
