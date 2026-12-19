@@ -18,6 +18,7 @@ extends Node3D
 ## same units and axes as TiltSim.
 
 const SHADER := preload("res://assets/shaders/tilt_board.gdshader")
+const BALL_SHADER := preload("res://assets/shaders/tilt_ball.gdshader")
 const PF_Y := 1.05
 const PF_Z := -0.06
 const OUTER_W := 0.68
@@ -35,6 +36,7 @@ var target := 1
 var _board_mat: ShaderMaterial
 var _holes: MultiMeshInstance3D
 var _ball: MeshInstance3D
+var _ball_mat: ShaderMaterial
 var _rod: MeshInstance3D
 var _car_l: MeshInstance3D
 var _car_r: MeshInstance3D
@@ -42,6 +44,7 @@ var _screw_mats: Array[StandardMaterial3D] = []
 var _numbers: Array[Label3D] = []
 var _target_light: OmniLight3D
 var _target_glow: MeshInstance3D
+var _glow_mat: StandardMaterial3D
 var _lcd_score: Label3D
 var _lcd_bonus: Label3D
 var _lcd_star: Label3D
@@ -222,7 +225,7 @@ func _build_cabinet() -> void:
 	for sx: float in [-1.0, 1.0]:
 		_box(self, Vector3(0.025, HEIGHT, 0.78), Vector3(sx * (half - 0.0125), HEIGHT * 0.5, -0.2), lam)
 		# T-molding in the player's colour down the front edge.
-		_box(self, Vector3(0.027, HEIGHT, 0.008), Vector3(sx * (half - 0.0125), HEIGHT * 0.5, 0.19), emissive(color.darkened(0.2), 0.12))
+		_box(self, Vector3(0.027, HEIGHT, 0.008), Vector3(sx * (half - 0.0125), HEIGHT * 0.5, 0.19), emissive(color.darkened(0.4), 0.05))
 	_box(self, Vector3(OUTER_W - 0.05, HEIGHT, 0.025), Vector3(0, HEIGHT * 0.5, -0.58), lam)
 	_box(self, Vector3(OUTER_W - 0.05, 0.84, 0.04), Vector3(0, 0.42, 0.12), lam)
 	# Coin door with two lit slots.
@@ -240,7 +243,9 @@ func _build_cabinet() -> void:
 	_spot.position = Vector3(0, HEIGHT - 0.27, 0.1)
 	_spot.light_color = Color(1.0, 0.95, 0.86)
 	_spot.light_energy = 2.4
-	_spot.light_specular = 0.7
+	# A fluorescent tube mirrors as a long soft streak, not a hot point:
+	# keep the spot's own highlight faint (it made a glare blob that hid holes).
+	_spot.light_specular = 0.12
 	_spot.spot_range = 1.9
 	_spot.spot_angle = 52.0
 	_spot.spot_attenuation = 0.6
@@ -272,7 +277,6 @@ func _build_field() -> void:
 	_board_mat = ShaderMaterial.new()
 	_board_mat.shader = SHADER
 	_board_mat.set_shader_parameter("size", Vector2(W, H))
-	_board_mat.set_shader_parameter("hole_r", TiltSim.HOLE_R)
 	var quad := MeshInstance3D.new()
 	var qm := QuadMesh.new()
 	qm.size = Vector2(W, H)
@@ -349,7 +353,9 @@ func _build_field() -> void:
 	sm.radial_segments = 32
 	sm.rings = 16
 	_ball.mesh = sm
-	_ball.material_override = mat("steel")
+	_ball_mat = ShaderMaterial.new()
+	_ball_mat.shader = BALL_SHADER
+	_ball.material_override = _ball_mat
 	field.add_child(_ball)
 	# Target numbers, the glow cup and light inside the lit target.
 	for k in range(TiltBoard.TARGETS):
@@ -364,7 +370,13 @@ func _build_field() -> void:
 	gm.radial_segments = 20
 	_target_glow.mesh = gm
 	_target_glow.rotation.x = PI / 2
-	_target_glow.material_override = emissive(Color(1.0, 0.7, 0.25), 1.4)
+	# A warm lamp deep in the hole: it lights the hole, it does not fill it
+	# (a solid bright disc read as a second ball).
+	# Emission only: the target's own lamp sits right in front of it.
+	_glow_mat = emissive(Color(1.0, 0.62, 0.2), 0.4)
+	_glow_mat.albedo_color = Color.BLACK
+	_glow_mat.metallic_specular = 0.0
+	_target_glow.material_override = _glow_mat
 	field.add_child(_target_glow)
 	if detail:
 		_target_light = OmniLight3D.new()
@@ -445,7 +457,7 @@ func set_board(b: TiltBoard) -> void:
 	var arr := PackedVector4Array()
 	for i in range(b.holes.size()):
 		var h := b.holes[i]
-		arr.append(Vector4(h.x, h.y, float(b.kinds[i]), 0.0))
+		arr.append(Vector4(h.x, h.y, float(b.kinds[i]), b.radii[i]))
 	_board_mat.set_shader_parameter("holes", arr)
 	_board_mat.set_shader_parameter("hole_count", arr.size())
 	_board_mat.set_shader_parameter("board_tint", clampf(float(b.number - 1) * 0.25, 0.0, 1.0))
@@ -453,7 +465,9 @@ func set_board(b: TiltBoard) -> void:
 	mm.instance_count = b.holes.size()
 	for i in range(b.holes.size()):
 		var h := b.holes[i]
-		mm.set_instance_transform(i, Transform3D(Basis(Vector3.RIGHT, PI / 2), Vector3(h.x, h.y, -BOARD_T * 0.5)))
+		var sc := b.radii[i] / TiltSim.HOLE_R
+		var basis := Basis(Vector3.RIGHT, PI / 2) * Basis.from_scale(Vector3(sc, 1.0, sc))
+		mm.set_instance_transform(i, Transform3D(basis, Vector3(h.x, h.y, -BOARD_T * 0.5)))
 	for k in range(TiltBoard.TARGETS):
 		var p := b.target_pos(k + 1)
 		var right_side := p.x < TiltSim.W - 0.05
@@ -551,8 +565,10 @@ func _process(delta: float) -> void:
 	_t += delta
 	_state_t += delta
 	_board_mat.set_shader_parameter("pulse", 0.5 + 0.5 * sin(_t * 7.0))
+	var beat := 0.5 + 0.5 * sin(_t * 7.0)
+	_glow_mat.emission_energy_multiplier = 0.22 + 0.3 * beat
 	if _target_light != null:
-		_target_light.light_energy = 0.35 + 0.25 * (0.5 + 0.5 * sin(_t * 7.0))
+		_target_light.light_energy = 0.3 + 0.25 * beat
 	_start_mat.emission_energy_multiplier = 0.6 + 0.8 * (0.5 + 0.5 * sin(_t * 3.0))
 	if _smooth:
 		var k := 1.0 - exp(-delta * 18.0)
@@ -584,15 +600,18 @@ func _draw_machine(delta: float) -> void:
 		_stick_l.rotation.x = lerpf(_stick_l.rotation.x, -_in_l * 0.38, 1.0 - exp(-delta * 25.0))
 		_stick_r.rotation.x = lerpf(_stick_r.rotation.x, -_in_r * 0.38, 1.0 - exp(-delta * 25.0))
 	_ball.visible = true
+	var shade := 1.0
 	match _state:
 		TiltSim.Ball.ON_BAR:
 			_ball.position = Vector3(_ball_xy.x, _ball_xy.y, R - _rim * R * 0.28)
+			shade = 1.0 - _rim * 0.3
 			_ball.rotation = Vector3(0, 0, -_spin)
 		TiltSim.Ball.SINKING:
 			var f := clampf(_state_t / TiltSim.SINK_TIME, 0.0, 1.0)
 			var hole := _goal_ball if _smooth else _ball_xy
 			var xy := _from.lerp(hole, minf(1.0, f * 3.0))
 			_ball.position = Vector3(xy.x, xy.y - f * 0.004, R - f * f * R * 3.2)
+			shade = 0.7 - 0.6 * f
 		TiltSim.Ball.RETURNING:
 			# Behind the board, then along the tray to the feeder.
 			var rt := _state_t / TiltSim.RETURN_TIME
@@ -603,8 +622,11 @@ func _draw_machine(delta: float) -> void:
 				var tx := lerpf(_from.x, 0.012, k2 * k2 * (3.0 - 2.0 * k2))
 				_ball.position = Vector3(tx, TRAY_Y, R + 0.004)
 				_ball.rotation = Vector3(0, 0, (_from.x - tx) / R)
+			shade = 0.7
 		TiltSim.Ball.OVER:
 			_ball.position = Vector3(0.012, TRAY_Y, R + 0.004)
+			shade = 0.55
+	_ball_mat.set_shader_parameter("shade", shade)
 
 ## Where the playfield point (board metres) is in the world.
 func world_point(p: Vector2, z := 0.0) -> Vector3:

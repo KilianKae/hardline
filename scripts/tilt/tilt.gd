@@ -189,6 +189,8 @@ func _build_room() -> void:
 		l.light_color = Color(0.9, 0.7, 1.0)
 		l.light_energy = 0.45
 		l.omni_range = 3.2
+		# Their mirror image on the glossy playfields was a glare blob over the holes.
+		l.light_specular = 0.0
 		add_child(l)
 	var sign_light := OmniLight3D.new()
 	sign_light.position = Vector3(0, 2.4, 5.2)
