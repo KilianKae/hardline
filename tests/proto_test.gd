@@ -57,6 +57,12 @@ func _honest() -> Array:
 		out.append([P.T_STATE, v, Vector2(0.03, 0.21), Vector2(0.2301, 0.4417), 0, 3 * 16 + 7, -0.0625])
 		out.append([P.T_EVENT, 0, 17, v, Vector2(0.183, 0.179)])
 	out.append([P.T_EVENT, 1, 33, 0, Vector2.ZERO])
+	# Pitline (tilt maze).
+	for f: float in [0.0, 0.5, -0.17, 12.25, 1e6]:
+		out.append([P.M_STATE, 41, Vector2(f, -f), Vector2(0.09, -0.04), 1, 0.37])
+		out.append([P.M_CHECK, 2, f])
+		out.append([P.M_FINISH, f])
+	out.append([P.M_FALL, 7])
 	out.append([P.BYE])
 	out.append([P.PING])
 	return out

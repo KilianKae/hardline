@@ -1,0 +1,106 @@
+class_name PitConfig
+extends RefCounted
+## Pitline's own settings and best times (user://pitline.cfg), kept apart
+## from the shooter's Settings so the games don't share a file section.
+## The player name, LAN port, volumes and the generic test switches
+## (--host, --join, --bot, --quit-after, --screenshot) stay in Settings.
+##
+## Command line (after `--`):
+##   --pitline              open Pitline instead of Hardline
+##   --pit-bots=<0..7>      AI rivals (automated runs default to 0)
+##   --pit-skill=<0..2>     bot skill: easy, normal, hard
+##   --pit-maze=<id>        first maze (maple_run, switchback, whirlpool)
+##   --pit-wins=<1..9>      round wins that take the match
+##   --pit-no-jolts         checkpoints do not shake the rivals' boards
+##   --pit-couch=<devs>     split screen: keys_a,keys_b,pad:0,... (2-4)
+##   --pit-warmup=<sec>     warm-up length (tests)
+
+const PATH := "user://pitline.cfg"
+
+static var bots := 1
+static var skill := 1
+static var maze := "maple_run"
+static var wins := 3
+static var jolts := true
+static var warmup := -1.0
+## Couch race on this machine: one device per local player, P1 first.
+static var couch := PackedStringArray()
+static var _loaded := false
+static var _launch := false
+static var _records := {}
+
+## Loads the file once (never in automated runs) and reads the switches.
+static func ensure() -> void:
+	if _loaded:
+		return
+	_loaded = true
+	if not Settings.automated():
+		var cfg := ConfigFile.new()
+		if cfg.load(PATH) == OK:
+			bots = clampi(int(cfg.get_value("pitline", "bots", bots)), 0, 7)
+			skill = clampi(int(cfg.get_value("pitline", "skill", skill)), 0, 2)
+			wins = clampi(int(cfg.get_value("pitline", "wins", wins)), 1, 9)
+			jolts = bool(cfg.get_value("pitline", "jolts", jolts))
+			maze = str(cfg.get_value("pitline", "maze", maze))
+			for k in cfg.get_section_keys("records") if cfg.has_section("records") else PackedStringArray():
+				_records[k] = float(cfg.get_value("records", k))
+	else:
+		bots = 0
+	for arg in OS.get_cmdline_user_args():
+		var key := arg.get_slice("=", 0)
+		var value := arg.substr(key.length() + 1)
+		match key:
+			"--pitline": _launch = true
+			"--pit-bots": bots = clampi(value.to_int(), 0, 7)
+			"--pit-skill": skill = clampi(value.to_int(), 0, 2)
+			"--pit-maze": maze = value
+			"--pit-wins": wins = clampi(value.to_int(), 1, 9)
+			"--pit-no-jolts": jolts = false
+			"--pit-couch": couch = value.split(",", false)
+			"--pit-warmup": warmup = value.to_float()
+	if not PitMazes.has(maze):
+		maze = PitMazes.ORDER[0]
+
+## --pitline on the command line: true once (the main menu routes here).
+## Whether --pitline was given, without using it up (see `take_launch`).
+static func wants_launch() -> bool:
+	ensure()
+	return _launch
+
+static func take_launch() -> bool:
+	ensure()
+	var l := _launch
+	_launch = false
+	return l
+
+static func save() -> void:
+	if Settings.automated():
+		return
+	var cfg := ConfigFile.new()
+	cfg.set_value("pitline", "bots", bots)
+	cfg.set_value("pitline", "skill", skill)
+	cfg.set_value("pitline", "wins", wins)
+	cfg.set_value("pitline", "jolts", jolts)
+	cfg.set_value("pitline", "maze", maze)
+	for k: String in _records:
+		cfg.set_value("records", k, _records[k])
+	cfg.save(PATH)
+
+static func best(maze_id: String) -> float:
+	ensure()
+	return float(_records.get(maze_id, 0.0))
+
+## Records a finish; true when it is a new best on this machine.
+static func record(maze_id: String, time: float) -> bool:
+	var old := best(maze_id)
+	if old > 0.0 and time >= old:
+		return false
+	_records[maze_id] = time
+	save()
+	return true
+
+static func time_text(t: float) -> String:
+	if t <= 0.0:
+		return "--:--.--"
+	var m := int(t / 60.0)
+	return "%d:%05.2f" % [m, t - m * 60.0]

@@ -24,6 +24,8 @@ so it plays solo too. Press PLAY and you are in a match within seconds.
 - **Keepline, a four-keep paddle game:** the main menu's KEEPLINE button switches to a 2-4
   player game of keeps, wards and sparks on the same netcode (see
   [Keepline](#keepline-four-keep-paddle-game) below).
+- **Pitline, a third game:** the PITLINE button (beside SKIDLINE) opens a 3D tilt-maze duel: two
+  knobs, a steel ball, a board full of holes (see [Pitline](#pitline-tilt-maze-duel) below).
 
 Play the exported build: `builds/macos/Hardline.app` (made with
 `$GODOT --headless --path . --export-release "macOS" builds/macos/Hardline.app`; presets for
@@ -589,6 +591,9 @@ scripts/tilt/  tilt.gd (scene, room, cameras) · tilt_server.gd (host) · tilt_s
                tilt_hud.gd · tilt_menu.gd   (Tiltline) · assets/shaders/tilt_board.gdshader
 scripts/keep/  keep.gd (scene) · keep_server.gd (host) · keep_sim.gd (rules, physics) · keep_bot.gd
                keep_view.gd · keep_hud.gd · keep_local.gd · keep_menu.gd   (Keepline)
+scripts/pitline/  pitline.gd (scene) · pit_server.gd (host) · pit_sim.gd (240 Hz ball) · pit_maze.gd
+               pit_mazes.gd · pit_bot.gd · pit_board_view.gd · pit_stage.gd · pit_hud.gd
+               pit_menu.gd · pit_local.gd · pit_config.gd   (Pitline; wood shader in assets/pitline/)
 scripts/ui/    main_menu.gd (+ menu_backdrop, player_preview, stepper, map_list) · how_to_play.gd
                hud.gd · hud_vitals.gd · hud_weapons.gd · hud_fx.gd · hud_powerups.gd
                mode_hud.gd (mode banner, team bar, tiers, hill, scoreboard sections)
@@ -847,3 +852,74 @@ Keepline switches: `--keep` (open Keepline), `--keep-bots=<0..3>` (3 fills every
 `--host`, `--join`, `--port` and `--screenshot` as above. `--quit-after` prints `[keep-summary]`
 (every peer: seat, round, snapshots, events, knock-outs seen, dropped) and `[keep-host-summary]`
 (matches, rounds, knock-outs, bricks, catches, power-ups, `rejected`, which should stay 0).
+## Pitline (tilt-maze duel)
+
+A third game in the project, in 3D: a wooden labyrinth board with two brass knobs and a steel ball,
+made into an arcade race for 2-4 players (up to 8 online) plus optional bots. Everyone plays the
+same maze on their own board at the same time. Opponents show as translucent ghost balls and on a
+progress bar. Pass the numbered checkpoints in order and sink the ball in the brass cup. A fall
+puts you back at your last checkpoint after about two seconds. The first player in the cup wins
+the round, and the first to 3 round wins takes the match. Rounds cycle through **Maple Run** (3
+checkpoints), **Switchback** (4) and **Whirlpool** (a spiral to a centre goal, 4). When you pass a
+checkpoint, your rivals' boards get a small jolt. You can turn this off. Reach it from Hardline's
+main menu (**PITLINE**, beside SKIDLINE). Its menu has PLAY, CUSTOM GAME, COUCH DUEL, JOIN GAME,
+HOW TO PLAY, best times per maze, and **◂ HARDLINE** to go back.
+
+- **Physics:** a fixed 240 Hz sim in `PitSim` (RefCounted, headless).
+  - The ball rolls without slipping, so it accelerates at 5/7 · g · sin θ. Rolling resistance
+    stops it creeping at under half a degree.
+  - Walls bounce it with restitution 0.42 and some side friction.
+  - Over a hole, the edge pulls the ball in along the rim. A fast ball skims across: from about
+    0.5 m/s it hops a hole it crosses through the middle.
+  - The knobs are geared: tilt is limited in rate and acceleration, up to ±5.5°.
+  - The board is to scale: 35 × 27.5 cm, a 12.7 mm ball and 16 mm holes.
+- **Mazes** are ASCII grids in `pit_mazes.gd` (`#` wall, `o` hole, `S` start, `G` goal, `1-9`
+  checkpoints). `PitMaze` validates each one and computes a racing line with Dijkstra, which it
+  burns into the board as a dotted line. Progress and the bots use that line.
+- **Bots** (easy, normal, hard) steer for a point ahead on the line. They allow for knob lag and
+  have some reaction delay and hand noise. Hard bots run a maze in 16-22 s.
+- **Look:** a procedural wood shader (`assets/pitline/wood.gdshader`) with rings, grain, pores and
+  a clear coat, and the holes cut out of it. A runtime ink texture adds the scorched hole rims,
+  the path and the enamel badges. There are a walnut frame, a felt tray, brass knobs and cup, and
+  a mirror-polished ball lit by a generated HDR panorama through a reflection probe. ACES, SSAO
+  and glow are on. Audio comes from `tools/gen_pitline_audio.py`: rolling, wall clacks, rim
+  rattle, drops, chimes and two music loops.
+- **Couch duel:** 2-4 players on one machine, each with their own board, camera and HUD in a
+  split screen. On the COUCH DUEL page, press LEVEL to join and Q / Backspace / B to leave.
+
+**Controls:** A/D or ←/→ turn the front knob (roll), W/S or ↑/↓ the side knob (pitch). On the
+keyboard the knob stays where you leave it, and Space (or Enter) winds both knobs back to level.
+On a gamepad, the left stick ↔ is roll and the right stick ↕ is pitch (the D-pad works too).
+The sticks set the tilt directly, so letting go levels the board. Esc pauses. The host ends the
+warm-up early with START NOW in the pause menu, or A on a pad.
+
+**Netcode:**
+- There is no shared physics: each peer simulates only its own balls and sends their state 20
+  times a second.
+- The host checks every checkpoint and finish claim. It checks the order, a speed budget, the
+  distance to the checkpoint, and that progress along the line is plausible. If a claim fails, it
+  sends the peer back to its last checkpoint.
+- The host also runs the round flow (warm-up, 3-2-1, race, results, next maze) and broadcasts
+  ghost snapshots at 20 Hz.
+- Couch guests and bots are host-owned ids.
+- Messages 120-137 are in `scripts/net/proto.gd` (PROTOCOL 13). A WELCOME with game `pitline`
+  routes a joining peer to the Pitline scene. The LAN beacon advertises the mode as `pitline`, so
+  each menu lists only its own games.
+
+Tests (keep to ports 24780-24799):
+
+```sh
+$GODOT --headless --path . -s res://tests/pitline_sim_test.gd    # physics, holes, checkpoints, bots on every maze; exit 1 on failure
+$GODOT --headless --path . -- --pitline --host --bot --pit-bots=2 --pit-skill=2 --quit-after=60
+$GODOT --headless --path . -- --pitline --host --port=24790 --bot --pit-bots=1 --quit-after=40 &
+$GODOT --headless --path . -- --pitline --join=127.0.0.1 --port=24790 --bot --quit-after=36
+$GODOT --path . --resolution 1600x900 -- --pitline --host --bot --pit-couch=keys_a,keys_b --pit-bots=1 --screenshot=test-output/pit_couch.png --screenshot-times=12
+$GODOT --path . -s res://tests/pitline_look.gd -- --maze=whirlpool --cam=close --shot=test-output/pit_look.png
+```
+
+Pitline switches: `--pitline` (open Pitline), `--pit-bots=<0..7>` (automated runs default to 0),
+`--pit-skill=<0..2>`, `--pit-maze=maple_run|switchback|whirlpool`, `--pit-wins=<1..9>`,
+`--pit-no-jolts`, `--pit-couch=<dev>,<dev>[,…]` (`keys_a`, `keys_b`, `pad:<n>`), `--pit-warmup=<s>`.
+With `--bot`, the local balls drive themselves. `--quit-after` prints `[pit-summary]` (snapshots,
+ghosts, checkpoints and finishes seen), one `[pit-local]` line per local ball and
+`[pit-host-summary]` (round, wins, `rejects`, which should stay 0).

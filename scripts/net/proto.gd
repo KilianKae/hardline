@@ -127,10 +127,29 @@ const K_SETUP := 172  # [setup:Dictionary]  seats, roster, round, wins, best of
 const K_EVENT := 173  # [kind:int, seat:int, arg:int, pos:Vector2, time:float]
 const K_RESULTS := 174 # [rows:Array]  [id, name, color, bot, wins, kos, smashed] in final order
 
+# Pitline tilt-maze duel (120-139; scripts/pitline/). A Pitline host's
+# WELCOME state has game "pitline". Each peer simulates its own board; the
+# host checks checkpoint and finish claims and relays ghost positions.
+# Client -> host
+const M_STATE := 120   # [seq:int, pos:Vector2, tilt:Vector2, state:int, progress:float]  20 Hz, own ball
+const M_CHECK := 121   # [cp:int, time:float]  passed checkpoint cp (0-based) at race time
+const M_FALL := 122    # [hole:int]
+const M_FINISH := 123  # [time:float]  sank into the goal cup
+# Host -> client
+const M_SNAP := 130    # [time:float, rows:Array]  rows [id, pos:Vector2, state:int, progress:float, cp:int]
+const M_FLOW := 131    # [phase:int, left:float]  PitServer.Phase and its seconds left
+const M_SETUP := 132   # [setup:Dictionary]  maze, round, wins to take, jolts
+const M_CP := 133      # [id:int, cp:int, time:float]  an accepted checkpoint
+const M_FINISHED := 134 # [id:int, time:float]  an accepted finish
+const M_RESULTS := 135 # [rows:Array, match_over:bool]
+const M_RESET := 136   # [id:int, cp:int]  a claim did not hold: back to checkpoint cp (0 = start)
+const M_FELL := 137    # [id:int, hole:int]
+
 const FROM_CLIENT := [HELLO, STATE, SHOT, THROW, BYE, PING, RELOAD, HIT,
 	VOTE, LOOK, EMOTE, R_STATE, R_GRAB, R_USE, R_HIT, R_VOTE, R_LOOK, R_HORN,
 	T_STATE, T_EVENT,
-	K_STATE, K_LOOK]
+	K_STATE, K_LOOK,
+	M_STATE, M_CHECK, M_FALL, M_FINISH]
 
 const SCHEMA := {
 	HELLO: [TYPE_INT, TYPE_STRING],
@@ -208,6 +227,18 @@ const SCHEMA := {
 	K_SETUP: [TYPE_DICTIONARY],
 	K_EVENT: [TYPE_INT, TYPE_INT, TYPE_INT, TYPE_VECTOR2, TYPE_FLOAT],
 	K_RESULTS: [TYPE_ARRAY],
+	M_STATE: [TYPE_INT, TYPE_VECTOR2, TYPE_VECTOR2, TYPE_INT, TYPE_FLOAT],
+	M_CHECK: [TYPE_INT, TYPE_FLOAT],
+	M_FALL: [TYPE_INT],
+	M_FINISH: [TYPE_FLOAT],
+	M_SNAP: [TYPE_FLOAT, TYPE_ARRAY],
+	M_FLOW: [TYPE_INT, TYPE_FLOAT],
+	M_SETUP: [TYPE_DICTIONARY],
+	M_CP: [TYPE_INT, TYPE_INT, TYPE_FLOAT],
+	M_FINISHED: [TYPE_INT, TYPE_FLOAT],
+	M_RESULTS: [TYPE_ARRAY, TYPE_BOOL],
+	M_RESET: [TYPE_INT, TYPE_INT],
+	M_FELL: [TYPE_INT, TYPE_INT],
 }
 
 ## Snapshot player row: [id, pos, aim, weapon, flags, hp, armor]

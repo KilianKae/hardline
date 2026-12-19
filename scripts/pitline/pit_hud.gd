@@ -1,0 +1,291 @@
+class_name PitHud
+extends CanvasLayer
+## Pitline's HUD. Each local player gets a canvas (the whole screen solo, a
+## pane on split screen) showing: the round and maze, their race clock,
+## checkpoints and falls; every player's progress along the line with their
+## round wins; the warm-up and countdown; callouts; the event feed; and the
+## round results. The pause menu sits on top of everything.
+
+const FEED_LIFE := 5.0
+
+var game: Node
+var _canvas: HudCanvas
+var _panes: Array[HudCanvas] = []
+var _pause: PanelContainer
+var _pause_first: Button
+var _feed: Array = []  # [text, color, born]
+var _results_at := 0.0
+
+func _ready() -> void:
+	layer = 10
+	_canvas = HudCanvas.new()
+	_canvas.hud = self
+	_canvas.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_canvas)
+	_build_pause()
+
+## Solo: the full-screen canvas draws P1. Split: panes draw, the canvas none.
+func attach(lv: PitLocal, _root: Control) -> void:
+	_canvas.lv = lv
+
+func make_pane(lv: PitLocal) -> HudCanvas:
+	var c := HudCanvas.new()
+	c.hud = self
+	c.lv = lv
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_panes.append(c)
+	return c
+
+func now() -> float:
+	return Time.get_ticks_msec() / 1000.0
+
+func big_for(lv: PitLocal, text: String, col: Color, life := 1.6) -> void:
+	lv.big(text, col, now(), life)
+
+func feed(text: String, col: Color) -> void:
+	_feed.append([text, col, now()])
+	if _feed.size() > 5:
+		_feed.pop_front()
+
+func rebuild() -> void:
+	pass
+
+func maze_changed() -> void:
+	pass
+
+func round_starting() -> void:
+	_results_at = 0.0
+
+func show_results() -> void:
+	_results_at = now()
+
+func blocks_input() -> bool:
+	return _pause.visible
+
+func _process(_delta: float) -> void:
+	var t := now()
+	while not _feed.is_empty() and t - float(_feed[0][2]) > FEED_LIFE:
+		_feed.pop_front()
+	_canvas.queue_redraw()
+	for p in _panes:
+		p.queue_redraw()
+
+# --- Pause -------------------------------------------------------------------------
+
+func _build_pause() -> void:
+	_pause = PanelContainer.new()
+	_pause.add_theme_stylebox_override("panel", UiTheme.box(UiTheme.PANEL, UiTheme.PANEL_EDGE, 12, 1, 22))
+	_pause.visible = false
+	_pause.theme = UiTheme.get_theme()
+	add_child(_pause)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	_pause.add_child(v)
+	v.add_child(UiTheme.display("PAUSED", 34, UiTheme.ACCENT_2))
+	var note := UiTheme.label("The race goes on while you're here.", 15, UiTheme.MUTED)
+	v.add_child(note)
+	_pause_first = UiTheme.button("RESUME", toggle_pause, 280)
+	v.add_child(_pause_first)
+	if game != null and game.get("server") != null:
+		v.add_child(UiTheme.button("START NOW (SKIP WARM-UP)", func() -> void:
+			toggle_pause()
+			var s: PitServer = game.get("server")
+			if s != null:
+				s.skip_warmup(), 280))
+	v.add_child(UiTheme.button("INVITE STEAM FRIENDS", func() -> void: Net.invite_friends(), 280))
+	v.add_child(UiTheme.button("LEAVE GAME", func() -> void: game.call("leave_game"), 280))
+
+func toggle_pause() -> void:
+	_pause.visible = not _pause.visible
+	game.set("paused", _pause.visible)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if _pause.visible and not Pad.using_pad else Input.MOUSE_MODE_HIDDEN
+	if _pause.visible:
+		_pause.reset_size()
+		_pause.position = (_canvas.size - _pause.size) * 0.5
+		_pause_first.grab_focus()
+
+## One player's HUD (or, with no player, nothing but the shared feed).
+class HudCanvas extends Control:
+	var hud: PitHud
+	var lv: PitLocal
+
+	func _draw() -> void:
+		if lv == null or hud == null or hud.game == null:
+			return
+		var g: Node = hud.game
+		var k := clampf(minf(size.x / 1280.0, size.y / 720.0), 0.55, 1.6)
+		_top_left(g, k)
+		_standings(g, k)
+		_centre(g, k)
+		_bigs(k)
+		_feed(k)
+		_help(k)
+		if int(g.get("phase")) == PitServer.Phase.RESULTS:
+			_results(g, k)
+
+	func _panel(r: Rect2) -> void:
+		draw_style_box(UiTheme.box(UiTheme.HUD_PANEL, UiTheme.HUD_EDGE, 10, 1, 0), r)
+
+	func _text(p: Vector2, text: String, sz: float, col: Color, font: Font = null, align := HORIZONTAL_ALIGNMENT_LEFT, w := -1.0) -> void:
+		var f := font if font != null else UiTheme.bold_font()
+		draw_string_outline(f, p, text, align, w, int(sz), maxi(2, int(sz * 0.12)), Color(0, 0, 0, 0.55))
+		draw_string(f, p, text, align, w, int(sz), col)
+
+	func _top_left(g: Node, k: float) -> void:
+		var s: PitSim = lv.sim
+		var m: PitMaze = g.get("maze")
+		var setup: Dictionary = g.get("setup")
+		var r := Rect2(Vector2(18, 16) * k, Vector2(300, 128) * k)
+		_panel(r)
+		var x := r.position.x + 16 * k
+		_text(Vector2(x, r.position.y + 26 * k), "ROUND %d  ·  %s" % [int(setup.get("round", 1)), m.name.to_upper()], 15 * k, UiTheme.MUTED)
+		var clock := s.finish_time if s.state == PitSim.State.DONE else s.clock
+		var col := UiTheme.ACCENT_2 if s.state == PitSim.State.DONE else UiTheme.TEXT
+		_text(Vector2(x, r.position.y + 72 * k), PitConfig.time_text(clock), 42 * k, col, UiTheme.display_font())
+		var cps := "CHECKPOINT %d / %d" % [s.cp, m.checkpoints.size()]
+		if s.cp >= m.checkpoints.size():
+			cps = "ALL CHECKPOINTS · THE CUP!"
+		var flash := lv.cp_flash
+		_text(Vector2(x, r.position.y + 98 * k), cps, 16 * k, UiTheme.TEXT.lerp(UiTheme.ACCENT_2, flash))
+		var best := PitConfig.best(m.id)
+		var line := "falls %d" % s.falls
+		if best > 0.0:
+			line += "   ·   best %s" % PitConfig.time_text(best)
+		if lv.new_best:
+			line = "NEW BEST!   falls %d" % s.falls
+		_text(Vector2(x, r.position.y + 118 * k), line, 13 * k, UiTheme.ACCENT if lv.fall_flash > 0.0 else UiTheme.MUTED)
+		# The device this pane listens to (split screen).
+		if lv.device != "":
+			_text(Vector2(x, r.position.y + r.size.y + 20 * k), "P%d  ·  %s" % [lv.slot + 1, PitLocal.device_name(lv.device)], 13 * k, g.call("color_of", lv.id))
+
+	func _standings(g: Node, k: float) -> void:
+		var rows: Array = g.call("standings")
+		var setup: Dictionary = g.get("setup")
+		var wins := int(setup.get("wins", 3))
+		var w := 330.0 * k
+		var rh := 30.0 * k
+		var r := Rect2(Vector2(size.x - w - 18 * k, 16 * k), Vector2(w, 34 * k + rh * rows.size()))
+		_panel(r)
+		_text(r.position + Vector2(14, 22) * k, "FIRST TO %d ROUND%s" % [wins, "" if wins == 1 else "S"], 13 * k, UiTheme.MUTED)
+		var y := r.position.y + 34 * k
+		for row: Array in rows:
+			var id := int(row[0])
+			var col: Color = g.call("color_of", id)
+			var me := id == lv.id
+			var name := str(g.call("name_of", id))
+			var x := r.position.x + 14 * k
+			draw_circle(Vector2(x + 6 * k, y + rh * 0.5), 6.0 * k, col)
+			_text(Vector2(x + 18 * k, y + rh * 0.68), name.left(12), 15 * k, Color.WHITE if me else UiTheme.TEXT)
+			# Progress along the line, with checkpoint ticks.
+			var bx := x + 128 * k
+			var bw := 120.0 * k
+			var bar := Rect2(bx, y + rh * 0.38, bw, rh * 0.26)
+			draw_rect(bar, Color(1, 1, 1, 0.1))
+			var pr := clampf(float(row[1]), 0.0, 1.0)
+			draw_rect(Rect2(bar.position, Vector2(bw * pr, bar.size.y)), col.lightened(0.15) if me else col)
+			var m: PitMaze = g.get("maze")
+			for i in range(m.checkpoints.size()):
+				var tx := bx + bw * m.cp_s[i] / m.length
+				draw_line(Vector2(tx, bar.position.y - 2 * k), Vector2(tx, bar.end.y + 2 * k), Color(1, 1, 1, 0.35), 1.0)
+			var ft := float(row[4])
+			var tail := PitConfig.time_text(ft) if ft > 0.0 else ""
+			if int(row[3]) == PitSim.State.AWAY or int(row[3]) == PitSim.State.SINK:
+				tail = "HOLE"
+			_text(Vector2(bx + bw + 8 * k, y + rh * 0.68), tail, 12 * k, UiTheme.ACCENT_2 if ft > 0.0 else UiTheme.ACCENT)
+			# Round wins as pips.
+			var rw := int((g.get("roster") as Dictionary).get(id, {}).get("wins", 0))
+			for i in range(wins):
+				var c := Vector2(x + 18 * k + i * 9 * k, y + rh * 0.9)
+				if i < rw:
+					draw_circle(c, 3.0 * k, UiTheme.ACCENT_2)
+				else:
+					draw_arc(c, 3.0 * k, 0, TAU, 12, Color(1, 1, 1, 0.3), 1.0)
+			y += rh
+
+	func _centre(g: Node, k: float) -> void:
+		var phase := int(g.get("phase"))
+		var left := float(g.get("phase_left"))
+		var c := Vector2(size.x * 0.5, size.y * 0.24)
+		match phase:
+			PitServer.Phase.WARMUP:
+				_text(c + Vector2(-400, 0) * k, "WARM-UP  ·  roll around, the race starts in %d" % int(ceil(left)), 22 * k, UiTheme.ACCENT_2, null, HORIZONTAL_ALIGNMENT_CENTER, 800 * k)
+			PitServer.Phase.COUNTDOWN:
+				var n := int(ceil(left))
+				var f := left - floorf(left)
+				var sz := (96.0 + 50.0 * f) * k
+				_text(Vector2(c.x - 200 * k, size.y * 0.42), str(maxi(n, 1)), sz, UiTheme.ACCENT_2, UiTheme.display_font(), HORIZONTAL_ALIGNMENT_CENTER, 400 * k)
+				var m: PitMaze = g.get("maze")
+				_text(c + Vector2(-400, 0) * k, m.name.to_upper() + "  ·  " + m.blurb, 18 * k, UiTheme.TEXT, null, HORIZONTAL_ALIGNMENT_CENTER, 800 * k)
+			PitServer.Phase.RACE:
+				if left < 10.5 and left > 0.0:
+					_text(c + Vector2(-300, 0) * k, "%d s LEFT" % int(ceil(left)), 26 * k, UiTheme.ACCENT, UiTheme.display_font(), HORIZONTAL_ALIGNMENT_CENTER, 600 * k)
+
+	func _bigs(k: float) -> void:
+		var t := hud.now()
+		var y := size.y * 0.36
+		for b: Array in lv.bigs:
+			var age := t - float(b[2])
+			var life := float(b[3])
+			if age > life:
+				continue
+			var a := clampf(minf(age / 0.12, (life - age) / 0.3), 0.0, 1.0)
+			var col: Color = b[1]
+			col.a = a
+			var pop := 1.0 + 0.25 * maxf(0.0, 1.0 - age / 0.15)
+			_text(Vector2(size.x * 0.5 - 500 * k, y), str(b[0]), 46 * k * pop, col, UiTheme.display_font(), HORIZONTAL_ALIGNMENT_CENTER, 1000 * k)
+			y += 58 * k
+
+	func _feed(k: float) -> void:
+		var y := size.y - 70 * k
+		var t := hud.now()
+		for i in range(hud._feed.size() - 1, -1, -1):
+			var f: Array = hud._feed[i]
+			var a := clampf((FEED_LIFE - (t - float(f[2]))) / 0.6, 0.0, 1.0)
+			var col: Color = f[1]
+			col.a = a
+			_text(Vector2(22 * k, y), str(f[0]), 15 * k, col)
+			y -= 22 * k
+
+	func _help(k: float) -> void:
+		var txt := PitLocal.device_help(lv.device)
+		_text(Vector2(size.x * 0.5 - 500 * k, size.y - 18 * k), txt, 13 * k, Color(1, 1, 1, 0.45), null, HORIZONTAL_ALIGNMENT_CENTER, 1000 * k)
+
+	func _results(g: Node, k: float) -> void:
+		var rows: Array = g.get("results")
+		if rows.is_empty():
+			return
+		var over := bool(g.get("match_over"))
+		var w := 620.0 * k
+		var h := (150.0 + 34.0 * rows.size()) * k
+		var r := Rect2((size - Vector2(w, h)) * 0.5 + Vector2(0, 40 * k), Vector2(w, h))
+		draw_style_box(UiTheme.box(UiTheme.PANEL, UiTheme.PANEL_EDGE, 14, 1, 0), r)
+		var top: Array = rows[0]
+		var title := "NOBODY MADE IT"
+		var tcol := UiTheme.MUTED
+		if bool(top[7]):
+			var won := int(top[0]) == lv.id
+			title = ("YOU WIN THE MATCH!" if won else "%s WINS THE MATCH" % str(top[1]).to_upper()) if over else ("YOU WIN THE ROUND!" if won else "%s WINS THE ROUND" % str(top[1]).to_upper())
+			tcol = UiTheme.ACCENT_2 if won else Player.COLORS[clampi(int(top[2]), 0, 7)]
+		_text(r.position + Vector2(0, 52 * k), title, 34 * k, tcol, UiTheme.display_font(), HORIZONTAL_ALIGNMENT_CENTER, w)
+		var y := r.position.y + 92 * k
+		var x := r.position.x + 30 * k
+		_text(Vector2(x, y), "#", 13 * k, UiTheme.MUTED)
+		_text(Vector2(x + 40 * k, y), "PLAYER", 13 * k, UiTheme.MUTED)
+		_text(Vector2(x + 290 * k, y), "TIME", 13 * k, UiTheme.MUTED)
+		_text(Vector2(x + 410 * k, y), "FALLS", 13 * k, UiTheme.MUTED)
+		_text(Vector2(x + 490 * k, y), "WINS", 13 * k, UiTheme.MUTED)
+		y += 30 * k
+		for row: Array in rows:
+			var col: Color = Player.COLORS[clampi(int(row[2]), 0, 7)]
+			var me := int(row[0]) == lv.id
+			_text(Vector2(x, y), str(int(row[3])), 18 * k, UiTheme.TEXT)
+			draw_circle(Vector2(x + 48 * k, y - 6 * k), 6 * k, col)
+			_text(Vector2(x + 62 * k, y), str(row[1]).left(16), 18 * k, Color.WHITE if me else UiTheme.TEXT)
+			var tt := PitConfig.time_text(float(row[4])) if bool(row[7]) else ("cp %d" % int(row[8]) if bool(row[9]) else "watching")
+			_text(Vector2(x + 290 * k, y), tt, 18 * k, UiTheme.ACCENT_2 if bool(row[7]) else UiTheme.MUTED)
+			_text(Vector2(x + 420 * k, y), str(int(row[5])), 18 * k, UiTheme.TEXT)
+			_text(Vector2(x + 500 * k, y), str(int(row[6])), 18 * k, UiTheme.ACCENT_2)
+			y += 34 * k
+		var next := PitMazes.display_name(PitMazes.next_id((g.get("maze") as PitMaze).id))
+		_text(Vector2(r.position.x, r.end.y - 18 * k), "%s  ·  next: %s in %d" % ["new match" if over else "next round", next, int(ceil(float(g.get("phase_left"))))], 14 * k, UiTheme.MUTED, null, HORIZONTAL_ALIGNMENT_CENTER, w)

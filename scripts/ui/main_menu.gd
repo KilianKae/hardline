@@ -12,8 +12,10 @@ const TILT := "res://scenes/tilt.tscn"
 const TILT_MENU := "res://scenes/tilt_menu.tscn"
 const KEEP := "res://scenes/keep.tscn"
 const KEEP_MENU := "res://scenes/keep_menu.tscn"
+const PITLINE := "res://scenes/pitline.tscn"
+const PITLINE_MENU := "res://scenes/pitline_menu.tscn"
 ## The scene a host's WELCOME `game` opens when joining from here.
-const GAME_SCENES := {"race": RACE, "tilt": TILT, "keep": KEEP}
+const GAME_SCENES := {"race": RACE, "tilt": TILT, "keep": KEEP, "pitline": PITLINE}
 const SteamTransport = preload("res://scripts/net/transport_steam.gd")
 const MapList = preload("res://scripts/ui/map_list.gd")
 const Stepper = preload("res://scripts/ui/stepper.gd")
@@ -58,6 +60,7 @@ var _quit: Button
 var _race: Button
 var _tilt: Button
 var _keep: Button
+var _pitline: Button
 ## Every other game's button, left to right in the games row.
 var _games: Array[Button] = []
 var _status: Label
@@ -135,6 +138,11 @@ func _ready() -> void:
 		Settings.keep_launch = false
 		set_process(false)
 		get_tree().change_scene_to_file.call_deferred(KEEP_MENU)
+		return
+	# Pitline (the tilt-maze duel) likewise: --pitline, or played last.
+	if PitConfig.take_launch() or (Settings.last_game == "pitline" and not Settings.automated()):
+		set_process(false)
+		get_tree().change_scene_to_file.call_deferred(PITLINE_MENU)
 		return
 	Settings.last_game = "shooter"
 	_restore_setup()
@@ -373,7 +381,7 @@ func _build_left() -> Control:
 	col.add_child(_nav_button("PROFILE", "profile"))
 	col.add_child(_nav_button("SETTINGS", "settings"))
 	# The other games, side by side in one row.
-	_games = [_race_button(), _tilt_button(), _keep_button()]
+	_games = [_race_button(), _tilt_button(), _keep_button(), _pitline_button()]
 	col.add_child(_games_row(_games))
 
 	var spacer := Control.new()
@@ -1594,7 +1602,7 @@ func _race_button() -> Button:
 
 ## Another game asked for on the command line (it opens instead of Skidline).
 func _other_launch() -> bool:
-	return Settings.tilt_launch or Settings.keep_launch
+	return Settings.tilt_launch or Settings.keep_launch or PitConfig.wants_launch()
 
 ## The other games' buttons side by side, so the nav column still fits 720 px.
 func _games_row(buttons: Array[Button]) -> HBoxContainer:
@@ -1631,6 +1639,31 @@ func _keep_button() -> Button:
 		get_tree().change_scene_to_file.call_deferred(KEEP_MENU))
 	_keep.mouse_entered.connect(_hover_sound)
 	return _keep
+## PITLINE: switches to the tilt-maze duel's own menu.
+func _pitline_button() -> Button:
+	var wood := Color("#e0b97a")
+	_pitline = Button.new()
+	_pitline.text = "PITLINE  ▸"
+	_pitline.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_pitline.custom_minimum_size = Vector2(0, 50)
+	_pitline.add_theme_font_size_override("font_size", 20)
+	_pitline.add_theme_font_override("font", _heavy)
+	_pitline.add_theme_stylebox_override("normal", _nav_box(Color(wood, 0.08), wood))
+	_pitline.add_theme_stylebox_override("hover", _nav_box(Color(wood, 0.18), wood))
+	_pitline.add_theme_stylebox_override("pressed", _nav_box(Color(wood, 0.3), wood))
+	_pitline.add_theme_stylebox_override("focus", _nav_box(Color(wood, 0.14), UiTheme.ACCENT_2))
+	_pitline.add_theme_color_override("font_color", wood)
+	_pitline.add_theme_color_override("font_focus_color", Color.WHITE)
+	_pitline.add_theme_color_override("font_hover_color", Color.WHITE)
+	_pitline.tooltip_text = "Switch to Pitline, the tilt-maze duel: steer a steel ball through a wooden maze with two knobs"
+	_pitline.pressed.connect(func() -> void:
+		Audio.flat("ui_click", -6.0)
+		Settings.last_game = "pitline"
+		Settings.save()
+		set_process(false)
+		get_tree().change_scene_to_file.call_deferred(PITLINE_MENU))
+	_pitline.mouse_entered.connect(_hover_sound)
+	return _pitline
 
 func _process(delta: float) -> void:
 	_t += delta
