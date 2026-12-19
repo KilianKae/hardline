@@ -162,12 +162,39 @@ const MB_FALL := 156   # [id:int, cp:int]  fell off (respawns at checkpoint cp)
 const MB_LOOK_SET := 157 # [id:int, color:int, pattern:int]
 const MB_BUMP := 158   # [a:int, b:int, speed:float]  a hard knock (sound, sparks)
 
+# Teeterline tower stacker (180-199; scripts/stack/). A Teeterline host's
+# WELCOME state has game "stack". Each peer simulates its own towers; the
+# host deals the pieces (a seed), checks height, lives and finish claims,
+# relays every tower to everyone and routes hexes.
+# Client -> host
+## 10 Hz: the tower's pieces, StackPieces.ROW floats each (the piece in play last).
+const S_STATE := 180  # [seq:int, rows:PackedFloat32Array, height:float, flags:int]
+const S_PLACED := 181 # [n:int]  piece n of the deal was let go
+const S_CLEAN := 182  # [n:int]  piece n came to rest flat with nothing lost
+const S_FALL := 183   # [falls:int]  pieces lost so far this round
+const S_CURSE := 184  # [target:int]  send the ready hex at a rival
+const S_FINISH := 185 # [height:float]  stood over the ribbon for StackTower.HOLD
+const S_LOOK := 186   # [color:int]  colour wish (-1 any), right after the welcome
+# Host -> client
+const S_TOWER := 190  # [id:int, seq:int, rows:PackedFloat32Array, flags:int]  a relayed tower
+const S_FLOW := 191   # [phase:int, left:float]  StackServer.Phase and its seconds left
+const S_SETUP := 192  # [setup:Dictionary]  mode, seed, round, match, wins, finish, hexes
+## rows [id, height, lives, charge, curse, placed, flags] (StackServer.B_*)
+const S_BOARD := 193  # [rows:Array]
+const S_CURSED := 194 # [from:int, to:int, kind:int]  a hex on its way (StackCurses)
+const S_FINISHED := 195 # [id:int, place:int, time:float]
+const S_RESULTS := 196 # [rows:Array, match_over:bool]
+const S_OUT := 197    # [id:int]  out of lives
+const S_REJECT := 198 # [id:int, what:int]  a claim did not hold (StackServer.R_*)
+const S_COLOR := 199  # [id:int, color:int]
+
 const FROM_CLIENT := [HELLO, STATE, SHOT, THROW, BYE, PING, RELOAD, HIT,
 	VOTE, LOOK, EMOTE, R_STATE, R_GRAB, R_USE, R_HIT, R_VOTE, R_LOOK, R_HORN,
 	T_STATE, T_EVENT,
 	K_STATE, K_LOOK,
 	M_STATE, M_CHECK, M_FALL, M_FINISH,
-	MB_INPUT, MB_LOOK]
+	MB_INPUT, MB_LOOK,
+	S_STATE, S_PLACED, S_CLEAN, S_FALL, S_CURSE, S_FINISH, S_LOOK]
 
 const SCHEMA := {
 	HELLO: [TYPE_INT, TYPE_STRING],
@@ -268,6 +295,23 @@ const SCHEMA := {
 	MB_FALL: [TYPE_INT, TYPE_INT],
 	MB_LOOK_SET: [TYPE_INT, TYPE_INT, TYPE_INT],
 	MB_BUMP: [TYPE_INT, TYPE_INT, TYPE_FLOAT],
+	S_STATE: [TYPE_INT, TYPE_PACKED_FLOAT32_ARRAY, TYPE_FLOAT, TYPE_INT],
+	S_PLACED: [TYPE_INT],
+	S_CLEAN: [TYPE_INT],
+	S_FALL: [TYPE_INT],
+	S_CURSE: [TYPE_INT],
+	S_FINISH: [TYPE_FLOAT],
+	S_LOOK: [TYPE_INT],
+	S_TOWER: [TYPE_INT, TYPE_INT, TYPE_PACKED_FLOAT32_ARRAY, TYPE_INT],
+	S_FLOW: [TYPE_INT, TYPE_FLOAT],
+	S_SETUP: [TYPE_DICTIONARY],
+	S_BOARD: [TYPE_ARRAY],
+	S_CURSED: [TYPE_INT, TYPE_INT, TYPE_INT],
+	S_FINISHED: [TYPE_INT, TYPE_INT, TYPE_FLOAT],
+	S_RESULTS: [TYPE_ARRAY, TYPE_BOOL],
+	S_OUT: [TYPE_INT],
+	S_REJECT: [TYPE_INT, TYPE_INT],
+	S_COLOR: [TYPE_INT, TYPE_INT],
 }
 
 ## Snapshot player row: [id, pos, aim, weapon, flags, hp, armor]
