@@ -322,7 +322,7 @@ func _build_field() -> void:
 	_label(field, "STAR", 22, 0.0006, Vector3(0.3, panel_y + 0.024, 0.0095), dim)
 	_label(field, "BALLS", 22, 0.0006, Vector3(0.395, panel_y + 0.024, 0.0095), dim)
 	_lcd_score = _label(field, "0", 56, 0.00062, Vector3(0.075, panel_y - 0.006, 0.0095), amber)
-	_lcd_bonus = _label(field, "1000", 56, 0.00062, Vector3(0.205, panel_y - 0.006, 0.0095), amber)
+	_lcd_bonus = _label(field, str(int(TiltSim.bonus_start(1))), 56, 0.00062, Vector3(0.205, panel_y - 0.006, 0.0095), amber)
 	_lcd_star = _label(field, "1", 56, 0.00062, Vector3(0.3, panel_y - 0.006, 0.0095), amber)
 	_lcd_balls = _label(field, "3", 56, 0.00062, Vector3(0.395, panel_y - 0.006, 0.0095), amber)
 	# Guide rails, carriages, lead screws, motor housings.
