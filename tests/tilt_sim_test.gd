@@ -43,8 +43,9 @@ func _boards() -> void:
 					if h.distance_to(a.holes[j]) < 0.05:
 						_fail("seed %d board %d: holes %d and %d overlap" % [s, b, i, j])
 			var mm := a.holes_mm()
+			var rads := a.rads_mm()
 			for k in range(TiltBoard.TARGETS):
-				if not TiltBoard.reach(mm, k).ok:
+				if not TiltBoard.reach(mm, rads, k).ok:
 					_fail("seed %d board %d: target %d unreachable" % [s, b, k + 1])
 	print("[tilt-test] boards: %d built, %.1f holes each, %d plain holes taken out for reachability, %.1f ms each" % [
 		n, float(holes) / n, cleared, float(Time.get_ticks_msec() - t0) / n])

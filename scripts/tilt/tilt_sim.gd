@@ -12,8 +12,13 @@ extends RefCounted
 ##   accelerates at 5/7·g·sin(θ). The rod's own vertical acceleration under
 ##   the ball adds to g (lifting hard presses the ball on, dropping lightens it).
 ## - Rolling resistance and a little air drag; the side walls bounce it back.
-## - Over a hole's rim the ball dips toward the hole (a pull along the rod);
-##   once its centre is inside the capture ring it falls in.
+## - Over a hole the ball tips into it: the board no longer holds it up
+##   behind its centre, and the rim edge it now rests on pushes it toward
+##   the hole's middle. Pressed onto the board by g·sin(LEAN), a ball whose
+##   centre is e inside the rim feels g·sin(LEAN)·e/sqrt(r² - e²) toward the
+##   hole's centre (r: the ball's radius); the part along the rod rolls it.
+##   Nothing pulls before its centre is over the hole, and once it is
+##   CAPTURE_IN inside the rim it drops in.
 ## - A sunk ball returns along the tray under the playfield while both
 ##   motors run the rod back down, then rolls in from the left feeder.
 ##
@@ -26,7 +31,8 @@ enum Ball { ON_BAR, SINKING, RETURNING, OVER }
 const W := 0.46
 const H := 0.96
 const BALL_R := 0.0127
-const HOLE_R := 0.017
+## A target hole's radius (plain holes are 17-21 mm: TiltBoard.radii).
+const HOLE_R := 0.016
 const ROD_R := 0.004
 const BAR_MIN := 0.03
 const BAR_MAX := 0.93
@@ -40,11 +46,14 @@ const ROLL := 5.0 / 7.0
 const ROLL_DRAG := 0.035
 const AIR := 0.12
 const WALL_E := 0.32
-## The ball falls in once its centre is this close to a hole's centre.
-const CAPTURE := HOLE_R - 0.3 * BALL_R
-## Over the rim (from CAPTURE out to RIM) the ball dips toward the hole.
-const RIM := HOLE_R + 0.15 * BALL_R
-const RIM_PULL := 2.2
+## The ball falls in once its centre is this far inside a hole's rim. It
+## only takes a little: tipping back into the hole, it rolls off the back
+## of the rod (which sits in front of the board), and nothing then holds it.
+const CAPTURE_IN := 0.15 * BALL_R
+## The rims are turned with a small bevel: the tip starts this far out.
+const RIM_OUT := 0.0005
+## Gravity pressing the ball onto the leaning board: g·sin(LEAN).
+const G_NORMAL := 2.373
 const SINK_TIME := 0.42
 ## The ball's trip down the return tray before it can roll in again.
 const RETURN_TIME := 1.3
@@ -215,26 +224,31 @@ func _roll(dt: float) -> void:
 	rim_depth = 0.0
 	rim_hole = -1
 	var holes := board.holes
+	var radii := board.radii
 	for i in range(holes.size()):
 		var h := holes[i]
+		var rim := radii[i] + RIM_OUT
 		var dy := h.y - c.y
-		if dy > RIM or dy < -RIM:
+		if dy > rim or dy < -rim:
 			continue
 		var dx := h.x - c.x
-		if dx > RIM or dx < -RIM:
+		if dx > rim or dx < -rim:
 			continue
 		var dist := sqrt(dx * dx + dy * dy)
-		if dist < CAPTURE:
+		var capture := radii[i] - CAPTURE_IN
+		if dist < capture:
 			_capture(i)
 			return
-		if dist < RIM:
-			var depth := (RIM - dist) / (RIM - CAPTURE)
-			a += RIM_PULL * depth * Vector2(dx, dy).dot(tangent) / maxf(dist, 0.0001)
+		if dist < rim:
+			var depth := (rim - dist) / (rim - capture)
+			var e := rim - dist
+			var pull := G_NORMAL * e / sqrt(BALL_R * BALL_R - e * e)
+			a += pull * Vector2(dx, dy).dot(tangent) / maxf(dist, 0.0001)
 			if depth > rim_depth:
 				rim_depth = depth
 				rim_hole = i
 	# Rolling resistance (more while dipped into a rim) and air.
-	var drag := ROLL_DRAG * (1.0 + 2.0 * rim_depth)
+	var drag := ROLL_DRAG * (1.0 + 1.5 * rim_depth)
 	if absf(vs) < 0.004 and absf(a) <= drag * g / G_PLANE * 1.2:
 		vs = 0.0
 	else:
