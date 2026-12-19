@@ -137,9 +137,13 @@ func _laps_for(id: String) -> int:
 	var d := TrackDefs.find(id)
 	return int(d.get("laps", 3))
 
-func _pick_cup(first: String) -> Array:
+## Four tracks for a cup, `first` first (a built-in one); never opening on
+## `avoid` (the track a finished cup just ended on).
+func _pick_cup(first: String, avoid := "") -> Array:
 	var ids: Array = TrackDefs.ids()
 	ids.shuffle()
+	if ids.size() > 1 and ids[0] == avoid:
+		ids.append(ids.pop_front())
 	var out: Array = []
 	var f := TrackDefs.resolve(first)
 	if not f.begins_with("random") and not f.begins_with("daily"):
@@ -825,7 +829,7 @@ func _next_cup_round() -> void:
 		round = 1
 		for r: Rec in players.values():
 			r.cup = 0
-		cup_tracks = _pick_cup(TrackDefs.RANDOM)
+		cup_tracks = _pick_cup(TrackDefs.RANDOM, track_id)
 	else:
 		round += 1
 	_change_track(str(cup_tracks[(round - 1) % cup_tracks.size()]))

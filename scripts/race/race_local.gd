@@ -52,6 +52,7 @@ var split_until := 0.0
 var last_lap := 0.0
 var finished_text := ""
 var medal_got := -1
+var rocket_beep := 0.0
 var _held := {}
 
 func _init(p_slot := 0, p_device := "") -> void:

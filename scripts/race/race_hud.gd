@@ -16,6 +16,7 @@ var race: Node  # race.gd
 var _canvas: HudCanvas
 var _pause: Control
 var _pause_first: Button
+var _pause_trial: Button
 var _heavy: Font
 var _bold: Font
 var _t := 0.0
@@ -208,7 +209,7 @@ func _build_pause() -> void:
 	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(note)
 	_pause_first = _pause_button(v, "RESUME", toggle_pause)
-	_pause_button(v, "RESTART LAP (TIME TRIAL)", func() -> void:
+	_pause_trial = _pause_button(v, "RESTART LAP", func() -> void:
 		toggle_pause()
 		race.restart_trial())
 	_pause_button(v, "INVITE STEAM FRIENDS", func() -> void: Net.invite_friends())
@@ -247,6 +248,7 @@ func toggle_pause() -> void:
 	race.paused = _pause.visible
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if _pause.visible and not Pad.using_pad else Input.MOUSE_MODE_HIDDEN
 	if _pause.visible:
+		_pause_trial.visible = race.mode == "trial"
 		_pause.reset_size()
 		_pause.position = (_canvas.size - _pause.size) * 0.5
 		_pause_first.grab_focus()
@@ -271,9 +273,35 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event is InputEventMouseMotion:
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
+## The rocket hunting this player's car (its position), or null.
+func rocket_on(lv: RaceLocal) -> Variant:
+	if lv == null or lv.car == null or race.items == null:
+		return null
+	var best: Variant = null
+	var best_d := INF
+	for fid: int in race.items.rockets:
+		var rk: Dictionary = race.items.rockets[fid]
+		if int(rk.target) != lv.car.id:
+			continue
+		var d: float = (rk.pos as Vector2).distance_to(lv.car.position)
+		if d < best_d:
+			best_d = d
+			best = rk.pos
+	return best
+
 func _process(delta: float) -> void:
 	_t += delta
 	for lv: RaceLocal in race.locals:
+		# Incoming rocket: a quickening beep (time to fire a shield).
+		var rk: Variant = rocket_on(lv)
+		if rk != null:
+			lv.rocket_beep -= delta
+			if lv.rocket_beep <= 0.0:
+				var d: float = (rk as Vector2).distance_to(lv.car.position)
+				lv.rocket_beep = clampf(d / 1800.0, 0.09, 0.4)
+				Audio.flat("race_beep_low", -10.0, 0.0, 1.9)
+		else:
+			lv.rocket_beep = 0.0
 		if lv.roll_until > _t:
 			lv.roll_tick -= delta
 			if lv.roll_tick <= 0.0:
@@ -364,6 +392,7 @@ class HudCanvas extends Control:
 				var who := target.pname if target != null else "?"
 				var hint := "   ◂ ▸ switch" if not split else ""
 				_text("SPECTATING %s%s" % [who.to_upper(), hint], Vector2(0, sz.y - 40), 18, UiTheme.MUTED, false, HORIZONTAL_ALIGNMENT_CENTER, sz.x)
+			_draw_rocket_warning(sz)
 			_draw_bigs(sz)
 		if pane:
 			return
@@ -639,6 +668,28 @@ class HudCanvas extends Control:
 		_text(name.to_upper(), Vector2(0, c.y + 92), 30, Color.WHITE, true, HORIZONTAL_ALIGNMENT_CENTER, sz.x)
 		_text(hud._laps_text(), Vector2(0, c.y + 122), 18, UiTheme.MUTED, false, HORIZONTAL_ALIGNMENT_CENTER, sz.x)
 
+	## "ROCKET!" over the car's side of the screen, with an arrow toward it.
+	func _draw_rocket_warning(sz: Vector2) -> void:
+		var rk: Variant = hud.rocket_on(lv)
+		if rk == null or not hud.race.racing_now():
+			return
+		var car: RaceCar = lv.car
+		var dir := ((rk as Vector2) - car.position).normalized()
+		var flash := 0.55 + 0.45 * sin(hud._t * 16.0)
+		var c := Vector2(sz.x * 0.5, sz.y * 0.62)
+		var col := Color(UiTheme.ACCENT, flash)
+		_text("ROCKET!", Vector2(0, c.y), 30, col, true, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 6)
+		# A slim pointer circling the text, on the rocket's side.
+		var mid := c + Vector2(0, -12)
+		var tip := mid + Vector2(dir.x * 120.0, dir.y * 62.0) + dir * 16.0
+		var side := Vector2(-dir.y, dir.x)
+		var back := tip - dir * 30.0
+		draw_colored_polygon(PackedVector2Array([tip, back + side * 9.0, back + dir * 6.0, back - side * 9.0]), Color(0, 0, 0, 0.7))
+		draw_colored_polygon(PackedVector2Array([tip - dir * 3.0, back + side * 7.0 + dir * 2.0, back + dir * 7.0, back - side * 7.0 + dir * 2.0]), UiTheme.ACCENT.lightened(0.15))
+		var key := lv.label("item")
+		if car.item == RaceItems.SHIELD and key != "":
+			_text("%s  SHIELD UP" % key, Vector2(0, c.y + 28), 16, Color(RaceItems.COLORS[RaceItems.SHIELD], flash), true, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 4)
+
 	func _draw_bigs(sz: Vector2) -> void:
 		var y := sz.y * 0.42
 		for e: Array in lv.bigs:
@@ -731,8 +782,9 @@ class HudCanvas extends Control:
 		var total := opts.size() * cw + (opts.size() - 1) * gap
 		var x0 := (sz.x - total) * 0.5
 		var y0 := sz.y * 0.5 - ch * 0.5 + 20
+		draw_rect(Rect2(0, y0 - 96, sz.x, ch + 130), Color(0.02, 0.03, 0.05, 0.62))
 		_text("VOTE FOR THE NEXT TRACK", Vector2(0, y0 - 40), 32, Color.WHITE, true, HORIZONTAL_ALIGNMENT_CENTER, sz.x)
-		_text("1-4, click, or ◂ ▸   ·   %d s" % int(ceil(race.phase_left)), Vector2(0, y0 - 12), 15, UiTheme.MUTED, false, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 0)
+		_text("1-4, click, or ◂ ▸   ·   %d s" % int(ceil(race.phase_left)), Vector2(0, y0 - 12), 15, Color("#c3c9d4"), false, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 3)
 		var counts := {}
 		for id: int in hud._votes:
 			var o := int(hud._votes[id])

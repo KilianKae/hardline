@@ -377,6 +377,7 @@ func _physics_process(delta: float) -> void:
 			var g: Array = track.grid(_grid_slot(car.id))
 			car.st.pos = g[0]
 			car.st.rot = g[1]
+			car.st.vel = Vector2.ZERO
 			car.position = g[0]
 	_state_in -= delta
 	if _state_in <= 0.0:
