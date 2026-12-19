@@ -5,8 +5,10 @@ extends RefCounted
 ## it leans back against the playfield. Units are metres and seconds.
 ##
 ## The physics, step by step (240 Hz):
-## - Each motor follows its stick with a short spin-up (MOTOR_ACCEL) up to
-##   MOTOR_SPEED; the rod's ends may differ by at most MAX_DIFF (its pivots).
+## - Each motor follows its stick with a very short spin-up (MOTOR_ACCEL)
+##   up to MOTOR_SPEED, and stops quicker still (MOTOR_BRAKE: a geared DC
+##   motor's gearbox holds the load); the rod's ends may differ by at most
+##   MAX_DIFF (its pivots).
 ## - The playfield leans back LEAN from vertical, so gravity in its plane is
 ##   g·cos(LEAN). A solid ball rolling without slipping on the tilted rod
 ##   accelerates at 5/7·g·sin(θ). The rod's own vertical acceleration under
@@ -38,7 +40,12 @@ const BAR_MIN := 0.03
 const BAR_MAX := 0.93
 const MAX_DIFF := 0.2
 const MOTOR_SPEED := 0.17
-const MOTOR_ACCEL := 2.4
+## Geared DC motors: up to speed in about 20 ms, stopped in about 14 ms (the
+## gearbox holds the load). Crisp motors matter for the keyboard, whose keys
+## are on/off like the real machine's microswitch sticks: with a soft 70 ms
+## spin-up, a key-driven player missed 8 times as often (docs/playtest).
+const MOTOR_ACCEL := 8.0
+const MOTOR_BRAKE := 12.0
 ## Playfield lean back from vertical (14°), and gravity in its plane.
 const LEAN := 0.2443
 const G_PLANE := 9.519
@@ -203,8 +210,8 @@ func _tick(dt: float, in_l: float, in_r: float) -> void:
 func _motors(dt: float, in_l: float, in_r: float) -> void:
 	var old_l := v_left
 	var old_r := v_right
-	v_left = move_toward(v_left, in_l * MOTOR_SPEED, MOTOR_ACCEL * dt)
-	v_right = move_toward(v_right, in_r * MOTOR_SPEED, MOTOR_ACCEL * dt)
+	v_left = _motor_toward(v_left, in_l * MOTOR_SPEED, dt)
+	v_right = _motor_toward(v_right, in_r * MOTOR_SPEED, dt)
 	var nl := left + v_left * dt
 	var nr := right + v_right * dt
 	if nl < BAR_MIN or nl > BAR_MAX:
@@ -226,6 +233,16 @@ func _motors(dt: float, in_l: float, in_r: float) -> void:
 	_a_right = (v_right - old_r) / dt
 	left = nl
 	right = nr
+
+## Spin up at MOTOR_ACCEL; slow down (or reverse through zero) at MOTOR_BRAKE.
+static func _motor_toward(v: float, want: float, dt: float) -> float:
+	var slowing := absf(want) < absf(v) or signf(want) != signf(v)
+	if slowing and v != 0.0:
+		var stopped := move_toward(v, 0.0 if signf(want) != signf(v) else want, MOTOR_BRAKE * dt)
+		if stopped != 0.0 or signf(want) == signf(v):
+			return stopped
+		return move_toward(0.0, want, MOTOR_ACCEL * dt)
+	return move_toward(v, want, MOTOR_ACCEL * dt)
 
 func _roll(dt: float) -> void:
 	var d := right - left
