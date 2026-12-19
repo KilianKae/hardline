@@ -40,12 +40,14 @@ const BAR_MIN := 0.03
 const BAR_MAX := 0.93
 const MAX_DIFF := 0.2
 const MOTOR_SPEED := 0.17
-## Geared DC motors: up to speed in about 20 ms, stopped in about 14 ms (the
-## gearbox holds the load). Crisp motors matter for the keyboard, whose keys
-## are on/off like the real machine's microswitch sticks: with a soft 70 ms
-## spin-up, a key-driven player missed 8 times as often (docs/playtest).
+## Geared DC motors: up to speed in about 20 ms, stopped in about 19 ms (the
+## gearbox holds the load). The brake stays just under gravity along the
+## board (G_PLANE), so stopping a lift never throws the ball off the rod.
+## Crisp motors matter for the keyboard, whose keys are on/off like the real
+## machine's microswitch sticks: with a soft 70 ms spin-up, a key-driven
+## player missed 8 times as often (docs/playtest/tiltline.md).
 const MOTOR_ACCEL := 8.0
-const MOTOR_BRAKE := 12.0
+const MOTOR_BRAKE := 9.0
 ## Playfield lean back from vertical (14°), and gravity in its plane.
 const LEAN := 0.2443
 const G_PLANE := 9.519

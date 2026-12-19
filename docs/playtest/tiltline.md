@@ -93,9 +93,10 @@ results are quoted here.
   the real machine's microswitch sticks. Driving the hard bot's wishes through on/off keys gave
   67 misses in 80 stars at a 70 ms rhythm, and 138 at 100 ms. A softer start was worse (175 at
   1.0 m/s²), because on/off control needs the slope to reverse quickly.
-- **Changed:** geared DC motors are up to speed in about 20 ms and stop in about 14 ms (8 and
-  12 m/s²).
-- **Evidence:** 8 misses in 80 stars at 70 ms, and 21 at 100 ms. The analog bots are unchanged.
+- **Changed:** geared DC motors are up to speed in about 20 ms and stop in about 19 ms (8 and
+  9 m/s²). The brake stays just under gravity along the board (9.52 m/s²); at 12 a stop would
+  really throw the ball off the rod.
+- **Evidence:** 5 misses in 80 stars at 70 ms, and 30 at 100 ms. The analog bots are unchanged.
   A 60 ms tap moves one rod end about 1 cm.
 
 ### 8. Scoring had little tension at the top of the board

@@ -757,7 +757,7 @@ it copies no existing machine's art or layouts.
   numbered stars that light up in order, and the lit one is your target. Every other hole
   swallows the ball.
 - **Physics** (`TiltSim`, 240 Hz substeps, metres): each motor is a geared DC motor (17 cm/s,
-  up to speed in ~20 ms, stopped in ~14 ms), and the two ends can differ by at most 20 cm. The
+  up to speed in ~20 ms, stopped in ~19 ms), and the two ends can differ by at most 20 cm. The
   ball rolls as a solid sphere (5/7 · g · sin θ along the rod), and the rod's own acceleration
   feeds in. It has rolling and air drag and bounces off the side walls. Once its centre is over
   a hole it tips in (pushed toward the hole's middle by g · sin(lean) · e/√(r²−e²)), and 1.9 mm
