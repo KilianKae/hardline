@@ -32,6 +32,11 @@ const LAYOUTS := {2: [0, 2], 3: [0, 1, 2], 4: [0, 1, 2, 3]}
 const BOT_NAMES := ["Flint", "Moss", "Cobble", "Slate", "Basalt", "Quartz", "Ember", "Gravel", "Shale", "Onyx", "Tuff", "Marble"]
 ## Slack on a reported ward move (network jitter), radians.
 const MOVE_SLACK := 0.06
+## A remote player's grace (KeepSim.Seat.grace): their round trip plus the
+## client's draw delay (keep.gd INTERP) and half a report interval, capped.
+const GRACE_BASE := 0.06 + 1.0 / 60.0
+const GRACE_MAX := 0.22
+const GRACE_EVERY := 0.5
 
 class Rec:
 	var id := 0
@@ -69,6 +74,7 @@ var _snap_in := 0.0
 var _flow_in := 0.0
 var _rng := RandomNumberGenerator.new()
 var _join_order := 0
+var _grace_in := 0.0
 var stats := {"rounds": 0, "matches": 0, "kos": 0, "bricks": 0, "catches": 0, "powers": 0, "rejected": 0}
 
 func _init(k: Node) -> void:
@@ -183,6 +189,7 @@ func _remove(id: int) -> void:
 		seat_ids[rec.seat] = 0
 		ai.erase(rec.seat)
 		sim.seats[rec.seat].remote = false
+		sim.seats[rec.seat].grace = 0.0
 	if rec.bot or rec.local:
 		Net.remove_bot(id)
 	Net.broadcast([Proto.LEFT, id])
@@ -267,6 +274,7 @@ func _take_seat(rec: Rec, seat: int) -> void:
 	rec.seat = seat
 	seat_ids[seat] = rec.id
 	sim.seats[seat].remote = not rec.bot and not rec.local
+	sim.seats[seat].grace = _grace_of(rec) if sim.seats[seat].remote else 0.0
 	sim.seats[seat].move = 0.0
 	sim.seats[seat].hold = false
 	rec.off = sim.seats[seat].off
@@ -296,6 +304,7 @@ func _arrange() -> void:
 	for s: KeepSim.Seat in sim.seats:
 		if seat_ids[s.index] == 0:
 			s.remote = false
+			s.grace = 0.0
 
 ## Warm-up: everyone already sits at a keep and can slide the ward.
 func _seat_warmup() -> void:
@@ -356,7 +365,23 @@ func _on_state(from: int, msg: Array) -> void:
 
 # --- Tick ----------------------------------------------------------------------------
 
+## How long a spark that slipped past this remote player's ward waits for a
+## late report (their lag as seen from here).
+func _grace_of(rec: Rec) -> float:
+	var rtt := -1.0
+	if Net.transport != null and Net.transport.has_method("rtt"):
+		rtt = float(Net.transport.call("rtt", rec.id))
+	if rtt < 0.0:
+		rtt = 0.02
+	return clampf(rtt + GRACE_BASE, 0.0, GRACE_MAX)
+
 func tick(dt: float) -> void:
+	_grace_in -= dt
+	if _grace_in <= 0.0:
+		_grace_in = GRACE_EVERY
+		for r: Rec in players.values():
+			if r.seat >= 0 and sim.seats[r.seat].remote:
+				sim.seats[r.seat].grace = _grace_of(r)
 	for seat: int in ai:
 		(ai[seat] as KeepBot).think(sim, dt)
 	sim.step(dt)
@@ -447,7 +472,11 @@ func _start_round() -> void:
 	left = COUNTDOWN_TIME
 	_send_setup()
 	_send_flow()
-	print("[keep-host] round %d of match %d (best of %d): %d keeps" % [round, match_no, best_of, active.size()])
+	var lag := ""
+	for i: int in active:
+		if sim.seats[i].grace > 0.0:
+			lag += " %d:%.0fms" % [i, sim.seats[i].grace * 1000.0]
+	print("[keep-host] round %d of match %d (best of %d): %d keeps%s" % [round, match_no, best_of, active.size(), " (remote ward grace%s)" % lag if lag != "" else ""])
 
 func _round_over() -> void:
 	stats.rounds += 1
@@ -513,7 +542,7 @@ func view_rows() -> Array:
 		seats.append([s.off, s.bricks, f, sim.ward_mul(s.index), s.aim, s.catch_cd])
 	var balls: Array = []
 	for b: KeepSim.Ball in sim.balls:
-		balls.append([b.id, b.pos, b.vel, b.held_by, b.last, b.wait])
+		balls.append([b.id, b.pos, b.vel, b.held_by, b.last, b.wait, b.pierce])
 	var orb: Array = [sim.orb_kind, sim.orb_pos, sim.orb_left]
 	return [seats, balls, orb]
 
@@ -527,5 +556,9 @@ func summary() -> String:
 	var rej := 0
 	for r: Rec in players.values():
 		rej += r.rejected
-	return "matches %d rounds %d kos %d bricks %d catches %d powers %d rejected %d players %d" % [
-		stats.matches, stats.rounds, stats.kos, stats.bricks, stats.catches, stats.powers, rej, players.size()]
+	var grace := ""
+	for s: KeepSim.Seat in sim.seats:
+		if s.grace > 0.0:
+			grace += " %d:%.0fms" % [s.index, s.grace * 1000.0]
+	return "matches %d rounds %d kos %d bricks %d catches %d powers %d rejected %d players %d saves %d grace%s" % [
+		stats.matches, stats.rounds, stats.kos, stats.bricks, stats.catches, stats.powers, rej, players.size(), sim.saves, grace if grace != "" else " none"]

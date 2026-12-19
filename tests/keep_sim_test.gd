@@ -3,7 +3,11 @@ extends SceneTree
 ##   - geometry: the closest point on a brick or ward, chord directions
 ##   - sparks never tunnel through a ward, even at top speed
 ##   - a spark on a heart knocks the keep out and seals its corner
-##   - catch and release: a held spark leaves where the player aims, faster
+##   - catch and release: a held spark leaves where the player aims, faster;
+##     a catch pressed just after the bounce still catches
+##   - a ward blocks only from the front: a spark behind it flies out
+##   - a power shot breaks through a brick; breach detection
+##   - a remote ward's grace: a late report saves a spark, or it goes through
 ##   - power-ups: Wide Ward and Mend
 ##   - whole bot rounds for 2, 3 and 4 keeps at every skill: each ends with
 ##     one winner well before the hard cap, sparks stay in the courtyard,
@@ -21,6 +25,10 @@ func _init() -> void:
 	_no_tunnel()
 	_knockout()
 	_catch_release()
+	_late_catch()
+	_one_way()
+	_pierce_and_breach()
+	_grace()
 	_powers()
 	_bot_rounds()
 	_proto()
@@ -161,6 +169,142 @@ func _catch_release() -> void:
 	for f in range(int((KeepSim.HOLD_MAX + 1.5) * 60.0)):
 		sim.step(DT)
 	_check(b.held_by < 0, "a held spark lets go by itself")
+
+func _late_catch() -> void:
+	var sim := KeepSim.new(12)
+	sim.powerups = false
+	sim.start_round([0, 2])
+	sim.running = true
+	sim.balls.clear()
+	var s := sim.seats[0]
+	var a := sim.ward_angle(0)
+	var b := KeepSim.Ball.new()
+	b.pos = Vector2.from_angle(a) * 330.0
+	b.vel = -Vector2.from_angle(a) * 420.0
+	sim.balls.append(b)
+	var bounced := -1.0
+	for f in range(60):
+		sim.step(DT)
+		if bounced < 0.0 and b.vel.dot(Vector2.from_angle(a)) > 0.0:
+			bounced = sim.time
+		if bounced >= 0.0 and sim.time - bounced > 0.08:
+			break
+	_check(bounced >= 0.0 and b.held_by < 0, "the spark bounced off the ward (not held)")
+	s.hold = true
+	sim.step(DT)
+	_check(b.held_by == 0, "a catch pressed 0.08 s after the bounce still catches it")
+	# Too late: no catch.
+	var sim2 := KeepSim.new(13)
+	sim2.powerups = false
+	sim2.start_round([0, 2])
+	sim2.running = true
+	sim2.balls.clear()
+	var b2 := KeepSim.Ball.new()
+	b2.pos = Vector2.from_angle(a) * 330.0
+	b2.vel = -Vector2.from_angle(a) * 420.0
+	sim2.balls.append(b2)
+	for f in range(int(0.2 / DT) + int(0.45 / DT)):
+		sim2.step(DT)
+	sim2.seats[0].hold = true
+	sim2.step(DT)
+	_check(b2.held_by < 0, "a catch pressed long after the bounce does not")
+
+func _one_way() -> void:
+	var sim := KeepSim.new(14)
+	sim.powerups = false
+	sim.start_round([0, 2])
+	sim.running = true
+	sim.balls.clear()
+	var a := sim.ward_angle(0)
+	var b := KeepSim.Ball.new()
+	b.pos = Vector2.from_angle(a) * 215.0
+	b.vel = Vector2.from_angle(a) * 420.0
+	b.last = 2
+	sim.balls.append(b)
+	for f in range(30):
+		sim.step(DT)
+	_check(b.pos.length() > KeepSim.WARD_R + 40.0, "a spark behind a ward flies out through it (r %.0f)" % b.pos.length())
+	_check(b.last == 2, "passing out through a ward does not change who hit it last")
+
+func _pierce_and_breach() -> void:
+	_check(not KeepSim.breached(KeepSim.full_bricks()), "a full keep is not breached")
+	# Open a column: the middle brick of every ring.
+	var open := KeepSim.full_bricks()
+	for ring in range(KeepSim.RINGS.size()):
+		open &= ~(1 << KeepSim.brick_bit(ring, int(KeepSim.RINGS[ring][2]) / 2))
+	_check(KeepSim.breached(open), "a keep with a column cleared is breached")
+	var one := KeepSim.full_bricks() & ~(1 << KeepSim.brick_bit(2, 3))
+	_check(not KeepSim.breached(one), "one missing outer brick is no breach")
+	var sim := KeepSim.new(15)
+	sim.powerups = false
+	sim.start_round([0, 2])
+	sim.running = true
+	sim.balls.clear()
+	sim.seats[0].off = sim.off_limit(0)  # ward out of the way
+	var b := KeepSim.Ball.new()
+	var dir := Vector2.from_angle(KeepSim.mid_angle(0) - 0.35)
+	b.pos = dir * 300.0
+	b.vel = -dir * 500.0
+	b.pierce = 1
+	b.last = 2
+	sim.balls.append(b)
+	for f in range(40):
+		sim.step(DT)
+	var lost := KeepSim.brick_count() - KeepSim._bits(sim.seats[0].bricks)
+	_check(lost == 2, "a power shot breaks through one brick and smashes the next (%d lost)" % lost)
+	_check(sim.seats[0].alive, "...and the heart stands")
+
+## Seat 0 plays from far away: its ward reports come late, so a spark that
+## slips past waits for them.
+func _grace() -> void:
+	for save in [true, false]:
+		var sim := KeepSim.new(16)
+		sim.powerups = false
+		sim.start_round([0, 2])
+		sim.running = true
+		sim.balls.clear()
+		var s := sim.seats[0]
+		s.remote = true
+		s.grace = 0.12
+		s.off = sim.off_limit(0)
+		var target := KeepSim.mid_angle(0) - 0.3
+		var b := KeepSim.Ball.new()
+		b.pos = Vector2.from_angle(target) * 360.0
+		b.vel = -Vector2.from_angle(target) * 480.0
+		b.last = 2
+		sim.balls.append(b)
+		var waited := 0.0
+		var moved := false
+		for f in range(90):
+			sim.step(DT)
+			if b.pend:
+				waited += DT
+				if save and waited > 0.05 and not moved:
+					s.off = target - KeepSim.mid_angle(0)  # the late report
+					moved = true
+		var lost := KeepSim.brick_count() - KeepSim._bits(s.bricks)
+		if save:
+			_check(sim.saves == 1 and lost == 0, "a late report saves the spark (saves %d, bricks lost %d)" % [sim.saves, lost])
+			_check(b.pos.length() > 320.0 and b.last == 0, "...and it bounces off as a ward hit")
+		else:
+			_check(waited > 0.1 and waited < 0.15, "a missed spark waits the grace at the ward line (%.2f s)" % waited)
+			_check(sim.saves == 0 and lost >= 1, "...then goes through and smashes a brick (lost %d)" % lost)
+	# No grace (local players, bots): never waits.
+	var sim3 := KeepSim.new(17)
+	sim3.powerups = false
+	sim3.start_round([0, 2])
+	sim3.running = true
+	sim3.balls.clear()
+	sim3.seats[0].off = sim3.off_limit(0)
+	var b3 := KeepSim.Ball.new()
+	b3.pos = Vector2.from_angle(KeepSim.mid_angle(0) - 0.3) * 360.0
+	b3.vel = -Vector2.from_angle(KeepSim.mid_angle(0) - 0.3) * 480.0
+	sim3.balls.append(b3)
+	var ever := false
+	for f in range(60):
+		sim3.step(DT)
+		ever = ever or b3.pend
+	_check(not ever, "a ward without grace never holds a spark")
 
 func _powers() -> void:
 	var sim := KeepSim.new(5)

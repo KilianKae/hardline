@@ -240,6 +240,7 @@ func _mirror_sim() -> KeepSim:
 		ball.held_by = int(b[3])
 		ball.last = int(b[4])
 		ball.wait = float(b[5])
+		ball.pierce = int(b[6]) if b.size() > 6 else 0
 		sim.balls.append(ball)
 	return sim
 

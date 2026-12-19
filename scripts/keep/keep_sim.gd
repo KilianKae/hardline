@@ -11,9 +11,14 @@ extends RefCounted
 ## World units are pixels; the courtyard is SIZE x SIZE with seat 0 in the
 ## top-left corner and the others clockwise (y down).
 ##
-## Rounds cannot stall: sparks speed up all round, a second spark joins at
-## 25 s and a third at 55 s, from 80 s the keeps crumble a brick at a time,
-## and from 95 s the wards shrink.
+## A ward only blocks from the front: a spark that slips past it breaks a
+## brick and flies back out, so the bricks are each keep's health.
+##
+## Rounds cannot stall, and they end on play rather than the clock: sparks
+## speed up all round, a second spark joins at 12 s and a third at 28 s;
+## from 35 s they burn hot (a miss breaks through a brick: two lost), with
+## three or four keeps a fourth spark joins at 48 s, from 65 s the wards
+## shrink, and only from 100 s do the keeps crumble a brick at a time.
 
 const SIZE := 1000.0
 const SEATS := 4
@@ -30,16 +35,21 @@ const WARD_LEN := 112.0
 const WARD_SPEED := 2.7
 const BALL_R := 9.0
 const BASE_SPEED := 420.0
-const SPEED_RAMP := 0.008
+const SPEED_RAMP := 0.012
 const MAX_SPEED_MUL := 1.85
 ## A released (caught) spark leaves this much faster.
 const RELEASE_BOOST := 1.18
 ## Max deflection off the ward's normal at its very end.
 const DEFLECT := deg_to_rad(58.0)
-const MULTI_AT := [25.0, 55.0]
-const CRUMBLE_AT := 80.0
+const MULTI_AT := [12.0, 28.0]
+## A round that starts with three or four keeps gets a fourth spark here.
+const MULTI_BIG_AT := 48.0
+## From here every spark burns hot: it breaks through one brick a pass
+## (a miss costs two), so long rounds end on play, not on the clock.
+const HOT_AT := 35.0
+const CRUMBLE_AT := 100.0
 const CRUMBLE_EVERY := 1.1
-const SHRINK_AT := 95.0
+const SHRINK_AT := 65.0
 const SHRINK_RATE := 0.02
 const SHRINK_MIN := 0.45
 ## A round that somehow outlives this ends on bricks left.
@@ -50,6 +60,10 @@ const RESPAWN_DELAY := 1.4
 const HOLD_MAX := 1.4
 const CATCH_COOLDOWN := 3.0
 const AIM_SPEED := 2.4
+## A catch pressed this late (after the spark already bounced off the ward)
+## still catches it: forgiving for a human, and for the network delay of a
+## remote player's button.
+const CATCH_GRACE := 0.15
 # Power-ups: an orb drifts near the middle; the last ward to touch the spark
 # that flies through it gets the power.
 enum Power { WIDE, MEND }
@@ -62,7 +76,7 @@ const WIDE_TIME := 10.0
 const WIDE_MUL := 1.55
 const MEND_BRICKS := 4
 
-enum Ev { WALL, WARD, BRICK, HEART, CATCH, RELEASE, LAUNCH, POWER, ORB, MULTI, CRUMBLE, SEALED, SPEED }
+enum Ev { WALL, WARD, BRICK, HEART, CATCH, RELEASE, LAUNCH, POWER, ORB, MULTI, CRUMBLE, SEALED, SPEED, HOT, SHRINK }
 
 class Seat:
 	var index := 0
@@ -75,6 +89,12 @@ class Seat:
 	var move := 0.0
 	## The catch button.
 	var hold := false
+	## The catch button on the previous step (a fresh press may catch late).
+	var was_hold := false
+	## A remote player's lag in seconds (KeepServer sets it): a spark that
+	## misses their ward waits this long at the ward line in case a late
+	## report shows the ward was there in time (favour the defender).
+	var grace := 0.0
 	## A remote player reports `off` itself (the host only checks it).
 	var remote := false
 	var bricks := 0
@@ -101,6 +121,24 @@ class Ball:
 	## Waiting in the middle before launch (seconds left).
 	var wait := 0.0
 	var dead := false
+	## Bricks it may still break through without bouncing (a released
+	## power shot, or any spark once they burn hot), until a ward hits it.
+	var pierce := 0
+	## The ward it last bounced off the front of, and when (a late catch).
+	var bounce_by := -1
+	var bounce_t := -10.0
+	## Its state as it reached the front of a remote player's ward (seat,
+	## time, pos, vel), for that seat's grace.
+	var entry_seat := -1
+	var entry_t := -10.0
+	var entry_pos := Vector2.ZERO
+	var entry_vel := Vector2.ZERO
+	## Waiting at the ward line of entry_seat since pend_t (it missed, but
+	## a late report may still save it).
+	var pend := false
+	var pend_t := 0.0
+	## The seat whose miss is final: no second wait at the same keep.
+	var missed := -1
 
 var seats: Array[Seat] = []
 var balls: Array[Ball] = []
@@ -116,10 +154,14 @@ var orb_kind := -1
 var orb_pos := Vector2.ZERO
 var orb_left := 0.0
 var _next_ball := 1
+## Sparks saved by a remote ward's grace (a late report covered them).
+var saves := 0
 var _outs := 0
 var _crumble_in := 0.0
 var _power_in := POWER_FIRST
 var _multi_done := 0
+## When the extra sparks join this round (MULTI_AT, plus one more for 3-4 keeps).
+var _multi_at: Array = []
 
 func _init(seed_value := 0) -> void:
 	rng.seed = seed_value if seed_value != 0 else randi()
@@ -204,6 +246,9 @@ func off_limit(i: int) -> float:
 func ward_angle(i: int) -> float:
 	return mid_angle(i) + seats[i].off
 
+func hot() -> bool:
+	return time >= HOT_AT
+
 func speed() -> float:
 	return BASE_SPEED * minf(1.0 + SPEED_RAMP * time, MAX_SPEED_MUL)
 
@@ -246,6 +291,9 @@ func start_round(active: Array) -> void:
 	_outs = 0
 	_next_ball = 1
 	_multi_done = 0
+	_multi_at = MULTI_AT.duplicate()
+	if active.size() >= 3:
+		_multi_at.append(MULTI_BIG_AT)
 	_crumble_in = 0.0
 	_power_in = POWER_FIRST
 	orb_kind = -1
@@ -291,6 +339,7 @@ func _launch(b: Ball) -> void:
 	aim = aim.rotated(rng.randf_range(-0.42, 0.42))
 	b.vel = aim * speed()
 	b.last = -1
+	b.pierce = 1 if hot() else 0
 	_event(Ev.LAUNCH, -1, b.id, b.pos)
 
 func _event(kind: int, seat: int, arg: int, pos: Vector2) -> void:
@@ -313,6 +362,7 @@ func step(dt: float) -> void:
 		s.catch_cd = maxf(0.0, s.catch_cd - dt)
 	_pace(dt)
 	_power_tick(dt)
+	_late_catch()
 	var sp := speed()
 	for b: Ball in balls.duplicate():
 		if b.dead:
@@ -325,6 +375,10 @@ func step(dt: float) -> void:
 		if b.held_by >= 0:
 			_hold_tick(b, dt)
 			continue
+		if b.pend:
+			_pend_tick(b)
+			if b.pend or b.dead:
+				continue
 		b.vel = b.vel.normalized() * maxf(sp, b.vel.length() * 0.995)
 		var dist := b.vel.length() * dt
 		var steps := maxi(1, ceili(dist / 4.0))
@@ -332,7 +386,7 @@ func step(dt: float) -> void:
 		for k in range(steps):
 			b.pos += b.vel * h
 			_collide(b)
-			if b.dead or b.held_by >= 0:
+			if b.dead or b.held_by >= 0 or b.pend:
 				break
 	balls = balls.filter(func(b: Ball) -> bool: return not b.dead)
 	_keep_ball_count()
@@ -354,11 +408,39 @@ func _move_wards(dt: float) -> void:
 		if dt > 0.0:
 			s.vel = lerpf(s.vel, (s.off - before) / dt, 0.5)
 
-## More sparks, then crumbling keeps, as the round goes on.
+## A catch pressed just after a spark bounced off the ward's front pulls it
+## back onto the ward.
+func _late_catch() -> void:
+	for s: Seat in seats:
+		var pressed := s.hold and not s.was_hold
+		s.was_hold = s.hold
+		if not pressed or not s.alive or s.catch_cd > 0.0 or _holding(s.index):
+			continue
+		for b: Ball in balls:
+			if b.dead or b.held_by >= 0 or b.bounce_by != s.index or time - b.bounce_t > CATCH_GRACE:
+				continue
+			var c := corner(s.index)
+			var a := ward_angle(s.index)
+			var half := ward_half(s.index)
+			b.held_by = s.index
+			b.hold_t = 0.0
+			b.hold_off = clampf(angle_difference(a, (b.pos - c).angle()), -half, half)
+			b.bounce_by = -1
+			s.aim = 0.0
+			b.pos = c + Vector2.from_angle(a + b.hold_off) * (WARD_R + WARD_T * 0.5 + BALL_R + 1.0)
+			_event(Ev.CATCH, s.index, b.id, b.pos)
+			break
+
+## More sparks, hot sparks, shrinking wards, then crumbling keeps, as the
+## round goes on.
 func _pace(dt: float) -> void:
-	while _multi_done < MULTI_AT.size() and time >= float(MULTI_AT[_multi_done]):
+	while _multi_done < _multi_at.size() and time >= float(_multi_at[_multi_done]):
 		_multi_done += 1
 		_event(Ev.MULTI, -1, _multi_done + 1, Vector2(SIZE, SIZE) * 0.5)
+	if time >= HOT_AT and time - dt < HOT_AT:
+		_event(Ev.HOT, -1, 0, Vector2(SIZE, SIZE) * 0.5)
+	if time >= SHRINK_AT and time - dt < SHRINK_AT:
+		_event(Ev.SHRINK, -1, 0, Vector2(SIZE, SIZE) * 0.5)
 	if time >= CRUMBLE_AT:
 		_crumble_in -= dt
 		if _crumble_in <= 0.0:
@@ -410,6 +492,23 @@ func _check_end() -> void:
 			if s.alive:
 				winner = s.index
 
+## Whether a straight line from outside reaches the heart without crossing
+## a brick (the keep is breached: one more spark there knocks it out).
+static func breached(bricks: int) -> bool:
+	const SAMPLES := 40
+	for k in range(SAMPLES):
+		var rel := (k + 0.5) / SAMPLES * PI * 0.5
+		var open := true
+		for ring in range(RINGS.size()):
+			var n: int = RINGS[ring][2]
+			var j := mini(n - 1, int(rel / (PI * 0.5 / n)))
+			if bricks & (1 << brick_bit(ring, j)) != 0:
+				open = false
+				break
+		if open:
+			return true
+	return false
+
 static func _bits(x: int) -> int:
 	var n := 0
 	while x != 0:
@@ -422,17 +521,22 @@ static func _bits(x: int) -> int:
 func _collide(b: Ball) -> void:
 	_walls(b)
 	for s: Seat in seats:
-		if b.dead or b.held_by >= 0:
+		if b.dead or b.held_by >= 0 or b.pend:
 			return
 		var c := corner(s.index)
 		var r := b.pos.distance_to(c)
 		if r > WARD_R + WARD_T + BALL_R:
+			if b.missed == s.index:
+				b.missed = -1
 			continue
 		if not s.alive:
 			_sealed(b, s.index)
 			continue
 		if _ward(b, s.index):
+			b.entry_seat = -1
 			continue
+		if s.grace > 0.0 and b.missed != s.index and _grace_check(b, s, r):
+			return
 		if r < float(RINGS[RINGS.size() - 1][1]) + BALL_R and s.bricks != 0:
 			_bricks(b, s.index)
 		if b.pos.distance_to(heart_pos(s.index)) < HEART_R + BALL_R:
@@ -441,6 +545,50 @@ func _collide(b: Ball) -> void:
 			return
 	if powerups and orb_kind >= 0 and b.last >= 0 and seats[b.last].alive and b.pos.distance_to(orb_pos) < ORB_R + BALL_R:
 		_grant(b.last, orb_kind)
+
+## A remote player's ward: note where a spark reaches its front, and hold
+## a spark that got past it at that point (returns true when it waits).
+func _grace_check(b: Ball, s: Seat, r: float) -> bool:
+	var c := corner(s.index)
+	var front := WARD_R + WARD_T * 0.5 + BALL_R
+	var inward := (b.pos - c).dot(b.vel) < 0.0
+	if inward and r <= front and r >= WARD_R and (b.entry_seat != s.index or time - b.entry_t > 0.3):
+		b.entry_seat = s.index
+		b.entry_t = time
+		b.entry_pos = c + (b.pos - c) / r * front
+		b.entry_vel = b.vel
+	if r < WARD_R and b.entry_seat == s.index and time - b.entry_t < 0.3:
+		b.pend = true
+		b.pend_t = time
+		b.pos = b.entry_pos
+		b.vel = b.entry_vel
+		return true
+	return false
+
+## A spark waiting at a remote ward's line: saved once a report puts the
+## ward over it (it bounces as if hit then), let through when the grace runs out.
+func _pend_tick(b: Ball) -> void:
+	var i := b.entry_seat
+	if i < 0 or not seats[i].alive:
+		b.pend = false
+		return
+	var s := seats[i]
+	var c := corner(i)
+	var e := (b.entry_pos - c).angle()
+	if absf(angle_difference(ward_angle(i), e)) <= ward_half(i) + BALL_R / WARD_R:
+		b.pend = false
+		# Just inside the front face, so the ward's own bounce (or catch) applies.
+		b.pos = c + Vector2.from_angle(e) * (WARD_R + WARD_T * 0.5 + BALL_R - 1.0)
+		b.vel = b.entry_vel
+		if not _ward(b, i):
+			b.vel = b.vel.bounce(Vector2.from_angle(e))
+			b.last = i
+		b.entry_seat = -1
+		saves += 1
+	elif time - b.pend_t >= s.grace:
+		b.pend = false
+		b.missed = i
+		b.entry_seat = -1
 
 func _walls(b: Ball) -> void:
 	var hit := false
@@ -493,6 +641,11 @@ func _contact(b: Ball, q: Vector2) -> Vector2:
 
 func _ward(b: Ball, i: int) -> bool:
 	var c := corner(i)
+	# A ward only blocks from the front: a spark that got past it (and
+	# bounced off a brick) flies back out through it instead of rattling
+	# between the ward's back and the bricks until the heart breaks.
+	if b.pos.distance_to(c) < WARD_R or (b.pos - c).dot(b.vel) >= 0.0:
+		return false
 	var a := ward_angle(i)
 	var half := ward_half(i)
 	var q := sector_closest(c, WARD_R - WARD_T * 0.5, WARD_R + WARD_T * 0.5, a - half, a + half, b.pos)
@@ -520,9 +673,12 @@ func _ward(b: Ball, i: int) -> bool:
 			_event(Ev.CATCH, i, b.id, b.pos)
 			return true
 		b.vel = out * sp
+		b.bounce_by = i
+		b.bounce_t = time
 	else:
 		b.vel = b.vel.bounce(n)
 		b.last = i
+	b.pierce = 1 if hot() else 0
 	_event(Ev.WARD, i, b.id, b.pos)
 	return true
 
@@ -549,6 +705,7 @@ func _hold_tick(b: Ball, dt: float) -> void:
 		b.vel = out * speed() * RELEASE_BOOST
 		b.last = s.index
 		b.held_by = -1
+		b.pierce = 2 if hot() else 1
 		s.catch_cd = CATCH_COOLDOWN
 		s.aim = 0.0
 		_event(Ev.RELEASE, s.index, b.id, b.pos)
@@ -582,9 +739,12 @@ func _bricks(b: Ball, i: int) -> void:
 				best_q = q
 	if best_bit < 0:
 		return
-	var n := _contact(b, best_q)
-	if n != Vector2.ZERO:
-		b.vel = b.vel.bounce(n)
+	if b.pierce > 0:
+		b.pierce -= 1
+	else:
+		var n := _contact(b, best_q)
+		if n != Vector2.ZERO:
+			b.vel = b.vel.bounce(n)
 	s.bricks &= ~(1 << best_bit)
 	if b.last >= 0 and b.last != i:
 		seats[b.last].smashed += 1
