@@ -150,9 +150,15 @@ static func medal_times(track: RaceTrack) -> PackedFloat32Array:
 	return out
 
 ## The medal a lap earns if the track's reference is already known (menus
-## must not run the reference simulation), else -1.
+## must not run the reference simulation), else -1. Until the current
+## physics has a reference, the last older one judges the lap, so medals
+## (and the paints they unlock) survive a physics update.
 static func cached_medal(track_id: String, lap: float) -> int:
-	var ref := float(_load().get_value("reference", "%s@%d" % [track_id, PHYSICS_VERSION], 0.0))
+	var ref := 0.0
+	var v := PHYSICS_VERSION
+	while ref <= 0.0 and v >= 1:
+		ref = float(_load().get_value("reference", "%s@%d" % [track_id, v], 0.0))
+		v -= 1
 	if ref <= 0.0 or lap <= 0.0:
 		return -1
 	var times := PackedFloat32Array()
