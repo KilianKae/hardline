@@ -53,6 +53,43 @@ $GODOT --path . --import        # first time, or after regenerating assets
 $GODOT --path .                 # play
 ```
 
+## Releases and updates
+
+Exported builds update themselves from GitHub Releases (`scripts/app/updater.gd`, the first
+autoload). The game's version is `application/config/version` in `project.godot`; it shows in the
+bottom-left corner of every menu.
+
+- About 2 s after start the game asks GitHub (no login, so the repo in `Updater.REPO` must be public)
+  for the newest release. If it is newer and `manifest.json` says this executable can run it (same
+  Godot build, same `Updater.RUNTIME`), it downloads only this platform's `.pck`, checks its
+  SHA-256 and swaps it in for the game's own `Hardline.pck` (beside the executable, or in
+  `Contents/Resources` of the macOS app), then shows **RESTART** in the top-right corner of the
+  menus. macOS and Linux swap at once; on Windows a hidden batch file swaps it right after the game
+  quits. Not restarting is fine: the new version starts next time.
+- A release that needs a new executable (a new Godot version, or `RUNTIME` raised because `addons/`
+  changed), or a game folder the game may not write to, shows **DOWNLOAD** instead, which opens
+  the release page.
+- `--no-update` turns all of this off; the editor never updates. (Official export templates refuse
+  `--main-pack`, which is why the update replaces the pack in place.)
+
+Make a release (needs `gh`, logged in, and a clean working tree):
+
+```sh
+tools/release.sh 1.0.1 --notes "New map"   # build, commit + tag v1.0.1, publish on Updater.REPO
+tools/release.sh 1.0.1 --draft             # the same as a draft release (the game ignores drafts)
+tools/release.sh 1.0.1 --no-publish        # only build, into builds/release/1.0.1 (no git, no GitHub)
+```
+
+Each release holds `Hardline-<v>-<macos|windows|linux>.zip` (the full game, for new players),
+`Hardline-<v>-<platform>.pck` (what the updater downloads) and `manifest.json`. Set `GODOT` if Godot
+is not at `/Applications/Godot.app`. The export templates for that Godot version must be
+installed. The script refuses a version that is not newer than the latest release, and refuses
+when `addons/` changed but `RUNTIME` did not. Friends on macOS opening the unsigned app for the
+first time: run `xattr -cr Hardline.app` once (this also lets it update itself in place). On Windows, unzip the game anywhere but Program Files, which it may not write to.
+
+To test an update without GitHub, serve a fake `releases/latest` answer and pass
+`-- --update-api=http://127.0.0.1:8000` to an exported build.
+
 ## Menus and Quick Play
 
 The title screen (`scripts/ui/main_menu.gd`) works with mouse, keyboard and gamepad (D-pad/stick

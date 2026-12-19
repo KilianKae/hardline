@@ -8,6 +8,7 @@ extends Control
 const ARENA := "res://scenes/arena.tscn"
 const RACE := "res://scenes/race.tscn"
 const RACE_MENU := "res://scenes/race_menu.tscn"
+const HUB := "res://scenes/games_hub.tscn"
 const TILT := "res://scenes/tilt.tscn"
 const TILT_MENU := "res://scenes/tilt_menu.tscn"
 const KEEP := "res://scenes/keep.tscn"
@@ -15,10 +16,6 @@ const KEEP_MENU := "res://scenes/keep_menu.tscn"
 const PITLINE := "res://scenes/pitline.tscn"
 const PITLINE_MENU := "res://scenes/pitline_menu.tscn"
 ## The scene a host's WELCOME `game` opens when joining from here.
-## How the JOIN list names another game's host.
-const GAME_TITLES := {"race": "Skidline race", "tilt": "Tiltline arcade", "keep": "Keepline",
-	"pitline": "Pitline maze", "marble": "Dropline marbles"}
-const GAME_SCENES := {"race": RACE, "tilt": TILT, "keep": KEEP, "pitline": PITLINE, "marble": MARBLE}
 const MARBLE := "res://scenes/marble.tscn"
 const MARBLE_MENU := "res://scenes/marble_menu.tscn"
 const SteamTransport = preload("res://scripts/net/transport_steam.gd")
@@ -62,13 +59,8 @@ var _pages := {}          # page key -> page Control
 var _page := "home"
 var _play: Button
 var _quit: Button
-var _race: Button
-var _tilt: Button
-var _keep: Button
-var _pitline: Button
-## Every other game's button, left to right in the games row.
-var _games: Array[Button] = []
-var _marble: Button
+## Opens the GAMES hub (scripts/ui/games_hub.gd).
+var _hub: Button
 var _status: Label
 var _cancel: Button
 var _footer: HBoxContainer
@@ -153,6 +145,14 @@ func _ready() -> void:
 	if MarbleConfig.take_launch() or (Settings.last_game == "marble" and not Settings.automated()):
 		set_process(false)
 		get_tree().change_scene_to_file.call_deferred(MARBLE_MENU)
+		return
+	# Registry games with their own `flag` (Games.LIST): the flag, or played last.
+	var want := Games.take_launch()
+	if want == "" and Games.handles_start(Settings.last_game) and not Settings.automated():
+		want = Settings.last_game
+	if want != "":
+		set_process(false)
+		get_tree().change_scene_to_file.call_deferred(str(Games.by_id(want).menu))
 		return
 	Settings.last_game = "shooter"
 	_restore_setup()
@@ -390,9 +390,8 @@ func _build_left() -> Control:
 	col.add_child(_nav_button("HOW TO PLAY", "howto"))
 	col.add_child(_nav_button("PROFILE", "profile"))
 	col.add_child(_nav_button("SETTINGS", "settings"))
-	# The other games, side by side in one row.
-	_games = [_race_button(), _tilt_button(), _keep_button(), _pitline_button(), _marble_button()]
-	col.add_child(_games_row(_games))
+	# Every other game (Games.LIST) is one button away, in the GAMES hub.
+	col.add_child(_hub_button())
 
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -427,19 +426,12 @@ func _build_left() -> Control:
 	_quit.mouse_entered.connect(_hover_sound)
 	col.add_child(_quit)
 	# Vertical focus chain of the nav column.
-	var chain: Array[Control] = [_play, _nav.custom, _nav.join, _nav.howto, _nav.profile, _nav.settings, _race, _quit]
+	var chain: Array[Control] = [_play, _nav.custom, _nav.join, _nav.howto, _nav.profile, _nav.settings, _hub, _quit]
 	for i in range(chain.size()):
 		var c := chain[i]
 		c.focus_neighbor_top = c.get_path_to(chain[i - 1]) if i > 0 else NodePath("")
 		c.focus_neighbor_bottom = c.get_path_to(chain[i + 1]) if i < chain.size() - 1 else NodePath("")
 		c.focus_neighbor_left = c.get_path_to(c)
-	# The games row: left/right along it, up to SETTINGS, down to QUIT.
-	for i in range(_games.size()):
-		var g := _games[i]
-		g.focus_neighbor_top = g.get_path_to(_nav.settings)
-		g.focus_neighbor_bottom = g.get_path_to(_quit)
-		g.focus_neighbor_left = g.get_path_to(_games[maxi(i - 1, 0)])
-		g.focus_neighbor_right = g.get_path_to(_games[mini(i + 1, _games.size() - 1)])
 	_cancel.focus_neighbor_bottom = _cancel.get_path_to(_quit)
 	return col
 
@@ -943,13 +935,15 @@ func _fill_row(row: Dictionary, g: Dictionary, show_address: bool) -> void:
 		"%d/%d players" % [g.players, g.max]]
 	var kind := Lan.game_kind(g)
 	if kind != "":
-		parts = [GAME_TITLES.get(kind, kind.capitalize()), str(g.map).capitalize(), "%d/%d players" % [g.players, g.max]]
+		parts = [Games.join_title(kind), str(g.map).capitalize(), "%d/%d players" % [g.players, g.max]]
 	if show_address:
 		parts.append("%s:%d" % [g.address, g.port])
 	var b: Button = row.button
 	var dot: ColorRect = row.dot
 	if not Lan.compatible(g):
 		parts = ["Different game version (v%d, you have v%d)" % [g.protocol, Proto.PROTOCOL]]
+		if Updater.status == Updater.Status.READY:
+			parts.append("restart to update")
 		b.disabled = true
 		b.text = "—"
 		dot.color = UiTheme.MUTED
@@ -1328,7 +1322,7 @@ func _update_footer() -> void:
 
 func _intro() -> void:
 	var items: Array[Control] = [_play, _nav.custom, _nav.join, _nav.howto, _nav.profile, _nav.settings]
-	items.append_array(_games)
+	items.append(_hub)
 	items.append(_quit)
 	for i in range(items.size()):
 		var c := items[i]
@@ -1558,148 +1552,54 @@ func _go_to_arena() -> void:
 	set_process(false)
 	# A race host's welcome says so: joining it from here opens the race.
 	var game := str(Net.welcome_state.get("game", "")) if Net.is_client() else ""
-	get_tree().change_scene_to_file.call_deferred(GAME_SCENES.get(game, ARENA))
+	var scene := Games.scene_for(game)
+	get_tree().change_scene_to_file.call_deferred(scene if scene != "" else ARENA)
 
-## TILTLINE ARCADE: switches to the 3D bar-and-ball game's own menu.
-func _tilt_button() -> Button:
-	_tilt = Button.new()
-	_tilt.text = "TILTLINE  ▸"
-	_tilt.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	_tilt.custom_minimum_size = Vector2(0, 50)
-	_tilt.add_theme_font_size_override("font_size", 20)
-	_tilt.add_theme_font_override("font", _heavy)
-	var c := UiTheme.ACCENT_2
-	_tilt.add_theme_stylebox_override("normal", _nav_box(Color(c, 0.08), c))
-	_tilt.add_theme_stylebox_override("hover", _nav_box(Color(c, 0.18), c))
-	_tilt.add_theme_stylebox_override("pressed", _nav_box(Color(c, 0.3), c))
-	_tilt.add_theme_stylebox_override("focus", _nav_box(Color(c, 0.14), UiTheme.DASH))
-	_tilt.add_theme_color_override("font_color", c)
-	_tilt.add_theme_color_override("font_focus_color", Color.WHITE)
-	_tilt.add_theme_color_override("font_hover_color", Color.WHITE)
-	_tilt.tooltip_text = "Switch to Tiltline, the 3D steel-ball arcade machine game"
-	_tilt.pressed.connect(func() -> void:
-		Audio.flat("ui_click", -6.0)
-		Settings.last_game = "tilt"
-		Settings.save()
-		set_process(false)
-		get_tree().change_scene_to_file.call_deferred(TILT_MENU))
-	_tilt.mouse_entered.connect(_hover_sound)
-	return _tilt
 
-## SKIDLINE RACING: switches to the racing game's own menu.
-func _race_button() -> Button:
-	_race = Button.new()
-	_race.text = "SKIDLINE  ▸"
-	_race.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	_race.custom_minimum_size = Vector2(0, 50)
-	_race.add_theme_font_size_override("font_size", 20)
-	_race.add_theme_font_override("font", _heavy)
-	_race.add_theme_stylebox_override("normal", _nav_box(Color(UiTheme.DASH, 0.08), UiTheme.DASH))
-	_race.add_theme_stylebox_override("hover", _nav_box(Color(UiTheme.DASH, 0.18), UiTheme.DASH))
-	_race.add_theme_stylebox_override("pressed", _nav_box(Color(UiTheme.DASH, 0.3), UiTheme.DASH))
-	_race.add_theme_stylebox_override("focus", _nav_box(Color(UiTheme.DASH, 0.14), UiTheme.ACCENT_2))
-	_race.add_theme_color_override("font_color", UiTheme.DASH)
-	_race.add_theme_color_override("font_focus_color", Color.WHITE)
-	_race.add_theme_color_override("font_hover_color", Color.WHITE)
-	_race.tooltip_text = "Switch to Skidline, the top-down multiplayer racing game"
-	_race.pressed.connect(func() -> void:
-		Audio.flat("ui_click", -6.0)
-		Settings.last_game = "race"
-		Settings.save()
-		set_process(false)
-		get_tree().change_scene_to_file.call_deferred(RACE_MENU))
-	_race.mouse_entered.connect(_hover_sound)
-	return _race
 
 ## Another game asked for on the command line (it opens instead of Skidline).
 func _other_launch() -> bool:
-	return Settings.tilt_launch or Settings.keep_launch or PitConfig.wants_launch() or MarbleConfig.wants_launch()
+	return Settings.tilt_launch or Settings.keep_launch or PitConfig.wants_launch() or MarbleConfig.wants_launch() \
+		or Games.wants_launch() != ""
 
-## The other games' buttons side by side, so the nav column still fits 720 px.
-func _games_row(buttons: Array[Button]) -> HBoxContainer:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 6)
-	for b in buttons:
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.add_theme_font_size_override("font_size", 16)
-		row.add_child(b)
-	return row
 
-## KEEPLINE: switches to the four-keep paddle game's own menu.
-func _keep_button() -> Button:
-	var col := Color("#ffb347")
-	_keep = Button.new()
-	_keep.text = "KEEPLINE  ▸"
-	_keep.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	_keep.custom_minimum_size = Vector2(0, 50)
-	_keep.add_theme_font_size_override("font_size", 20)
-	_keep.add_theme_font_override("font", _heavy)
-	_keep.add_theme_stylebox_override("normal", _nav_box(Color(col, 0.08), col))
-	_keep.add_theme_stylebox_override("hover", _nav_box(Color(col, 0.18), col))
-	_keep.add_theme_stylebox_override("pressed", _nav_box(Color(col, 0.3), col))
-	_keep.add_theme_stylebox_override("focus", _nav_box(Color(col, 0.14), UiTheme.ACCENT_2))
-	_keep.add_theme_color_override("font_color", col)
-	_keep.add_theme_color_override("font_focus_color", Color.WHITE)
-	_keep.add_theme_color_override("font_hover_color", Color.WHITE)
-	_keep.tooltip_text = "Switch to Keepline: four keeps, one ward each, last keep standing"
-	_keep.pressed.connect(func() -> void:
+
+## GAMES: the hub with a card for every other game.
+func _hub_button() -> Button:
+	_hub = Button.new()
+	var names: PackedStringArray = []
+	for g: Dictionary in Games.LIST:
+		names.append(str(g.title).capitalize())
+	_hub.text = "GAMES  ▸"
+	_hub.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_hub.custom_minimum_size = Vector2(0, 50)
+	_hub.add_theme_font_size_override("font_size", 20)
+	_hub.add_theme_font_override("font", _heavy)
+	var c := UiTheme.DASH
+	_hub.add_theme_stylebox_override("normal", _nav_box(Color(c, 0.08), c))
+	_hub.add_theme_stylebox_override("hover", _nav_box(Color(c, 0.18), c))
+	_hub.add_theme_stylebox_override("pressed", _nav_box(Color(c, 0.3), c))
+	_hub.add_theme_stylebox_override("focus", _nav_box(Color(c, 0.14), UiTheme.ACCENT_2))
+	_hub.add_theme_color_override("font_color", c)
+	_hub.add_theme_color_override("font_focus_color", Color.WHITE)
+	_hub.add_theme_color_override("font_hover_color", Color.WHITE)
+	_hub.tooltip_text = "%d more games: %s" % [names.size(), ", ".join(names)]
+	var count := UiTheme.label("%d games" % names.size(), 14, Color(c, 0.8))
+	count.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
+	count.offset_left = -160
+	count.offset_right = -22
+	count.offset_top = -10
+	count.offset_bottom = 10
+	count.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	count.clip_text = true
+	count.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hub.add_child(count)
+	_hub.pressed.connect(func() -> void:
 		Audio.flat("ui_click", -6.0)
-		Settings.last_game = "keep"
-		Settings.save()
 		set_process(false)
-		get_tree().change_scene_to_file.call_deferred(KEEP_MENU))
-	_keep.mouse_entered.connect(_hover_sound)
-	return _keep
-## PITLINE: switches to the tilt-maze duel's own menu.
-func _pitline_button() -> Button:
-	var wood := Color("#e0b97a")
-	_pitline = Button.new()
-	_pitline.text = "PITLINE  ▸"
-	_pitline.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	_pitline.custom_minimum_size = Vector2(0, 50)
-	_pitline.add_theme_font_size_override("font_size", 20)
-	_pitline.add_theme_font_override("font", _heavy)
-	_pitline.add_theme_stylebox_override("normal", _nav_box(Color(wood, 0.08), wood))
-	_pitline.add_theme_stylebox_override("hover", _nav_box(Color(wood, 0.18), wood))
-	_pitline.add_theme_stylebox_override("pressed", _nav_box(Color(wood, 0.3), wood))
-	_pitline.add_theme_stylebox_override("focus", _nav_box(Color(wood, 0.14), UiTheme.ACCENT_2))
-	_pitline.add_theme_color_override("font_color", wood)
-	_pitline.add_theme_color_override("font_focus_color", Color.WHITE)
-	_pitline.add_theme_color_override("font_hover_color", Color.WHITE)
-	_pitline.tooltip_text = "Switch to Pitline, the tilt-maze duel: steer a steel ball through a wooden maze with two knobs"
-	_pitline.pressed.connect(func() -> void:
-		Audio.flat("ui_click", -6.0)
-		Settings.last_game = "pitline"
-		Settings.save()
-		set_process(false)
-		get_tree().change_scene_to_file.call_deferred(PITLINE_MENU))
-	_pitline.mouse_entered.connect(_hover_sound)
-	return _pitline
-## DROPLINE: switches to the marble racing game's own menu.
-func _marble_button() -> Button:
-	var tint := Color("#7ad8ff")
-	_marble = Button.new()
-	_marble.text = "DROPLINE  ▸"
-	_marble.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	_marble.custom_minimum_size = Vector2(0, 50)
-	_marble.add_theme_font_size_override("font_size", 20)
-	_marble.add_theme_font_override("font", _heavy)
-	_marble.add_theme_stylebox_override("normal", _nav_box(Color(tint, 0.08), tint))
-	_marble.add_theme_stylebox_override("hover", _nav_box(Color(tint, 0.18), tint))
-	_marble.add_theme_stylebox_override("pressed", _nav_box(Color(tint, 0.3), tint))
-	_marble.add_theme_stylebox_override("focus", _nav_box(Color(tint, 0.14), UiTheme.ACCENT_2))
-	_marble.add_theme_color_override("font_color", tint)
-	_marble.add_theme_color_override("font_focus_color", Color.WHITE)
-	_marble.add_theme_color_override("font_hover_color", Color.WHITE)
-	_marble.tooltip_text = "Switch to Dropline, the isometric marble race for up to 8 players"
-	_marble.pressed.connect(func() -> void:
-		Audio.flat("ui_click", -6.0)
-		Settings.last_game = "marble"
-		Settings.save()
-		set_process(false)
-		get_tree().change_scene_to_file.call_deferred(MARBLE_MENU))
-	_marble.mouse_entered.connect(_hover_sound)
-	return _marble
+		get_tree().change_scene_to_file.call_deferred(HUB))
+	_hub.mouse_entered.connect(_hover_sound)
+	return _hub
 
 func _process(delta: float) -> void:
 	_t += delta
