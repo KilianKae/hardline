@@ -6,7 +6,7 @@ extends RefCounted
 ## before the game sees it, and only accepts each kind from the side that
 ## may send it. Raise PROTOCOL for any layout or meaning change.
 
-const PROTOCOL := 13
+const PROTOCOL := 14
 
 # Client -> host
 const HELLO := 1     # [protocol:int, name:String]
@@ -145,11 +145,29 @@ const M_RESULTS := 135 # [rows:Array, match_over:bool]
 const M_RESET := 136   # [id:int, cp:int]  a claim did not hold: back to checkpoint cp (0 = start)
 const M_FELL := 137    # [id:int, hole:int]
 
+# Dropline marble racing (140-159; scripts/marble/). A marble host's WELCOME
+# state has game "marble"; the host simulates every marble, clients predict
+# their own and replay unacknowledged inputs on each snapshot.
+# Client -> host
+const MB_INPUT := 140  # [seq:int, pushes:PackedFloat32Array]  60 Hz: the last few (x, z, buttons) triples, oldest first, ending at seq
+const MB_LOOK := 141   # [color:int, pattern:int]  colour wish (-1 any) and marble pattern
+# Host -> client
+const MB_SNAP := 150   # [tick:int, race_time:float, rows:Array]  30 Hz; rows: MarbleServer.row() layout
+const MB_FLOW := 151   # [phase:int, left:float]  MarbleServer.Phase and its seconds left
+const MB_SETUP := 152  # [setup:Dictionary]  course, round, rounds, grid
+const MB_CHECK := 153  # [id:int, cp:int, time:float]  passed checkpoint cp (1-based)
+const MB_FINISH := 154 # [id:int, place:int, time:float]
+const MB_RESULTS := 155 # [rows:Array, standings:Array, final:bool]
+const MB_FALL := 156   # [id:int, cp:int]  fell off (respawns at checkpoint cp)
+const MB_LOOK_SET := 157 # [id:int, color:int, pattern:int]
+const MB_BUMP := 158   # [a:int, b:int, speed:float]  a hard knock (sound, sparks)
+
 const FROM_CLIENT := [HELLO, STATE, SHOT, THROW, BYE, PING, RELOAD, HIT,
 	VOTE, LOOK, EMOTE, R_STATE, R_GRAB, R_USE, R_HIT, R_VOTE, R_LOOK, R_HORN,
 	T_STATE, T_EVENT,
 	K_STATE, K_LOOK,
-	M_STATE, M_CHECK, M_FALL, M_FINISH]
+	M_STATE, M_CHECK, M_FALL, M_FINISH,
+	MB_INPUT, MB_LOOK]
 
 const SCHEMA := {
 	HELLO: [TYPE_INT, TYPE_STRING],
@@ -239,6 +257,17 @@ const SCHEMA := {
 	M_RESULTS: [TYPE_ARRAY, TYPE_BOOL],
 	M_RESET: [TYPE_INT, TYPE_INT],
 	M_FELL: [TYPE_INT, TYPE_INT],
+	MB_INPUT: [TYPE_INT, TYPE_PACKED_FLOAT32_ARRAY],
+	MB_LOOK: [TYPE_INT, TYPE_INT],
+	MB_SNAP: [TYPE_INT, TYPE_FLOAT, TYPE_ARRAY],
+	MB_FLOW: [TYPE_INT, TYPE_FLOAT],
+	MB_SETUP: [TYPE_DICTIONARY],
+	MB_CHECK: [TYPE_INT, TYPE_INT, TYPE_FLOAT],
+	MB_FINISH: [TYPE_INT, TYPE_INT, TYPE_FLOAT],
+	MB_RESULTS: [TYPE_ARRAY, TYPE_ARRAY, TYPE_BOOL],
+	MB_FALL: [TYPE_INT, TYPE_INT],
+	MB_LOOK_SET: [TYPE_INT, TYPE_INT, TYPE_INT],
+	MB_BUMP: [TYPE_INT, TYPE_INT, TYPE_FLOAT],
 }
 
 ## Snapshot player row: [id, pos, aim, weapon, flags, hp, armor]

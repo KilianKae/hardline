@@ -1,0 +1,364 @@
+extends SceneTree
+## Dropline's headless checks (no network, no rendering): course building,
+## the marble physics (rest, slopes, inertia, the push cap, falls and
+## respawns, knocks conserving momentum, sweepers, ice), determinism,
+## client prediction and reconciliation, and bots racing every course to the
+## finish. Exit code 1 on any failure.
+##   $GODOT --headless --path . -s res://tests/marble_test.gd
+##   ... -- --verbose     per-course bot race details
+
+const P := preload("res://scripts/marble/marble_physics.gd")
+const DT := 1.0 / 60.0
+
+var _fails := 0
+var _verbose := false
+
+func _init() -> void:
+	_verbose = "--verbose" in OS.get_cmdline_user_args()
+	_courses()
+	_rest_and_slopes()
+	_inertia_and_cap()
+	_fall_and_respawn()
+	_knocks()
+	_sweeper_and_ice()
+	_determinism()
+	_prediction()
+	_bot_races()
+	print("[marble-test] %s (%d failures)" % ["PASS" if _fails == 0 else "FAIL", _fails])
+	quit(1 if _fails > 0 else 0)
+
+func _check(ok: bool, what: String) -> void:
+	if ok:
+		if _verbose:
+			print("  ok   ", what)
+	else:
+		_fails += 1
+		print("  FAIL ", what)
+
+# --- Courses ----------------------------------------------------------------------
+
+func _courses() -> void:
+	print("[marble-test] courses")
+	for id: String in CourseDefs.ids():
+		var c := CourseDefs.build(id)
+		print("  ", c.describe())
+		_check(c.problems.is_empty(), "%s builds without problems" % id)
+		_check(c.path.size() == c.widths.size() and c.path.size() == c.marks.size() and c.path.size() == c.dist.size(), "%s path arrays line up" % id)
+		# Every grid slot and every respawn point stands on the course.
+		for slot in range(8):
+			_check(_settles(c, c.grid(slot)), "%s grid slot %d is on the course" % [id, slot])
+		for cp in range(c.gate_count() + 1):
+			for slot in [0, 3, 7]:
+				_check(_settles(c, c.respawn(cp, slot)), "%s respawn cp %d slot %d is on the course" % [id, cp, slot])
+
+## A marble dropped here comes to rest on the course (does not fall).
+func _settles(c: MarbleCourse, at: Vector3) -> bool:
+	var st := P.MarbleState.new()
+	P.place(st, c, at, 0)
+	st.idx = c.nearest(at, 0, 0, c.path.size())
+	for _i in range(40):
+		P.step(st, Vector2.ZERO, DT, c, 0.0)
+	return not st.falling() and st.grounded
+
+## A tiny course for physics checks: a flat pad, a ramp, a flat, the finish.
+func _lab(pieces: Array) -> MarbleCourse:
+	var c := MarbleCourse.new()
+	c.id = "lab"
+	c.begin(Vector3(0, 10, 0), Vector3(0, 0, -1), 6.0, 6.0)
+	for p: Array in pieces:
+		c.callv(str(p[0]), p.slice(1))
+	c.done()
+	return c
+
+# --- Physics ----------------------------------------------------------------------
+
+func _rest_and_slopes() -> void:
+	print("[marble-test] rest and slopes")
+	var c := _lab([["flat", 20.0], ["checkpoint"], ["ramp", 20.0, 5.0], ["flat", 20.0], ["checkpoint"], ["flat", 60.0]])
+	var st := P.MarbleState.new()
+	P.place(st, c, c.grid(0), 0)
+	for _i in range(120):
+		P.step(st, Vector2.ZERO, DT, c, 0.0)
+	_check(st.grounded and absf(st.pos.y - (10.0 + P.RADIUS)) < 0.05, "a marble rests on flat ground (y %.3f)" % st.pos.y)
+	_check(st.vel.length() < 0.05, "and stays still (%.3f m/s)" % st.vel.length())
+	# On the ramp it rolls downhill without any push.
+	var on_ramp := c.path[c.checkpoints[0].path_i + 8] + Vector3(0, 0.55, 0)
+	P.place(st, c, on_ramp, 0)
+	st.idx = c.checkpoints[0].path_i + 8
+	for _i in range(60):
+		P.step(st, Vector2.ZERO, DT, c, 0.0)
+	_check(st.vel.z < -2.0 and st.grounded, "a ramp pulls the marble downhill (vz %.2f)" % st.vel.z)
+
+func _inertia_and_cap() -> void:
+	print("[marble-test] inertia and push cap")
+	var c := _lab([["flat", 120.0], ["checkpoint"], ["flat", 10.0], ["checkpoint"], ["flat", 10.0]])
+	var st := P.MarbleState.new()
+	P.place(st, c, c.grid(1), 0)
+	for _i in range(10):
+		P.step(st, Vector2.ZERO, DT, c, 0.0)
+	var push := Vector2(0, -1)
+	for _i in range(6):
+		P.step(st, push, DT, c, 0.0)
+	var v01 := st.vel.length()
+	_check(v01 > 0.5 and v01 < 2.5, "a push accelerates, it does not set speed (%.2f m/s after 0.1 s)" % v01)
+	for _i in range(240):
+		P.step(st, push, DT, c, 0.0)
+	var top := Vector2(st.vel.x, st.vel.z).length()
+	_check(top > P.PUSH_CAP - 1.5 and top < P.PUSH_CAP + 0.6, "pushing on flat tops out near the cap (%.2f m/s)" % top)
+	# Let go: it keeps rolling for a good while (momentum).
+	for _i in range(60):
+		P.step(st, Vector2.ZERO, DT, c, 0.0)
+	var coast := Vector2(st.vel.x, st.vel.z).length()
+	_check(coast > top * 0.55, "letting go keeps most of the speed for a second (%.2f m/s)" % coast)
+	# Pushing back brakes harder than pushing on accelerates.
+	var dir := Vector2(st.vel.x, st.vel.z).normalized()
+	var before := Vector2(st.vel.x, st.vel.z).dot(dir)
+	for _i in range(12):
+		P.step(st, -push, DT, c, 0.0)
+	var after := Vector2(st.vel.x, st.vel.z).dot(dir)
+	_check(before - after > P.PUSH * 0.2 * 1.2, "leaning back brakes hard (%.2f -> %.2f m/s in 0.2 s)" % [before, after])
+
+func _fall_and_respawn() -> void:
+	print("[marble-test] falls and respawns")
+	var c := _lab([["flat", 10.0], ["checkpoint"], ["flat", 8.0], ["checkpoint"], ["bridge", 10.0, 1.6], ["flat", 10.0]])
+	var st := P.MarbleState.new()
+	P.place(st, c, c.grid(0), 2)
+	# Roll forward past the first checkpoint, then steer off the side.
+	var saw_cp := false
+	var saw_fall := false
+	var saw_respawn := false
+	var fell_at := -1.0
+	var t := 0.0
+	for _i in range(60 * 8):
+		var push := Vector2(0, -1) if st.cp < 1 else Vector2(1, 0)
+		if st.falling() or saw_fall:
+			push = Vector2.ZERO
+		P.step(st, push, DT, c, t)
+		t += DT
+		if st.events & P.EV_CHECKPOINT:
+			saw_cp = true
+		if st.events & P.EV_FALL:
+			saw_fall = true
+			fell_at = t
+		if st.events & P.EV_RESPAWN:
+			saw_respawn = true
+			_check(absf(t - fell_at - P.RESPAWN_DELAY) < 0.05, "respawn comes %.1f s after the fall (%.2f)" % [P.RESPAWN_DELAY, t - fell_at])
+			break
+	_check(saw_cp and st.cp >= 1, "passing a gate counts a checkpoint (cp %d)" % st.cp)
+	_check(saw_fall, "rolling off the edge is a fall")
+	_check(saw_respawn, "and the marble respawns")
+	var gate: MarbleCourse.Gate = c.checkpoints[st.cp - 1]
+	_check(st.pos.distance_to(gate.pos) < 4.0 and st.vel.length() < 0.01, "at the last checkpoint, still (%.1f m off)" % st.pos.distance_to(gate.pos))
+	_check(st.ghost > 0.0, "ghosted for a moment after the respawn")
+	for _i in range(30):
+		P.step(st, Vector2.ZERO, DT, c, t)
+	_check(st.grounded and not st.falling(), "and it lands on the course")
+
+func _knocks() -> void:
+	print("[marble-test] knocks")
+	var a := P.MarbleState.new()
+	var b := P.MarbleState.new()
+	a.pos = Vector3(0, 0.5, 0)
+	b.pos = Vector3(0.95, 0.5, 0)
+	a.vel = Vector3(8, 0, 0)
+	b.vel = Vector3.ZERO
+	var m0 := P.momentum([a, b])
+	var s := P.knock(a, b)
+	var m1 := P.momentum([a, b])
+	_check(s > 7.9, "a head-on knock reports its closing speed (%.2f)" % s)
+	_check(m0.distance_to(m1) < 1e-4, "momentum is conserved (%s -> %s)" % [m0, m1])
+	_check(b.vel.x > 7.0 and a.vel.x < 1.0, "the moving marble hands its speed on (a %.2f, b %.2f)" % [a.vel.x, b.vel.x])
+	_check(a.pos.distance_to(b.pos) >= 2.0 * P.RADIUS - 1e-4, "and they no longer overlap")
+	# A glancing blow sends the other off sideways.
+	a.pos = Vector3(0, 0.5, 0)
+	b.pos = Vector3(0.7, 0.5, 0.65)
+	a.vel = Vector3(8, 0, 0)
+	b.vel = Vector3.ZERO
+	P.knock(a, b)
+	_check(b.vel.z > 2.0 and a.vel.z < -1.0, "a glancing knock pushes both apart sideways (a.z %.2f, b.z %.2f)" % [a.vel.z, b.vel.z])
+	# A slow nudge still separates them (KNOCK_MIN).
+	a.pos = Vector3(0, 0.5, 0)
+	b.pos = Vector3(0.98, 0.5, 0)
+	a.vel = Vector3(0.3, 0, 0)
+	b.vel = Vector3.ZERO
+	P.knock(a, b)
+	_check(b.vel.x - a.vel.x > P.KNOCK_MIN * 0.9, "a nudge separates at %.1f m/s or more (%.2f)" % [P.KNOCK_MIN, b.vel.x - a.vel.x])
+	# Ghosted or falling marbles pass through.
+	a.vel = Vector3(5, 0, 0)
+	b.pos = Vector3(0.9, 0.5, 0)
+	b.ghost = 1.0
+	_check(P.knock(a, b) == 0.0, "a ghosted marble is not knocked")
+	b.ghost = 0.0
+	b.fall = 0.2
+	_check(P.knock(a, b) == 0.0, "a falling marble is not knocked")
+	# The static form (client prediction) moves only the first marble.
+	b.fall = -1.0
+	a.pos = Vector3(0, 0.5, 0)
+	b.pos = Vector3(0.9, 0.5, 0)
+	a.vel = Vector3(6, 0, 0)
+	b.vel = Vector3.ZERO
+	P.knock(a, b, true)
+	_check(b.vel == Vector3.ZERO and b.pos == Vector3(0.9, 0.5, 0) and a.vel.x < 3.5, "a static knock only moves the predicting marble")
+
+func _sweeper_and_ice() -> void:
+	print("[marble-test] sweeper and ice")
+	var c := _lab([["flat", 4.0], ["sweeper", 10.0, 8.0, 2.0], ["checkpoint"], ["flat", 6.0], ["checkpoint"], ["ice", 30.0], ["flat", 10.0]])
+	var sw: MarbleCourse.Sweeper = c.sweepers[0]
+	# A marble parked in the bar's path gets shoved.
+	var st := P.MarbleState.new()
+	var spot := sw.pivot + Vector3(2.5, 0.12, 0)
+	P.place(st, c, spot, 0)
+	st.idx = c.nearest(spot, 0, 0, c.path.size())
+	var swept := false
+	var t := 0.0
+	for _i in range(60 * 4):
+		P.step(st, Vector2.ZERO, DT, c, t)
+		t += DT
+		if st.events & P.EV_SWEPT:
+			swept = true
+	_check(swept, "the sweeper's bar reaches a parked marble")
+	_check(st.pos.distance_to(spot) > 1.0 or st.falling(), "and shoves it along (%.1f m)" % st.pos.distance_to(spot))
+	# Ice: the same push changes a rolling marble's heading much less.
+	var turned := []
+	for surface in [MarbleCourse.SOLID, MarbleCourse.SLICK]:
+		var cc := _lab([["flat", 10.0], ["checkpoint"], ["flat", 4.0], ["checkpoint"], ["flat", 40.0, 8.0, surface]])
+		var m := P.MarbleState.new()
+		var at := cc.checkpoints[1].pos + Vector3(0, 0.52, -2.0)
+		P.place(m, cc, at, 0)
+		m.idx = cc.checkpoints[1].path_i + 2
+		m.cp = 2
+		m.vel = Vector3(0, 0, -8)
+		for _i in range(10):
+			P.step(m, Vector2.ZERO, DT, cc, 0.0)
+		for _i in range(30):
+			P.step(m, Vector2(1, 0), DT, cc, 0.0)
+		turned.append(m.vel.x)
+	_check(turned[1] < turned[0] * 0.5, "ice cuts sideways control (vx %.2f on stone, %.2f on ice)" % [turned[0], turned[1]])
+
+# --- Determinism and prediction ---------------------------------------------------
+
+func _inputs(n: int, seed: int) -> Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	var out: Array = []
+	var cur := Vector2(0, -1)
+	for i in range(n):
+		if i % 20 == 0:
+			cur = Vector2(rng.randf_range(-1, 1), rng.randf_range(-1, 0.3)).limit_length(1.0)
+		out.append(cur)
+	return out
+
+func _determinism() -> void:
+	print("[marble-test] determinism")
+	var c := CourseDefs.build("copper")
+	var inputs := _inputs(900, 7)
+	var runs: Array = []
+	for _r in range(2):
+		var st := P.MarbleState.new()
+		P.place(st, c, c.grid(2), 2)
+		var t := 0.0
+		for v: Vector2 in inputs:
+			P.step(st, v, DT, c, t)
+			t += DT
+		runs.append([st.pos, st.vel, st.cp, st.idx])
+	_check(runs[0] == runs[1], "the same inputs give the same marble, bit for bit (%s)" % str(runs[0][0]))
+
+## A host and a client 6 ticks apart (100 ms RTT): the client predicts its
+## marble, the host acknowledges inputs with snapshots, the client rewinds
+## to the host's state and replays what is still unacknowledged. Without
+## other marbles the prediction must match the host exactly.
+func _prediction() -> void:
+	print("[marble-test] prediction and reconciliation")
+	var c := CourseDefs.build("meadow")
+	var bot := MarbleBot.new(2, 9)
+	var ticks := 1500
+	var host := P.MarbleState.new()
+	var pred := P.MarbleState.new()
+	P.place(host, c, c.grid(0), 0)
+	P.place(pred, c, c.grid(0), 0)
+	var lag := 3  # ticks each way
+	var history := {}
+	var acked := -1
+	var to_host: Array = []   # [arrive_tick, seq, input]
+	var to_client: Array = [] # [arrive_tick, ack, state]
+	var host_tick := 0
+	var worst := 0.0
+	var corrections := 0
+	for tick in range(ticks):
+		# The client's own bot drives (a real client's stick reads its prediction too).
+		var inp: Vector2 = bot.think(pred, c, [pred], DT)
+		history[tick] = inp
+		P.step(pred, inp, DT, c, float(tick) * DT)
+		to_host.append([tick + lag, tick, inp])
+		# Host: applies the inputs that have arrived, one per tick.
+		while not to_host.is_empty() and int(to_host[0][0]) <= tick:
+			var m: Array = to_host.pop_front()
+			P.step(host, m[2], DT, c, float(int(m[1])) * DT)
+			host_tick = int(m[1])
+			if host_tick % 2 == 0:
+				to_client.append([tick + lag, host_tick, host.copy()])
+		# Client: a snapshot arrives -> rewind and replay.
+		while not to_client.is_empty() and int(to_client[0][0]) <= tick:
+			var s: Array = to_client.pop_front()
+			acked = int(s[1])
+			var before := pred.pos
+			pred = (s[2] as P.MarbleState).copy()
+			for k in range(acked + 1, tick + 1):
+				P.step(pred, history[k], DT, c, float(k) * DT)
+			var err := before.distance_to(pred.pos)
+			worst = maxf(worst, err)
+			if err > 1e-4:
+				corrections += 1
+			for k in history.keys():
+				if int(k) <= acked:
+					history.erase(k)
+	_check(worst < 1e-4, "replayed prediction matches the host exactly (worst %.6f m, %d corrections)" % [worst, corrections])
+	_check(host.idx > c.path.size() / 2, "and the marble went somewhere (sample %d of %d)" % [host.idx, c.path.size()])
+
+# --- Bots --------------------------------------------------------------------------
+
+func _bot_races() -> void:
+	print("[marble-test] bot races")
+	for id: String in CourseDefs.ids():
+		var c := CourseDefs.build(id)
+		for skill in [0, 2]:
+			var r := _race(c, skill, 1, 11)
+			_check(r.finished == 1, "%s: a lone %s bot finishes (%.1f s, %d falls)" % [id, ["easy", "", "hard"][skill], r.time, r.falls])
+			if _verbose:
+				print("    ", r)
+		var field := _race(c, 1, 8, 5)
+		_check(field.finished >= 6, "%s: 8 normal bots, %d finish (first %.1f s, %d falls, %d knocks)" % [id, field.finished, field.time, field.falls, field.knocks])
+		print("  %s: solo easy %.1f / hard %.1f s, field of 8: %d finish, first %.1f s, %d falls, %d knocks (par %.0f)" % [
+			id, _race(c, 0, 1, 11).time, _race(c, 2, 1, 11).time, field.finished, field.time, field.falls, field.knocks, c.par])
+
+func _race(c: MarbleCourse, skill: int, count: int, seed: int) -> Dictionary:
+	var states: Array = []
+	var bots: Array = []
+	for i in range(count):
+		var st := P.MarbleState.new()
+		P.place(st, c, c.grid(i), i)
+		states.append(st)
+		bots.append(MarbleBot.new(skill, seed + i))
+	var finished := 0
+	var first := 0.0
+	var falls := 0
+	var knocks := 0
+	var t := 0.0
+	var limit := c.par * 3.0
+	while t < limit and finished < count:
+		for i in range(count):
+			var st: P.MarbleState = states[i]
+			var push: Vector2 = (bots[i] as MarbleBot).think(st, c, states, DT)
+			P.step(st, push, DT, c, t)
+			if st.events & P.EV_FALL:
+				falls += 1
+			if st.events & P.EV_FINISH:
+				finished += 1
+				if finished == 1:
+					first = t
+		knocks += P.knock_all(states).size()
+		t += DT
+	var progress := []
+	for st: P.MarbleState in states:
+		progress.append("%d/%d" % [st.idx, c.path.size()])
+	return {"finished": finished, "time": first if finished > 0 else -1.0, "falls": falls, "knocks": knocks, "progress": progress}

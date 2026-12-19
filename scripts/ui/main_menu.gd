@@ -15,7 +15,12 @@ const KEEP_MENU := "res://scenes/keep_menu.tscn"
 const PITLINE := "res://scenes/pitline.tscn"
 const PITLINE_MENU := "res://scenes/pitline_menu.tscn"
 ## The scene a host's WELCOME `game` opens when joining from here.
-const GAME_SCENES := {"race": RACE, "tilt": TILT, "keep": KEEP, "pitline": PITLINE}
+## How the JOIN list names another game's host.
+const GAME_TITLES := {"race": "Skidline race", "tilt": "Tiltline arcade", "keep": "Keepline",
+	"pitline": "Pitline maze", "marble": "Dropline marbles"}
+const GAME_SCENES := {"race": RACE, "tilt": TILT, "keep": KEEP, "pitline": PITLINE, "marble": MARBLE}
+const MARBLE := "res://scenes/marble.tscn"
+const MARBLE_MENU := "res://scenes/marble_menu.tscn"
 const SteamTransport = preload("res://scripts/net/transport_steam.gd")
 const MapList = preload("res://scripts/ui/map_list.gd")
 const Stepper = preload("res://scripts/ui/stepper.gd")
@@ -63,6 +68,7 @@ var _keep: Button
 var _pitline: Button
 ## Every other game's button, left to right in the games row.
 var _games: Array[Button] = []
+var _marble: Button
 var _status: Label
 var _cancel: Button
 var _footer: HBoxContainer
@@ -143,6 +149,10 @@ func _ready() -> void:
 	if PitConfig.take_launch() or (Settings.last_game == "pitline" and not Settings.automated()):
 		set_process(false)
 		get_tree().change_scene_to_file.call_deferred(PITLINE_MENU)
+	# Dropline (marble racing) likewise: --marble, or the last one played.
+	if MarbleConfig.take_launch() or (Settings.last_game == "marble" and not Settings.automated()):
+		set_process(false)
+		get_tree().change_scene_to_file.call_deferred(MARBLE_MENU)
 		return
 	Settings.last_game = "shooter"
 	_restore_setup()
@@ -381,7 +391,7 @@ func _build_left() -> Control:
 	col.add_child(_nav_button("PROFILE", "profile"))
 	col.add_child(_nav_button("SETTINGS", "settings"))
 	# The other games, side by side in one row.
-	_games = [_race_button(), _tilt_button(), _keep_button(), _pitline_button()]
+	_games = [_race_button(), _tilt_button(), _keep_button(), _pitline_button(), _marble_button()]
 	col.add_child(_games_row(_games))
 
 	var spacer := Control.new()
@@ -931,8 +941,9 @@ func _fill_row(row: Dictionary, g: Dictionary, show_address: bool) -> void:
 	(row.title as Label).text = "%s's game" % g.name
 	var parts: Array = [Settings.MODE_NAMES.get(g.mode, str(g.mode).capitalize()), MapList.display_name(str(g.map)),
 		"%d/%d players" % [g.players, g.max]]
-	if str(g.mode) == "tilt":
-		parts = ["Tiltline arcade", str(g.map).capitalize(), "%d/%d players" % [g.players, g.max]]
+	var kind := Lan.game_kind(g)
+	if kind != "":
+		parts = [GAME_TITLES.get(kind, kind.capitalize()), str(g.map).capitalize(), "%d/%d players" % [g.players, g.max]]
 	if show_address:
 		parts.append("%s:%d" % [g.address, g.port])
 	var b: Button = row.button
@@ -1602,7 +1613,7 @@ func _race_button() -> Button:
 
 ## Another game asked for on the command line (it opens instead of Skidline).
 func _other_launch() -> bool:
-	return Settings.tilt_launch or Settings.keep_launch or PitConfig.wants_launch()
+	return Settings.tilt_launch or Settings.keep_launch or PitConfig.wants_launch() or MarbleConfig.wants_launch()
 
 ## The other games' buttons side by side, so the nav column still fits 720 px.
 func _games_row(buttons: Array[Button]) -> HBoxContainer:
@@ -1664,6 +1675,31 @@ func _pitline_button() -> Button:
 		get_tree().change_scene_to_file.call_deferred(PITLINE_MENU))
 	_pitline.mouse_entered.connect(_hover_sound)
 	return _pitline
+## DROPLINE: switches to the marble racing game's own menu.
+func _marble_button() -> Button:
+	var tint := Color("#7ad8ff")
+	_marble = Button.new()
+	_marble.text = "DROPLINE  ▸"
+	_marble.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_marble.custom_minimum_size = Vector2(0, 50)
+	_marble.add_theme_font_size_override("font_size", 20)
+	_marble.add_theme_font_override("font", _heavy)
+	_marble.add_theme_stylebox_override("normal", _nav_box(Color(tint, 0.08), tint))
+	_marble.add_theme_stylebox_override("hover", _nav_box(Color(tint, 0.18), tint))
+	_marble.add_theme_stylebox_override("pressed", _nav_box(Color(tint, 0.3), tint))
+	_marble.add_theme_stylebox_override("focus", _nav_box(Color(tint, 0.14), UiTheme.ACCENT_2))
+	_marble.add_theme_color_override("font_color", tint)
+	_marble.add_theme_color_override("font_focus_color", Color.WHITE)
+	_marble.add_theme_color_override("font_hover_color", Color.WHITE)
+	_marble.tooltip_text = "Switch to Dropline, the isometric marble race for up to 8 players"
+	_marble.pressed.connect(func() -> void:
+		Audio.flat("ui_click", -6.0)
+		Settings.last_game = "marble"
+		Settings.save()
+		set_process(false)
+		get_tree().change_scene_to_file.call_deferred(MARBLE_MENU))
+	_marble.mouse_entered.connect(_hover_sound)
+	return _marble
 
 func _process(delta: float) -> void:
 	_t += delta
