@@ -1,0 +1,76 @@
+class_name DiceConfig
+extends RefCounted
+## Bluffline's own settings (user://dice.cfg), kept apart from the shooter's
+## Settings. The player name, LAN port, volumes and the generic test
+## switches (--host, --join, --bot, --quit-after, --screenshot) stay in
+## Settings.
+##
+## Command line (after `--`):
+##   --dice                 open Bluffline instead of Hardline
+##   --dice-bots=<0..7>     AI players at the table (automated runs default to 3)
+##   --dice-skill=<0..2>    bot skill: easy, normal, hard
+##   --dice-start=<1..5>    dice per player
+##   --dice-wild / --dice-no-wild    1s are wild
+##   --dice-exact / --dice-no-exact  the SPOT ON call
+##   --dice-hotseat=<2..6>  pass-the-pad players on this machine
+##   --dice-warmup=<sec>    seconds before the first roll (tests)
+##   --dice-speed=<x>       play every phase x times faster (tests)
+##   --dice-matches=<n>     quit after n finished matches (tests)
+
+const PATH := "user://dice.cfg"
+
+static var bots := 3
+static var skill := 1
+static var start_dice := 5
+static var wild := false
+static var exact := true
+static var hotseat := 1
+static var warmup := -1.0
+static var speed := 1.0
+static var matches := 0
+static var _loaded := false
+static var _launch := false
+
+static func ensure() -> void:
+	if _loaded:
+		return
+	_loaded = true
+	if not Settings.automated():
+		var cfg := ConfigFile.new()
+		if cfg.load(PATH) == OK:
+			bots = clampi(int(cfg.get_value("dice", "bots", bots)), 0, 7)
+			skill = clampi(int(cfg.get_value("dice", "skill", skill)), 0, 2)
+			start_dice = clampi(int(cfg.get_value("dice", "start", start_dice)), 1, DiceRules.MAX_DICE)
+			wild = bool(cfg.get_value("dice", "wild", wild))
+			exact = bool(cfg.get_value("dice", "exact", exact))
+	for arg in OS.get_cmdline_user_args():
+		var key := arg.get_slice("=", 0)
+		var value := arg.substr(key.length() + 1)
+		match key:
+			"--dice": _launch = true
+			"--dice-bots": bots = clampi(value.to_int(), 0, 7)
+			"--dice-skill": skill = clampi(value.to_int(), 0, 2)
+			"--dice-start": start_dice = clampi(value.to_int(), 1, DiceRules.MAX_DICE)
+			"--dice-wild": wild = true
+			"--dice-no-wild": wild = false
+			"--dice-exact": exact = true
+			"--dice-no-exact": exact = false
+			"--dice-hotseat": hotseat = clampi(value.to_int(), 1, 6)
+			"--dice-warmup": warmup = value.to_float()
+			"--dice-speed": speed = clampf(value.to_float(), 0.25, 20.0)
+			"--dice-matches": matches = maxi(0, value.to_int())
+
+static func wants_launch() -> bool:
+	ensure()
+	return _launch
+
+static func save() -> void:
+	if Settings.automated():
+		return
+	var cfg := ConfigFile.new()
+	cfg.set_value("dice", "bots", bots)
+	cfg.set_value("dice", "skill", skill)
+	cfg.set_value("dice", "start", start_dice)
+	cfg.set_value("dice", "wild", wild)
+	cfg.set_value("dice", "exact", exact)
+	cfg.save(PATH)

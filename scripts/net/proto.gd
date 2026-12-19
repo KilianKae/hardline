@@ -162,12 +162,30 @@ const MB_FALL := 156   # [id:int, cp:int]  fell off (respawns at checkpoint cp)
 const MB_LOOK_SET := 157 # [id:int, color:int, pattern:int]
 const MB_BUMP := 158   # [a:int, b:int, speed:float]  a hard knock (sound, sparks)
 
+# Bluffline liar's dice (220-239; scripts/dice/). A Bluffline host's WELCOME
+# state has game "dice" (DiceServer.state_for). Host-authoritative and
+# turn-based: each peer is sent only its own dice until a call reveals all.
+# Emotes and colours use EMOTE / EMOTED and LOOK / LOOK_SET.
+# Client -> host
+const D_BID := 220     # [round:int, qty:int, face:int]  only from the player in turn, for this round
+const D_CALL := 221    # [round:int, kind:int]  DiceRules.Call: 0 liar, 1 spot on
+# Host -> client
+const D_STATE := 230   # [state:Dictionary]  per peer: the table (DiceServer.state_for), its own dice in "mine"
+const D_FLOW := 231    # [phase:int, left:float, round:int, speed:float]  DiceServer.Phase and its seconds left
+const D_ROLL := 232    # [round:int, counts:Array, mine:PackedInt32Array, starter:int]  per peer; counts [[id, dice], ...]
+const D_TURN := 233    # [round:int, id:int, left:float]  whose move, and the seconds they have
+const D_BIDDED := 234  # [round:int, id:int, qty:int, face:int]
+const D_REVEAL := 235  # [reveal:Dictionary]  every cup lifted: all dice, the count, who lost (DiceServer._reveal)
+const D_RESULTS := 236 # [rows:Array, match:int]  [id, name, color, bot, place, wins, good_calls, caught, bids, dice]
+const D_NOTE := 237    # [kind:int, id:int, name:String]  DiceServer.NOTE_*: timed out, re-roll, took a bot's seat
+
 const FROM_CLIENT := [HELLO, STATE, SHOT, THROW, BYE, PING, RELOAD, HIT,
 	VOTE, LOOK, EMOTE, R_STATE, R_GRAB, R_USE, R_HIT, R_VOTE, R_LOOK, R_HORN,
 	T_STATE, T_EVENT,
 	K_STATE, K_LOOK,
 	M_STATE, M_CHECK, M_FALL, M_FINISH,
-	MB_INPUT, MB_LOOK]
+	MB_INPUT, MB_LOOK,
+	D_BID, D_CALL]
 
 const SCHEMA := {
 	HELLO: [TYPE_INT, TYPE_STRING],
@@ -268,6 +286,16 @@ const SCHEMA := {
 	MB_FALL: [TYPE_INT, TYPE_INT],
 	MB_LOOK_SET: [TYPE_INT, TYPE_INT, TYPE_INT],
 	MB_BUMP: [TYPE_INT, TYPE_INT, TYPE_FLOAT],
+	D_BID: [TYPE_INT, TYPE_INT, TYPE_INT],
+	D_CALL: [TYPE_INT, TYPE_INT],
+	D_STATE: [TYPE_DICTIONARY],
+	D_FLOW: [TYPE_INT, TYPE_FLOAT, TYPE_INT, TYPE_FLOAT],
+	D_ROLL: [TYPE_INT, TYPE_ARRAY, TYPE_PACKED_INT32_ARRAY, TYPE_INT],
+	D_TURN: [TYPE_INT, TYPE_INT, TYPE_FLOAT],
+	D_BIDDED: [TYPE_INT, TYPE_INT, TYPE_INT, TYPE_INT],
+	D_REVEAL: [TYPE_DICTIONARY],
+	D_RESULTS: [TYPE_ARRAY, TYPE_INT],
+	D_NOTE: [TYPE_INT, TYPE_INT, TYPE_STRING],
 }
 
 ## Snapshot player row: [id, pos, aim, weapon, flags, hp, armor]

@@ -1,0 +1,326 @@
+extends Node
+## Bluffline checks (run by tests/dice_rules_test.gd):
+##   - bids: raises, the smallest raise, wild 1s, counting, the odds
+##   - the reveal timeline
+##   - whole bot matches for 2-8 players, every skill, every rule set: each
+##     ends with one winner, dice only ever leave the table (except a right
+##     SPOT ON), no seat ever moves out of turn
+##   - privacy: before a reveal no peer is ever sent another player's dice
+##   - forged and stale moves are refused and change nothing
+##   - every message the host sends passes Proto's schema; the client moves
+##     pass the host's byte-layout check
+##   - hard bots beat easy ones
+##   - a newcomer takes a bot's seat (dice and all) mid-match
+
+var _fails := 0
+var _checks := 0
+var _sections := 0
+
+class FakeNet:
+	extends RefCounted
+	var local_id := 1
+	var members := {}
+	var bots := {}
+	var log: Array = []  # [to (-1 = everyone), msg]
+	func free_bot_id() -> int:
+		var id := 2
+		while id == local_id or members.has(id) or bots.has(id):
+			id += 1
+		return id
+	func add_bot(id: int) -> void:
+		bots[id] = true
+	func remove_bot(id: int) -> void:
+		bots.erase(id)
+	func accept(id: int) -> void:
+		members[id] = true
+	func refuse(_id: int, _why: String) -> void:
+		pass
+	func send_to(id: int, msg: Array, _reliable := true) -> void:
+		log.append([id, bytes_to_var(var_to_bytes(msg))])
+	func broadcast(msg: Array, _reliable := true, _except := 0) -> void:
+		log.append([-1, bytes_to_var(var_to_bytes(msg))])
+
+func _ready() -> void:
+	DiceConfig.ensure()
+	DiceConfig.warmup = 0.0
+	DiceConfig.speed = 1.0
+	# A section a script error cuts short never counts itself done.
+	for section: Callable in [_rules, _timeline, _matches, _forged, _skill, _takeover]:
+		var before := _sections
+		section.call()
+		_check(_sections == before + 1, "section %s ran to the end" % section.get_method())
+	print("[dice-test] %d checks, %s" % [_checks, "all passed" if _fails == 0 else "%d FAILED" % _fails])
+	get_tree().quit(1 if _fails > 0 else 0)
+
+func _check(ok: bool, what: String) -> void:
+	_checks += 1
+	if not ok:
+		_fails += 1
+		if _fails < 30:
+			print("[dice-test] FAIL: " + what)
+
+# --- Rules ---------------------------------------------------------------------------
+
+func _rules() -> void:
+	_check(DiceRules.is_raise(1, 1, 0, 0, false, 10), "any first bid")
+	_check(not DiceRules.is_raise(1, 1, 0, 0, true, 10), "no bids on 1s when they are wild")
+	_check(DiceRules.is_raise(3, 4, 3, 3, false, 10), "same count, higher face")
+	_check(DiceRules.is_raise(4, 2, 3, 6, false, 10), "more dice, any face")
+	_check(not DiceRules.is_raise(3, 3, 3, 3, false, 10), "the same bid is no raise")
+	_check(not DiceRules.is_raise(3, 2, 3, 5, false, 10), "lower face, same count")
+	_check(not DiceRules.is_raise(11, 2, 3, 5, false, 10), "more dice than the table holds")
+	_check(DiceRules.min_raise(0, 0, false, 10) == Vector2i(1, 1), "smallest opening")
+	_check(DiceRules.min_raise(0, 0, true, 10) == Vector2i(1, 2), "smallest opening, wild")
+	_check(DiceRules.min_raise(3, 6, true, 10) == Vector2i(4, 2), "after sixes: one more, lowest face")
+	_check(DiceRules.min_raise(10, 6, false, 10) == Vector2i.ZERO, "no raise left")
+	_check(DiceRules.min_qty_for(2, 3, 5) == 4 and DiceRules.min_qty_for(6, 3, 5) == 3, "smallest count per face")
+	var d := PackedInt32Array([1, 1, 3, 5, 5])
+	_check(DiceRules.count_in(d, 5, false) == 2 and DiceRules.count_in(d, 5, true) == 4, "wild 1s count")
+	_check(DiceRules.count_in(d, 1, true) == 2, "1s count as themselves")
+	var s := 0.0
+	for k in range(11):
+		s += DiceRules.p_exactly(10, 1.0 / 6.0, k)
+	_check(absf(s - 1.0) < 1e-6, "binomial sums to 1")
+	_check(absf(DiceRules.p_at_least(10, 0.5, 5) - 0.623046875) < 1e-6, "binomial tail")
+	_check(DiceRules.p_at_least(4, 0.3, 0) == 1.0 and DiceRules.p_at_least(4, 0.3, 5) == 0.0, "tail edges")
+	_check(DiceRules.bid_text(4, 5) == "four 5s" and DiceRules.bid_text(1, 6) == "one 6", "bid words")
+	_sections += 1
+
+func _timeline() -> void:
+	var sch := DiceRules.count_schedule(6, 4)
+	_check(sch.size() == 6, "a tick per counted die")
+	var ok := true
+	for i in range(1, sch.size()):
+		ok = ok and sch[i] > sch[i - 1]
+	_check(ok, "ticks in order")
+	_check(sch[3] - sch[2] > sch[4] - sch[3], "suspense before the die that makes the bid")
+	_check(DiceRules.reveal_time(0, 3) > 4.0 and DiceRules.reveal_time(12, 10) < 14.0, "reveal length (%.1f, %.1f)" % [DiceRules.reveal_time(0, 3), DiceRules.reveal_time(12, 10)])
+
+# --- Matches ------------------------------------------------------------------------------
+
+## Runs one host with `n` players (all bots; the host's own seat is driven
+## by a bot brain too) until `matches` matches finish. Returns stats.
+	_sections += 1
+
+func _play(n: int, skills: Array, wild: bool, exact: bool, start: int, seed_value: int, matches := 1) -> Dictionary:
+	DiceConfig.bots = n - 1
+	DiceConfig.skill = 1
+	DiceConfig.wild = wild
+	DiceConfig.exact = exact
+	DiceConfig.start_dice = start
+	var net := FakeNet.new()
+	var srv := DiceServer.new(null, seed_value, net)
+	srv.add_local(1, "Host")
+	var brains := {}
+	var i := 0
+	for id: int in srv.seats:
+		brains[id] = DiceBot.new(int(skills[i % skills.size()]), seed_value * 31 + id)
+		i += 1
+	var mine := {}  # id -> its dice, as the host told it
+	var seen := 0
+	var stats := {"rounds": 0, "privacy": 0, "schema": 0, "dice_up": 0, "out_of_turn": 0, "wins": {}, "exact": 0, "bids": 0}
+	var last_total := -1
+	var steps := 0
+	var dt := 0.25
+	while srv.matches_done < matches and steps < 200000:
+		steps += 1
+		srv.tick(dt)
+		# Read what the host sent since the last step.
+		while seen < net.log.size():
+			var item: Array = net.log[seen]
+			seen += 1
+			var to: int = item[0]
+			var msg: Array = item[1]
+			if not Proto.valid(msg):
+				stats.schema += 1
+			var kind: int = msg[0]
+			if kind == Proto.D_ROLL:
+				if to < 0:
+					stats.privacy += 1
+				elif srv.players.has(to):
+					var r: DiceServer.Rec = srv.players[to]
+					if msg[3] != (r.dice if r.seated and not r.out else PackedInt32Array()):
+						stats.privacy += 1
+					mine[to] = msg[3]
+			elif kind == Proto.D_STATE:
+				var st: Dictionary = msg[1]
+				if to < 0 or (srv.players.has(to) and st.mine.size() > 0 and st.mine != (srv.players[to] as DiceServer.Rec).dice):
+					stats.privacy += 1
+				for row: Array in st.seats:
+					for v: Variant in row:
+						if v is PackedInt32Array:
+							stats.privacy += 1
+			elif kind == Proto.D_REVEAL:
+				stats.rounds += 1
+				var rv: Dictionary = msg[1]
+				if int(rv.kind) == DiceRules.Call.EXACT:
+					stats.exact += 1
+			elif kind == Proto.D_BIDDED:
+				stats.bids += 1
+		if srv.phase == DiceServer.Phase.ROLL:
+			var t := srv.total_dice()
+			if last_total >= 0 and t > last_total and srv.last_reveal.get("change", -1) != 1:
+				stats.dice_up += 1
+			last_total = t
+		if srv.phase == DiceServer.Phase.WAIT:
+			last_total = -1
+		if srv.phase == DiceServer.Phase.BID and srv.turn != 0:
+			var id := srv.turn
+			# A seat out of turn tries to move first: always refused.
+			var other := srv._next_after(id)
+			if other != id:
+				var before := srv.history.size()
+				srv.bid(other, srv.round_no, srv.total_dice(), 6)
+				if srv.history.size() != before:
+					stats.out_of_turn += 1
+			var b: DiceBot = brains[id]
+			var dmine: PackedInt32Array = mine.get(id, PackedInt32Array())
+			var dec := b.decide(id, dmine, srv.total_dice(), srv.bid_q, srv.bid_f, srv.history, srv.wild(), bool(srv.rules.exact))
+			var ok := false
+			match str(dec.kind):
+				"bid": ok = srv.bid(id, srv.round_no, int(dec.q), int(dec.f))
+				"liar": ok = srv.call_bid(id, srv.round_no, DiceRules.Call.LIAR)
+				"exact": ok = srv.call_bid(id, srv.round_no, DiceRules.Call.EXACT)
+			if not ok:
+				# A bot that picked an illegal move: the host's own fallback plays.
+				srv.left = 0.0
+				srv.tick(0.0)
+				stats.bot_illegal = int(stats.get("bot_illegal", 0)) + 1
+		if srv.phase == DiceServer.Phase.RESULTS and not srv.results.is_empty():
+			var w: int = int(srv.results[0][0])
+			var sk: int = (brains[w] as DiceBot).skill if brains.has(w) else -1
+			stats.wins[sk] = int(stats.wins.get(sk, 0)) + 1
+			stats.winner_dice = int(srv.results[0][9])
+			srv.results = []
+	stats.steps = steps
+	stats.matches = srv.matches_done
+	stats.bad_moves = srv.bad_moves
+	return stats
+
+func _matches() -> void:
+	var total_rounds := 0
+	for n in range(2, 9):
+		for skill in range(3):
+			for rules in [[false, false], [true, true], [false, true]]:
+				var st := _play(n, [skill], rules[0], rules[1], 5, 1000 + n * 37 + skill * 7 + int(rules[0]) * 3)
+				var tag := "%d players, skill %d, wild %s, exact %s" % [n, skill, rules[0], rules[1]]
+				_check(int(st.matches) == 1, "%s: the match ends (%d steps)" % [tag, int(st.steps)])
+				_check(int(st.privacy) == 0, "%s: no dice leak (%d)" % [tag, int(st.privacy)])
+				_check(int(st.schema) == 0, "%s: every message fits the schema (%d)" % [tag, int(st.schema)])
+				_check(int(st.dice_up) == 0, "%s: dice only leave the table" % tag)
+				_check(int(st.out_of_turn) == 0, "%s: nobody moves out of turn" % tag)
+				_check(int(st.get("bot_illegal", 0)) == 0, "%s: bots only make legal moves (%d)" % [tag, int(st.get("bot_illegal", 0))])
+				_check(int(st.get("winner_dice", 0)) >= 1, "%s: the winner has dice" % tag)
+				var min_rounds := (n - 1) * 5 * (1 if not rules[1] else 0)
+				_check(int(st.rounds) >= min_rounds, "%s: at least %d rounds (%d)" % [tag, min_rounds, int(st.rounds)])
+				total_rounds += int(st.rounds)
+				if n == 4 and skill == 1 and not rules[0]:
+					print("[dice-test] 4 normal bots, exact %s: %d rounds, %.1f bids a round, %d spot-on calls" % [
+						rules[1], int(st.rounds), float(st.bids) / maxf(1.0, float(st.rounds)), int(st.exact)])
+	# Fewer starting dice, and several matches in a row (rematch).
+	var st2 := _play(3, [1], false, true, 2, 77, 3)
+	_check(int(st2.matches) == 3, "three matches in a row")
+	_check(int(st2.privacy) == 0 and int(st2.schema) == 0, "rematches stay private and valid")
+	print("[dice-test] %d rounds played over all matches" % total_rounds)
+	_sections += 1
+
+func _skill() -> void:
+	var games := 120
+	var hard := 0
+	for g in range(games):
+		# Hard and easy alternate the seat order.
+		var st := _play(2, [2, 0] if g % 2 == 0 else [0, 2], false, false, 3, 5000 + g)
+		hard += int(st.wins.get(2, 0))
+	var rate := float(hard) / games
+	print("[dice-test] hard beats easy %.0f%% of %d heads-up matches" % [rate * 100.0, games])
+	_check(rate > 0.58, "hard bots beat easy ones (%.2f)" % rate)
+	var normal := 0
+	for g in range(games):
+		var st := _play(2, [1, 0] if g % 2 == 0 else [0, 1], false, false, 3, 9000 + g)
+		normal += int(st.wins.get(1, 0))
+	print("[dice-test] normal beats easy %.0f%%" % (100.0 * normal / games))
+	_check(float(normal) / games > 0.55, "normal bots beat easy ones")
+	_sections += 1
+
+func _forged() -> void:
+	DiceConfig.bots = 2
+	DiceConfig.wild = false
+	DiceConfig.exact = false
+	DiceConfig.start_dice = 5
+	var net := FakeNet.new()
+	var srv := DiceServer.new(null, 4242, net)
+	srv.add_local(1, "Host")
+	while srv.phase != DiceServer.Phase.BID:
+		srv.tick(0.1)
+	var t := srv.turn
+	var other := srv._next_after(t)
+	var r := srv.round_no
+	_check(not srv.call_bid(t, r, DiceRules.Call.LIAR), "no liar call before any bid")
+	_check(not srv.bid(other, r, 1, 2), "a bid out of turn")
+	_check(not srv.bid(t, r - 1, 1, 2), "a bid for an old round")
+	_check(not srv.bid(t, r, 0, 2), "a bid of zero dice")
+	_check(not srv.bid(t, r, 2, 7), "a bid on face 7")
+	_check(not srv.bid(t, r, 99, 2), "a bid beyond the table")
+	_check(not srv.call_bid(t, r, DiceRules.Call.EXACT), "SPOT ON while the rule is off")
+	_check(srv.history.is_empty() and srv.turn == t, "refusals change nothing")
+	_check(srv.bid(t, r, 2, 3), "an honest bid")
+	_check(srv.turn == other, "the turn passes on")
+	_check(not srv.bid(other, r, 2, 3), "the same bid again")
+	_check(not srv.bid(other, r, 2, 2), "a lower face")
+	_check(not srv.call_bid(t, r, DiceRules.Call.LIAR), "the bidder cannot call itself")
+	_check(not Proto.valid([Proto.D_BID, r, 2]), "a short D_BID fails the schema")
+	_check(srv.call_bid(other, r, DiceRules.Call.LIAR), "an honest liar call")
+	_check(srv.phase == DiceServer.Phase.REVEAL, "the call reveals")
+	_check(not srv.call_bid(other, r, DiceRules.Call.LIAR), "a repeated call during the reveal")
+	for m: Array in [[Proto.D_BID, 3, 4, 5], [Proto.D_CALL, 9, 1], [Proto.D_BID, 4294967296, -1, 2]]:
+		var b := var_to_bytes(m)
+		_check(Proto.client_layout(b) and Proto.valid(Proto.decode(b)), "client move %s passes the host's checks" % str(m))
+		_check(m[0] in Proto.FROM_CLIENT, "kind %d is a client kind" % m[0])
+	_sections += 1
+
+func _takeover() -> void:
+	DiceConfig.bots = 3
+	DiceConfig.exact = true
+	var net := FakeNet.new()
+	var srv := DiceServer.new(null, 99, net)
+	srv.add_local(1, "Host")
+	while srv.phase != DiceServer.Phase.BID:
+		srv.tick(0.1)
+	var bots_before := 0
+	for rec: DiceServer.Rec in srv.players.values():
+		bots_before += 1 if rec.bot else 0
+	var seat_count := srv.seats.size()
+	var at := net.log.size()
+	srv.handle(50, [Proto.HELLO, Proto.PROTOCOL, "Newcomer"])
+	_check(srv.players.has(50) and srv.seats.has(50), "the newcomer sits down")
+	_check(srv.seats.size() == seat_count, "in a bot's seat")
+	var me: DiceServer.Rec = srv.players[50]
+	_check(me.dice.size() == me.count and me.count > 0, "with the bot's dice")
+	var welcomed := false
+	for k in range(at, net.log.size()):
+		var item: Array = net.log[k]
+		if int(item[0]) == 50 and int(item[1][0]) == Proto.WELCOME:
+			welcomed = true
+			_check(str(item[1][3].game) == "dice", "the welcome says game dice")
+			_check(item[1][3].mine == me.dice, "the welcome carries its own dice only")
+	_check(welcomed, "the newcomer is welcomed")
+	var bots_after := 0
+	for rec: DiceServer.Rec in srv.players.values():
+		bots_after += 1 if rec.bot else 0
+	_check(bots_after == bots_before - 1, "one bot fewer")
+	var dice_left := me.dice
+	var seat_i := srv.seats.find(50)
+	srv.remove_player(50)
+	_check(not srv.players.has(50) and not srv.seats.has(50), "the leaver is gone")
+	_check(srv.seats.size() == seat_count, "the table keeps its size")
+	var heir: DiceServer.Rec = srv.players.get(srv.seats[seat_i])
+	_check(heir != null and heir.bot and heir.dice == dice_left, "a bot plays on with the leaver's dice")
+	_check(srv.phase == DiceServer.Phase.BID, "the round goes on")
+	# A player who leaves before the match starts just goes.
+	var srv2 := DiceServer.new(null, 98, net)
+	srv2.add_local(1, "Host")
+	srv2.handle(60, [Proto.HELLO, Proto.PROTOCOL, "Early"])
+	var n2 := srv2.seats.size()
+	srv2.remove_player(60)
+	_check(srv2.phase == DiceServer.Phase.WAIT and not srv2.players.has(60) and srv2.seats.size() == n2, "leaving the waiting table: a bot sits back down")
+	_sections += 1
