@@ -103,8 +103,8 @@ func _run() -> void:
 	print("[fit] passed=%s failed=%d" % [failures.is_empty(), failures.size()])
 	for f in failures:
 		print("[fit] FAIL " + f)
-	root.get_node("Audio").call("stop_music", 0.0)  # a quit while the menu loop plays leaves it "in use at exit"
-	await create_timer(0.2, true, false, true).timeout
+	var audio = root.get_node("Audio")
+	await audio.release_all()  # a quit while the menu loop plays leaves it "in use at exit"
 	quit(0 if failures.is_empty() else 1)
 
 ## The worst visible text / control past the screen's right or bottom edge

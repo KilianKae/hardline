@@ -120,6 +120,20 @@ own menu, whose **◂ ALL GAMES** comes back here; the HARDLINE card opens the s
 (below), which has the same button. Launch flags
 (`--race`, `--tilt`, ...) and automated runs still open a game's menu or the shooter menu directly.
 
+**Your name.** On first launch, while the name is still the rolled `PlayerNNN`, the start screen
+asks **WHO'S PLAYING?** (`scripts/ui/name_prompt.gd`). You can type a name, or pick one of four
+ready names with the pad (↻ for others; with Steam running, your Steam name is the first one).
+Esc / B or SKIP keeps `PlayerNNN`. Either way it doesn't ask again (`user://start.cfg`,
+`start/name_asked`). Change the name any time with **N / Select** (the same panel) or by clicking
+the Name box at the top right; not while in a party. The name goes in `user://settings.cfg`, and
+every game's menu, results and party list use it. Automated runs never show the prompt; pass
+`--name-prompt` to show it anyway.
+
+Card pictures: a caption drawn inside a picture goes through `GamePreview.caption()`, which puts
+it on a dark plate and shrinks the font until it fits, so the picture can't overdraw or cut it.
+Card blurbs fit in two lines (the start-screen test fails otherwise, or when card text runs past
+the card's edge).
+
 **The party** (`scripts/net/party.gd`, a child node of the `Net` autoload: `Party.get_party()`):
 
 - **One session for the night.** A party is an ordinary Net session, a friends-only Steam lobby
@@ -179,7 +193,8 @@ Tested headless: `tests/party_test.gd` runs a LAN party of a host and spawned cl
 through every game (one started from its own menu, or all of them with `--party-setup-all`, a late
 joiner who follows into a running game, a member leaving mid-game), and `tests/start_screen_test.gd`
 walks the start screen's focus graph with arrow keys and Enter only (every card and the party panel
-reachable). Real Steam invites need two Steam accounts and are untested here; under app 480 a
+reachable), and checks the name prompt (N opens it, pad pick, typing, Esc keeps the name, focus
+stays in the panel). Real Steam invites need two Steam accounts and are untested here; under app 480 a
 friend who does not have the game running is started as Spacewar, so invites and "Join game" only
 reach players who already run Hardline until it has its own app id.
 
@@ -667,6 +682,12 @@ everyone's Quick Play, and finds theirs.
 
 Running `qa_run.py` beside another session: pass `--ports=` from your own block.
 
+**Quitting a test.** Games quit through `Audio.quit_game(code)`. A test script that calls
+`quit()` itself should `await Audio.release_all()` first (from a SceneTree script:
+`var audio = root.get_node("Audio")`, then `await audio.release_all()`). Otherwise every sound
+still playing is reported as "resources still in use at exit". The wait is in wall-clock time,
+so it also holds under `--fixed-fps 60 --frame-delay 0`.
+
 ```sh
 # Game modes (tests keep to ports 24760-24769)
 $GODOT --headless --path . -- --host --bot --port=24760 --bots=7 --mode=koth --map=chasm --quit-after=120
@@ -696,7 +717,8 @@ $GODOT --path . -s res://tests/arsenal_showcase.gd -- --perf --map=arena --port=
 # The party (tests keep to ports 25410-25459): a LAN host and spawned clients through every game
 # (--party-games=race,tilt --party-clients=3 --party-play=5 to narrow it, --party-setup-all to
 # start each from its own menu), and the start screen by keyboard only (exit code 1 on failure;
-# windowed with --start-shots=<prefix> it saves four screenshots of a pad walk)
+# windowed with --start-shots=<prefix> it saves four screenshots of a pad walk; add --name-prompt
+# for the first-launch prompt instead, saved as <prefix>_name.png)
 $GODOT --headless --path . -s res://tests/party_test.gd -- --port=25410 --discovery-port=25419
 # Every game menu page on a 1600x900 window, as is and inside a FitBox (--fit-shots=<prefix>)
 $GODOT --path . --resolution 1600x900 -s res://tests/menu_fit_test.gd

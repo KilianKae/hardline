@@ -34,6 +34,7 @@ var _steam_name := ""
 
 func _init() -> void:
 	color = Color(0.02, 0.025, 0.04, 0.86)
+	z_index = 10  # over the cards' chips (z 2)
 	visible = false
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	_rng.randomize()

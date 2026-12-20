@@ -397,6 +397,5 @@ func _demo_tick() -> void:
 ## Quits once the music has let go of its stream (a quit while a loop plays
 ## leaves menu_loop.wav "still in use at exit", as Audio.quit_game explains).
 func _quit_clean(code: int) -> void:
-	Audio.stop_music(0.0)
-	await get_tree().create_timer(0.2, true, false, true).timeout
+	await Audio.release_all()
 	get_tree().quit(code)

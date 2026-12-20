@@ -440,6 +440,7 @@ func _build_overlay() -> void:
 	(_overlay as ColorRect).color = Color(0.02, 0.025, 0.04, 0.82)
 	_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_overlay.visible = false
+	_overlay.z_index = 10  # over the cards' chips (z 2)
 	add_child(_overlay)
 	var box := VBoxContainer.new()
 	box.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
@@ -462,6 +463,7 @@ func _build_friends() -> void:
 	_friends.custom_minimum_size = Vector2(520, 460)
 	_friends.position = Vector2(-260, -230)
 	_friends.visible = false
+	_friends.z_index = 10
 	add_child(_friends)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 10)

@@ -191,7 +191,7 @@ func _run() -> void:
 			shots = arg.get_slice("=", 1)
 	if not (_focus() is Button) and not (OS.get_cmdline_user_args().has("--name-prompt") and _focus() is LineEdit):
 		failures.append("nothing focused at start")
-	if shots != "":
+	if shots != "" and not OS.get_cmdline_user_args().has("--name-prompt"):
 		await _shots(hub, shots)
 	var cards: Dictionary = hub.get("_cards")
 	for g: Dictionary in Games.LIST:
@@ -300,6 +300,5 @@ func _run() -> void:
 ## Quits once the music has let go of its stream (a quit while a loop plays
 ## leaves menu_loop.wav "still in use at exit", as Audio.quit_game explains).
 func _quit_clean(code: int) -> void:
-	Audio.stop_music(0.0)
-	await get_tree().create_timer(0.2, true, false, true).timeout
+	await Audio.release_all()
 	get_tree().quit(code)
