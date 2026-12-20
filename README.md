@@ -1111,12 +1111,21 @@ time.
 - **Rolling:** you push your marble with the stick or keys, and it keeps its momentum like a
   heavy ball on a trackball. Pushing against the roll brakes. In the air you only steer a little.
   "Up" is always up the screen: the camera's yaw never turns.
-- **Courses:** 4 short tilted tracks high above the ground, with ramps, banked chutes, funnels,
-  narrow planks, drops and jumps over gaps. None of the edges have rails. Meadow Steps is the easy
-  warm-up. Copper Works has spinning sweeper arms and a forest of posts. On Glacier Run's ice,
-  pushing barely steers. Dusk Spires has planks over the void, a sweeper and ice at the end. Each
-  course has 3 or 4 checkpoint arches, placed just before the planks and sweepers, and a
-  chequered finish.
+- **Courses:** short tilted tracks high above the ground, with ramps, banked chutes, funnels,
+  narrow planks, drops and jumps over gaps. None of the edges have rails. By default every race
+  is a **fresh course** from a seeded generator (`scripts/marble/course_gen.gd`). It picks one of
+  six themes, each with its own palette, names and favourite hazards: meadow terraces (gentle,
+  narrows and staircases), copper machinery (sweepers, post forests), glacier ice (ice sheets and
+  jumps), dusk spires (planks), canyon (jumps and staircases) and lagoon boardwalks (planks and
+  posts). A course gets 3 or 4 hazards between easy ramps, chutes and corners, and the countdown
+  names them ("Two planks, a sweeper and an ice sheet."). There is a checkpoint arch on a wide
+  flat just before every hazard. Hazard sizes are capped by measurement with the human models
+  (see [docs/playtest/dropline.md](docs/playtest/dropline.md)): planks 2.8-3.2 m wide and at most
+  7-8.5 m long, sweeper arms that stop 1.5 m short of the edges, post forests with lanes of
+  1.4 m or more. The four hand-made **classic** courses stay as a menu pick (**Tracks: Classic
+  four**). Meadow Steps is the easy warm-up. Copper Works has spinning sweeper arms and a forest
+  of posts. On Glacier Run's ice, pushing barely steers. Dusk Spires has planks over the void, a
+  sweeper and ice at the end. Every course ends at a chequered finish.
 - **Falling:** roll off an edge and you respawn at your last checkpoint about a second later. You
   blink for a moment after a respawn and can't be knocked.
 - **Knocks:** marbles collide with real momentum transfer, so a fast marble sends a slow one
@@ -1125,7 +1134,8 @@ time.
 - **Match:** 3 or 4 courses, a warm-up where friends drop in, a 3-2-1 countdown, a 14 s grace
   timer after the winner, then results. Points (10-8-6-5-4-3-2-1, half for a DNF) carry across the
   courses, and the grid for each course is reversed by points. The menu keeps your best time on
-  each course and your match wins (`user://dropline_records.cfg`).
+  each classic course and your match wins (`user://dropline_records.cfg`). A new match brings
+  new fresh courses.
 - **Bots** fill every empty seat by default, or pick 0-7, at three skills. They read the course
   ahead, slow down for planks, ice and bends, carry speed into jumps, steer round posts, time
   their run past the sweeper arms (they play each choice ahead with the physics) and shoulder
@@ -1147,6 +1157,11 @@ correction into the drawing. Other marbles are dead-reckoned to the present mome
 predicted marble knocks one of them, the client kicks it right away (and sparks the knock) until a
 snapshot that includes the knock arrives, so a rival you hit flies at once. Couch guests
 are host-owned ids, like Skidline's. Messages 140-158 are in `scripts/net/proto.gd` (PROTOCOL 15).
+A fresh course travels as its id (`g1.48213`: generator version 1, seed 48213) in MB_SETUP's
+dictionary, which also carries `gen` (the version) and `geo`, the host's geometry hash. The client
+builds the course from the id and logs `[marble] course ... geometry <hash>, host <hash>:
+match`. A mismatch (a different generator build) puts a warning in the feed. The message layout
+is unchanged: it is still one dictionary.
 A WELCOME with game `marble` routes a joining peer to the marble scene, and LAN beacons say
 `marble` so each menu lists only its own games.
 
@@ -1158,6 +1173,8 @@ Tests (keep to ports 24880-24889):
 ```sh
 $GODOT --headless --path . -s res://tests/marble_test.gd                     # courses, physics, knocks, prediction, bot races; exit 1 on failure
 $GODOT --headless --path . -s res://tests/marble_playtest.gd                 # human-model playtest: falls per piece, times, bot-field stalls (-- --course=dusk --runs=20)
+$GODOT --headless --path . -s res://tests/marble_playtest.gd -- --gen=0..199 --runs=3 --csv=test-output/gen.csv   # generated courses: falls per feature, targets met
+$GODOT --headless --path . -s res://tests/marble_playtest.gd -- --plank-sweep  # plank length x width x approach: falls per model (sets CourseGen's plank caps)
 $GODOT --headless --path . -- --marble --host --bot --marble-bots=7 --port=24880 --quit-after=60
 $GODOT --headless --path . -- --marble --host --bot --marble-bots=5 --port=24881 --quit-after=60 &
 $GODOT --headless --path . -- --marble --join=127.0.0.1 --bot --port=24881 --net-sim=120,20,2 --quit-after=54
@@ -1166,8 +1183,9 @@ $GODOT --path . --resolution 1600x900 -- --marble --host --bot --couch=keys_a,ke
 $GODOT --path . --resolution 1600x900 -- --marble --menu-page=home|join|couch|marble|howto --screenshot=test-output/mbm.png --screenshot-times=3
 ```
 
-Marble switches: `--marble` (open Dropline), `--course=meadow|copper|glacier|dusk` (the first
-course), `--marble-courses=3|4`, `--marble-bots=<-1..7>` (-1 fills every seat; automated runs have
+Marble switches: `--marble` (open Dropline), `--course=meadow|copper|glacier|dusk|g1.<seed>`
+(the first course; a classic name means a classic match), `--marble-tracks=fresh|classic`,
+`--marble-seed=<n>` (the match's first generated seed), `--marble-courses=3|4`, `--marble-bots=<-1..7>` (-1 fills every seat; automated runs have
 none unless asked), `--pattern=<0..3>`, `--warmup=<sec>`. Combine them with `--host`, `--join`,
 `--bot`, `--port`, `--bot-skill`, `--couch`, `--net-sim` and `--screenshot` as for Hardline.
 `--quit-after` prints `[marble-summary]` (snapshots, corrections, average and worst prediction
