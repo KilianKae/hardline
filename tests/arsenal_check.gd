@@ -70,6 +70,7 @@ func _run() -> void:
 	_calm()
 	await _bullet_cases(a, b)
 	await _wall_case(map, a)
+	await _teleport_cases(map, a)
 	await _sniper_cases(a, b)
 	await _shield_cases(b)
 	await _iframe_cases(a)
@@ -232,6 +233,30 @@ func _wall_case(map: MapData, home: Vector2) -> void:
 	await _place(shooter, spot)
 	var s := _fire(shooter, Weapons.PISTOL, spot, 0.0)
 	_expect("hit behind a wall", "reject", func() -> void: _hit(s, 0, spot + Vector2(2.0 * MapData.TILE, 0)))
+	await _place(shooter, home)
+
+## Maps with teleporters (reactor): a shot fired right after a hop can reach
+## the host before the hop's state, so the host still has the player on the
+## near pad. A shot from beside the far pad must count then; the same shot with
+## the player nowhere near a pad must not.
+func _teleport_cases(map: MapData, home: Vector2) -> void:
+	if map.teleporters.is_empty():
+		return
+	var rec := _rec(shooter)
+	var pad: Vector2 = map.teleporters[0]
+	var far: Vector2 = map.teleporters[map.teleport_partner(0)]
+	var out := map.teleport_exit(0, Vector2.RIGHT, Traversal.EXIT)
+	for case: Array in [["shot just after a teleport hop", pad, "accept"], ["teleport-side shot far from any pad", home, "reject"]]:
+		var rej := server.rejected
+		rec.pos = case[1]  # what the host saw last (states run next frame)
+		rec.budget = 0.0
+		rec.last_state_time = MatchServer.now()
+		_fire(shooter, Weapons.PISTOL, out + (out - far).normalized() * 22.0, 0.0)
+		var got := "reject" if server.rejected == rej + 1 else ("accept" if server.rejected == rej else "?")
+		if got == case[2]:
+			passed.append("%s: %s" % [case[0], got])
+		else:
+			_fail("%s: wanted %s, got %s" % [case[0], case[2], got])
 	await _place(shooter, home)
 
 func _sniper_cases(a: Vector2, b: Vector2) -> void:

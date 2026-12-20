@@ -468,6 +468,30 @@ func origin_slack(rec: Rec) -> float:
 	var cap := maxf(MOVE_CAP, Traversal.air_cap(map, link)) if link >= 0 else MOVE_CAP
 	return ORIGIN_SLACK + minf(cap, rec.budget + (now() - rec.last_state_time) * rate)
 
+## Where a shot or throw starting at `origin` came from: the player's last
+## position, or the far pad of a teleporter beside it. A shot fired right after
+## a hop can arrive before the hop's state (Reactor's pads are 2112 px apart;
+## QA net gun-sim150), and the hop is charged as _on_state charges it: only the
+## walking at both ends (Traversal.host_check). Vector2.INF when the origin is
+## out of reach either way; the caller also checks the line from the anchor.
+func origin_anchor(rec: Rec, origin: Vector2) -> Vector2:
+	var slack := origin_slack(rec)
+	if origin.distance_to(rec.pos) <= slack:
+		return rec.pos
+	var i := map.teleporter_near(rec.pos, Traversal.HOST_FROM)
+	if i >= 0:
+		var partner := map.teleporters[map.teleport_partner(i)]
+		var walked := maxf(0.0, rec.pos.distance_to(map.teleporters[i]) - Traversal.TRIGGER) \
+			+ maxf(0.0, origin.distance_to(partner) - Traversal.EXIT)
+		if walked <= slack:
+			return partner
+	return Vector2.INF
+
+## The words for a refused origin (shots and throws).
+func origin_why(rec: Rec, origin: Vector2) -> String:
+	return "origin %.0f from the player (slack %.0f, state %.2fs old)" % [
+		origin.distance_to(rec.pos), origin_slack(rec), now() - rec.last_state_time]
+
 func _on_throw(from: int, msg: Array) -> void:
 	var rec: Rec = players.get(from)
 	if rec == null or not rec.alive or int(msg[1]) != rec.life or phase != Phase.PLAYING:
@@ -477,12 +501,12 @@ func _on_throw(from: int, msg: Array) -> void:
 	if rec.grenades <= 0 or vel.length() > Weapons.GRENADE_THROW_SPEED * 1.05:
 		_reject("throw: no grenade (%d) or too fast (%.0f)" % [rec.grenades, vel.length()])
 		return
-	if origin.distance_to(rec.pos) > origin_slack(rec):
-		_reject("throw: origin %.0f from the player (slack %.0f, state %.2fs old)" % [
-			origin.distance_to(rec.pos), origin_slack(rec), now() - rec.last_state_time])
+	var anchor := origin_anchor(rec, origin)
+	if anchor == Vector2.INF:
+		_reject("throw: " + origin_why(rec, origin))
 		return
-	if not _clear(rec.pos, origin):
-		origin = rec.pos
+	if not _clear(anchor, origin):
+		origin = anchor
 	rec.grenades -= 1
 	balance.thrown()
 	var gid := _next_gid

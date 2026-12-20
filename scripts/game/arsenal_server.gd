@@ -238,9 +238,9 @@ func on_shot(from: int, msg: Array) -> void:
 	if angles.size() != int(d.pellets):
 		_reject("shot: pellet count")
 		return
-	if origin.distance_to(rec.pos) > server.origin_slack(rec) or not _origin_clear(rec, origin):
-		_reject("shot: origin %.0f from the player (slack %.0f, state %.2fs old)" % [
-			origin.distance_to(rec.pos), server.origin_slack(rec), MatchServer.now() - rec.last_state_time])
+	var anchor := server.origin_anchor(rec, origin)
+	if anchor == Vector2.INF or not _origin_clear(rec, origin, anchor):
+		_reject("shot: " + server.origin_why(rec, origin) + ("" if anchor == Vector2.INF else " behind a wall"))
 		return
 	if not _spread_ok(angles, float(d.spread)):
 		_reject("shot: pellets spread too wide")
@@ -299,9 +299,11 @@ func on_shot(from: int, msg: Array) -> void:
 
 ## The origin may not be across a wall from where the host has the player
 ## (its latest or previous position: a shot between two states round a corner).
-func _origin_clear(rec: MatchServer.Rec, origin: Vector2) -> bool:
-	if _clear(rec.pos, origin):
+func _origin_clear(rec: MatchServer.Rec, origin: Vector2, anchor: Vector2) -> bool:
+	if _clear(anchor, origin):
 		return true
+	if anchor != rec.pos:
+		return false  # through a teleporter: only the far pad counts
 	var h: Array = rec.history
 	return h.size() >= 2 and _clear(h[-2][1], origin)
 
