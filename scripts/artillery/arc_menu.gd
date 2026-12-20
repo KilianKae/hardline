@@ -170,7 +170,7 @@ func _build() -> void:
 	row.add_theme_constant_override("separation", 44)
 	margin.add_child(row)
 	row.add_child(_build_left())
-	var host := Control.new()
+	var host := FitBox.new()
 	host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	host.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	row.add_child(host)

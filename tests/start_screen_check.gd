@@ -176,4 +176,11 @@ func _run() -> void:
 		notes.append("HARDLINE opens its menu")
 	print("[start] cards=%d passed=%s failed=%d %s | %s" % [cards.size(), str(failures.is_empty()), failures.size(),
 		"; ".join(failures), "; ".join(notes)])
-	get_tree().quit(0 if failures.is_empty() else 1)
+	_quit_clean(0 if failures.is_empty() else 1)
+
+## Quits once the music has let go of its stream (a quit while a loop plays
+## leaves menu_loop.wav "still in use at exit", as Audio.quit_game explains).
+func _quit_clean(code: int) -> void:
+	Audio.stop_music(0.0)
+	await get_tree().create_timer(0.2, true, false, true).timeout
+	get_tree().quit(code)

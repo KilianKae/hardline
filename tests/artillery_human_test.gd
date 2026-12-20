@@ -2,7 +2,7 @@ extends SceneTree
 ## A human model plays Arcline through real input, against bots:
 ##
 ##   $GODOT --headless --path . -s res://tests/artillery_human_test.gd -- \
-##       --port=24941 --arc-bots=1 --arc-skill=0 --arc-warmup=1 --human=keys --human-matches=2
+##       --port=24921 --arc-bots=1 --arc-skill=0 --arc-warmup=1 --human=keys --human-matches=2
 ##
 ## tests/artillery_human_check.gd does the work (this launcher names no
 ## project class: it compiles before the autoloads). Prints `[arc-human]`.

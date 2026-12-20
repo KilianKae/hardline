@@ -189,8 +189,12 @@ Every game's Quick Play may join a game someone else hosts on the same network. 
 a menu's JOIN does), a notice names whose game you are in for a few seconds, with "Esc: leave"
 (`Party._show_join_note`); the start screen's own JOIN shows none. Menu pages that may outgrow the
 1280x720 canvas (the default 1600x900 window) go in a `FitBox` (`scripts/ui/fit_box.gd`), which
-scales a page down (to 0.72 at most) instead of letting it run off an edge;
-`tests/menu_fit_test.gd` checks every page of every game menu and what a FitBox makes of it.
+scales a page down (to 0.72 at most) instead of letting it run off an edge. A page that fits keeps
+scale 1.0; one that does not gets just the scale it needs, measured two frames after the page is
+laid out at full size (wrapped labels report a wrong size before that). Eight menus hold their
+pages in one (`var host := FitBox.new()`: race, marble, sumo, slap, pres, golf, pull, arc).
+`tests/menu_fit_test.gd` checks every page of every game menu: it fails when a FitBox shrinks a
+page that fits, scales one more than it needs, or a page still runs off the screen.
 
 Hardline's own menu (`scripts/ui/main_menu.gd`, the HARDLINE card) works with mouse, keyboard and gamepad (D-pad/stick
 to move, A/Enter to select, B/Esc to go back; left/right change a `‹ value ›` picker).
@@ -636,6 +640,33 @@ kill events seen, friendly-fire DAMAGE seen and seconds an owner held the wrong 
 should stay 0) and a `[mode-end]` line at each match end (compare peers); the host adds
 `[mode-host]` (blocked friendly fire, spawns picked, spawns in an enemy's sight).
 
+**Test ports.** Several sessions run tests on one machine, so every test keeps to its own block:
+`--port=` (the game port) and `--discovery-port=` (LAN discovery) both from it, the discovery port
+at the block's top. A test left on the real defaults (game 24690, discovery 24689) is found by
+everyone's Quick Play, and finds theirs.
+
+| Block | Who |
+|---|---|
+| 24690 / 24689 | the real game: no tests |
+| 24700-24779 | Hardline: traversal 24712, Quick Play 24720-24729, arsenal 24752-24753, modes 24760-24769, match loop 24770 |
+| 24780-24789 | Keepline |
+| 24790-24799 | Pitline |
+| 24800-24819 | Bluffline |
+| 24820-24829 | Crownline |
+| 24840-24849 | Slapline |
+| 24860-24879 | Skidline |
+| 24880-24889 | Tiltline |
+| 24890-24899 | Dropline |
+| 24900-24919 | QA suites (`qa_run.py`, its `--ports=` default 24900-24909), `ux_tour` 24911 |
+| 24920-24939 | Arcline |
+| 24940-24949 | Timberline |
+| 24950-24959 | Edgeline |
+| 24960-24979 | Teeterline |
+| 25130-25139 | Puttline |
+| 25410-25459 | the party and the start screen (`party_test` 25410-25419, its demo 25430-25439, `start_screen_test` 25450-25459) |
+
+Running `qa_run.py` beside another session: pass `--ports=` from your own block.
+
 ```sh
 # Game modes (tests keep to ports 24760-24769)
 $GODOT --headless --path . -- --host --bot --port=24760 --bots=7 --mode=koth --map=chasm --quit-after=120
@@ -882,13 +913,13 @@ The garage has **auto-gas** (you only steer) for younger or casual players.
 - Messages 70-94 are in `scripts/net/proto.gd`. A WELCOME with game `race` routes a joining peer
   to the race scene, and LAN discovery tells race and arena hosts apart.
 
-Tests (keep to ports 24850-24879):
+Tests (keep to ports 24860-24879):
 
 ```sh
 $GODOT --headless --path . -s res://tests/race_tracks.gd                     # every circuit + random seeds; exit 1 on problems
 $GODOT --headless --path . -s res://tests/race_sim_test.gd                   # boosts, spins, bot laps/drifts/oil on every circuit
 $GODOT --headless --fixed-fps 60 --path . -s res://tests/race_human_test.gd -- --host --race-bots=7 --bot-skill=0 \
-    --track=harbor --port=24850 --human=keys:casual --human-want=3   # a model human on real key events; exit 1 below 3rd
+    --track=harbor --port=24860 --human=keys:casual --human-want=3   # a model human on real key events; exit 1 below 3rd
 $GODOT --headless --path . -- --race --host --bot --race-bots=7 --track=magma --quit-after=75
 $GODOT --headless --path . -- --race --host --bot --race-bots=3 --track=harbor --port=24864 --quit-after=110 &
 $GODOT --headless --path . -- --race --join=127.0.0.1 --bot --port=24864 --net-sim=120,20,2 --quit-after=100
@@ -1007,7 +1038,7 @@ drives the left motor and the right stick the right motor · Y camera · A start
 Sound and music are synthesized by `python3 tools/gen_tilt_audio.py` (motor whine, ball roll,
 clacks, drops, star chime, miss, clear, game over, ball feed, coin; two music loops).
 
-Tests (keep to ports 24880-24899):
+Tests (keep to ports 24880-24889):
 
 ```sh
 $GODOT --headless --path . -s res://tests/tilt_sim_test.gd                   # boards, generator, physics, bots, human models; exit 1 on failure
@@ -1121,8 +1152,8 @@ Tests:
 $GODOT --headless --path . -s res://tests/keep_sim_test.gd    # geometry, no tunnelling, one-way wards, catch (and late catch), pierce, breach, remote grace, power-ups, 90 bot rounds; exit 1 on failure
 $GODOT --headless --path . -s res://tests/keep_balance.gd -- --rounds=30   # balance report: round lengths, crumble share, power-ups, seat wins, lag
 $GODOT --headless --path . res://tests/keep_human_test.tscn -- --rounds=8   # model people on real key/pad events vs easy/normal/hard bots: win rates, blocks, catch timing; exit 1 if a casual player can't beat easy bots
-$GODOT --headless --path . -- --keep --host --bot --port=24791 --quit-after=70 &
-$GODOT --headless --path . -- --keep --join=127.0.0.1 --bot --port=24791 --quit-after=60
+$GODOT --headless --path . -- --keep --host --bot --port=24781 --quit-after=70 &
+$GODOT --headless --path . -- --keep --join=127.0.0.1 --bot --port=24781 --quit-after=60
 $GODOT --path . -- --keep --host --bot --couch=keys_a,keys_b,pad:0 --screenshot=test-output/k.png --screenshot-times=12
 python3 tools/gen_keep_audio.py && python3 tools/check_audio.py keep_
 ```
@@ -1220,7 +1251,7 @@ A) starts the next round now on the host and hides the table on a guest.
   routes a joining peer to the Pitline scene. The LAN beacon advertises the mode as `pitline`, so
   each menu lists only its own games.
 
-Tests (keep to ports 24780-24799):
+Tests (keep to ports 24790-24799):
 
 ```sh
 $GODOT --headless --path . -s res://tests/pitline_sim_test.gd    # physics, holes, checkpoints, bots on every maze; exit 1 on failure
@@ -1318,7 +1349,7 @@ A WELCOME with game `marble` routes a joining peer to the marble scene, and LAN 
 Sounds and music come from `python3 tools/gen_marble_audio.py` (`assets/sfx/marble_*.wav`,
 `assets/music/marble_loop.wav`).
 
-Tests (keep to ports 24880-24889):
+Tests (keep to ports 24890-24899):
 
 ```sh
 $GODOT --headless --path . -s res://tests/marble_test.gd                     # courses, physics, knocks, prediction, bot races; exit 1 on failure
@@ -1326,9 +1357,9 @@ $GODOT --headless --path . -s res://tests/marble_playtest.gd                 # h
 $GODOT --headless --path . -s res://tests/marble_playtest.gd -- --gen=0..199 --runs=3 --csv=test-output/gen.csv   # generated courses: falls per feature, targets met
 $GODOT --headless --path . -s res://tests/marble_playtest.gd -- --gen=0..15 --fast-lanes  # the models take every shortcut plank (its risk); --bot-risk=0|1 sets the bot fields' choice
 $GODOT --headless --path . -s res://tests/marble_playtest.gd -- --plank-sweep  # plank length x width x approach: falls per model (sets CourseGen's plank caps)
-$GODOT --headless --path . -- --marble --host --bot --marble-bots=7 --port=24880 --quit-after=60
-$GODOT --headless --path . -- --marble --host --bot --marble-bots=5 --port=24881 --quit-after=60 &
-$GODOT --headless --path . -- --marble --join=127.0.0.1 --bot --port=24881 --net-sim=120,20,2 --quit-after=54
+$GODOT --headless --path . -- --marble --host --bot --marble-bots=7 --port=24890 --quit-after=60
+$GODOT --headless --path . -- --marble --host --bot --marble-bots=5 --port=24891 --quit-after=60 &
+$GODOT --headless --path . -- --marble --join=127.0.0.1 --bot --port=24891 --net-sim=120,20,2 --quit-after=54
 $GODOT --path . --resolution 1600x900 -- --marble --host --bot --marble-bots=7 --course=copper --screenshot=test-output/mb.png --screenshot-times=10
 $GODOT --path . --resolution 1600x900 -- --marble --host --bot --couch=keys_a,keys_b,pad:0 --marble-bots=4 --screenshot=test-output/mbs.png --screenshot-times=10
 $GODOT --path . --resolution 1600x900 -- --marble --menu-page=home|join|couch|marble|howto --screenshot=test-output/mbm.png --screenshot-times=3
@@ -1417,7 +1448,7 @@ the warm-up, and Enter skips the results.
   here. The LAN beacon advertises `stack`.
 - Messages 180-199 are in `scripts/net/proto.gd` (PROTOCOL 16).
 
-Tests (keep to ports 24950-24969). Add `--fixed-fps 60 --frame-delay 0` to the headless runs
+Tests (keep to ports 24960-24979). Add `--fixed-fps 60 --frame-delay 0` to the headless runs
 to simulate as fast as the machine can (30 s of play in about 1.5 s, and deterministic):
 
 ```sh
@@ -1425,8 +1456,8 @@ $GODOT --headless --path . -s res://tests/stack_sim_test.gd    # geometry, deal,
 $GODOT --headless --fixed-fps 60 --frame-delay 0 --path . -s res://tests/stack_feel_test.gd -- --mode=race --runs=6   # model people (novice/casual/expert) on real key events next to the 3 bots; --mode=survival, --profiles=, --log; exit 1 if experts can't finish or casuals die well before easy bots
 $GODOT --headless --path . -s res://tests/stack_first30_test.gd -- --drop   # start-screen card → menu → PLAY → first block landing, real time; exit 1 over 15 s (leave out --drop to let the block fall alone)
 $GODOT --headless --path . -- --stack --host --bot --stack-bots=5 --stack-warmup=2 --port=24961 --quit-after=75
-$GODOT --headless --path . -- --stack --host --bot --port=24950 --stack-bots=2 --stack-warmup=6 --quit-after=80 &
-$GODOT --headless --path . -- --stack --join=127.0.0.1 --port=24950 --bot --name=Alice --quit-after=74
+$GODOT --headless --path . -- --stack --host --bot --port=24960 --stack-bots=2 --stack-warmup=6 --quit-after=80 &
+$GODOT --headless --path . -- --stack --join=127.0.0.1 --port=24960 --bot --name=Alice --quit-after=74
 $GODOT --path . --resolution 1600x900 -- --stack --host --bot --stack-couch=keys_a,keys_b --stack-bots=2 --screenshot=test-output/st_couch.png --screenshot-times=2,25
 $GODOT --path . --resolution 1280x720 -s res://tests/stack_look.gd -- --n=4 --mode=survival --times=10,30 --shot=test-output/st_look.png
 ```
@@ -1550,7 +1581,7 @@ STEAM), JOIN GAME, HOW TO PLAY and **◂ ALL GAMES** (back to the start screen).
 - **Message ids:** 200-219 are in `scripts/net/proto.gd` (PROTOCOL unchanged). A WELCOME with
   game `pull` routes a joining peer to the Timberline scene, and LAN beacons say `pull`.
 
-Tests (keep to ports 24940-24959):
+Tests (keep to ports 24940-24949):
 
 ```sh
 $GODOT --headless --fixed-fps 240 --path . -s res://tests/pull_sim_test.gd            # rules, settling, loose vs pinched pulls, bot rounds per skill; exit 1 on failure
@@ -1667,14 +1698,14 @@ Tests (keep to ports 24830-24849):
 ```sh
 $GODOT --headless --path . -s res://tests/dice_rules_test.gd          # rules, timeline, 2-8 player bot matches, forged moves, privacy, skill, seat takeover, round-2 rules; exit 1 on failure
 $GODOT --headless --path . -s res://tests/dice_balance_test.gd -- --balance   # a model of a person vs easy/normal/hard bots, 80 matches each: average place, win rate
-$GODOT --path . -s res://tests/dice_first_fun_test.gd -- --dice-human=1 --discovery-port=24847 --port=24838   # start screen > card > QUICK GAME > first move / reveal, timed
-$GODOT --headless --path . -- --dice --host --port=24832 --dice-human=1 --dice-bots=4 --dice-skill=1 --dice-speed=8 --dice-matches=4 --quit-after=420
-$GODOT --headless --path . -- --dice --host --bot --port=24833 --dice-bots=7 --dice-speed=8 --dice-think=6 --dice-matches=2 --quit-after=400
-$GODOT --headless --path . -- --dice --host --bot --port=24830 --dice-bots=3 --dice-speed=6 --quit-after=60
-$GODOT --headless --path . -- --dice --host --bot --port=24840 --dice-bots=2 --dice-speed=3 --quit-after=70 &
-$GODOT --headless --path . -- --dice --join=127.0.0.1 --port=24840 --bot --quit-after=62
-$GODOT --path . --resolution 1600x900 -- --dice --host --bot --port=24831 --dice-bots=4 --screenshot=test-output/dice.png --screenshot-times=8,14,20
-$GODOT --path . --resolution 1600x900 -- --dice --host --port=24832 --dice-hotseat=3 --dice-bots=1 --screenshot=test-output/dice_hot.png --screenshot-times=12
+$GODOT --path . -s res://tests/dice_first_fun_test.gd -- --dice-human=1 --discovery-port=24819 --port=24808   # start screen > card > QUICK GAME > first move / reveal, timed
+$GODOT --headless --path . -- --dice --host --port=24802 --dice-human=1 --dice-bots=4 --dice-skill=1 --dice-speed=8 --dice-matches=4 --quit-after=420
+$GODOT --headless --path . -- --dice --host --bot --port=24803 --dice-bots=7 --dice-speed=8 --dice-think=6 --dice-matches=2 --quit-after=400
+$GODOT --headless --path . -- --dice --host --bot --port=24800 --dice-bots=3 --dice-speed=6 --quit-after=60
+$GODOT --headless --path . -- --dice --host --bot --port=24810 --dice-bots=2 --dice-speed=3 --quit-after=70 &
+$GODOT --headless --path . -- --dice --join=127.0.0.1 --port=24810 --bot --quit-after=62
+$GODOT --path . --resolution 1600x900 -- --dice --host --bot --port=24801 --dice-bots=4 --screenshot=test-output/dice.png --screenshot-times=8,14,20
+$GODOT --path . --resolution 1600x900 -- --dice --host --port=24802 --dice-hotseat=3 --dice-bots=1 --screenshot=test-output/dice_hot.png --screenshot-times=12
 $GODOT --path . --resolution 1600x900 -- --dice --menu-page=home|custom|hotseat|join|howto --screenshot=test-output/dice_menu.png --screenshot-times=3
 ```
 
@@ -2189,8 +2220,8 @@ $GODOT --headless --path . -s res://tests/artillery_sim_test.gd   # terrain cuts
 # fair spawns over 240 maps, no opening-shot kills, each bot skill's hit rate by shot (about 3 min; --skill=<k> runs one)
 $GODOT --headless --path . -s res://tests/artillery_balance_test.gd -- --maps=240 --shot-maps=12 --duels=12
 # a human model plays through real key events (or a pad) at human reaction times against bots
-$GODOT --headless --path . -s res://tests/artillery_human_test.gd -- --port=24941 --arc-bots=1 --arc-skill=0 --arc-warmup=1 --human=keys --human-matches=2 --human-speed=5
-$GODOT --headless --path . -s res://tests/party_test.gd -- --party-games=artillery --party-clients=1 --port=24940 --discovery-port=24949
+$GODOT --headless --path . -s res://tests/artillery_human_test.gd -- --port=24921 --arc-bots=1 --arc-skill=0 --arc-warmup=1 --human=keys --human-matches=2 --human-speed=5
+$GODOT --headless --path . -s res://tests/party_test.gd -- --party-games=artillery --party-clients=1 --port=24920 --discovery-port=24939
 $GODOT --headless --path . -- --artillery --host --bot --arc-bots=3 --port=24930 --quit-after=60
 $GODOT --headless --path . -- --artillery --host --bot --arc-bots=2 --arc-warmup=4 --port=24933 --quit-after=100 &
 $GODOT --headless --path . -- --artillery --join=127.0.0.1 --bot --port=24933 --net-sim=120,20,2 --quit-after=96
