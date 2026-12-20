@@ -38,6 +38,9 @@ static var couch := PackedStringArray()
 static var _loaded := false
 static var _launch := false
 static var _records := {}
+## The last launch's first fresh board on this machine: {theme, layout}, so
+## the next launch opens on a different one.
+static var _last_first := {}
 
 ## Loads the file once (never in automated runs) and reads the switches.
 static func ensure() -> void:
@@ -54,6 +57,7 @@ static func ensure() -> void:
 			# "mazes", not round 1's "maze": a classic pick saved before
 			# fresh mazes existed does not hide them.
 			maze = str(cfg.get_value("pitline", "mazes", maze))
+			_last_first = {"theme": str(cfg.get_value("first", "theme", "")), "layout": str(cfg.get_value("first", "layout", ""))}
 			for k in cfg.get_section_keys("records") if cfg.has_section("records") else PackedStringArray():
 				_records[k] = float(cfg.get_value("records", k))
 	else:
@@ -98,7 +102,23 @@ static func save() -> void:
 	cfg.set_value("pitline", "mazes", maze)
 	for k: String in _records:
 		cfg.set_value("records", k, _records[k])
+	if not _last_first.is_empty():
+		cfg.set_value("first", "theme", _last_first.get("theme", ""))
+		cfg.set_value("first", "layout", _last_first.get("layout", ""))
 	cfg.save(PATH)
+
+static func last_first() -> Dictionary:
+	ensure()
+	return _last_first
+
+## Round 1 of a launch is about to be raced on `m` (fresh): remembered for
+## the next launch (never in automated runs).
+static func remember_first(m: PitMaze) -> void:
+	ensure()
+	if m == null or not m.fresh or Settings.automated():
+		return
+	_last_first = {"theme": m.theme, "layout": m.layout}
+	save()
 
 static func best(maze_id: String) -> float:
 	ensure()

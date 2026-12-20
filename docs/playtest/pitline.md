@@ -422,3 +422,135 @@ plus the human's PLAY click. The first race moment comes about 8 s after the cli
 
 Tests after all of this: `pitline_gen_test --seeds=16 --bots` on all tiers, plus sim and input:
 all passed.
+
+## Round 4: audit 3 (7/10) and the round 4 brief
+
+Audit 3's main point was that nothing marks your own ball. The brief adds: call the local player
+YOU, make the win moment loud, put every callout on a solid plate, make the first 30 s against easy
+bots exciting, and make the first board differ from launch to launch.
+
+### Your own ball
+- A thick **white ring** on the floor round your ball, a **gold arrow** over it and a gold
+  **"YOU"** tag above that (`PitBoardView._build_me`). No player colour is white, so the ring can't be
+  mistaken for a rival's; a gold ring was, next to the yellow bot.
+- Rival tags make room for yours. A pack sitting on your ball (the start) gets its tag *under*
+  the ball, so "YOU" stays clear (`test-output/r4/start_1.png`, `birch2_1.png`).
+- The marker hides while you're in a hole or in the cup. A couch pane shows the player's name, not YOU.
+
+### YOU, and the win moment
+- Standings, the feed ("YOU finished 0:11.75"), the results table and the titles say YOU for the one
+  player at this machine. Split screen keeps real names everywhere, as the brief asks.
+- First in the cup: the other callouts clear, then a huge **"1ST!"** and "IN THE CUP 0:11.75",
+  the `pit_win` sting, and a gold frame with confetti for 2.4 s (`birch_8.png`). Winning the round
+  or the match plays the burst again on the results, and a match win adds the shared `award` sound.
+- Results now say how close it was, under the title (`cherry_15.png`, `lose2_2.png`):
+  - "You won by 6.1 s over Rivet"
+  - "You were 0.04 s behind Pinion: so close!" (gaps under 1 s get two decimals)
+  - "You reached 2 of 3 checkpoints"
+  - The strip that follows keeps a short form: "PINION WINS THE MATCH · 0.04 s BEHIND"
+    (`lose2_3.png`).
+- On the results, the standings follow the round's places. Before, the times were already cleared,
+  so YOU could be listed 1st under "RIVET WINS".
+
+### Callouts you can read
+- Every callout ("1ST!", "ROLL!", "YOU TAKE THE LEAD", splits), the warm-up line, "N s LEFT", each
+  feed line and the controls line now sit on a solid dark plate sized to the text, with a thicker
+  outline (85 % black, not 55 %). The countdown panel is solid now; the box's knob used to show
+  through it.
+- Checked on the palest wood (birch: `birch_3/4/5/8.png`) and on cherry, whose box is the darkest
+  (`cherry_10/13/15.png`, `lose2_*.png`).
+
+### Jolts explained
+- When a rival's checkpoint jolts your board, a plate under your panel says "JOLT! Gimbal hit a
+  checkpoint: your board shook" for 2 s (`birch_4.png`). The feed's "…: jolt!" now has a reason
+  next to it.
+
+### The first 30 s against easy bots (`tests/pitline_first30_test.gd`, new)
+Model players (PitHuman novice, casual and expert, keyboard) race three easy PitBots on fresh easy
+mazes. The sims are lock-stepped at 60 Hz, with checkpoint jolts as in the game. The test measures
+when something first happens to the player (a jolt, a pass), who wins, and by how much. 16-24
+races per model.
+
+| easy bots | first event (median) | novice wins | novice gap | casual wins | casual within 3 s | expert wins |
+|---|---|---|---|---|---|---|
+| before (fixed pace) | 3.8-5.1 s | 0/16 | +11.3 s | 11/16 | 14/16 | (autopilot 3-0, 4-8 s ahead, audit 3) |
+| paced (shipped), mazes from 5000 | 5.5 s (novice), 2.1 s (casual) | 6/32 | +0.4 s | 18/32 | 31/32 | 28/32 |
+| paced (shipped), mazes from 9000 | 5.1 s, 2.1 s | 6/32 | +0.5 s | 16/32 | 31/32 | 24/32 |
+
+Something already happened within 10 s in every race (a jolt at about 5 s). The real problem was
+the spread: a newcomer lost every race by about 11 s, and an expert left the bots far behind. So
+the easy bots now **pace themselves against the best person still racing** (`PitBot.pace_for`):
+- **Trailing:** a bot that trails never slows, and pushes up to 1.5× (normal's speed).
+- **Leading:** a bot that leads eases off by 24 per metre of lead, down to 0.35×.
+- **Late in the race:** by the finish it would like to be 6 mm behind, so the finish is the
+  player's to win or lose.
+- **After a finish:** once a person finishes, the bots race flat out for the places.
+- **Other skills:** normal paces gently (2 per metre, 0.75-1.2×); hard doesn't pace.
+
+The sweep (`--pace=k,min,max,end`; the first rows ran before layouts were picked per seed, on
+other mazes, so read them as a direction):
+
+| k, min..max, end | novice wins | casual wins | expert wins |
+|---|---|---|---|
+| 4, 0.55..1.45, 0 | 0/16 | 6/16 | 16/16 |
+| 6, 0.45..1.25, 0.04 | 5/24 | 20/24 | 24/24 |
+| 6, 0.40..1.50, 0.01 | 0/24 | 12/24 | 22/24 |
+| 20, 0.40..1.50, 0.015 | 10/24 | 17/24 | 22/24 |
+| 14, 0.40..1.50, 0.015 | 6/24 | 16/24 | 22/24 |
+| 14, 0.40..1.50, 0.008 | 3/24 | 13/24 | 23/24 |
+| *now one layout per seed, equal weights:* | | | |
+| 14, 0.40..1.50, 0.008 | 1/24 | 7/24 | 21/24 |
+| 14, 0.40..1.50, 0.010-0.016 (4 runs) | 2-3/32 | 21-25/32 | 29-30/32 |
+| 14, 0.40..1.50, 0.006 (two maze sets) | 3/32, 0/32 | 17/32, 17/32 | 28/32, 29/32 |
+| 24, 0.35..1.50, 0.004 (from 9000) | 1/32 | 15/32 | 27/32 |
+| **24, 0.35..1.50, 0.006** (from 9000 / 5000) | **6/32, 6/32** | **16/32, 18/32** | **24/32, 28/32** |
+
+The finish is close by design, so the casual model's wins swing a lot with small changes (7/24 to
+25/32 over 6-16 mm of end lead). The shipped values were checked on two maze sets (`--from=`).
+
+The test exits 1 if any model's median first event comes after 10 s, if the novice or the casual
+model never wins, or if they are within 3 s of the bots in under a quarter of the races. In the
+game the autopilot plays as well as hard bots, so it still beats easy bots by seconds
+(`birch_8.png`, `cherry_15.png`). Against hard bots it can lose by hundredths (`lose2_2.png`: 0.04 s).
+
+### Variety on first look
+- **One layout per seed.** The layout came from each build attempt's dice, so a layout that fails
+  more attempts (Warren, Garden) lost out to one that builds at once (Switchback). Now the seed
+  alone picks the layout, and attempts only vary the build. Easy also weights its four layouts
+  equally (was Run and Switchback ×2). `PitGen.VERSION` goes 2 → 3.
+- Tier 0, 40 seeds, the host's search included:
+
+  | | Run | Switchback | Garden | Warren | inside the band |
+  |---|---|---|---|---|---|
+  | weighted ×2 | 17 | 15 | 4 | 4 | 40/40 |
+  | equal (shipped) | 9 | 12 | 10 | 9 | 40/40 |
+
+- **No repeat of the last launch.** `user://pitline.cfg` keeps the first board's wood and layout
+  (`[first]`, never in automated runs). The next launch's first seed skips that wood, and its search
+  skips that layout, both for the menu's head start and for the host's own search.
+- In the screenshot runs, a new match after Cherry Switchback opened on Ash Run.
+
+### The leaver fix, over LAN (audit 3 could only read the code)
+Host plus a client named Winner on ports 24796/24797. The client finished, then was killed 8 s
+later:
+```
+1797777170.6 [pit-host] Winner finished in 11.76 s (0 falls)
+1797777179.0 [net] player 681331025 left at 44.5s
+1797777180.6 [pit-host] round 1 on g3-0-111828 (Oak Run): Winner wins in 11.76 s
+```
+Round 2 then ran on a medium board with 0 rejects and no ERROR lines.
+
+### Tests
+- `pitline_sim_test`, `pitline_input_test`, `pitline_feel_test`: all passed.
+- `pitline_gen_test --seeds=16 --bots`: all passed. Every board finished by the casual and pad models
+  (tier 0: 16, tier 1: 14, tier 2: 12 inside the band).
+- `party_test --party-games=pitline,pitline --party-clients=1`: games=2 passed, failed=0.
+- `pitline_first30_test --races=32`: PASS (novice 6/32, casual 18/32, expert 28/32 wins; the first
+  thing happens at a median 5.5 s for a novice, 2.1 s for a casual player).
+- No more than 2 Godot processes at a time.
+
+### Still needs human hands
+- Does the pacing feel fair, or does it feel like rubber-banding? It is tuned on models; the knobs
+  are `PitBot.PACE_K/MIN/MAX/END[0]`. An expert still wins 75-88 % against easy bots, but now by
+  tenths of a second (`lose2_2.png`), and SkillLadder steps up after a win.
+- Is the confetti burst too much on a 4-pane couch screen?

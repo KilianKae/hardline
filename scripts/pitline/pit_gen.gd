@@ -32,7 +32,7 @@ extends RefCounted
 
 ## Bump whenever the same (tier, seed) would give different rows: peers on
 ## another version race the host's rows (PitMazes.build_fresh) instead.
-const VERSION := 2
+const VERSION := 3
 const COLS := PitMaze.COLS
 const ROWS := PitMaze.ROWS
 const MAX_TRIES := 24
@@ -41,7 +41,7 @@ const LAYOUTS := ["lanes", "columns", "spiral", "warren", "garden"]
 const LAYOUT_NAMES := {"lanes": "Run", "columns": "Switchback", "spiral": "Whirl", "warren": "Warren", "garden": "Garden"}
 ## Which layouts each tier draws from (repeats weight them).
 const TIER_LAYOUTS := [
-	["lanes", "lanes", "columns", "columns", "garden", "warren"],
+	["lanes", "columns", "garden", "warren"],
 	["lanes", "columns", "warren", "garden", "spiral"],
 	["columns", "warren", "warren", "spiral", "spiral", "garden"],
 ]
@@ -167,8 +167,12 @@ func build(p_tier: int, p_seed: int, attempt: int) -> PackedStringArray:
 	tier = p_tier
 	seed = p_seed
 	# A plain integer mix (no engine hash): the same on every machine.
-	rng.seed = ((p_seed * 1000003 + p_tier * 7919 + attempt * 104729 + VERSION * 31) & 0x7fffffffffff) + 1
+	# The layout follows the seed alone, not the attempt: layouts that fail
+	# more tries (a Warren, a Garden) are not crowded out by the ones that
+	# build first time (a Switchback).
+	rng.seed = ((p_seed * 1000003 + p_tier * 7919 + VERSION * 31) & 0x7fffffffffff) + 1
 	layout = TIER_LAYOUTS[tier][rng.randi_range(0, TIER_LAYOUTS[tier].size() - 1)]
+	rng.seed = ((p_seed * 1000003 + p_tier * 7919 + attempt * 104729 + VERSION * 31) & 0x7fffffffffff) + 1
 	theme = THEMES[posmod(p_seed, THEMES.size())]
 	g.resize(COLS * ROWS)
 	g.fill(0)

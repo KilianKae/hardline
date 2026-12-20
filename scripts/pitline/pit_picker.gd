@@ -15,11 +15,16 @@ var tier := 0
 var _task := -1
 var _job := {}
 
-## `after`: the board raced before this one, so the next is not the same
-## wood or the same layout (when one of the tries can avoid it).
-func _init(p_tier: int, seed: int, after: PitMaze = null) -> void:
+## `after`: the board raced before this one (a PitMaze, or {theme, layout}:
+## the last launch's first board), so the next is not the same wood or the
+## same layout (when one of the tries can avoid it).
+func _init(p_tier: int, seed: int, after: Variant = null) -> void:
 	tier = p_tier
-	var avoid := {"theme": after.theme if after != null else "", "layout": after.layout if after != null else ""}
+	var avoid := {"theme": "", "layout": ""}
+	if after is PitMaze:
+		avoid = {"theme": (after as PitMaze).theme, "layout": (after as PitMaze).layout}
+	elif after is Dictionary:
+		avoid = {"theme": str(after.get("theme", "")), "layout": str(after.get("layout", ""))}
 	_job = {"tier": p_tier, "seed": seed, "avoid": avoid, "cancel": false, "mutex": Mutex.new(), "pick": null, "score": INF, "ok": false, "tried": 0, "log": []}
 	_task = WorkerThreadPool.add_task(PitPicker._work.bind(_job), false, "pitline maze")
 

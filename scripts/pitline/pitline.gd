@@ -160,6 +160,15 @@ func color_of(id: int) -> Color:
 func name_of(id: int) -> String:
 	return str(roster.get(id, {}).get("name", "?"))
 
+## How the screen names a player: "YOU" for the one player at this
+## machine; a couch race (split screen) keeps everyone's real names.
+func who(id: int) -> String:
+	return "YOU" if is_local(id) and not is_split() else name_of(id)
+
+## The tag over your own ball: "YOU", or on a couch pane your name.
+func me_name(id: int) -> String:
+	return "YOU" if not is_split() else (name_of(id) if roster.has(id) else "P%d" % (local_by_id(id).slot + 1 if local_by_id(id) != null else 1))
+
 # --- World ------------------------------------------------------------------------
 
 func _build_world(id: String) -> void:
@@ -174,6 +183,7 @@ func _build_world(id: String) -> void:
 		# A split pane shows the board smaller: the rivals' names grow to
 		# stay readable from a couch (TAG_SPLIT, one constant to tune).
 		lv.view.tag_scale = TAG_SPLIT if is_split() else 1.0
+		lv.view.me_tag = me_name(lv.id)
 		_stage.add_child(lv.view)
 		lv.view.place(Vector3(lv.slot * BOARD_SPACING, 0.0, 0.0))
 		lv.view.build(maze, color_of(lv.id) if roster.has(lv.id) else Player.COLORS[lv.slot])
@@ -229,6 +239,7 @@ func _check_geo() -> void:
 func _recolor() -> void:
 	for lv in locals:
 		if roster.has(lv.id) and lv.view != null:
+			lv.view.me_tag = me_name(lv.id)
 			lv.view.build(maze, color_of(lv.id))
 
 func _build_views() -> void:
@@ -339,8 +350,10 @@ func _physics_process(delta: float) -> void:
 		lv.sim.input = inp
 		lv.sim.advance(delta)
 		_events(lv.id, lv.sim, lv)
+	var human := _best_human_s()
 	for id: int in bots:
 		var b: PitBot = bots[id]
+		b.pace = 1.0 if human < 0.0 else PitBot.pace_for(b.skill, b.sim.progress() * maze.length - human, b.sim.progress())
 		b.sim.input = b.drive(delta) if phase != PitServer.Phase.RESULTS else Vector2.ZERO
 		b.sim.advance(delta)
 		_events(id, b.sim, null)
@@ -355,6 +368,31 @@ func _physics_process(delta: float) -> void:
 	if server != null:
 		server.tick(delta)
 		_sync_bots()
+
+## How far along the line (m) the best person still racing is, for the
+## bots' pacing; -1 when no person is racing (or one has finished: the
+## bots then race flat out for the places).
+func _best_human_s() -> float:
+	if phase != PitServer.Phase.RACE:
+		return -1.0
+	var best := -1.0
+	for id: int in roster:
+		if bots.has(id) or bool(roster[id].get("bot", false)):
+			continue
+		var lv := local_by_id(id)
+		var pr := -1.0
+		var st := -1
+		if lv != null:
+			pr = lv.sim.progress()
+			st = int(lv.sim.state)
+		elif ghosts.has(id):
+			pr = float(ghosts[id].progress)
+			st = int(ghosts[id].state)
+		if st == PitSim.State.DONE:
+			return -1.0
+		if pr >= 0.0:
+			best = maxf(best, pr * maze.length)
+	return best
 
 func _state_msg(s: PitSim) -> Array:
 	return [Proto.M_STATE, _seq, s.pos, s.tilt, int(s.state), s.progress()]
@@ -616,6 +654,13 @@ func standings() -> Array:
 			cp = int(ghosts[id].cp)
 			st = int(ghosts[id].state)
 		out.append([id, pr, cp, st, float(roster[id].get("time", 0.0))])
+	# On the results, the round's places (the times are cleared by then).
+	if phase == PitServer.Phase.RESULTS and not results.is_empty():
+		var at := {}
+		for row: Array in results:
+			at[int(row[0])] = int(row[3])
+		out.sort_custom(func(a: Array, b: Array) -> bool: return int(at.get(int(a[0]), 99)) < int(at.get(int(b[0]), 99)))
+		return out
 	out.sort_custom(func(a: Array, b: Array) -> bool:
 		if (float(a[4]) > 0.0) != (float(b[4]) > 0.0):
 			return float(a[4]) > 0.0
@@ -702,6 +747,11 @@ func _on_message(from: int, msg: Array) -> void:
 			if bool(setup.get("jolts", true)):
 				for s: PitSim in _sims_except(id):
 					s.jolt()
+				# The HUD says what shook the board (a newcomer has not read How to Play).
+				for lv2 in locals:
+					if lv2.id != id and lv2.sim.state == PitSim.State.ROLL:
+						lv2.jolt_at = hud.now()
+						lv2.jolt_by = who(id)
 				if not is_local(id) or is_split():
 					Audio.flat("pit_jolt", -8.0, 0.1)
 			_split(id, cp, float(msg[3]))
@@ -709,14 +759,28 @@ func _on_message(from: int, msg: Array) -> void:
 			var id := int(msg[1])
 			var t := float(msg[2])
 			_finishes_seen += 1
+			# First in the cup this round (nobody else has a time yet)?
+			var first := true
+			for other: int in roster:
+				if other != id and float(roster[other].get("time", 0.0)) > 0.0:
+					first = false
 			if roster.has(id):
 				roster[id].time = t
 			var lv := local_by_id(id)
 			if lv != null:
 				lv.finish_text = PitConfig.time_text(t)
 				lv.new_best = not Settings.bot and not maze.fresh and PitConfig.record(maze.id, t)
-				hud.big_for(lv, "FINISHED  " + lv.finish_text, UiTheme.ACCENT_2, 2.4)
-			hud.feed("%s finished  %s" % [name_of(id), PitConfig.time_text(t)], color_of(id))
+				if first and roster.size() > 1:
+					# The moment you win it: loud, gold, with the win sting
+					# (alone on the screen: older callouts make way).
+					lv.bigs.clear()
+					hud.big_for(lv, "1ST!", UiTheme.ACCENT_2, 2.6)
+					hud.big_for(lv, "IN THE CUP  " + lv.finish_text, UiTheme.ACCENT_2, 2.6)
+					hud.cheer(lv)
+					Audio.flat("pit_win", -4.0)
+				else:
+					hud.big_for(lv, "FINISHED  " + lv.finish_text, UiTheme.ACCENT_2, 2.4)
+			hud.feed("%s finished  %s" % [who(id), PitConfig.time_text(t)], color_of(id))
 		Proto.M_RESULTS:
 			results = msg[1]
 			match_over = bool(msg[2])
@@ -724,11 +788,18 @@ func _on_message(from: int, msg: Array) -> void:
 			for row: Array in results:
 				if roster.has(int(row[0])):
 					roster[int(row[0])].wins = int(row[6])
+			# The results speak now: the race's callouts make way.
+			for lv2 in locals:
+				lv2.bigs.clear()
 			hud.show_results()
 			_results_shown = Time.get_ticks_msec()
 			if not results.is_empty() and bool(results[0][7]):
 				var win_id := int(results[0][0])
 				Audio.flat("pit_win" if is_local(win_id) else "pit_round", -3.0)
+				if is_local(win_id):
+					hud.cheer(local_by_id(win_id))
+					if match_over:
+						Audio.flat("award", -4.0)
 			if match_over:
 				_ladder_report()
 			for id: int in roster:

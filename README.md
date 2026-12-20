@@ -1306,6 +1306,7 @@ Tests (keep to ports 24790-24799):
 $GODOT --headless --path . -s res://tests/pitline_sim_test.gd    # physics, holes, checkpoints, bots on every maze; exit 1 on failure
 $GODOT --headless --path . -s res://tests/pitline_feel_test.gd   # model people (keys, pad) on every maze, fair jolts; exit 1 if maze 1 isn't easy
 $GODOT --headless --path . -s res://tests/pitline_input_test.gd  # real key events: tap, hold, spring back, couch halves, the ball settles
+$GODOT --headless --path . -s res://tests/pitline_first30_test.gd -- --races=32  # newcomer, casual and expert models vs easy bots: first event, wins, gaps
 $GODOT --headless --path . -s res://tests/pitline_gen_test.gd -- --seeds=40   # fresh mazes: build, determinism, band check, human models per tier
 $GODOT --headless --path . -s res://tests/pitline_gen_test.gd -- --seeds=100 --models= --no-judge --bots  # bots finish fresh mazes
 $GODOT --headless --path . -- --pitline --host --bot --pit-bots=2 --pit-skill=2 --quit-after=60
