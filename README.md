@@ -760,8 +760,12 @@ opens next time. The design research (Micro Machines, Mario Kart, Circuit Supers
 rubber banding, top-down cameras, netcode) is in `docs/research/racing_design.md`.
 
 - **Driving:** a forward and sideways velocity split with tyre grip, so the car slides. Hold
-  DRIFT through a corner to charge blue, orange and purple sparks, then let go for a mini-turbo
-  (each tier is worth clearly more; no boost takes you past the boost top speed). An oil slick
+  DRIFT through a corner to charge blue, orange and purple sparks, then let go for a mini-turbo.
+  Hands off, a drift takes a gentle arc; steer into it to tighten, away to widen (the arc follows
+  the stick smoothly, so slamming it in does not spear the apex). On a keyboard a held steering
+  key starts at half lock at speed and tightens over half a second, so sweepers can be held
+  rather than tapped. Each spark tier is worth clearly more; no boost takes you past the boost top
+  speed. An oil slick
   spins you once and a rocket twice; either way you come out facing down the road.
   Tucking in behind another car builds slipstream. Grass, ice, oil and mud each handle
   differently. Boost pads and jumps are on the road. Walls bounce you off at a scrape, never stop
@@ -781,7 +785,8 @@ rubber banding, top-down cameras, netcode) is in `docs/research/racing_design.md
 - **Bots:** three skills. They steer onto a racing line computed from the track (pure pursuit);
   normal and hard bots drift the corners that need it and hold the drift for a mini-turbo, and all
   steer round oil slicks (easy bots miss some). They use items and recover when stuck. A light,
-  capped catch-up (±4.5 % top speed) switches off in the last 20 % of the race.
+  capped catch-up switches off in the last 20 % of the race: a bot behind the best human gains up
+  to 4.5 % top speed, one ahead eases off by up to 9 % (easy), 7 % (normal) or 4.5 % (hard).
 - **Couch race (split screen):** 2-4 players on one machine, each on their own controls: the
   left keyboard half (WASD), the right half (arrows) or a gamepad each. On the **COUCH RACE**
   page each player presses their DRIFT button to join and ITEM to leave. The screen splits side
@@ -824,6 +829,8 @@ Tests (keep to ports 24850-24879):
 ```sh
 $GODOT --headless --path . -s res://tests/race_tracks.gd                     # every circuit + random seeds; exit 1 on problems
 $GODOT --headless --path . -s res://tests/race_sim_test.gd                   # boosts, spins, bot laps/drifts/oil on every circuit
+$GODOT --headless --fixed-fps 60 --path . -s res://tests/race_human_test.gd -- --host --race-bots=7 --bot-skill=0 \
+    --track=harbor --port=24850 --human=keys:casual --human-want=3   # a model human on real key events; exit 1 below 3rd
 $GODOT --headless --path . -- --race --host --bot --race-bots=7 --track=magma --quit-after=75
 $GODOT --headless --path . -- --race --host --bot --race-bots=3 --track=harbor --port=24864 --quit-after=110 &
 $GODOT --headless --path . -- --race --join=127.0.0.1 --bot --port=24864 --net-sim=120,20,2 --quit-after=100
