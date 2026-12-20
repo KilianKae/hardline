@@ -198,6 +198,21 @@ const S_RESULTS := 196 # [rows:Array, match_over:bool]
 const S_OUT := 197    # [id:int]  out of lives
 const S_REJECT := 198 # [id:int, what:int]  a claim did not hold (StackServer.R_*)
 const S_COLOR := 199  # [id:int, color:int]
+# Timberline block-pull tower (200-219; scripts/pull/). A Timberline host's
+# WELCOME state has game "pull". The turn-taker's machine simulates its own
+# pull and streams every block's transform; the host keeps the tower between
+# turns, checks the stream for a fall and relays it to everyone else.
+# frames: PullTower.STRIDE floats a block (position xyz, quaternion xyzw).
+# Client -> host
+const P_PULL := 200    # [turn:int, seq:int, stage:int, sel:int, view:Vector2, strain:float, frames:PackedFloat32Array]  30 Hz while it is the sender's turn
+const P_DONE := 201    # [turn:int, result:int, frames:PackedFloat32Array]  the turn is over: 0 placed and the tower stood, 1 it fell
+# Host -> client
+const P_SETUP := 210   # [setup:Dictionary]  the round: seed, layers, round, rounds, match
+const P_TURN := 211    # [turn:int, player:int, limit:float, frames:PackedFloat32Array]  whose turn, its seconds, the tower to start from
+const P_SNAP := 212    # [turn:int, seq:int, stage:int, sel:int, view:Vector2, strain:float, frames:PackedFloat32Array]  the turn-taker's stream, relayed
+const P_FLOW := 213    # [phase:int, left:float]  PullServer.Phase and its seconds left (a turn's clock: -1 stopped)
+const P_FELL := 214    # [turn:int, player:int, cause:int, block:int]  the tower fell (PullServer.CAUSE_*), first block down
+const P_RESULTS := 215 # [rows:Array, final:bool]  rows in final order, see PullServer.result_rows
 
 const FROM_CLIENT := [HELLO, STATE, SHOT, THROW, BYE, PING, RELOAD, HIT,
 	VOTE, LOOK, EMOTE, R_STATE, R_GRAB, R_USE, R_HIT, R_VOTE, R_LOOK, R_HORN,
@@ -207,6 +222,7 @@ const FROM_CLIENT := [HELLO, STATE, SHOT, THROW, BYE, PING, RELOAD, HIT,
 	MB_INPUT, MB_LOOK,
 	P_PICK, P_READY]
 	S_STATE, S_PLACED, S_CLEAN, S_FALL, S_CURSE, S_FINISH, S_LOOK]
+	P_PULL, P_DONE]
 
 const SCHEMA := {
 	HELLO: [TYPE_INT, TYPE_STRING],
@@ -328,6 +344,14 @@ const SCHEMA := {
 	S_OUT: [TYPE_INT],
 	S_REJECT: [TYPE_INT, TYPE_INT],
 	S_COLOR: [TYPE_INT, TYPE_INT],
+	P_PULL: [TYPE_INT, TYPE_INT, TYPE_INT, TYPE_INT, TYPE_VECTOR2, TYPE_FLOAT, TYPE_PACKED_FLOAT32_ARRAY],
+	P_DONE: [TYPE_INT, TYPE_INT, TYPE_PACKED_FLOAT32_ARRAY],
+	P_SETUP: [TYPE_DICTIONARY],
+	P_TURN: [TYPE_INT, TYPE_INT, TYPE_FLOAT, TYPE_PACKED_FLOAT32_ARRAY],
+	P_SNAP: [TYPE_INT, TYPE_INT, TYPE_INT, TYPE_INT, TYPE_VECTOR2, TYPE_FLOAT, TYPE_PACKED_FLOAT32_ARRAY],
+	P_FLOW: [TYPE_INT, TYPE_FLOAT],
+	P_FELL: [TYPE_INT, TYPE_INT, TYPE_INT, TYPE_INT],
+	P_RESULTS: [TYPE_ARRAY, TYPE_BOOL],
 }
 
 ## Snapshot player row: [id, pos, aim, weapon, flags, hp, armor]

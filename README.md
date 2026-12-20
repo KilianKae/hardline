@@ -1220,3 +1220,102 @@ the local towers build themselves. `--quit-after` prints `[stack-summary]` (towe
 finishes, outs, rejects, lost), one `[stack-local]` line per local tower and
 `[stack-host-summary]` (round, wins, heights, `rejects`, which should stay 0). Art is drawn in
 code (`StackArt`), and audio comes from `tools/gen_stack_audio.py`.
+## Timberline (block-pull tower)
+
+A party game in 3D for 1-8 players (bots fill the seats): one tower of pine blocks on a stump in
+a dusk clearing, three blocks a layer, each layer crossed over the last. Players take turns. On
+your turn you pick a block below the top layers, slide it out by hand and set it on top. Then the
+tower has to stand for a moment. Whoever topples it, or runs out of time, loses the round, and
+everyone else scores a point. A match is 3 rounds (1, 3, 5 or 7), and the loser of a round starts
+the next. Ties on points go to whoever made more clean pulls. Reach it from the GAMES hub (**TIMBERLINE**). Its menu has PLAY (joins a Timberline game
+on your network with room, else hosts one with bots), CUSTOM GAME (bots 0-7, skill, rounds, tower
+of 12 / 15 / 18 layers, turn clock, 1-4 players passing the pad, name, port, HOST LAN or HOST
+STEAM), JOIN GAME, HOW TO PLAY and **◂ HARDLINE**. Behind it a bot plays a tower of its own.
+
+- **Physics:** real rigid bodies at 240 Hz, under **Jolt** (`3d/physics_engine="Jolt Physics"` in
+  `project.godot`; Godot's own 3D solver let a 45-block stack sink and creep apart). No other game
+  in the project uses 3D bodies. Gravity is 80 so a block 1 unit tall drops at a believable rate
+  on screen. Friction is 0.55.
+  - **Why some blocks slide and some don't:** blocks differ in height by a few tenths of a
+    percent, and 70% of layers have one block 3.5-6% thinner (mostly the centre one). Nothing
+    rests on a thin block, so it slides right out. A block that carries the layer above pinches,
+    and pulling it drags the layers above with it. That is what the SWAY meter and the creak
+    report.
+  - **The hand:** a spring along the block's axis (it leads your stick, with a force cap), a soft
+    hold sideways and on rotation so it slides straight, and the block's own gravity off while
+    held. Once it is 96% of the way out it lifts clear and you place it. It falls into one of the
+    top layer's free slots, or starts a new crossed layer.
+  - **Toppled** means any other block dropped more than half a block height, or tipped more than
+    32°, from where it stood when the turn began. A turn ends 2.6 s after the drop if the tower
+    stands.
+- **Tension:** the camera drops in beside the end of the block that comes out, close, and
+  breathes. The GRIP meter shows how hard the tower holds the block, and SWAY how much the rest of
+  the tower moves. A scrape loop follows the block's speed, a creak loop follows the strain and the
+  sway, the music muffles as it rises, and the camera shakes with the wobble. Each turn's clock is
+  1.5 s shorter than the last (45 s by default, never under 15 s). The last 5 s tick.
+- **Bots** (easy, normal, hard) look for loose blocks: they read the gap above each block with
+  eye noise that shrinks with skill. They avoid leaving a layer on one edge block, and they prefer
+  higher blocks. They test a block slowly, back off when the layer above moves with it or the
+  block won't budge, then pull at a steady speed, slowing as the strain rises. When placing they
+  counter the tower's lean. In 4-bot rounds of a 15-layer tower, easy and normal bots last about
+  12 pulls and hard bots about 18.
+- **Look:** a pine shader (`assets/pull/timber.gdshader`) with grain, end rings and a bevel. The
+  block you're on glows, and the locked top layers dim on your turn. There are a sawn stump, a
+  lantern, a pine forest and mountains, with ACES, SSAO, glow and fog. Sound and music come from
+  `python3 tools/gen_pull_audio.py` (`assets/sfx/pull_*.wav`, `assets/music/pull_loop.wav`,
+  `pull_menu_loop.wav`).
+
+**Controls:**
+- **Choosing a block:** arrows / WASD / D-pad / left stick, or point with the mouse. Q / E (LB /
+  RB) turn to another face. Space / Enter / A or a click takes hold.
+- **Pulling:** S / ↓ pulls it toward you and W / ↑ pushes it through. A held key eases in from
+  slow, so a tap is a nudge. The left stick sets the speed, or drag the mouse down with the button
+  held. Esc / Backspace / B lets go.
+- **Placing:** ←/→ (or the mouse) picks the slot, and Space / Enter / A sets it down.
+- **Other keys:** Esc pauses when you aren't holding a block. The pause menu has START NOW for the
+  host in the lobby. Enter skips the lobby wait or the results table on the host.
+
+**Netcode:**
+- **The turn-taker's machine simulates**, and nobody else does:
+  - A player's own PC runs their own turn. The host runs turns for bots and pass-the-pad guests.
+  - That machine streams every block's full transform to the host 30 times a second (`P_PULL`:
+    stage, selection, view, strain, 45 × 7 floats ≈ 1.3 KB).
+  - The host relays it to everyone else (`P_SNAP`). They freeze their bodies and replay the stream
+    0.1 s behind, interpolated.
+- **The host is the referee.** It runs the turn order, the clock, the rounds and scoring. It
+  checks every streamed frame for a fallen block against the turn's starting state, and after the
+  drop against the placed block's state. It keeps the authoritative tower between turns and sends
+  it with each `P_TURN`. A turn's end (`P_DONE`) is accepted only if the taken block really rose
+  out of the tower and nothing fell. If the turn-taker goes quiet, the host decides from the last
+  frames it got. If the turn-taker leaves, the tower goes back to how it was at the start of the
+  turn. The host also sends the clock once a second, which keeps the turn-taker (who receives no
+  relayed frames) from timing out.
+- **Why not host-simulated?** The pull is a hand on a spring. It has to answer the stick within a
+  frame, or the fine control that is the whole game (easing a block that is starting to drag the
+  tower) turns to mush at 50-100 ms round trips. Rigid-body stacks aren't deterministic across
+  machines either, so lockstep or client re-simulation would drift and disagree about whether the
+  tower fell. Streaming the result of one simulation lets everyone see the same tower. A cheater
+  could fake a clean pull, but this is a party game among friends, and the host still checks that
+  every claim is physically consistent.
+- **Message ids:** 200-219 are in `scripts/net/proto.gd` (PROTOCOL unchanged). A WELCOME with
+  game `pull` routes a joining peer to the Timberline scene, and LAN beacons say `pull`.
+
+Tests (keep to ports 24940-24959):
+
+```sh
+$GODOT --headless --fixed-fps 240 --path . -s res://tests/pull_sim_test.gd            # rules, settling, loose vs pinched pulls, bot rounds per skill; exit 1 on failure
+$GODOT --headless --fixed-fps 240 --path . -s res://tests/pull_input_test.gd           # keys through PullInput: cursor, hold, let go, eased pull, slot, set down; exit 1 on failure
+$GODOT --headless --fixed-fps 240 --path . -s res://tests/pull_probe.gd -- --seed=7 --rate=0.5   # tuning aid: pull each block of a settled tower, print strain and falls
+$GODOT --headless --path . -- --pull --host --bot --pull-bots=3 --port=24942 --quit-after=120
+$GODOT --headless --path . -- --pull --host --bot --pull-bots=2 --port=24941 --quit-after=150 &
+$GODOT --headless --path . -- --pull --join=127.0.0.1 --port=24941 --bot --net-sim=120,20,2 --quit-after=145
+$GODOT --path . --resolution 1600x900 -- --pull --host --bot --pull-bots=3 --port=24943 --screenshot=test-output/pull.png --screenshot-times=8,14,20
+$GODOT --path . --resolution 1600x900 -- --pull --menu-page=home|custom|join|howto --screenshot=test-output/pullm.png --screenshot-times=4
+```
+
+Timberline switches: `--pull` (open Timberline), `--pull-bots=<0..7>` (automated runs default to
+0), `--pull-skill=<0..2>`, `--pull-rounds=<1..9>`, `--pull-layers=<8..18>`, `--pull-turn=<s>`,
+`--pull-hotseat=<1..4>`, `--pull-warmup=<s>`, `--pull-seed=<n>`. With `--bot`, bots play the local
+turns too. `--quit-after` prints `[pull-summary]` (turns, local turns, snapshots, falls and rounds
+seen) and `[pull-host-summary]` (round, turn, `rejects`, which should stay 0, and points, pulls and
+falls per player).

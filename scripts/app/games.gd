@@ -68,6 +68,9 @@ const LIST := [
 	{"id": "stack", "title": "TEETERLINE", "blurb": "Wobbly physics tower race. Stack, survive, hex the leader.",
 		"players": "1-8", "color": "#ffb86b", "menu": "res://scenes/stack_menu.tscn",
 		"scene": "res://scenes/stack.tscn", "join_title": "Teeterline towers", "flag": "--stack"},
+	{"id": "pull", "title": "TIMBERLINE", "blurb": "One wobbly timber tower, everyone's turn. Slide a block out; don't topple it.",
+		"players": "1-8", "color": "#8fd16a", "menu": "res://scenes/pull_menu.tscn",
+		"scene": "res://scenes/pull.tscn", "join_title": "Timberline tower", "flag": "--pull"},
 ]
 
 ## Message id blocks in `Proto`, by game id. New games take the next free one.
