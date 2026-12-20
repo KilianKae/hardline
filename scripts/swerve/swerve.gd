@@ -218,7 +218,7 @@ func fast_forwarding() -> bool:
 	if phase != SwerveServer.Phase.PLAY:
 		return false
 	if server != null:
-		return server.bots_only_for > 1.5
+		return server.bots_only_for > SwerveServer.FF_AFTER
 	# A client works it out from the roster: nobody but bots still going.
 	var sim := view.sim if view != null else null
 	if sim == null:
@@ -420,7 +420,8 @@ func _update_camera(delta: float) -> void:
 	if _replay_t >= 0.0:
 		want_z = z * 1.7
 		# The crash in the middle of the open screen, left of the sidebar.
-		want = _focus + Vector2(PANEL_W * 0.5 + 10.0, 0.0) / want_z
+		# (and above the round card at the bottom).
+		want = _focus + Vector2(PANEL_W * 0.5 + 10.0, 90.0) / want_z
 		var half := vp / (2.0 * want_z)
 		# A crash by the edge may pull a little dark floor into view: better
 		# than leaving it in a corner of the screen.

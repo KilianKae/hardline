@@ -286,7 +286,10 @@ func _orbs() -> void:
 	# The mix: helping, hurting, wiping all come up, and a WIPE never in the first 8 s.
 	var kinds := {}
 	var early_wipe := false
-	for r in range(16):
+	# Rounds until every kind has shown (a WIPE is the rarest), at most 48.
+	for r in range(48):
+		if kinds.size() == SwerveSim.Orb.size() and r >= 16:
+			break
 		var s := SwerveSim.new()
 		s.start(SwerveArena.generate(400 + r, 4), [0, 1, 2, 3], r)
 		var bots := [SwerveBot.new(2, 1), SwerveBot.new(2, 2), SwerveBot.new(2, 3), SwerveBot.new(2, 4)]

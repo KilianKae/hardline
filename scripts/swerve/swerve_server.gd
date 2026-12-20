@@ -132,6 +132,7 @@ func humans() -> int:
 ## still steering, or it isn't the round). Past a beat the host runs the
 ## rest of the round at double speed: nobody waits long on bots.
 var bots_only_for := -1.0
+const FF_AFTER := 0.8
 
 func people_steering() -> bool:
 	if phase != Phase.PLAY or sim == null:
@@ -150,7 +151,10 @@ func fast_forward() -> int:
 		bots_only_for = -1.0
 		return 0
 	bots_only_for = maxf(0.0, bots_only_for) + DT
-	return 1 if bots_only_for > 1.5 else 0
+	if bots_only_for <= FF_AFTER:
+		return 0
+	# A big field left: triple speed; a few: double.
+	return 2 if sim.alive_count() >= 4 else 1
 
 ## People on other machines.
 func _remote_humans() -> int:
@@ -162,7 +166,7 @@ func _remote_humans() -> int:
 
 ## The target this roster would play to.
 func planned_target() -> int:
-	return SwerveConfig.per_rival() * maxi(1, players.size() - 1)
+	return SwerveConfig.target_for(players.size())
 
 func _on_hello(from: int, pname: String) -> void:
 	if players.has(from):
@@ -635,7 +639,7 @@ func _start_round() -> void:
 	sim.orbs_on = SwerveConfig.orbs
 	sim.start(arena, slots, seed + 17)
 	_closed_sent.clear()
-	target = SwerveConfig.per_rival() * maxi(1, list.size() - 1)
+	target = SwerveConfig.target_for(list.size())
 	phase = Phase.COUNTDOWN
 	left = COUNTDOWN_TIME + (0.8 if round == 1 else 0.0)
 	Net.broadcast([Proto.SW_SETUP, setup()])

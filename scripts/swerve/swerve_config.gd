@@ -52,6 +52,14 @@ static func is_quick() -> bool:
 static func per_rival() -> int:
 	return QUICK_TARGET if is_quick() else target
 
+## The match target for n heads: the points per rival times the rivals,
+## counting rivals past the third at half (a big field hands out far more
+## points a round, and its rounds run longer).
+static func target_for(n: int) -> int:
+	var rivals := maxi(1, n - 1)
+	var counted := float(mini(rivals, 3)) + maxf(0.0, rivals - 3) * 0.5
+	return int(ceil(per_rival() * counted))
+
 static func bot_skill() -> int:
 	return int(QUICK_LADDER[SkillLadder.quick_skill(LADDER_ID)][0]) if is_quick() else skill
 

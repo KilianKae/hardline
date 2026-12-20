@@ -219,7 +219,15 @@ class Floor extends Node2D:
 			draw_circle(c, r + 6.0, Color(wall, 0.15))
 			draw_circle(c, r, floor_col.darkened(0.6))
 			draw_arc(c, r, 0.0, TAU, 48, wall.lightened(0.3), 2.5, true)
-			draw_arc(c, r * 0.55, 0.0, TAU, 32, Color(wall, 0.35), 1.5, true)
+			# Hatched solid, so a post never reads as an empty orb ring.
+			var k := -r + 6.0
+			while k < r:
+				var half := sqrt(maxf(0.0, r * r - k * k)) - 2.0
+				if half > 2.0:
+					var d := Vector2(1, -1).normalized()
+					var nrm := Vector2(1, 1).normalized()
+					draw_line(c + nrm * k - d * half, c + nrm * k + d * half, Color(wall, 0.4), 1.4)
+				k += 7.0
 		else:
 			var dir := Vector2.from_angle(float(o[4])) * float(o[2])
 			var w := float(o[3])
@@ -230,6 +238,11 @@ class Floor extends Node2D:
 			for e: Vector2 in [c - dir, c + dir]:
 				draw_circle(e, w, floor_col.darkened(0.6))
 			var n := dir.normalized().orthogonal() * w
+			# Hatched like the posts.
+			var steps := int(dir.length() * 2.0 / 7.0)
+			for i in range(steps + 1):
+				var q := c - dir + dir * (2.0 * i / maxf(1.0, steps))
+				draw_line(q - n * 0.7 - dir.normalized() * w * 0.5, q + n * 0.7 + dir.normalized() * w * 0.5, Color(wall, 0.4), 1.4)
 			draw_line(c - dir + n, c + dir + n, wall.lightened(0.3), 2.2, true)
 			draw_line(c - dir - n, c + dir - n, wall.lightened(0.3), 2.2, true)
 			draw_arc(c + dir, w, dir.angle() - PI * 0.5, dir.angle() + PI * 0.5, 12, wall.lightened(0.3), 2.2, true)
@@ -338,7 +351,7 @@ class Top extends Node2D:
 			draw_circle(o.pos, r, Color(0.02, 0.03, 0.06, 0.92 * fade))
 			draw_arc(o.pos, r, 0.0, TAU, 40, Color(c, fade), 2.6, true)
 			draw_arc(o.pos, r + 3.5, view.t * 2.0, view.t * 2.0 + PI * 1.2, 24, Color(c, 0.6 * fade), 1.4, true)
-			draw_arc(o.pos, r + 1.2, 0.0, TAU, 40, Color(1, 1, 1, 0.35 * fade), 1.0, true)
+			draw_arc(o.pos, r + 1.6, 0.0, TAU, 40, Color(1, 1, 1, 0.85 * fade), 1.5, true)
 		else:
 			var sides := 4 if forwho == 1 else 6
 			var spin := view.t * 0.8
@@ -348,6 +361,7 @@ class Top extends Node2D:
 			draw_colored_polygon(poly, Color(0.02, 0.03, 0.06, 0.92 * fade))
 			var ring := poly.duplicate()
 			ring.append(poly[0])
+			draw_polyline(ring, Color(1, 1, 1, 0.85 * fade), 4.6, true)
 			draw_polyline(ring, Color(c, fade), 2.6, true)
 			if forwho == 1:
 				for k in range(sides):

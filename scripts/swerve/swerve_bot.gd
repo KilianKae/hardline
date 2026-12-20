@@ -51,6 +51,9 @@ var turn := 0.0
 var _cool := 0.0
 var _wander := 0.0
 var _wander_in := 0.0
+## How much this bot has turned lately (radians, fading over ~4 s): a bot
+## that keeps circling one way prefers to straighten out when it safely can.
+var _spin := 0.0
 ## Plans tried (tests count them).
 var plans := 0
 
@@ -74,6 +77,7 @@ func _init(p_skill := 1, seed := 0) -> void:
 func think(sim: SwerveSim, h: SwerveSim.Head, dt: float) -> float:
 	_cool -= dt
 	_wander_in -= dt
+	_spin = _spin * exp(-dt / 4.0) + turn * SwerveSim.TURN * dt
 	if _wander_in <= 0.0:
 		_wander_in = rng.randf_range(0.5, 1.6)
 		# Gentle bends: an easy bot drifts, it doesn't spin itself into a knot.
@@ -102,6 +106,9 @@ func decide(sim: SwerveSim, h: SwerveSim.Head) -> float:
 			var s := _rollout(sim, h, a, t1, b, hz - t1, rival, near)
 			top = maxf(top, s)
 		top += rng.randfn(0.0, noise)
+		if absf(_spin) > 5.0 and signf(a) == signf(_spin):
+			# Coiling: most of a circle lately, the same way. Looks robotic.
+			top -= 110.0 * absf(a) * minf(1.0, (absf(_spin) - 5.0) / 2.0 + 0.4)
 		if top > best:
 			best = top
 			best_turn = a

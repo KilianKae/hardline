@@ -128,7 +128,9 @@ func round_over(rows: Array, winner: int) -> void:
 		var place := int(mine[3])
 		var n := rows.size()
 		_round_sub = "you were %s of %d  ·  +%d" % [RaceHud.ordinal(place).to_lower(), n, int(mine[1])]
-		if place == 2:
+		if place == 2 and n == 2:
+			_round_sub = "%s outlasted you this time" % nm
+		elif place == 2:
 			_round_sub = "so close: you were the last one out  ·  +%d" % int(mine[1])
 	else:
 		_round_sub = "last one going"
@@ -370,8 +372,7 @@ class Canvas extends Control:
 				top_score = sc
 			elif sc > second_score:
 				second_score = sc
-		var rivals := maxi(1, ids.size() - 1)
-		var rule := "first to %d (%d × %d rivals) · by 2" % [g.target, int(g.target) / rivals, rivals] if rivals > 1 else "first to %d · win by 2" % g.target
+		var rule := "first to %d  ·  win by 2" % g.target
 		var rule_col := UiTheme.MUTED
 		if g.phase == SwerveServer.Phase.MATCH_END:
 			rule = "MATCH OVER"
@@ -413,23 +414,26 @@ class Canvas extends Control:
 			var nm: String = g.name_of(id).to_upper()
 			_text(nm, Vector2(r.position.x + 16, r.position.y + row_h * 0.5 + 2), 19 if mine else 17, col.lightened(0.45) if mine else UiTheme.TEXT, true, HORIZONTAL_ALIGNMENT_LEFT, w - 150, 3)
 			if status != "":
-				_text(status, Vector2(r.end.x - 150, r.position.y + row_h * 0.5 + 5), 11, SwerveView.RIVAL_COL if status == "OUT" else UiTheme.MUTED, true, HORIZONTAL_ALIGNMENT_RIGHT, 60, 2)
+				_text(status, Vector2(r.end.x - 170, r.position.y + row_h * 0.5 + 5), 11, SwerveView.RIVAL_COL if status == "OUT" else UiTheme.MUTED, true, HORIZONTAL_ALIGNMENT_RIGHT, 60, 2)
 			elif alive and g.phase == SwerveServer.Phase.PLAY:
-				draw_circle(Vector2(r.end.x - 74, r.position.y + row_h * 0.5), 4.0, Color(col.lightened(0.4), 0.6 + 0.4 * sin(hud._t * 6.0)))
+				draw_circle(Vector2(r.end.x - 130, r.position.y + row_h * 0.5), 4.0, Color(col.lightened(0.4), 0.6 + 0.4 * sin(hud._t * 6.0)))
 			# Score and its bar towards the target.
+			# The total counts up live: points earned this round so far (one per
+			# rival out while this head is still going) go straight onto it.
 			var score := int(info.score)
-			_text(str(score), Vector2(r.end.x - 60, r.position.y + row_h * 0.5 + 9), 26, SwerveHud.GOLD if id == leader and score > 0 else UiTheme.TEXT, true, HORIZONTAL_ALIGNMENT_RIGHT, 50, 4)
+			var live := false
+			if g.phase == SwerveServer.Phase.PLAY and sim != null and slot >= 0 and slot < sim.heads.size():
+				var hd2 := sim.head(slot)
+				if hd2 != null:
+					var gained := (sim.heads.size() - sim.alive_count()) if hd2.alive else maxi(0, sim.heads.size() - hd2.place)
+					live = gained > 0
+					score += gained
+			_text(str(score), Vector2(r.end.x - 60, r.position.y + row_h * 0.5 + 9), 26, SwerveView.SELF_COL.lightened(0.3) if live else (SwerveHud.GOLD if id == leader and score > 0 else UiTheme.TEXT), true, HORIZONTAL_ALIGNMENT_RIGHT, 50, 4)
 			var frac := clampf(float(score) / maxf(1.0, g.target), 0.0, 1.0)
 			draw_rect(Rect2(r.position.x + 16, r.end.y - 5, (r.size.x - 30) * frac, 3), Color(col, 0.9))
 			# Points this round so far (banked when it ends): one per rival
 			# out while this head is still going.
-			if g.phase == SwerveServer.Phase.PLAY and sim != null and slot >= 0 and slot < sim.heads.size():
-				var hd2 := sim.head(slot)
-				var gained := 0
-				if hd2 != null:
-					gained = (sim.heads.size() - sim.alive_count()) if hd2.alive else maxi(0, sim.heads.size() - hd2.place)
-				if gained > 0:
-					_text("+%d" % gained, Vector2(r.end.x - 110, r.position.y + row_h * 0.5 + 7), 16, Color(SwerveView.SELF_COL, 0.75), true, HORIZONTAL_ALIGNMENT_RIGHT, 40, 4)
+
 			# This round's points just in.
 			if g.phase == SwerveServer.Phase.ROUND_END:
 				for rr: Array in hud._round_rows:
@@ -447,6 +451,9 @@ class Canvas extends Control:
 			_text(label, Vector2(x + w * 0.5 - lw * 0.5, py + 27), 22, Color(SwerveView.SELF_COL, a), true, HORIZONTAL_ALIGNMENT_CENTER, lw, 4)
 
 	## Your effects, bottom left, with time left.
+	## What an effect on you is called (a rival's orb on you reads as what it does to you).
+	const FX_LABEL := ["FAST", "SLOW", "THIN", "GHOST", "WRAP", "SPED UP", "FAT TRAIL", "REVERSED", "WIPE"]
+
 	func _effects(g: Node, sz: Vector2) -> void:
 		var sim: SwerveSim = g.view.sim
 		if sim == null or g.phase != SwerveServer.Phase.PLAY:
@@ -464,13 +471,14 @@ class Canvas extends Control:
 			var left := float(h.fx[k])
 			var full := maxf(0.1, float(SwerveSim.ORB_TIME[k]))
 			var col := SwerveView.orb_color(k)
-			var label: String = SwerveSim.ORB_SHORT[k]
-			var r := Rect2(x, sz.y - 62, 128, 44)
+			var label: String = FX_LABEL[k]
+			var bw := maxf(128.0, hud._heavy.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 56.0)
+			var r := Rect2(x, sz.y - 62, bw, 44)
 			_panel(r, 0.92, Color(col, 0.8), 8)
 			SwerveView.icon(self, k, r.position + Vector2(22, 22), 11.0, col)
 			_text(label, r.position + Vector2(42, 22), 15, col, true, HORIZONTAL_ALIGNMENT_LEFT, -1, 3)
-			draw_rect(Rect2(r.position.x + 42, r.position.y + 30, 74.0 * clampf(left / full, 0.0, 1.0), 5), col)
-			x += 138.0
+			draw_rect(Rect2(r.position.x + 42, r.position.y + 30, (bw - 54.0) * clampf(left / full, 0.0, 1.0), 5), col)
+			x += bw + 10.0
 
 	func _feed_lines(sz: Vector2) -> void:
 		var y := 70.0
@@ -486,7 +494,7 @@ class Canvas extends Control:
 		var rows := hud._results
 		var age := hud._t - hud._results_born
 		var a := clampf(age / 0.3, 0.0, 1.0)
-		draw_rect(Rect2(Vector2.ZERO, sz), Color(0, 0, 0, 0.55 * a))
+		draw_rect(Rect2(Vector2.ZERO, sz), Color(0, 0, 0, 0.72 * a))
 		var champ := int((rows[0] as Array)[0])
 		var you_won: bool = g.is_you(champ)
 		var cx := sz.x * 0.5
@@ -532,7 +540,8 @@ class Canvas extends Control:
 			_text(g.name_of(id).to_upper(), Vector2(cx - w * 0.5 + 64, y + 28), 20, Color(UiTheme.TEXT, a), true, HORIZONTAL_ALIGNMENT_LEFT, 240, 3)
 			_text(str(int(row[5])), Vector2(cx + 60, y + 28), 20, Color(UiTheme.TEXT, a), false, HORIZONTAL_ALIGNMENT_LEFT, -1, 3)
 			_text(str(int(row[4])), Vector2(cx + w * 0.5 - 100, y + 28), 24, Color(SwerveHud.GOLD if i == 0 else UiTheme.TEXT, a), true, HORIZONTAL_ALIGNMENT_LEFT, -1, 3)
-		var hint := "ENTER: rematch now" if g.server != null else "the rematch starts by itself"
+		var secs := int(ceil(float(g.phase_left)))
+		var hint := ("next match in %d s  ·  ENTER: now  ·  ESC: pause" % secs) if g.server != null else ("next match in %d s  ·  ESC: pause" % secs)
 		if Party.active():
 			hint = "the host picks what's next" if not Party.can_end_game() else "ENTER: rematch  ·  ESC / B: back to the party"
 		var hw := hud._bold.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 30.0
