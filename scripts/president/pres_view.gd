@@ -167,7 +167,7 @@ func event(kind: int, seat: int, cards: Array, arg: int) -> void:
 			if seat == game.my_seat:
 				var pts: String = "+%d points" % PresRound.ROLE_POINTS[PresRound.role_for(arg - 1, game.seat_count())] if arg >= 1 else ""
 				if arg == 1:
-					callout("YOU WIN THE ROUND!", "out first: you're the next PRESIDENT  ·  " + pts, PresArt.GOLD, 3.0, 50)
+					callout("YOU WIN THE ROUND!", "out first: you're the next PRESIDENT  ·  " + pts, PresArt.GOLD, 3.0, 50, 1)
 					_shake = 0.6
 					_confetti_born = _t
 				else:
@@ -374,8 +374,10 @@ func _fly(cards: Array, face: bool, from: Vector2, to: Vector2, dur: float, dela
 	flyers.append(f)
 	return f
 
-func callout(text: String, sub: String, col: Color, life := 1.8, size_px := 40) -> void:
-	_callouts.append([text, sub, col, _t, life, size_px])
+## prio: a live callout with a higher prio stays up over newer ones (your
+## round win is not pushed off by the next "X is out").
+func callout(text: String, sub: String, col: Color, life := 1.8, size_px := 40, prio := 0) -> void:
+	_callouts.append([text, sub, col, _t, life, size_px, prio])
 	while _callouts.size() > 3:
 		_callouts.pop_front()
 
@@ -1090,6 +1092,9 @@ func _draw_callouts() -> void:
 		if str(f.caption) != "" and _t >= float(f.born):
 			return  # a swap showcase has the middle of the table
 	var c: Array = _callouts[_callouts.size() - 1]
+	for k in range(_callouts.size() - 1, -1, -1):
+		if int(_callouts[k][6]) > int(c[6]):
+			c = _callouts[k]
 	var age := _t - float(c[3])
 	var life := float(c[4])
 	var pop := 1.0 + 0.35 * maxf(0.0, 1.0 - age / 0.15)

@@ -262,7 +262,7 @@ Measured from the menu opening, with a 1.5 s pause as a person finds QUICK GAME:
   - Seat colours are lightened a quarter toward white.
 - **Card lists say "two aces"** instead of "an A and an A".
 
-## Round 4 (audit 3), partial
+## Round 4 (audit 3)
 
 Fixed:
 - The PLAY button no longer says "wait: your turn" in the pause before your own lead; it shows the keys.
@@ -277,4 +277,12 @@ Fixed:
 
 First 30 s against EASY bots (quick game: 5 seats, speed 1, autopilot seat, 6 seeds): first human play 3.3-5.1 s after the table opened. In 6 of 6 seeds a bot beat your play within 3.9-8.6 s. You took a trick at 6.0 / 20.0 / 23.4 s in 3 of 6 seeds. Easy bots are already active (they beat with the cheapest card 90% of the time), so they weren't changed.
 
-Not done (usage limit): screenshots of the round-end panel and of a YOU WIN match, a re-check of the 6-seat play log after the margin change, and a pass of the brief's "YOU" wording through the play log (it says "You …").
+Finished after the usage limit (screenshots at 1600x900, all looked at):
+- **PLAY button in the lead pause:** shows "ENTER / SPACE / click" (dimmed) under YOUR LEAD, not "wait: your turn" (`r4p_1`, `r4p_2`; seed 31, 4 seats).
+- **Round-end panel:** "YOU WIN ROUND 1!" over the standings, with "Match: you lead by 1 point · 1 round left" in gold (`r4p_8`).
+- **YOU WIN match:** "YOU WIN THE MATCH!", "1ST · by 1 point over Wanda", confetti (`r4w_28`). A loss reads "You finished 2nd · 1 point behind Greta · so close!" (`r4a6_7`).
+- **YOU WIN THE ROUND!:** with the bots-only fast finish, the next "X is out" pushed it off the table in under 2 s (`r4p_6`). Callouts now take a priority, and the round win outranks the minor ones. It is still up 1.6 s later while play goes on (`r4win_round`).
+- **6-seat play log:** after the margin change, all 7 lines are readable at 12-15 px with nothing cut off. Otto's PASS bubble leans off the log, Ingrid's LAST CARD! is clear of it, and Lola's bubble sits beside her face, off the scoreboard (`r4l6_4`, `r4l6_7`).
+- **"You …" in the play log:** kept as a sentence start; seats, scoreboard, results and banners say YOU.
+- **Variety on first look:** the deal and the bots' names change every launch. There is one table theme (felt), and every callout sits on a solid plate on it.
+- `president_rules_test`: all passed. A 2-round solo quick game: 0 ERROR lines.
