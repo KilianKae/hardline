@@ -36,6 +36,7 @@ var _name_edit: LineEdit
 var _rules_label: Label
 
 func _ready() -> void:
+	PresConfig.quick = false  # QUICK GAME sets it again
 	Settings.last_game = "president"
 	PresConfig.ensure()
 	theme = UiTheme.get_theme()
@@ -253,9 +254,9 @@ func _seats_picker() -> Stepper:
 func _sync_rules() -> void:
 	if _rules_label == null:
 		return
-	_rules_label.text = "%d seats (bots fill the empty ones)  ·  %d rounds  ·  %s bots  ·  %s turns (%d s).  CUSTOM GAME changes these." % [
-		PresConfig.seats, PresConfig.rounds, SKILLS[PresConfig.skill].to_lower(), PresConfig.PACE_NAMES[PresConfig.pace].to_lower(),
-		int(PresConfig.turn_seconds())]
+	_rules_label.text = "QUICK GAME: %s (they get tougher as you win)  ·  %d seats  ·  %d rounds  ·  %s turns (%d s).  CUSTOM GAME picks your own (%s bots)." % [
+		SkillLadder.label(PresConfig.LADDER_ID), PresConfig.seats, PresConfig.rounds, PresConfig.PACE_NAMES[PresConfig.pace].to_lower(),
+		int(PresConfig.turn_seconds()), SKILLS[PresConfig.skill].to_lower()]
 
 # --- Pages --------------------------------------------------------------------------------
 
@@ -329,7 +330,7 @@ func _build_custom() -> Control:
 	buttons.add_child(_button("HOST LAN GAME", _host_custom_lan, 200, true))
 	buttons.add_child(_button("HOST STEAM LOBBY", _host_steam, 200))
 	v.add_child(buttons)
-	var notes := UiTheme.label("Easy bots play the cheapest card they can. Normal bots keep their sets whole and sit on twos and aces. Hard bots also count cards, know when a play can't be beaten and gang up on whoever is about to go out.", 14, UiTheme.MUTED)
+	var notes := UiTheme.label("Easy bots play the cheapest card they can. Normal bots keep their sets whole and sit on twos and aces. Hard bots never break a set, count cards, remember where swapped cards went and gang up on whoever is about to go out. QUICK GAME starts at easy and gets tougher as you win.", 14, UiTheme.MUTED)
 	notes.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(notes)
 	return f[0]
@@ -354,35 +355,43 @@ func _build_join() -> Control:
 
 func _build_howto() -> Control:
 	var f := _page_frame("HOW TO PLAY", "")
-	var v: VBoxContainer = f[1]
+	# Scrolls if a small window can't fit it; at 1600x900 it fits whole.
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	(f[1] as VBoxContainer).add_child(scroll)
+	var v := VBoxContainer.new()
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.add_theme_constant_override("separation", 8)
+	scroll.add_child(v)
 	var rows := [
 		["Choose a rank in your hand", "← / →  ·  click", "D-pad / stick"],
 		["How many to lead", "↑ / ↓  ·  wheel", "D-pad ↑ / ↓"],
 		["Next / previous legal play", "TAB / Q", "RB / LB"],
 		["Play", "ENTER / SPACE  ·  click twice", "A"],
 		["Pass", "P / X / BACKSPACE", "X"],
-		["Hand back cards (swap)", "click / ENTER, then G", "A, then Y"],
+		["Card swap: give the picked cards", "ENTER (← / → to change a pick)", "A"],
 		["Taunt", "1 - 6", "Y"],
 		["Menu", "ESC", "START"],
 	]
 	var grid := GridContainer.new()
 	grid.columns = 3
 	grid.add_theme_constant_override("h_separation", 30)
-	grid.add_theme_constant_override("v_separation", 6)
+	grid.add_theme_constant_override("v_separation", 3)
 	for head in ["", "KEYBOARD / MOUSE", "GAMEPAD"]:
 		grid.add_child(UiTheme.section(head))
 	for r: Array in rows:
-		grid.add_child(UiTheme.label(r[0], 15, UiTheme.TEXT))
-		grid.add_child(UiTheme.label(r[1], 15, PresArt.GOLD))
-		grid.add_child(UiTheme.label(r[2], 15, ACCENT))
+		grid.add_child(UiTheme.label(r[0], 14, UiTheme.TEXT))
+		grid.add_child(UiTheme.label(r[1], 14, PresArt.GOLD))
+		grid.add_child(UiTheme.label(r[2], 14, ACCENT))
 	v.add_child(grid)
 	var notes := [
 		"Cards rank 3 (low) … 10, J, Q, K, A, 2 (high). Suits don't matter. The whole deck is dealt.",
-		"The leader plays one card, a pair, three or four of one rank. Each player in turn plays the same number of a HIGHER rank, or passes. When everyone else has passed, the pile clears and the last player to play leads again. Example: on a pair of 9s you need a pair of 10s or better; a single 2 beats any single.",
-		"First out is PRESIDENT, then VICE; the last two are VICE-SCUM and SCUM; everyone between is a CITIZEN. Points per round: 4, 3, 2, 1, 0.",
-		"Before each later round the Scum hands the President their two best cards and gets any two back; the Vices swap one. The Scum leads first.",
-		"DETHRONED: if anyone but the President goes out first, the President drops their cards on the spot and finishes last, as the next Scum. (CUSTOM GAME can turn this off.)",
-		"Turns are timed. With nothing that beats the pile you pass by yourself. Cards that can be played lift; the rest are greyed out. The strip under the pile lights every rank that beats it.",
+		"The leader plays one card, a pair, three or four of one rank. Each player in turn plays the same number of a HIGHER rank, or passes. When everyone else has passed, the pile clears and the last player to play leads. On a pair of 9s you need a pair of 10s or better; a single 2 beats any single.",
+		"First out is PRESIDENT, then VICE; the last two are VICE-SCUM and SCUM; everyone else is a CITIZEN. Points per round: 4, 3, 2, 1, 0.",
+		"Before each later round the Scum hands the President their two best cards and gets any two back (Vices swap one). The Scum leads first.",
+		"DETHRONED: if anyone but the President goes out first, the President drops their cards and finishes last. (CUSTOM GAME can turn this off.)",
+		"Turns are timed; with nothing that beats the pile you pass by yourself. Playable cards lift, the rest grey out, and the strip under the pile lights every rank that beats it.",
 	]
 	for n: String in notes:
 		var l := UiTheme.label("•  " + n, 14, UiTheme.MUTED)
@@ -503,6 +512,7 @@ func _quick_decide() -> void:
 
 func _host_quick() -> void:
 	_quick_joining = false
+	PresConfig.quick = not Party.active()
 	if not _host_on_free_port():
 		_set_status("Could not host: the ports are busy.", UiTheme.ACCENT)
 

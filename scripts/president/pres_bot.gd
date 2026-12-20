@@ -17,6 +17,29 @@ var rollouts := 30
 ## Look ahead only once the hand is this small: earlier, greedy play-outs
 ## misjudge the long game (they burn aces and twos).
 var mc_from := 7
+## Hard bots: place the cards our swap told us about (off: random guesses).
+var use_known := true
+## Hard bots' habits, tuned over 2000-match ladders (tests/president_ladder.gd
+## --pair=2,1 --set=rollouts:0,w_break:7 ...; normal bots keep 3.5/4/2):
+## the cost of breaking a set (hard all but never breaks one), of spending a
+## two or an ace on a trick,
+var w_break := 7.0
+var w_two := 4.0
+var w_ace := 2.0
+## pass rather than spend a non-boss ace or two while holding more than this,
+var hold_high := 8
+## don't break a set of this rank or higher while holding more than keep_hand
+## (13: never; passing to keep a high set cost 0.06 points a round),
+var keep_rank := 13
+var keep_hand := 5
+## take control with a boss play once this few cards would be left.
+var boss_left := 4
+## Hard leads: a set counts this many ranks lower per extra card (a pair of
+## 7s before a lone 5), since sets are hard to beat and the lead comes back.
+var lead_sets := 0.0
+## Hard, as the reigning President under dethroning (it must go out first):
+## hold_high while holding more than this (-1: as everyone else).
+var crown_hold := -1
 
 func _init(p_skill := 1, seed := 0) -> void:
 	skill = clampi(p_skill, 0, 2)
@@ -34,7 +57,8 @@ static func view_of(r: PresRound, seat: int) -> Dictionary:
 	for i in range(r.n):
 		outs.append(1 if r.out[i] else 0)
 	return {"seat": seat, "hand": (r.hands[seat] as Array).duplicate(), "lead_count": r.lead_count,
-		"lead_rank": r.lead_rank, "gone": r.gone, "sizes": sizes, "out": outs, "last": r.last_player}
+		"lead_rank": r.lead_rank, "gone": r.gone, "sizes": sizes, "out": outs, "last": r.last_player,
+		"known": r.known_to(seat), "crown": r.crown}
 
 ## Cards to play now, or [] to pass. Always legal for the view it is given.
 func choose(view: Dictionary) -> Array:
@@ -119,6 +143,17 @@ func _lead(view: Dictionary, cnt: PackedInt32Array) -> Array:
 			if rival == 1:
 				var top: int = groups[groups.size() - 1]
 				return [top, 1]
+	if skill >= 2 and lead_sets > 0.0:
+		var pick := low
+		var pick_score := 1e9
+		for r: int in groups:
+			if r >= PresCards.ACE:
+				continue
+			var sc := float(r) - lead_sets * (cnt[r] - 1)
+			if sc < pick_score:
+				pick_score = sc
+				pick = r
+		return [pick, cnt[pick]]
 	# Lead the lowest set whole: low singles go early, pairs stay pairs. A
 	# hand of only high cards leads its lowest.
 	if low >= PresCards.ACE:
@@ -147,24 +182,31 @@ func _follow(view: Dictionary, cnt: PackedInt32Array, k: int, beat: int) -> Arra
 	var best := -1
 	var best_score := 1e9
 	for r: int in cands:
+		var hard := skill >= 2
 		var score := float(r)
 		if cnt[r] > k:
-			score += 3.5 * (cnt[r] - k)
+			score += (w_break if hard else 3.5) * (cnt[r] - k)
 		if r >= PresCards.ACE:
-			score += 4.0 if r == PresCards.TWO else 2.0
+			if r == PresCards.TWO:
+				score += w_two if hard else 4.0
+			else:
+				score += w_ace if hard else 2.0
 		if score < best_score:
 			best_score = score
 			best = r
 	var high := best >= PresCards.ACE
 	if skill >= 2:
 		# A boss with a short hand left: take control and lead out.
-		if is_boss(view, cnt, best, k) and hand_size - k <= 4:
+		if is_boss(view, cnt, best, k) and hand_size - k <= boss_left:
 			return [best, k]
 		if danger:
 			return [best, k]
-		if high and hand_size > 6 and not is_boss(view, cnt, best, k):
+		var hold := hold_high
+		if crown_hold >= 0 and int(view.get("crown", -1)) == int(view.seat):
+			hold = crown_hold
+		if high and hand_size > hold and not is_boss(view, cnt, best, k):
 			return []  # an ace or two thrown at a mid-game trick is wasted
-		if cnt[best] > k and best >= 8 and hand_size > 5:
+		if cnt[best] > k and best >= keep_rank and hand_size > keep_hand:
 			return []  # don't break high sets to chase a trick
 		return [best, k]
 	# Normal: hold twos and aces while the hand is long, unless someone is close.
@@ -238,7 +280,7 @@ func _mc(view: Dictionary, cnt: PackedInt32Array) -> Array:
 	var best_score := -1e9
 	var deals: Array = []
 	for k in range(rollouts):
-		deals.append(_guess(pool, sizes, outs, me, cnt))
+		deals.append(_guess(pool, sizes, outs, me, cnt, view.get("known", {}) if use_known else {}))
 	var last := int(view.get("last", -1))
 	for c: Array in cands:
 		var total := 0.0
@@ -257,8 +299,22 @@ func _mc(view: Dictionary, cnt: PackedInt32Array) -> Array:
 	return best
 
 ## Rank counts per seat: our own hand, the pool dealt at random to the rest.
-func _guess(pool: PackedInt32Array, sizes: PackedInt32Array, outs: PackedInt32Array, me: int, mine: PackedInt32Array) -> Array:
+## Cards we know a seat holds (from our swap) go to that seat first.
+func _guess(pool: PackedInt32Array, sizes: PackedInt32Array, outs: PackedInt32Array, me: int, mine: PackedInt32Array, known: Dictionary = {}) -> Array:
 	var p := pool.duplicate()
+	var fixed := {}
+	for seat: int in known:
+		if seat == me or seat >= sizes.size() or outs[seat] != 0:
+			continue
+		var h := PackedInt32Array()
+		h.resize(PresCards.RANKS)
+		for c in known[seat]:
+			var r := PresCards.rank(int(c))
+			var at := p.find(r)
+			if at >= 0:
+				p.remove_at(at)
+				h[r] += 1
+		fixed[seat] = h
 	for i in range(p.size() - 1, 0, -1):
 		var j := rng.randi_range(0, i)
 		var t := p[i]
@@ -272,7 +328,12 @@ func _guess(pool: PackedInt32Array, sizes: PackedInt32Array, outs: PackedInt32Ar
 		if i == me:
 			h = mine.duplicate()
 		elif outs[i] == 0:
-			for k in range(sizes[i]):
+			var have := 0
+			if fixed.has(i):
+				h = (fixed[i] as PackedInt32Array).duplicate()
+				for r in range(PresCards.RANKS):
+					have += h[r]
+			for k in range(sizes[i] - have):
 				h[p[at]] += 1
 				at += 1
 		hands.append(h)

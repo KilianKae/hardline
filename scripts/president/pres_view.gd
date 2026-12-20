@@ -191,7 +191,7 @@ func event(kind: int, seat: int, cards: Array, arg: int) -> void:
 			_shake = 1.0
 			for i in range(cards.size()):
 				var spill := seat_pos(seat).lerp(center(), 0.3) + Vector2(_rng.randf_range(-70, 70), _rng.randf_range(-30, 40))
-				_fly([cards[i]], true, seat_pos(seat), spill, 0.45, i * 0.05, 0.3, 0.4, Vector2.ZERO, 1.2, _rng.randf_range(-1.2, 1.2))
+				_fly([cards[i]], true, _launch_from(seat), spill, 0.45, i * 0.05, 0.3, 0.4, Vector2.ZERO, 1.2, _rng.randf_range(-1.2, 1.2))
 		PresRound.Ev.LAST:
 			if _fallen >= 0:
 				# The dethroned President is the Scum; the last one holding cards is not.
@@ -210,7 +210,7 @@ func event(kind: int, seat: int, cards: Array, arg: int) -> void:
 			for c in cards:
 				two = two or PresCards.rank(int(c)) >= PresCards.ACE
 			var quip: String = (TAX_QUIPS_TWO if two else TAX_QUIPS)[_rng.randi_range(0, (TAX_QUIPS_TWO if two else TAX_QUIPS).size() - 1)]
-			_showcase(seat, arg, cards, "TAXES!", "%s hands %s %s.  %s" % [nm, game.seat_name(arg), PresCards.list_text(cards), quip], PresArt.ROLE_COLORS[4])
+			_showcase(seat, arg, cards, "TAXES!", "%s hands %s %s.  %s" % [nm, game.seat_name(arg), PresCards.list_text(cards), quip], TAX_COL)
 			_mood(seat, -2, 3.0)
 			_mood(arg, 2, 3.0)
 			Audio.flat("pres_cash", -4.0)
@@ -234,6 +234,8 @@ func event(kind: int, seat: int, cards: Array, arg: int) -> void:
 				feed("You can't beat it: passed", Color(1, 1, 1, 0.55))
 		PresServer.EV_DEAL:
 			_fallen = -1
+			if arg <= 1:
+				_feed.clear()  # a new match: the last one's log goes
 			pile.clear()
 			_bubbles.clear()
 			_new_cards.clear()
@@ -256,6 +258,12 @@ func _place(p: int) -> String:
 		3: return "3rd"
 	return "%dth" % p
 
+## Where a seat's cards start their flight: off the edge of its plate,
+## toward the pile, so they never cover the player's face or name.
+func _launch_from(seat: int) -> Vector2:
+	var p := seat_pos(seat)
+	return p + (pile_center() - p).normalized() * (PLATE_R + 46.0)
+
 func _on_play(seat: int, cards: Array, left: int) -> void:
 	if cards.is_empty():
 		return
@@ -269,7 +277,7 @@ func _on_play(seat: int, cards: Array, left: int) -> void:
 		entry.off = _launch_off
 		entry.rot = _launch_rot
 	else:
-		_fly(cards, true, seat_pos(seat), pile_center() + entry.off, 0.28, 0.0, 0.5, PILE_SCALE, Vector2.ZERO, 0.0, entry.rot)
+		_fly(cards, true, _launch_from(seat), pile_center() + entry.off, 0.28, 0.0, 0.5, PILE_SCALE, Vector2.ZERO, 0.0, entry.rot)
 	pile.append(entry)
 	while pile.size() > 6:
 		pile.pop_front()
@@ -295,6 +303,9 @@ func _on_play(seat: int, cards: Array, left: int) -> void:
 var _launched: Array = []
 ## The seat dethroned this round (-1: none).
 var _fallen := -1
+## The TAXES! caption: a warm orange that reads on the felt (the Scum's
+## olive did not).
+const TAX_COL := Color("#ff9a5c")
 ## Widest a callout's text may be: it sits between the top seats' plates.
 const CALLOUT_W := 400.0
 var _launch_land := 0.0
@@ -338,8 +349,8 @@ func _sweep(leader: int) -> void:
 ## Cards shown face-up mid-table, then sent on to the receiver.
 func _showcase(from_seat: int, to_seat: int, cards: Array, caption: String, sub: String, col: Color) -> void:
 	var mid := pile_center() + Vector2(0, -36)
-	var src := seat_pos(from_seat) if rel(from_seat) != 0 or game.my_seat < 0 else Vector2(size.x * 0.5, hand_y())
-	var dst := seat_pos(to_seat) if rel(to_seat) != 0 or game.my_seat < 0 else Vector2(size.x * 0.5, hand_y())
+	var src := _launch_from(from_seat) if rel(from_seat) != 0 or game.my_seat < 0 else Vector2(size.x * 0.5, hand_y())
+	var dst := _launch_from(to_seat) if rel(to_seat) != 0 or game.my_seat < 0 else Vector2(size.x * 0.5, hand_y())
 	var delay := maxf(0.0, _show_free - _t)
 	var f := _fly(cards, true, src, dst, PresServer.SHOW_EACH - 0.1, delay, 0.4, 0.5, mid, 0.0)
 	_show_free = _t + delay + PresServer.SHOW_EACH
@@ -585,13 +596,22 @@ func _draw_top() -> void:
 
 func _draw_feed() -> void:
 	var y := 102.0
+	var shown := 0
+	var w := 0.0
+	for e: Array in _feed:
+		if _t - float(e[2]) <= FEED_LIFE:
+			shown += 1
+			w = maxf(w, minf(320.0, _bold.get_string_size(str(e[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x))
+	if shown > 0:
+		_panel(Rect2(12, y - 17.0, w + 16.0, shown * 21.0 + 6.0), 0.45, Color.TRANSPARENT)
 	for e: Array in _feed:
 		var age := _t - float(e[2])
 		if age > FEED_LIFE:
 			continue
 		var a := clampf((FEED_LIFE - age) / 1.5, 0.0, 1.0)
-		var col: Color = e[1]
-		_text(str(e[0]), Vector2(20, y), 15, Color(col, col.a * a), false, HORIZONTAL_ALIGNMENT_LEFT, 320, 4)
+		# Seat colours lightened a touch: dark greens and purples vanish on the room.
+		var col: Color = (e[1] as Color).lerp(Color.WHITE, 0.25)
+		_text(str(e[0]), Vector2(20, y), 15, Color(col, (e[1] as Color).a * a), false, HORIZONTAL_ALIGNMENT_LEFT, 320, 4)
 		y += 21.0
 
 ## The rank ladder, low to high: what beats the top card at a glance. Ranks
@@ -794,7 +814,15 @@ func _draw_caption(f: Dictionary, k: float) -> void:
 	var a := clampf(minf(k * 6.0, (1.0 - k) * 6.0), 0.0, 1.0)
 	var mid: Vector2 = f.mid
 	var col: Color = f.col
+	# Dark plates under the words so they read on the felt (and over cards).
+	var tw := _heavy.get_string_size(str(f.caption), HORIZONTAL_ALIGNMENT_LEFT, -1, 40).x
+	draw_style_box(UiTheme.box(Color(0.05, 0.06, 0.085, 0.86 * a), Color(col, 0.55 * a), 12, 2, 0),
+		Rect2(size.x * 0.5 - tw * 0.5 - 24, mid.y - 146, tw + 48, 56))
 	_text(str(f.caption), Vector2(0, mid.y - 104), 40, Color(col, a), true, HORIZONTAL_ALIGNMENT_CENTER, size.x, 7)
+	var sw := _bold.get_string_size(str(f.sub), HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x
+	if sw > 0.0:
+		draw_style_box(UiTheme.box(Color(0.05, 0.06, 0.085, 0.78 * a), Color.TRANSPARENT, 10, 0, 0),
+			Rect2(size.x * 0.5 - sw * 0.5 - 16, mid.y + 92, sw + 32, 28))
 	_text(str(f.sub), Vector2(0, mid.y + 112), 17, Color(1, 1, 1, a), false, HORIZONTAL_ALIGNMENT_CENTER, size.x, 5)
 
 static func _ease(x: float) -> float:
@@ -921,7 +949,7 @@ func _draw_controls() -> void:
 		var fell: bool = _fallen == game.my_seat
 		_text("DETHRONED" if fell else "YOU'RE OUT", Vector2(x, size.y - 116), 22, PresArt.ROLE_COLORS[4] if fell else PresArt.GOLD, true, HORIZONTAL_ALIGNMENT_CENTER, 186, 0)
 		_text("you finish last" if fell else ("%s place" % _place(place) if place > 0 else ""), Vector2(x, size.y - 90), 15, UiTheme.TEXT, false, HORIZONTAL_ALIGNMENT_CENTER, 186, 0)
-		_text("waiting for the rest…", Vector2(x, size.y - 66), 13, UiTheme.MUTED, false, HORIZONTAL_ALIGNMENT_CENTER, 186, 0)
+		_text("bots finish it, fast ▸▸" if _bots_only() else "waiting for the rest…", Vector2(x, size.y - 66), 13, UiTheme.MUTED, false, HORIZONTAL_ALIGNMENT_CENTER, 186, 0)
 		return
 	var my_turn: bool = game.is_my_turn()
 	var sel: Array = game.selection()
@@ -955,6 +983,14 @@ func _draw_controls() -> void:
 		var turn := int(game.table.get("turn", -1))
 		if turn >= 0:
 			_hint_line("%s turn  ·  you may pick your next play while you wait  ·  1-6 taunt" % ("Your" if turn == game.my_seat else _whose(turn)))
+
+## Only bots still hold cards (the host plays those out faster).
+func _bots_only() -> bool:
+	var sz: PackedInt32Array = game.sizes()
+	for i in range(sz.size()):
+		if sz[i] > 0 and not bool(game.info_at(i).get("bot", true)):
+			return false
+	return true
 
 ## "your" for my seat, else "Rosa's" (a bot driving my seat, or a hold
 ## between plays, can make it my seat's turn without my controls live).
@@ -1098,4 +1134,6 @@ func _draw_results() -> void:
 		y += 20.0
 	var btn := Rect2(c.x - 130, size.y - 74, 260, 50)
 	_button("ready", btn, "REMATCH", "ENTER / A  ·  in %d s" % ceili(game.phase_left), PresArt.GOLD)
-	_text("A new match deals itself when the clock runs out  ·  ESC / START: leave", Vector2(0, btn.end.y + 22), 13, UiTheme.MUTED, false, HORIZONTAL_ALIGNMENT_CENTER, size.x, 3)
+	_text("A new match deals itself when the clock runs out  ·  ESC / START: %s" % Party.leave_label("leave").to_lower(), Vector2(0, btn.end.y + 22), 13, UiTheme.MUTED, false, HORIZONTAL_ALIGNMENT_CENTER, size.x, 3)
+	if PresConfig.quick and game.server != null:
+		_text("Quick play  ·  next match against %s" % SkillLadder.label(PresConfig.LADDER_ID), Vector2(0, btn.position.y - 14), 14, PresArt.GOLD, false, HORIZONTAL_ALIGNMENT_CENTER, size.x, 3)

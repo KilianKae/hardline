@@ -15,6 +15,8 @@ extends RefCounted
 ##   --pres-speed=<x>        every timer runs this many times faster (tests)
 ##   --pres-seed=<n>         the first deal's seed (tests)
 ##   --pres-classic          no dethroning (a beaten President keeps playing)
+##   --pres-quick            play as a QUICK GAME (bots from the SkillLadder)
+##   --pres-fast-finish=<x>  bots-only speed-up once every human is out (tests)
 
 const PATH := "user://president.cfg"
 const PACE_NAMES := ["Relaxed", "Normal", "Fast"]
@@ -29,6 +31,18 @@ static var speed := 1.0
 static var seed := 0
 ## A President who doesn't go out first is dethroned (drops to Scum).
 static var dethrone := true
+## This table came from QUICK GAME (not custom, not a party): bots follow
+## the SkillLadder, and a solo match's result moves it.
+static var quick := false
+## Once every human is out, the bots play the round out this many times
+## faster (tune here; 1 turns it off). Default 2.5.
+static var fast_finish := 2.5
+const LADDER_ID := "president"
+
+## The bots' skill for a new match: the ladder's in quick play, else the
+## player's pick.
+static func bot_skill() -> int:
+	return SkillLadder.quick_skill(LADDER_ID) if quick else skill
 static var matches_won := 0
 static var presidencies := 0
 static var _loaded := false
@@ -61,6 +75,8 @@ static func ensure() -> void:
 			"--pres-speed": speed = clampf(value.to_float(), 0.1, 50.0)
 			"--pres-seed": seed = value.to_int()
 			"--pres-classic": dethrone = false
+			"--pres-quick": quick = true
+			"--pres-fast-finish": fast_finish = clampf(value.to_float(), 1.0, 10.0)
 
 static func turn_seconds() -> float:
 	ensure()

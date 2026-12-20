@@ -14,9 +14,11 @@ extends RefCounted
 enum Phase { WARMUP, DEAL, SWAP, PLAY, ROUND_END, RESULTS }
 
 const WARMUP_TIME := 8.0
-const WARMUP_SOLO := 2.0
+## Alone with bots there is no one to wait for: deal almost at once.
+const WARMUP_SOLO := 0.6
 const JOIN_EXTEND := 6.0
-const DEAL_TIME := 2.4
+## The deal animation takes 1.63 s (52 cards, 26 ms apart).
+const DEAL_TIME := 1.8
 ## Swap steps: the taxes fly, the President / Vice pick, the gifts fly. Each
 ## swap is shown on its own for SHOW_EACH (clients queue them).
 const SHOW_EACH := 2.0
@@ -25,6 +27,10 @@ const ROUND_END_TIME := 6.5
 const RESULTS_TIME := 16.0
 ## A human with nothing that beats the pile passes by itself after this.
 const AUTO_PASS := 0.22
+## Once only bots still hold cards (every human is out), the table plays
+## PresConfig.fast_finish times faster: nobody is waiting on them to think.
+## Bots think this much faster until a human has made a first play.
+const FIRST_TRICK_THINK := 0.55
 ## The pile stays on the table this long after everyone passed.
 const CLEAR_PAUSE := 0.85
 ## After someone goes out, a beat for the callout.
@@ -86,6 +92,9 @@ var turn_left := 15.0
 ## Seconds before the current turn may be taken (a bot thinking, a pause).
 var _act_in := 0.0
 var _hold := 0.0
+## Time to first fun: when the table opened, and whether a human has played yet.
+var _born := 0
+var _first_play := false
 ## [low seat, high seat, count, tax cards, gift cards (empty until chosen)]
 var swaps: Array = []
 var swap_step := 0
@@ -95,6 +104,7 @@ var stats := {"rounds": 0, "matches": 0, "plays": 0, "passes": 0, "tricks": 0, "
 
 func _init(t: Node) -> void:
 	table = t
+	_born = Time.get_ticks_msec()
 	PresConfig.ensure()
 	if PresConfig.seed != 0:
 		_rng.seed = PresConfig.seed
@@ -192,7 +202,7 @@ func _hand_over(from: Rec, to: Rec) -> void:
 	seat_ids[seat] = to.id
 	from.seat = -1
 	if to.bot:
-		brains[seat] = PresBot.new(PresConfig.skill, _rng.randi())
+		brains[seat] = PresBot.new(PresConfig.bot_skill(), _rng.randi())
 	else:
 		brains.erase(seat)
 	_emit(EV_TAKEOVER, seat, [], 1 if to.bot else 0)
@@ -319,7 +329,7 @@ func _arrange() -> void:
 		r.seat = i
 		seat_ids.append(r.id)
 		if r.bot:
-			brains[i] = PresBot.new(PresConfig.skill, _rng.randi())
+			brains[i] = PresBot.new(PresConfig.bot_skill(), _rng.randi())
 
 func rec_at(seat: int) -> Rec:
 	if seat < 0 or seat >= seat_ids.size():
@@ -383,9 +393,12 @@ func _flush_round_events() -> void:
 		match kind:
 			PresRound.Ev.CLEAR:
 				stats.tricks += 1
-				_hold = maxf(_hold, CLEAR_PAUSE / PresConfig.speed)
+				_hold = maxf(_hold, CLEAR_PAUSE / _pace())
 			PresRound.Ev.OUT:
-				_hold = maxf(_hold, OUT_PAUSE / PresConfig.speed)
+				_hold = maxf(_hold, OUT_PAUSE / _pace())
+				var who := rec_at(int(e[1]))
+				if who != null and not who.bot:
+					print("[pres-host] human out %s at %.1fs (bots only now: %s)" % [_ordinal(int(e[3])), Time.get_ticks_msec() / 1000.0, bots_only()])
 			PresRound.Ev.DETHRONE:
 				stats.dethroned += 1
 				print("[pres-host] seat %d dethroned in round %d at %.1fs" % [int(e[1]), round_no, Time.get_ticks_msec() / 1000.0])
@@ -416,6 +429,9 @@ func _on_play(from: int, mv: int, mask: int) -> void:
 		return
 	stats.plays += 1
 	rec.timeouts = 0
+	if not _first_play:
+		_first_play = true
+		print("[pres-host] first human play %.1f s after the table opened (%.1f s after launch)" % [(Time.get_ticks_msec() - _born) / 1000.0, Time.get_ticks_msec() / 1000.0])
 	_after_move(rec)
 
 func _reject(rec: Rec) -> void:
@@ -537,6 +553,8 @@ func _new_match() -> void:
 		r.presidencies = 0
 		r.places.clear()
 		r.ready = false
+	for b: PresBot in brains.values():
+		b.skill = PresConfig.bot_skill()  # quick play: the ladder may have moved
 	_fill_bots()
 	_arrange()
 	_start_round()
@@ -587,6 +605,7 @@ func _roles_by_seat() -> Array:
 func _begin_swaps() -> void:
 	var pairs := PresRound.swap_pairs(_roles_by_seat())
 	if pairs.is_empty():
+		swaps.clear()
 		_begin_play()
 		return
 	swaps.clear()
@@ -660,6 +679,9 @@ func _begin_play() -> void:
 	swap_step = 0
 	var hands: Array = round.hands.duplicate(true)
 	round.set_hands(hands)
+	round.swapped.clear()
+	for s: Array in swaps:
+		round.swapped.append([int(s[0]), int(s[1]), (s[3] as Array).duplicate(), (s[4] as Array).duplicate()])
 	# Dethroning: the reigning President must go out first or drop to Scum.
 	round.crown = _role_seat(0) if PresConfig.dethrone else -1
 	var scum := _role_seat(4)
@@ -672,6 +694,23 @@ func _begin_play() -> void:
 	_new_turn()
 	_send_table()
 
+## Timer speed for the play: faster once no human is left holding cards
+## (and at least one human is at the table to watch).
+func _pace() -> float:
+	return PresConfig.speed * (PresConfig.fast_finish if bots_only() else 1.0)
+
+## Every seat still holding cards is a bot, and some human is watching.
+func bots_only() -> bool:
+	var watcher := false
+	for s in range(seat_ids.size()):
+		var rec := rec_at(s)
+		var human := rec != null and not rec.bot
+		if human:
+			watcher = true
+			if not round.out[s]:
+				return false
+	return watcher
+
 func _new_turn() -> void:
 	turn_left = turn_total
 	var seat := round.turn
@@ -681,9 +720,11 @@ func _new_turn() -> void:
 	elif rec.bot:
 		var forced := not round.can_beat(seat)
 		var think := AUTO_PASS if forced else _rng.randf_range(0.5, 1.0)
+		if round_no == 1 and not _first_play:
+			think *= FIRST_TRICK_THINK  # get to the newcomer's first play sooner
 		if round.lead_count == 0:
 			think += 0.25
-		_act_in = think / PresConfig.speed
+		_act_in = think / _pace()
 	elif not round.can_beat(seat):
 		_act_in = AUTO_PASS / PresConfig.speed
 	else:
@@ -722,7 +763,7 @@ func _tick_play(dt: float) -> void:
 func _bot_move(seat: int) -> void:
 	var brain: PresBot = brains.get(seat)
 	if brain == null:
-		brain = PresBot.new(PresConfig.skill, _rng.randi())
+		brain = PresBot.new(PresConfig.bot_skill(), _rng.randi())
 		brains[seat] = brain
 	var pick := brain.choose(PresBot.view_of(round, seat))
 	var ok := false
@@ -790,10 +831,28 @@ func _results() -> void:
 		rows.append([r.id, r.name, r.color, r.bot, r.score, r.presidencies, r.role, PackedInt32Array(r.places), r.seat])
 		r.ready = false
 	Net.broadcast([Proto.PR_RESULTS, rows, true])
+	_report_ladder(rows)
 	_set_phase(Phase.RESULTS, RESULTS_TIME)
 	match_no += 1
 	print("[pres-host] match won by %s (%s)" % [rows[0][1] if not rows.is_empty() else "nobody",
 		", ".join(rows.map(func(x: Array) -> String: return "%s %d" % [x[1], x[4]]))])
+
+## Quick play against bots only: the local player's result moves the
+## SkillLadder (once per match). Never with other people at the table.
+func _report_ladder(rows: Array) -> void:
+	if not PresConfig.quick or Party.active() or rows.is_empty():
+		return
+	for r: Rec in players.values():
+		if not r.bot and r.id != Net.local_id:
+			return
+	if not players.has(Net.local_id):
+		return
+	var won: bool = int(rows[0][0]) == Net.local_id
+	var level := SkillLadder.report(PresConfig.LADDER_ID, won)
+	print("[pres-host] quick match %s: bots now %s" % ["won" if won else "lost", ["easy", "normal", "hard"][level]])
+
+static func _ordinal(k: int) -> String:
+	return "%d%s" % [k, ["th", "st", "nd", "rd"][k] if k < 4 else "th"]
 
 func summary() -> String:
 	return "matches %d rounds %d plays %d passes %d tricks %d timeouts %d swaps %d dethroned %d rejected %d players %d" % [
