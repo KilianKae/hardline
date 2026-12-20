@@ -317,7 +317,7 @@ func send_gift() -> void:
 
 func _suggest_gift() -> void:
 	gift_pick = PresBot.new(1).give_back(hand, gift_need())
-	gift_cursor = 0
+	gift_cursor = -1  # no card under the cursor until you move: ENTER then gives
 
 func send_ready() -> void:
 	Net.send_to_host([Proto.PR_READY])
@@ -327,18 +327,52 @@ func taunt(kind: int) -> void:
 
 # --- Input ------------------------------------------------------------------------------------
 
+var _stick := Vector2.ZERO
+var _stick_dir := Vector2i.ZERO
+
+## The direction a stick was just pushed (once per push), else ZERO.
+func _stick_step(m: InputEventJoypadMotion) -> Vector2i:
+	if m.axis == JOY_AXIS_LEFT_X:
+		_stick.x = m.axis_value
+	elif m.axis == JOY_AXIS_LEFT_Y:
+		_stick.y = m.axis_value
+	else:
+		return Vector2i.ZERO
+	var dir := Vector2i.ZERO
+	if _stick.length() > 0.6:
+		dir = Vector2i(int(signf(_stick.x)), 0) if absf(_stick.x) >= absf(_stick.y) else Vector2i(0, int(signf(_stick.y)))
+	elif _stick.length() > 0.3:
+		return Vector2i.ZERO  # in between: keep the last state
+	if dir == _stick_dir:
+		return Vector2i.ZERO
+	_stick_dir = dir
+	return dir
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("pause"):
 		toggle_pause()
 		get_viewport().set_input_as_handled()
 		return
 	if paused:
+		var pb := event as InputEventJoypadButton
+		if pb != null and pb.pressed and pb.button_index == JOY_BUTTON_B:
+			toggle_pause()
+			get_viewport().set_input_as_handled()
 		return
 	var handled := true
 	var left := event.is_action_pressed("ui_left", true) or event.is_action_pressed("move_left", true)
 	var right := event.is_action_pressed("ui_right", true) or event.is_action_pressed("move_right", true)
 	var up := event.is_action_pressed("ui_up", true) or event.is_action_pressed("move_up", true)
 	var down := event.is_action_pressed("ui_down", true) or event.is_action_pressed("move_down", true)
+	if event is InputEventJoypadMotion:
+		# A stick flick sends many samples: step once per push, not per sample.
+		var dir := _stick_step(event as InputEventJoypadMotion)
+		left = dir == Vector2i.LEFT
+		right = dir == Vector2i.RIGHT
+		up = dir == Vector2i.UP
+		down = dir == Vector2i.DOWN
+		if dir == Vector2i.ZERO:
+			return
 	var accept := event.is_action_pressed("ui_accept")
 	var key := event as InputEventKey
 	var kc := key.physical_keycode if key != null and key.pressed and not key.echo else KEY_NONE
@@ -353,14 +387,17 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif giving():
 		var shown := shown_hand()
 		if left and not shown.is_empty():
-			gift_cursor = posmod(gift_cursor - 1, shown.size())
+			gift_cursor = shown.size() - 1 if gift_cursor < 0 else posmod(gift_cursor - 1, shown.size())
 			Audio.flat("pres_tick", -12.0)
 		elif right and not shown.is_empty():
-			gift_cursor = posmod(gift_cursor + 1, shown.size())
+			gift_cursor = 0 if gift_cursor < 0 else posmod(gift_cursor + 1, shown.size())
 			Audio.flat("pres_tick", -12.0)
+		elif accept and gift_cursor < 0 and gift_pick.size() == gift_need():
+			send_gift()  # the picks stand: ENTER / A gives them
 		elif accept and not shown.is_empty():
-			toggle_gift(shown[clampi(gift_cursor, 0, shown.size() - 1)])
-		elif y_btn or kc == KEY_ENTER and gift_pick.size() == gift_need():
+			gift_cursor = clampi(gift_cursor, 0, shown.size() - 1)
+			toggle_gift(shown[gift_cursor])
+		elif y_btn or kc == KEY_Y:
 			send_gift()
 		else:
 			handled = false
@@ -591,7 +628,7 @@ func _build_pause() -> void:
 		_pause_button(v, "START NOW", func() -> void:
 			toggle_pause()
 			send_ready())
-	_pause_button(v, "LEAVE TABLE", leave_game)
+	_pause_button(v, Party.leave_label("LEAVE TABLE"), leave_game)
 	_pause_panel.reset_size()
 
 func _pause_button(parent: Control, text: String, cb: Callable) -> Button:

@@ -18,6 +18,12 @@ func setup(g: Dictionary) -> void:
 	color = Color(str(g.get("color", "#ffffff")))
 	_seed = hash(str(g.get("id", "")))
 	_t = float(_seed % 1000) / 100.0
+	# A registry entry's own picture: drawn over this one (it may read get_parent().hot).
+	if str(g.get("preview", "")) != "" and ResourceLoader.exists(str(g.preview)):
+		var pic: Control = (load(str(g.preview)) as GDScript).new()
+		pic.set_anchors_preset(Control.PRESET_FULL_RECT)
+		pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(pic)
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE

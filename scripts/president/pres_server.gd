@@ -19,9 +19,9 @@ const JOIN_EXTEND := 6.0
 const DEAL_TIME := 2.4
 ## Swap steps: the taxes fly, the President / Vice pick, the gifts fly. Each
 ## swap is shown on its own for SHOW_EACH (clients queue them).
-const SHOW_EACH := 2.5
+const SHOW_EACH := 2.0
 const GIVE_TIME := 15.0
-const ROUND_END_TIME := 7.5
+const ROUND_END_TIME := 6.5
 const RESULTS_TIME := 16.0
 ## A human with nothing that beats the pile passes by itself after this.
 const AUTO_PASS := 0.22
@@ -29,6 +29,8 @@ const AUTO_PASS := 0.22
 const CLEAR_PAUSE := 0.85
 ## After someone goes out, a beat for the callout.
 const OUT_PAUSE := 1.2
+## The table stops for a dethroning.
+const DETHRONE_PAUSE := 2.2
 const FLOW_INTERVAL := 1.0
 const TAUNT_GAP := 1.2
 
@@ -46,7 +48,9 @@ const EV_DEAL := 13     # arg: the round
 const EV_TAKEOVER := 14 # a bot took a seat (arg 1) or a human took over a bot's (arg 0)
 const EV_AUTO := 15     # seat cannot beat the pile (passes by itself)
 
-const BOT_NAMES := ["Duchess", "Baron", "Mayor", "Clerk", "Senator", "Count", "Bishop", "Sheriff", "Dean", "Viscount", "Admiral", "Banker"]
+## Plain first names: no titles (the game's own words are President, Vice,
+## Citizen, Scum) and nothing that reads as a card ("Jack") or a verb ("Count").
+const BOT_NAMES := ["Rosa", "Otto", "Mabel", "Hugo", "Greta", "Felix", "Wanda", "Bruno", "Pip", "Lola", "Ingrid", "Moe"]
 
 class Rec:
 	var id := 0
@@ -87,7 +91,7 @@ var swaps: Array = []
 var swap_step := 0
 var _flow_in := 0.0
 var _rng := RandomNumberGenerator.new()
-var stats := {"rounds": 0, "matches": 0, "plays": 0, "passes": 0, "tricks": 0, "timeouts": 0, "rejected": 0, "swaps": 0}
+var stats := {"rounds": 0, "matches": 0, "plays": 0, "passes": 0, "tricks": 0, "timeouts": 0, "rejected": 0, "swaps": 0, "dethroned": 0}
 
 func _init(t: Node) -> void:
 	table = t
@@ -382,6 +386,13 @@ func _flush_round_events() -> void:
 				_hold = maxf(_hold, CLEAR_PAUSE / PresConfig.speed)
 			PresRound.Ev.OUT:
 				_hold = maxf(_hold, OUT_PAUSE / PresConfig.speed)
+			PresRound.Ev.DETHRONE:
+				stats.dethroned += 1
+				print("[pres-host] seat %d dethroned in round %d at %.1fs" % [int(e[1]), round_no, Time.get_ticks_msec() / 1000.0])
+				_hold = maxf(_hold, DETHRONE_PAUSE / PresConfig.speed)
+				var fallen := rec_at(int(e[1]))
+				if fallen != null:
+					_send_hand(fallen, HAND_SYNC)
 
 # --- Client actions -----------------------------------------------------------------------
 
@@ -459,8 +470,15 @@ func _on_ready(from: int) -> void:
 		if all or rec.local:
 			left = minf(left, 0.5)
 		_send_flow()
-	elif phase == Phase.ROUND_END and (rec.local or humans() <= 1):
-		left = minf(left, 0.3)
+	elif phase == Phase.ROUND_END:
+		# The host, or every human at the table, can move on early.
+		rec.ready = true
+		var all := true
+		for r: Rec in players.values():
+			if not r.bot and not r.ready:
+				all = false
+		if all or rec.local:
+			left = minf(left, 0.3)
 
 func _on_taunt(from: int, kind: int) -> void:
 	var rec: Rec = players.get(from)
@@ -598,7 +616,7 @@ func _tick_swap(dt: float) -> void:
 				for s: Array in swaps:
 					var b: PresBot = brains.get(int(s[1]))
 					if b != null:
-						s.append(_rng.randf_range(1.2, 2.6) / PresConfig.speed)
+						s.append(_rng.randf_range(0.8, 1.8) / PresConfig.speed)
 				_set_phase(Phase.SWAP, GIVE_TIME)
 				_send_table()
 		1:
@@ -642,6 +660,8 @@ func _begin_play() -> void:
 	swap_step = 0
 	var hands: Array = round.hands.duplicate(true)
 	round.set_hands(hands)
+	# Dethroning: the reigning President must go out first or drop to Scum.
+	round.crown = _role_seat(0) if PresConfig.dethrone else -1
 	var scum := _role_seat(4)
 	if scum >= 0:
 		round.start_with(scum)
@@ -737,6 +757,8 @@ func _round_end() -> void:
 		r.places.append(p)
 		if r.role == 0:
 			r.presidencies += 1
+	for r: Rec in players.values():
+		r.ready = false
 	_set_phase(Phase.ROUND_END, ROUND_END_TIME)
 	_send_setup()
 	_send_table()
@@ -774,6 +796,6 @@ func _results() -> void:
 		", ".join(rows.map(func(x: Array) -> String: return "%s %d" % [x[1], x[4]]))])
 
 func summary() -> String:
-	return "matches %d rounds %d plays %d passes %d tricks %d timeouts %d swaps %d rejected %d players %d" % [
+	return "matches %d rounds %d plays %d passes %d tricks %d timeouts %d swaps %d dethroned %d rejected %d players %d" % [
 		stats.matches, stats.rounds, stats.plays, stats.passes, stats.tricks, stats.timeouts, stats.swaps,
-		stats.rejected, players.size()]
+		stats.dethroned, stats.rejected, players.size()]

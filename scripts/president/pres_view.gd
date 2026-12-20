@@ -11,7 +11,7 @@ const HAND_SCALE := 0.8
 const PILE_SCALE := 0.78
 const PILE_SPREAD := 52.0
 const PLATE_R := 25.0
-const FEED_LIFE := 6.0
+const FEED_LIFE := 12.0
 const GIFT_QUIPS_LOW := ["How generous.", "Truly magnanimous.", "Leftovers, with love.", "Don't spend it all at once."]
 const GIFT_QUIPS_MID := ["Fair enough.", "Could be worse.", "A modest gesture."]
 const GIFT_QUIPS_HIGH := ["Wait… a real card?!", "A rare act of mercy.", "Going soft, are we?"]
@@ -105,22 +105,44 @@ func hand_layout() -> Array:
 		count += (g[1] as Array).size()
 	if count == 0:
 		return out
+	# Sets overlap to show their corner index; the set under the cursor fans
+	# out a little so the cards you are about to play are fully seen.
 	var inner := 34.0
-	var gap := 58.0
-	var avail := size.x - 470.0
-	var width := (count - gs.size()) * inner + (gs.size() - 1) * gap
+	var wide := 50.0
+	var gap := 60.0
+	var cur: int = -1 if game.giving() else game.cursor
+	var avail := size.x - 450.0
+	var width := (gs.size() - 1) * gap
+	for gi in range(gs.size()):
+		width += ((gs[gi][1] as Array).size() - 1) * (wide if gi == cur else inner)
+	# Spare room (wide screens, small hands): first pull the sets apart until
+	# they no longer overlap, then loosen the cards inside a set.
+	var n_gap := gs.size() - 1
+	var n_inner := 0
+	for gi in range(gs.size()):
+		if gi != cur:
+			n_inner += (gs[gi][1] as Array).size() - 1
+	if width < avail and n_gap > 0:
+		var add := minf(PresArt.W * HAND_SCALE + 14.0 - gap, (avail - width) / n_gap)
+		gap += add
+		width += add * n_gap
+	if width < avail and n_inner > 0:
+		var add := minf(12.0, (avail - width) / n_inner)
+		inner += add
+		width += add * n_inner
 	if width > avail:
 		var k := avail / width
 		inner *= k
+		wide *= k
 		gap *= k
 		width = avail
-	var x := size.x * 0.5 - width * 0.5 - 20.0
+	var x := size.x * 0.5 - width * 0.5 - 35.0
 	for gi in range(gs.size()):
 		var cards: Array = gs[gi][1]
 		for ci in range(cards.size()):
 			out.append([Vector2(x, hand_y()), gi, ci, int(cards[ci])])
 			if ci < cards.size() - 1:
-				x += inner
+				x += wide if gi == cur else inner
 		x += gap
 	return out
 
@@ -135,12 +157,18 @@ func event(kind: int, seat: int, cards: Array, arg: int) -> void:
 		PresRound.Ev.PASS:
 			_bubbles[seat] = ["PASS", _t]
 			Audio.flat("pres_knock", -9.0, 0.08)
+			_feed_pass("You" if seat == game.my_seat else nm)
 		PresRound.Ev.CLEAR:
 			_sweep(seat)
 			if seat == game.my_seat:
 				callout("YOUR LEAD", "play anything", PresArt.GOLD, 1.2, 34)
 		PresRound.Ev.OUT:
 			_mood(seat, 2, 3.0)
+			if seat == game.my_seat:
+				callout("YOU'RE OUT %s!" % _place(arg).to_upper(), "+%d points this round" % PresRound.ROLE_POINTS[PresRound.role_for(arg - 1, game.seat_count())] if arg >= 1 else "", PresArt.GOLD, 2.6, 46)
+				Audio.flat("pres_fanfare" if arg == 1 else "pres_out", -3.0)
+				feed("You went out %s" % _place(arg), col)
+				return
 			if arg == 1:
 				callout("%s IS OUT FIRST!" % nm.to_upper(), "the next PRESIDENT", PresArt.GOLD, 2.4, 46)
 				Audio.flat("pres_fanfare", -3.0)
@@ -149,14 +177,34 @@ func event(kind: int, seat: int, cards: Array, arg: int) -> void:
 				callout("%s is out" % nm, _place(arg), col, 1.6, 30)
 				Audio.flat("pres_out", -5.0)
 			feed("%s went out %s" % [nm, _place(arg)], col)
+		PresRound.Ev.DETHRONE:
+			_fallen = seat
+			_mood(seat, -2, 6.0)
+			_callouts.clear()
+			var you: bool = seat == game.my_seat
+			callout("YOU'RE DETHRONED!" if you else "%s IS DETHRONED!" % nm.to_upper(),
+				"someone else went out first: down to SCUM", PresArt.ROLE_COLORS[4], 3.0, 44)
+			_bubbles[seat] = ["DETHRONED", _t]
+			feed("%s dethroned: drops %s" % ["You're" if you else nm + " is", PresCards.list_text(cards) if cards.size() <= 4 else "%d cards" % cards.size()], col)
+			Audio.flat("pres_slam", -1.0)
+			Audio.flat("pres_wahwah", -2.0)
+			_shake = 1.0
+			for i in range(cards.size()):
+				var spill := seat_pos(seat).lerp(center(), 0.3) + Vector2(_rng.randf_range(-70, 70), _rng.randf_range(-30, 40))
+				_fly([cards[i]], true, seat_pos(seat), spill, 0.45, i * 0.05, 0.3, 0.4, Vector2.ZERO, 1.2, _rng.randf_range(-1.2, 1.2))
 		PresRound.Ev.LAST:
+			if _fallen >= 0:
+				# The dethroned President is the Scum; the last one holding cards is not.
+				feed("%s finishes %s" % ["You" if seat == game.my_seat else nm, _place(arg)], col)
+				return
 			_mood(seat, -2, 4.0)
-			callout("%s IS THE SCUM" % nm.to_upper(), "stuck with %s" % PresCards.list_text(cards) if not cards.is_empty() else "", PresArt.ROLE_COLORS[4], 2.6, 42)
+			_callouts.clear()  # the Scum headline has the stage to itself
+			callout("YOU'RE THE SCUM" if seat == game.my_seat else "%s IS THE SCUM" % nm.to_upper(), "stuck with %s" % PresCards.list_text(cards) if not cards.is_empty() else "", PresArt.ROLE_COLORS[4], 2.6, 42)
 			Audio.flat("pres_wahwah", -3.0)
 			if not cards.is_empty():
 				_fly(cards, true, seat_pos(seat), pile_center() + Vector2(0, -20), 0.5, 0.0, 1.0, 0.9, Vector2.ZERO, 1.6)
 		PresRound.Ev.LEAD:
-			feed("%s leads" % nm, col)
+			feed("You lead" if seat == game.my_seat else "%s leads" % nm, col)
 		PresServer.EV_TAX:
 			var two := false
 			for c in cards:
@@ -166,7 +214,7 @@ func event(kind: int, seat: int, cards: Array, arg: int) -> void:
 			_mood(seat, -2, 3.0)
 			_mood(arg, 2, 3.0)
 			Audio.flat("pres_cash", -4.0)
-			feed("%s paid %s in tax" % [nm, PresCards.list_text(cards)], col)
+			feed("%s gave %s %s" % ["You" if seat == game.my_seat else nm, "you" if arg == game.my_seat else game.seat_name(arg), PresCards.list_text(cards)], col)
 		PresServer.EV_GIFT:
 			var top := 0
 			for c in cards:
@@ -174,13 +222,18 @@ func event(kind: int, seat: int, cards: Array, arg: int) -> void:
 			var list: Array = GIFT_QUIPS_LOW if top <= 2 else (GIFT_QUIPS_HIGH if top >= 9 else GIFT_QUIPS_MID)
 			_showcase(seat, arg, cards, "A GIFT", "%s gives back %s.  %s" % [nm, PresCards.list_text(cards), list[_rng.randi_range(0, list.size() - 1)]], PresArt.GOLD)
 			Audio.flat("pres_gift", -5.0)
+			feed("%s gave back %s to %s" % ["You" if seat == game.my_seat else nm, PresCards.list_text(cards), "you" if arg == game.my_seat else game.seat_name(arg)], col)
 		PresServer.EV_TIMEOUT:
 			_bubbles[seat] = ["TIME!", _t]
 			feed("%s ran out of time" % nm, UiTheme.ACCENT)
 			Audio.flat("pres_buzz", -6.0)
 		PresServer.EV_AUTO:
 			_bubbles[seat] = ["can't beat", _t]
+			if seat == game.my_seat:
+				flash_hint("Nothing in your hand beats that: passed for you")
+				feed("You can't beat it: passed", Color(1, 1, 1, 0.55))
 		PresServer.EV_DEAL:
+			_fallen = -1
 			pile.clear()
 			_bubbles.clear()
 			_new_cards.clear()
@@ -222,7 +275,7 @@ func _on_play(seat: int, cards: Array, left: int) -> void:
 		pile.pop_front()
 	var nm: String = game.seat_name(seat)
 	var col: Color = game.seat_color(seat)
-	feed("%s: %s" % [nm, PresCards.play_text(cards)], col)
+	feed("%s: %s" % ["You" if seat == game.my_seat else nm, PresCards.play_text(cards)], col)
 	if r == PresCards.TWO:
 		Audio.flat("pres_slam", -2.0, 0.04)
 		_shake = maxf(_shake, 0.5 + 0.2 * cards.size())
@@ -240,6 +293,10 @@ func _on_play(seat: int, cards: Array, left: int) -> void:
 		Audio.flat("pres_alarm", -6.0)
 
 var _launched: Array = []
+## The seat dethroned this round (-1: none).
+var _fallen := -1
+## Widest a callout's text may be: it sits between the top seats' plates.
+const CALLOUT_W := 400.0
 var _launch_land := 0.0
 var _launch_off := Vector2.ZERO
 var _launch_rot := 0.0
@@ -306,9 +363,20 @@ func callout(text: String, sub: String, col: Color, life := 1.8, size_px := 40) 
 		_callouts.pop_front()
 
 func feed(text: String, col: Color) -> void:
-	_feed.append([text, col, _t])
-	while _feed.size() > 6:
+	_feed.append([text, col, _t, []])
+	while _feed.size() > 7:
 		_feed.pop_front()
+
+## Passes share one grey line until someone plays.
+func _feed_pass(who: String) -> void:
+	if not _feed.is_empty() and not (_feed[-1][3] as Array).is_empty():
+		var names: Array = _feed[-1][3]
+		names.append(who)
+		_feed[-1][0] = "%s passed" % ", ".join(PackedStringArray(names))
+		_feed[-1][2] = _t
+		return
+	feed("%s passed" % who, Color(1, 1, 1, 0.55))
+	_feed[-1][3] = [who]
 
 func flash_hint(text: String) -> void:
 	_hint = text
@@ -356,6 +424,9 @@ func phase_changed(_old: int, now: int) -> void:
 func show_results(rows: Array) -> void:
 	_results = rows
 	_results_born = _t
+	pile.clear()
+	flyers.clear()
+	_callouts.clear()
 	var mine := not rows.is_empty() and int(rows[0][0]) == Net.local_id
 	Audio.flat("pres_match_win" if mine else "pres_round_end", -2.0)
 	if mine:
@@ -509,7 +580,7 @@ func _draw_top() -> void:
 		var y := 55.0 + i * 21.0
 		var col: Color = game.seat_color(s)
 		draw_circle(Vector2(sr.position.x + 20, y - 5), 5.0, col)
-		_text(game.seat_name(s), Vector2(sr.position.x + 32, y), 14, UiTheme.TEXT if s != game.my_seat else PresArt.GOLD, false, HORIZONTAL_ALIGNMENT_LEFT, 120, 3)
+		_text("YOU" if s == game.my_seat else game.seat_name(s), Vector2(sr.position.x + 32, y), 14, UiTheme.TEXT if s != game.my_seat else PresArt.GOLD, false, HORIZONTAL_ALIGNMENT_LEFT, 120, 3)
 		_text(str(rows[i][0]), Vector2(sr.position.x + 150, y), 15, UiTheme.TEXT, true, HORIZONTAL_ALIGNMENT_RIGHT, 46, 3)
 
 func _draw_feed() -> void:
@@ -519,17 +590,48 @@ func _draw_feed() -> void:
 		if age > FEED_LIFE:
 			continue
 		var a := clampf((FEED_LIFE - age) / 1.5, 0.0, 1.0)
-		_text(str(e[0]), Vector2(20, y), 14, Color(e[1], a), false, HORIZONTAL_ALIGNMENT_LEFT, 300, 4)
-		y += 20.0
+		var col: Color = e[1]
+		_text(str(e[0]), Vector2(20, y), 15, Color(col, col.a * a), false, HORIZONTAL_ALIGNMENT_LEFT, 320, 4)
+		y += 21.0
+
+## The rank ladder, low to high: what beats the top card at a glance. Ranks
+## at or under the top are faded, the ones that beat it lit; a green dot
+## marks ranks you could play on it.
+func _draw_ladder(at: Vector2, top: int) -> void:
+	var step := 25.0
+	var x0 := at.x - step * (PresCards.RANKS - 1) * 0.5
+	var mine := PresCards.counts(game.hand)
+	var playable := false
+	_text("low", Vector2(x0 - step - 22, at.y + 4), 11, Color(1, 1, 1, 0.35), false, HORIZONTAL_ALIGNMENT_CENTER, 40, 2)
+	_text("high", Vector2(x0 + step * PresCards.RANKS - 18, at.y + 4), 11, Color(1, 1, 1, 0.35), false, HORIZONTAL_ALIGNMENT_CENTER, 40, 2)
+	for r in range(PresCards.RANKS):
+		var x := x0 + r * step
+		var beats := top < 0 or r > top
+		var col := Color(1, 1, 1, 0.22)
+		if r == top:
+			col = Color(1, 1, 1, 0.75)
+		elif beats and top >= 0:
+			col = Color(PresArt.GOLD, 0.9)
+		elif top < 0:
+			col = Color(1, 1, 1, 0.5)
+		if r == top:
+			draw_style_box(UiTheme.box(Color(1, 1, 1, 0.12), Color(1, 1, 1, 0.4), 4, 1, 0), Rect2(x - 11, at.y - 13, 22, 22))
+		_text(PresCards.RANK_NAMES[r], Vector2(x - 12, at.y + 4), 14, col, true, HORIZONTAL_ALIGNMENT_CENTER, 24, 2)
+		if beats and mine[r] >= maxi(1, game.lead_count()):
+			draw_circle(Vector2(x, at.y + 15), 3.2, Color("#7dff9a"))
+			playable = true
+	if playable:
+		draw_circle(Vector2(x0 + step * PresCards.RANKS + 28, at.y - 1), 3.2, Color("#7dff9a"))
+		_text("you can play", Vector2(x0 + step * PresCards.RANKS + 35, at.y + 4), 11, Color("#7dff9a", 0.8), false, HORIZONTAL_ALIGNMENT_LEFT, -1, 2)
 
 func _draw_pile() -> void:
 	var pc := pile_center()
 	var lc: int = game.lead_count()
 	if pile.is_empty() and game.phase == PresServer.Phase.PLAY:
 		var turn := int(game.table.get("turn", -1))
-		if turn >= 0:
+		if turn >= 0 and _callouts.is_empty():
 			var a := 0.35 + 0.15 * sin(_t * 3.0)
-			_text("%s leads" % ("You" if turn == game.my_seat else game.seat_name(turn)), pc + Vector2(-200, 8), 22, Color(1, 1, 1, a), true, HORIZONTAL_ALIGNMENT_CENTER, 400)
+			_text("You lead" if turn == game.my_seat else "%s leads" % game.seat_name(turn), pc + Vector2(-200, 8), 22, Color(1, 1, 1, a), true, HORIZONTAL_ALIGNMENT_CENTER, 400)
 	for i in range(pile.size()):
 		var e: Dictionary = pile[i]
 		if _t < float(e.land):
@@ -550,6 +652,8 @@ func _draw_pile() -> void:
 		_text(txt, pc + Vector2(-220, 104), 15, Color(1, 1, 1, 0.8), false, HORIZONTAL_ALIGNMENT_CENTER, 440, 4)
 		var need := "nothing beats a 2" if game.lead_rank() == PresCards.TWO else "beat it: %s higher than %s" % [PresCards.SET_WORDS[lc] if lc > 1 else "a single", PresCards.RANK_NAMES[game.lead_rank()]]
 		_text(need, pc + Vector2(-220, 124), 13, Color(PresArt.GOLD, 0.75), false, HORIZONTAL_ALIGNMENT_CENTER, 440, 3)
+	if game.phase == PresServer.Phase.PLAY:
+		_draw_ladder(pc + Vector2(0, 150), game.lead_rank() if lc > 0 else -1)
 	# Sweeps.
 	for i in range(_sweeps.size() - 1, -1, -1):
 		var s: Dictionary = _sweeps[i]
@@ -575,6 +679,8 @@ func _draw_plate(seat: int) -> void:
 	var info: Dictionary = game.info_at(seat)
 	var col: Color = game.seat_color(seat)
 	var role := int(info.get("role", -1))
+	if seat == _fallen and game.phase == PresServer.Phase.PLAY:
+		role = 4  # dethroned: the crown is already gone
 	var sz: PackedInt32Array = game.sizes()
 	var cards := sz[seat] if seat < sz.size() else 0
 	var fin: PackedInt32Array = game.table.get("finished", PackedInt32Array())
@@ -695,6 +801,8 @@ static func _ease(x: float) -> float:
 	x = clampf(x, 0.0, 1.0)
 	return 1.0 - pow(1.0 - x, 3.0)
 
+var _hand_x := {}
+
 func _draw_hand() -> void:
 	_hand_hits.clear()
 	var lay := hand_layout()
@@ -718,6 +826,10 @@ func _draw_hand() -> void:
 		if _t < appear:
 			continue
 		var pos: Vector2 = e[0]
+		# Slide (not jump) when the cursor's set fans out or cards leave.
+		var hx: float = lerpf(float(_hand_x.get(c, pos.x)), pos.x, 0.3)
+		_hand_x[c] = hx
+		pos.x = hx
 		var lift := 0.0
 		var dim := 0.0
 		var glow := Color.TRANSPARENT
@@ -744,11 +856,15 @@ func _draw_hand() -> void:
 		if _hover_card == Vector2i(gi, int(e[2])):
 			lift += 6.0
 		var born: float = _new_cards.get(c, -1.0)
-		if born > 0.0 and _t < born + 2.5:
+		var swapping: bool = game.phase == PresServer.Phase.SWAP
+		if born > 0.0 and (_t < born + 2.5 or swapping):
 			var k := clampf((_t - born) / 0.3, 0.0, 1.0)
 			if _t < born:
 				continue
-			glow = Color(PresArt.ROLE_COLORS[0], 0.9 * (1.0 - clampf((_t - born - 1.5) / 1.0, 0.0, 1.0)))
+			# Just received: glows (all through the swap, so you can see what you got).
+			var fade := 0.0 if swapping else clampf((_t - born - 1.5) / 1.0, 0.0, 1.0)
+			if not game.gift_pick.has(c):
+				glow = Color("#6fe3ff", 0.9 * (1.0 - fade))
 			lift += 20.0 * (1.0 - k)
 		pos.y -= lift
 		var rot := (pos.x - size.x * 0.5) / size.x * 0.12
@@ -791,10 +907,21 @@ func _draw_controls() -> void:
 	if game.giving():
 		var need: int = game.gift_need()
 		var ok: bool = game.gift_pick.size() == need
-		_button("give", Rect2(x, size.y - 150, 186, 60), "GIVE %d" % need, "Y / G" if not pad else "Y", PresArt.GOLD, ok)
-		_hint_line("Pick %d card%s to hand back  ·  %s pick  ·  %s give" % [need, "" if need == 1 else "s", "A" if pad else "click / ENTER", "Y" if pad else "G"])
+		_button("give", Rect2(x, size.y - 150, 186, 60), "GIVE %d" % need, "A / Y" if pad else "ENTER / G", PresArt.GOLD, ok)
+		if ok and game.gift_cursor < 0:
+			_hint_line("Picked for you: %s gives them  ·  %s to change a pick  ·  blue glow = just received" % ["A" if pad else "ENTER", "D-pad ←/→" if pad else "←/→ or click"])
+		else:
+			_hint_line("Pick %d card%s to give back  ·  %s pick  ·  %s give  ·  blue glow = just received" % [need, "" if need == 1 else "s", "A" if pad else "ENTER / click", "Y" if pad else "G"])
 		return
 	if game.phase != PresServer.Phase.PLAY or game.my_seat < 0:
+		return
+	if game.hand.is_empty():
+		var place: int = (game.table.get("finished", PackedInt32Array()) as PackedInt32Array).find(game.my_seat) + 1
+		_panel(Rect2(x, size.y - 158, 186, 114), 0.6)
+		var fell: bool = _fallen == game.my_seat
+		_text("DETHRONED" if fell else "YOU'RE OUT", Vector2(x, size.y - 116), 22, PresArt.ROLE_COLORS[4] if fell else PresArt.GOLD, true, HORIZONTAL_ALIGNMENT_CENTER, 186, 0)
+		_text("you finish last" if fell else ("%s place" % _place(place) if place > 0 else ""), Vector2(x, size.y - 90), 15, UiTheme.TEXT, false, HORIZONTAL_ALIGNMENT_CENTER, 186, 0)
+		_text("waiting for the rest…", Vector2(x, size.y - 66), 13, UiTheme.MUTED, false, HORIZONTAL_ALIGNMENT_CENTER, 186, 0)
 		return
 	var my_turn: bool = game.is_my_turn()
 	var sel: Array = game.selection()
@@ -803,7 +930,9 @@ func _draw_controls() -> void:
 	if not sel.is_empty() and game.selection_legal():
 		var rn: String = PresCards.RANK_NAMES[PresCards.rank(int(sel[0]))]
 		label = "PLAY FOUR %sS" % rn if sel.size() >= 4 else "PLAY " + " ".join(PackedStringArray(Array(sel).map(func(_c): return rn)))
-	_button("play", Rect2(x, size.y - 158, 186, 60), label, "A" if pad else "ENTER / SPACE / click", PresArt.GOLD, ok)
+	var turn_now := int(game.table.get("turn", -1))
+	var sub := ("A" if pad else "ENTER / SPACE / click") if my_turn else "wait: %s turn" % _whose(turn_now)
+	_button("play", Rect2(x, size.y - 158, 186, 60), label, sub, PresArt.GOLD, ok)
 	var can_pass: bool = my_turn and game.lead_count() > 0
 	_button("pass", Rect2(x, size.y - 90, 186, 46), "PASS", "X" if pad else "P / X / BACKSPACE", Color("#8e97a8"), can_pass)
 	# Your clock.
@@ -825,7 +954,12 @@ func _draw_controls() -> void:
 	else:
 		var turn := int(game.table.get("turn", -1))
 		if turn >= 0:
-			_hint_line("%s to play  ·  pick your next play now  ·  1-6 taunt" % game.seat_name(turn))
+			_hint_line("%s turn  ·  you may pick your next play while you wait  ·  1-6 taunt" % ("Your" if turn == game.my_seat else _whose(turn)))
+
+## "your" for my seat, else "Rosa's" (a bot driving my seat, or a hold
+## between plays, can make it my seat's turn without my controls live).
+func _whose(seat: int) -> String:
+	return "your" if seat == game.my_seat else "%s's" % game.seat_name(seat)
 
 func _hint_line(text: String) -> void:
 	var t := text if _t - _hint_born >= 2.0 else _hint
@@ -837,7 +971,7 @@ func _draw_swap_banner() -> void:
 	var step := int(game.table.get("swap_step", 0))
 	if step != 1:
 		return
-	var y := center().y + radii().y * 0.55
+	var y := center().y + radii().y * 0.74
 	var lines := PackedStringArray()
 	for s: Array in game.table.get("swaps", []):
 		var high := int(s[1])
@@ -845,36 +979,53 @@ func _draw_swap_banner() -> void:
 		if not (s[4] as PackedInt32Array).is_empty():
 			lines.append("%s has chosen." % game.seat_name(high))
 		elif high == game.my_seat:
-			lines.append("YOU pick %d card%s for %s" % [int(s[2]), "" if int(s[2]) == 1 else "s", game.seat_name(low)])
+			lines.append("YOU give %s back ANY %d card%s (your worst, usually)" % [game.seat_name(low), int(s[2]), "" if int(s[2]) == 1 else "s"])
 		else:
-			lines.append("%s picks %d for %s…" % [game.seat_name(high), int(s[2]), game.seat_name(low)])
+			lines.append("%s picks %d to give back to %s…" % [game.seat_name(high), int(s[2]), game.seat_name(low)])
 	for i in range(lines.size()):
-		_text(lines[i], Vector2(0, y + i * 26), 19, PresArt.GOLD if lines[i].begins_with("YOU") else Color(1, 1, 1, 0.8), true, HORIZONTAL_ALIGNMENT_CENTER, size.x, 5)
-	_text("%d" % ceili(game.phase_left), Vector2(0, y - 34), 26, Color(1, 1, 1, 0.5), true, HORIZONTAL_ALIGNMENT_CENTER, size.x)
+		_text(lines[i], Vector2(0, y + i * 24), 18, PresArt.GOLD if lines[i].begins_with("YOU") else Color(1, 1, 1, 0.8), true, HORIZONTAL_ALIGNMENT_CENTER, size.x, 5)
+	_text("CARD SWAP  ·  %d s" % ceili(game.phase_left), Vector2(0, y - 34), 20, Color(1, 1, 1, 0.6), true, HORIZONTAL_ALIGNMENT_CENTER, size.x)
 
 func _draw_callouts() -> void:
-	var y := center().y - radii().y * 0.42
+	# One banner at a time, on its own dark plate between the top seats' name
+	# plates; older callouts wait out their life unseen.
+	var y := center().y - radii().y * 0.3
 	for i in range(_callouts.size() - 1, -1, -1):
-		var c: Array = _callouts[i]
-		var age := _t - float(c[3])
-		var life := float(c[4])
-		if age > life:
+		if _t - float(_callouts[i][3]) > float(_callouts[i][4]):
 			_callouts.remove_at(i)
-			continue
-		var pop := 1.0 + 0.35 * maxf(0.0, 1.0 - age / 0.15)
-		var a := clampf((life - age) / 0.4, 0.0, 1.0)
-		var sz := int(float(c[5]) * pop)
-		_text(str(c[0]), Vector2(0, y), sz, Color(c[2], a), true, HORIZONTAL_ALIGNMENT_CENTER, size.x, 7)
-		if str(c[1]) != "":
-			_text(str(c[1]), Vector2(0, y + 28), 17, Color(1, 1, 1, a * 0.85), false, HORIZONTAL_ALIGNMENT_CENTER, size.x, 4)
-		y -= 60.0
+	if _callouts.is_empty():
+		return
+	var c: Array = _callouts[_callouts.size() - 1]
+	var age := _t - float(c[3])
+	var life := float(c[4])
+	var pop := 1.0 + 0.35 * maxf(0.0, 1.0 - age / 0.15)
+	var a := clampf((life - age) / 0.4, 0.0, 1.0) * clampf(age / 0.08, 0.0, 1.0)
+	var sz := int(float(c[5]) * pop)
+	var tw := _heavy.get_string_size(str(c[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x
+	if tw > CALLOUT_W:
+		sz = int(sz * CALLOUT_W / tw)
+		tw = CALLOUT_W
+	var sub := str(c[1])
+	var ssz := 17
+	var sw := _bold.get_string_size(sub, HORIZONTAL_ALIGNMENT_LEFT, -1, ssz).x if sub != "" else 0.0
+	if sw > CALLOUT_W:
+		ssz = int(ssz * CALLOUT_W / sw)
+		sw = CALLOUT_W
+	var w := maxf(tw, sw) + 48.0
+	var top := y - float(sz) * 0.86 - 12.0
+	var h := (y + (34.0 if sub != "" else 12.0)) - top
+	var plate := Rect2(size.x * 0.5 - w * 0.5, top, w, h)
+	draw_style_box(UiTheme.box(Color(0.05, 0.06, 0.085, 0.86 * a), Color(c[2], 0.55 * a), 12, 2, 0), plate)
+	_text(str(c[0]), Vector2(0, y), sz, Color(c[2], a), true, HORIZONTAL_ALIGNMENT_CENTER, size.x, 6)
+	if sub != "":
+		_text(sub, Vector2(0, y + 26), ssz, Color(1, 1, 1, a * 0.9), false, HORIZONTAL_ALIGNMENT_CENTER, size.x, 3)
 
 func _draw_warmup() -> void:
 	var c := center()
 	var r := Rect2(c.x - 250, c.y - 70, 500, 140)
 	_panel(r, 0.82, PresArt.GOLD)
 	_text("TAKE YOUR SEATS", Vector2(r.position.x, r.position.y + 44), 30, PresArt.GOLD, true, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
-	_text("%d at the table  ·  first deal in %d" % [game.seat_count(), ceili(game.phase_left)], Vector2(r.position.x, r.position.y + 78), 17, UiTheme.TEXT, false, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+	_text("%d at the table  ·  first deal in %d s" % [game.seat_count(), ceili(game.phase_left)], Vector2(r.position.x, r.position.y + 78), 17, UiTheme.TEXT, false, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 	var who := "ENTER / A: deal now" if game.server != null else "Waiting for the host…"
 	_text(who, Vector2(r.position.x, r.position.y + 108), 14, UiTheme.MUTED, false, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 
@@ -889,7 +1040,7 @@ func _draw_round_end() -> void:
 	var h := 70.0 + n * 34.0
 	var c := center()
 	var r := Rect2(c.x - w * 0.5, c.y - h * 0.5 - 10, w, h)
-	_panel(r, 0.9, PresArt.GOLD)
+	_panel(r, 0.97, PresArt.GOLD)
 	_text("ROUND %d" % game.round_no, Vector2(r.position.x, r.position.y + 36), 26, PresArt.GOLD, true, HORIZONTAL_ALIGNMENT_CENTER, w)
 	for i in range(n):
 		if age < 0.25 + i * 0.18:
@@ -902,13 +1053,17 @@ func _draw_round_end() -> void:
 		PresArt.badge(self, Vector2(r.position.x + 310, y - 6), role, 1.0)
 		var pts: int = PresRound.ROLE_POINTS[role] if role >= 0 else 0
 		_text("+%d" % pts, Vector2(r.position.x + w - 70, y), 18, PresArt.GOLD if pts >= 3 else UiTheme.TEXT, true, HORIZONTAL_ALIGNMENT_RIGHT, 50, 3)
-	var next := "Final standings next" if game.round_no >= game.rounds else "Next deal in %d  ·  the Scum pays the President" % ceili(game.phase_left)
-	_text(next, Vector2(r.position.x, r.end.y + 24), 15, UiTheme.MUTED, false, HORIZONTAL_ALIGNMENT_CENTER, w, 4)
+	var key := "A" if Pad.using_pad else "ENTER"
+	var last: bool = game.round_no >= game.rounds
+	var next := ("Final standings in %d s  ·  %s: now" if last else "Next round in %d s  ·  %s: ready") % [ceili(game.phase_left), key]
+	_text(next, Vector2(r.position.x - 100, r.end.y + 24), 15, UiTheme.TEXT, false, HORIZONTAL_ALIGNMENT_CENTER, w + 200, 4)
+	if not last:
+		_text("then the Scum gives the President their 2 best cards, and gets 2 back", Vector2(r.position.x - 100, r.end.y + 44), 13, UiTheme.MUTED, false, HORIZONTAL_ALIGNMENT_CENTER, w + 200, 4)
 
 func _draw_results() -> void:
 	if _results.is_empty():
 		return
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.02, 0.04, 0.7))
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.02, 0.04, 0.9))
 	var age := _t - _results_born
 	var c := Vector2(size.x * 0.5, size.y * 0.5)
 	var top: Array = _results[0]
@@ -924,7 +1079,7 @@ func _draw_results() -> void:
 		var row: Array = _results[i]
 		var x := c.x + (k - 1) * 190.0
 		var grow := clampf((age - 0.2 - (2 - i) * 0.25) / 0.4, 0.0, 1.0)
-		var h: float = heights[i] * _ease(grow)
+		var h: float = heights[k] * _ease(grow)  # by podium spot: the middle is the tallest
 		var base := c.y + 120.0
 		var col: Color = Player.COLORS[clampi(int(row[2]), 0, 7)]
 		draw_style_box(UiTheme.box(Color(col.darkened(0.5), 0.95), col, 8, 2, 0), Rect2(x - 75, base - h, 150, h))
@@ -943,3 +1098,4 @@ func _draw_results() -> void:
 		y += 20.0
 	var btn := Rect2(c.x - 130, size.y - 74, 260, 50)
 	_button("ready", btn, "REMATCH", "ENTER / A  ·  in %d s" % ceili(game.phase_left), PresArt.GOLD)
+	_text("A new match deals itself when the clock runs out  ·  ESC / START: leave", Vector2(0, btn.end.y + 22), 13, UiTheme.MUTED, false, HORIZONTAL_ALIGNMENT_CENTER, size.x, 3)
