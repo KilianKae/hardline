@@ -12,10 +12,24 @@ const REACT := [0.11, 0.06, 0.025]
 const NOISE := [0.22, 0.1, 0.035]
 const LEAD := [0.08, 0.13, 0.13]
 const GAIN := 5.5
+## Pacing against the people in the race (pace_for): per skill, how hard
+## the bot eases off per metre it leads the best human along the line, the
+## range its speed may go (easy can push to normal's pace when it trails
+## and drop well under half when ahead: it stays in the race with you), and
+## how far behind it would like to be by the end (m: a hair, so the finish
+## is yours to win or lose). A bot that trails never slows down. Hard does
+## not pace.
+## Tuned with tests/pitline_first30_test.gd (docs/playtest/pitline.md).
+static var PACE_K := [24.0, 2.0, 0.0]
+static var PACE_MIN := [0.35, 0.75, 1.0]
+static var PACE_MAX := [1.5, 1.2, 1.0]
+static var PACE_END := [0.006, 0.0, 0.0]
 const NAMES := ["Bearing", "Marble", "Ratchet", "Dowel", "Gimbal", "Pinion", "Rivet", "Spindle"]
 
 var sim: PitSim
 var skill := 1
+## Speed factor set each frame by the host from the race (pace_for).
+var pace := 1.0
 var _rng := RandomNumberGenerator.new()
 var _think := 0.0
 var _out := Vector2.ZERO
@@ -51,7 +65,7 @@ func drive(dt: float) -> Vector2:
 	var look := 0.014 + speed * 0.12 + (0.03 if _stuck > 2.5 else 0.0)
 	var target := m.point_at(s + look, sim._path_i)
 	var care := m.care_at(s + look * 0.6, sim._path_i)
-	var vmax: float = SPEED[skill] * care
+	var vmax: float = SPEED[skill] * care * pace
 	# Where the ball will be once the board has followed (the knobs lag).
 	var g := PitSim.local_gravity(sim.tilt)
 	var a_now := Vector2(g.x, g.z) * PitSim.ROLL - sim.vel * PitSim.AIR
@@ -71,6 +85,15 @@ func drive(dt: float) -> Vector2:
 	_out = Vector2(asin(clampf(a.x / k, -1, 1)), asin(clampf(a.y / k, -1, 1))) / PitSim.MAX_TILT + _noise
 	_out = _out.clamp(Vector2(-1, -1), Vector2(1, 1))
 	return _out
+
+## The speed factor for a bot `lead` metres ahead of the best human still
+## racing along the line (negative: behind), `done` of the way round
+## (0..1). No human racing: 1.
+static func pace_for(p_skill: int, lead: float, done := 0.0) -> float:
+	var k := clampi(p_skill, 0, 2)
+	var want: float = -float(PACE_END[k]) * clampf(done, 0.0, 1.0)
+	var p := clampf(1.0 - (lead - want) * float(PACE_K[k]), float(PACE_MIN[k]), float(PACE_MAX[k]))
+	return maxf(p, 1.0) if lead < 0.0 else p
 
 static func bot_name(i: int) -> String:
 	return NAMES[i % NAMES.size()]
