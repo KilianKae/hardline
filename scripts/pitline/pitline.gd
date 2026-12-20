@@ -24,6 +24,9 @@ var phase_left := 0.0
 var roster := {}  # id -> {name, color, bot, wins}
 var locals: Array[PitLocal] = []
 var bots := {}    # host: id -> PitBot (its sim is bot.sim)
+## What the bots pace against: the best person racing, or a pacer once they
+## stop making headway (PitBot.Watch).
+var _watch := PitBot.Watch.new()
 ## Rival balls from the snapshots: id -> {pos, prev, t, state, progress, cp}.
 var ghosts := {}
 var results: Array = []
@@ -351,9 +354,11 @@ func _physics_process(delta: float) -> void:
 		lv.sim.advance(delta)
 		_events(lv.id, lv.sim, lv)
 	var human := _best_human_s()
+	_watch.see(human, delta)
+	var target := _watch.target(human)
 	for id: int in bots:
 		var b: PitBot = bots[id]
-		b.pace = 1.0 if human < 0.0 else PitBot.pace_for(b.skill, b.sim.progress() * maze.length - human, b.sim.progress())
+		b.pace = 1.0 if human < 0.0 else PitBot.pace_for(b.skill, b.sim.progress() * maze.length - target, b.sim.progress())
 		b.sim.input = b.drive(delta) if phase != PitServer.Phase.RESULTS else Vector2.ZERO
 		b.sim.advance(delta)
 		_events(id, b.sim, null)
@@ -481,6 +486,7 @@ func _enter_phase(p: int) -> void:
 		PitServer.Phase.COUNTDOWN:
 			results.clear()
 			_splits.clear()
+			_watch.reset()
 			_beeped = -1
 			for s: PitSim in all_sims():
 				s.reset()
