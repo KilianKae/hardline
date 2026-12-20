@@ -62,8 +62,13 @@ func _ready() -> void:
 	if Settings.menu_notice != "":
 		_set_status(Settings.menu_notice, UiTheme.ACCENT)
 		Settings.menu_notice = ""
-	_open_page("home")
-	_play.grab_focus.call_deferred()
+	# --menu-page=<home|custom|couch|join|howto> opens that page.
+	var start := Settings.menu_page if _pages.has(Settings.menu_page) else "home"
+	_open_page(start)
+	if start == "home":
+		_play.grab_focus.call_deferred()
+	else:
+		_open_page.call_deferred(start, true)
 	if Settings.auto_host:
 		Settings.auto_host = false
 		_host.call_deferred(PitConfig.couch)
@@ -95,7 +100,7 @@ func _build_backdrop() -> void:
 	var root := Node3D.new()
 	svp.add_child(root)
 	PitStage.build(root)
-	var m := PitMazes.get_maze(PitMazes.ORDER[randi() % PitMazes.ORDER.size()])
+	var m := PitMazes.get_maze(PitMazes.fresh_id(randi() % 3, randi_range(1, 999999)))
 	_view = PitBoardView.new()
 	root.add_child(_view)
 	_view.build(m, Player.COLORS[1])
@@ -174,7 +179,8 @@ func _build() -> void:
 		p.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT if key == "home" else Control.PRESET_FULL_RECT)
 		if key == "home":
 			p.set_anchors_preset(Control.PRESET_RIGHT_WIDE)
-			p.offset_left = -440
+			p.offset_left = -470
+			p.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 		p.visible = false
 
 func _build_left() -> Control:
@@ -186,7 +192,7 @@ func _build_left() -> Control:
 	title.add_theme_constant_override("outline_size", 10)
 	title.add_theme_color_override("font_outline_color", Color("#2b170b"))
 	col.add_child(title)
-	var tag := UiTheme.label("A tilt-maze duel. Two knobs, one steel ball, holes everywhere. First in the cup wins.", 16, Color("#d9c7a6"))
+	var tag := UiTheme.label("A tilt-maze race. Two knobs, one steel ball, holes everywhere. First in the cup wins.", 16, Color("#d9c7a6"))
 	tag.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	col.add_child(tag)
 	var gap := Control.new()
@@ -319,8 +325,13 @@ static func bots_text(n: int) -> String:
 # --- Pages ---------------------------------------------------------------------------
 
 func _build_home() -> Control:
-	var f := _page_frame("BEST TIMES", "")
+	var f := _page_frame("HOW IT WORKS", "")
 	var v: VBoxContainer = f[1]
+	for line: String in ["Tilt your board to roll the ball through 1, 2, 3 in order, then into the brass cup.", "First in wins the round. A new maze every round, harder as the match goes on."]:
+		var hl := UiTheme.label(line, 16, UiTheme.TEXT)
+		hl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		v.add_child(hl)
+	v.add_child(UiTheme.section("BEST TIMES · CLASSIC MAZES"))
 	for id: String in PitMazes.ids():
 		var m := PitMazes.get_maze(id)
 		var h := HBoxContainer.new()
@@ -342,19 +353,21 @@ func _build_home() -> Control:
 	return wrap
 
 func _build_custom() -> Control:
-	var f := _page_frame("CUSTOM GAME", "Everyone races the same maze on their own board. Rounds cycle through the mazes; the first to win enough rounds takes the match.")
+	var f := _page_frame("CUSTOM GAME", "Everyone races the same maze on their own board; the first to win enough rounds takes the match. Fresh: a new maze every round, harder as the match goes on. Classic: the three handmade mazes in turn.")
 	var v: VBoxContainer = f[1]
 	var bots: Array = []
 	for n in range(4):
 		bots.append(bots_text(n))
 	v.add_child(_row("Bots", _stepper(bots, clampi(PitConfig.bots, 0, 3), func(i: int) -> void: PitConfig.bots = i)))
 	v.add_child(_row("Bot skill", _stepper(["Easy", "Normal", "Hard"], PitConfig.skill, func(i: int) -> void: PitConfig.skill = i)))
-	var names: Array = []
+	var picks: Array = [PitMazes.FRESH]
+	var names: Array = ["Fresh every round"]
 	for id: String in PitMazes.ids():
-		names.append(PitMazes.display_name(id))
-	v.add_child(_row("First maze", _stepper(names, maxi(0, PitMazes.ORDER.find(PitConfig.maze)), func(i: int) -> void: PitConfig.maze = PitMazes.ORDER[i])))
+		picks.append(id)
+		names.append("Classic, from %s" % PitMazes.display_name(id))
+	v.add_child(_row("Mazes", _stepper(names, maxi(0, picks.find(PitConfig.maze)), func(i: int) -> void: PitConfig.maze = picks[i])))
 	v.add_child(_row("Match", _stepper(["First to 1", "First to 2", "First to 3", "First to 4", "First to 5"], clampi(PitConfig.wins - 1, 0, 4), func(i: int) -> void: PitConfig.wins = i + 1)))
-	v.add_child(_row("Jolts", _stepper(["On: checkpoints shake rivals", "Off"], 0 if PitConfig.jolts else 1, func(i: int) -> void: PitConfig.jolts = i == 0)))
+	v.add_child(_row("Jolts", _stepper(["On", "Off"], 0 if PitConfig.jolts else 1, func(i: int) -> void: PitConfig.jolts = i == 0)))
 	_name_edit = LineEdit.new()
 	_name_edit.text = Settings.player_name
 	_name_edit.max_length = 16
@@ -405,7 +418,7 @@ func _sync_couch() -> void:
 			l.text = "P%d  ·  %s\n%s" % [i + 1, PitLocal.device_name(_couch[i]), PitLocal.device_help(_couch[i])]
 			l.add_theme_color_override("font_color", Player.COLORS[i].lightened(0.2))
 		else:
-			l.text = "P%d  ·  press LEVEL to join" % (i + 1)
+			l.text = "P%d  ·  press SPACE, ENTER or Ⓐ to join" % (i + 1)
 			l.add_theme_color_override("font_color", UiTheme.MUTED)
 	if _couch_start != null:
 		_couch_start.disabled = _couch.size() < 2
@@ -475,13 +488,12 @@ func _build_howto() -> Control:
 	var f := _page_frame("HOW TO PLAY", "")
 	var v: VBoxContainer = f[1]
 	for line: String in [
-		"Two knobs tilt your board: the FRONT knob leans it left and right, the SIDE knob toward and away from you. One hand on each.",
-		"Gamepad: LEFT STICK left/right and RIGHT STICK up/down (the D-pad works too). Keyboard: A D and W S, or the arrow keys. Hold a key to lean the board (a tap is a small nudge, holding leans further); let go and it springs back to level. SPACE (or ENTER) levels it at once.",
-		"The board follows the knobs through gearing: it lags. Lean gently and let go early: on a level board the ball soon rolls to a stop. To stop quickly, lean the other way for a moment.",
-		"Roll through every numbered checkpoint in order, then drop the ball in the brass cup. A ball in a hole goes back to your last checkpoint, and that costs about two seconds.",
-		"A ball on a rim's edge gets pulled in. Give holes room, or hug a wall to slip past one: lean a little into the wall and it guides you.",
-		"Everyone races the same maze on their own board: rivals roll as ghost balls on yours. With jolts on, each checkpoint a rival passes nudges your ball a little, never straight into a hole.",
-		"First ball in the cup wins the round, and everyone gets to finish: once the first player is in, the rest have 10 seconds. First to the round target takes the match.",
+		"GOAL: roll your ball through checkpoints 1 → 2 → 3 … in order, then into the brass cup. First in wins the round; first to the round target wins the match.",
+		"KEYS: A D or ← → tilt left and right, W S or ↑ ↓ tilt toward and away from you. SPACE (or ENTER) levels the board. PAD: left stick ↔, right stick ↕.",
+		"The board lags behind the knobs: tap, don't hold. Let go and the ball soon rolls to a stop. A hole sends you back to your last checkpoint (about two seconds).",
+		"Every round is a fresh maze: gentle at the start of a match, tight by the end. (Custom game: Classic plays the three handmade mazes instead.)",
+		"Holes pull in a ball on their rim: give them room, or lean gently into a wall and let it guide you past.",
+		"Everyone races the same maze on their own board; rivals roll on yours as coloured balls with their names, and the top left shows your place. With jolts on, a rival's checkpoint nudges your ball a little, never straight into a hole. Once the first player is in, the rest have 10 seconds.",
 	]:
 		var l := UiTheme.label("•  " + line, 16, UiTheme.TEXT)
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

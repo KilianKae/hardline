@@ -37,6 +37,13 @@ var cp_flash := 0.0
 var fall_flash := 0.0
 var finish_text := ""
 var new_best := false
+## Race place (1 = in front) as the HUD shows it, and the place it is
+## turning into (held PLACE_HOLD before it counts, so two balls side by
+## side don't flicker).
+var place := 0
+var place_next := 0
+var place_since := 0.0
+var place_said := -10.0
 
 func _init(p_slot := 0, p_device := "") -> void:
 	slot = p_slot
@@ -125,12 +132,12 @@ static func device_name(dev: String) -> String:
 
 static func device_help(dev: String) -> String:
 	if dev.begins_with("pad:"):
-		return "LEFT STICK ↔ front knob  ·  RIGHT STICK ↕ side knob"
+		return "LEFT STICK ↔ tilt left-right  ·  RIGHT STICK ↕ tilt toward-away"
 	if dev == "keys_a":
-		return "A D front knob  ·  W S side knob  ·  SPACE level"
+		return "A D tilt left-right  ·  W S toward-away  ·  SPACE level"
 	if dev == "keys_b":
-		return "← → front knob  ·  ↑ ↓ side knob  ·  ENTER level"
-	return "A D / ← → front knob  ·  W S / ↑ ↓ side knob  ·  SPACE level  ·  pad: left stick ↔, right stick ↕"
+		return "← → tilt left-right  ·  ↑ ↓ toward-away  ·  ENTER level"
+	return "A D / ← → tilt left-right  ·  W S / ↑ ↓ toward-away  ·  SPACE level  ·  pad: left stick ↔, right stick ↕"
 
 func big(text: String, col: Color, t: float, life := 1.6) -> void:
 	bigs.append([text, col, t, life])

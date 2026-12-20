@@ -32,6 +32,12 @@ var id := ""
 var name := ""
 var blurb := ""
 var difficulty := 1
+## Fresh (generated) mazes: their rows, wood theme (PitBoardView), and for
+## every maze the geometry hash (PitMazes.geo_hash).
+var fresh := false
+var rows := PackedStringArray()
+var theme := "maple"
+var geo := 0
 ## Cells, row-major: 1 wall, 0 open.
 var walls := PackedByteArray()
 ## Hole centres (board metres), and per cell the hole index there (-1 none).

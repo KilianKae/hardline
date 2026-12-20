@@ -138,7 +138,7 @@ const M_FINISH := 123  # [time:float]  sank into the goal cup
 # Host -> client
 const M_SNAP := 130    # [time:float, rows:Array]  rows [id, pos:Vector2, state:int, progress:float, cp:int]
 const M_FLOW := 131    # [phase:int, left:float]  PitServer.Phase and its seconds left
-const M_SETUP := 132   # [setup:Dictionary]  maze, round, wins to take, jolts
+const M_SETUP := 132   # [setup:Dictionary]  maze, round, wins to take, jolts (+ rows, geo)
 const M_CP := 133      # [id:int, cp:int, time:float]  an accepted checkpoint
 const M_FINISHED := 134 # [id:int, time:float]  an accepted finish
 const M_RESULTS := 135 # [rows:Array, match_over:bool]

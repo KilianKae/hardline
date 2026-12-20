@@ -16,6 +16,16 @@ extends RefCounted
 ## win); the others get FINISH_GRACE to finish for places, counted from the
 ## first person's finish (bots alone don't start it while people race). First to `wins`
 ## round wins takes the match, and a new match starts on the next maze.
+##
+## Mazes: fresh by default (PitConfig.maze "fresh"): a new generated board
+## every round (PitGen), easy at the start of a match and harder as it goes
+## (`tier_for`). The next board is searched for on a worker thread while
+## the current round is raced (PitPicker: built, then raced by the human
+## models, kept only inside its tier's band). setup carries the maze id
+## (generator version, tier, seed), its rows and their hash ("geo"): a
+## client races the host's rows and rebuilds them from the seed to prove
+## the generator gives the same board everywhere ([pit-geo] lines).
+## Classic: the three handmade mazes in turn.
 
 enum Phase { WARMUP, COUNTDOWN, RACE, RESULTS }
 
@@ -32,8 +42,11 @@ const SNAP_INTERVAL := 0.05
 ## Fastest the ball may average along the line between two claims (m/s).
 const V_MAX := 1.0
 ## How far behind the host clock a claim may be (lag), and ahead (jitter).
+## A peer that started rolling late (it loaded after the GO) gets that
+## much more behind, up to START_MAX.
 const LAG_MAX := 1.5
 const AHEAD_MAX := 0.3
+const START_MAX := 3.0
 ## The reported ball must be this close to what it claims.
 const NEAR := 0.07
 const MAX_PLAYERS := 8
@@ -56,6 +69,9 @@ class Rec:
 	var state := 0
 	var progress := 0.0
 	var heard := false
+	## Race time (host clock) when this ball was first reported rolling: a
+	## peer whose scene loaded after the GO starts its clock that late.
+	var start_off := -1.0
 	var place := 0
 
 var game: Node
@@ -74,14 +90,65 @@ var _snap_in := 0.0
 var _match_over := false
 var _rejects := 0
 var _rng := RandomNumberGenerator.new()
+## Wall clock at the GO (now()).
+var _go_wall := 0.0
+## Fresh mazes: the search for the next round's board, and for round 1 of
+## the next match in case this round ends it (a different tier).
+var fresh := false
+var _picker: PitPicker = null
+var _picker_new: PitPicker = null
+var _fresh_log: Array[String] = []
 
 func _init(g: Node) -> void:
 	game = g
 	_rng.randomize()
 	PitConfig.ensure()
+	fresh = PitConfig.maze == PitMazes.FRESH
 	setup = {"maze": PitConfig.maze, "round": 1, "match": 1, "wins": PitConfig.wins, "jolts": PitConfig.jolts}
-	maze = PitMazes.get_maze(PitConfig.maze)
+	if fresh:
+		# The first board is built now (the game is loading anyway) and
+		# judged during the warm-up; if it is out of its band, the
+		# countdown starts on the best of a few more.
+		var seed := PitConfig.seed if PitConfig.seed >= 0 else _rng.randi_range(1, 999999)
+		maze = PitMazes.get_maze(PitMazes.fresh_id(tier_for(1), seed))
+		_picker = PitPicker.new(tier_for(1), seed)
+	else:
+		maze = PitMazes.get_maze(PitConfig.maze)
+	_stamp()
 	left = _warmup_time()
+
+## The tier of a round's fresh maze (PitMazes.tier_for).
+func tier_for(round: int) -> int:
+	return PitMazes.tier_for(round, int(setup.get("wins", PitConfig.wins)))
+
+## Puts the maze, its rows and their hash in setup.
+func _stamp() -> void:
+	setup.maze = maze.id
+	setup.geo = maze.geo
+	if maze.fresh:
+		setup.rows = Array(maze.rows)
+	else:
+		setup.erase("rows")
+	print("[pit-geo] host %s geo %08x" % [maze.id, maze.geo])
+
+## The search's pick (null: none judged yet), stopped; logged.
+func _settle(p: PitPicker) -> PitMaze:
+	if p == null:
+		return null
+	var r := p.take()
+	p.stop()
+	print("[pit-host] fresh maze search, tier %d: %s%s" % [p.tier, "; ".join(r.log), "" if r.done else " (still going: took the best so far)"])
+	for l: String in r.log:
+		_fresh_log.append(l)
+	return r.maze
+
+## Stops any search (the game is going away).
+func shutdown() -> void:
+	for p in [_picker, _picker_new]:
+		if p != null:
+			p.stop()
+	_picker = null
+	_picker_new = null
 
 func _warmup_time() -> float:
 	if PitConfig.warmup >= 0.0:
@@ -213,6 +280,8 @@ func handle(from: int, msg: Array) -> void:
 			rec.state = clampi(int(msg[4]), 0, 4)
 			rec.progress = clampf(float(msg[5]), 0.0, 1.0)
 			rec.heard = true
+			if phase == Phase.RACE and rec.start_off < 0.0 and rec.state != PitSim.State.HOLD:
+				rec.start_off = clampf(race_t, 0.0, START_MAX)
 		Proto.M_CHECK: _on_check(rec, int(msg[1]), float(msg[2]))
 		Proto.M_FALL:
 			if phase == Phase.RACE and rec.in_round and not rec.finished:
@@ -225,11 +294,20 @@ func handle(from: int, msg: Array) -> void:
 			Net.broadcast([Proto.LOOK_SET, rec.id, rec.color, 0])
 
 ## A claim's time: no faster than the line allows since the last accepted
-## one, not ahead of the host's clock, not far behind it.
-func _plausible(rec: Rec, t: float, from_s: float, to_s: float) -> bool:
-	if t > race_t + AHEAD_MAX or t < race_t - LAG_MAX - (Net.ping_ms() / 1000.0 if Net.is_client() else 0.0):
-		return false
-	return t - rec.cp_time >= (to_s - from_s) / V_MAX
+## one, not ahead of the host's clock, not far behind it (allowing for a
+## late start). "" if fine, else what failed. Ahead is checked against
+## the wall clock too: a host that stalls loses physics time, and its
+## guests must not be refused for that.
+func _implausible(rec: Rec, t: float, from_s: float, to_s: float) -> String:
+	var host_t := maxf(race_t, now() - _go_wall)
+	if t > host_t + AHEAD_MAX:
+		return "ahead of the host clock (%.2f s)" % host_t
+	var late := maxf(0.0, rec.start_off)
+	if t < race_t - late - LAG_MAX:
+		return "behind the host clock (%.2f s, started %.2f s late)" % [race_t, late]
+	if t - rec.cp_time < (to_s - from_s) / V_MAX:
+		return "faster than the line allows"
+	return ""
 
 func _on_check(rec: Rec, cp: int, t: float) -> void:
 	if phase != Phase.RACE or not rec.in_round or rec.finished:
@@ -237,12 +315,15 @@ func _on_check(rec: Rec, cp: int, t: float) -> void:
 	if cp < rec.cp:
 		return  # a repeat
 	var ok := cp == rec.cp and cp < maze.checkpoints.size()
+	var why := ""
 	if ok:
 		var from_s := maze.cp_s[rec.cp - 1] if rec.cp > 0 else 0.0
-		ok = _plausible(rec, t, from_s, maze.cp_s[cp])
-		ok = ok and (not rec.heard or rec.pos.distance_to(maze.checkpoints[cp]) < NEAR + PitMaze.CP_R)
+		why = _implausible(rec, t, from_s, maze.cp_s[cp])
+		if why == "" and rec.heard and rec.pos.distance_to(maze.checkpoints[cp]) >= NEAR + PitMaze.CP_R:
+			why = "ball %.3f m away" % rec.pos.distance_to(maze.checkpoints[cp])
+		ok = why == ""
 	if not ok:
-		_reject(rec, "checkpoint %d at %.2f s" % [cp + 1, t])
+		_reject(rec, "checkpoint %d at %.2f s (%s)" % [cp + 1, t, why if why != "" else "out of order"])
 		return
 	rec.cp = cp + 1
 	rec.cp_time = t
@@ -251,11 +332,13 @@ func _on_check(rec: Rec, cp: int, t: float) -> void:
 func _on_finish(rec: Rec, t: float) -> void:
 	if phase != Phase.RACE or not rec.in_round or rec.finished:
 		return
-	var ok := rec.cp == maze.checkpoints.size()
-	ok = ok and _plausible(rec, t, maze.cp_s[rec.cp - 1] if rec.cp > 0 else 0.0, maze.length)
-	ok = ok and (not rec.heard or rec.pos.distance_to(maze.goal) < NEAR)
-	if not ok:
-		_reject(rec, "finish at %.2f s" % t)
+	var why := "" if rec.cp == maze.checkpoints.size() else "checkpoints missing"
+	if why == "":
+		why = _implausible(rec, t, maze.cp_s[rec.cp - 1] if rec.cp > 0 else 0.0, maze.length)
+	if why == "" and rec.heard and rec.pos.distance_to(maze.goal) >= NEAR:
+		why = "ball %.3f m from the cup" % rec.pos.distance_to(maze.goal)
+	if why != "":
+		_reject(rec, "finish at %.2f s (%s)" % [t, why])
 		return
 	rec.finished = true
 	rec.time = t
@@ -304,6 +387,7 @@ func tick(dt: float) -> void:
 	match phase:
 		Phase.WARMUP:
 			if left <= 0.0:
+				_first_board()
 				_start_countdown()
 		Phase.COUNTDOWN:
 			if left <= 0.0:
@@ -353,13 +437,36 @@ func _start_countdown() -> void:
 		r.falls = 0
 		r.progress = 0.0
 		r.heard = false
+		r.start_off = -1.0
 	_send_flow()
+
+## Round 1 of a fresh game: the board judged during the warm-up, or a
+## better one if it fell outside its band.
+func _first_board() -> void:
+	if not fresh or _picker == null:
+		return
+	var m := _settle(_picker)
+	_picker = null
+	if m != null and m.id != maze.id:
+		maze = m
+		PitMazes.put(m)
+		_stamp()
+		Net.broadcast([Proto.M_SETUP, setup.duplicate()])
+		game.call("change_maze", maze.id)
 
 func _go() -> void:
 	phase = Phase.RACE
 	left = ROUND_LIMIT
 	race_t = 0.0
+	_go_wall = now()
 	_send_flow()
+	if fresh:
+		# Look for the next board while this one is raced.
+		shutdown()
+		var next := tier_for(int(setup.round) + 1)
+		_picker = PitPicker.new(next, _rng.randi_range(1, 999999))
+		if tier_for(1) != next:
+			_picker_new = PitPicker.new(tier_for(1), _rng.randi_range(1, 999999))
 
 func _check_round_end() -> void:
 	if phase != Phase.RACE:
@@ -419,8 +526,17 @@ func _next_round() -> void:
 		setup.round = 1
 	else:
 		setup.round = int(setup.round) + 1
-	setup.maze = PitMazes.next_id(str(setup.maze))
-	maze = PitMazes.get_maze(str(setup.maze))
+	if fresh:
+		var use := _picker_new if _match_over and _picker_new != null else _picker
+		var m := _settle(use)
+		shutdown()
+		if m == null:
+			m = PitMazes.build_fresh(PitMazes.fresh_id(tier_for(int(setup.round)), _rng.randi_range(1, 999999)))
+		PitMazes.put(m)
+		maze = m
+	else:
+		maze = PitMazes.get_maze(PitMazes.next_id(str(setup.maze)))
+	_stamp()
 	Net.broadcast([Proto.M_SETUP, setup.duplicate()])
 	game.call("change_maze", str(setup.maze))
 	_start_countdown()

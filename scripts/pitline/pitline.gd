@@ -9,6 +9,8 @@ extends Node3D
 
 const MENU := "res://scenes/pitline_menu.tscn"
 const STATE_INTERVAL := 0.05
+const PLACE_HOLD := 0.6
+const PLACE_GAP := 3.0
 const BOARD_SPACING := 0.75
 const SNAP_DELAY := 0.1
 
@@ -31,6 +33,8 @@ var hud: PitHud
 var _stage: Node3D
 var _state_in := 0.0
 var _seq := 0
+## cp -> {id: race time}: who reached each checkpoint when (this round).
+var _splits := {}
 var _panes: Array = []
 var _roll_players: Array[AudioStreamPlayer] = []
 var _clock_offset := 0.0
@@ -42,6 +46,11 @@ var _cps_seen := 0
 var _finishes_seen := 0
 var _rounds_seen := 0
 var _resets_seen := 0
+## Client: fresh mazes rebuilt from their seed on a worker thread, to check
+## against the host's hash ([task id, job]); and how those checks went.
+var _geo_checks: Array = []
+var _geo_ok := 0
+var _geo_bad := 0
 
 func _ready() -> void:
 	PitConfig.ensure()
@@ -62,6 +71,7 @@ func _ready() -> void:
 	hud = PitHud.new()
 	hud.game = self
 	add_child(hud)
+	_adopt(str(setup.get("maze", PitMazes.ORDER[0])))
 	_build_world(str(setup.get("maze", PitMazes.ORDER[0])))
 	_build_views()
 	Audio.play_music("pit_loop")
@@ -87,6 +97,13 @@ func _ready() -> void:
 	print("[pitline] %s on %s (%d local player%s)" % ["hosting" if Net.is_host() else "joined", maze.id, locals.size(), "" if locals.size() == 1 else "s"])
 
 func _exit_tree() -> void:
+	if server != null:
+		server.shutdown()
+	for c: Array in _geo_checks:
+		WorkerThreadPool.wait_for_task_completion(int(c[0]))
+	_geo_checks.clear()
+	# A couch pick is for the game it was made for, not the next one.
+	PitConfig.couch = PackedStringArray()
 	Lan.game_tag = ""
 	Lan.game_map = ""
 	Net.set_dispatch(false)
@@ -103,10 +120,11 @@ func _lan_tag() -> void:
 		Lan.game_tag = "pitline"
 		Lan.game_map = maze.id
 
-## P1, and on a couch host the guests (PitConfig.couch, 2-4 devices).
+## P1, and on a couch host the guests (PitConfig.couch, 2-4 devices; not
+## in a party, which seats one player per machine).
 func _make_locals() -> void:
 	locals.clear()
-	var devices := PitConfig.couch
+	var devices := PitConfig.couch if not Party.active() else PackedStringArray()
 	if Net.is_host() and devices.size() >= 2:
 		for i in range(mini(devices.size(), 4)):
 			locals.append(PitLocal.new(i, devices[i]))
@@ -158,10 +176,43 @@ func _build_world(id: String) -> void:
 ## The host moves everyone to the next maze (PitServer calls this; clients
 ## follow M_SETUP).
 func change_maze(id: String) -> void:
+	_adopt(id)
 	if maze == null or id != maze.id:
 		_build_world(id)
 		_recolor()
 	hud.maze_changed()
+
+## A client meeting a fresh maze it has not built: it races the host's rows
+## (setup.rows) at once, and rebuilds the board from the seed on a worker
+## thread to check the generator gave the same geometry (`_check_geo`).
+func _adopt(id: String) -> void:
+	if server != null or not PitMazes.is_fresh(id) or PitMazes.cached(id):
+		return
+	var rows := PackedStringArray(setup.get("rows", [])) if str(setup.get("maze", "")) == id else PackedStringArray()
+	var m := PitMazes.build_fresh(id, rows)
+	PitMazes.put(m)
+	var job := {"id": id, "host": int(setup.get("geo", 0)), "mine": 0}
+	var task := WorkerThreadPool.add_task(func() -> void: job.mine = PitMazes.build_fresh(str(job.id)).geo, false, "pitline geo")
+	_geo_checks.append([task, job])
+	if m.geo != int(setup.get("geo", m.geo)):
+		print("[pit-geo] client %s: the rows sent do not match the hash sent (%08x vs %08x)" % [id, m.geo, int(setup.get("geo", 0))])
+
+func _check_geo() -> void:
+	var i := 0
+	while i < _geo_checks.size():
+		var task := int(_geo_checks[i][0])
+		if not WorkerThreadPool.is_task_completed(task):
+			i += 1
+			continue
+		WorkerThreadPool.wait_for_task_completion(task)
+		var job: Dictionary = _geo_checks[i][1]
+		_geo_checks.remove_at(i)
+		var same := int(job.mine) == int(job.host)
+		if same:
+			_geo_ok += 1
+		else:
+			_geo_bad += 1
+		print("[pit-geo] client %s host %08x rebuilt %08x %s" % [job.id, int(job.host), int(job.mine), "match" if same else "MISMATCH (racing the host's rows)"])
 
 func _recolor() -> void:
 	for lv in locals:
@@ -379,6 +430,7 @@ func _enter_phase(p: int) -> void:
 					s.practice()
 		PitServer.Phase.COUNTDOWN:
 			results.clear()
+			_splits.clear()
 			_beeped = -1
 			for s: PitSim in all_sims():
 				s.reset()
@@ -399,6 +451,8 @@ func _enter_phase(p: int) -> void:
 
 func _process(delta: float) -> void:
 	_elapsed += delta
+	if not _geo_checks.is_empty():
+		_check_geo()
 	if Settings.quit_after > 0.0 and _elapsed >= Settings.quit_after:
 		_quit_summary()
 	phase_left = maxf(0.0, phase_left - delta)
@@ -408,23 +462,25 @@ func _process(delta: float) -> void:
 			_beeped = n
 			Audio.flat("countdown", -5.0)
 	var t := Net.now()
+	_track_places()
 	for lv in locals:
 		lv.view.sync(lv.sim, delta, _rivals_for(lv.id, t))
 		lv.cp_flash = maxf(0.0, lv.cp_flash - delta * 1.5)
 		lv.fall_flash = maxf(0.0, lv.fall_flash - delta * 1.5)
 	_roll_audio()
 
-## Rows for a board's ghosts: every other player (local ones exactly, the
-## rest from snapshots, interpolated SNAP_DELAY behind).
+## Rows for a board's rivals: every other player (local ones exactly, the
+## rest from snapshots, interpolated SNAP_DELAY behind):
+## [id, pos, state, color, y, name].
 func _rivals_for(me: int, t: float) -> Array:
 	var rows: Array = []
 	for lv in locals:
 		if lv.id != me:
-			rows.append([lv.id, lv.sim.pos, int(lv.sim.state), color_of(lv.id), lv.sim.y])
+			rows.append([lv.id, lv.sim.pos, int(lv.sim.state), color_of(lv.id), lv.sim.y, name_of(lv.id)])
 	for id: int in bots:
 		if id != me:
 			var s: PitSim = (bots[id] as PitBot).sim
-			rows.append([id, s.pos, int(s.state), color_of(id), s.y])
+			rows.append([id, s.pos, int(s.state), color_of(id), s.y, name_of(id)])
 	for id: int in ghosts:
 		if id == me or is_local(id) or bots.has(id):
 			continue
@@ -432,8 +488,77 @@ func _rivals_for(me: int, t: float) -> Array:
 		var k := clampf((t - SNAP_DELAY - float(g.t0)) / maxf(0.001, float(g.t1) - float(g.t0)), 0.0, 1.2)
 		var p: Vector2 = (g.prev as Vector2).lerp(g.pos, k)
 		var y := PitSim.BALL_R if int(g.state) != PitSim.State.SINK else -0.004
-		rows.append([id, p, int(g.state), color_of(id), y])
+		rows.append([id, p, int(g.state), color_of(id), y, name_of(id)])
 	return rows
+
+## Race places: who is in front is held PLACE_HOLD before the HUD shows
+## it, and taking or losing the lead gets a callout (not more often than
+## every PLACE_GAP).
+func _track_places() -> void:
+	if phase != PitServer.Phase.RACE or roster.size() < 2:
+		for lv in locals:
+			lv.place = 0
+			lv.place_next = 0
+		return
+	var order: Array = standings()
+	var t := hud.now()
+	for lv in locals:
+		var now_place := 0
+		for i in range(order.size()):
+			if int(order[i][0]) == lv.id:
+				now_place = i + 1
+		if lv.sim.state == PitSim.State.DONE:
+			lv.place = now_place
+			continue
+		if now_place != lv.place_next:
+			lv.place_next = now_place
+			lv.place_since = t
+		if lv.place_next == lv.place or t - lv.place_since < PLACE_HOLD:
+			continue
+		var was := lv.place
+		lv.place = lv.place_next
+		if was == 0 or t - lv.place_said < PLACE_GAP:
+			continue
+		if lv.place == 1:
+			lv.place_said = t
+			hud.big_for(lv, "YOU TAKE THE LEAD", UiTheme.ACCENT_2, 1.2)
+		elif was == 1:
+			lv.place_said = t
+			var lead := int(order[0][0])
+			hud.big_for(lv, "%s TAKES THE LEAD" % name_of(lead).to_upper(), color_of(lead), 1.2)
+
+## The time `id` reached checkpoint `cp`, splits against the others: the
+## board's local players see how far ahead or behind they are, like a
+## split time in a real race.
+func _split(id: int, cp: int, t: float) -> void:
+	if not _splits.has(cp):
+		_splits[cp] = {}
+	var at: Dictionary = _splits[cp]
+	var first_id := 0
+	var first_t := INF
+	for other: int in at:
+		if other != id and float(at[other]) < first_t:
+			first_t = float(at[other])
+			first_id = other
+	at[id] = t
+	var lv := local_by_id(id)
+	if lv != null:
+		if first_id == 0:
+			if roster.size() > 1:
+				hud.big_for(lv, "FIRST TO %d" % (cp + 1), UiTheme.ACCENT_2, 1.1)
+		else:
+			hud.big_for(lv, "+%.1f s  ·  %s WAS FIRST" % [t - first_t, name_of(first_id).to_upper()], UiTheme.ACCENT, 1.3)
+	var jolt := ": jolt!" if bool(setup.get("jolts", true)) else ""
+	if is_local(id) and not is_split():
+		return
+	# A rival: how they stand against you (one board on screen), else plain.
+	var you := locals[0].id if locals.size() == 1 else 0
+	if you != 0 and at.has(you) and you != id:
+		hud.feed("%s at %d, %.1f s behind you%s" % [name_of(id), cp + 1, t - float(at[you]), jolt], color_of(id))
+	elif you != 0 and not at.has(you) and first_id == 0:
+		hud.feed("%s is first to %d%s" % [name_of(id), cp + 1, jolt], color_of(id))
+	else:
+		hud.feed("%s at checkpoint %d%s" % [name_of(id), cp + 1, jolt], color_of(id))
 
 ## Progress rows for the HUD: [id, progress, cp, state, finished_time].
 func standings() -> Array:
@@ -545,8 +670,7 @@ func _on_message(from: int, msg: Array) -> void:
 					s.jolt()
 				if not is_local(id) or is_split():
 					Audio.flat("pit_jolt", -8.0, 0.1)
-			if not is_local(id):
-				hud.feed("%s passed %d" % [name_of(id), cp + 1], color_of(id))
+			_split(id, cp, float(msg[3]))
 		Proto.M_FINISHED:
 			var id := int(msg[1])
 			var t := float(msg[2])
@@ -556,7 +680,7 @@ func _on_message(from: int, msg: Array) -> void:
 			var lv := local_by_id(id)
 			if lv != null:
 				lv.finish_text = PitConfig.time_text(t)
-				lv.new_best = not Settings.bot and PitConfig.record(maze.id, t)
+				lv.new_best = not Settings.bot and not maze.fresh and PitConfig.record(maze.id, t)
 				hud.big_for(lv, "FINISHED  " + lv.finish_text, UiTheme.ACCENT_2, 2.4)
 			hud.feed("%s finished  %s" % [name_of(id), PitConfig.time_text(t)], color_of(id))
 		Proto.M_RESULTS:
@@ -672,9 +796,9 @@ static func _is_level_key(event: InputEvent) -> bool:
 
 func _quit_summary() -> void:
 	Settings.quit_after = 0.0
-	print("[pit-summary] id %d maze %s phase %d snaps %d ghosts %d cps_seen %d finishes_seen %d rounds_seen %d resets %d roster %d locals %d dropped %d fps %d" % [
+	print("[pit-summary] id %d maze %s phase %d snaps %d ghosts %d cps_seen %d finishes_seen %d rounds_seen %d resets %d roster %d locals %d dropped %d fps %d geo_ok %d geo_bad %d" % [
 		Net.local_id, maze.id, phase, _snaps, ghosts.size(), _cps_seen, _finishes_seen, _rounds_seen, _resets_seen,
-		roster.size(), locals.size(), Net.dropped_messages, Engine.get_frames_per_second()])
+		roster.size(), locals.size(), Net.dropped_messages, Engine.get_frames_per_second(), _geo_ok, _geo_bad])
 	for lv in locals:
 		print("[pit-local] P%d %s id %d cp %d falls %d state %d progress %.2f" % [lv.slot + 1, lv.device, lv.id, lv.sim.cp, lv.sim.falls, lv.sim.state, lv.sim.progress()])
 	if server != null:
