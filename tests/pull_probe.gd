@@ -115,4 +115,4 @@ func _run(rate: float, only: int) -> void:
 		if fell >= 0:
 			fell_n += 1
 	print("[probe] free %d, fell %d" % [free_n, fell_n])
-	quit()
+	preload("res://tests/test_quit.gd").now(self)

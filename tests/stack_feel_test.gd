@@ -383,4 +383,4 @@ func _report() -> void:
 	if mode == "survival" and medians.has("casual") and medians.has("bot0") and medians.casual < medians.bot0 * 0.8:
 		_failures += 1
 		print("[stack-feel] FAIL: casual players fall well before easy bots")
-	quit(1 if _failures > 0 else 0)
+	preload("res://tests/test_quit.gd").now(self, 1 if _failures > 0 else 0)

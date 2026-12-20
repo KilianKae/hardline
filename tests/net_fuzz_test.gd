@@ -54,9 +54,12 @@ func _initialize() -> void:
 	_run()
 
 func _process(delta: float) -> bool:
+	if preload("res://tests/test_quit.gd").going():
+		return false
 	_elapsed += delta
 	if _done:
-		return true
+		preload("res://tests/test_quit.gd").now(self)
+		return false
 	peer.poll()
 	while peer.get_available_packet_count() > 0:
 		var bytes := peer.get_packet()
@@ -314,4 +317,4 @@ func _finish(reason := "") -> void:
 	print("[fuzz] id=%d sent=%d batteries=%s snaps=%d snaps_after=%d failures=%d %s" % [my_id, sent,
 		",".join(batteries), snaps, snaps_at_end, failures.size(), "; ".join(failures)])
 	peer.close()
-	quit(1 if not failures.is_empty() else 0)
+	preload("res://tests/test_quit.gd").now(self, 1 if not failures.is_empty() else 0)

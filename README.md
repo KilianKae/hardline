@@ -682,11 +682,14 @@ everyone's Quick Play, and finds theirs.
 
 Running `qa_run.py` beside another session: pass `--ports=` from your own block.
 
-**Quitting a test.** Games quit through `Audio.quit_game(code)`. A test script that calls
-`quit()` itself should `await Audio.release_all()` first (from a SceneTree script:
-`var audio = root.get_node("Audio")`, then `await audio.release_all()`). Otherwise every sound
-still playing is reported as "resources still in use at exit". The wait is in wall-clock time,
-so it also holds under `--fixed-fps 60 --frame-delay 0`.
+**Quitting a test.** Games quit through `Audio.quit_game(code)`. A test quits through
+`preload("res://tests/test_quit.gd").now(self, code)` (`now(get_tree(), code)` from a Node), not
+a bare `quit()`. It awaits `Audio.release_all()` first, because the AudioServer frees a stopped
+sound only on a later frame. A bare `quit()` reports every sound still playing as "resources
+still in use at exit", and `Audio._exit_tree` runs too late to help. The wait is in wall-clock
+time, so it also holds under `--fixed-fps 60 --frame-delay 0`. A SceneTree script's `_process`
+must not `return true` to end a run, which also skips the wait. Call `now()`, return false,
+and start `_process` with `if preload("res://tests/test_quit.gd").going(): return false`.
 
 ```sh
 # Game modes (tests keep to ports 24760-24769)

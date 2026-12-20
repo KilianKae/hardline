@@ -35,7 +35,7 @@ func check(ok: bool, what: String) -> void:
 func _finish() -> void:
 	if failures.is_empty():
 		print("[stack-test] all passed")
-	quit(0 if failures.is_empty() else 1)
+	preload("res://tests/test_quit.gd").now(self, 0 if failures.is_empty() else 1)
 
 # --- Pure checks --------------------------------------------------------------------
 

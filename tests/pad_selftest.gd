@@ -42,7 +42,7 @@ func _ready() -> void:
 	_check_aim_assist()
 	await _check_buttons()
 	print("[pad-selftest] %d checks, %d failed" % [_checks, _fails])
-	get_tree().quit(1 if _fails > 0 else 0)
+	preload("res://tests/test_quit.gd").now(get_tree(), 1 if _fails > 0 else 0)
 
 func _check(ok: bool, what: String) -> void:
 	_checks += 1

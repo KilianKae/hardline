@@ -27,7 +27,7 @@ func _init() -> void:
 	_judged_course()
 	_classic_wire()
 	print("[golf-gen-test] %s" % ("all passed" if _fails == 0 else "%d FAILED" % _fails))
-	quit(1 if _fails > 0 else 0)
+	preload("res://tests/test_quit.gd").now(self, 1 if _fails > 0 else 0)
 
 func _check(ok: bool, what: String) -> void:
 	if not ok:

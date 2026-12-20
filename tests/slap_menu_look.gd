@@ -20,7 +20,7 @@ func _process(_d: float) -> bool:
 	if (_f - 20) % 30 == 0:
 		if _i >= PAGES.size():
 			print("[slap-menu] %s" % ("all pages fit" if _bad.is_empty() else "OVERFLOW: " + ", ".join(_bad)))
-			quit(0 if _bad.is_empty() else 1)
+			preload("res://tests/test_quit.gd").now(self, 0 if _bad.is_empty() else 1)
 			return false
 		sc.call("_open_page", PAGES[_i])
 	if (_f - 20) % 30 == 20:

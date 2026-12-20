@@ -32,7 +32,7 @@ func _initialize() -> void:
 	_check(_ladder_done, "the ladder checks all ran")
 	_bot_rounds()
 	print("[sumo-test] %s (%d failures)" % ["PASS" if _fails == 0 else "FAIL", _fails])
-	quit(1 if _fails > 0 else 0)
+	preload("res://tests/test_quit.gd").now(self, 1 if _fails > 0 else 0)
 
 func _check(ok: bool, what: String) -> void:
 	if ok:

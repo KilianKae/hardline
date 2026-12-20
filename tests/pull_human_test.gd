@@ -57,7 +57,7 @@ func _run() -> void:
 	check(_lost_all * 2 <= _rounds_all, "the person loses at most half the rounds (%d of %d)" % [_lost_all, _rounds_all])
 	if failures.is_empty():
 		print("[pull-human] all passed")
-	quit(0 if failures.is_empty() else 1)
+	preload("res://tests/test_quit.gd").now(self, 0 if failures.is_empty() else 1)
 
 # --- Events -----------------------------------------------------------------------
 

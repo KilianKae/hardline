@@ -77,10 +77,13 @@ func _previews() -> void:
 	big.set_process(false)
 
 func _process(_d: float) -> bool:
+	if preload("res://tests/test_quit.gd").going():
+		return false
 	_frames += 1
 	if _frames == 5:
 		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://" + _shot.get_base_dir()))
 		root.get_texture().get_image().save_png(_shot)
 		print("[slap-look] saved ", _shot)
-		return true
+		preload("res://tests/test_quit.gd").now(self)
+		return false
 	return false

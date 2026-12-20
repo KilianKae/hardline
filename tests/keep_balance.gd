@@ -29,7 +29,7 @@ func _init() -> void:
 	print("== a player who chases the spark they see, view L s late (seat 0) vs a normal bot, 60 s x %d" % rounds)
 	for lag: Array in [[0.0, 0.0], [0.08, 0.0], [0.08, 0.08], [0.18, 0.0], [0.18, 0.18]]:
 		_lag_report(float(lag[0]), float(lag[1]))
-	quit(0)
+	preload("res://tests/test_quit.gd").now(self, 0)
 
 ## Seat 0 is a simple "human": it slides its ward toward the nearest
 ## incoming spark as it saw it `lag` seconds ago (no reading ahead). Its ward

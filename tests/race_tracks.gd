@@ -48,7 +48,7 @@ func _init() -> void:
 		bad += 1
 	var d := TrackDefs.build(TrackDefs.daily_id())
 	print(d.describe())
-	quit(1 if bad > 0 else 0)
+	preload("res://tests/test_quit.gd").now(self, 1 if bad > 0 else 0)
 
 func _estimate(t: RaceTrack) -> float:
 	var time := 0.0

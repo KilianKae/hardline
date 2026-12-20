@@ -51,7 +51,7 @@ func _run() -> void:
 		await _bot_rounds()
 	if failures.is_empty():
 		print("[pull-test] all passed")
-	quit(0 if failures.is_empty() else 1)
+	preload("res://tests/test_quit.gd").now(self, 0 if failures.is_empty() else 1)
 
 func _rules() -> void:
 	var d := PullTower.make_dims(11, 15)

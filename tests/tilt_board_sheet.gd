@@ -61,4 +61,4 @@ func _ready() -> void:
 			if a.begins_with("--sheet-out="):
 				out = a.get_slice("=", 1)
 		get_viewport().get_texture().get_image().save_png(out)
-		get_tree().quit())
+		preload("res://tests/test_quit.gd").now(get_tree()))

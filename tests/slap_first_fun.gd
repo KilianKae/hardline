@@ -55,10 +55,10 @@ func _process(delta: float) -> bool:
 			_fun_at = _t
 			print("[slap-fun] click->menu %.2f s, ->table %.2f s, ->first flip %.2f s, ->first slappable %.2f s (flip %d)" % [
 				_menu_at - _clicked, _table_at - _clicked, _flip_at - _clicked, _fun_at - _clicked, k])
-			quit(0)
+			preload("res://tests/test_quit.gd").now(self, 0)
 	if _t > 90.0:
 		print("[slap-fun] no slappable card in 90 s (scene %s, clicked %.1f, menu %.1f, table %.1f, flip %.1f)" % [path, _clicked, _menu_at, _table_at, _flip_at])
-		quit(1)
+		preload("res://tests/test_quit.gd").now(self, 1)
 	return false
 
 func _click(at: Vector2) -> void:

@@ -17,7 +17,7 @@ func _initialize() -> void:
 	_shells_and_replay()
 	_bots()
 	print("[arc-sim] passed=%s failed=%d %s" % [str(failures.is_empty()), failures.size(), "; ".join(failures.slice(0, 8))])
-	quit(0 if failures.is_empty() else 1)
+	preload("res://tests/test_quit.gd").now(self, 0 if failures.is_empty() else 1)
 
 func _check(ok: bool, what: String) -> void:
 	if not ok:

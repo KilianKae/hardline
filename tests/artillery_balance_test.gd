@@ -40,7 +40,7 @@ func _initialize() -> void:
 	_aim_curve()
 	print("[arc-bal] %d ms" % (Time.get_ticks_msec() - t0))
 	print("[arc-bal] passed=%s failed=%d %s" % [str(failures.is_empty()), failures.size(), "; ".join(failures.slice(0, 8))])
-	quit(0 if failures.is_empty() else 1)
+	preload("res://tests/test_quit.gd").now(self, 0 if failures.is_empty() else 1)
 
 ## The host's own loop (ArcServer._start_round), returning [sim, rerolls].
 static func make_round(seed_v: int, style: int, n: int) -> Array:

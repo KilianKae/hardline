@@ -46,7 +46,7 @@ func _ready() -> void:
 	DiceConfig.speed = 1.0
 	if "--balance" in OS.get_cmdline_user_args():
 		_balance()
-		get_tree().quit(0)
+		preload("res://tests/test_quit.gd").now(get_tree(), 0)
 		return
 	# A section a script error cuts short never counts itself done.
 	for section: Callable in [_rules, _timeline, _matches, _forged, _skill, _takeover, _round2, _steam_ids, _quick_ladder, _round4]:
@@ -54,7 +54,7 @@ func _ready() -> void:
 		section.call()
 		_check(_sections == before + 1, "section %s ran to the end" % section.get_method())
 	print("[dice-test] %d checks, %s" % [_checks, "all passed" if _fails == 0 else "%d FAILED" % _fails])
-	get_tree().quit(1 if _fails > 0 else 0)
+	preload("res://tests/test_quit.gd").now(get_tree(), 1 if _fails > 0 else 0)
 
 func _check(ok: bool, what: String) -> void:
 	_checks += 1

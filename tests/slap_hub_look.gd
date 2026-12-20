@@ -30,5 +30,5 @@ func _process(_d: float) -> bool:
 		root.get_texture().get_image().save_png(ProjectSettings.globalize_path("res://test-output/slap_hub_%d.png" % _n))
 	if _f > 230:
 		print("[slap-hub] slapline picture %s" % ("shown" if _ok else "MISSING"))
-		quit(0 if _ok else 1)
+		preload("res://tests/test_quit.gd").now(self, 0 if _ok else 1)
 	return false

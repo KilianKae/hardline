@@ -32,7 +32,7 @@ func _initialize() -> void:
 	else:
 		for f in failures:
 			print("[slap-first30] FAIL: ", f)
-	quit(0 if failures.is_empty() else 1)
+	preload("res://tests/test_quit.gd").now(self, 0 if failures.is_empty() else 1)
 
 func _table(seed: int) -> SlapServer:
 	t = 100.0

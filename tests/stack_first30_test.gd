@@ -30,11 +30,13 @@ func _mark(what: String) -> void:
 var _dbg := 0.0
 
 func _process(dt: float) -> bool:
+	if preload("res://tests/test_quit.gd").going():
+		return false
 	_dbg += dt
 	if _dbg > 45.0:
 		print("[stack-first30] FAIL: stuck at stage %d (%s)" % [_stage, current_scene.scene_file_path if current_scene != null else "no scene"])
-		quit(1)
-		return true
+		preload("res://tests/test_quit.gd").now(self, 1)
+		return false
 	var sc := current_scene
 	if sc == null:
 		return false
@@ -73,6 +75,6 @@ func _process(dt: float) -> bool:
 				_mark("first block landed")
 				var ok: bool = float(_marks["first block landed"]) <= LIMIT
 				print("[stack-first30] %s: card to first landing %.1f s (limit %.0f s), round starts after the warm-up" % ["PASS" if ok else "FAIL", _marks["first block landed"], LIMIT])
-				quit(0 if ok else 1)
-				return true
+				preload("res://tests/test_quit.gd").now(self, 0 if ok else 1)
+				return false
 	return false
