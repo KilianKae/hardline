@@ -23,6 +23,9 @@ var _go_at := -10.0
 var _round_at := -10.0
 var _round_winner := -2
 var _round_over := false
+var _sudden_called := false
+## The top panel's and the board's rects this frame: plates keep clear of them.
+var _keep_clear: Array[Rect2] = []
 
 func _ready() -> void:
 	layer = 5
@@ -40,9 +43,11 @@ func feed(text: String, col: Color, col2 := Color.TRANSPARENT) -> void:
 	if _feed.size() > 6:
 		_feed.pop_front()
 
+## A callout in the left margin, beside the ring (at most 2: the newest
+## replaces the oldest).
 func big(text: String, col: Color, life := 1.6) -> void:
 	_bigs.append([text, col, now(), life])
-	if _bigs.size() > 3:
+	if _bigs.size() > 2:
 		_bigs.pop_front()
 
 ## A callout for one local player (couch: named by their number).
@@ -65,6 +70,7 @@ func go() -> void:
 func new_round() -> void:
 	_round_winner = -2
 	_round_over = false
+	_sudden_called = false
 
 func round_over(winner: int, over: bool) -> void:
 	_round_at = now()
@@ -159,6 +165,10 @@ class Overlay extends Control:
 		if not hud._podium.is_empty() and phase == SumoServer.Phase.MATCH_END:
 			_draw_podium(g, sz, t)
 			return
+		hud._keep_clear.clear()
+		# Confetti for your round win falls behind the panels, not over their text.
+		if phase == SumoServer.Phase.ROUND_END and hud._round_winner >= 0 and g.call("shown_name", hud._round_winner) == "YOU":
+			_confetti(sz, t - hud._round_at)
 		_draw_top(g, sz, phase)
 		_draw_board(g, sz)
 		_draw_feed(sz, t)
@@ -194,6 +204,11 @@ class Overlay extends Control:
 			h += px * 1.18
 		var pad := Vector2(30, 16) * pop
 		var rect := Rect2(at - Vector2(w, h) * 0.5 - pad, Vector2(w, h) + pad * 2.0)
+		# Never over the top panel or the board: step down below them.
+		for k in range(3):
+			for r: Rect2 in hud._keep_clear:
+				if rect.grow(4.0).intersects(r):
+					rect.position.y = r.end.y + 10.0
 		draw_style_box(UiTheme.box(Color(0.035, 0.04, 0.06, 0.96 * alpha), Color(edge, edge.a * alpha), 12, 2), rect)
 		var y := rect.position.y + pad.y
 		for ln: Array in lines:
@@ -207,6 +222,7 @@ class Overlay extends Control:
 	func _draw_top(g: Node, sz: Vector2, phase: int) -> void:
 		var w := 420.0
 		var rect := Rect2(sz.x * 0.5 - w * 0.5, 14, w, 78)
+		hud._keep_clear.append(rect)
 		draw_style_box(UiTheme.box(UiTheme.HUD_PANEL, UiTheme.HUD_EDGE, 10, 1), rect)
 		var round_i := int(g.setup.get("round", 1))
 		var need := int(g.setup.get("need", SumoConfig.wins))
@@ -217,7 +233,18 @@ class Overlay extends Control:
 		if phase == SumoServer.Phase.FIGHT or phase == SumoServer.Phase.ROUND_END:
 			var alive := int(g.call("alive_count"))
 			var total: int = g.fighters.size()
-			_text("%d / %d ON THE RING" % [alive, total], rect.position + Vector2(0, 60), 14, UiTheme.TEXT, false, HORIZONTAL_ALIGNMENT_RIGHT, w - 18)
+			var duel: float = g.call("duel_time")
+			var share: float = g.call("sudden_share")
+			if phase == SumoServer.Phase.FIGHT and share > 0.0:
+				_text("SUDDEN DEATH · KNOCKS ×%.1f" % (1.0 + share), rect.position + Vector2(0, 60), 14, UiTheme.ACCENT, true, HORIZONTAL_ALIGNMENT_RIGHT, w - 18)
+				if not hud._sudden_called:
+					hud._sudden_called = true
+					hud.big("SUDDEN DEATH!", UiTheme.ACCENT, 2.2)
+					Audio.flat("sumo_go", -5.0, 0.0, 1.3)
+			elif phase == SumoServer.Phase.FIGHT and duel >= 0.0 and total > 1:
+				_text("DUEL · SUDDEN DEATH IN %d" % ceili(SumoPhysics.SUDDEN_GRACE - duel), rect.position + Vector2(0, 60), 14, GOLD, false, HORIZONTAL_ALIGNMENT_RIGHT, w - 18)
+			else:
+				_text("%d / %d ON THE RING" % [alive, total], rect.position + Vector2(0, 60), 14, UiTheme.TEXT, false, HORIZONTAL_ALIGNMENT_RIGHT, w - 18)
 			# The ring's clock: how much stone is left.
 			var clock: float = g.call("arena_clock")
 			var k := clampf(g.arena.standing_share(clock), 0.0, 1.0)
@@ -239,6 +266,7 @@ class Overlay extends Control:
 		var y := 14.0
 		var h := 28.0 * rows.size() + 30.0
 		draw_style_box(UiTheme.box(UiTheme.HUD_PANEL, UiTheme.HUD_EDGE, 10, 1), Rect2(x, y, w, h))
+		hud._keep_clear.append(Rect2(x, y, w, h))
 		# What the columns are: round wins (one pip each, out of what the
 		# match needs) and knockouts.
 		_text("ROUNDS", Vector2(x + 146, y + 15), 10, UiTheme.MUTED, false)
@@ -307,6 +335,12 @@ class Overlay extends Control:
 			var a := clampf(age * 4.0, 0.0, 1.0)
 			var w: int = hud._round_winner
 			var pop := 1.0 + maxf(0.0, 0.25 - age) * 1.6
+			# Clear of the winner: the half of the screen they aren't on.
+			var at := centre + Vector2(0, 20)
+			if w >= 0:
+				var wy := _screen_y(g, w)
+				if wy >= 0.0:
+					at = Vector2(sz.x * 0.5, sz.y * (0.25 if wy > sz.y * 0.5 else 0.72))
 			if w >= 0:
 				var col: Color = g.call("color_of", w)
 				var wins := int(g.roster.get(w, {}).get("wins", 0))
@@ -314,28 +348,32 @@ class Overlay extends Control:
 				var lines: Array = []
 				if g.call("shown_name", w) == "YOU":
 					# The win moment: loud, gold, and confetti.
-					lines.append(["YOU WIN THE MATCH!" if hud._round_over else "YOU WIN THE ROUND!", 64, GOLD, true])
+					lines.append(["YOU WIN THE MATCH!" if hud._round_over else "YOU WIN THE ROUND!", 56, GOLD, true])
 					lines.append(["%d / %d rounds" % [wins, need], 26, UiTheme.TEXT, false])
-					_confetti(sz, age)
 				else:
-					lines.append(["%s TAKES THE ROUND" % str(g.call("name_of", w)).to_upper(), 54, col.lightened(0.25), true])
+					lines.append(["%s TAKES THE ROUND" % str(g.call("name_of", w)).to_upper(), 46, col.lightened(0.25), true])
 					lines.append(["%d / %d rounds" % [wins, need], 26, GOLD, false])
 					var close: String = g.call("how_close")
 					if close != "":
 						lines.append([close, 22, UiTheme.TEXT, false])
-				_plate(lines, centre + Vector2(0, 20), a, Color(GOLD if g.call("shown_name", w) == "YOU" else col, 0.8), pop)
+				_plate(lines, at, a, Color(GOLD if g.call("shown_name", w) == "YOU" else col, 0.8), pop)
 			elif w == -1:
 				_plate([["DRAW", 64, UiTheme.TEXT, true], ["nobody scores", 22, UiTheme.MUTED, false]], centre + Vector2(0, 20), a, Color(1, 1, 1, 0.3), pop)
-		var y := sz.y * 0.56
+		# Callouts sit in the left margin, beside the ring, never over it.
+		var y := sz.y * 0.42
+		var font := UiTheme.display_font()
 		for b: Array in hud._bigs:
 			var age := t - float(b[2])
 			var life := float(b[3])
 			if age > life:
 				continue
-			var a := clampf(minf(age * 6.0, (life - age) * 3.0), 0.0, 1.0)
+			# Solid while it lasts; a quick pop in and snap out, no slow fade.
+			var a := 1.0 if age < life - 0.12 else clampf((life - age) / 0.12, 0.0, 1.0)
 			var bc: Color = b[1]
-			_plate([[str(b[0]), 42, bc.lightened(0.2), true]], Vector2(sz.x * 0.5, y), a, Color(bc, 0.7), 1.0 + maxf(0.0, 0.15 - age) * 2.0)
-			y += 76.0
+			var bw := font.get_string_size(str(b[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 30).x + 64.0
+			var cx := maxf(bw * 0.5 + 14.0, sz.x * 0.13)
+			_plate([[str(b[0]), 30, bc.lightened(0.2), true]], Vector2(cx, y), a, Color(bc, 0.8), 1.0 + maxf(0.0, 0.12 - age) * 2.0)
+			y += 64.0
 
 	## Bottom: the warm-up hint, or your dash meter.
 	func _draw_bottom(g: Node, sz: Vector2, phase: int) -> void:
@@ -364,7 +402,9 @@ class Overlay extends Control:
 			return
 		var k := 1.0 - clampf(st.dash_cd / SumoPhysics.DASH_COOLDOWN, 0.0, 1.0)
 		var w := 220.0
-		var rect := Rect2(sz.x * 0.5 - w * 0.5, sz.y - 50, w, 26)
+		# Bottom right, beside the ring: the ring's near edge (and your
+		# marble on it) can reach the bottom middle once the camera creeps in.
+		var rect := Rect2(sz.x - w - 18, sz.y - 50, w, 26)
 		draw_style_box(UiTheme.box(UiTheme.HUD_PANEL, UiTheme.HUD_EDGE, 8, 1), rect)
 		var inner := Rect2(rect.position + Vector2(70, 8), Vector2(w - 84, 10))
 		draw_rect(inner, Color(1, 1, 1, 0.12))
@@ -386,6 +426,17 @@ class Overlay extends Control:
 				var d := Vector2.from_angle(i * TAU / 8.0 + float(s[1]) * 7.0)
 				draw_line(p + d * r * 0.45, p + d * r, Color(col.lightened(0.4), 1.0 - k), 3.0 * (1.0 - k) + 1.0)
 			draw_circle(p, r * 0.3 * (1.0 - k), Color(1, 1, 1, 0.8 * (1.0 - k)))
+
+	## Where marble `id` is on screen, top to bottom (-1: not drawn).
+	func _screen_y(g: Node, id: int) -> float:
+		var balls: Dictionary = g.get("balls")
+		if not balls.has(id):
+			return -1.0
+		var p: Vector3 = (balls[id] as Node3D).global_position
+		var cam: Camera3D = g.camera
+		if cam.is_position_behind(p) or p.y < -2.0:
+			return -1.0
+		return cam.unproject_position(p).y
 
 	## Gold and every marble colour raining down for a few seconds (you won).
 	func _confetti(sz: Vector2, age: float) -> void:

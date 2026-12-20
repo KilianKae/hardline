@@ -69,6 +69,10 @@ var _flip := 0.0
 ## Seconds of lag on rivals (-1: the skill's own). A test's human model,
 ## which has its own reaction delay, sets 0.
 var lag := -1.0
+## A test's human model plays as itself: no bots' wild opening, and it reads
+## the crumble's warning like a careful player (-1: the skill's own).
+var wild := true
+var floor_read := -1.0
 
 func _init(p_skill := 1, seed_value := 0) -> void:
 	skill = clampi(p_skill, 0, ROOKIE)
@@ -115,7 +119,7 @@ func think(me: SumoPhysics.SumoState, arena: SumoArena, rivals: Dictionary, t: f
 	# Danger: where we stop if we brake now, and where we'll be in a moment.
 	var stop_at := p + (v.normalized() * (speed * speed * BRAKE + margin * 0.5) if speed > 0.3 else Vector2.ZERO)
 	var soon := p + v * look
-	var warn := t + arena.warn * float(SKILL_FLOOR[skill])
+	var warn := t + arena.warn * (float(SKILL_FLOOR[skill]) if floor_read < 0.0 else floor_read)
 	var here_ok := arena.floor_ok(p, warn)
 	var danger := 0.0
 	if not arena.floor_ok(stop_at, warn) or not arena.floor_ok(soon, warn):
@@ -326,7 +330,7 @@ static func _core(arena: SumoArena, t: float) -> float:
 	return 1.6
 
 func _opening(t: float) -> bool:
-	return t < OPENING and bool(SKILL_OPEN[skill])
+	return wild and t < OPENING and bool(SKILL_OPEN[skill])
 
 func _hold_or_think() -> float:
 	return float(SKILL_THINK[skill])

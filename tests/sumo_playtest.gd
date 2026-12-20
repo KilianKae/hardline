@@ -47,6 +47,8 @@ class Hand:
 		greed = float(m[2])
 		bot = SumoBot.new(int(m[3]), seed_v)
 		bot.lag = 0.0
+		bot.wild = false
+		bot.floor_read = 0.8
 		jitter = float(m[4])
 		fumble = float(m[5])
 		rng.seed = seed_v * 31 + 7
@@ -110,6 +112,7 @@ class Hand:
 		return Vector2.from_angle(a)
 
 var _custom := ""
+var _no_sudden := false
 var _seeds := 200
 var _from := 1
 var _verbose := false
@@ -135,6 +138,8 @@ func _init() -> void:
 			var f := arg.substr(8).split(":")
 			MODELS[f[0]] = [f[1].to_int(), f[2] == "1", f[3].to_float(), f[4].to_int(), f[5].to_float(), f[6].to_float()]
 			_custom = f[0]
+		elif arg == "--no-sudden":
+			_no_sudden = true
 		elif arg == "--fair":
 			fair = true
 	if fair:
@@ -207,6 +212,7 @@ func _config(config: String) -> void:
 	var gen_ms: Array = []
 	var first_outs: Array = []
 	var first_hits: Array = []
+	var duels: Array = []
 	for s in range(_from, _from + _seeds):
 		var t0 := Time.get_ticks_usec()
 		var a: SumoArena
@@ -247,11 +253,13 @@ func _config(config: String) -> void:
 		for i in range(who.size()):
 			if who[i][0] == "human":
 				sf += int(r.self_falls[i])
-		_rows.append("%d,%s,%s,%.1f,%s,%s,%s,%d,%.0f,%.1f,%.1f" % [s, a.name.replace(",", ""), " ".join(_features(a)), r.time, r.decider,
+		_rows.append("%d,%s,%s,%.1f,%s,%s,%s,%d,%.0f,%.1f,%.1f,%.1f" % [s, a.name.replace(",", ""), " ".join(_features(a)), r.time, r.decider,
 			_label(who[r.winner]) if r.winner >= 0 else "draw", ";".join(r.outs.map(func(o: Array) -> String: return str(o[2]))), sf, gen_ms[-1],
-			r.first_out, r.first_hit])
+			r.first_out, r.first_hit, r.duel])
 		first_outs.append(r.first_out)
 		first_hits.append(r.first_hit)
+		if r.duel >= 0.0:
+			duels.append(r.duel)
 	lens.sort()
 	gen_ms.sort()
 	var n := lens.size()
@@ -265,6 +273,10 @@ func _config(config: String) -> void:
 		print("  the start: first out at median %.1f s (p10 %.1f, p90 %.1f, by 30 s: %d%%); a human model's first hard knock by 10 s: %d%%" % [
 			first_outs[first_outs.size() / 2], first_outs[first_outs.size() / 10], first_outs[first_outs.size() * 9 / 10],
 			100 * first_outs.filter(func(x: float) -> bool: return x <= 30.0).size() / first_outs.size(), 100 * hit10 / maxi(1, first_hits.size())])
+	duels.sort()
+	if not duels.is_empty():
+		print("  the final duel: median %.1f s, p75 %.1f, p90 %.1f; over 40 s: %d%%" % [duels[duels.size() / 2], duels[duels.size() * 3 / 4],
+			duels[duels.size() * 9 / 10], 100 * duels.filter(func(x: float) -> bool: return x > 40.0).size() / duels.size()])
 	print("  round length: median %.1f s, p10 %.1f, p90 %.1f; 60-90 s: %d%%, under 40 s: %d%%" % [
 		lens[n / 2], lens[n / 10], lens[n * 9 / 10], 100 * in_band / n, 100 * short / n])
 	var total := 0
@@ -340,6 +352,8 @@ func _round(a: SumoArena, who: Array, seed_v: int) -> Dictionary:
 	# The start's feel: when the first marble goes out, and when a human
 	# model first takes (or gives) a hard knock (s after the countdown).
 	var first_hit := -1.0
+	# Sudden death, as the host runs it (SumoServer.duel_at).
+	var duel_at := COUNTDOWN if n == 2 else -1.0
 	var rammed: Array = []
 	rammed.resize(n)
 	rammed.fill(false)
@@ -386,10 +400,13 @@ func _round(a: SumoArena, who: Array, seed_v: int) -> Dictionary:
 					cause = "self"
 					self_falls[i] = int(self_falls[i]) + 1
 				outs.append([i, t, cause])
+				if left == 2 and duel_at < 0.0:
+					duel_at = t
 		var rams := []
 		for i in range(n):
 			rams.append((sts[i] as P.SumoState).ram > 0.0)
-		for h: Array in P.knock_all(states):
+		var extra := P.sudden(t - duel_at) if duel_at >= 0.0 and not _no_sudden else 0.0
+		for h: Array in P.knock_all(states, extra):
 			if float(h[2]) > 1.5:
 				if first_hit < 0.0 and (who[h[0]][0] == "human" or who[h[1]][0] == "human"):
 					first_hit = t - COUNTDOWN
@@ -409,8 +426,14 @@ func _round(a: SumoArena, who: Array, seed_v: int) -> Dictionary:
 	if left > 1:
 		decider = "timeout"
 	var first_out := float(outs[0][1]) - COUNTDOWN if not outs.is_empty() else -1.0
+	# The final duel: from when two were left to the round's end (-1: none).
+	var duel := -1.0
+	if n >= 3 and outs.size() >= n - 2:
+		duel = t - float(outs[n - 3][1])
+	elif n == 2:
+		duel = t - COUNTDOWN
 	return {"time": t, "winner": winner, "outs": outs, "decider": decider, "self_falls": self_falls, "alive": alive,
-		"first_out": first_out, "first_hit": first_hit}
+		"first_out": first_out, "first_hit": first_hit, "duel": duel}
 
 ## Start-spot fairness: identical normal bots, many rounds per ring; does
 ## any spot win more than chance would?

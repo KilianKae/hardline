@@ -29,6 +29,13 @@ const RAM_KEEP := 0.5
 const BRACE := 0.5
 ## Every knock: this share of the impulse again, both ways.
 const KNOCK_BOOST := -0.12
+## Sudden death (round 5: final duels ran 50-70 s): once two marbles have
+## been alone for SUDDEN_GRACE s, every knock grows, up to SUDDEN_MAX more of
+## the impulse both ways after another SUDDEN_RAMP s. The host decides knocks;
+## a client's prediction uses the same number.
+const SUDDEN_GRACE := 10.0
+const SUDDEN_RAMP := 15.0
+const SUDDEN_MAX := 1.2
 ## Extra grip on stone (share of ground speed per second, on top of
 ## Dropline's rolling drag): a knocked marble can dig in and recover.
 const GRIP := 1.4
@@ -187,7 +194,7 @@ static func _bumpers(st: SumoState, arena: SumoArena) -> void:
 ## Knocks two marbles apart (MarblePhysics.knock) with the sumo extras.
 ## Returns the closing speed (0: no knock). `b_static`: a client's own
 ## marble against a remote one it cannot move.
-static func knock(a: SumoState, b: SumoState, b_static := false) -> float:
+static func knock(a: SumoState, b: SumoState, b_static := false, extra := 0.0) -> float:
 	var va := a.vel
 	var s := MarblePhysics.knock(a, b, b_static)
 	if s <= 0.0:
@@ -198,7 +205,7 @@ static func knock(a: SumoState, b: SumoState, b_static := false) -> float:
 	n = n.normalized()
 	# The impulse each side took along n.
 	var j := maxf(0.0, (va - a.vel).dot(n))
-	var boost := j * KNOCK_BOOST
+	var boost := j * (KNOCK_BOOST + extra)
 	a.vel -= n * boost
 	if not b_static:
 		b.vel += n * boost
@@ -223,15 +230,22 @@ static func knock(a: SumoState, b: SumoState, b_static := false) -> float:
 		b.ram = 0.0
 	return s
 
+## The sudden-death share for a duel `duel_s` seconds old (0 below the grace;
+## negative duel_s: no duel).
+static func sudden(duel_s: float) -> float:
+	if duel_s < SUDDEN_GRACE:
+		return 0.0
+	return clampf((duel_s - SUDDEN_GRACE) / SUDDEN_RAMP, 0.0, 1.0) * SUDDEN_MAX
+
 ## Every pair once (the host's step): [i, k, closing speed, rammer index or -1].
-static func knock_all(states: Array) -> Array:
+static func knock_all(states: Array, extra := 0.0) -> Array:
 	var hits: Array = []
 	for i in range(states.size()):
 		for k in range(i + 1, states.size()):
 			var a: SumoState = states[i]
 			var b: SumoState = states[k]
 			var ram := i if a.ram > 0.0 and b.ram <= 0.0 else (k if b.ram > 0.0 and a.ram <= 0.0 else -1)
-			var s := knock(a, b)
+			var s := knock(a, b, false, extra)
 			if s > 0.0:
 				hits.append([i, k, s, ram])
 	return hits

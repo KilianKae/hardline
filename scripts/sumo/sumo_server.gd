@@ -72,6 +72,8 @@ var players := {}
 var phase := Phase.WARMUP
 var left := WARMUP_TIME
 var round_time := 0.0
+## round_time when the round came down to two marbles (-1: not yet).
+var duel_at := -1.0
 ## Arena clock in ticks (snapshots carry it).
 var tick := 0
 var setup := {}
@@ -93,6 +95,12 @@ var _pre: SumoArena
 var _pre_size := -1
 var _pre_id := ""
 var _pre_seed := 0
+## The last rings' looks ([shape, theme]), so the next one differs (round 5:
+## Halo after Halo, and six ice-blue rings in fourteen).
+var _recent: Array = []
+var _pre_avoid: Array = []
+const RECENT := 2
+const VARY_TRIES := 10
 var stats := {"rounds": 0, "matches": 0, "outs": 0, "kos": 0, "knocks": 0, "rams": 0, "dashes": 0, "inputs": 0, "starved": 0, "skipped": 0, "draws": 0, "round_time": 0.0}
 
 func _init(s: Node) -> void:
@@ -131,9 +139,13 @@ func _make_arena(size: int, crumble: bool) -> void:
 			got = _pre
 		_pre = null
 	if got == null:
-		got = SumoArena.make(arena_id, _next_seed, crumble, size)
+		got = _varied(arena_id, _next_seed, size, _recent)
 		stats.gen_sync = int(stats.get("gen_sync", 0)) + 1
-	_next_seed = (_next_seed * 7 + 7919) % 1000003
+	_next_seed = _step_seed(got.arena_seed)
+	if got.variant == SumoArena.GEN:
+		_recent.append(look_of(got))
+		while _recent.size() > RECENT:
+			_recent.pop_front()
 	got.set_crumble(crumble)
 	arena = got
 	_size = size
@@ -154,10 +166,40 @@ func _pregen(size: int) -> void:
 	_pre_size = size
 	_pre_id = arena_id if phase == Phase.WARMUP else _next_id()
 	_pre_seed = _next_seed
+	_pre_avoid = _recent.duplicate(true)
 	_task = WorkerThreadPool.add_task(_build_pre)
 
 func _build_pre() -> void:
-	_pre = SumoArena.make(_pre_id, _pre_seed, true, _pre_size)
+	_pre = _varied(_pre_id, _pre_seed, _pre_size, _pre_avoid)
+
+static func _step_seed(s: int) -> int:
+	return (s * 7 + 7919) % 1000003
+
+## A ring's look for the variety check: its shape family and its theme.
+static func look_of(a: SumoArena) -> Array:
+	var sh: Dictionary = a.plan.get("shape", {})
+	var shape := "hole" if float(sh.get("hole", 0.0)) > 0.0 else "%s%d" % [str(sh.get("type", "")), int(sh.get("k", 0))]
+	return [shape, str(a.plan.get("theme", ""))]
+
+## The ring for `seed_v`, or for the next seeds in turn if it looks like one
+## of `avoid` (same shape family or same theme). Clients rebuild it from the
+## seed it ends up with, sent in SU_SETUP as always.
+static func _varied(id: String, seed_v: int, size: int, avoid: Array) -> SumoArena:
+	var a := SumoArena.make(id, seed_v, true, size)
+	if id != SumoArena.GEN:
+		return a
+	var s := seed_v
+	for i in range(VARY_TRIES):
+		var look := look_of(a)
+		var clash := false
+		for old: Array in avoid:
+			if old[0] == look[0] or old[1] == look[1]:
+				clash = true
+		if not clash:
+			return a
+		s = _step_seed(s)
+		a = SumoArena.make(id, s, true, size)
+	return a
 
 ## The ring id the next round uses.
 func _next_id() -> String:
@@ -400,6 +442,12 @@ func fighters() -> Array:
 			out.append(r)
 	return out
 
+## The sudden-death share of knocks now (SumoPhysics.sudden).
+func sudden_share() -> float:
+	if phase != Phase.FIGHT or duel_at < 0.0:
+		return 0.0
+	return P.sudden(round_time - duel_at)
+
 func alive_count() -> int:
 	var n := 0
 	for r: Rec in fighters():
@@ -436,7 +484,7 @@ func tick_once(dt: float) -> void:
 			buttons = 0
 		P.step(r.st, push, dt, arena, t, buttons)
 		_events(r)
-	var hits := P.knock_all(states)
+	var hits := P.knock_all(states, sudden_share())
 	stats.knocks += hits.size()
 	for key: Variant in _bump_cool.keys():
 		_bump_cool[key] = float(_bump_cool[key]) - dt
@@ -501,6 +549,8 @@ func _eliminate(r: Rec) -> void:
 		stats.kos += 1
 	Net.broadcast([Proto.SU_OUT, r.id, by, r.place, round_time])
 	print("[sumo-host] %s out %s at %.1f%s" % [r.name, RaceHud.ordinal(r.place), round_time, " (KO by %s)" % (players[by] as Rec).name if by >= 0 else ""])
+	if alive_count() == 2 and duel_at < 0.0:
+		duel_at = round_time
 	_check_end()
 
 ## A snapshot row: [id, pos, vel, flags, fall, ghost, ack, dash_cd, ram].
@@ -595,6 +645,7 @@ func _start_round() -> void:
 		r.st.frozen = true
 	started = list.size()
 	round_time = 0.0
+	duel_at = -1.0
 	tick = 0
 	setup = _make_setup(spawn)
 	Net.broadcast([Proto.SU_SETUP, setup])
@@ -605,6 +656,8 @@ func _start_round() -> void:
 
 func _fight() -> void:
 	phase = Phase.FIGHT
+	if alive_count() == 2:
+		duel_at = round_time
 	for r: Rec in fighters():
 		r.st.frozen = false
 	_send_flow()

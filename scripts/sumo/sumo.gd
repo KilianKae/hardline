@@ -40,6 +40,8 @@ var fighters := {}
 var outs := {}
 ## When and in what place this machine's player went out this round (how_close).
 var _my_out_at := {}
+## round_time when this round came down to two (clients; the host's is server.duel_at).
+var _duel_at := -1.0
 var last_winner := -1
 
 # Client prediction of this machine's marble.
@@ -141,6 +143,7 @@ func _local_by_id(id: int) -> SumoLocal:
 	return null
 
 func _exit_tree() -> void:
+	_stop_own_sounds()
 	if server != null:
 		server.shutdown()
 	_set_lan(false)
@@ -338,6 +341,8 @@ func _human_drive() -> void:
 	if _human == null:
 		_human = SumoBot.new(1, 4242)
 		_human.lag = 0.0
+		_human.wild = false
+		_human.floor_read = 0.8
 		_human_rng.seed = 99
 		if SumoConfig.human == "pad":
 			lv.device = "pad:0"
@@ -469,7 +474,7 @@ func _knock_remotes(k: int) -> void:
 		_tmp.frozen = false
 		_tmp.ram = st.ram
 		_tmp.push = Vector2.ZERO
-		P.knock(_pred, _tmp, true)
+		P.knock(_pred, _tmp, true, sudden_share())
 
 func _trim_history() -> void:
 	if _history.size() <= HISTORY_KEEP:
@@ -580,7 +585,12 @@ func how_close() -> String:
 	var gap := maxf(0.0, round_time - float(_my_out_at.t))
 	var place := int(_my_out_at.place)
 	if place == 2:
-		return "SO CLOSE: YOU WERE 2ND, out %.1f s before the end" % gap
+		# Your fall ended the round: the duel is what was close.
+		var duel := float(_my_out_at.get("duel", -1.0))
+		var who := name_of(last_winner).to_upper() if last_winner >= 0 else "THEM"
+		if duel >= 1.0:
+			return "SO CLOSE: YOU LOST A %d s FINAL DUEL TO %s" % [roundi(duel), who]
+		return "SO CLOSE: YOU LOST THE FINAL DUEL TO %s" % who
 	return "YOU: %s, out %.1f s before the end" % [RaceHud.ordinal(place).to_upper(), gap]
 
 ## After a match you lost: your round wins against the champion's.
@@ -685,6 +695,8 @@ func _on_flow(p: int, left: float) -> void:
 		SumoServer.Phase.FIGHT:
 			Audio.flat("sumo_go", -2.0)
 			hud.go()
+			if alive_count() == 2:
+				_duel_at = round_time
 		SumoServer.Phase.COUNTDOWN:
 			hud.hide_podium()
 
@@ -717,6 +729,7 @@ func _on_setup(s: Dictionary) -> void:
 		change_arena(_arena_from(s, bool(s.get("crumble", true))))
 	outs.clear()
 	_my_out_at = {}
+	_duel_at = -1.0
 	last_winner = -1
 	for lv: SumoLocal in locals:
 		lv.out = false
@@ -745,7 +758,10 @@ func _on_out(id: int, by: int, place: int) -> void:
 			Audio.flat("marble_fall", -8.0, 0.05)
 		return
 	_outs_seen += 1
+	var duel_was := duel_time()
 	outs[id] = place
+	if server == null and alive_count() == 2 and _duel_at < 0.0:
+		_duel_at = round_time
 	var col := color_of(id)
 	if by >= 0:
 		if roster.has(by):
@@ -760,7 +776,7 @@ func _on_out(id: int, by: int, place: int) -> void:
 		lv.out = true
 		lv.place = place
 		if lv.slot == 0:
-			_my_out_at = {"t": round_time, "place": place}
+			_my_out_at = {"t": round_time, "place": place, "duel": duel_was, "by": by}
 		Audio.flat("marble_fall", -4.0, 0.05)
 		hud.big_for(lv, "OUT!  %s" % RaceHud.ordinal(place).to_upper(), UiTheme.ACCENT, 1.8)
 		camera.add_trauma(0.3)
@@ -870,6 +886,21 @@ func _process(delta: float) -> void:
 
 ## The arena clock as this machine shows it: the host's own; a client's
 ## runs as far ahead as its predicted marble.
+## The sudden-death share of knocks now, as the host has it (the round came
+## down to two at _duel_at; clients learn it from the outs).
+func sudden_share() -> float:
+	if server != null:
+		return server.sudden_share()
+	if phase != SumoServer.Phase.FIGHT or _duel_at < 0.0:
+		return 0.0
+	return P.sudden(round_time - _duel_at)
+
+## Seconds the final duel has run (-1: no duel).
+func duel_time() -> float:
+	if server != null:
+		return server.round_time - server.duel_at if server.duel_at >= 0.0 and phase == SumoServer.Phase.FIGHT else -1.0
+	return round_time - _duel_at if _duel_at >= 0.0 and phase == SumoServer.Phase.FIGHT else -1.0
+
 func arena_clock() -> float:
 	if server != null:
 		return float(_snap_tick) * P.DT
@@ -954,11 +985,20 @@ func _roll_player() -> AudioStreamPlayer:
 		p.play()
 	return p
 
+## Our own looping players (Audio.release_all only knows its own): stopped
+## and emptied before a quit, or the mixer still holds their stream and its
+## playback at exit (round 5: "2 ObjectDB instances leaked" after long runs).
+func _stop_own_sounds() -> void:
+	for p: AudioStreamPlayer in _roll:
+		if is_instance_valid(p):
+			p.stop()
+			p.stream = null
+
 func _roll_sound(i: int, lv: SumoLocal) -> void:
 	if i >= _roll.size():
 		return
 	var p: AudioStreamPlayer = _roll[i]
-	if not p.playing:
+	if not is_instance_valid(p) or not p.playing:
 		return
 	var st := state_of(lv.id)
 	var want := -80.0
@@ -987,4 +1027,5 @@ func _quit_summary() -> void:
 		for row: Array in server.standings_now():
 			line.append("%s%s %d (%d KO)" % [row[1], "(bot)" if row[3] else "", row[4], row[5]])
 		print("[sumo-standings] " + ", ".join(line))
+	_stop_own_sounds()
 	Audio.quit_game()

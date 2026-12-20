@@ -346,3 +346,87 @@ Screenshots are in `test-output/sumo_r4/`.
 ## Still open
 - The ladder's labels read EASY / NORMAL / HARD BOTS, while the rungs are rookies / easy / normal (`SkillLadder.label`). The real bots are one step gentler than the label.
 - Whether the snugger rings and early bite feel too frantic in a party of 6-8: rounds there run shorter now (median 49 s with 5 marbles).
+
+# Round 5 (audit 4: 8/10)
+
+Main is merged at e3c6c2b. Windowed runs used `tools/godot_quiet.sh`, and at most 2 Godot
+processes ran at once.
+
+## The final duel
+**Sudden death.** Once two marbles have been alone for 10 s, every knock grows by up to +120% of
+its impulse over the next 15 s (`SumoPhysics.SUDDEN_GRACE`, `SUDDEN_RAMP`, `SUDDEN_MAX`).
+- **Where it runs.** The host decides knocks (`SumoServer.duel_at`, `sudden_share`). A client's
+  prediction uses the same share: it learns the duel's start from the outs. Nothing changes on the
+  wire, and PROTOCOL is unchanged.
+- **On screen.** During the duel, the top panel counts down "DUEL · SUDDEN DEATH IN n", then shows
+  "SUDDEN DEATH · KNOCKS ×1.x". A SUDDEN DEATH! callout plays with a low gong.
+
+The final duel's length, measured from when two were left (150 seeds from 500).
+
+| Setup | Median | p90 | Over 40 s |
+|---|---|---|---|
+| Rung 0, 2 rookies: before | 14.4 s | 53.8 s | 21% |
+| Rung 0, 2 rookies: after | 14.1 s | 29.5 s | 3% |
+| Rung 1, 2 easy bots: before | 13.1 s | 56.3 s | 23% |
+| Rung 1, 2 easy bots: after | 13.1 s | 29.6 s | 3% |
+| 3 easy bots: before (`--no-sudden`) | 9.3 s | 46.4 s | 16% |
+| 3 easy bots: after | 9.3 s | 27.8 s | 2% |
+| Top rung, 3 normal bots: before (`--no-sudden`) | 11.4 s | 42.8 s | 13% |
+| Top rung, 3 normal bots: after | 11.4 s | 26.2 s | 2% |
+
+- **Round length:** the rung 0 median went from 44.0 to 38.7 s (p90 82.2 → 71.5).
+- **Win shares** (fair share in brackets):
+  - the casual model: rung 0 28% → 32% (33%), rung 1 20% → 29% (33%);
+  - the good model at the top rung: 14% → 24% (25%).
+  - The duel lottery favours the underdog.
+- **Calibration fix.** The playtest's human model, and `--sumo-human`, no longer play the bots'
+  wild opening or their late crumble read (`SumoBot.wild`, `floor_read`). Round 4's late
+  normal-bot change had silently changed the model.
+
+## The other items
+- **"out 0.0 s before the end".** Lose the final duel and the line now says "SO CLOSE: YOU LOST
+  A 23 s FINAL DUEL TO MICA" (`sumo_r5/v_30.png`). Earlier outs keep "YOU: 3RD, out 14.9 s before
+  the end" (`a_10.png`).
+- **Exit leak.** It was Edgeline's own rolling-sound loops: looping copies of the roll sound,
+  which `Audio.release_all` doesn't know about.
+  - The audit-4 repro still leaked after the merge: a `--verbose` 3-round run left an
+    AudioStreamWAV and an AudioStreamPlaybackWAV.
+  - Now `_stop_own_sounds()` stops them and empties their streams before `Audio.quit_game` and in
+    `_exit_tree`.
+  - A 208 s, 4-round `--verbose` windowed run quit with no "ObjectDB instances leaked" and no
+    "still in use at exit" (`r5_long2.log`).
+- **Repeats within a match.**
+  - **The host skips repeats.** A seed whose ring has the last two rings' shape family or theme
+    is skipped, up to 10 tries (`SumoServer._varied`). The seed actually used goes out in
+    SU_SETUP as before.
+  - **Softer frost on ice.** Ice rings weight the frost palette 2.2 instead of 4.0 (generator
+    VERSION 4).
+  - **The numbers.** `sumo_sim_test` simulates 50 matches of 6 rings. Within two rings, plain
+    seeds repeated 57 shapes and 43 themes; varied, 0 and 0. Ice-blue is 37 of 300 rings (12%).
+  - **Seen in play:** Glacier Halo → Neon Trefoil → Lily Pins → Frost Clover Plates, and Teal
+    Pins → Dusk Clover → Coral Square.
+- **Plates over the winner.**
+  - **Round plates.** They sit on the half of the screen the winner isn't on, and step down below
+    the top panel and the board if they would touch them (`a_35.png` at 1600x900, `s_29.png` at
+    1280x720, `v_30.png`).
+  - **Callouts.** OUT, KNOCKOUT and SUDDEN DEATH sit in the left margin, two at most (the newest
+    replaces the oldest). They are solid until a 0.12 s snap-out, with no slow translucent fade
+    (`a_35`, `d_3.png`).
+  - **Confetti** falls behind the HUD panels.
+  - **The dash meter** moved to the bottom right. Once the camera crept in, it covered your marble
+    on the near edge (`v_29.png`, before).
+- **How to Play** now says QUICK PLAY is first to 3, and explains sudden death.
+
+## Tests
+- `sumo_sim_test`: PASS. Now with the variety check; 600 rings, 0 fallbacks.
+- `proto_test`: 1245 checks, PASS.
+- `marble_test`: PASS.
+- `menu_fit_test --fit-games=sumo` at 1280x720: PASS.
+- Windowed runs: 0 SCRIPT ERRORs. They were the 1600x900 long `--verbose` run, a 1280x720
+  2-round run and a 1280x720 1v1.
+
+## What still needs a human
+- Whether sudden death feels exciting rather than random: the knock growth, `SUDDEN_*`.
+- Whether left-margin callouts are noticed on a TV from the couch.
+- Whether the warm-up hint (bottom middle) bothers anyone. It can sit over the ring's near tip
+  during the free-for-all warm-up.
