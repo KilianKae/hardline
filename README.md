@@ -2007,7 +2007,10 @@ its menu has a way back (**◂ HARDLINE**).
     and gets crumbled at about the same time (within 16 s). None is on or beside ice, under the
     bars or by a bumper, and all are on plates or all off them.
 
-  Ring size follows the player count: 2-3, 4-5 or 6-8.
+  Ring size follows the player count: 2-3, 4-5 or 6-8 (radius about 8.6, 9.4 or 11 m), snug
+  enough that the first shoves can put someone out. The crumble starts 6.5-8.5 s in and bites the
+  rim fast (`SumoArena.BITE`, `BITE_PACE`), so by about 20 s the ring has closed in on the start
+  spots; the middle lingers for the last duels.
 - **Classic rings** (Rings: *Classic five*), in a shuffled order: **Stone Ring** (plain), **Bumper
   Garden** (nine bumpers that fling whatever touches them), **Frost Ring** (a band of ice with no
   grip), **Lotus Plates** (four plates that tilt into a bowl, then a dome), **Turntable** (the
@@ -2016,18 +2019,24 @@ its menu has a way back (**◂ HARDLINE**).
 - **Match:** a warm-up where friends drop in (falling just puts you back), a 3-2-1 countdown, then
   rounds; first to 3, 5 or 7 round wins. A knock that sends someone off within 3 s is your
   knockout. The results podium shows rounds, knockouts and falls, and the rematch starts by
-  itself (Enter starts it now). In a party, the host's podium has **REMATCH** and **BACK TO THE
+  itself (Enter starts it now). The board, feed and banners call you **YOU** (a couch match keeps
+  real names). Win a round and a gold **YOU WIN THE ROUND!** plate, confetti and a fanfare land
+  (a bigger one, `sumo_champ`, for the match); lose and the plate says who won and how close you
+  came (your place, and how long before the end you went out). Every banner and callout sits on a
+  solid dark plate, and name tags have a solid outline and go once the shoving starts. In a party, the host's podium has **REMATCH** and **BACK TO THE
   PARTY** (everyone goes back to the party view). Each marble has a dark rim, so it reads on
   every theme's floor. The menu keeps your rounds, matches and knockouts
   (`user://sumo_records.cfg`).
 - **QUICK PLAY** uses `SkillLadder`: a newcomer starts against two rookies (a softer tier than
-  easy) in a short match (first to 3). Win a match and the bots step up (three easy bots, then
-  five normal ones); lose two in a row and they step down. The menu shows the level ("vs EASY
+  easy) in a short match (first to 3). Win a match and the bots step up (two easy bots, then
+  three normal ones); lose two in a row and they step down. The menu shows the level ("vs EASY
   BOTS"). Custom games, LAN games with other people and parties keep the chosen level. The rungs
   are `SumoConfig.QUICK_LADDER`.
 - **Bots** in custom games fill every empty seat by default (or 0-7, at three skills; alone with none, you get one
-  until a friend joins). They react a beat late, like a person: easy 0.55 s, normal 0.28 s,
-  hard 0.15 s. They get on the inside of a
+  until a friend joins). They react a beat late, like a person: easy 0.65 s, normal 0.28 s,
+  hard 0.15 s. For the first 20 s easy bots come at someone at once, dash readily
+  and a bit wild, and follow rivals nearer the edge (`SumoBot.OPENING`); any bot passes over a
+  rival someone else is already charging and goes for the busy chaser. They get on the inside of a
   rival and push outward, dash when lined up, keep a margin from the edge (and from crumbling
   tiles), sidestep incoming rams, round the turntable's post, and some hold the middle and wait.
 - **Couch match:** 2-4 players on one shared camera that frames the ring and every marble; each

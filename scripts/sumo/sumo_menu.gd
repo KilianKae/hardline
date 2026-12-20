@@ -218,15 +218,12 @@ func _button(text: String, cb: Callable, min_w := 0.0, accent := false) -> Butto
 func _page_frame(title: String, subtitle: String) -> Array:
 	var panel := PanelContainer.new()
 	panel.add_theme_stylebox_override("panel", UiTheme.box(Color(0.05, 0.06, 0.09, 0.93), UiTheme.PANEL_EDGE, 14, 1, 24))
-	# Scrolls when a page is taller than the window (the home page at 1600x900).
-	var scroll := ScrollContainer.new()
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.follow_focus = true
-	panel.add_child(scroll)
+	# No scroll box: the page holder (FitBox) scales a tall page down to fit
+	# whole (round 4: a scroll box cut the home page's settings mid-row).
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 12)
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(v)
+	panel.add_child(v)
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 12)
 	var mark := ColorRect.new()
@@ -264,10 +261,10 @@ func _stepper(opts: Array, current: int, on_change: Callable) -> Stepper:
 const RING_COLORS := {"stone": Color("#ffcf6a"), "garden": Color("#6fdc5a"), "frost": Color("#7ff2ff"),
 	"lotus": Color("#ff8fb8"), "turntable": Color("#b48cff")}
 const PIECES := [
-	["Shapes", Color("#ffcf6a"), "round, clover, flower, hex or octagon, a ring round a hole, a round with bays bitten out"],
-	["Middle", Color("#b48cff"), "tilting plates, a turntable with bars, a long sweeping bar, or a big bumper"],
-	["Field", Color("#7ff2ff"), "ice (a band, the rim, spokes, patches) or a ring of bumpers"],
-	["Crumble", Color("#ff6a3c"), "from the edge in, petals first, a spiral, whole rings at once, or the middle at half time"],
+	["Shapes", Color("#ffcf6a"), "round, clover, flower, hex, octagon, a hole, or bays"],
+	["Middle", Color("#b48cff"), "tilting plates, a turntable, a sweeping bar, a big bumper"],
+	["Field", Color("#7ff2ff"), "ice (band, rim, spokes, patches) or bumpers"],
+	["Crumble", Color("#ff6a3c"), "edge in, petals, a spiral, whole rings, or the middle"],
 ]
 
 ## The rings list: the pieces a new ring is made of, or the classic five.
@@ -281,7 +278,7 @@ func _sync_rings() -> void:
 			var d: Dictionary = SumoArena.DEFS[id]
 			_rings_box.add_child(_ring_line(str(d.name), RING_COLORS[id], str(d.blurb)))
 	else:
-		_rings_box.add_child(UiTheme.label("Every round a fresh ring, fair for every start spot. Its name and what it holds show in the countdown.", 14, UiTheme.TEXT))
+		_rings_box.add_child(UiTheme.label("A fresh, fair ring every round; the countdown names it.", 14, UiTheme.TEXT))
 		for pc: Array in PIECES:
 			_rings_box.add_child(_ring_line(str(pc[0]), pc[1], str(pc[2])))
 
@@ -305,7 +302,7 @@ func _ring_line(title: String, col: Color, text: String) -> HBoxContainer:
 # --- Pages ---------------------------------------------------------------------------------
 
 func _build_home() -> Control:
-	var f := _page_frame("STEP ONTO THE RING", "Knock rivals off the edge; the last marble on the ring takes the round. The ring crumbles away, so every round ends, and every round is on a new ring. QUICK PLAY joins a match on your network, or starts a short one against bots that get tougher as you win. HOST A MATCH uses the settings below.")
+	var f := _page_frame("STEP ONTO THE RING", "Knock rivals off the edge; the last marble on the ring takes the round. The ring crumbles away, so every round ends, on a new ring each time. QUICK PLAY: bots that get tougher as you win (or a match on your network). HOST A MATCH uses these settings.")
 	var v: VBoxContainer = f[1]
 	var bot_opts: Array = [SumoConfig.bots_text(-1)]
 	for n in range(8):

@@ -271,3 +271,78 @@ in it; `sumo.gd` prints it as `[sumo] first shove …`).
 - Whether the rim reads well on a real screen, and isn't too heavy: `SumoBall.RIM_SCALE`.
 - Whether ice with a little grip still feels like ice: `SumoPhysics.ICE_GRIP`.
 - Whether 2× MATCH_END in a party gives the host enough time without making guests wait.
+
+# Round 4 (audit 3: 7/10)
+
+## The first knockout, against easy bots
+The playtest harness now reports when the first marble goes out and whether a human model takes a
+hard knock in the first 10 s (`tests/sumo_playtest.gd`, CSV columns 10-11). 150 seeds from 500
+unless noted, seconds after the countdown.
+
+| Setup | First out, median | Out by 30 s | Casual model's rounds (fair share) | Round, median |
+|---|---|---|---|---|
+| Rung 0, 2 rookies: before (80 seeds) | 37.4 s | 38% | 25% (33%) | 66.7 s |
+| Rung 0, 2 rookies: after | 20.2 s | 74% | 28% (33%) | 44.0 s |
+| Old rung 1, 3 easy: before (80 seeds) | 40.5 s | 38% | 11% (25%) | 80.2 s |
+| 3 easy (custom easy, 4 marbles): after | 18.3 s | 82% | 12% (25%) | 57.2 s |
+| New rung 1, 2 easy: after | 17.3 s | 78% | 20% (33%) | 37.5 s |
+
+- **Every ring type is under 25 s now.** Slowest medians after the change:
+  - 2 easy bots: plain-edge crumble 23.3 s, spiral crumble 23.0 s.
+  - 3 easy bots: turntable 23.4 s (7 rings), clover 23.2 s, bumper middle 23.0 s.
+  - Before, with 3 easy bots: spiral 42.9 s, round 46.4 s, turntable 45.0 s.
+- **A hard knock on the player model within 10 s:** 93-98% of rounds, before and after.
+- **The top rung:**
+  - The good model wins 14% of rounds against 3 normal bots (fair share 25%). In round 3 it won 13% against 5 (fair 17%).
+  - The casual model wins 2% there; two losses step it back down.
+
+## What changed for the start
+- **Snugger rings** (`SumoGen.SIZE_R` 10.4 / 10.9 / 12.3 → 8.6 / 9.4 / 11.0, generator VERSION 3):
+  - holes, bays and turntables are a little smaller;
+  - the minimum tile counts scaled with them.
+- **The crumble starts at 6.5-8.5 s** (was 9-12 s) and bites the rim fast:
+  - the outer 35% of the crumble goes at 0.75 of the time's pace (`SumoArena.BITE`, `BITE_PACE`);
+  - the rest shrinks evenly, as before;
+  - the spiral's sweep only shows past the rim.
+  - 600 rings: 0 fallbacks and 183 different mixes (172 before).
+- **An opening for easy and normal bots and rookies** (first 20 s, `SumoBot.OPENING`):
+  - they wait less before a dash, dash from any side and lined up more loosely, and skip the landing check;
+  - they keep 0.6 of their edge margin.
+- **Bots shove each other:** a rival someone else is charging scores worse as a target; one busy charging someone else scores better.
+- **Easy bots are beatable:**
+  - reaction 0.55 → 0.65 s;
+  - aim error 0.55 → 0.62;
+  - they notice a crumbling tile later (0.8 → 0.5 of the warning; normal 0.65).
+- **Ladder:** `QUICK_LADDER` is now 2 rookies → 2 easy → 3 normal (was 2 / 3 easy / 5 normal).
+
+## Readability and the win moment
+Screenshots are in `test-output/sumo_r4/`.
+- **Bigger marbles.** With the smaller rings and tighter framing (`SumoCamera.MARGIN` 0.8 → 0.45, HUD room 1.4 → 0.75 m, the view a touch lower), a marble is about 50 px across at 1600x900. The audit measured about 40.
+  - The ring's far edge clears the top panel (`c6_1`, `c22_2`).
+- **Solid plates.** Every banner and callout sits on a solid dark plate:
+  - the countdown's ring name and blurb (the italic white subtitle is gone), drawn at the bottom so no start spot is covered;
+  - round banners, DRAW, OUT and KNOCKOUT.
+  - Big digits and the feed have a solid dark outline.
+  - Checked on Shell Halo (palest), Lotus Plates, Violet Halo and Glacier Plates (`l_27`, `l_29`, `cd_1`, `w_3`).
+- **Name tags.** Tags have a solid outline. All of them go once the shoving starts; your arrow stays, and there's no faint tag of your own any more.
+- **YOU.** The board, feed, banners and podium call you YOU (`w_3`, `p_36`). A couch match keeps names.
+- **The win moment.**
+  - YOU WIN THE ROUND!: a gold plate, confetti, a camera jolt and the fanfare (`w_3`).
+  - YOU WIN THE MATCH!: confetti on the podium and a new louder fanfare with a cheer, `sumo_champ` (`p_35`).
+- **Losing.** You hear a new soft falling phrase, `sumo_lose`, and the plate says how close you came: "YOU: 4TH, out 40.0 s before the end", or "SO CLOSE: YOU WERE 2ND …" (`l_27`). A lost match says "SO CLOSE: YOU had 2 of 3 rounds, one short" or your place; that line wasn't screenshotted.
+  - `tools/gen_sumo_audio.py` makes both new sounds; the existing files came out byte-identical.
+- **Home page overflow.**
+  - The page frame's scroll box is gone (the menu's FitBox scales a page that is too tall instead).
+  - The home page text is shorter, so it fits at full size: it needs 631 of 666 px.
+  - `tests/menu_fit_test.gd --fit-games=sumo` passes on every page.
+
+## Tests
+- `sumo_sim_test`: PASS (600 rings, 0 fallbacks, ladder rungs).
+- `proto_test`: 1235 checks, PASS.
+- `marble_test`: PASS.
+- `menu_fit_test` (sumo): PASS.
+- Windowed runs grepped: 0 SCRIPT ERRORs, 0 ERRORs, 0 leak lines. These were a 4-round quick match to the podium, a lost round, a won round, two screenshot runs, the menu and the fit test.
+
+## Still open
+- The ladder's labels read EASY / NORMAL / HARD BOTS, while the rungs are rookies / easy / normal (`SkillLadder.label`). The real bots are one step gentler than the label.
+- Whether the snugger rings and early bite feel too frantic in a party of 6-8: rounds there run shorter now (median 49 s with 5 marbles).

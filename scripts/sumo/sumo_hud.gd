@@ -168,7 +168,7 @@ class Overlay extends Control:
 	func _text(text: String, at: Vector2, px: int, col: Color, heavy := false, align := HORIZONTAL_ALIGNMENT_LEFT, width := -1.0, outline := 0) -> void:
 		var font := UiTheme.display_font() if heavy else UiTheme.bold_font()
 		if outline > 0:
-			draw_string_outline(font, at, text, align, width, px, outline, Color(0, 0, 0, 0.65 * col.a))
+			draw_string_outline(font, at, text, align, width, px, outline, Color(0.02, 0.025, 0.04, col.a))
 		draw_string(font, at, text, align, width, px, col)
 
 	func _big_text(text: String, at: Vector2, px: float, col: Color, alpha: float) -> void:
@@ -176,8 +176,32 @@ class Overlay extends Control:
 		var s := int(px)
 		var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, s).x
 		var p := at + Vector2(-w * 0.5, s * 0.35)
-		draw_string_outline(font, p, text, HORIZONTAL_ALIGNMENT_LEFT, -1, s, maxi(4, s / 9), Color(0, 0, 0, 0.7 * alpha))
+		draw_string_outline(font, p, text, HORIZONTAL_ALIGNMENT_LEFT, -1, s, maxi(6, s / 6), Color(0.02, 0.025, 0.04, alpha))
 		draw_string(font, p, text, HORIZONTAL_ALIGNMENT_LEFT, -1, s, Color(col, alpha))
+
+	## Lines of text on one solid dark plate, centred on `at` (the plate's
+	## middle): readable on the palest and the darkest ring alike. Each line
+	## is [text, px, colour, heavy]. `pop` scales the plate up as it lands.
+	func _plate(lines: Array, at: Vector2, alpha: float, edge := Color(1, 1, 1, 0.14), pop := 1.0) -> void:
+		if alpha <= 0.0:
+			return
+		var w := 0.0
+		var h := 0.0
+		for ln: Array in lines:
+			var px := int(float(ln[1]) * pop)
+			var font := UiTheme.display_font() if bool(ln[3]) else UiTheme.bold_font()
+			w = maxf(w, font.get_string_size(str(ln[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, px).x)
+			h += px * 1.18
+		var pad := Vector2(30, 16) * pop
+		var rect := Rect2(at - Vector2(w, h) * 0.5 - pad, Vector2(w, h) + pad * 2.0)
+		draw_style_box(UiTheme.box(Color(0.035, 0.04, 0.06, 0.96 * alpha), Color(edge, edge.a * alpha), 12, 2), rect)
+		var y := rect.position.y + pad.y
+		for ln: Array in lines:
+			var px := int(float(ln[1]) * pop)
+			var font := UiTheme.display_font() if bool(ln[3]) else UiTheme.bold_font()
+			y += px * 0.92
+			draw_string(font, Vector2(rect.position.x, y), str(ln[0]), HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, px, Color(ln[2], alpha))
+			y += px * 0.26
 
 	## Top centre: round, first to N, the ring's clock, who is still on.
 	func _draw_top(g: Node, sz: Vector2, phase: int) -> void:
@@ -256,13 +280,13 @@ class Overlay extends Control:
 				var parts := text.split("▸")
 				var font := UiTheme.bold_font()
 				var x := 22.0
-				_text(parts[0], Vector2(x, y), 17, Color(f[1], a), false, HORIZONTAL_ALIGNMENT_LEFT, -1, 4)
+				_text(parts[0], Vector2(x, y), 17, Color(f[1], a), false, HORIZONTAL_ALIGNMENT_LEFT, -1, 6)
 				x += font.get_string_size(parts[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x
-				_text("▸", Vector2(x, y), 17, Color(1, 1, 1, a), false, HORIZONTAL_ALIGNMENT_LEFT, -1, 4)
+				_text("▸", Vector2(x, y), 17, Color(1, 1, 1, a), false, HORIZONTAL_ALIGNMENT_LEFT, -1, 6)
 				x += font.get_string_size("▸", HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x
-				_text(parts[1], Vector2(x, y), 17, Color(col2, a), false, HORIZONTAL_ALIGNMENT_LEFT, -1, 4)
+				_text(parts[1], Vector2(x, y), 17, Color(col2, a), false, HORIZONTAL_ALIGNMENT_LEFT, -1, 6)
 			else:
-				_text(text, Vector2(22, y), 17, Color(f[1], a), false, HORIZONTAL_ALIGNMENT_LEFT, -1, 4)
+				_text(text, Vector2(22, y), 17, Color(f[1], a), false, HORIZONTAL_ALIGNMENT_LEFT, -1, 6)
 			y -= 26.0
 
 	func _draw_middle(g: Node, sz: Vector2, t: float, phase: int) -> void:
@@ -272,8 +296,9 @@ class Overlay extends Control:
 			if n >= 1 and n <= 3:
 				var k := fmod(float(g.phase_left), 1.0)
 				_big_text(str(n), centre, 130.0 * (1.0 + k * 0.25), UiTheme.TEXT, 1.0)
-			_big_text(g.arena.name.to_upper(), centre + Vector2(0, 92), 30.0, Color(SumoView.theme_of(g.arena).accent), 0.95)
-			_big_text(g.arena.blurb, centre + Vector2(0, 132), 18.0, UiTheme.TEXT, 0.85)
+			var accent := Color(SumoView.theme_of(g.arena).accent)
+			_plate([[g.arena.name.to_upper(), 30, accent.lightened(0.15), true], [g.arena.blurb, 19, UiTheme.TEXT, false]],
+				Vector2(sz.x * 0.5, sz.y - 70), 1.0, Color(accent, 0.5))
 		elif t - hud._go_at < GO_TIME and phase == SumoServer.Phase.FIGHT:
 			var k := (t - hud._go_at) / GO_TIME
 			_big_text("SHOVE!", centre, 116.0 * (1.0 + k * 0.4), GOLD, 1.0 - k)
@@ -281,14 +306,26 @@ class Overlay extends Control:
 			var age := t - hud._round_at
 			var a := clampf(age * 4.0, 0.0, 1.0)
 			var w: int = hud._round_winner
+			var pop := 1.0 + maxf(0.0, 0.25 - age) * 1.6
 			if w >= 0:
 				var col: Color = g.call("color_of", w)
 				var wins := int(g.roster.get(w, {}).get("wins", 0))
-				_big_text("%s TAKES THE ROUND" % str(g.call("name_of", w)).to_upper(), centre, 58.0 * (1.0 + maxf(0.0, 0.2 - age)), col.lightened(0.2), a)
-				_big_text("%d / %d" % [wins, int(g.setup.get("need", 5))], centre + Vector2(0, 66), 30.0, GOLD, a)
+				var need := int(g.setup.get("need", 5))
+				var lines: Array = []
+				if g.call("shown_name", w) == "YOU":
+					# The win moment: loud, gold, and confetti.
+					lines.append(["YOU WIN THE MATCH!" if hud._round_over else "YOU WIN THE ROUND!", 64, GOLD, true])
+					lines.append(["%d / %d rounds" % [wins, need], 26, UiTheme.TEXT, false])
+					_confetti(sz, age)
+				else:
+					lines.append(["%s TAKES THE ROUND" % str(g.call("name_of", w)).to_upper(), 54, col.lightened(0.25), true])
+					lines.append(["%d / %d rounds" % [wins, need], 26, GOLD, false])
+					var close: String = g.call("how_close")
+					if close != "":
+						lines.append([close, 22, UiTheme.TEXT, false])
+				_plate(lines, centre + Vector2(0, 20), a, Color(GOLD if g.call("shown_name", w) == "YOU" else col, 0.8), pop)
 			elif w == -1:
-				_big_text("DRAW", centre, 72.0, UiTheme.TEXT, a)
-				_big_text("nobody scores", centre + Vector2(0, 60), 24.0, UiTheme.MUTED, a)
+				_plate([["DRAW", 64, UiTheme.TEXT, true], ["nobody scores", 22, UiTheme.MUTED, false]], centre + Vector2(0, 20), a, Color(1, 1, 1, 0.3), pop)
 		var y := sz.y * 0.56
 		for b: Array in hud._bigs:
 			var age := t - float(b[2])
@@ -296,8 +333,9 @@ class Overlay extends Control:
 			if age > life:
 				continue
 			var a := clampf(minf(age * 6.0, (life - age) * 3.0), 0.0, 1.0)
-			_big_text(str(b[0]), Vector2(sz.x * 0.5, y), 46.0 * (1.0 + maxf(0.0, 0.15 - age) * 2.0), b[1], a)
-			y += 58.0
+			var bc: Color = b[1]
+			_plate([[str(b[0]), 42, bc.lightened(0.2), true]], Vector2(sz.x * 0.5, y), a, Color(bc, 0.7), 1.0 + maxf(0.0, 0.15 - age) * 2.0)
+			y += 76.0
 
 	## Bottom: the warm-up hint, or your dash meter.
 	func _draw_bottom(g: Node, sz: Vector2, phase: int) -> void:
@@ -319,8 +357,8 @@ class Overlay extends Control:
 			draw_style_box(UiTheme.box(UiTheme.HUD_PANEL, UiTheme.HUD_EDGE, 8, 1), rect)
 			draw_string(bold, Vector2(rect.position.x + 14, rect.position.y + 23), hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, UiTheme.TEXT)
 			return
-		if g.call("is_couch"):
-			return
+		if g.call("is_couch") or phase == SumoServer.Phase.COUNTDOWN:
+			return  # (the countdown's ring plate sits here)
 		var st: SumoPhysics.SumoState = g.call("state_of", lv.id)
 		if st == null or not st.alive():
 			return
@@ -349,6 +387,24 @@ class Overlay extends Control:
 				draw_line(p + d * r * 0.45, p + d * r, Color(col.lightened(0.4), 1.0 - k), 3.0 * (1.0 - k) + 1.0)
 			draw_circle(p, r * 0.3 * (1.0 - k), Color(1, 1, 1, 0.8 * (1.0 - k)))
 
+	## Gold and every marble colour raining down for a few seconds (you won).
+	func _confetti(sz: Vector2, age: float) -> void:
+		if age > 3.2:
+			return
+		var fade := clampf((3.2 - age) * 1.5, 0.0, 1.0)
+		for i in range(90):
+			var seed_x := fposmod(sin(i * 12.9898) * 43758.5453, 1.0)
+			var speed := 260.0 + 220.0 * fposmod(sin(i * 78.233) * 9631.17, 1.0)
+			var y := -30.0 + (age - 0.05 * (i % 7)) * speed
+			if y < -30.0 or y > sz.y + 20.0:
+				continue
+			var x := seed_x * sz.x + sin(age * 3.0 + i) * 26.0
+			var col: Color = SumoHud.GOLD if i % 3 == 0 else Player.COLORS[i % Player.COLORS.size()]
+			var spin := age * 6.0 + i
+			draw_set_transform(Vector2(x, y), spin, Vector2.ONE)
+			draw_rect(Rect2(-6, -3, 12, 6), Color(col, fade))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
 	## The match podium: the champion on top, then the table.
 	func _draw_podium(g: Node, sz: Vector2, t: float) -> void:
 		var rows: Array = hud._podium
@@ -357,13 +413,21 @@ class Overlay extends Control:
 		draw_rect(Rect2(Vector2.ZERO, sz), Color(0.02, 0.025, 0.04, 0.8 * a))
 		var champ: Array = rows[0]
 		var ccol: Color = Player.COLORS[clampi(int(champ[2]), 0, 7)]
-		_text("%s WINS THE MATCH" % str(champ[1]).to_upper(), Vector2(0, 100), 52, Color(ccol.lightened(0.2), a), true, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 10)
+		var you_won: bool = g.call("shown_name", int(champ[0])) == "YOU"
+		if you_won:
+			_text("YOU WIN THE MATCH!", Vector2(0, 100), 60, Color(SumoHud.GOLD, a), true, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 10)
+			_confetti(sz, age)
+		else:
+			_text("%s WINS THE MATCH" % str(champ[1]).to_upper(), Vector2(0, 100), 52, Color(ccol.lightened(0.2), a), true, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 10)
 		var rematch := "Rematch in %d" % ceili(float(g.phase_left))
 		if Party.active():
 			rematch += "  ·  " + ("REMATCH, or everyone BACK TO THE PARTY" if Net.is_host() else "or the party host takes everyone back")
 		elif Net.is_host():
 			rematch += "  ·  ENTER now"
-		_text(rematch, Vector2(0, 136), 17, Color(UiTheme.MUTED, a), false, HORIZONTAL_ALIGNMENT_CENTER, sz.x)
+		var line2: String = "" if you_won else g.call("match_close", rows)
+		if line2 != "":
+			_text(line2, Vector2(0, 140), 22, Color(UiTheme.TEXT, a), false, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 4)
+		_text(rematch, Vector2(0, 170 if line2 != "" else 136), 17, Color(UiTheme.MUTED, a), false, HORIZONTAL_ALIGNMENT_CENTER, sz.x)
 		var order := [1, 0, 2]
 		var heights := [110.0, 160.0, 80.0]
 		var bw := 170.0
@@ -390,7 +454,7 @@ class Overlay extends Control:
 				draw_circle(c + Vector2(-9, -10), 6.0, Color(1, 1, 1, 0.7 * rise))
 				if idx == 0:
 					draw_circle(c, 40.0 + 3.0 * sin(t * 4.0), Color(SumoHud.GOLD, 0.15 * rise))
-				_text(str(row[1]), Vector2(x - 20, c.y - 40), 19, Color(1, 1, 1, rise), false, HORIZONTAL_ALIGNMENT_CENTER, bw + 40)
+				_text(str(g.call("shown_name", int(row[0]), str(row[1]))), Vector2(x - 20, c.y - 40), 19, Color(1, 1, 1, rise), false, HORIZONTAL_ALIGNMENT_CENTER, bw + 40, 4)
 		var tx := sz.x * 0.5 - 300
 		var ty := base_y + 34.0
 		_text("ROUNDS", Vector2(tx + 300, ty), 12, UiTheme.MUTED, false, HORIZONTAL_ALIGNMENT_CENTER, 90)
@@ -404,7 +468,7 @@ class Overlay extends Control:
 			if g.call("is_local_id", int(row[0])):
 				draw_rect(Rect2(tx - 10, y - 20, 620, 27), Color(col, 0.18))
 			draw_circle(Vector2(tx + 10, y - 7), 7.0, col)
-			_text("%d.  %s%s" % [i + 1, str(row[1]), "  (bot)" if bool(row[3]) else ""], Vector2(tx + 28, y), 17, Color.WHITE)
+			_text("%d.  %s%s" % [i + 1, str(g.call("shown_name", int(row[0]), str(row[1]))), "  (bot)" if bool(row[3]) else ""], Vector2(tx + 28, y), 17, Color.WHITE)
 			_text(str(row[4]), Vector2(tx + 300, y), 17, SumoHud.GOLD, true, HORIZONTAL_ALIGNMENT_CENTER, 90)
 			_text(str(row[5]), Vector2(tx + 390, y), 17, UiTheme.TEXT, false, HORIZONTAL_ALIGNMENT_CENTER, 110)
 			_text(str(row[6]), Vector2(tx + 500, y), 17, UiTheme.TEXT, false, HORIZONTAL_ALIGNMENT_CENTER, 90)

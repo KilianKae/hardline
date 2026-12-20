@@ -25,7 +25,7 @@ extends RefCounted
 ## the edge, not too much ice). `problems()` lists what's wrong.
 
 ## Bump when a change would build different rings from the same seed.
-const VERSION := 2
+const VERSION := 3
 ## Tuning knobs (round 3: ice and plate rings ran shortest):
 ## ice widths are scaled by ICE_WIDTH, a ring may be at most ICE_MAX ice,
 ## and plates tilt by PLATE_AMP (radians, lo..hi) over PLATE_PERIOD (s).
@@ -36,10 +36,12 @@ const PLATE_PERIOD := Vector2(9.0, 12.5)
 const ATTEMPTS := 24
 static var debug := false
 static var why := {}
-## Size by marble count: 2-3 small, 4-5, 6-8 large.
-const SIZE_R := [10.4, 10.9, 12.3]
+## Size by marble count: 2-3 small, 4-5, 6-8 large. Snug enough that the
+## first shoves can already put someone out (and the marbles read big on
+## screen): round 4 cut these from 10.4, 10.9 and 12.3.
+const SIZE_R := [8.6, 9.4, 11.0]
 const SIZE_COUNTS := [[2, 3], [4, 5], [6, 7, 8]]
-const MIN_TILES := [68, 96, 124]
+const MIN_TILES := [48, 70, 100]
 ## Crumble end (s) by size; the warm grace before it.
 const END := [88.0, 90.0, 90.0]
 
@@ -144,7 +146,8 @@ static func crumble_share(cr: Dictionary, t: SumoArena.Tile, ring_r: float, max_
 			var w := 0.5 + 0.5 * cos(k * (a - ph))
 			return erode - 0.34 * w * clampf(t.dist / 3.0, 0.0, 1.0)
 		"spiral":
-			return 0.72 * erode + 0.28 * fposmod(k * (a - ph) / TAU, 1.0) * clampf(t.dist / 3.0, 0.0, 1.0)
+			# (The rim goes all round first; the sweep shows further in.)
+			return 0.8 * erode + 0.2 * fposmod(k * (a - ph) / TAU, 1.0) * clampf(t.dist / 3.0, 0.0, 1.0) * clampf(erode * 3.0, 0.0, 1.0)
 		"steps":
 			var m := int(cr.get("m", 4))
 			return floorf(erode * m * 0.999) / (m - 1) if m > 1 else erode
@@ -208,11 +211,11 @@ static func plan(seed_v: int, size: int, attempt := 0) -> Dictionary:
 			shape.r = r * 1.04
 		"donut":
 			shape.type = "round"
-			shape.hole = rng.randf_range(2.2, 3.4) + size * 0.3
+			shape.hole = rng.randf_range(2.0, 2.9) + size * 0.3
 			shape.r = r * 1.05
 		"bays":
 			shape.k = [3, 4, 5][rng.randi() % 3]
-			shape.bay = rng.randf_range(2.2, 3.0)
+			shape.bay = rng.randf_range(2.0, 2.7)
 			shape.r = r * 1.05
 	var hole := float(shape.get("hole", 0.0)) > 0.0
 	var mid := "none" if hole else _pick(rng, {"none": 2.5, "plates": 2.0, "table": 2.0, "bar": 1.4, "bumper": 1.0})
@@ -226,7 +229,7 @@ static func plan(seed_v: int, size: int, attempt := 0) -> Dictionary:
 				"period": rng.randf_range(PLATE_PERIOD.x, PLATE_PERIOD.y), "mode": "wave" if rng.randf() < 0.5 else "breathe",
 				"phase": rng.randf() * TAU}
 		"table":
-			var tr := rng.randf_range(2.8, 3.8)
+			var tr := rng.randf_range(2.6, 3.5)
 			p.table = {"r": tr, "spin": rng.randf_range(0.5, 0.82) * (1.0 if rng.randf() < 0.5 else -1.0),
 				"arms": 1 if rng.randf() < 0.6 else 2, "arm_spin": 0.0}
 			p.table.arm_spin = -signf(float(p.table.spin)) * rng.randf_range(0.9, 1.3)
@@ -270,7 +273,7 @@ static func plan(seed_v: int, size: int, attempt := 0) -> Dictionary:
 	var kinds := {"erode": 2.5, "petals": 2.0, "spiral": 1.6, "steps": 1.4,
 		"core": 1.2 if mid == "none" and not hole and str(p.get("ice", {}).get("type", "")) != "core" and bumpers.is_empty() else 0.0}
 	var cr := {"type": _pick(rng, kinds), "k": [3, 4, 5, 6][rng.randi() % 4], "phase": rng.randf() * TAU,
-		"grace": rng.randf_range(9.0, 12.0), "end": float(END[size]) + rng.randf_range(-3.0, 4.0),
+		"grace": rng.randf_range(6.5, 8.5), "end": float(END[size]) + rng.randf_range(-3.0, 4.0),
 		"noise": rng.randf_range(0.3, 0.6), "warn": SumoArena.WARN}
 	if sh == "lobes" or sh == "poly" or sh == "bays":
 		cr.k = int(shape.k)

@@ -170,11 +170,13 @@ func _entrants(config: String) -> Array:
 		"rung0-kid":
 			return [["human", "kid-keys"]] + _n_bots(2, SumoBot.ROOKIE)
 		"rung1-casual":
-			return [["human", "casual-keys"]] + _n_bots(3, 0)
+			return [["human", "casual-keys"]] + _n_bots(2, 0)
 		"rung1-good":
-			return [["human", "good-pad"]] + _n_bots(3, 0)
+			return [["human", "good-pad"]] + _n_bots(2, 0)
+		"rung2-casual":
+			return [["human", "casual-keys"]] + _n_bots(3, 1)
 		"rung2-good":
-			return [["human", "good-pad"]] + _n_bots(5, 1)
+			return [["human", "good-pad"]] + _n_bots(3, 1)
 		"duel-pad":
 			return [["human", "good-pad"], ["bot", 1]]
 		"full":
@@ -203,6 +205,8 @@ func _config(config: String) -> void:
 	var alive_time := {}
 	var by_feature := {}
 	var gen_ms: Array = []
+	var first_outs: Array = []
+	var first_hits: Array = []
 	for s in range(_from, _from + _seeds):
 		var t0 := Time.get_ticks_usec()
 		var a: SumoArena
@@ -243,13 +247,24 @@ func _config(config: String) -> void:
 		for i in range(who.size()):
 			if who[i][0] == "human":
 				sf += int(r.self_falls[i])
-		_rows.append("%d,%s,%s,%.1f,%s,%s,%s,%d,%.0f" % [s, a.name.replace(",", ""), " ".join(_features(a)), r.time, r.decider,
-			_label(who[r.winner]) if r.winner >= 0 else "draw", ";".join(r.outs.map(func(o: Array) -> String: return str(o[2]))), sf, gen_ms[-1]])
+		_rows.append("%d,%s,%s,%.1f,%s,%s,%s,%d,%.0f,%.1f,%.1f" % [s, a.name.replace(",", ""), " ".join(_features(a)), r.time, r.decider,
+			_label(who[r.winner]) if r.winner >= 0 else "draw", ";".join(r.outs.map(func(o: Array) -> String: return str(o[2]))), sf, gen_ms[-1],
+			r.first_out, r.first_hit])
+		first_outs.append(r.first_out)
+		first_hits.append(r.first_hit)
 	lens.sort()
 	gen_ms.sort()
 	var n := lens.size()
 	var in_band := lens.filter(func(x: float) -> bool: return x >= 60.0 and x <= 90.0).size()
 	var short := lens.filter(func(x: float) -> bool: return x < 40.0).size()
+	first_outs = first_outs.filter(func(x: float) -> bool: return x >= 0.0)
+	first_outs.sort()
+	first_hits.sort()
+	if not first_outs.is_empty():
+		var hit10 := first_hits.filter(func(x: float) -> bool: return x >= 0.0 and x <= 10.0).size()
+		print("  the start: first out at median %.1f s (p10 %.1f, p90 %.1f, by 30 s: %d%%); a human model's first hard knock by 10 s: %d%%" % [
+			first_outs[first_outs.size() / 2], first_outs[first_outs.size() / 10], first_outs[first_outs.size() * 9 / 10],
+			100 * first_outs.filter(func(x: float) -> bool: return x <= 30.0).size() / first_outs.size(), 100 * hit10 / maxi(1, first_hits.size())])
 	print("  round length: median %.1f s, p10 %.1f, p90 %.1f; 60-90 s: %d%%, under 40 s: %d%%" % [
 		lens[n / 2], lens[n / 10], lens[n * 9 / 10], 100 * in_band / n, 100 * short / n])
 	var total := 0
@@ -322,6 +337,9 @@ func _round(a: SumoArena, who: Array, seed_v: int) -> Dictionary:
 		self_falls.append(0)
 		alive.append(0.0)
 	var outs: Array = []
+	# The start's feel: when the first marble goes out, and when a human
+	# model first takes (or gives) a hard knock (s after the countdown).
+	var first_hit := -1.0
 	var rammed: Array = []
 	rammed.resize(n)
 	rammed.fill(false)
@@ -373,6 +391,8 @@ func _round(a: SumoArena, who: Array, seed_v: int) -> Dictionary:
 			rams.append((sts[i] as P.SumoState).ram > 0.0)
 		for h: Array in P.knock_all(states):
 			if float(h[2]) > 1.5:
+				if first_hit < 0.0 and (who[h[0]][0] == "human" or who[h[1]][0] == "human"):
+					first_hit = t - COUNTDOWN
 				hit_by[h[0]] = h[1]
 				hit_at[h[0]] = t
 				hit_by[h[1]] = h[0]
@@ -388,7 +408,9 @@ func _round(a: SumoArena, who: Array, seed_v: int) -> Dictionary:
 	var decider := "draw" if outs.is_empty() else str(outs[-1][2])
 	if left > 1:
 		decider = "timeout"
-	return {"time": t, "winner": winner, "outs": outs, "decider": decider, "self_falls": self_falls, "alive": alive}
+	var first_out := float(outs[0][1]) - COUNTDOWN if not outs.is_empty() else -1.0
+	return {"time": t, "winner": winner, "outs": outs, "decider": decider, "self_falls": self_falls, "alive": alive,
+		"first_out": first_out, "first_hit": first_hit}
 
 ## Start-spot fairness: identical normal bots, many rounds per ring; does
 ## any spot win more than chance would?

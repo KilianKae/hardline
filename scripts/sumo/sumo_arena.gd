@@ -22,6 +22,12 @@ const RING := 11.6
 const GRACE := 13.0
 const SHRINK_END := 82.0
 const WARN := 1.7
+## Generated rings: the outer BITE of the crumble (by share) goes in step
+## with time, so the rim is eaten early; the rest shrinks the standing area
+## evenly, as before round 4.
+const BITE := 0.35
+## ... at this share of the span per share of the crumble (under 1: faster than in step).
+const BITE_PACE := 0.75
 const DROP_G := 14.0
 const NOISE := 0.9
 const SPAWN_R := 7.0
@@ -236,9 +242,15 @@ func _build(p: Dictionary, s: int) -> void:
 	for t in tiles:
 		var f := clampf(SumoGen.crumble_share(cr, t, ring_r, max_depth), 0.0, 1.0)
 		if variant == GEN:
-			# The standing area shrinks evenly over the round (the rim's big
-			# outer rings go quickly, the middle lingers).
-			f = 1.0 - (1.0 - f) * (1.0 - f)
+			# The outer band goes early (round 4: by 20 s the ring has closed
+			# in on the start spots, so the first shoves can put someone
+			# out); the middle lingers for the last duels.
+			var bitten := BITE * BITE_PACE
+			if f < BITE:
+				f *= BITE_PACE
+			else:
+				var g := (f - BITE) / (1.0 - BITE)
+				f = bitten + (1.0 - bitten) * (1.0 - (1.0 - g) * (1.0 - g))
 		t.drop_at = grace + clampf(f, 0.0, 1.0) * span + rng.randf_range(-noise, noise) * span / ring_r
 		t.drop_at = clampf(t.drop_at, grace, end_time)
 	# Bumpers.

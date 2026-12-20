@@ -28,7 +28,7 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets")
 # Loudness slots (relative to SHOT_LUFS, the same scale as the other games).
 LOUD_SUMO = {
     "sumo_dash": -7.0, "sumo_ram": -3.0, "sumo_knock": -6.0, "sumo_boing": -6.0, "sumo_out": -5.0,
-    "sumo_go": -4.0, "sumo_round": -5.0, "sumo_win": -3.0,
+    "sumo_go": -4.0, "sumo_round": -5.0, "sumo_win": -3.0, "sumo_champ": -1.0, "sumo_lose": -6.0,
 }
 
 
@@ -96,6 +96,27 @@ def sumo_sfx():
         place(fin, ding(f, 0.6), t, 0.8)
     place(fin, brass((293.66, 440.0, 587.33, 880.0), 1.3, attack=0.03, tau=0.6, hold=0.4, bright=3000.0), 0.32, 0.7)
     s["sumo_win"] = fade_tail(fit(reverb(fin, 0.6, 0.35, 0.25, tail=0.4), L), 0.12)
+
+    # You won the match: a gong, a climbing run, a held major chord and a
+    # cheer swelling under it (round 4: the win moment).
+    L = 2.8
+    champ = zeros(L)
+    place(champ, layer((bell(196.0, 1.6, 0.7, 0.6), 1.0), (bell(392.0, 1.4, 0.5, 0.6), 0.6), (thump(0.6, 110.0, 60.0, 0.02, 0.12), 0.8)), 0.0, 0.8)
+    for t, f in ((0.10, 587.33), (0.18, 739.99), (0.26, 880.0), (0.34, 1174.66), (0.42, 1479.98)):
+        place(champ, ding(f, 0.7), t, 0.75)
+    place(champ, brass((293.66, 369.99, 440.0, 587.33, 880.0), 2.0, attack=0.04, tau=0.9, hold=0.9, bright=3400.0), 0.5, 0.8)
+    cheer = mul(nz(2.2, 2841, "bp", 1500.0, 0.8, attack=0.35, tau=0.9),
+                [0.75 + 0.25 * ga.math.sin(ga.TAU * 7.0 * i / ga.RATE) for i in range(int(2.2 * ga.RATE))])
+    place(champ, cheer, 0.45, 0.35)
+    s["sumo_champ"] = fade_tail(fit(reverb(champ, 0.6, 0.35, 0.25, tail=0.4), L), 0.2)
+
+    # You lost (the round or the match): a soft falling three-note sigh.
+    L = 1.2
+    lose = zeros(L)
+    for t, f in ((0.0, 440.0), (0.16, 369.99), (0.34, 293.66)):
+        place(lose, layer((bell(f, 0.7, 0.35, 0.5), 1.0), (osc(curve(0.6, [(0.0, f), (0.6, f * 0.97)]), shape="triangle"), 0.25)), t, 0.8)
+    place(lose, thump(0.4, 120.0, 70.0, 0.01, 0.1), 0.34, 0.4)
+    s["sumo_lose"] = fade_tail(fit(reverb(lose, 0.45, 0.4, 0.25, tail=0.3), L), 0.15)
 
     for k in list(s):
         s[k] = master_to(s[k], SHOT_LUFS + LOUD_SUMO[k])
