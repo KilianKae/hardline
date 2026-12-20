@@ -1992,7 +1992,7 @@ trick climbing between a President and a Scum) or with `--president`; it plays i
   a higher rank or passes. When everyone else has passed, the pile clears and the last player to
   play leads. Finishing order sets the ranks for the next round: President, Vice, Citizens,
   Vice-Scum, Scum. Before each later round the Scum hands their best 2 cards to the President, who
-  hands back any 2; the Vices swap 1. The Scum leads. A match is 5 rounds (3 or 7 in CUSTOM GAME);
+  hands back any 2; the Vices swap 1. The Scum leads. A QUICK GAME is 3 rounds, about 4 minutes (`PresConfig.QUICK_ROUNDS`; an explicit `--pres-rounds` wins); CUSTOM GAME picks 3, 5 or 7;
   ranks score 4/3/2/1/0 (Citizens 2).
 - **Dethroned** (on by default; CUSTOM GAME or `--pres-classic` turns it off): if anyone but the
   reigning President goes out first, the President drops their cards at once and finishes last.

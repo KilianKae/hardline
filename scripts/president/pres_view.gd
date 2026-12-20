@@ -160,6 +160,8 @@ func event(kind: int, seat: int, cards: Array, arg: int) -> void:
 			_feed_pass("You" if seat == game.my_seat else nm)
 		PresRound.Ev.CLEAR:
 			_sweep(seat)
+			if _hint.begins_with("Nothing in your hand"):
+				_hint_born = -10.0  # "passed for you" was about the trick that just ended
 			if seat == game.my_seat:
 				callout("YOUR LEAD", "play anything", PresArt.GOLD, 1.2, 34)
 		PresRound.Ev.OUT:
@@ -220,7 +222,8 @@ func event(kind: int, seat: int, cards: Array, arg: int) -> void:
 			_mood(seat, -2, 3.0)
 			_mood(arg, 2, 3.0)
 			Audio.flat("pres_cash", -4.0)
-			feed("%s gave %s %s" % ["You" if seat == game.my_seat else nm, "you" if arg == game.my_seat else game.seat_name(arg), PresCards.list_text(cards)], col)
+			feed("%s gave %s %s" % ["You" if seat == game.my_seat else nm, "you" if arg == game.my_seat else game.seat_name(arg), PresCards.list_text(cards)], col,
+				"%s → %s: %s" % ["You" if seat == game.my_seat else nm, "you" if arg == game.my_seat else game.seat_name(arg), _ranks(cards)])
 		PresServer.EV_GIFT:
 			var top := 0
 			for c in cards:
@@ -228,7 +231,8 @@ func event(kind: int, seat: int, cards: Array, arg: int) -> void:
 			var list: Array = GIFT_QUIPS_LOW if top <= 2 else (GIFT_QUIPS_HIGH if top >= 9 else GIFT_QUIPS_MID)
 			_showcase(seat, arg, cards, "A GIFT", "%s gives back %s.  %s" % [nm, PresCards.list_text(cards), list[_rng.randi_range(0, list.size() - 1)]], PresArt.GOLD)
 			Audio.flat("pres_gift", -5.0)
-			feed("%s gave %s back %s" % ["You" if seat == game.my_seat else nm, "you" if arg == game.my_seat else game.seat_name(arg), PresCards.list_text(cards)], col)
+			feed("%s gave %s back %s" % ["You" if seat == game.my_seat else nm, "you" if arg == game.my_seat else game.seat_name(arg), PresCards.list_text(cards)], col,
+				"%s → %s: %s back" % ["You" if seat == game.my_seat else nm, "you" if arg == game.my_seat else game.seat_name(arg), _ranks(cards)])
 		PresServer.EV_TIMEOUT:
 			_bubbles[seat] = ["TIME!", _t]
 			feed("%s ran out of time" % nm, UiTheme.ACCENT)
@@ -256,6 +260,12 @@ func event(kind: int, seat: int, cards: Array, arg: int) -> void:
 			Audio.flat("pres_deal", -4.0)
 		PresServer.EV_TAKEOVER:
 			feed("%s takes seat %d" % [nm, seat + 1] if arg == 0 else "A bot keeps %s's seat warm" % nm, col)
+
+## Cards as rank letters: "Q Q", "3 8".
+func _ranks(cards: Array) -> String:
+	var sorted := cards.duplicate()
+	sorted.sort()
+	return " ".join(PackedStringArray(sorted.map(func(c): return PresCards.RANK_NAMES[PresCards.rank(int(c))])))
 
 func _place(p: int) -> String:
 	match p:
@@ -289,7 +299,7 @@ func _on_play(seat: int, cards: Array, left: int) -> void:
 		pile.pop_front()
 	var nm: String = game.seat_name(seat)
 	var col: Color = game.seat_color(seat)
-	feed("%s: %s" % ["You" if seat == game.my_seat else nm, PresCards.play_text(cards)], col)
+	feed("%s: %s" % ["You" if seat == game.my_seat else nm, PresCards.play_text(cards)], col, "%s: %s" % ["You" if seat == game.my_seat else nm, _ranks(cards)])
 	if r == PresCards.TWO:
 		Audio.flat("pres_slam", -2.0, 0.04)
 		_shake = maxf(_shake, 0.5 + 0.2 * cards.size())
@@ -381,8 +391,10 @@ func callout(text: String, sub: String, col: Color, life := 1.8, size_px := 40, 
 	while _callouts.size() > 3:
 		_callouts.pop_front()
 
-func feed(text: String, col: Color) -> void:
-	_feed.append([text, col, _t, []])
+## short: the same line in fewer letters ("Wanda: Q Q"), for when the play
+## log is squeezed between seats.
+func feed(text: String, col: Color, short := "") -> void:
+	_feed.append([text, col, _t, [], short])
 	while _feed.size() > 7:
 		_feed.pop_front()
 
@@ -642,6 +654,9 @@ func _draw_feed() -> void:
 		var text := str(e[0])
 		var fs := 15
 		var tw := _bold.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		if tw > room and e.size() > 4 and str(e[4]) != "":
+			text = str(e[4])  # the short form reads better than a squeezed long one
+			tw = _bold.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 		while tw > room and fs > 12:
 			fs -= 1
 			tw = _bold.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
@@ -692,7 +707,8 @@ func _draw_pile() -> void:
 	var lc: int = game.lead_count()
 	if pile.is_empty() and game.phase == PresServer.Phase.PLAY:
 		var turn := int(game.table.get("turn", -1))
-		if turn >= 0 and _callouts.is_empty():
+		if turn >= 0 and _callouts.is_empty() and _sweeps.is_empty():
+			# (not while the last trick's cards are still sweeping across it)
 			var a := 0.35 + 0.15 * sin(_t * 3.0)
 			_text("You lead" if turn == game.my_seat else "%s leads" % game.seat_name(turn), pc + Vector2(-200, 8), 22, Color(1, 1, 1, a), true, HORIZONTAL_ALIGNMENT_CENTER, 400)
 	for i in range(pile.size()):
@@ -715,7 +731,9 @@ func _draw_pile() -> void:
 		_text(txt, pc + Vector2(-220, 104), 15, Color(1, 1, 1, 0.8), false, HORIZONTAL_ALIGNMENT_CENTER, 440, 4)
 		var need := "nothing beats a 2" if game.lead_rank() == PresCards.TWO else "beat it: %s higher than %s" % [PresCards.SET_WORDS[lc] if lc > 1 else "a single", PresCards.RANK_NAMES[game.lead_rank()]]
 		_text(need, pc + Vector2(-220, 124), 13, Color(PresArt.GOLD, 0.75), false, HORIZONTAL_ALIGNMENT_CENTER, 440, 3)
-	if game.phase == PresServer.Phase.PLAY:
+	if game.phase == PresServer.Phase.PLAY and _sweeps.is_empty():
+		# Hidden while a trick sweeps away: its dots would answer a trick
+		# that is already over (and contradict "passed for you").
 		_draw_ladder(pc + Vector2(0, 150), game.lead_rank() if lc > 0 else -1)
 	# Sweeps.
 	for i in range(_sweeps.size() - 1, -1, -1):
@@ -1258,12 +1276,17 @@ func _draw_results() -> void:
 			_text("%d pt%s  ·  %d× president" % [int(row[4]), "" if int(row[4]) == 1 else "s", int(row[5])], Vector2(x - 95, base + 24), 14, UiTheme.TEXT, false, HORIZONTAL_ALIGNMENT_CENTER, 190, 3)
 			var _r := role
 	# The rest.
-	var y := c.y + 178.0
+	# Two columns, so 8 seats still clear the quick-play line and REMATCH.
+	var two := _results.size() > 4
 	for i in range(3, _results.size()):
 		var row: Array = _results[i]
-		_text("%d. %s  ·  %d pt%s" % [i + 1, "YOU" if int(row[0]) == Net.local_id else str(row[1]), int(row[4]), "" if int(row[4]) == 1 else "s"], Vector2(0, y), 15, UiTheme.MUTED, false, HORIZONTAL_ALIGNMENT_CENTER, size.x, 3)
-		y += 20.0
-	var btn := Rect2(c.x - 130, size.y - 74, 260, 50)
+		var k := i - 3
+		var x := c.x + ((-130.0 if k % 2 == 0 else 130.0) if two else 0.0)
+		var y := c.y + 172.0 + (k / 2 if two else k) * 20.0
+		var mine: bool = int(row[0]) == Net.local_id
+		_text("%d. %s  ·  %d pt%s" % [i + 1, "YOU" if mine else str(row[1]), int(row[4]), "" if int(row[4]) == 1 else "s"], Vector2(x - 130, y), 15, PresArt.GOLD if mine else UiTheme.MUTED, mine, HORIZONTAL_ALIGNMENT_CENTER, 260, 3)
+	# The footer sits well clear of the bottom edge (it was 8 px off it).
+	var btn := Rect2(c.x - 130, size.y - 96, 260, 50)
 	_button("ready", btn, "REMATCH", "ENTER / A  ·  in %d s" % ceili(game.phase_left), PresArt.GOLD)
 	_text("A new match deals itself when the clock runs out  ·  ESC / START: %s" % Party.leave_label("leave").to_lower(), Vector2(0, btn.end.y + 22), 13, UiTheme.MUTED, false, HORIZONTAL_ALIGNMENT_CENTER, size.x, 3)
 	if PresConfig.quick and game.server != null:

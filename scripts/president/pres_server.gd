@@ -115,7 +115,7 @@ func _init(t: Node) -> void:
 		_rng.seed = PresConfig.seed
 	else:
 		_rng.randomize()
-	rounds = PresConfig.rounds
+	rounds = PresConfig.QUICK_ROUNDS if PresConfig.quick_match and not PresConfig.rounds_forced else PresConfig.rounds
 	seats = PresConfig.seats
 	turn_total = PresConfig.turn_seconds()
 	left = PresConfig.warmup if PresConfig.warmup >= 0.0 else WARMUP_TIME
@@ -848,6 +848,7 @@ func _results() -> void:
 		rows.append([r.id, r.name, r.color, r.bot, r.score, r.presidencies, r.role, PackedInt32Array(r.places), r.seat])
 		r.ready = false
 	Net.broadcast([Proto.PR_RESULTS, rows, true])
+	print("[pres-host] match over: %d round(s) in %.1f s from the table opening" % [round_no, (Time.get_ticks_msec() - _born) / 1000.0])
 	_report_ladder(rows)
 	_set_phase(Phase.RESULTS, RESULTS_TIME)
 	match_no += 1
