@@ -21,7 +21,7 @@ const WARMUP_SOLO := 0.5
 const JOIN_EXTEND := 6.0
 const INTRO_TIME := 2.2
 ## After the last event of a shot, before the next turn.
-const AFTER_SHOT := 1.1
+const AFTER_SHOT := 0.9
 const ROUND_OVER_TIME := 4.0
 const RESULTS_TIME := 14.0
 const FLOW_INTERVAL := 1.0
@@ -488,6 +488,7 @@ func _next_turn() -> void:
 	active = seat
 	turn += 1
 	turn_in_round += 1
+	sim.heat = ArcSim.heat_for(turn_in_round, _order.size())
 	_fired = false
 	var c := sim.cannon(seat)
 	aims[seat] = [c.angle, c.power, ArcSim.Shell.STANDARD]

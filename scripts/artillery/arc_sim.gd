@@ -99,12 +99,26 @@ const SPAWN_GAP := 170.0
 
 ## Sudden death: the flood's surface (y); NO_TIDE until it starts.
 const NO_TIDE := 100000.0
-const TIDE_START := 70.0
-const TIDE_RISE := 22.0
+const TIDE_START := 50.0
+const TIDE_RISE := 34.0
 ## Sudden death (the flood) once every cannon has had this many turns: a
 ## duel gets longer to settle it with shells (two players need about 3 hits
 ## each at a person's hit rate), a crowd less (shells land on more people).
-const FLOOD_AFTER := [7, 7, 7, 6, 5, 5, 4, 4, 4]
+const FLOOD_AFTER := [6, 6, 6, 3, 3, 3, 3, 2, 2]
+
+## Shells hit harder as a round goes on: from lap HEAT_FROM + 1, every lap
+## adds HEAT_STEP to blast damage (up to HEAT_MAX; SHOT_MAX still caps one
+## shot). Long rounds with a crowd end sooner, and late hits are louder.
+const HEAT_FROM := 0
+const HEAT_STEP := 0.15
+const HEAT_MAX := 1.6
+## Blast damage multiplier for this turn (the host sets it with heat_for).
+var heat := 1.0
+
+## The multiplier on the `turn`-th turn of a round (1-based), n cannons.
+static func heat_for(turn: int, n: int) -> float:
+	var lap := (maxi(turn, 1) - 1) / maxi(n, 1)
+	return minf(HEAT_MAX, 1.0 + HEAT_STEP * maxi(0, lap - HEAT_FROM))
 
 ## Turns in a round before the flood starts, for n cannons.
 static func flood_turns(n: int) -> int:
@@ -587,7 +601,7 @@ func _blast(t: float, at: Vector2, kind: int, shooter: int, early: bool) -> void
 		var d := at.distance_to(c.center())
 		if d >= reach:
 			continue
-		var dmg := int(round(maxd * clampf(1.0 - d / reach, 0.0, 1.0) * 0.85 + maxd * 0.15))
+		var dmg := int(round(maxd * heat * (clampf(1.0 - d / reach, 0.0, 1.0) * 0.85 + 0.15)))
 		_hurt(t + 0.02, c, dmg, shooter, at)
 	# The ground settled: anyone left hanging drops.
 	for c in cannons:
@@ -666,5 +680,6 @@ func clone() -> ArcSim:
 	s.top = top.duplicate()
 	s.wind = wind
 	s.tide = tide
+	s.heat = heat
 	s.load_rows(cannon_rows())
 	return s

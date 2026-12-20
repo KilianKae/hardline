@@ -24,7 +24,9 @@ const PATH := "user://artillery.cfg"
 
 static var bots := 3
 static var skill := 1
-static var wins := 3
+## Round wins that take a match: 2 by default (a 3-cannon match is about
+## 3 rounds, 3-4 minutes); custom games go up to 5.
+static var wins := 2
 static var timer := 20
 ## Pass-the-pad players on this machine (1: just you).
 static var hotseat := 1

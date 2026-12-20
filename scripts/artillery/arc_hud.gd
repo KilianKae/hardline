@@ -334,6 +334,8 @@ class Canvas extends Control:
 		var r := Rect2(x, y, 262, 34 + seats.size() * h)
 		_panel(r, 0.9)
 		_text("ROUND %d  ·  FIRST TO %d" % [g.round, g.need], Vector2(x + 12, y + 22), 14, UiTheme.MUTED)
+		if v.sim.heat > 1.01:
+			_text("×%.2f DMG" % v.sim.heat, Vector2(x + 12, y + 22), 14, Color("#ffb35a"), true, HORIZONTAL_ALIGNMENT_RIGHT, r.size.x - 24.0, 4)
 		var yy := y + 30.0
 		for seat: int in seats:
 			var l: ArcView.Look = v.looks.get(seat)
