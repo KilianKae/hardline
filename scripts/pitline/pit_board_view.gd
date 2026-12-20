@@ -18,6 +18,7 @@ const TRAY_Y := -0.034
 const INK_PX := 4000.0  # pixels per metre (4 per mm)
 const ENAMEL := Color("#9e2b25")
 const CREAM := Color("#f3e6c8")
+const NEXT_COL := Color("#2ad4ff")
 
 static var _wall_meshes := {}
 static var _ink := {}
@@ -31,6 +32,7 @@ var _box: Node3D
 var _knob_roll: Node3D
 var _knob_pitch: Node3D
 var _hold_ring: MeshInstance3D
+var _next_ring: MeshInstance3D
 var _ghosts := {}  # id -> MeshInstance3D
 var _spin := Basis.IDENTITY
 var _rng := RandomNumberGenerator.new()
@@ -79,6 +81,26 @@ func build(m: PitMaze, ball_color: Color) -> void:
 	_hold_ring.material_override = hm
 	_hold_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	board.add_child(_hold_ring)
+	# Where to go next: a bright ring pulsing over the next checkpoint's
+	# badge, then over the cup.
+	_next_ring = MeshInstance3D.new()
+	var nt := TorusMesh.new()
+	nt.inner_radius = 0.0093
+	nt.outer_radius = 0.0125
+	nt.rings = 40
+	nt.ring_segments = 8
+	_next_ring.mesh = nt
+	var nm := StandardMaterial3D.new()
+	nm.albedo_color = Color(NEXT_COL, 0.95)
+	nm.emission_enabled = true
+	nm.emission = NEXT_COL
+	nm.emission_energy_multiplier = 2.2
+	nm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	nm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_next_ring.material_override = nm
+	_next_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_next_ring.visible = false
+	board.add_child(_next_ring)
 	var probe := ReflectionProbe.new()
 	probe.size = Vector3(PitMaze.W + 0.3, 0.3, PitMaze.H + 0.3)
 	probe.origin_offset = Vector3(0, 0.05, 0)
@@ -301,6 +323,13 @@ func sync(sim: PitSim, delta: float, rivals: Array) -> void:
 			_spin = Basis(axis, v.length() / PitSim.BALL_R * delta) * _spin
 			_spin = _spin.orthonormalized()
 		ball.basis = _spin
+		_next_ring.visible = sim.state != PitSim.State.DONE
+		if _next_ring.visible:
+			var cup := sim.cp >= maze.checkpoints.size()
+			var at := maze.goal if cup else maze.checkpoints[sim.cp]
+			var q := (1.35 if cup else 1.0) * (1.0 + 0.12 * sin(_t * 5.0))
+			_next_ring.position = Vector3(at.x, 0.0007, at.y)
+			_next_ring.scale = Vector3(q, 0.25, q)
 		_hold_ring.visible = sim.state == PitSim.State.HOLD and sim.hold_left > 0.0
 		if _hold_ring.visible:
 			var p := 1.0 + 0.15 * sin(_t * 12.0)

@@ -90,6 +90,10 @@ func _exit_tree() -> void:
 	Lan.game_tag = ""
 	Lan.game_map = ""
 	Net.set_dispatch(false)
+	_stop_roll_audio()
+
+## The rolling loops let go of their stream (a quit mid-roll left it in use).
+func _stop_roll_audio() -> void:
 	for p in _roll_players:
 		p.stop()
 		p.stream = null
@@ -204,12 +208,38 @@ func _build_views() -> void:
 func _make_camera(lv: PitLocal) -> Camera3D:
 	var cam := Camera3D.new()
 	cam.fov = 34.0 if not is_split() else 38.0
-	var at := Vector3(lv.slot * BOARD_SPACING, 0.0, 0.0)
-	var eye := at + (Vector3(0.0, 0.47, 0.37) if locals.size() != 2 else Vector3(0.0, 0.62, 0.36))
-	cam.position = eye
-	cam.basis = Basis.looking_at(at + Vector3(0, -0.01, 0.012) - eye)
 	lv.camera = cam
+	_frame_camera(lv, 16.0 / 9.0)
 	return cam
+
+## The box, its frame and both knobs (board metres, around the board centre):
+## the camera keeps all of it in view.
+const VIEW_LO := Vector3(-0.21, -0.05, -0.17)
+const VIEW_HI := Vector3(0.232, 0.024, 0.195)
+
+## Places a player's camera for a view of `aspect` (width / height): the
+## usual angle and distance, pulled back if a narrow pane (two players side
+## by side) would cut off the frame or the right-hand knob.
+func _frame_camera(lv: PitLocal, aspect: float) -> void:
+	var cam := lv.camera
+	var at := Vector3(lv.slot * BOARD_SPACING, 0.0, 0.0)
+	var off := Vector3(0.0, 0.47, 0.37) if locals.size() != 2 else Vector3(0.0, 0.62, 0.36)
+	var look := at + Vector3((VIEW_LO.x + VIEW_HI.x) * 0.5, -0.01, 0.012)
+	var dist := off.length()
+	var dir := off / dist
+	var basis := Basis.looking_at(-dir)
+	var ty := tan(deg_to_rad(cam.fov) * 0.5) * 0.94
+	var tx := ty * aspect
+	var need := dist
+	for i in range(8):
+		var p := Vector3(VIEW_HI.x if i & 1 else VIEW_LO.x, VIEW_HI.y if i & 2 else VIEW_LO.y, VIEW_HI.z if i & 4 else VIEW_LO.z) + at - look
+		# Camera space: right, up, and depth along the view.
+		var x := p.dot(basis.x)
+		var y := p.dot(basis.y)
+		var z := -p.dot(basis.z)
+		need = maxf(need, maxf(absf(x) / tx, absf(y) / ty) - z)
+	cam.position = look + dir * need
+	cam.basis = basis
 
 static func pane_rects(n: int, sz: Vector2) -> Array[Rect2]:
 	var g := 3.0
@@ -233,6 +263,8 @@ func _layout_panes() -> void:
 		cont.size = rects[i].size
 		var canvas: Control = _panes[i][2]
 		canvas.size = rects[i].size
+		if i < locals.size() and rects[i].size.y > 0.0:
+			_frame_camera(locals[i], rects[i].size.x / rects[i].size.y)
 
 # --- Simulation -----------------------------------------------------------------------
 
@@ -647,6 +679,7 @@ func _quit_summary() -> void:
 		print("[pit-local] P%d %s id %d cp %d falls %d state %d progress %.2f" % [lv.slot + 1, lv.device, lv.id, lv.sim.cp, lv.sim.falls, lv.sim.state, lv.sim.progress()])
 	if server != null:
 		print("[pit-host-summary] " + server.summary())
+	_stop_roll_audio()
 	Audio.quit_game()
 
 func _notification(what: int) -> void:

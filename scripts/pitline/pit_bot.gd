@@ -7,7 +7,7 @@ extends RefCounted
 ## board's lag by steering on where the ball will be, not where it is.
 ## Skill changes its speed, its reaction time and how steady its hands are.
 
-const SPEED := [0.075, 0.11, 0.17]
+const SPEED := [0.05, 0.075, 0.17]
 const REACT := [0.11, 0.06, 0.025]
 const NOISE := [0.22, 0.1, 0.035]
 const LEAD := [0.08, 0.13, 0.13]
@@ -54,13 +54,15 @@ func drive(dt: float) -> Vector2:
 	var vmax: float = SPEED[skill] * care
 	# Where the ball will be once the board has followed (the knobs lag).
 	var g := PitSim.local_gravity(sim.tilt)
-	var a_now := Vector2(g.x, g.z) * PitSim.ROLL
+	var a_now := Vector2(g.x, g.z) * PitSim.ROLL - sim.vel * PitSim.AIR
 	var lead: float = LEAD[skill]
 	var v_soon := sim.vel + a_now * lead
 	var p_soon := sim.pos + sim.vel * lead + a_now * (0.5 * lead * lead)
 	var to := target - p_soon
 	var want := to.normalized() * minf(vmax, to.length() * 6.0 + 0.02) if to.length() > 0.0005 else Vector2.ZERO
-	var a := (want - v_soon) * GAIN
+	# Close the speed gap, plus the lean that holds the wanted speed against
+	# the rolling drag.
+	var a := (want - v_soon) * GAIN + want * PitSim.AIR
 	var amax := PitSim.ROLL * PitSim.G * sin(PitSim.MAX_TILT)
 	a = a.limit_length(amax)
 	if _rng.randf() < 0.3:

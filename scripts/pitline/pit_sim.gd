@@ -13,7 +13,8 @@ extends RefCounted
 ## The ball (a 12.7 mm steel bearing, rolling without slipping):
 ## - On the board it accelerates at 5/7 · g · sin θ along the slope (a solid
 ##   sphere's rolling inertia takes 2/7), slowed by rolling resistance
-##   (C_RR · g, which also holds it still on a nearly level board) and air.
+##   (C_RR · g, which also holds it still on a nearly level board) and a
+##   rolling drag AIR · v (an arcade touch: let go and it settles).
 ## - Walls are 12.5 mm cells; the ball bounces off with restitution WALL_E
 ##   and loses a little sliding speed along the wall.
 ## - Over a hole its contact point leaves the floor and it rests on the rim's
@@ -38,7 +39,10 @@ const TILT_RATE := 0.36
 const TILT_ACCEL := 3.6
 const TILT_GAIN := 14.0
 const C_RR := 0.0042
-const AIR := 0.06
+## Rolling drag (1/s): once the board is level the ball settles within
+## about a second, so letting go stops it (a static var so the feel test can
+## try other values).
+static var AIR := 1.8
 const WALL_E := 0.42
 const WALL_SLIDE := 0.9
 const RIM_E := 0.22
@@ -49,6 +53,9 @@ const HOLD_TIME := 0.55
 ## A rival's checkpoint jolts the board: a kick of this speed (m/s).
 const JOLT := 0.03
 const JOLT_TIME := 0.35
+const JOLT_TRIES := 8
+const JOLT_LOOK := 0.8
+const JOLT_CLEAR := 0.03
 
 var maze: PitMaze
 var state := State.HOLD
@@ -336,11 +343,50 @@ func _walls() -> void:
 				tangent *= WALL_SLIDE
 			vel = tangent - push * vn * WALL_E
 
-## A rival passed a checkpoint: the table shakes (a small random kick).
+## A rival passed a checkpoint: the table shakes and the ball gets a small
+## kick. Fair: the kick never points at a hole within JOLT_CLEAR, and never
+## rolls the ball into one by itself (looking JOLT_LOOK ahead with the knobs
+## held as they are); if every way would, or it is going in anyway, the
+## board only shakes.
 func jolt() -> void:
 	shake = JOLT_TIME
-	if state == State.ROLL:
-		vel += Vector2.from_angle(_rng.randf() * TAU) * JOLT
+	if state != State.ROLL:
+		return
+	# Never toward a hole close by, nor one it would roll into.
+	var near := Vector2.ZERO
+	var best := JOLT_CLEAR
+	for h in range(maze.holes.size() - 1):
+		var d := pos.distance_to(maze.holes[h])
+		if d < best:
+			best = d
+			near = (maze.holes[h] - pos).normalized()
+	var a0 := _rng.randf() * TAU
+	for i in range(JOLT_TRIES):
+		var kick := Vector2.from_angle(a0 + i * TAU / JOLT_TRIES) * JOLT
+		if kick.dot(near) <= 0.0 and not _sinks_with(kick):
+			vel += kick
+			return
+
+## Whether the ball, given `kick` now and the knobs held, drops within
+## JOLT_LOOK (a throwaway copy: this board is untouched).
+func _sinks_with(kick: Vector2) -> bool:
+	var t := PitSim.new(maze)
+	t.state = State.ROLL
+	t.pos = pos
+	t.vel = vel + kick
+	t.y = y
+	t.vy = vy
+	t.tilt = tilt
+	t.tilt_v = tilt_v
+	t.input = input
+	t.cp = cp
+	for i in range(int(JOLT_LOOK / STEP)):
+		t.step(STEP)
+		if t.state != State.ROLL:
+			return true
+		if t.vel == Vector2.ZERO and t.rim_depth == 0.0:
+			return false  # at rest on the floor: the kick has died out
+	return false
 
 ## Host told us our claim did not hold: back to checkpoint `to` (0 = start).
 func put_back(to: int) -> void:
