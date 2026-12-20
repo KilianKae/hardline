@@ -567,7 +567,8 @@ the shooter's colour (`scripts/ui/gunfire_indicator.gd`).
   the same from beside the far pad of a teleporter next to the player, charged like a hop; not
   through a wall),
   a per-weapon rate bucket (bursts included), the magazine and, for the sniper, a charge it saw in
-  the STATE flags; it records the shot (time, origin, angles, unused pellets, damage multiplier)
+  the STATE flags (timed by the STATEs' sequence numbers, so late or out-of-order states at high
+  ping don't shorten it); it records the shot (time, origin, angles, unused pellets, damage multiplier)
   and relays SHOT_FX so every peer draws the bullets. The owner steps its bullets every physics
   frame against walls, crates and the players it renders (teammates excluded) and reports each
   hit: HIT `[life, shot, pellet, kind (player/prop), target, position]`. The host accepts it only

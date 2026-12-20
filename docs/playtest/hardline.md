@@ -196,14 +196,31 @@ hop's state, so the host still had the player on the near pad.
 - Pass 1: 7/8 ok. ffa-sim150 failed during a 1 fps host stall (load 15, from other sessions):
   shots expired after 2-4 s, plus sniper-charge rejections.
 - Pass 2: 7/8 ok. koth-sim250 refused one `sniper fired without a charge` at a steady 141 fps.
-  That is a new, real edge: the charge check reads the STATE flags (CHARGE_RECENT 0.5 s), and at
-  250 ms with ±60 ms jitter and 8 % loss the charging states can be lost or arrive after the
-  shot. Not fixed yet.
+  That was a real edge: the host timed the charge by when the charged states *arrived*. At
+  250 ms with ±60 ms jitter the first ones come late or out of order (and get dropped), and the
+  reliable shot overtakes the last ones, so a full 0.35 s charge could look shorter than the
+  0.14 s the check wants. Fixed in round 3c.
+
+## Round 3c: sniper charge at high ping
+
+The host now times the charge in the client's time: the span of the charged STATEs' sequence
+numbers (sent 30 a second). An out-of-order charged state can move the start back up to 4
+states (`CHARGE_LATE_STATES`), and up to 0.12 s since the last charged state counts as still
+in flight (`CHARGE_TAIL`). The cheat margin stays what it was: one charged state followed by an
+instant shot is refused. An honest 0.35 s charge now fails only if more than 5 of its ~10
+charging states never arrive. `arsenal_test` adds both cases: a jittery charge (0.03 s by
+arrival) is accepted, a single charged state is refused. Arena 21/21, Reactor 23/23.
+
+`net --jobs=1` on 4457e4e, three passes (load 4-19 from other sessions):
+- Pass 1: 8/8 ok, rejected=0 everywhere.
+- Pass 2: the first 6 runs were ok with rejected=0. Then the Mac slept (lid; `pmset` shows the
+  wake at 16:43) during koth-sim150 and koth-sim250: all four processes froze together, and the
+  240 s watchdog only woke after 542 s. Those two runs never ran, so this pass counts neither way.
+- Pass 3: 8/8 ok, rejected=0 everywhere.
+`proto`, `fuzz` and `leave` passed on the same commit.
 
 ## Still to check
 
-- Sniper charge at high ping (above): count a charge seen in any state of the last
-  CHARGE_RECENT + jitter, or have the SHOT carry its charge time. Then `net` twice clean.
 - By hand: movement/aim/dash feel; whether the ladder's pace suits real newcomers (easy start,
   a win up, two losses down); overtime callout drama; the death card's "SO CLOSE"; the party
   hint on the results screen.
