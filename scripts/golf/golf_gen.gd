@@ -6,7 +6,8 @@ extends RefCounted
 ##
 ## A hole is a route of straight legs (straight or a narrow alley, dogleg,
 ## zigzag, hairpin, a staircase, split lanes, an open green, a round bowl,
-## a diagonal run, or two pads joined by pipes),
+## a kidney of round pools, a funnel or trumpet, a diagonal run, or two pads
+## joined by pipes),
 ## then set pieces in the legs' free stretches: pinwheels, sliding gates,
 ## post slaloms, bumpers, islands, bunkers, side ponds, a lagoon with a
 ## kicker and a dry plank, humps, ramps, sidehills, a pipe across a
@@ -19,7 +20,8 @@ extends RefCounted
 ## and reaches clients from the host.
 
 ## Bump when a change here makes a seed lay out a different hole.
-const VERSION := 3  # 2: corner squares kept clear of set pieces; 3: stairs and bowl footprints, alleys, wider width ranges
+const VERSION := 4  # 2: corner squares kept clear of set pieces; 3: stairs and bowl footprints, alleys, wider width ranges;
+## 4: kidney (round pools) and funnel footprints, shorter compact par 2s, plain names by shape
 
 ## Where greens may go in the 1000 x 620 frame.
 const FX0 := 50.0
@@ -36,7 +38,7 @@ const THEMES := {
 		"block": "#c98b52",
 		"mix": {"spinner": 3, "gates": 4, "slalom": 2, "bumpers": 2, "island": 2, "bunker": 2, "pond": 4,
 			"lagoon": 4, "hump": 2, "ramp": 2, "sidehill": 2},
-		"shapes": {"straight": 2, "dogleg": 3, "zigzag": 2, "hairpin": 2, "split": 2, "open": 1, "diagonal": 2, "pipes": 2, "stairs": 2, "bowl": 1},
+		"shapes": {"straight": 2, "dogleg": 3, "zigzag": 2, "hairpin": 2, "split": 2, "open": 1, "diagonal": 2, "pipes": 2, "stairs": 2, "bowl": 1, "kidney": 3, "funnel": 2},
 		"corner_sand": 0.35, "water_back": 0.35,
 	},
 	"neon": {
@@ -46,7 +48,7 @@ const THEMES := {
 		"block": "#7a4fd6",
 		"mix": {"spinner": 5, "gates": 4, "slalom": 3, "bumpers": 5, "island": 2, "bunker": 1, "pond": 1,
 			"lagoon": 1, "hump": 1, "ramp": 1, "sidehill": 1},
-		"shapes": {"straight": 2, "dogleg": 3, "zigzag": 3, "hairpin": 2, "split": 2, "open": 3, "diagonal": 2, "pipes": 2, "stairs": 2, "bowl": 2},
+		"shapes": {"straight": 2, "dogleg": 3, "zigzag": 3, "hairpin": 2, "split": 2, "open": 3, "diagonal": 2, "pipes": 2, "stairs": 2, "bowl": 2, "kidney": 3, "funnel": 2},
 		"corner_sand": 0.1, "water_back": 0.15,
 	},
 	"dunes": {
@@ -56,7 +58,7 @@ const THEMES := {
 		"block": "#a0522d",
 		"mix": {"spinner": 1, "gates": 1, "slalom": 2, "bumpers": 1, "island": 2, "bunker": 5, "pond": 1,
 			"lagoon": 1, "hump": 4, "ramp": 3, "sidehill": 4},
-		"shapes": {"straight": 2, "dogleg": 3, "zigzag": 3, "hairpin": 1, "split": 2, "open": 2, "diagonal": 3, "pipes": 1, "stairs": 2, "bowl": 2},
+		"shapes": {"straight": 2, "dogleg": 3, "zigzag": 3, "hairpin": 1, "split": 2, "open": 2, "diagonal": 3, "pipes": 1, "stairs": 2, "bowl": 2, "kidney": 3, "funnel": 2},
 		"corner_sand": 0.7, "water_back": 0.15,
 	},
 	"frost": {
@@ -66,7 +68,7 @@ const THEMES := {
 		"block": "#7d97ad",
 		"mix": {"spinner": 2, "gates": 2, "slalom": 4, "bumpers": 2, "island": 3, "bunker": 2, "pond": 3,
 			"lagoon": 2, "hump": 2, "ramp": 3, "sidehill": 2},
-		"shapes": {"straight": 2, "dogleg": 3, "zigzag": 2, "hairpin": 3, "split": 2, "open": 1, "diagonal": 2, "pipes": 3, "stairs": 3, "bowl": 1},
+		"shapes": {"straight": 2, "dogleg": 3, "zigzag": 2, "hairpin": 3, "split": 2, "open": 1, "diagonal": 2, "pipes": 3, "stairs": 3, "bowl": 1, "kidney": 3, "funnel": 2},
 		"corner_sand": 0.3, "water_back": 0.3,
 	},
 	"ruins": {
@@ -77,7 +79,7 @@ const THEMES := {
 		"block": "#8a8170",
 		"mix": {"spinner": 3, "gates": 2, "slalom": 2, "bumpers": 2, "island": 4, "bunker": 2, "pond": 3,
 			"lagoon": 3, "hump": 2, "ramp": 2, "sidehill": 2},
-		"shapes": {"straight": 1, "dogleg": 3, "zigzag": 2, "hairpin": 3, "split": 3, "open": 2, "diagonal": 2, "pipes": 3, "stairs": 3, "bowl": 2},
+		"shapes": {"straight": 1, "dogleg": 3, "zigzag": 2, "hairpin": 3, "split": 3, "open": 2, "diagonal": 2, "pipes": 3, "stairs": 3, "bowl": 2, "kidney": 3, "funnel": 2},
 		"corner_sand": 0.3, "water_back": 0.25,
 	},
 }
@@ -119,6 +121,23 @@ const HINTS := {
 	"water_back": "Don't run it past: water behind the cup.",
 	"split": "The narrow lane is quicker.",
 	"plain": "Line it up and roll it in.",
+}
+
+## A hole with no defining piece is named after its shape (audit 4: a
+## staircase was called "Straight Shot").
+const SHAPE_NAMES := {
+	"straight": ["Straight Shot", "The Runway", "Easy Does It", "Bowling Alley"],
+	"dogleg": ["Dogleg", "The Corner", "Elbow Room", "Round the Bend"],
+	"zigzag": ["Zigzag", "S-Bend", "Switchback", "The Snake"],
+	"hairpin": ["Hairpin", "U-Turn", "Back Again", "Round Trip"],
+	"stairs": ["The Stairs", "Step Down", "Staircase", "Stepping Stones"],
+	"bowl": ["The Bowl", "Saucer", "Round the Rim", "Dish"],
+	"open": ["The Plaza", "Open Green", "Wide Open"],
+	"diagonal": ["Cross Country", "Corner to Corner", "The Long Diagonal"],
+	"kidney": ["Meander", "Kidney Bean", "Rock Pools", "String of Pearls"],
+	"funnel": ["The Funnel", "Bottleneck", "Trumpet", "Narrowing"],
+	"split": ["Two Lanes", "The Narrows"],
+	"pipes": ["The Pipes", "Down the Drain"],
 }
 
 ## Which piece names the hole, most telling first.
@@ -227,6 +246,8 @@ static func make(course_seed: int, index: int, attempt: int, theme_id: String, w
 		"pipes": _pipes(g)
 		"stairs": _stairs(g)
 		"bowl": _bowl(g)
+		"kidney": _kidney(g)
+		"funnel": _funnel(g)
 	_place_tee_and_cup(g)
 	_add_features(g, shape)
 	var d: Dictionary = g.d
@@ -239,7 +260,7 @@ static func make(course_seed: int, index: int, attempt: int, theme_id: String, w
 			break
 	if main == "bumpers" and ((d as Dictionary).get("bumpers", []) as Array).size() < 3:
 		main = "bumper"
-	d["name"] = _name(rng, main, taken)
+	d["name"] = _name(rng, main, taken, SHAPE_NAMES.get(shape, NAMES.plain) if main == "plain" else [])
 	var hints: Array = []
 	var ordered: Array = []
 	for f: String in NAME_ORDER:
@@ -286,8 +307,8 @@ static func _pick_shape(g: Dictionary) -> String:
 			w["stairs"] = float(w.get("stairs", 1)) * 1.5
 	return _pick(rng, w)
 
-static func _name(rng: RandomNumberGenerator, feat: String, taken: Array) -> String:
-	var list: Array = NAMES.get(feat, NAMES.plain)
+static func _name(rng: RandomNumberGenerator, feat: String, taken: Array, own: Array = []) -> String:
+	var list: Array = own if not own.is_empty() else NAMES.get(feat, NAMES.plain)
 	var k := rng.randi() % list.size()
 	for i in range(list.size()):
 		var nm: String = list[(k + i) % list.size()]
@@ -316,7 +337,7 @@ static func _mirror(g: Dictionary, legs: Array, fx: bool, fy: bool) -> Array:
 		out.append([a, b, l[2]])
 	return out
 
-static func _set_legs(g: Dictionary, raw: Array) -> void:
+static func _set_legs(g: Dictionary, raw: Array, felt := true) -> void:
 	var rng: RandomNumberGenerator = g.rng
 	raw = _mirror(g, raw, rng.randf() < 0.5, rng.randf() < 0.5)
 	for i in range(raw.size()):
@@ -329,7 +350,8 @@ static func _set_legs(g: Dictionary, raw: Array) -> void:
 		if i < raw.size() - 1:
 			leg.take(leg.length - leg.hw() - 10.0, leg.length + leg.hw() + 20.0)
 		g.legs.append(leg)
-		g.green.append(leg.shape())
+		if felt:
+			g.green.append(leg.shape())
 
 # --- Routes ------------------------------------------------------------------------
 
@@ -344,7 +366,7 @@ static func _straight(g: Dictionary) -> void:
 		var x := rng.randf_range(250.0, 750.0)
 		_set_legs(g, [[Vector2(x, FY1 - w * 0.5), Vector2(x, FY0 + w * 0.5), w]])
 		return
-	var total := rng.randf_range(560.0, 760.0) if want == 2 else rng.randf_range(780.0, 900.0)
+	var total := rng.randf_range(420.0, 760.0) if want == 2 else rng.randf_range(780.0, 900.0)
 	var x0 := FX0 + rng.randf_range(0.0, (FX1 - FX0) - total)
 	var y := rng.randf_range(FY0 + w * 0.5 + 40.0, FY1 - w * 0.5 - 40.0)
 	_set_legs(g, [[Vector2(x0 + w * 0.5, y), Vector2(x0 + total - w * 0.5, y), w]])
@@ -550,6 +572,81 @@ static func _bowl(g: Dictionary) -> void:
 	g["open"] = Rect2(c - Vector2(r * sx, r), Vector2(r * sx, r) * 2.0)
 	g["bowl"] = r
 
+## A kidney: round pools of felt, each overlapping the next, the route
+## through their middles (no straight walls at all). Three pools, or four
+## smaller ones on a par 4; the sizes differ pool to pool.
+static func _kidney(g: Dictionary) -> void:
+	var rng: RandomNumberGenerator = g.rng
+	var n := 2 + mini(int(g.want), 3)  # par 2: 4 pools, 3 and 4: 5
+	var rs: Array = []
+	for i in range(n):
+		rs.append(rng.randf_range(80.0, 112.0) if n >= 5 else rng.randf_range(90.0, 125.0))
+	var pts: Array = [Vector2(0, 0)]
+	var turn := 1.0 if rng.randf() < 0.5 else -1.0
+	for i in range(1, n):
+		var dd := 0.84 * (float(rs[i - 1]) + float(rs[i]))
+		# Bent hard each way: no straight line from the first pool to the last.
+		var ang := turn * rng.randf_range(0.7, 1.0)
+		turn = -turn
+		pts.append((pts[i - 1] as Vector2) + Vector2.RIGHT.rotated(ang) * dd)
+	# Fit the chain in the frame.
+	var mn := Vector2(INF, INF)
+	var mx := Vector2(-INF, -INF)
+	for i in range(n):
+		mn = mn.min((pts[i] as Vector2) - Vector2.ONE * float(rs[i]))
+		mx = mx.max((pts[i] as Vector2) + Vector2.ONE * float(rs[i]))
+	if mx.x - mn.x > FX1 - FX0 or mx.y - mn.y > FY1 - FY0:
+		# Too long for the frame: pull the pools in a little (they overlap more).
+		var k := minf((FX1 - FX0) / (mx.x - mn.x), (FY1 - FY0) / (mx.y - mn.y))
+		for i in range(n):
+			pts[i] = (pts[i] as Vector2) * k
+			rs[i] = float(rs[i]) * maxf(k, 0.85)
+		mn = Vector2(INF, INF)
+		mx = Vector2(-INF, -INF)
+		for i in range(n):
+			mn = mn.min((pts[i] as Vector2) - Vector2.ONE * float(rs[i]))
+			mx = mx.max((pts[i] as Vector2) + Vector2.ONE * float(rs[i]))
+	var room := Vector2(FX1 - FX0, FY1 - FY0) - (mx - mn)
+	var off := Vector2(FX0, FY0) - mn + Vector2(rng.randf() * maxf(0.0, room.x), rng.randf() * maxf(0.0, room.y))
+	var raw: Array = []
+	var w := 1e9
+	for i in range(n):
+		w = minf(w, float(rs[i]))
+	w = minf(w * 1.05, 140.0)
+	for i in range(n - 1):
+		raw.append([(pts[i] as Vector2) + off, (pts[i + 1] as Vector2) + off, w])
+	# _set_legs mirrors: mirror the pools the same way, so draw them from its legs.
+	_set_legs(g, raw, false)
+	var legs: Array = g.legs
+	for i in range(n):
+		var c: Vector2 = (legs[i] as Leg).a if i < n - 1 else (legs[n - 2] as Leg).b
+		var poly: Array = []
+		for k in range(22):
+			var t := TAU * k / 22.0
+			poly.append(c + Vector2(cos(t), sin(t)) * float(rs[i]))
+		g.green.append(poly)
+	g["kidney"] = true
+
+## A funnel (wide at the tee, narrowing to the cup) or a trumpet (a lane
+## opening into a wide basin round the cup).
+static func _funnel(g: Dictionary) -> void:
+	var rng: RandomNumberGenerator = g.rng
+	var trumpet := rng.randf() < 0.45
+	var narrow := rng.randf_range(150.0, 175.0) if trumpet else rng.randf_range(105.0, 130.0)
+	var wide := rng.randf_range(330.0, 420.0)
+	var total := rng.randf_range(680.0, 880.0)
+	var x0 := FX0 + rng.randf_range(0.0, (FX1 - FX0) - total)
+	var y := rng.randf_range(FY0 + wide * 0.5, FY1 - wide * 0.5)
+	var w0 := narrow if trumpet else wide
+	var w1 := wide if trumpet else narrow
+	var raw: Array = [[Vector2(x0 + narrow * 0.5, y), Vector2(x0 + total - narrow * 0.5, y), narrow]]
+	_set_legs(g, raw, false)
+	var leg: Leg = g.legs[0]
+	var a := leg.a - leg.d * leg.hw()
+	var b := leg.b + leg.d * leg.hw()
+	g.green.append([a + leg.n * w0 * 0.5, b + leg.n * w1 * 0.5, b - leg.n * w1 * 0.5, a - leg.n * w0 * 0.5])
+	g["funnel"] = true
+
 static func _poly_rect(p: Array) -> Variant:
 	var mn := Vector2(INF, INF)
 	var mx := Vector2(-INF, -INF)
@@ -576,7 +673,7 @@ static func _place_tee_and_cup(g: Dictionary) -> void:
 	var back := 60.0
 	var water_back := false
 	var th: Dictionary = g.th
-	if not g.has("pipes") and not g.has("open") and not g.has("diagonal") and rng.randf() < float(th.water_back) and last.length > 240.0:
+	if not g.has("pipes") and not g.has("open") and not g.has("diagonal") and not g.has("kidney") and not g.has("funnel") and rng.randf() < float(th.water_back) and last.length > 240.0:
 		water_back = true
 		back = 130.0
 	var cup := last.at(last.length + last.hw() - back, rng.randf_range(-last.hw() * 0.4, last.hw() * 0.4))

@@ -155,3 +155,40 @@ func score_of(id: int) -> int:
 	if b.state == GolfPhysics.State.SUNK:
 		return b.strokes
 	return GolfPhysics.unfinished_score(b.strokes, hole.limit)
+
+# --- Ties ---------------------------------------------------------------------------------
+
+## Golf's countback for a tie on strokes: the better score on the last hole
+## wins, then the hole before, and so on. <0: a is ahead, >0: b, 0: level
+## on every hole. GolfHud says which hole settled it
+## (tie_reason).
+static func countback(a: PackedInt32Array, b: PackedInt32Array) -> int:
+	for i in range(maxi(a.size(), b.size()) - 1, -1, -1):
+		var x := a[i] if i < a.size() else 0
+		var y := b[i] if i < b.size() else 0
+		if x != y and x > 0 and y > 0:
+			return -1 if x < y else 1
+	return 0
+
+## The hole a countback was settled on (index), or -1 if level on all.
+static func countback_hole(a: PackedInt32Array, b: PackedInt32Array) -> int:
+	for i in range(maxi(a.size(), b.size()) - 1, -1, -1):
+		var x := a[i] if i < a.size() else 0
+		var y := b[i] if i < b.size() else 0
+		if x != y and x > 0 and y > 0:
+			return i
+	return -1
+
+## Why two players level on strokes are in this order (GolfServer.ranking
+## breaks the tie the same way): more holes holed, then countback.
+## "" if they are not level.
+static func tie_reason(strokes_a: int, strokes_b: int, holed_a: int, holed_b: int, scores_a: PackedInt32Array,
+		scores_b: PackedInt32Array, name_a: String, name_b: String, holes: int) -> String:
+	if strokes_a != strokes_b:
+		return ""
+	if holed_a != holed_b:
+		return "Level on %d strokes: %s holed %d of %d holes, %s %d" % [strokes_a, name_a, holed_a, holes, name_b, holed_b]
+	var k := countback_hole(scores_a, scores_b)
+	if k < 0:
+		return "level on every hole: first place is shared"
+	return "Level on %d strokes: countback, hole %d decides (%s %d, %s %d)" % [strokes_a, k + 1, name_a, scores_a[k], name_b, scores_b[k]]

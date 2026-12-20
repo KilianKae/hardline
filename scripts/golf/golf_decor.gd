@@ -43,7 +43,8 @@ const CORNER := {"pier": "lamp", "neon": "post", "dunes": "pot", "frost": "lante
 
 const DECK_W := 30.0
 
-## Scatters a hole's props over the part of the backdrop that shows.
+## Scatters a hole's props over the backdrop inside `vis` (the play area:
+## never under the HUD's bars and board).
 static func scatter(h: GolfHole, theme: String, vis: Rect2) -> Array:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(h.id) ^ 0x5eed
@@ -86,7 +87,7 @@ static func scatter(h: GolfHole, theme: String, vis: Rect2) -> Array:
 				var r := rng.randf_range(float(spec[1]), float(spec[2]))
 				var p := Vector2(x, y) + Vector2(rng.randf_range(-0.4, 0.4), rng.randf_range(-0.4, 0.4)) * step
 				var m := 16.0 if r <= 16.0 else (34.0 if r <= 34.0 else 58.0)
-				if not _inside_any(p, keep[m]) and _apart(p, r, out):
+				if vis.grow(-r * 1.3).has_point(p) and not _inside_any(p, keep[m]) and _apart(p, r, out):
 					out.append(Dressing.new(kind, p, r, rng.randf() * TAU, rng.randi()))
 			x += step
 		y += step

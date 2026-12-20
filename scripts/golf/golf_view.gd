@@ -152,9 +152,11 @@ func _burst(pos: Vector2, col: Color, big: bool) -> void:
 
 ## A good score of yours: rings out from the cup and a shower of confetti
 ## (an ace gets three waves and twice the confetti).
-func cheer(pos: Vector2, col: Color, ace: bool) -> void:
+func cheer(pos: Vector2, col: Color, ace: bool, confetti := true) -> void:
 	for k in range(3 if ace else 2):
 		ring(pos, 14.0 + k * 10.0, 120.0 + k * 50.0, 0.7 + k * 0.15, Color("#ffd24a") if k % 2 == 0 else col, 5.0)
+	if not confetti:
+		return
 	for i in range(90 if ace else 45):
 		var a := randf() * TAU
 		var c: Color = [col, Color("#ffd24a"), Color.WHITE, Color("#ff7aa8"), Color("#5fd3ff")][i % 5]
@@ -220,17 +222,17 @@ class StaticLayer extends Node2D:
 				if Geometry2D.is_point_in_polygon(p, poly):
 					specks.append(p)
 
-	## The backdrop that shows round this hole, in hole coordinates (as
-	## golf._place_view will fit it).
+	## Where props may stand, in hole coordinates: the play area as
+	## golf._place_view fits it, so none sits under the top bar, the SCORES
+	## column or the stroke bar (audit 4: a pine on the clock, a snowman on
+	## the board).
 	func _vis(h: GolfHole) -> Rect2:
 		if view.golf == null or not view.golf.has_method("play_rect"):
 			return h.bounds.grow(400.0)
 		var r: Rect2 = view.golf.play_rect()
-		var b := h.bounds.grow(24.0)
-		var k := minf(r.size.x / b.size.x, r.size.y / b.size.y)
-		var off := r.get_center() - b.get_center() * k
-		var sz := view.get_viewport_rect().size
-		return Rect2(-off / k, sz / k)
+		var t: Transform2D = view.golf.view_fit(h)
+		var inv := t.affine_inverse()
+		return Rect2(inv * r.position, Vector2.ZERO).expand(inv * r.end)
 
 	static func _on_felt(h: GolfHole, poly: PackedVector2Array) -> Array:
 		var out: Array = []

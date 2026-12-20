@@ -535,7 +535,10 @@ func ranking() -> Array:
 	list.sort_custom(func(a: Rec, b: Rec) -> bool:
 		if total(a) != total(b):
 			return total(a) < total(b)
-		return _sunk(a) > _sunk(b) if _sunk(a) != _sunk(b) else a.id < b.id)
+		if _sunk(a) != _sunk(b):
+			return _sunk(a) > _sunk(b)
+		var cb := GolfSim.countback(a.scores, b.scores)
+		return cb < 0 if cb != 0 else a.id < b.id)
 	return list
 
 func _sunk(r: Rec) -> int:
@@ -558,6 +561,12 @@ func _results() -> void:
 	next_plan = _make_plan()
 	next_plan.start()
 	_send_flow()
+	if rows.size() > 1 and int(rows[0][4]) == int(rows[1][4]):
+		var ra: Rec = players[int(rows[0][0])]
+		var rb: Rec = players[int(rows[1][0])]
+		var k := GolfSim.countback_hole(ra.scores, rb.scores)
+		print("[golf-host] tie on %d strokes: %s" % [int(rows[0][4]), "more holes holed" if int(rows[0][6]) != int(rows[1][6]) else
+			("countback on hole %d (%d to %d)" % [k + 1, ra.scores[k], rb.scores[k]] if k >= 0 else "level on every hole: shared")])
 	print("[golf-host] match won by %s (%s)" % [rows[0][1] if not rows.is_empty() else "nobody",
 		", ".join(rows.map(func(r: Array) -> String: return "%s %d" % [r[1], r[4]]))])
 

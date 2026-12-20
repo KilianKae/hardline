@@ -2170,10 +2170,17 @@ background, so a quick game tees off about 3 s after the click.
   hole in one fills the screen. Callouts sit on solid dark plates. The board, feed, scorecard
   and podium call you YOU (on the couch everyone keeps a real name). The scorecard says who took
   the hole, and the podium says YOU WIN! (and by how much), or your place and how far behind.
+  A tie on strokes is broken by more holes holed, then countback from the last hole, and the
+  podium says which ("Level on 8 strokes: countback, hole 2 decides (BOGEY 2, TEE 3)").
+  Callouts (at most two) stack at the top or bottom edge of the play, whichever has no ball
+  or cup under it; while others still putt, a good score gets rings, not confetti.
 - **A new course every match** (the default). `GolfGen` lays each hole out from a seed. It picks
   a route (straight or a narrow alley, dogleg, zigzag, hairpin with an optional pipe shortcut,
-  a staircase, a split lane, an open octagon, a round bowl, a diagonal, or two pads joined by
-  pipes; generator version 3). It places set pieces in the free stretches:
+  a staircase, a split lane, an open octagon, a round bowl, a kidney of round pools, a funnel or
+  trumpet, a diagonal, or two pads joined by pipes; generator version 4). A hole with no
+  defining piece is named after its shape. The view never zooms in past the whole frame
+  (`GolfConfig.ZOOM_CAP`), so a ball is the same size on every hole and a compact hole looks
+  compact. Props stand only inside the play area, never under the HUD. It places set pieces in the free stretches:
   pinwheels, tide gates, slaloms, bumpers, islands, bunkers, ponds, a lagoon with a kicker and
   plank, humps, ramps and sidehills. Then it adds the tee mat and the cup, and names the hole after
   its main piece. The bends are kept clear, so two legs' pieces never pile up in one corner. Five
