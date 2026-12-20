@@ -227,8 +227,11 @@ func result_headline() -> Array:
 		if me.is_empty():
 			return ["%s TOPPLED IT" % loser.to_upper() if loser != "" else "ROUND OVER", PullHud.WOOD, "Everyone else scores a point"]
 		if bool(me[8]):
-			return ["YOU TOPPLED IT", UiTheme.ACCENT, standing]
-		return ["YOU SURVIVED  +1", Color("#b4f08a"), ("%s toppled it.  " % loser if loser != "" else "") + standing]
+			return ["YOU TOPPLED IT", UiTheme.ACCENT, _cap(standing)]
+		var said := ("%s toppled it." % loser) if loser != "" else ""
+		if standing != "":
+			said = (said + "  " if said != "" else "") + _cap(standing)
+		return ["YOU SURVIVED  +1", Color("#b4f08a"), said]
 	if me.is_empty():
 		return ["%s WINS!" % str(lead[1]).to_upper(), PullHud.WOOD, "%d points" % int(lead[3])]
 	if int(me[7]) == 1:
@@ -241,7 +244,7 @@ func result_headline() -> Array:
 		if shared > 1:
 			return ["YOU SHARE 1ST!", UiTheme.ACCENT_2, "Level on points and clean pulls"]
 		return ["YOU WIN!", UiTheme.ACCENT_2, ("by %d point%s" % [by, "" if by == 1 else "s"]) if by > 0 else "level on points, ahead on clean pulls"]
-	return ["%s PLACE" % _ordinal(int(me[7])), PullHud.WOOD, _standing(me)]
+	return ["%s PLACE" % _ordinal(int(me[7])), PullHud.WOOD, _cap(_standing(me))]
 
 ## How close you are to the lead ("1 point behind Birch").
 func _standing(me: Array) -> String:
@@ -259,6 +262,9 @@ func _standing(me: Array) -> String:
 	if diff == 0:
 		return "level with %s on points" % str(best[1])
 	return "you lead by %d" % -diff
+
+static func _cap(t: String) -> String:
+	return t if t == "" else t[0].to_upper() + t.substr(1)
 
 static func _ordinal(n: int) -> String:
 	return "%d%s" % [n, ["TH", "ST", "ND", "RD"][n] if n < 4 else "TH"]

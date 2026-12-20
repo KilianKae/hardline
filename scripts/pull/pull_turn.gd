@@ -12,7 +12,7 @@ extends RefCounted
 
 enum Stage { SELECT, PULL, CARRY, PLACE, LOWER, SETTLE, DONE, FALLING }
 
-const SETTLE := 1.5
+const SETTLE := 2.0
 ## Each lap of the table makes a turn this much shorter, down to TURN_MIN
 ## (by lap, so a big table doesn't rush the second round of turns).
 const TURN_SHRINK := 3.0
@@ -24,7 +24,7 @@ static func limit_for(turn_time: float, turns_this_round: int, players: int) -> 
 	return maxf(TURN_MIN, turn_time - TURN_SHRINK * float(turns_this_round / maxi(1, players)))
 const CARRY_TIME := 0.7
 const HOVER := 1.6
-const LOWER_SPEED := 3.0
+const LOWER_SPEED := 2.4
 ## A frozen tower wakes at the first grab; until then it rests exactly as it was handed over.
 const FALL_STREAM := 4.6
 

@@ -181,7 +181,8 @@ class Canvas extends Control:
 				var cur := int(g.get("current"))
 				var col: Color = g.call("color_of", cur)
 				var mine := bool(g.call("is_my_turn"))
-				var title := "YOUR TURN" if mine else "%s'S TURN" % str(g.call("name_of", cur)).to_upper()
+				var who_name := str(g.call("name_of", cur))
+				var title := "YOUR TURN" if mine or who_name == "YOU" else "%s'S TURN" % who_name.to_upper()
 				if bool(g.call("hotseat")) and mine:
 					title = "%s · YOUR TURN" % str(g.call("name_of", cur)).to_upper()
 				var w := 520 * k
@@ -345,7 +346,8 @@ class Canvas extends Control:
 			if age > float(b[3]):
 				continue
 			keep.append(b)
-			var a := clampf(minf(age * 6.0, (float(b[3]) - age) * 2.5), 0.0, 1.0)
+			# Snap in, stay solid, and fade only in the last 0.2 s.
+			var a := clampf(minf(age * 8.0, (float(b[3]) - age) * 5.0), 0.0, 1.0)
 			var pop := 1.0 + 0.35 * maxf(0.0, 1.0 - age * 5.0)
 			var col: Color = b[1]
 			# Left of the tower, under the order panel (8 rows end near 0.36).
