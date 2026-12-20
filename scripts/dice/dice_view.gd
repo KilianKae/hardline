@@ -330,7 +330,8 @@ func seat(id: int) -> Seat:
 	return null
 
 ## Where a seat is on screen: "plate" (out at the rim), "cup" (the top of
-## its cup) or "dice" (its pile).
+## its cup), "cup_base" (low on the cup, also when it lies on its side) or
+## "dice" (its pile).
 func screen_pos(id: int, where := "plate") -> Vector2:
 	var s := seat(id)
 	if s == null or camera == null:
@@ -340,6 +341,7 @@ func screen_pos(id: int, where := "plate") -> Vector2:
 	match where:
 		"plate": p = dir * (TABLE_R + 0.16) + Vector3(0, 0.02, 0)
 		"cup": p = s.cup.global_position + Vector3(0, CUP_H + 0.05, 0)
+		"cup_base": p = s.cup.global_position + Vector3(0, CUP_H * 0.3, 0)
 		"dice": p = dir * SEAT_R + Vector3(0, DIE, 0)
 	return camera.unproject_position(p)
 

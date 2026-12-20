@@ -218,6 +218,16 @@ Brief: `docs/playtest/ROUND3.md`. Main merged at a1086cb (PROTOCOL 16, unchanged
     to the party view. It passed; see `test-output/party_podium_1.png`.
 - **Tests:** `dice_rules_test` 600 checks, all passed.
 
+- **Audit 2** (`docs/playtest/audit2/bluffline.md`, run on main before round 3):
+  - *The bid panel and rules strip covered your spilled dice.* While you bid, the YOUR DICE strip
+    now sits beside the picker instead of under it. The picker and its rules line are about 66
+    px lower, clear of the pile by your cup (`test-output/a2_1.png`).
+  - *The history showed your generated name.* It now says "You", and the bid plate says "YOU
+    BID". Pass the pad keeps the names.
+  - *The top plate hid its cup.* A far-side plate pinned to the top edge now steps beside its
+    cup, including during the reveal's camera push. It stops short of a neighbour's plate at 8
+    seats (`test-output/a2_1.png` from the reveal run, `test-output/a8_1.png`).
+
 ### Still needs real hands
 
 - Whether the ladder's steps feel right: do people who win once at easy enjoy normal?
