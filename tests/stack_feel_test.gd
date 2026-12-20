@@ -20,6 +20,9 @@ extends SceneTree
 ## per profile and bot skill; exit code 1 when an expert can't reach the ribbon
 ## or a casual player can't outlast an easy bot in survival (most runs).
 
+## Seconds that count as the early part of a round (control stats).
+const EARLY := 60.0
+
 const PROFILES := {
 	"novice": {"react": 0.42, "think": 0.55, "noise": 3.0, "anticip": 0, "drop": 0.0, "tap": Vector2(0.08, 0.16)},
 	"casual": {"react": 0.30, "think": 0.40, "noise": 1.8, "anticip": 1, "drop": 3.5, "tap": Vector2(0.07, 0.13)},
@@ -56,6 +59,10 @@ class Human:
 	var aligned_n := -1
 	var align_sum := 0.0
 	var aligned := 0
+	# Pieces seen and lined up in time, in the first EARLY s and after
+	# (in survival: is the beat too quick for this player?).
+	var seen := [0, 0]
+	var in_time := [0, 0]
 	var last_dir := ""
 	var reversals := 0
 
@@ -106,6 +113,7 @@ class Human:
 		if a.n != plan_n:
 			plan_n = a.n
 			spawned_at = t
+			seen[0 if t < EARLY else 1] += 1
 			last_dir = ""
 			_plan()
 			next_look = t + float(p.think) * rng.randf_range(0.8, 1.3)
@@ -129,6 +137,7 @@ class Human:
 			aligned_n = a.n
 			aligned += 1
 			align_sum += t - spawned_at
+			in_time[0 if spawned_at < EARLY else 1] += 1
 		if holding != "":
 			var hd := 1 if holding == "right" else -1
 			if steps * hd <= int(p.anticip):
@@ -282,7 +291,9 @@ func _tick() -> void:
 		for h: Human in _humans:
 			_record(h.who.get_slice("/", 0), h.tower, h.taps)
 			var cs: Array = _control.get(h.who.get_slice("/", 0), [0.0, 0, 0])
-			_control[h.who.get_slice("/", 0)] = [cs[0] + h.align_sum, cs[1] + h.aligned, cs[2] + h.reversals]
+			var cs2: Array = cs + [0, 0, 0, 0] if cs.size() == 3 else cs
+			_control[h.who.get_slice("/", 0)] = [cs2[0] + h.align_sum, cs2[1] + h.aligned, cs2[2] + h.reversals,
+				cs2[3] + h.seen[0], cs2[4] + h.in_time[0], cs2[5] + h.seen[1], cs2[6] + h.in_time[1]]
 		for i in range(_bots.size()):
 			_record("bot%d" % i, (_bots[i] as StackBot).tower, 0)
 		_next_run()
@@ -367,7 +378,8 @@ func _report() -> void:
 	for label: String in ["novice", "casual", "expert"]:
 		if _control.has(label):
 			var cs: Array = _control[label]
-			print("[stack-feel] control %-7s %.2f s from spawn to lined up, %.2f overshoots per piece" % [label, cs[0] / maxi(1, cs[1]), float(cs[2]) / maxi(1, cs[1])])
+			print("[stack-feel] control %-7s %.2f s from spawn to lined up, %.2f overshoots per piece, lined up in time %d%% in the first %d s, %d%% after" % [label, cs[0] / maxi(1, cs[1]), float(cs[2]) / maxi(1, cs[1]),
+				int(100.0 * cs[4] / maxi(1, cs[3])), int(EARLY), int(100.0 * cs[6] / maxi(1, cs[5]))])
 	if mode == "survival" and medians.has("casual") and medians.has("bot0") and medians.casual < medians.bot0 * 0.8:
 		_failures += 1
 		print("[stack-feel] FAIL: casual players fall well before easy bots")

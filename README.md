@@ -1287,15 +1287,18 @@ A group game for 1-8 players (bots fill empty seats). Everyone stacks falling bl
 four-cell shapes) on their own little stone plinth, side by side. The moment a block touches the
 tower it is a real rigid body: it wobbles, slides and topples. Everyone is dealt the same blocks
 in the same order. Reach it from the GAMES hub (**TEETERLINE**). Its menu has PLAY (joins a LAN
-game with room, else starts one with bots), CUSTOM GAME (bots, skill, mode, match length, hexes,
+game with room, else starts one with bots at the `SkillLadder` level shown on the button: easy for
+a newcomer, a step up after each match won, a step down after two lost; custom games keep the
+picked skill), CUSTOM GAME (bots, skill, mode, match length, hexes,
 HOST LAN GAME / HOST STEAM LOBBY), COUCH PARTY, JOIN GAME, HOW TO PLAY, your records, and
 **◂ ALL GAMES** to go back. In a party, PLAY starts Teeterline for the whole party.
 
 - **Race:** build up to the gold ribbon (15 m) and stand over it for 3 seconds. The first one there
   wins and the rest place by height.
 - **Survival:** three lives. A collapse costs one: blocks lost less than 2.5 s apart count as one
-  collapse. Every tower gets a new block on **one shared beat**, which quickens from 3.0 s to
-  1.6 s over 150 s, and blocks fall to match it. Dropping fast buys thinking time, not extra
+  collapse. Every tower gets a new block on **one shared beat**, which quickens from 3.6 s to
+  1.6 s over 150 s (`BEAT_START`, `BEAT_END`, `BEAT_RAMP` in `stack_tower.gd`), and blocks fall
+  to match it. Dropping fast buys thinking time, not extra
   height. The bar under NEXT shows the beat. The last tower standing wins, and the round ends at
   3 minutes.
 - **Mixed** (the default) alternates race and survival rounds. Round wins take the match (first
@@ -1322,6 +1325,11 @@ HOST LAN GAME / HOST STEAM LOBBY), COUCH PARTY, JOIN GAME, HOW TO PLAY, your rec
   In race, hard bots finish in about 40-55 s, normal in 50-75 s and easy in 70-90 s.
 - **Couch party:** 2-4 builders in a split screen, each with a big pane, next-piece box and hex
   meter. Rivals show as small panes on the right.
+- **Flow:** a warm-up (3 s alone, 12 s when others can join) with a practice tower that keeps
+  building through the 3-2-1, so the plinth is never empty. Everything resets to the round's deal
+  at GO. From the start-screen card to your first block landing takes about 4 s (2 s if you hold
+  DROP; `tests/stack_first30_test.gd`). In a party, the host's ESC / B on the match results takes
+  everyone back to the party view.
 
 **Controls:** keyboard left: A/D slide, W turn, Q turn back, S drop fast, E send the hex.
 Keyboard right: ←/→, ↑, `.`, ↓, Enter. Gamepad: stick or D-pad slides, A turns, X turns back,
@@ -1347,6 +1355,7 @@ to simulate as fast as the machine can (30 s of play in about 1.5 s, and determi
 ```sh
 $GODOT --headless --path . -s res://tests/stack_sim_test.gd    # geometry, deal, host checks, landing, loss, clean, hexes, bot races and survival; exit 1 on failure
 $GODOT --headless --fixed-fps 60 --frame-delay 0 --path . -s res://tests/stack_feel_test.gd -- --mode=race --runs=6   # model people (novice/casual/expert) on real key events next to the 3 bots; --mode=survival, --profiles=, --log; exit 1 if experts can't finish or casuals die well before easy bots
+$GODOT --headless --path . -s res://tests/stack_first30_test.gd -- --drop   # start-screen card → menu → PLAY → first block landing, real time; exit 1 over 15 s (leave out --drop to let the block fall alone)
 $GODOT --headless --path . -- --stack --host --bot --stack-bots=5 --stack-warmup=2 --port=24961 --quit-after=75
 $GODOT --headless --path . -- --stack --host --bot --port=24950 --stack-bots=2 --stack-warmup=6 --quit-after=80 &
 $GODOT --headless --path . -- --stack --join=127.0.0.1 --port=24950 --bot --name=Alice --quit-after=74

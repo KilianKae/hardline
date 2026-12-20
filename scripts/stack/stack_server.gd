@@ -137,12 +137,12 @@ func fill_bots() -> void:
 	for r: Rec in players.values():
 		if r.bot:
 			have += 1
-	while have < StackConfig.bots and players.size() < MAX_PLAYERS:
+	while have < StackConfig.bot_count() and players.size() < MAX_PLAYERS:
 		var id := Net.free_bot_id()
 		Net.add_bot(id)
 		_join(id, _free_bot_name(), true)
 		have += 1
-	while have > StackConfig.bots:
+	while have > StackConfig.bot_count():
 		for r: Rec in players.values():
 			if r.bot:
 				remove_player(r.id)

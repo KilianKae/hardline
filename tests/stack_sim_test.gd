@@ -22,6 +22,7 @@ func _initialize() -> void:
 	world = StackWorld.make()
 	root.add_child(world)
 	_server_checks()
+	_ladder()
 	# Physics checks run over physics frames, one after the other.
 	_steps = [_t_land, _t_blocked, _t_lost, _t_clean, _t_curses, _t_bots_race, _t_bots_survival]
 	physics_frame.connect(_tick)
@@ -37,6 +38,28 @@ func _finish() -> void:
 	quit(0 if failures.is_empty() else 1)
 
 # --- Pure checks --------------------------------------------------------------------
+
+## Quick play follows the SkillLadder; custom games keep the picked skill.
+func _ladder() -> void:
+	# Loaded at run time: naming StackConfig here would compile it before the
+	# autoloads exist.
+	var C = load("res://scripts/stack/stack_config.gd")
+	var L = load("res://scripts/app/skill_ladder.gd")
+	L.reset_for_tests()
+	var keep := [C.quick, C.skill, C.bots]
+	C.skill = 2
+	C.bots = 0
+	C.quick = true
+	check(C.bot_skill() == 0, "a newcomer's quick game has easy bots")
+	check(C.bot_count() == 3, "quick play never runs without bots")
+	L.report("stack", true)
+	check(C.bot_skill() == 1, "a quick win steps the bots up")
+	C.quick = false
+	check(C.bot_skill() == 2 and C.bot_count() == 0, "custom games keep the picked skill and bots")
+	C.quick = keep[0]
+	C.skill = keep[1]
+	C.bots = keep[2]
+	L.reset_for_tests()
 
 func _geometry() -> void:
 	for k in range(StackPieces.COUNT):

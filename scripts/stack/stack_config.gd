@@ -27,6 +27,9 @@ static var hexes := true
 static var warmup := -1.0
 static var seed_value := 0
 static var couch := PackedStringArray()
+## This session came from QUICK PLAY: bots follow the SkillLadder, and a
+## quick match against bots reports to it. Not saved.
+static var quick := false
 static var _loaded := false
 static var best_height := 0.0
 static var match_wins := 0
@@ -88,3 +91,13 @@ static func record_height(h: float) -> bool:
 	best_height = h
 	save()
 	return true
+
+## The bot skill for this session: the ladder's level for quick play, else
+## the one picked in CUSTOM GAME.
+static func bot_skill() -> int:
+	return SkillLadder.quick_skill("stack") if quick else skill
+
+## Bots for this session. Quick play never runs empty (a match against no one
+## would tell the ladder nothing): with 0 picked it brings 3.
+static func bot_count() -> int:
+	return (bots if bots > 0 else 3) if quick else bots

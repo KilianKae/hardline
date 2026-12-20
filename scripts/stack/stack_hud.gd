@@ -187,8 +187,8 @@ class Canvas extends Control:
 			var c: Color = bg[1]
 			_text(Vector2(r.position.x, y), str(bg[0]), fs, Color(c, a), UiTheme.display_font(), HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 8)
 			y += fs * 1.2
-		# Warm-up help.
-		if g.phase == StackServer.Phase.WARMUP:
+		# Warm-up help (also through the count: the practice tower runs on).
+		if g.phase == StackServer.Phase.WARMUP or g.phase == StackServer.Phase.COUNTDOWN:
 			var help := StackLocal.device_help(lv.device)
 			_text(Vector2(r.position.x, r.end.y - 62.0 * s), help, 14.0 * s, Color(1, 1, 1, 0.85), null, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 
@@ -303,4 +303,6 @@ class Canvas extends Control:
 		foot += "  ·  ENTER / A to go now" if g.server != null else "  ·  ENTER / A hides this"
 		if g.match_over:
 			foot = "New match in %d" % ceili(g.phase_left) + ("  ·  ENTER / A to go now" if g.server != null else "")
+			if g.party_host_back():
+				foot = "Rematch in %d  ·  ENTER / A: rematch now  ·  ESC / B: back to the party" % ceili(g.phase_left)
 		_text(Vector2(0, size.y - 70.0 * k), foot, 17.0 * k, Color(1, 1, 1, 0.8), null, HORIZONTAL_ALIGNMENT_CENTER, size.x)

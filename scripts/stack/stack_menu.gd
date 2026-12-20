@@ -43,6 +43,7 @@ var _t := 0.0
 
 func _ready() -> void:
 	StackConfig.ensure()
+	StackConfig.quick = false
 	Settings.last_game = "stack"
 	theme = UiTheme.get_theme()
 	_heavy = UiTheme.display_font()
@@ -211,6 +212,15 @@ func _build_left() -> Control:
 		Audio.flat("ui_click", -4.0)
 		_quick())
 	col.add_child(_play)
+	# The quick-play bot level (SkillLadder), right-aligned in the button.
+	var lvl := UiTheme.label("" if Party.active() else SkillLadder.label("stack"), 15, Color(1, 1, 1, 0.8))
+	lvl.set_anchors_preset(Control.PRESET_RIGHT_WIDE)
+	lvl.offset_left = -170
+	lvl.offset_right = -22
+	lvl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	lvl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lvl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_play.add_child(lvl)
 	var gap2 := Control.new()
 	gap2.custom_minimum_size.y = 8
 	col.add_child(gap2)
@@ -333,7 +343,8 @@ func _build_home() -> Control:
 	_home_list = VBoxContainer.new()
 	_home_list.add_theme_constant_override("separation", 6)
 	v.add_child(_home_list)
-	var note := UiTheme.label("PLAY joins one of these if it has room, otherwise it starts yours with %s." % bots_text(StackConfig.bots).to_lower(), 14, UiTheme.MUTED)
+	var quick_bots := StackConfig.bots if StackConfig.bots > 0 else 3
+	var note := UiTheme.label("PLAY joins one of these if it has room, otherwise it starts yours with %d %s (they get harder as you win)." % [quick_bots, SkillLadder.label("stack").to_lower()], 14, UiTheme.MUTED)
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(note)
 	var wrap := VBoxContainer.new()
@@ -576,9 +587,10 @@ func _host_on_free_port() -> bool:
 	return false
 
 ## Hosts a LAN game on a free port (couch: the devices of the local players).
-func _host(couch: PackedStringArray) -> void:
+func _host(couch: PackedStringArray, quick := false) -> void:
 	_commit_name()
 	StackConfig.couch = couch
+	StackConfig.quick = quick
 	if not _host_on_free_port():
 		StackConfig.couch = PackedStringArray()
 		_set_status("Could not host: the ports are busy.", UiTheme.ACCENT)
@@ -624,7 +636,8 @@ func _quick_decide() -> void:
 
 func _host_quick() -> void:
 	_quick_joining = false
-	_host(PackedStringArray())
+	# A party plays the party's game, not the ladder.
+	_host(PackedStringArray(), not Party.active())
 
 func _join_direct() -> void:
 	var text := _address_edit.text.strip_edges()

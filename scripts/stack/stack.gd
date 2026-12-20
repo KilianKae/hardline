@@ -25,6 +25,7 @@ var bots := {}    # host: id -> StackBot (its tower is bot.tower)
 var remote := {}
 var views := {}   # id -> StackView
 var results: Array = []
+var _ladder_match := -1  # the match last reported to the SkillLadder
 var match_over := false
 var paused := false
 var hud: StackHud
@@ -297,7 +298,7 @@ func _sync_bots() -> void:
 	for r: StackServer.Rec in server.players.values():
 		if r.bot and not bots.has(r.id):
 			var t := _new_tower()
-			var b := StackBot.new(t, StackConfig.skill, r.id * 7 + 1)
+			var b := StackBot.new(t, StackConfig.bot_skill(), r.id * 7 + 1)
 			bots[r.id] = b
 			_prime(t, r.id)
 	for id: int in bots.keys():
@@ -344,8 +345,12 @@ func _enter_phase(p: int) -> void:
 		StackServer.Phase.COUNTDOWN:
 			results.clear()
 			_beeped = -1
+			# Warm-up towers keep building through the count (no dead, empty
+			# plinth); everything is reset to the round's deal at GO.
 			for row: Array in all_towers():
-				(row[1] as StackTower).reset(int(setup.get("seed", 1)), mode(), finish_height())
+				var t: StackTower = row[1]
+				if not (t.running and t.practice):
+					t.reset(int(setup.get("seed", 1)), mode(), finish_height())
 			for id: int in views:
 				var v: StackView = views[id]
 				v.finished = false
@@ -355,6 +360,8 @@ func _enter_phase(p: int) -> void:
 		StackServer.Phase.BUILD:
 			for row: Array in all_towers():
 				var t: StackTower = row[1]
+				if old == StackServer.Phase.COUNTDOWN and t.practice:
+					t.reset(int(setup.get("seed", 1)), mode(), finish_height())
 				if not t.running:
 					t.start()
 			if old != StackServer.Phase.BUILD:
@@ -633,10 +640,32 @@ func _on_message(from: int, msg: Array) -> void:
 				if is_local(win_id) and match_over and not Settings.bot:
 					StackConfig.match_wins += 1
 					StackConfig.save()
+				if match_over:
+					_report_ladder()
 			for lv in locals:
 				var t := lv.tower
 				if not Settings.bot:
 					StackConfig.record_height(t.height)
+
+## A quick match against bots is over: tell the SkillLadder whether the
+## local player won it. Only a quick game hosted here, with nobody in it but
+## this machine's player and bots (not couch, LAN guests or a party).
+func _report_ladder() -> void:
+	if not StackConfig.quick or server == null or Party.active() or locals.size() != 1:
+		return
+	if int(setup.get("match", 1)) == _ladder_match:
+		return  # once per match
+	_ladder_match = int(setup.get("match", 1))
+	for r: StackServer.Rec in server.players.values():
+		if not r.bot and not is_local(r.id):
+			return
+	var need := int(setup.get("wins", 3))
+	var won := false
+	for row: Array in results:
+		if is_local(int(row[0])) and int(row[7]) >= need:
+			won = true
+	var level := SkillLadder.report("stack", won)
+	print("[stack-ladder] quick match %s, next level %d" % ["won" if won else "lost", level])
 
 func _on_bot_message(id: int, msg: Array) -> void:
 	match int(msg[0]):
@@ -723,7 +752,17 @@ func leave_game() -> void:
 	Settings.menu_notice = ""
 	get_tree().change_scene_to_file.call_deferred(MENU)
 
+## A party host on the match results: ESC / B takes everyone back to the
+## party view (instead of the pause menu).
+func party_host_back() -> bool:
+	return match_over and phase == StackServer.Phase.RESULTS and server != null and Party.active()
+
 func _unhandled_input(event: InputEvent) -> void:
+	if party_host_back() and (event.is_action_pressed("pause") or event.is_action_pressed("ui_cancel")) \
+			and Time.get_ticks_msec() - _results_shown > 900:
+		get_viewport().set_input_as_handled()
+		leave_game()
+		return
 	if event.is_action_pressed("pause"):
 		hud.toggle_pause()
 		get_viewport().set_input_as_handled()
