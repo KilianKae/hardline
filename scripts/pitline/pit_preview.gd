@@ -6,6 +6,8 @@ extends Control
 
 const BOARDS := 4
 const HOLD := 6.0
+## Share of the width the tag column on the left takes.
+const SIDE := 0.24
 
 var game := {}
 var color := Color("#e0b97a")
@@ -62,8 +64,11 @@ func _draw() -> void:
 	var m: PitMaze = _mazes[k]
 	var u := fmod(_t, HOLD) / HOLD
 	# The whole board, in its frame, on the table.
-	var cell := minf((size.x - 16.0) / PitMaze.COLS, (size.y - 16.0) / PitMaze.ROWS)
-	var off := (size - Vector2(PitMaze.COLS, PitMaze.ROWS) * cell) * 0.5
+	# The board on the right, full height; its tag in a column of its own
+	# on the left, clear of the drawing.
+	var side := size.x * SIDE
+	var cell := minf((size.x - side - 16.0) / PitMaze.COLS, (size.y - 16.0) / PitMaze.ROWS)
+	var off := Vector2(side, 0) + (size - Vector2(side, 0) - Vector2(PitMaze.COLS, PitMaze.ROWS) * cell) * 0.5
 	var floor_col := Color(str(PitBoardView.WOODS.get(m.theme, PitBoardView.WOODS.maple)[0]))
 	var wall_col := Color(str(PitBoardView.WOODS.get(m.theme + "_wall", PitBoardView.WOODS.maple_wall)[1]))
 	var frame_col := Color(str(PitBoardView.WOODS.get(m.theme + "_frame", PitBoardView.WOODS.maple_frame)[0]))
@@ -97,5 +102,9 @@ func _draw() -> void:
 	var fade := maxf(0.0, 1.0 - fmod(_t, HOLD) / 0.35)
 	if fade > 0.0:
 		draw_rect(r, Color(0.17, 0.1, 0.06, fade))
-	var tag := "FRESH MAZE · %s" % PitGen.TIER_NAMES[m.difficulty - 1].to_upper()
-	draw_string(_font, Vector2(off.x + cell * 1.2, off.y + PitMaze.ROWS * cell - cell * 0.35), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.85))
+	var tier := str(PitGen.TIER_NAMES[m.difficulty - 1]).to_upper()
+	var tx := 10.0
+	var tw := off.x - 6.0 - 2.0 * tx
+	draw_string(_font, Vector2(tx, size.y * 0.5 - 14.0), "FRESH", HORIZONTAL_ALIGNMENT_LEFT, tw, 11, Color(1, 1, 1, 0.7))
+	draw_string(_font, Vector2(tx, size.y * 0.5), "MAZE", HORIZONTAL_ALIGNMENT_LEFT, tw, 11, Color(1, 1, 1, 0.7))
+	draw_string(_font, Vector2(tx, size.y * 0.5 + 20.0), tier, HORIZONTAL_ALIGNMENT_LEFT, tw, 15, Color("#ffc93a"))

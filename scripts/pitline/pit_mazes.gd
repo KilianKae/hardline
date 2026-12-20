@@ -169,6 +169,7 @@ static func build_fresh(id: String, rows: PackedStringArray = PackedStringArray(
 		info = {"name": "Fresh maze", "blurb": "", "theme": PitGen.THEMES[posmod(id.get_slice("-", 2).to_int(), PitGen.THEMES.size())]}
 	var m := PitMaze.parse(id, str(info.name), Array(rows), str(info.blurb), tier + 1)
 	m.theme = str(info.theme)
+	m.layout = str(info.get("layout", ""))
 	m.fresh = true
 	m.rows = rows
 	m.geo = geo_hash(rows)

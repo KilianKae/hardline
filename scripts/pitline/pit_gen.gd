@@ -32,7 +32,7 @@ extends RefCounted
 
 ## Bump whenever the same (tier, seed) would give different rows: peers on
 ## another version race the host's rows (PitMazes.build_fresh) instead.
-const VERSION := 1
+const VERSION := 2
 const COLS := PitMaze.COLS
 const ROWS := PitMaze.ROWS
 const MAX_TRIES := 24
@@ -41,7 +41,7 @@ const LAYOUTS := ["lanes", "columns", "spiral", "warren", "garden"]
 const LAYOUT_NAMES := {"lanes": "Run", "columns": "Switchback", "spiral": "Whirl", "warren": "Warren", "garden": "Garden"}
 ## Which layouts each tier draws from (repeats weight them).
 const TIER_LAYOUTS := [
-	["lanes", "columns", "garden"],
+	["lanes", "lanes", "columns", "columns", "garden", "warren"],
 	["lanes", "columns", "warren", "garden", "spiral"],
 	["columns", "warren", "warren", "spiral", "spiral", "garden"],
 ]

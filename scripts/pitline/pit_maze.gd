@@ -37,6 +37,8 @@ var difficulty := 1
 var fresh := false
 var rows := PackedStringArray()
 var theme := "maple"
+## A fresh maze's PitGen layout ("lanes", "columns"…; "" for a classic).
+var layout := ""
 var geo := 0
 ## Cells, row-major: 1 wall, 0 open.
 var walls := PackedByteArray()

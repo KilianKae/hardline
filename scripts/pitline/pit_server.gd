@@ -86,6 +86,9 @@ var _first_at := -1.0
 var _grace := false
 var _people_done := false
 var _winner := -1
+## Players who finished this round and then left: their time still counts
+## (a winner who leaves keeps the round; nobody inherits it).
+var _gone: Array[Rec] = []
 var _snap_in := 0.0
 var _match_over := false
 var _rejects := 0
@@ -99,13 +102,44 @@ var _picker: PitPicker = null
 var _picker_new: PitPicker = null
 var _fresh_log: Array[String] = []
 
+## A search for round 1's board the menu starts while you look at it, so
+## the board you warm up on is the one you race (PitServer takes it over).
+static var head_start: PitPicker
+
+## The menu: start looking for a first board (tier 0, a random seed).
+static func start_head_start() -> void:
+	stop_head_start()
+	head_start = PitPicker.new(PitMazes.tier_for(1, 1), randi_range(1, 999999))
+
+## The menu closed without starting a game: stop looking.
+static func stop_head_start() -> void:
+	if head_start != null:
+		head_start.stop()
+		head_start = null
+
 func _init(g: Node) -> void:
 	game = g
 	_rng.randomize()
 	PitConfig.ensure()
 	fresh = PitConfig.maze == PitMazes.FRESH
 	setup = {"maze": PitConfig.maze, "round": 1, "match": 1, "wins": PitConfig.wins, "jolts": PitConfig.jolts}
-	if fresh:
+	var hs := head_start
+	head_start = null
+	if hs != null and (not fresh or PitConfig.seed >= 0 or hs.tier != tier_for(1)):
+		hs.stop()
+		hs = null
+	if fresh and hs != null and (hs.done() or hs.take().maze != null):
+		# The menu already looked for the first board: warm up on the race
+		# board (if the search is still going, it may yet find a better one).
+		if hs.done():
+			maze = _settle(hs)
+		else:
+			maze = hs.take().maze
+			_picker = hs
+		PitMazes.put(maze)
+	elif fresh:
+		if hs != null:
+			hs.stop()
 		# The first board is built now (the game is loading anyway) and
 		# judged during the warm-up; if it is out of its band, the
 		# countdown starts on the best of a few more.
@@ -179,12 +213,12 @@ func fill_bots() -> void:
 	for r: Rec in players.values():
 		if r.bot:
 			have += 1
-	while have < PitConfig.bots and players.size() < MAX_PLAYERS:
+	while have < PitConfig.race_bots() and players.size() < MAX_PLAYERS:
 		var id := Net.free_bot_id()
 		Net.add_bot(id)
 		_join(id, _free_bot_name(id + _rng.randi() % 3), true)
 		have += 1
-	while have > PitConfig.bots:
+	while have > PitConfig.race_bots():
 		for r: Rec in players.values():
 			if r.bot:
 				remove_player(r.id)
@@ -240,6 +274,9 @@ func _full_state(id: int) -> Dictionary:
 	return {"game": "pitline", "setup": setup, "phase": phase, "left": left, "roster": roster, "you": id}
 
 func remove_player(id: int) -> void:
+	var rec: Rec = players.get(id)
+	if rec != null and rec.finished and (phase == Phase.RACE or phase == Phase.RESULTS):
+		_gone.append(rec)
 	if players.erase(id):
 		Net.broadcast([Proto.LEFT, id])
 		_maybe_grace()
@@ -426,6 +463,7 @@ func _start_countdown() -> void:
 	race_t = 0.0
 	_first_at = -1.0
 	_winner = -1
+	_gone.clear()
 	_grace = false
 	_people_done = false
 	for r: Rec in players.values():
@@ -464,9 +502,9 @@ func _go() -> void:
 		# Look for the next board while this one is raced.
 		shutdown()
 		var next := tier_for(int(setup.round) + 1)
-		_picker = PitPicker.new(next, _rng.randi_range(1, 999999))
+		_picker = PitPicker.new(next, _rng.randi_range(1, 999999), maze)
 		if tier_for(1) != next:
-			_picker_new = PitPicker.new(tier_for(1), _rng.randi_range(1, 999999))
+			_picker_new = PitPicker.new(tier_for(1), _rng.randi_range(1, 999999), maze)
 
 func _check_round_end() -> void:
 	if phase != Phase.RACE:
@@ -480,15 +518,23 @@ func _check_round_end() -> void:
 
 func _decide_winner() -> void:
 	var best: Rec = null
-	for r: Rec in players.values():
+	for r: Rec in _this_round():
 		if r.finished and (best == null or r.time < best.time):
 			best = r
 	if best != null:
 		_winner = best.id
 		best.wins += 1
 
-func _ranked() -> Array:
+## Everyone in this round's table: the players, and finishers who left.
+func _this_round() -> Array:
 	var rs: Array = players.values()
+	for r: Rec in _gone:
+		if not players.has(r.id):
+			rs.append(r)
+	return rs
+
+func _ranked(with_gone := false) -> Array:
+	var rs: Array = _this_round() if with_gone else players.values()
 	rs.sort_custom(func(a: Rec, b: Rec) -> bool:
 		if a.finished != b.finished:
 			return a.finished
@@ -504,19 +550,24 @@ func _end_round() -> void:
 		_decide_winner()
 	phase = Phase.RESULTS
 	var rows: Array = []
-	var ranked := _ranked()
+	var ranked := _ranked(true)
 	_match_over = false
 	for i in range(ranked.size()):
 		var r: Rec = ranked[i]
 		r.place = i + 1
-		rows.append([r.id, r.name, r.color, r.place, r.time if r.finished else 0.0, r.falls, r.wins, r.finished, r.cp, r.in_round])
-		if r.wins >= int(setup.wins):
+		var here := players.has(r.id)
+		rows.append([r.id, r.name if here else "%s (left)" % r.name, r.color, r.place, r.time if r.finished else 0.0, r.falls, r.wins, r.finished, r.cp, r.in_round])
+		# A match is not won by someone who has gone.
+		if here and r.wins >= int(setup.wins):
 			_match_over = true
 	left = MATCH_RESULTS if _match_over else RESULTS
 	Net.broadcast([Proto.M_RESULTS, rows, _match_over])
 	_send_flow()
-	var w: Rec = players.get(_winner)
-	print("[pit-host] round %d on %s: %s%s" % [int(setup.round), maze.id, ("%s wins in %.2f s" % [w.name, w.time]) if w != null else "nobody finished", " — match over" if _match_over else ""])
+	var w: Rec = null
+	for r: Rec in ranked:
+		if r.id == _winner:
+			w = r
+	print("[pit-host] round %d on %s (%s): %s%s" % [int(setup.round), maze.id, maze.name, ("%s wins in %.2f s" % [w.name, w.time]) if w != null else "nobody finished", " — match over" if _match_over else ""])
 
 func _next_round() -> void:
 	if _match_over:

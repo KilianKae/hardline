@@ -10,6 +10,8 @@ extends Node3D
 const MENU := "res://scenes/pitline_menu.tscn"
 const STATE_INTERVAL := 0.05
 const PLACE_HOLD := 0.6
+## Rival name tags on split screen, against solo size (needs a TV test).
+const TAG_SPLIT := 1.8
 const PLACE_GAP := 3.0
 const BOARD_SPACING := 0.75
 const SNAP_DELAY := 0.1
@@ -33,6 +35,8 @@ var hud: PitHud
 var _stage: Node3D
 var _state_in := 0.0
 var _seq := 0
+## The match SkillLadder last heard about.
+var _ladder_match := 0
 ## cp -> {id: race time}: who reached each checkpoint when (this round).
 var _splits := {}
 var _panes: Array = []
@@ -53,10 +57,13 @@ var _geo_ok := 0
 var _geo_bad := 0
 
 func _ready() -> void:
+	var t0 := Time.get_ticks_msec()
 	PitConfig.ensure()
 	Settings.last_game = "pitline"
 	if not Net.active():
 		Net.host_lan(Settings.port)
+	if not Net.is_host():
+		PitServer.stop_head_start()
 	if Net.is_host():
 		server = PitServer.new(self)
 		setup = server.setup
@@ -95,10 +102,12 @@ func _ready() -> void:
 	Net.set_dispatch(true)
 	_enter_phase(phase)
 	print("[pitline] %s on %s (%d local player%s)" % ["hosting" if Net.is_host() else "joined", maze.id, locals.size(), "" if locals.size() == 1 else "s"])
+	print("[pit-time] board ready at %d ms (built in %d ms)" % [Time.get_ticks_msec(), Time.get_ticks_msec() - t0])
 
 func _exit_tree() -> void:
 	if server != null:
 		server.shutdown()
+	PitServer.stop_head_start()
 	for c: Array in _geo_checks:
 		WorkerThreadPool.wait_for_task_completion(int(c[0]))
 	_geo_checks.clear()
@@ -162,6 +171,9 @@ func _build_world(id: String) -> void:
 		if lv.autopilot != null:
 			lv.autopilot = PitBot.new(lv.sim, 2, 900 + lv.slot)
 		lv.view = PitBoardView.new()
+		# A split pane shows the board smaller: the rivals' names grow to
+		# stay readable from a couch (TAG_SPLIT, one constant to tune).
+		lv.view.tag_scale = TAG_SPLIT if is_split() else 1.0
 		_stage.add_child(lv.view)
 		lv.view.place(Vector3(lv.slot * BOARD_SPACING, 0.0, 0.0))
 		lv.view.build(maze, color_of(lv.id) if roster.has(lv.id) else Player.COLORS[lv.slot])
@@ -398,7 +410,7 @@ func _sync_bots() -> void:
 	for r: PitServer.Rec in server.players.values():
 		if r.bot and not bots.has(r.id):
 			var s := PitSim.new(maze, r.id)
-			var b := PitBot.new(s, PitConfig.skill, r.id * 7 + 1)
+			var b := PitBot.new(s, PitConfig.race_skill(), r.id * 7 + 1)
 			bots[r.id] = b
 			_prime(s)
 	for id: int in bots.keys():
@@ -440,6 +452,8 @@ func _enter_phase(p: int) -> void:
 				lv.new_best = false
 			hud.round_starting()
 		PitServer.Phase.RACE:
+			if old != PitServer.Phase.RACE:
+				print("[pit-time] race GO at %d ms" % Time.get_ticks_msec())
 			for s: PitSim in all_sims():
 				s.release()
 			if old != PitServer.Phase.RACE:
@@ -490,6 +504,26 @@ func _rivals_for(me: int, t: float) -> Array:
 		var y := PitSim.BALL_R if int(g.state) != PitSim.State.SINK else -0.004
 		rows.append([id, p, int(g.state), color_of(id), y, name_of(id)])
 	return rows
+
+## A quick match against bots is over: SkillLadder hears whether the one
+## local player won (never for a custom game, a couch race, a party, or a
+## match with other people in it), once per match.
+func _ladder_report() -> void:
+	var m := int(setup.get("match", 1))
+	if server == null or not PitConfig.quick or Party.active() or locals.size() != 1 or m == _ladder_match:
+		return
+	for id: int in roster:
+		if not is_local(id) and not bool(roster[id].get("bot", false)):
+			return
+	_ladder_match = m
+	var won := false
+	var best := -1
+	for row: Array in results:
+		if int(row[6]) > best:
+			best = int(row[6])
+			won = is_local(int(row[0]))
+	var level := SkillLadder.report("pitline", won)
+	print("[pitline] quick match %s: next quick play uses %s" % ["won" if won else "lost", ["easy", "normal", "hard"][level]])
 
 ## Race places: who is in front is held PLACE_HOLD before the HUD shows
 ## it, and taking or losing the lead gets a callout (not more often than
@@ -695,6 +729,8 @@ func _on_message(from: int, msg: Array) -> void:
 			if not results.is_empty() and bool(results[0][7]):
 				var win_id := int(results[0][0])
 				Audio.flat("pit_win" if is_local(win_id) else "pit_round", -3.0)
+			if match_over:
+				_ladder_report()
 			for id: int in roster:
 				roster[id].time = 0.0
 		Proto.M_RESET:

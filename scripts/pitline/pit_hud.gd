@@ -15,6 +15,7 @@ var _canvas: HudCanvas
 var _panes: Array[HudCanvas] = []
 var _pause: PanelContainer
 var _pause_first: Button
+var _pause_leave: Button
 var _feed: Array = []  # [text, color, born]
 var _results_at := 0.0
 
@@ -96,7 +97,8 @@ func _build_pause() -> void:
 			if s != null:
 				s.skip_warmup(), 280))
 	v.add_child(UiTheme.button("INVITE STEAM FRIENDS", func() -> void: Net.invite_friends(), 280))
-	v.add_child(UiTheme.button("LEAVE GAME", func() -> void: game.call("leave_game"), 280))
+	_pause_leave = UiTheme.button(Party.leave_label("LEAVE GAME"), func() -> void: game.call("leave_game"), 280)
+	v.add_child(_pause_leave)
 
 func toggle_pause() -> void:
 	_pause.visible = not _pause.visible
@@ -105,7 +107,10 @@ func toggle_pause() -> void:
 	if _pause.visible:
 		_pause.reset_size()
 		_pause.position = (_canvas.size - _pause.size) * 0.5
-		_pause_first.grab_focus()
+		# In a party, ESC on the results takes you straight to the way back.
+		var at_results := game != null and int(game.get("phase")) == PitServer.Phase.RESULTS
+		_pause_leave.text = Party.leave_label("LEAVE GAME")
+		(_pause_leave if at_results and Party.active() else _pause_first).grab_focus()
 
 ## One player's HUD (or, with no player, nothing but the shared feed).
 class HudCanvas extends Control:
@@ -236,20 +241,30 @@ class HudCanvas extends Control:
 			PitServer.Phase.WARMUP:
 				_text(c + Vector2(-400, 0) * k, "WARM-UP  ·  roll around, the race starts in %d" % int(ceil(left)), 22 * k, UiTheme.ACCENT_2, null, HORIZONTAL_ALIGNMENT_CENTER, 800 * k)
 			PitServer.Phase.COUNTDOWN:
+				# One panel low on the screen, off the board's checkpoints:
+				# the maze and its hint on the left, the count on the right.
 				var n := int(ceil(left))
 				var f := left - floorf(left)
-				var sz := (96.0 + 50.0 * f) * k
-				_text(Vector2(c.x - 200 * k, size.y * 0.42), str(maxi(n, 1)), sz, UiTheme.ACCENT_2, UiTheme.display_font(), HORIZONTAL_ALIGNMENT_CENTER, 400 * k)
 				var m: PitMaze = g.get("maze")
-				_text(c + Vector2(-400, 0) * k, m.name.to_upper(), 22 * k, UiTheme.ACCENT_2, null, HORIZONTAL_ALIGNMENT_CENTER, 800 * k)
-				_text(c + Vector2(-400, 30) * k, m.blurb, 16 * k, UiTheme.TEXT, null, HORIZONTAL_ALIGNMENT_CENTER, 800 * k)
+				var w := minf(660.0 * k, size.x - 40.0 * k)
+				var h := 84.0 * k
+				var r := Rect2(Vector2((size.x - w) * 0.5, size.y - h - 44 * k), Vector2(w, h))
+				_panel(r)
+				var tw := w - 130 * k
+				_text(r.position + Vector2(20, 34) * k, m.name.to_upper(), 24 * k, UiTheme.ACCENT_2, UiTheme.display_font(), HORIZONTAL_ALIGNMENT_LEFT, tw)
+				_text(r.position + Vector2(20, 62) * k, m.blurb, 15 * k, UiTheme.TEXT, null, HORIZONTAL_ALIGNMENT_LEFT, tw)
+				var sz := (60.0 + 18.0 * f) * k
+				_text(Vector2(r.end.x - 120 * k, r.position.y + h * 0.5 + sz * 0.36), str(maxi(n, 1)), sz, UiTheme.ACCENT_2, UiTheme.display_font(), HORIZONTAL_ALIGNMENT_CENTER, 110 * k)
 			PitServer.Phase.RACE:
 				if left < 10.5 and left > 0.0:
+					# On a dark backing: red on a pale board was hard to read.
+					_panel(Rect2(c + Vector2(-110, -30) * k, Vector2(220, 42) * k))
 					_text(c + Vector2(-300, 0) * k, "%d s LEFT" % int(ceil(left)), 26 * k, UiTheme.ACCENT, UiTheme.display_font(), HORIZONTAL_ALIGNMENT_CENTER, 600 * k)
 
 	func _bigs(k: float) -> void:
 		var t := hud.now()
-		var y := size.y * 0.36
+		# Above the board's middle, where the route runs least.
+		var y := maxf(size.y * 0.25, 190.0 * k)
 		for b: Array in lv.bigs:
 			var age := t - float(b[2])
 			var life := float(b[3])
@@ -330,7 +345,10 @@ class HudCanvas extends Control:
 			var tier := PitMazes.tier_for(1 if over else int(setup.get("round", 1)) + 1, int(setup.get("wins", 3)))
 			next = "a fresh %s maze" % PitGen.TIER_NAMES[tier]
 		var what := "New match" if over else "Round %d" % (int(setup.get("round", 1)) + 1)
-		return "%s: %s in %d s  ·  %s" % [what, next, int(ceil(float(g.get("phase_left")))), "ENTER starts it now" if g.get("server") != null else "ENTER hides this"]
+		var line := "%s: %s in %d s  ·  %s" % [what, next, int(ceil(float(g.get("phase_left")))), "ENTER starts it now" if g.get("server") != null else "ENTER hides this"]
+		if Party.active():
+			line += "  ·  ESC: %s" % Party.leave_label("").to_lower()
+		return line
 
 	## The round result, small, along the bottom of the board.
 	func _results_strip(g: Node, rows: Array, over: bool, k: float) -> void:

@@ -1237,7 +1237,7 @@ $GODOT --path . -s res://tests/pitline_look.gd -- --maze=whirlpool --cam=close -
 
 Pitline switches: `--pitline` (open Pitline), `--pit-bots=<0..7>` (automated runs default to 0),
 `--pit-skill=<0..2>`, `--pit-maze=fresh|maple_run|switchback|whirlpool` (fresh is the default;
-a classic id starts the classic cycle there), `--pit-seed=<n>` (the first fresh maze), `--menu-page=home|custom|couch|join|howto`, `--pit-wins=<1..9>`,
+a classic id starts the classic cycle there), `--pit-seed=<n>` (the first fresh maze), `--menu-page=home|custom|couch|join|howto`, `--pit-quick` (host as QUICK PLAY does: SkillLadder bots, a ladder report at the match end), `--pit-wins=<1..9>`,
 `--pit-no-jolts`, `--pit-couch=<dev>,<dev>[,…]` (`keys_a`, `keys_b`, `pad:<n>`), `--pit-warmup=<s>`.
 With `--bot`, the local balls drive themselves. `--quit-after` prints `[pit-summary]` (snapshots,
 ghosts, checkpoints and finishes seen, and on a client `geo_ok` / `geo_bad`: fresh mazes whose
