@@ -4,13 +4,20 @@ extends SceneTree
 ## takes, while the callout ("PAIR!", "X takes 5 · in 0.69 s") is up.
 ##   $GODOT --path . --resolution 1600x900 --disable-vsync --max-fps 60 -s res://tests/slap_take_look.gd -- --bot --slap-bots=3 --port=24846
 ## Saves test-output/slap_take_<n>_<a|b>.png.
+## --near: only takes you lost by a hair ("you: N ms behind"); try hard bots
+## for close races: -- --bot --slap-bots=3 --slap-skill=2 --port=24846 --near
+## (stops after one; saves slap_near_1_<a|b>.png; exit 1 if none comes in 4 minutes).
 
 var _takes := 0
 var _since := -1.0
 var _shots := 0
 var _last_sub := ""
 
+var _near := false
+var _waited := 0.0
+
 func _initialize() -> void:
+	_near = "--near" in OS.get_cmdline_user_args()
 	change_scene_to_file("res://scenes/slap.tscn")
 
 func _process(delta: float) -> bool:
@@ -19,7 +26,13 @@ func _process(delta: float) -> bool:
 		return false
 	var big: Dictionary = sc.get("hud").get("_big")
 	var sub := str(big.get("sub", ""))
-	if sub != _last_sub and (sub.contains(" takes ") or sub.contains("You take ")):
+	_waited += delta
+	if _near and _waited > 240.0:
+		print("[slap-take] FAIL: no near miss in 4 minutes")
+		quit(1)
+		return true
+	var wanted := sub.contains(" behind") if _near else (sub.contains(" takes ") or sub.contains("You take "))
+	if sub != _last_sub and wanted:
 		_takes += 1
 		_since = 0.0
 	_last_sub = sub
@@ -30,8 +43,8 @@ func _process(delta: float) -> bool:
 			if before < at and _since >= at:
 				_shots += 1
 				var tag := "a" if at < 0.3 else "b"
-				root.get_texture().get_image().save_png(ProjectSettings.globalize_path("res://test-output/slap_take_%d_%s.png" % [_takes, tag]))
+				root.get_texture().get_image().save_png(ProjectSettings.globalize_path("res://test-output/slap_%s_%d_%s.png" % ["near" if _near else "take", _takes, tag]))
 				print("[slap-take] take %d +%.2f s: %s" % [_takes, at, sub])
-	if _shots >= 6:
+	if _shots >= (2 if _near else 6):
 		quit(0)
 	return false

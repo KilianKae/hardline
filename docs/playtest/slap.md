@@ -207,4 +207,5 @@ Brief: `docs/playtest/ROUND3.md`. No message layout changed and no new message i
 - The far seat's WRONG!/TOO LATE text sits beside its stack, so it no longer runs off the top of the screen. Every seat text is on a solid dark plate, and so are the feed lines. The take pill is now almost opaque.
 - Win moment (`tests/slap_results_look.gd [--win]`): YOU WIN! in gold with rays, a "1st of 4 · piles · best" plate and the fanfare. A loss shows "<NAME> WINS!" with a line about you ("You were 4th of 4 · out 6 s before the end · 1 pile", or "You lost the final slap by N ms") and a new generated "so close" sting (`slap_close`).
 - YOU everywhere: podium, results table, feed ("You were cut", "you keep the pile"). A take you lost by a hair says "you: N ms behind" with a small `slap_near` tick.
-- Not done yet: the near-miss line was not caught in a screenshot (needs a take where your autopilot is second); there is no themes check (Slapline has one table look).
+- Near miss caught (`slap_take_look.gd --near`, hard bots): "Otto takes 4 · in 0.49 s · you: 6 ms behind" reads on its pill under the JACK! callout. Reran `slap_sim_test` (all passed) and `slap_ladder_test` (passed) after the last edits.
+- No themes check: Slapline has one table look.
