@@ -217,7 +217,7 @@ func _round(sk: int, p_seed: int, seats: Array = []) -> Dictionary:
 	var turns := 0
 	var timeouts := 0
 	var corner := 0
-	var limit := 45.0
+	var limit := 35.0  # the default clock (PullConfig.turn_time; it needs Settings, not loaded here)
 	while turns < 60:
 		var bot: PullBot = bots[turns % bots.size()]
 		bot._tried.clear()

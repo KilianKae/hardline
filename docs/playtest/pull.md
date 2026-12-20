@@ -124,3 +124,55 @@ ids are kept in `int`, `Array[int]` and dictionary keys (64-bit), and sent as Va
   slow motion on the topple feels good or sluggish.
 - Long windowed runs here throttle after about 30 s (macOS stops drawing a window no one can
   see: 0.3% CPU, fps under 20), so the late-round look at 8 seats was checked headless only.
+
+## Round 3 (main a1086cb)
+
+1. **Quick play uses the SkillLadder.** PLAY hosts with 3 bots (`PullConfig.QUICK_BOTS`) at
+   `SkillLadder.quick_skill("pull")`, and the button says so ("PLAY · EASY BOTS"). A solo quick
+   match against bots reports `SkillLadder.report("pull", won)` once at the final results (won =
+   first place, shared places count). Not in custom games, with other people, in a party or
+   pass-the-pad. Seen: `--quick-play --bot --pull-rounds=1` reported two won matches, ladder 0→1→2.
+2. **Time to first fun.** Alone with bots you now take the first turn (the order was shuffled:
+   up to 3 bot turns, about 20 s, before your first pull). Measured: menu up at 1.4 s, your first
+   turn at 7.5 s with `--quick-play` (LAN check 1.2 s, lobby 1.5 s, the fresh tower settling
+   3.2 s). With the card click and a few seconds to pick and take hold, the first pull is about
+   10 s from the start screen.
+3. **The human model reads the gaps** (eye noise 0.04, between easy and normal bots, `EYE` in
+   `tests/pull_human_test.gd`). It now loses **2 of 18** rounds at a 4-seat table (keys 0, stick
+   2, mouse 0; a fair share is 4.5), 11-14 s a turn, no time-outs. The 8/18 before was a model
+   that never looked.
+4. **How to Play camera.** The menu's demo camera followed the bot's close-ups and could put the
+   tower behind the title. `PullCam.frame_x` (0.36 in the menu) slides the image so the tower
+   stays in the right half on every page.
+5. **Calling it (6-8 players waiting).** While someone else pulls, a person can call W / ↑ "IT
+   STANDS" (+1) or S / ↓ "IT FALLS" (+3) once a turn until the block is out. Kept on each
+   machine (no protocol change); "CALLED IT!" and the tally in the prompt and under the podium.
+   Point values: `CALL_STANDS`, `CALL_FALLS` in `pull.gd`. Needs hands: is it fun, and is +3 the
+   right price for "falls" (towers fall about once in 11 pulls)?
+6. **Robustness.**
+   - 10 minutes solo with 3 bots: 60 turns, 4 rounds, 0 rejects, no errors. It ended with "4
+     ObjectDB instances leaked" and "2 resources still in use": the scrape and creak loops were
+     still playing at quit. They are stopped and released before quitting now; a verbose rerun
+     shows no leaks (game and menu).
+   - LAN: a host with 2 bots, client A (80 ms ± 15, 1% loss) left at 90 s, client B joined at
+     100 s and played. 0 rejects, 0 dropped, no errors.
+   - Party: `party_test --party-games=stack,pull,pull,golf` passed (from the party view, from
+     Timberline's menu, late joiner, back out). The final podium now says "ESC: back to the party"
+     in a party (the pause menu's button already did it).
+7. **Clock check for bots.** The mixed bot table now runs on the game's 35 s clock: easy 6,
+   normal 4, hard 2 topples over 12 rounds, no time-outs.
+
+Still needs hands: the stick and mouse feel of easing a pinched block; whether calling it is fun;
+whether 35 s (one constant, `PullConfig.turn_time`; floor `PullTurn.TURN_MIN`) is right.
+
+### Audit 2 (main 5bad114) folded in
+
+- **The turn banner covered the top of the tower**, where the block goes. It now sits top right
+  (the order panel is top left, GRIP / SWAY below it on the right). During lift, place and "Will
+  it stand?" the tower top is clear; only the pull close-up still runs under it.
+- **"IT STANDS" (and every big callout) covered the tower.** Callouts now show left of the tower,
+  under the order panel (below where 8 rows end), 64 pt instead of 72.
+- **How to Play said idling loses.** The last bullet now says it: time out holding a block and
+  you lose; an untouched turn is a pass, once a round. The same wording is in the README and in
+  the server's comment.
+- The How to Play camera point (the tower behind the title) was fixed in round 3 (`frame_x`).

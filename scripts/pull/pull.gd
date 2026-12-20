@@ -134,8 +134,13 @@ func _exit_tree() -> void:
 	Lan.game_tag = ""
 	Lan.game_map = ""
 	Net.set_dispatch(false)
+	_stop_loops()
+
+## Stop the scrape and creak loops and let go of their streams (a loop
+## still playing when the app quits leaks its playback).
+func _stop_loops() -> void:
 	for p in [_scrape, _creak]:
-		if p != null:
+		if p != null and is_instance_valid(p):
 			p.stop()
 			p.stream = null
 
@@ -224,6 +229,9 @@ func _begin_turn(t: int, who: int, limit: float, state: PackedFloat32Array) -> v
 	# host gives a person one idle pass a round).
 	if phase == PullServer.Phase.TURN and roster.has(current) and current != who and not clock_stopped and clock <= 0.05:
 		hud.feed("%s ran out of time without touching a block: a pass (once a round)" % name_of(current), UiTheme.ACCENT_2)
+		_settle_call(null)
+	elif phase == PullServer.Phase.TURN:
+		_settle_call(false)
 	cur_turn = t
 	current = who
 	turn_limit = limit
@@ -262,11 +270,13 @@ func _begin_turn(t: int, who: int, limit: float, state: PackedFloat32Array) -> v
 		if is_human_here(who):
 			_my_turns += 1
 		if is_human_here(who) and not autopilot:
+			if _my_turns == 1:
+				print("[pull] first turn of yours at %.1f s" % (Time.get_ticks_msec() / 1000.0))
 			bot = null
 			Audio.flat("pull_turn", -4.0)
 			hud.big("YOUR TURN" if not hotseat() else "%s, YOUR TURN" % name_of(who).to_upper(), color_of(who).lightened(0.2), 1.4)
 		else:
-			var skill := PullConfig.skill if not is_human_here(who) else 2
+			var skill := PullConfig.bot_skill() if not is_human_here(who) else 2
 			bot = PullBot.new(skill, who * 131 + t)
 			bot.brisk = clampf(1.0 - 0.12 * float(order.size() - 4), 0.5, 1.0)
 	else:
@@ -629,6 +639,7 @@ func _on_message(from: int, msg: Array) -> void:
 			hud.show_results()
 			_results_shown = Time.get_ticks_msec()
 			if final and not results.is_empty():
+				_report_ladder()
 				var win := int(results[0][0])
 				Audio.flat("pull_win" if is_human_here(win) else "pull_round", -3.0)
 			else:
@@ -676,6 +687,7 @@ func _on_snap(msg: Array) -> void:
 
 func _on_fell(t: int, who: int, cause: int) -> void:
 	_falls_seen += 1
+	_settle_call(true if cause == PullServer.CAUSE_FELL else null)
 	last_loser = who
 	if _streaming and turn.stage < PullTurn.Stage.FALLING:
 		_slow_motion()
@@ -725,6 +737,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if is_my_turn() and _streaming:
 		input.handle_event(event)
+	elif can_call() and not event.is_echo():
+		if event.is_action_pressed("ui_up") or (event is InputEventKey and (event as InputEventKey).pressed and (event as InputEventKey).physical_keycode == KEY_W):
+			_make_call(1)
+		elif event.is_action_pressed("ui_down") or (event is InputEventKey and (event as InputEventKey).pressed and (event as InputEventKey).physical_keycode == KEY_S):
+			_make_call(-1)
 	var accept := event.is_action_pressed("ui_accept") and not event.is_echo()
 	if accept and server != null and phase == PullServer.Phase.LOBBY:
 		server.skip_lobby()
@@ -735,6 +752,61 @@ func _unhandled_input(event: InputEvent) -> void:
 		else:
 			results.clear()
 
+# --- Calling it (while someone else pulls) ------------------------------------------
+
+## Your call on this turn: 1 it stands, -1 it falls, 0 none yet.
+var my_call := 0
+## Your calls this session: points (+1 a right "stands", +3 a right "falls"),
+## right and made.
+var call_points := 0
+var calls_right := 0
+var calls_made := 0
+const CALL_STANDS := 1
+const CALL_FALLS := 3
+
+## A person watching someone else's turn can call it until the block is out.
+func can_call() -> bool:
+	return phase == PullServer.Phase.TURN and not is_my_turn() and not hotseat() and not autopilot \
+		and is_human_here(Net.local_id) and my_call == 0 and view_stage() < PullTurn.Stage.CARRY \
+		and roster.has(current) and current != Net.local_id
+
+func _make_call(c: int) -> void:
+	my_call = c
+	calls_made += 1
+	Audio.flat("ui_click", -8.0)
+	hud.feed("You called it: %s" % ("IT STANDS" if c > 0 else "IT FALLS"), UiTheme.ACCENT_2)
+
+## The turn called on is over: `fell`, or null for a pass (no score).
+func _settle_call(fell: Variant) -> void:
+	if my_call == 0:
+		return
+	if fell != null:
+		var right := (my_call < 0) == bool(fell)
+		if right:
+			var pts := CALL_FALLS if my_call < 0 else CALL_STANDS
+			calls_right += 1
+			call_points += pts
+			hud.big("CALLED IT!", Color("#8fd16a"), 1.2, "+%d  ·  %d call point%s" % [pts, call_points, "" if call_points == 1 else "s"])
+		else:
+			hud.feed("Wrong call", UiTheme.MUTED)
+	my_call = 0
+
+## A quick match against bots ended: tell the SkillLadder how the local
+## player did (once a match; never in custom, LAN-with-people or party games).
+var _ladder_match := -1
+
+func _report_ladder() -> void:
+	var m := int(setup.get("match", 1))
+	if not PullConfig.quick or not Net.is_host() or not Net.members.is_empty() or Party.active() or hotseat() or _ladder_match == m:
+		return
+	_ladder_match = m
+	var won := false
+	for row: Array in results:
+		if int(row[0]) == Net.local_id:
+			won = int(row[7]) == 1
+	var level := SkillLadder.report("pull", won)
+	print("[pull] quick match %s: the ladder is at %d" % ["won" if won else "lost", level])
+
 func _quit_summary() -> void:
 	Settings.quit_after = 0.0
 	print("[pull-summary] id %d phase %d turns_seen %d my_turns %d snaps %d falls_seen %d rounds_seen %d roster %d dropped %d fps %d" % [
@@ -742,8 +814,11 @@ func _quit_summary() -> void:
 		Net.dropped_messages, Engine.get_frames_per_second()])
 	if server != null:
 		print("[pull-host-summary] " + server.summary())
+	_stop_loops()
 	Audio.quit_game()
 
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		_stop_loops()
 	if what == NOTIFICATION_WM_CLOSE_REQUEST and server != null:
 		print("[pull-host] ", server.summary())
