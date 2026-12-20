@@ -1,0 +1,233 @@
+class_name StackView
+extends Control
+## One tower on screen, drawn from its rows (StackPieces.ROW floats per
+## piece): your own big, rivals in smaller panes beside it. The same view
+## draws a local tower (rows straight from the physics) and a remote one
+## (rows from the host's snapshots, already smoothed by the scene). The
+## camera frames the base, the tower and the air above it, and the finish
+## ribbon in a race; it eases up as the tower grows.
+
+const WIDTH_CELLS := 15.0
+const MIN_SPAN := 17.0
+const ABOVE := 8.5
+const BELOW := 3.2
+
+var rows := PackedFloat32Array()
+var player_name := ""
+var color := Color.WHITE
+var mode := "race"
+var finish := 15.0
+var height := 0.0
+var lives := 3
+var hold := 0.0
+var out := false
+var finished := false
+var place := 0
+var gust := 0.0
+var gust_dir := 1.0
+var big := true
+## No name bar (the menu's backdrop tower).
+var bare := false
+## A local tower (shows the drop beam and the next piece is yours).
+var mine := false
+var charge := 0
+var curse_ready := -1
+## Last hex that hit this tower and when (for a flash).
+var hit_kind := -1
+var hit_t := -10.0
+var shake := 0.0
+var t := 0.0
+var _bottom := -BELOW
+var _ppc := 32.0
+var _fx: Array = []  # [kind, pos(cells), vel, life, max, color, size]
+var _rng := RandomNumberGenerator.new()
+
+func _ready() -> void:
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	clip_contents = true
+	_rng.randomize()
+
+func _process(delta: float) -> void:
+	t += delta
+	shake = maxf(0.0, shake - delta * 2.5)
+	_camera(delta)
+	for i in range(_fx.size() - 1, -1, -1):
+		var f: Array = _fx[i]
+		f[3] = float(f[3]) - delta
+		if float(f[3]) <= 0.0:
+			_fx.remove_at(i)
+			continue
+		f[2] = (f[2] as Vector2) + Vector2(0, -9.0 if f[0] == "debris" else -1.0) * delta
+		f[1] = (f[1] as Vector2) + (f[2] as Vector2) * delta
+	queue_redraw()
+
+## Where the top of the view should be, in cells above the base.
+func _want_top() -> float:
+	var top := maxf(height + ABOVE, MIN_SPAN - BELOW)
+	var i := 0
+	while i + StackPieces.ROW <= rows.size():
+		if int(rows[i + 5]) & StackPieces.F_ACTIVE:
+			top = maxf(top, rows[i + 3] + 3.0)
+		i += StackPieces.ROW
+	if mode == "race":
+		top = maxf(top, finish + 2.5)
+	return top
+
+func _camera(delta: float) -> void:
+	if size.x <= 1.0 or size.y <= 1.0:
+		return
+	var top := _want_top()
+	# Zoom out as the tower grows, up to a point; past that, pan up.
+	var span := clampf(top + BELOW, MIN_SPAN, 26.0)
+	var ppc := minf(size.x / WIDTH_CELLS, size.y / span)
+	var bottom := maxf(-BELOW, top - size.y / ppc)
+	var k := 1.0 - exp(-delta * 3.0)
+	_ppc = lerpf(_ppc, ppc, k) if _ppc > 0.0 else ppc
+	_bottom = lerpf(_bottom, bottom, k)
+
+func to_screen(c: Vector2) -> Vector2:
+	var sh := Vector2(sin(t * 61.0), cos(t * 47.0)) * shake * _ppc * 0.25
+	return Vector2(size.x * 0.5 + c.x * _ppc, size.y - (c.y - _bottom) * _ppc) + sh
+
+func ppc() -> float:
+	return _ppc
+
+# --- Effects -------------------------------------------------------------------------
+
+## A puff of dust where a piece set down (cells).
+func puff(at: Vector2, strength := 1.0) -> void:
+	for i in range(int(4 + 6 * clampf(strength, 0.0, 1.5))):
+		var v := Vector2(_rng.randf_range(-2.0, 2.0), _rng.randf_range(0.2, 1.4)) * strength
+		_fx.append(["dust", at + Vector2(_rng.randf_range(-0.8, 0.8), 0), v, 0.6, 0.6, Color(1, 0.93, 0.85, 0.55), _rng.randf_range(0.12, 0.25)])
+
+func sparkle(at: Vector2, col: Color, n := 10) -> void:
+	for i in range(n):
+		var a := _rng.randf() * TAU
+		var v := Vector2(cos(a), sin(a)) * _rng.randf_range(1.0, 3.5)
+		_fx.append(["spark", at, v, 0.8, 0.8, col, _rng.randf_range(0.06, 0.12)])
+
+func debris(at: Vector2, col: Color) -> void:
+	shake = maxf(shake, 0.6 if mine else 0.3)
+	for i in range(8):
+		var v := Vector2(_rng.randf_range(-3.0, 3.0), _rng.randf_range(-1.0, 4.0))
+		_fx.append(["debris", at, v, 1.2, 1.2, col, _rng.randf_range(0.1, 0.22)])
+
+func hexed(kind: int) -> void:
+	hit_kind = kind
+	hit_t = t
+	sparkle(Vector2(0, height + 2.0), StackCurses.color_of(kind), 24)
+
+# --- Drawing --------------------------------------------------------------------------
+
+func _draw() -> void:
+	var r := Rect2(Vector2.ZERO, size)
+	StackArt.sky(self, r, t, _bottom + BELOW, 0.35 if out else 0.0)
+	var ts := Callable(self, "to_screen")
+	var base_tl := to_screen(Vector2(-StackTower.BASE_W * 0.5, 0))
+	var base_w := StackTower.BASE_W * _ppc
+	StackArt.plinth(self, base_tl, base_w, _ppc, maxf(0.0, size.y - base_tl.y) + 4.0, color)
+	if mode == "race":
+		var fy := to_screen(Vector2(0, finish)).y
+		var lit := clampf(hold / StackTower.HOLD, 0.0, 1.0)
+		StackArt.ribbon(self, 0.0, size.x, fy, _ppc, t, lit)
+		if big:
+			# Centred under the line: the HUD panels sit in the top corners.
+			_text(Vector2(0, fy + _ppc * 0.75), "FINISH  %d m" % int(round(finish)), maxf(11.0, _ppc * 0.36), Color(StackArt.GOLD, 0.9), null, HORIZONTAL_ALIGNMENT_CENTER)
+	# Pieces (the one in play last, with its drop beam).
+	var i := 0
+	while i + StackPieces.ROW <= rows.size():
+		var kind := int(rows[i + 1])
+		var pos := Vector2(rows[i + 2], rows[i + 3])
+		var ang := rows[i + 4]
+		var flags := int(rows[i + 5])
+		if flags & StackPieces.F_ACTIVE:
+			if mine and big:
+				_beam(kind, pos, ang, flags)
+			StackArt.piece(self, kind, pos, ang, flags, _ppc, ts, 1.0)
+		elif flags & StackPieces.F_LOST:
+			StackArt.piece(self, kind, pos, ang, flags, _ppc, ts, 0.45, Color(0.1, 0.05, 0.15, 0.4))
+		else:
+			StackArt.piece(self, kind, pos, ang, flags, _ppc, ts, 1.0, Color(0.25, 0.25, 0.3, 0.6) if out else Color.TRANSPARENT)
+		i += StackPieces.ROW
+	if gust > 0.0:
+		_wind()
+	for f: Array in _fx:
+		var k := float(f[3]) / float(f[4])
+		var c: Color = f[5]
+		var p := to_screen(f[1])
+		var s := float(f[6]) * _ppc
+		if f[0] == "debris":
+			draw_rect(Rect2(p - Vector2(s, s) * 0.5, Vector2(s, s)), Color(c, k))
+		else:
+			draw_circle(p, s * (1.6 - k * 0.6) if f[0] == "dust" else s, Color(c, c.a * k))
+	if t - hit_t < 1.2 and hit_kind >= 0:
+		var k2 := 1.0 - (t - hit_t) / 1.2
+		draw_rect(r, Color(StackCurses.color_of(hit_kind), 0.18 * k2))
+	if not bare:
+		_overlay()
+
+func _beam(kind: int, pos: Vector2, ang: float, flags: int) -> void:
+	var lo := INF
+	var hi := -INF
+	var bottom := INF
+	for c in StackPieces.corners(kind, pos, ang, flags):
+		lo = minf(lo, c.x)
+		hi = maxf(hi, c.x)
+		bottom = minf(bottom, c.y)
+	var a := to_screen(Vector2(lo, bottom))
+	var b := to_screen(Vector2(hi, -BELOW - 2.0))
+	var col := Color(1, 1, 1, 0.07)
+	draw_rect(Rect2(a.x, a.y, b.x - a.x, b.y - a.y), col)
+	draw_line(Vector2(a.x, a.y), Vector2(a.x, b.y), Color(1, 1, 1, 0.16), 1.0)
+	draw_line(Vector2(b.x, a.y), Vector2(b.x, b.y), Color(1, 1, 1, 0.16), 1.0)
+
+func _wind() -> void:
+	var n := 14
+	for k in range(n):
+		var y := fposmod(k * 53.7, size.y)
+		var len := size.x * 0.18
+		var x := fposmod(k * 97.3 + t * 520.0 * gust_dir, size.x + len) - len * (0.0 if gust_dir > 0 else -0.0)
+		draw_line(Vector2(x, y), Vector2(x - len * 0.6 * gust_dir, y + sin(t * 4.0 + k) * 3.0), Color(1, 1, 1, 0.22), 1.5)
+
+## Name, height and the pane's state, on the pane itself.
+func _overlay() -> void:
+	var fs := 15.0 if big else 12.0
+	var font := UiTheme.bold_font()
+	draw_rect(Rect2(0, 0, size.x, fs + 12.0), Color(0, 0, 0, 0.35))
+	draw_rect(Rect2(0, 0, 4, fs + 12.0), color)
+	_text(Vector2(10, fs + 4.0), player_name, fs, Color.WHITE, font)
+	var right := "%.1f m" % height
+	if mode == "survival":
+		right = "♥".repeat(maxi(0, lives)) + "♡".repeat(maxi(0, StackTower.LIVES - lives))
+	_text(Vector2(size.x - 8.0, fs + 4.0), right, fs, Color(1, 0.55, 0.55) if mode == "survival" else Color(1, 1, 1, 0.85), font, HORIZONTAL_ALIGNMENT_RIGHT)
+	if not big:
+		# Rival panes: the hex meter as pips under the name.
+		for k in range(StackCurses.PIPS):
+			var on := k < charge or curse_ready >= 0
+			draw_circle(Vector2(12 + k * 10, fs + 20.0), 3.5, StackCurses.color_of(curse_ready) if curse_ready >= 0 else (Color(1, 1, 1, 0.85) if on else Color(1, 1, 1, 0.2)))
+	if out:
+		_banner("OUT", Color("#ff6b6b"))
+	elif finished:
+		_banner("FINISHED" if place <= 0 else _ordinal(place), StackArt.GOLD)
+	elif hold > 0.0 and mode == "race":
+		var left := maxf(0.0, StackTower.HOLD - hold)
+		_banner("HOLD  %.1f" % left, StackArt.GOLD.lerp(Color.WHITE, 0.4))
+
+func _banner(text: String, col: Color) -> void:
+	var fs := clampf(size.x * 0.11, 16.0, 44.0)
+	var y := size.y * 0.42
+	draw_rect(Rect2(0, y - fs, size.x, fs * 1.5), Color(0, 0, 0, 0.45))
+	_text(Vector2(size.x * 0.5, y + fs * 0.2), text, fs, col, UiTheme.display_font(), HORIZONTAL_ALIGNMENT_CENTER)
+
+static func _ordinal(n: int) -> String:
+	return "%d%s" % [n, "ST" if n == 1 else ("ND" if n == 2 else ("RD" if n == 3 else "TH"))]
+
+func _text(p: Vector2, s: String, fs: float, col: Color, font: Font = null, align := HORIZONTAL_ALIGNMENT_LEFT) -> void:
+	var f := font if font != null else UiTheme.bold_font()
+	var w := -1.0
+	var at := p
+	if align != HORIZONTAL_ALIGNMENT_LEFT:
+		w = size.x
+		at.x = 0.0 if align == HORIZONTAL_ALIGNMENT_CENTER else p.x - size.x
+	draw_string_outline(f, at, s, align, w, int(fs), 4, Color(0, 0, 0, 0.6))
+	draw_string(f, at, s, align, w, int(fs), col)

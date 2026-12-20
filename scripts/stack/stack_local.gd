@@ -1,0 +1,120 @@
+class_name StackLocal
+extends RefCounted
+## One player at this machine and their tower. Solo there is one, reading
+## every keyboard and pad; a couch game has 2-4, each on its own device:
+## the left keyboard half, the right half, or one gamepad each.
+##
+## Left / right step the piece half a cell (held, it repeats after a short
+## delay), TURN gives it a quarter turn clockwise (TURN BACK the other way),
+## DROP holds a fast fall, HEX sends a ready curse at the leading rival.
+
+const REPEAT_DELAY := 0.17
+const REPEAT := 0.065
+const DEAD := 0.5
+const KEYS_A := {"left": [KEY_A], "right": [KEY_D], "turn": [KEY_W], "back": [KEY_Q], "drop": [KEY_S],
+	"hex": [KEY_E]}
+const KEYS_B := {"left": [KEY_LEFT], "right": [KEY_RIGHT], "turn": [KEY_UP], "back": [KEY_PERIOD, KEY_KP_0],
+	"drop": [KEY_DOWN], "hex": [KEY_ENTER, KEY_KP_ENTER, KEY_SLASH]}
+
+var slot := 0
+## "" (solo: every device), "keys_a", "keys_b" or "pad:<device>".
+var device := ""
+var id := 0
+var tower: StackTower
+var view: StackView
+## Drives this tower itself (--bot runs).
+var autopilot: StackBot
+var _held := 0
+var _repeat_in := 0.0
+var _prev := {}
+# HUD state.
+var bigs: Array = []
+var hex_flash := 0.0
+
+func _init(p_slot := 0, p_device := "") -> void:
+	slot = p_slot
+	device = p_device
+
+func pad() -> int:
+	return int(device.substr(4)) if device.begins_with("pad:") else -1
+
+## Sets the tower's inputs for this tick; returns true when HEX was pressed.
+func read(dt: float) -> bool:
+	var dir := int(_down("right")) - int(_down("left"))
+	tower.in_move = 0
+	if dir != 0:
+		if dir != _held:
+			_held = dir
+			_repeat_in = REPEAT_DELAY
+			tower.in_move = dir
+		else:
+			_repeat_in -= dt
+			if _repeat_in <= 0.0:
+				_repeat_in += REPEAT
+				tower.in_move = dir
+	else:
+		_held = 0
+	tower.in_turn = 0
+	if _edge("turn"):
+		tower.in_turn = 1
+	elif _edge("back"):
+		tower.in_turn = -1
+	tower.in_drop = _down("drop")
+	return _edge("hex")
+
+func _edge(btn: String) -> bool:
+	var now := _down(btn)
+	var was := bool(_prev.get(btn, false))
+	_prev[btn] = now
+	return now and not was
+
+func _down(btn: String) -> bool:
+	var p := pad()
+	if p >= 0:
+		return _pad_down(p, btn)
+	if device == "":
+		if _keys_down(KEYS_A, btn) or _keys_down(KEYS_B, btn):
+			return true
+		for joy in Input.get_connected_joypads():
+			if _pad_down(joy, btn):
+				return true
+		return false
+	return _keys_down(KEYS_A if device == "keys_a" else KEYS_B, btn)
+
+static func _keys_down(keys: Dictionary, btn: String) -> bool:
+	for k: int in keys.get(btn, []):
+		if Input.is_physical_key_pressed(k):
+			return true
+	return false
+
+static func _pad_down(joy: int, btn: String) -> bool:
+	var x := Input.get_joy_axis(joy, JOY_AXIS_LEFT_X)
+	var y := Input.get_joy_axis(joy, JOY_AXIS_LEFT_Y)
+	match btn:
+		"left": return x < -DEAD or Input.is_joy_button_pressed(joy, JOY_BUTTON_DPAD_LEFT)
+		"right": return x > DEAD or Input.is_joy_button_pressed(joy, JOY_BUTTON_DPAD_RIGHT)
+		"drop": return y > DEAD or Input.is_joy_button_pressed(joy, JOY_BUTTON_DPAD_DOWN)
+		"turn": return Input.is_joy_button_pressed(joy, JOY_BUTTON_A) or Input.is_joy_button_pressed(joy, JOY_BUTTON_DPAD_UP)
+		"back": return Input.is_joy_button_pressed(joy, JOY_BUTTON_X) or Input.is_joy_button_pressed(joy, JOY_BUTTON_B)
+		"hex": return Input.is_joy_button_pressed(joy, JOY_BUTTON_Y) or Input.is_joy_button_pressed(joy, JOY_BUTTON_RIGHT_SHOULDER) \
+			or Input.get_joy_axis(joy, JOY_AXIS_TRIGGER_RIGHT) > 0.5
+	return false
+
+static func device_name(dev: String) -> String:
+	if dev.begins_with("pad:"):
+		return "PAD %d" % (int(dev.substr(4)) + 1)
+	return {"keys_a": "KEYBOARD  W A S D", "keys_b": "KEYBOARD  ARROWS", "": "ANY"}.get(dev, dev)
+
+static func device_help(dev: String) -> String:
+	if dev.begins_with("pad:"):
+		return "STICK/D-PAD move · A turn · X back · ↓ drop · Y hex"
+	if dev == "keys_a":
+		return "A D move · W turn · Q back · S drop · E hex"
+	if dev == "keys_b":
+		return "← → move · ↑ turn · . back · ↓ drop · ENTER hex"
+	return "A D / ← → move · W / ↑ turn · S / ↓ drop · E / ENTER hex · pad: stick, A, Y"
+
+func big(text: String, col: Color, t: float, life := 1.6) -> void:
+	bigs.append([text, col, t, life])
+	if bigs.size() > 3:
+		bigs.pop_front()

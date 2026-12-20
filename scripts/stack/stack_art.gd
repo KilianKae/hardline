@@ -1,0 +1,132 @@
+class_name StackArt
+extends RefCounted
+## Teeterline's drawing, all procedural: glazed clay blocks with a bevel, a
+## glossy top and a darker foot; frost glaze, the bloated look and rush
+## embers on cursed pieces; the dusk sky with drifting cloud banks; the
+## stone plinth each tower stands on; the gold finish ribbon.
+
+const SKY_TOP := Color("#1d1640")
+const SKY_MID := Color("#5b3a78")
+const SKY_LOW := Color("#f08a5d")
+const CLOUD := Color("#ffd6c2")
+const STONE := Color("#6c6378")
+const STONE_DARK := Color("#3a3446")
+const GOLD := Color("#ffd166")
+
+static func piece_color(kind: int, flags: int) -> Color:
+	var c: Color = StackPieces.COLORS[clampi(kind, 0, StackPieces.COUNT - 1)]
+	if flags & StackPieces.F_ICE:
+		c = Color("#bdf1ff")
+	elif flags & StackPieces.F_BLOAT:
+		c = c.lerp(Color("#c46bff"), 0.45)
+	return c
+
+## One block face, centred at `at` (screen), `size` px, turned `angle`
+## (screen radians, clockwise).
+static func cell(ci: CanvasItem, at: Vector2, size: float, angle: float, col: Color, flags := 0, alpha := 1.0) -> void:
+	ci.draw_set_transform(at, angle, Vector2.ONE)
+	var h := size * 0.5
+	var ice := flags & StackPieces.F_ICE
+	var a := alpha * (0.82 if ice else 1.0)
+	var edge := col.darkened(0.55)
+	ci.draw_rect(Rect2(-h, -h, size, size), Color(edge, a))
+	var inset := maxf(1.0, size * 0.07)
+	var r := Rect2(-h + inset, -h + inset, size - inset * 2.0, size - inset * 2.0)
+	ci.draw_rect(r, Color(col, a))
+	if size >= 7.0:
+		var band := r.size.y * 0.26
+		ci.draw_rect(Rect2(r.position, Vector2(r.size.x, band)), Color(col.lightened(0.32), a))
+		ci.draw_rect(Rect2(r.position + Vector2(0, r.size.y - band * 0.8), Vector2(r.size.x, band * 0.8)), Color(col.darkened(0.22), a))
+		ci.draw_rect(Rect2(r.position + Vector2(r.size.x * 0.14, r.size.y * 0.1), Vector2(r.size.x * 0.22, r.size.y * 0.1)), Color(1, 1, 1, 0.55 * a))
+		if ice:
+			ci.draw_line(r.position + Vector2(r.size.x * 0.2, r.size.y * 0.85), r.position + Vector2(r.size.x * 0.85, r.size.y * 0.2), Color(1, 1, 1, 0.7 * a), maxf(1.0, size * 0.06))
+		if flags & StackPieces.F_BLOAT:
+			var d := size * 0.16
+			for p: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+				ci.draw_circle(p * (h - d * 1.3), d * 0.35, Color(col.darkened(0.45), a))
+	if flags & StackPieces.F_RUSH:
+		ci.draw_rect(Rect2(-h, -h, size, size), Color(1.0, 0.45, 0.2, 0.8 * alpha), false, maxf(1.0, size * 0.08))
+	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+## A whole piece: `to_screen` maps a cell point (y up) to the screen.
+static func piece(ci: CanvasItem, kind: int, pos: Vector2, angle: float, flags: int, ppc: float, to_screen: Callable, alpha := 1.0, tint := Color.TRANSPARENT) -> void:
+	var col := piece_color(kind, flags)
+	if tint.a > 0.0:
+		col = col.lerp(tint, tint.a)
+	var s := StackPieces.scale_for(flags)
+	for c in StackPieces.world_cells(kind, pos, angle, flags):
+		cell(ci, to_screen.call(c), ppc * s, -angle, col, flags, alpha)
+
+## The sky behind a pane: dusk gradient, a low sun and slow cloud banks.
+## `lift` (cells the view looks up) parallaxes the clouds.
+static func sky(ci: CanvasItem, r: Rect2, t: float, lift: float, dim := 0.0) -> void:
+	var steps := 18
+	for i in range(steps):
+		var k0 := float(i) / steps
+		var k1 := float(i + 1) / steps
+		var kk := clampf((k0 + 0.5 / steps) - lift * 0.004, 0.0, 1.0)
+		var c := SKY_TOP.lerp(SKY_MID, clampf(kk * 1.6, 0.0, 1.0)) if kk < 0.62 else SKY_MID.lerp(SKY_LOW, clampf((kk - 0.62) / 0.38, 0.0, 1.0))
+		ci.draw_rect(Rect2(r.position.x, r.position.y + r.size.y * k0, r.size.x, r.size.y * (k1 - k0) + 1.0), c.darkened(dim))
+	# Sun low on the horizon.
+	var sun := Vector2(r.position.x + r.size.x * 0.78, r.end.y - r.size.y * 0.16 + lift * 2.0)
+	if sun.y < r.end.y + 60.0:
+		for k in range(4):
+			ci.draw_circle(sun, r.size.y * (0.05 + k * 0.035), Color(1.0, 0.8, 0.55, 0.12 - k * 0.025).darkened(dim))
+		ci.draw_circle(sun, r.size.y * 0.035, Color(1.0, 0.9, 0.7, 0.9).darkened(dim))
+	# Cloud banks: soft overlapping discs drifting sideways.
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	for i in range(9):
+		var depth := rng.randf_range(0.3, 1.0)
+		var w := r.size.x * rng.randf_range(0.25, 0.5)
+		var x := fposmod(rng.randf() * r.size.x * 1.6 + t * 6.0 * depth, r.size.x + w * 2.0) - w + r.position.x
+		var y := r.position.y + r.size.y * rng.randf_range(0.35, 1.05) + lift * depth * 6.0
+		if y > r.end.y + 40.0 or y < r.position.y - 40.0:
+			continue
+		var col := CLOUD.lerp(SKY_MID, 1.0 - depth * 0.7)
+		col.a = 0.18 + depth * 0.2
+		for k in range(6):
+			var cx := x + w * (k / 5.0)
+			var rr := w * (0.12 + 0.08 * sin(k * 1.7 + i))
+			ci.draw_circle(Vector2(cx, y - rr * 0.3), rr, col.darkened(dim))
+
+## The stone plinth under the base, the player's banner on it.
+static func plinth(ci: CanvasItem, top_left: Vector2, w: float, ppc: float, depth: float, banner: Color) -> void:
+	var h := depth
+	ci.draw_rect(Rect2(top_left, Vector2(w, h)), STONE_DARK)
+	ci.draw_rect(Rect2(top_left + Vector2(ppc * 0.12, 0), Vector2(w - ppc * 0.24, h)), STONE)
+	# Courses of stone.
+	var row := ppc * 0.75
+	var y := top_left.y + row
+	var odd := false
+	while y < top_left.y + h:
+		ci.draw_line(Vector2(top_left.x, y), Vector2(top_left.x + w, y), STONE_DARK, maxf(1.0, ppc * 0.05))
+		var x := top_left.x + (ppc * 0.6 if odd else ppc * 1.2)
+		while x < top_left.x + w:
+			ci.draw_line(Vector2(x, y - row), Vector2(x, y), STONE_DARK, maxf(1.0, ppc * 0.05))
+			x += ppc * 1.25
+		odd = not odd
+		y += row
+	# Cap stone.
+	ci.draw_rect(Rect2(top_left - Vector2(ppc * 0.15, ppc * 0.18), Vector2(w + ppc * 0.3, ppc * 0.3)), STONE.lightened(0.2))
+	# Banner hanging off the front.
+	var bw := w * 0.36
+	var bx := top_left.x + (w - bw) * 0.5
+	var by := top_left.y + ppc * 0.2
+	var pts := PackedVector2Array([Vector2(bx, by), Vector2(bx + bw, by), Vector2(bx + bw, by + ppc * 1.4), Vector2(bx + bw * 0.5, by + ppc * 1.0), Vector2(bx, by + ppc * 1.4)])
+	ci.draw_colored_polygon(pts, banner.darkened(0.1))
+	ci.draw_polyline(pts + PackedVector2Array([pts[0]]), banner.darkened(0.5), maxf(1.0, ppc * 0.05))
+
+## The race's finish ribbon across the pane at screen height y.
+static func ribbon(ci: CanvasItem, x0: float, x1: float, y: float, ppc: float, t: float, lit := 0.0) -> void:
+	var col := GOLD.lerp(Color.WHITE, lit * 0.6)
+	var seg := maxf(6.0, ppc * 0.5)
+	var x := x0
+	var i := 0
+	while x < x1:
+		var wob := sin(t * 3.0 + x * 0.05) * ppc * 0.05
+		var c := col if i % 2 == 0 else Color(0.15, 0.1, 0.2)
+		ci.draw_rect(Rect2(x, y - ppc * 0.09 + wob, minf(seg, x1 - x), ppc * 0.18), Color(c, 0.85))
+		x += seg
+		i += 1
+	ci.draw_line(Vector2(x0, y), Vector2(x1, y), Color(col, 0.25 + 0.4 * lit), maxf(1.0, ppc * 0.04))
