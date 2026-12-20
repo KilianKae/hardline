@@ -159,6 +159,14 @@ func _build_left() -> Control:
 	_play.pressed.connect(func() -> void:
 		Audio.flat("ui_click", -4.0)
 		_quick_race())
+	# The quick race's bot level, on the button (SkillLadder).
+	var lvl := UiTheme.label(SkillLadder.label("race") + "  ▸", 16, Color.WHITE)
+	lvl.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
+	lvl.position = Vector2(-150, -11)
+	lvl.size = Vector2(130, 22)
+	lvl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	lvl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_play.add_child(lvl)
 	col.add_child(_play)
 	_nav.home = _play
 	var gap := Control.new()
@@ -810,6 +818,7 @@ func _commit_name() -> void:
 	Settings.save()
 
 func _begin_setup() -> void:
+	RaceServer.ladder = false
 	var saved := {}
 	for k: String in Settings.RACE_SETUP_KEYS:
 		saved[k] = Settings.get(k)
@@ -876,6 +885,8 @@ func _host_quick() -> void:
 	# Nobody to race on an empty track: the first quick race is never one.
 	if Settings.race_bots <= 0:
 		Settings.race_bots = 5
+	# Their level follows the SkillLadder (easy first, a win steps it up).
+	RaceServer.ladder = true
 	if not _host_on_free_port():
 		_restore_setup()
 		_set_status("Could not host a race: the ports are busy.", UiTheme.ACCENT)

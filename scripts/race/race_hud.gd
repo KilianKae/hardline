@@ -31,6 +31,8 @@ var _standings: Array = []
 var _vote_options := PackedStringArray()
 var _votes := {}
 var _my_vote := -1
+var _leave_btn: Button
+var _pause_leave: Button
 var _vote_thumbs := {}
 var _show_board := false
 
@@ -62,6 +64,18 @@ func _ready() -> void:
 	_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_canvas)
 	_build_pause()
+	# On the results and vote screens: the way out (in a party, the host's
+	# way back to the party view for everyone).
+	_leave_btn = Button.new()
+	_leave_btn.custom_minimum_size = Vector2(300, 44)
+	_leave_btn.focus_mode = Control.FOCUS_NONE
+	_leave_btn.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_leave_btn.position = Vector2(-150, -64)
+	_leave_btn.visible = false
+	_leave_btn.pressed.connect(func() -> void:
+		Audio.flat("ui_click", -6.0)
+		race.leave_race())
+	add_child(_leave_btn)
 
 func blocks_input() -> bool:
 	return _pause.visible
@@ -251,7 +265,7 @@ func _build_pause() -> void:
 	gas.button_pressed = Settings.auto_gas
 	gas.toggled.connect(func(on: bool) -> void: Settings.auto_gas = on)
 	v.add_child(gas)
-	_pause_button(v, "LEAVE RACE", func() -> void: race.leave_race())
+	_pause_leave = _pause_button(v, "LEAVE RACE", func() -> void: race.leave_race())
 
 func _pause_button(parent: Control, text: String, cb: Callable) -> Button:
 	var b := Button.new()
@@ -268,6 +282,7 @@ func toggle_pause() -> void:
 	race.paused = _pause.visible
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if _pause.visible and not Pad.using_pad else Input.MOUSE_MODE_HIDDEN
 	if _pause.visible:
+		_pause_leave.text = Party.leave_label("LEAVE RACE")
 		_pause_trial.visible = race.mode == "trial"
 		_pause.reset_size()
 		_pause.position = (_canvas.size - _pause.size) * 0.5
@@ -311,6 +326,11 @@ func rocket_on(lv: RaceLocal) -> Variant:
 
 func _process(delta: float) -> void:
 	_t += delta
+	var after: bool = race.phase == RaceServer.Phase.RESULTS or race.phase == RaceServer.Phase.VOTE
+	_leave_btn.visible = after and not _pause.visible
+	if _leave_btn.visible:
+		_leave_btn.text = Party.leave_label("LEAVE RACE") + "   (Esc: menu)"
+		_leave_btn.position = Vector2((_canvas.size.x - _leave_btn.size.x) * 0.5, _canvas.size.y - 64.0)
 	for lv: RaceLocal in race.locals:
 		# Incoming rocket: a quickening beep (time to fire a shield).
 		var rk: Variant = rocket_on(lv)
@@ -690,7 +710,10 @@ class HudCanvas extends Control:
 			if age > 6.0:
 				continue
 			var a := clampf((6.0 - age) / 1.0, 0.0, 1.0)
-			_text(str(e[0]), Vector2(0, y), 15, Color(e[1], a), false, HORIZONTAL_ALIGNMENT_RIGHT, sz.x - 24, 4)
+			# A strip behind each line, so it reads on any ground.
+			var tw: float = hud._bold.get_string_size(str(e[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+			draw_style_box(UiTheme.box(Color(0.05, 0.06, 0.085, 0.7 * a), Color.TRANSPARENT, 6, 0, 0), Rect2(sz.x - 24 - tw - 10, y - 16, tw + 20, 21))
+			_text(str(e[0]), Vector2(0, y), 15, Color(e[1].lightened(0.15), a), false, HORIZONTAL_ALIGNMENT_RIGHT, sz.x - 24, 3)
 			y += 22
 
 	func _draw_warmup(race: Node, sz: Vector2) -> void:
