@@ -1,5 +1,93 @@
 # Dropline playtest log
 
+## Round 3 (2026-12-20): newcomer defaults, leftovers, robustness
+
+### Adaptive quick play (SkillLadder)
+
+- **Bot skill** on the QUICK RACE page now starts on **Adapts**, the new default: QUICK RACE
+  follows `SkillLadder.quick_skill("marble")`. A newcomer's first quick race is against easy
+  bots, a quick match won steps the next one up (to hard at most), and two lost in a row step
+  it down. Easy, Normal or Hard can still be picked, and a picked level stays put. The level
+  shows under the QUICK RACE button ("vs EASY BOTS · win a match to step up").
+- `SkillLadder.report` is called once, on the final standings, only for a QUICK RACE match the
+  player hosted alone against bots, with the skill on Adapts. Never for HOST A RACE, a couch
+  race, a party, a race with anyone else in it, or a picked skill. When the level changes, the
+  feed says "Next match: normal bots". At the next match the host swaps the bots' brains
+  to the new level.
+- Evidence: an automated quick match (`--quick-play --marble-skill=adapt --bot --marble-bots=-1`)
+  logged "quick match won: bots now normal", then, at normal, "quick match lost: bots now
+  normal" (one loss doesn't step down). `marble_test` checks the rule (easy first, win up, two
+  losses down, a pick stays) through `MarbleBot.pick_level`.
+- Dropline's skill setting is its own now (`user://dropline.cfg`, match/skill), not the
+  shared `Settings.bot_skill`. Automated runs still use `--bot-skill`, unless `--marble-skill`
+  says otherwise, so tests stay reproducible.
+
+### Round-2 leftovers
+
+- **Low contrast (audit)**: "OF 8" under the place now has an outline and near-white text
+  (it was plain grey on the sky). Feed lines sit on a dark strip, with colours lifted a touch:
+  a red name on canyon orange reads now (screenshot on g1.4). The feed is also drawn over the
+  results panel, which used to cover it.
+- **Plank length against the keyboard model**, re-measured with the fixed tap model (16
+  runs, falls on the plank per run, rest / fast approach):
+
+  | width | 7 m | 8.5 m | 10 m | 12 m |
+  | --- | --- | --- | --- | --- |
+  | 2.8 m, casual-tap | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+  | 2.8 m, kid-mash | 0.06 / 0.12 | 0.38 / 2.06 | 3.9 / 7.9 | 6.0 / 8.4 |
+  | 3.0 m, kid-mash | 0.12 / 0.00 | 0.25 / 0.50 | 1.5 / 3.0 | 1.4 / 5.6 |
+  | 3.2 m, kid-mash | 0.19 / 0.25 | 0.19 / 0.31 | 0.19 / 0.44 | 2.5 / 0.94 |
+
+  A tapping keyboard player doesn't fall off any of them. The masher sets the cap, and the
+  current cap `CourseGen.plank_max(w) = min(8.5, 7 + (w - 2.8) × 5)` (7 m at 2.8 m, 8.5 m at
+  3.1 m and up) stops just before its falls take off. Unchanged. The dials are `PLANK_W`,
+  `PLANK_LEN_MIN` and `plank_max` in `scripts/marble/course_gen.gd`.
+
+### The first 30 seconds
+
+Measured with `[marble-time]` log lines (process seconds), windowed, from the Dropline menu
+opening (where the start-screen card leads) with QUICK RACE taken at once:
+
+| Step | Before | Now |
+| --- | --- | --- |
+| menu open → race scene (LAN look ≤ 1.2 s, host, load) | 1.4 s | 1.4 s |
+| race scene → GO (solo warm-up + 3.5 s countdown with the course's name) | 6.5 s | 5.5 s |
+| GO → first knock with you (a full field of bots) | 0.3-1.0 s | 0.3-1.0 s |
+| **menu open → first knock** | ~8.5 s | **7.2-7.9 s** |
+
+The start screen loads the menu in a fraction of a second. Add a second or two for the click
+on QUICK RACE (it has focus, so Enter works too), and it's about 9-10 s from the card to the
+first shove. The cut: a solo warm-up of 2 s instead of 3 (`MarbleServer.WARMUP_SOLO`). The
+countdown stays at 3.5 s because it names the course and what's on it.
+
+### Robustness
+
+- **10 minutes solo with 7 bots** (headless): 17 courses, 4 matches, 123 finishes, 8585 knocks,
+  0 ERROR or SCRIPT ERROR lines, no leak lines.
+- **LAN, 3 players** (host + 2 clients over `--net-sim=80,10,1`; the leaver goes before the late
+  joiner arrives, to keep within 2 Godot processes): client A joins and takes a bot's seat,
+  then leaves at 61 s, and a bot fills the seat again. Client B joins mid-race, watches, rolls
+  in at the next course, and stays into a new match. The geometry hash matched on every course
+  for both. 0 errors in all three logs.
+- **Party return from results**: the final standings now carry a button. It reads BACK TO
+  THE PARTY for a party host (focused, so Enter or the pad takes everyone back),
+  LEAVE THE PARTY for a member, and LEAVE RACE alone. The pause menu's leave button uses the
+  same wording. `tests/party_test.gd --party-games=marble` passes.
+- **Found and fixed**:
+  - After a match ended, the live standings at the next match's countdown still showed the
+    old match's points (the host had reset them, the HUD hadn't). Now a round-1 setup zeroes
+    them.
+  - `--quit-after` in the menu waited for a session to end, so a test run left in the menu
+    mid-join ran on for good (one did, for 12 minutes). It now quits at most 30 s late.
+  - Test runs of QUICK RACE on the default discovery port joined other marble games running
+    on this machine. Use `--discovery-port` for such runs (noted for the test commands).
+
+### Still needs a human hand-test (round 3)
+
+- Whether easy bots are a fair first match for a real newcomer, and whether one win per step
+  is the right pace (`SkillLadder` is shared; Dropline's side is `MarbleConfig.bot_level`).
+- The 2 s solo warm-up: enough to find your own marble before the countdown?
+
 ## Round 2 (2026-12-20): a fresh course every race
 
 Goal: a new, human-playable, fun course for every race, from a seeded generator, on by default,
