@@ -11,12 +11,16 @@ extends SceneTree
 const HUB := "res://scenes/games_hub.tscn"
 const LIMIT := 15.0
 
+var _quitting := false
+## Script and engine errors during the run fail the test.
+var _watch = preload("res://tests/stack_error_watch.gd").new()
 var _t0 := 0.0
 var _stage := 0
 var _marks := {}
 var _drop := false
 
 func _initialize() -> void:
+	OS.add_logger(_watch)
 	_drop = "--drop" in OS.get_cmdline_user_args()
 	change_scene_to_file(HUB)
 
@@ -30,12 +34,12 @@ func _mark(what: String) -> void:
 var _dbg := 0.0
 
 func _process(dt: float) -> bool:
-	if preload("res://tests/test_quit.gd").going():
+	if _quitting:
 		return false
 	_dbg += dt
 	if _dbg > 45.0:
 		print("[stack-first30] FAIL: stuck at stage %d (%s)" % [_stage, current_scene.scene_file_path if current_scene != null else "no scene"])
-		preload("res://tests/test_quit.gd").now(self, 1)
+		_quit(1)
 		return false
 	var sc := current_scene
 	if sc == null:
@@ -75,6 +79,19 @@ func _process(dt: float) -> bool:
 				_mark("first block landed")
 				var ok: bool = float(_marks["first block landed"]) <= LIMIT
 				print("[stack-first30] %s: card to first landing %.1f s (limit %.0f s), round starts after the warm-up" % ["PASS" if ok else "FAIL", _marks["first block landed"], LIMIT])
-				preload("res://tests/test_quit.gd").now(self, 0 if ok else 1)
+				_quit(0 if ok else 1)
 				return false
 	return false
+
+
+## Lets the mixer release every stream first (a fast fixed-fps run leaks
+## playbacks otherwise), then quits.
+func _quit(code := 0) -> void:
+	_quitting = true
+	var a := root.get_node_or_null("Audio")
+	if a != null:
+		await a.release_all()
+	OS.remove_logger(_watch)
+	if _watch.report("[stack-first30]"):
+		code = 1
+	quit(code)
