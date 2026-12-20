@@ -27,6 +27,9 @@ const HATS := 12
 var arena: Node  # arena.gd
 var id := 0
 var player_name := ""
+## The tag over your own soldier and your rows in the kill feed say YOU (in
+## this colour over the soldier); everyone else goes by name.
+const YOU_COLOR := Color(1.0, 0.86, 0.36)
 var color_index := 0
 var color := Color.WHITE
 ## Cosmetic hat (0 none), granted by the host (LOOK_SET).
@@ -128,6 +131,11 @@ var _ghosts := 0
 var _spawned_at := -10.0
 var _spawn_fx_pending := false
 
+## "YOU" for the local player, the name for everyone else (in play: the
+## tag, the kill feed, the goal line).
+func shown_name() -> String:
+	return "YOU" if is_local else player_name
+
 func setup(player_id: int, pname: String, color_idx: int, local: bool, arena_node: Node, host_bot := false) -> void:
 	id = player_id
 	player_name = pname
@@ -206,12 +214,12 @@ func _build_visuals() -> void:
 	_reveal.visible = false
 	_overlay.add_child(_reveal)
 	_name_label = Label.new()
-	_name_label.text = player_name
+	_name_label.text = shown_name()
 	_name_label.material = unshaded
-	_name_label.add_theme_font_size_override("font_size", 14)
-	_name_label.add_theme_color_override("font_color", color.lerp(Color.WHITE, 0.4))
+	_name_label.add_theme_font_size_override("font_size", 16 if is_local else 14)
+	_name_label.add_theme_color_override("font_color", YOU_COLOR if is_local else color.lerp(Color.WHITE, 0.4))
 	_name_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
-	_name_label.add_theme_constant_override("outline_size", 4)
+	_name_label.add_theme_constant_override("outline_size", 5 if is_local else 4)
 	_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_name_label.size = Vector2(160, 20)
 	_name_label.position = Vector2(-80, -54)

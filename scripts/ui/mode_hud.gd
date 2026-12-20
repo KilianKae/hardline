@@ -337,6 +337,8 @@ func goal_text() -> String:
 	var lead := _leader(view)
 	if lead == null:
 		return "First to %d frags" % view.limit
+	if lead == arena.get("local_player"):
+		return "First to %d frags · you lead with %d" % [view.limit, lead.kills]
 	return "First to %d frags · %s leads with %d" % [view.limit, lead.player_name, lead.kills]
 
 func winner_text(winner: int) -> String:
