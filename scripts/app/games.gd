@@ -74,6 +74,9 @@ const LIST := [
 	{"id": "dice", "title": "BLUFFLINE", "blurb": "Liar's dice: bid on the dice under every cup, or call the bluff.",
 		"players": "2-8", "color": "#ff6f61", "menu": "res://scenes/dice_menu.tscn",
 		"scene": "res://scenes/dice.tscn", "join_title": "Bluffline table", "flag": "--dice"},
+	{"id": "slap", "title": "SLAPLINE", "blurb": "Cards flip, hands fly: slap the jack, pair or sandwich first and the pile is yours.",
+		"players": "2-8", "color": "#ff4d6d", "menu": "res://scenes/slap_menu.tscn",
+		"scene": "res://scenes/slap.tscn", "join_title": "Slapline table", "flag": "--slap"},
 ]
 
 ## Message id blocks in `Proto`, by game id. New games take the next free one.

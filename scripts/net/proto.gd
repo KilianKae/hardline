@@ -229,6 +229,22 @@ const D_BIDDED := 234  # [round:int, id:int, qty:int, face:int]
 const D_REVEAL := 235  # [reveal:Dictionary]  every cup lifted: all dice, the count, who lost (DiceServer._reveal)
 const D_RESULTS := 236 # [rows:Array, match:int]  [id, name, color, bot, place, wins, good_calls, caught, bids, dice]
 const D_NOTE := 237    # [kind:int, id:int, name:String]  DiceServer.NOTE_*: timed out, re-roll, took a bot's seat
+# Slapline card slapping (240-259; scripts/slap/). A Slapline host's WELCOME
+# state has game "slap". The host holds the deck and every hand; peers see
+# only face-up cards and counts. Fairness rule: scripts/slap/slap_server.gd.
+# Client -> host
+const SL_SLAP := 240   # [flip:int, at:float]  the flip number on top of the slapper's screen, the slap's moment on the host clock (SlapClock)
+const SL_SYNC := 241   # [client_t:float, rtt:float]  clock ping: own Net.now() and the best round trip so far
+# Host -> client
+const SL_CLOCK := 250  # [client_t:float, host_t:float]  the answer to SL_SYNC
+const SL_SETUP := 251  # [setup:Dictionary]  a new deal: seats (ids in turn order), counts, rules, minutes, decks, match, turn, flip
+const SL_FLIP := 252   # [flip:int, seat:int, card:int, host_t:float, left:int]  a card turned onto the pile; left: that hand's count
+const SL_TAKE := 253   # [seat:int, flip:int, rule:int, count:int, react_ms:int, margin_ms:int, pile:int]  pile won (rule 0: kept, nobody could flip)
+const SL_BURN := 254   # [seat:int, cards:int, left:int, reason:int]  cards from a hand face down under the pile (SlapServer.Burn)
+const SL_SLAPPED := 255 # [seat:int, flip:int, result:int, react_ms:int]  a slap reached the host (SlapServer.Res)
+const SL_FLOW := 256   # [phase:int, left:float]  SlapServer.Phase and its seconds left (sudden death: to the next cut)
+const SL_OUT := 257    # [seat:int, place:int, reason:int]  SlapServer.Out
+const SL_RESULTS := 258 # [rows:Array]  [id, name, color, place, cards, takes, wrong, best_ms, avg_ms, wins, bot, seat] by place
 
 const FROM_CLIENT := [HELLO, STATE, SHOT, THROW, BYE, PING, RELOAD, HIT,
 	VOTE, LOOK, EMOTE, R_STATE, R_GRAB, R_USE, R_HIT, R_VOTE, R_LOOK, R_HORN,
@@ -240,6 +256,7 @@ const FROM_CLIENT := [HELLO, STATE, SHOT, THROW, BYE, PING, RELOAD, HIT,
 	S_STATE, S_PLACED, S_CLEAN, S_FALL, S_CURSE, S_FINISH, S_LOOK]
 	P_PULL, P_DONE]
 	D_BID, D_CALL]
+	SL_SLAP, SL_SYNC]
 
 const SCHEMA := {
 	HELLO: [TYPE_INT, TYPE_STRING],
@@ -379,6 +396,17 @@ const SCHEMA := {
 	D_REVEAL: [TYPE_DICTIONARY],
 	D_RESULTS: [TYPE_ARRAY, TYPE_INT],
 	D_NOTE: [TYPE_INT, TYPE_INT, TYPE_STRING],
+	SL_SLAP: [TYPE_INT, TYPE_FLOAT],
+	SL_SYNC: [TYPE_FLOAT, TYPE_FLOAT],
+	SL_CLOCK: [TYPE_FLOAT, TYPE_FLOAT],
+	SL_SETUP: [TYPE_DICTIONARY],
+	SL_FLIP: [TYPE_INT, TYPE_INT, TYPE_INT, TYPE_FLOAT, TYPE_INT],
+	SL_TAKE: [TYPE_INT, TYPE_INT, TYPE_INT, TYPE_INT, TYPE_INT, TYPE_INT, TYPE_INT],
+	SL_BURN: [TYPE_INT, TYPE_INT, TYPE_INT, TYPE_INT],
+	SL_SLAPPED: [TYPE_INT, TYPE_INT, TYPE_INT, TYPE_INT],
+	SL_FLOW: [TYPE_INT, TYPE_FLOAT],
+	SL_OUT: [TYPE_INT, TYPE_INT, TYPE_INT],
+	SL_RESULTS: [TYPE_ARRAY],
 }
 
 ## Snapshot player row: [id, pos, aim, weapon, flags, hp, armor]
