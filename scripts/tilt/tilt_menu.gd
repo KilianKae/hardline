@@ -202,7 +202,7 @@ func _build_left() -> Control:
 	col.add_theme_constant_override("separation", 6)
 	var logo := UiTheme.display("TILTLINE", 76, UiTheme.ACCENT_2, 0)
 	col.add_child(logo)
-	var tag := UiTheme.label("Raise the rod, roll the steel ball, sink the stars. An arcade machine for up to 8 players.", 16, UiTheme.MUTED)
+	var tag := UiTheme.label("Two motors tilt a rod. Lift the steel ball up the board, past the holes, and drop it into the lit one. Up to 8 players.", 16, UiTheme.MUTED)
 	tag.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	col.add_child(tag)
 	var gap := Control.new()

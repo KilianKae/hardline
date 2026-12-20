@@ -37,6 +37,11 @@ var _board_mat: ShaderMaterial
 var _holes: MultiMeshInstance3D
 var _ball: MeshInstance3D
 var _ball_mat: ShaderMaterial
+## Your own machine rings your ball in your colour: a 26 mm steel ball is a
+## small thing to find on a busy board (first-time players lost it).
+var _halo: MeshInstance3D
+var _halo_mat: StandardMaterial3D
+var _halo_t := 0.0
 var _rod: MeshInstance3D
 var _car_l: MeshInstance3D
 var _car_r: MeshInstance3D
@@ -358,6 +363,22 @@ func _build_field() -> void:
 	_ball_mat.shader = BALL_SHADER
 	_ball.material_override = _ball_mat
 	field.add_child(_ball)
+	if detail:
+		_halo = MeshInstance3D.new()
+		var tm := TorusMesh.new()
+		tm.inner_radius = TiltSim.BALL_R * 1.5
+		tm.outer_radius = TiltSim.BALL_R * 2.15
+		tm.rings = 40
+		tm.ring_segments = 6
+		_halo.mesh = tm
+		_halo.rotation.x = PI / 2
+		_halo_mat = emissive(color.lightened(0.15), 3.0)
+		_halo_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_halo_mat.albedo_color = color
+		_halo_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_halo.material_override = _halo_mat
+		_halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		field.add_child(_halo)
 	# Target numbers, the glow cup and light inside the lit target.
 	for k in range(TiltBoard.TARGETS):
 		var l := _label(field, str(k + 1), 64, 0.00021, Vector3.ZERO, Color(0.95, 0.88, 0.7), true)
@@ -646,6 +667,12 @@ func _draw_machine(delta: float) -> void:
 			_ball.position = Vector3(0.012, TRAY_Y, R + 0.004)
 			shade = 0.55
 	_ball_mat.set_shader_parameter("shade", shade)
+	if _halo != null:
+		_halo_t += delta
+		_halo.visible = _state == TiltSim.Ball.ON_BAR
+		# Around the ball's middle, so the camera's angle can't shift it off.
+		_halo.position = _ball.position
+		_halo_mat.albedo_color.a = 0.75 + 0.25 * sin(_halo_t * 5.0)
 
 ## Where the playfield point (board metres) is in the world.
 func world_point(p: Vector2, z := 0.0) -> Vector3:

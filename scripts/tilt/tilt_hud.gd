@@ -198,7 +198,7 @@ func _process(delta: float) -> void:
 	# The close view puts the machine's display where the hints sit: once
 	# the round has run a while, the hints step aside there.
 	_play_t = _play_t + delta if scene.phase == TiltServer.Phase.PLAYING else 0.0
-	var hide_hints := scene.cam_mode == 1 and _play_t > 20.0
+	var hide_hints: bool = scene.cam_mode == 1 and _play_t > 20.0
 	_hints.modulate.a = move_toward(_hints.modulate.a, 0.0 if hide_hints else 1.0, delta * 2.0)
 	_sync_mine()
 	var p: int = scene.phase

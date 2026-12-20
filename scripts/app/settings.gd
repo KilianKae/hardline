@@ -145,8 +145,8 @@ var auto_gas := false
 var race_launch := false
 
 # Tiltline (3D bar-and-ball arcade). The host's choices travel in the welcome.
-## AI players, each at its own machine (none unless picked).
-var tilt_bots := 0
+## AI players, each at its own machine (two, so a solo player has rivals).
+var tilt_bots := 2
 var tilt_bot_skill := 1
 ## Round length in minutes.
 var tilt_minutes := 3
