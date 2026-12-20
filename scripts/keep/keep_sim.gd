@@ -41,9 +41,11 @@ const MAX_SPEED_MUL := 1.85
 const RELEASE_BOOST := 1.18
 ## Max deflection off the ward's normal at its very end.
 const DEFLECT := deg_to_rad(58.0)
-const MULTI_AT := [12.0, 28.0]
+## A second spark joins almost at once (one spark alone in the courtyard
+## is dull), a third a little later.
+const MULTI_AT := [5.0, 20.0]
 ## A round that starts with three or four keeps gets a fourth spark here.
-const MULTI_BIG_AT := 48.0
+const MULTI_BIG_AT := 40.0
 ## From here every spark burns hot: it breaks through one brick a pass
 ## (a miss costs two), so long rounds end on play, not on the clock.
 const HOT_AT := 35.0

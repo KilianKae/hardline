@@ -460,18 +460,27 @@ func _build_howto() -> Control:
 		grid.add_child(UiTheme.label(r[1], 16, UiTheme.ACCENT_2))
 		grid.add_child(UiTheme.label(r[2], 16, tint))
 	v.add_child(grid)
-	var notes := [
-		"YOUR KEEP is always at the bottom of the screen: a crystal HEART behind three walls of bricks. Your WARD slides along the curved track in front of them.",
-		"A SPARK that gets past your ward smashes a brick and flies back out (wards only block from the front). One that reaches the heart knocks your keep out, and its corner is sealed with stone. Last keep standing takes the round. Your plate shows the bricks left, and flashes BREACH when one more hit could reach your heart.",
-		"AIM with the ward: the middle sends the spark straight back, the ends send it off at a steep angle.",
-		"CATCH: hold the catch button as a spark arrives (a press just after it bounces still counts). The ward holds still while you steer the aim; let go (or wait 1.4 s) for a power shot that is faster and breaks through a brick. Then it needs 3 s to recharge.",
-		"POWER-UPS: an orb drifts into the middle. The last ward to touch a spark that flies through it gets WIDE WARD or MEND.",
-		"No stalling: the sparks speed up, a second joins at 0:12 and a third at 0:28, from 0:35 they burn hot (smashing straight through a brick), with three or four keeps a fourth joins at 0:48, from 1:05 the wards shrink and from 1:40 the keeps crumble.",
+	# Three rules a newcomer reads in ten seconds; the rest is a footnote.
+	var rules := [
+		["1", "BLOCK", "Your keep is at the bottom. Slide your ward to bounce sparks away: every spark that gets past breaks a brick."],
+		["2", "CATCH", "Hold catch as a spark arrives, steer, let go: a power shot that smashes the brick it hits."],
+		["3", "SURVIVE", "A spark that reaches your heart knocks you out. The last keep standing wins the round."],
 	]
-	for n: String in notes:
-		var l := UiTheme.label("•  " + n, 14, UiTheme.MUTED)
+	var rg := GridContainer.new()
+	rg.columns = 3
+	rg.add_theme_constant_override("h_separation", 14)
+	rg.add_theme_constant_override("v_separation", 12)
+	for r: Array in rules:
+		rg.add_child(UiTheme.label(r[0], 26, tint))
+		rg.add_child(UiTheme.label(r[1], 18, UiTheme.TEXT))
+		var l := UiTheme.label(r[2], 16, UiTheme.TEXT)
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		v.add_child(l)
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		rg.add_child(l)
+	v.add_child(rg)
+	var more := UiTheme.label("The round heats up: more sparks, then hot sparks that smash through bricks, then shorter wards. The line under the clock says what comes next. Knock a spark through the orb in the middle for WIDE WARD or MEND.", 14, UiTheme.MUTED)
+	more.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(more)
 	return f[0]
 
 func _open_page(key: String, focus := false) -> void:

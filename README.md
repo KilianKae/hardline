@@ -952,8 +952,8 @@ the round, and a match is best of 3 or 5 rounds. It is reached from Hardline's m
 - **Power-ups (optional):** an orb drifts in near the middle. The last ward to touch the spark
   that flies through it gets **WIDE WARD** (55 % longer for 10 s) or **MEND** (4 bricks back).
 - **No stalling, decided by play:** sparks speed up all round (up to 1.85x). A second spark joins
-  at 0:12 and a third at 0:28. From 0:35 they **burn hot**: a spark that slips past a ward breaks
-  through a brick (two lost per miss). With three or four keeps a fourth spark joins at 0:48;
+  at 0:05 (one spark alone is dull) and a third at 0:20. From 0:35 they **burn hot**: a spark that slips past a ward breaks
+  through a brick (two lost per miss). With three or four keeps a fourth spark joins at 0:40;
   from 1:05 the wards shrink, and only from 1:40 do the keeps crumble a brick at a time (a
   backstop: it settles 6-20 % of normal-bot rounds). Normal-bot rounds last 70-90 s.
 - **Loop:** warm-up (wards already move, friends drop in, the host presses Enter to start), the

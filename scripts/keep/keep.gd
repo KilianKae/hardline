@@ -458,9 +458,9 @@ func _play_event(ev: Array) -> void:
 		KeepSim.Ev.POWER:
 			Audio.flat("keep_power", -3.0)
 			view.burst(pos, 24, 320.0, 0.6, 4.0, KeepView.ORB_COLORS[arg % 2])
-			hud.feed("%s: %s" % [seat_name(seat), KeepSim.POWER_NAMES[arg % 2]], seat_color(seat))
-			if is_local_seat(seat):
-				hud.big_at(seat, KeepSim.POWER_NAMES[arg % 2], KeepView.ORB_COLORS[arg % 2])
+			# Named at the keep that got it (bigger when it is yours), not in
+			# the corner feed.
+			hud.big_at(seat, KeepSim.POWER_NAMES[arg % 2], KeepView.ORB_COLORS[arg % 2], 1.8, 30 if is_local_seat(seat) else 20)
 
 func _on_peer_gone(id: int) -> void:
 	if server != null:

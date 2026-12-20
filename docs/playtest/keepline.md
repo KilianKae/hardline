@@ -257,3 +257,31 @@ being satisfying, fix it, and measure the result.
   runs were headless, with keyboard events only.
 - When the host quits mid-match, clients land in Keepline's menu with "The party is over".
   This matches race, tilt, golf and sumo.
+
+## Round 2b: the independent audit (docs/playtest/audit/keepline.md, ranked 12th of 13)
+
+| Audit point | Change |
+|---|---|
+| The first ~20 s is one spark in an empty arena | The 2nd spark joins at 0:05 (was 0:12), the 3rd at 0:20 (was 0:28), and with 3-4 keeps the 4th at 0:40 (was 0:48). The hot (0:35), shrink (1:05) and crumble (1:40) times are unchanged. |
+| How to Play is a wall of timings | Now three numbered rules (BLOCK, CATCH, SURVIVE) under the controls, plus one grey line: "the round heats up… the line under the clock says what comes next". No timings. |
+| "Basalt: WIDE WARD" floats in the corner | Power-ups are named at the keep that got them: 30 px for you, 20 px for others. The corner feed line is gone. |
+| The card is all invented nouns | The blurb is now "Paddle-ball: guard your heart, smash the other keeps open." (own Games.LIST entry; `win` unchanged) |
+
+Balance after the change (`keep_balance.gd -- --rounds=20`):
+
+- Rounds average 68-90 s.
+- The first brick falls at 8-30 s, so it's busy from the start.
+- Crumble-decided rounds: 0-15 % with normal bots, 25-30 % with hard bots (13-36 % before).
+- Seat wins are even.
+
+`keep_human_test`: all checks pass.
+
+- Casual keys: 8/8 vs easy, 5/8 vs normal.
+- Novice: 8/8 vs easy.
+- Pad: 8/8 vs easy and normal.
+
+`keep_sim_test` passes. Screenshots:
+
+- Two sparks in play at 0:07.
+- The new How to Play fits the panel.
+- The card shows the new blurb.

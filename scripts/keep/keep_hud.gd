@@ -68,9 +68,9 @@ func big(text: String, col: Color, life := 1.8, sub := "") -> void:
 
 ## A callout next to a keep (the local player's own news). One per keep: a
 ## new one replaces the last (KEEP FALLEN over BREACH!).
-func big_at(seat: int, text: String, col: Color, life := 1.8) -> void:
+func big_at(seat: int, text: String, col: Color, life := 1.8, size_px := 30) -> void:
 	_bigs = _bigs.filter(func(b: Array) -> bool: return int(b[4]) != seat)
-	_bigs.append([text, col, _t, life, seat, ""])
+	_bigs.append([text, col, _t, life, seat, "", size_px])
 
 func countdown(left: float) -> void:
 	_results.clear()
@@ -406,7 +406,8 @@ class HudCanvas extends Control:
 			var col: Color = b[1]
 			if seat >= 0:
 				var at: Vector2 = k.to_screen(KeepSim.heart_pos(seat)).lerp(sz * 0.5, 0.35)
-				_text(str(b[0]), at + Vector2(-300, 0), int(30 * pop), Color(col, a), true, HORIZONTAL_ALIGNMENT_CENTER, 600.0, 8)
+				var px: int = int(b[6]) if b.size() > 6 else 30
+				_text(str(b[0]), at + Vector2(-300, 0), int(px * pop), Color(col, a), true, HORIZONTAL_ALIGNMENT_CENTER, 600.0, 8)
 			else:
 				var y := sz.y * 0.34 + stack * 54.0
 				_text(str(b[0]), Vector2(0, y), int(44 * pop), Color(col, a), true, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 10)
