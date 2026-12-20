@@ -45,6 +45,15 @@ static func _migrate(cfg: ConfigFile) -> void:
 		if not cfg.has_section(kind):
 			continue
 		for id: String in cfg.get_section_keys(kind):
+			# A generated id laid out by an older generator is another road:
+			# its best and ghost go (medals and wins stay).
+			if TrackDefs.generated(id) and int(cfg.get_value(kind + "_layout", id, 1)) < TrackDefs.GEN_VERSION:
+				cfg.erase_section_key(kind, id)
+				for extra: String in [kind + "_physics", kind + "_layout"]:
+					if cfg.has_section_key(extra, id):
+						cfg.erase_section_key(extra, id)
+				cfg.set_value("ghost_physics", id, 0)
+				continue
 			var ver := int(cfg.get_value(kind + "_physics", id, 1))
 			if ver >= PHYSICS_VERSION:
 				continue
@@ -110,6 +119,8 @@ static func submit_lap(track_id: String, time: float) -> bool:
 		return false
 	_load().set_value("best_lap", track_id, time)
 	_load().set_value("best_lap_physics", track_id, PHYSICS_VERSION)
+	if TrackDefs.generated(track_id):
+		_load().set_value("best_lap_layout", track_id, TrackDefs.GEN_VERSION)
 	var m := cached_medal(track_id, time)
 	var had := int(_load().get_value("medal", track_id, -1))
 	if m >= 0 and (had < 0 or m < had):
@@ -122,6 +133,8 @@ static func submit_race(track_id: String, time: float, place: int) -> void:
 	if old <= 0.0 or time < old:
 		_load().set_value("best_race", track_id, time)
 		_load().set_value("best_race_physics", track_id, PHYSICS_VERSION)
+		if TrackDefs.generated(track_id):
+			_load().set_value("best_race_layout", track_id, TrackDefs.GEN_VERSION)
 	if place == 1:
 		_load().set_value("wins", track_id, wins(track_id) + 1)
 	_load().set_value("stats", "races", races_done() + 1)

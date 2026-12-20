@@ -14,6 +14,8 @@ const PAGES := ["home", "custom", "trial", "couch", "join", "garage", "howto"]
 const QUICK_WAIT := 1.2
 ## Share of quick races on a fresh generated circuit.
 const QUICK_FRESH := 0.75
+## Quick races started since launch.
+static var _quick_races := 0
 const QUICK_JOIN_TIMEOUT := 5.0
 const PORT_TRIES := 10
 const SKILLS := ["Easy", "Normal", "Hard"]
@@ -744,6 +746,7 @@ func _build_howto() -> Control:
 		grid.add_child(UiTheme.label(r[2], 16, UiTheme.DASH))
 	v.add_child(grid)
 	var notes := [
+		"RACE: 3 to 5 laps, about a minute. First across the line after the last lap wins. Your place and the gaps are on the left.",
 		"DRIFT: hold drift while turning. Sparks go blue, orange, then purple. Release for a mini-turbo; longer drift, bigger boost.",
 		"SLIPSTREAM: stay right behind another car for a moment to get a burst of top speed.",
 		"BOOST PADS (blue chevrons) and RAMPS (yellow stripes) are on the road. Ice and oil make you slide; mud and grass slow you down.",
@@ -888,8 +891,11 @@ func _host_quick() -> void:
 	_quick_joining = false
 	_begin_setup()
 	Settings.race_mode = "race"
-	# Mostly a fresh generated circuit; now and then a hand-made one.
-	Settings.race_track = TrackDefs.RANDOM if randf() < QUICK_FRESH else str(TrackDefs.ids().pick_random())
+	# Mostly a fresh generated circuit; now and then a hand-made one. The
+	# first quick race of a launch is always fresh, so it differs each time.
+	var fresh := _quick_races == 0 or randf() < QUICK_FRESH
+	_quick_races += 1
+	Settings.race_track = TrackDefs.RANDOM if fresh else str(TrackDefs.ids().pick_random())
 	Settings.race_items = true
 	Settings.race_cup = false
 	# Nobody to race on an empty track: the first quick race is never one.

@@ -17,15 +17,23 @@ const SKILL_SPEED := [0.74, 0.87, 0.985]
 const SKILL_LINE := [0.55, 0.8, 1.0]
 const SKILL_DRIFT := [false, true, true]
 ## How much a bot ahead of the best human eases off (share of top speed, at
-## 3000 px ahead): easy and normal bots wait for you more than hard ones. A
-## bot behind catches up by at most 4.5 %. Both stop near the end.
+## 3000 px ahead): easy and normal bots wait for you more than hard ones.
+## Both stop near the end.
 const RUBBER_AHEAD := [0.12, 0.07, 0.045]
+## How much a bot behind the best human speeds up (at 3000 px behind): easy
+## bots are slow, so they need the most help to stay in the fight instead of
+## being lapped; they still fall back after RUBBER_RELEASE.
+const RUBBER_BEHIND := [0.32, 0.1, 0.045]
 ## Share of the race after which bots stop easing off: easy bots wait a
 ## little longer, so a newcomer's late push can still pay.
 const RUBBER_RELEASE := [0.9, 0.8, 0.8]
 ## How hard the road must turn in the next ~0.8 s, as a share of the
 ## drift's yaw rate at this speed, before a bot drifts.
 const DRIFT_BEND := [9.0, 0.22, 0.18]
+## How far (px) a bot alongside a human leans into them in the first
+## ELBOWS_TIME seconds of a race.
+const ELBOWS := [60.0, 45.0, 30.0]
+const ELBOWS_TIME := 12.0
 
 var car: RaceCar
 var skill := 1
@@ -58,7 +66,7 @@ func update_rubber(leader_gap: float, progress: float) -> void:
 	if progress > float(RUBBER_RELEASE[skill]):
 		rubber = move_toward(rubber, 1.0, 0.01)
 		return
-	var k := 0.045 if leader_gap > 0.0 else float(RUBBER_AHEAD[skill])
+	var k := float(RUBBER_BEHIND[skill]) if leader_gap > 0.0 else float(RUBBER_AHEAD[skill])
 	var want := 1.0 + clampf(leader_gap / 3000.0, -1.0, 1.0) * k
 	rubber = move_toward(rubber, want, 0.004)
 
@@ -102,6 +110,7 @@ func think(dt: float, race: Node, others: Array) -> CarPhysics.CarInput:
 			var side := 1.0 if their_d < lateral else -1.0
 			if absf(their_d - lateral) < 60.0:
 				lateral += side * (60.0 - absf(their_d - lateral)) * 1.4
+	lateral = _elbows(race, others, lateral)
 	lateral = _dodge_oil(race, lateral)
 	lateral = clampf(lateral, -track.hw + 24.0, track.hw - 24.0)
 	var target := track.at(tr.s + look, lateral)
@@ -169,6 +178,23 @@ func think(dt: float, race: Node, others: Array) -> CarPhysics.CarInput:
 			inp.brake = 0.0
 			inp.throttle = 1.0
 	return inp
+
+## The opening seconds: a bot side by side with a human leans into them,
+## so the start is a scrap, not a procession. Pushes only (bumps never
+## wreck a car), and over once the field spreads out.
+func _elbows(race: Node, others: Array, lateral: float) -> float:
+	if float(race.race_time) > ELBOWS_TIME or not race.racing_now():
+		return lateral
+	var tr := car.tracker
+	var len: float = race.track.length
+	for o: RaceCar in others:
+		if o.bot or o.ghosted() or o.tracker == null:
+			continue
+		var along := wrapf(o.tracker.s - tr.s, -len * 0.5, len * 0.5)
+		var across: float = o.tracker.d - tr.d
+		if absf(along) < 80.0 and absf(across) < 110.0:
+			return lateral + signf(across) * float(ELBOWS[skill])
+	return lateral
 
 ## Signed heading change of the road from s over the next `span` px
 ## (positive turns right, like the steering).

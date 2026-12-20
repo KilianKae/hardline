@@ -22,6 +22,8 @@ var _bold: Font
 var _t := 0.0
 var _panes: Array[HudCanvas] = []
 var _feed: Array = []
+## Results line about the bots of the next quick race (the SkillLadder).
+var ladder_text := ""
 var _banner := ""
 var _banner_color := Color.WHITE
 var _banner_until := 0.0
@@ -116,12 +118,17 @@ func big(text: String, col: Color, _sound := true, life := 1.6) -> void:
 		lv.big(text, col, _t, life)
 
 ## A callout for one local player.
-func big_for(lv: RaceLocal, text: String, col: Color, life := 1.6) -> void:
-	lv.big(text, col, _t, life)
+func big_for(lv: RaceLocal, text: String, col: Color, life := 1.6, small := false) -> void:
+	lv.big(text, col, _t, life, small)
+
+## "YOU" for the one local player; couch races keep real names.
+func who(id: int, pname: String) -> String:
+	return "YOU" if race.locals.size() == 1 and race.is_local_id(id) else pname
 
 func hide_screens() -> void:
 	_results.clear()
 	_vote_options = PackedStringArray()
+	ladder_text = ""
 	for lv: RaceLocal in race.locals:
 		lv.finished_text = ""
 
@@ -186,7 +193,23 @@ func lap_done(lv: RaceLocal, lap: int, time: float, prev_best: float, pb: bool) 
 
 func finished(lv: RaceLocal, place: int, time: float) -> void:
 	lv.finished_text = "%s  ·  %s" % [ordinal(place), clock(time)]
-	big_for(lv, "FINISHED %s" % ordinal(place), UiTheme.ACCENT_2 if place <= 3 else Color.WHITE, 2.5)
+	var solo: bool = race.locals.size() == 1
+	var me := "YOU" if solo else lv.car.pname.to_upper()
+	# The finish owns the screen: no lap or best-lap callout piled on top.
+	lv.bigs.clear()
+	if race.mode == "trial":
+		big_for(lv, "FINISHED %s" % ordinal(place), UiTheme.ACCENT_2, 2.5)
+	elif place == 1:
+		big_for(lv, "YOU WIN!" if solo else "%s WINS!" % me, UiTheme.ACCENT_2, 4.0)
+	else:
+		big_for(lv, "%s FINISHED %s" % [me, ordinal(place)], Color.WHITE if place > 3 else Color("#d7dde8"), 3.0)
+		var ahead: RaceCar = null
+		for c: RaceCar in race.cars.values():
+			if c.finished and c != lv.car and c.place == place - 1:
+				ahead = c
+		if ahead != null and ahead.finish_time > 0.0:
+			var gap := maxf(0.0, time - ahead.finish_time)
+			big_for(lv, "%.2f s behind %s" % [gap, who(ahead.id, ahead.pname)], Color("#d4d9e2"), 3.0, true)
 
 func item_rolling(lv: RaceLocal) -> void:
 	lv.roll_until = _t + 1.1
@@ -387,11 +410,22 @@ class HudCanvas extends Control:
 	func _text(t: String, at: Vector2, size: int, col: Color, heavy := false, align := HORIZONTAL_ALIGNMENT_LEFT, width := -1.0, outline := 5) -> void:
 		var f: Font = hud._heavy if heavy else hud._bold
 		if outline > 0:
-			draw_string_outline(f, at, t, align, width, size, outline, Color(0, 0, 0, 0.75))
+			draw_string_outline(f, at, t, align, width, size, outline, Color(0, 0, 0, 0.85 * col.a))
 		draw_string(f, at, t, align, width, size, col)
 
 	func _panel(r: Rect2, alpha := 0.86) -> void:
 		draw_style_box(UiTheme.box(Color(0.05, 0.06, 0.085, alpha), UiTheme.HUD_EDGE, 10, 1, 0), r)
+
+	## A callout on a solid dark plate, centred in [x, x + width]: it reads
+	## on snow, sand and night alike. `at_y` is the baseline.
+	func _plated(t: String, at_y: float, size: int, col: Color, heavy := true, x := 0.0, width := -1.0) -> void:
+		var f: Font = hud._heavy if heavy else hud._bold
+		var w := width if width > 0.0 else self.size.x
+		var tw := f.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+		var pad := maxf(12.0, size * 0.35)
+		var plate := Rect2(x + (w - tw) * 0.5 - pad, at_y - size * 0.92, tw + pad * 2.0, size * 1.22)
+		draw_style_box(UiTheme.box(Color(0.03, 0.04, 0.06, 0.88 * col.a), Color(1, 1, 1, 0.1 * col.a), 8, 1, 0), plate)
+		_text(t, Vector2(x, at_y), size, col, heavy, HORIZONTAL_ALIGNMENT_CENTER, w, maxi(3, size / 10))
 
 	func _draw() -> void:
 		var race: Node = hud.race
@@ -432,14 +466,16 @@ class HudCanvas extends Control:
 		if lv != null:
 			if racing and lv.wrong_way > 1.0:
 				var a := 0.6 + 0.4 * sin(hud._t * 10.0)
-				_text("WRONG WAY", Vector2(0, sz.y * 0.36), 46, Color(UiTheme.ACCENT, a), true, HORIZONTAL_ALIGNMENT_CENTER, sz.x)
+				_plated("WRONG WAY", sz.y * 0.36, 46, Color(UiTheme.ACCENT.lightened(0.1), maxf(a, 0.75)))
 			if racing and race.spectating(lv):
 				var target: RaceCar = race.cars.get(lv.spectate_id)
 				var who := target.pname if target != null else "?"
 				var hint := "   ◂ ▸ switch" if not split else ""
-				_text("SPECTATING %s%s" % [who.to_upper(), hint], Vector2(0, sz.y - 40), 18, UiTheme.MUTED, false, HORIZONTAL_ALIGNMENT_CENTER, sz.x)
+				_plated("SPECTATING %s%s" % [who.to_upper(), hint], sz.y - 40, 18, Color("#d4d9e2"), false)
 			_draw_rocket_warning(sz)
-			_draw_bigs(sz)
+			# The results and vote panels own the screen.
+			if phase != RaceServer.Phase.RESULTS and phase != RaceServer.Phase.VOTE:
+				_draw_bigs(sz)
 		if pane:
 			return
 		if phase != RaceServer.Phase.COUNTDOWN:
@@ -508,9 +544,9 @@ class HudCanvas extends Control:
 		if lv.split_until > hud._t:
 			var s: float = lv.split
 			var col := UiTheme.HP_GOOD if s < 0.0 else UiTheme.ACCENT
-			_text("%s%.2f" % ["+" if s >= 0.0 else "", s], Vector2(r.position.x, 116), 26, col, true, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+			_plated("%s%.2f" % ["+" if s >= 0.0 else "", s], 118, 26, col.lightened(0.15), true, r.position.x, r.size.x)
 		if lv.finished_text != "":
-			_text(lv.finished_text, Vector2(r.position.x, 116), 24, UiTheme.ACCENT_2, true, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+			_plated(lv.finished_text, 118, 22, UiTheme.ACCENT_2, true, r.position.x, r.size.x)
 
 	func _draw_minimap(race: Node, sz: Vector2) -> void:
 		var box := Rect2(sz.x - 250, 16, 232, 170) if not pane else Rect2(sz.x - 198, 16, 180, 132)
@@ -578,7 +614,7 @@ class HudCanvas extends Control:
 				draw_rect(Rect2(24, yy - 2, 192, 24), Color(1, 1, 1, 0.1))
 			_text("%d" % car.place if car.place > 0 else "-", Vector2(30, yy + 17), 16, UiTheme.ACCENT_2 if car.place == 1 else Color.WHITE, true, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 3)
 			draw_rect(Rect2(52, yy + 3, 5, 16), car.color)
-			var name := car.pname.substr(0, 11)
+			var name := (hud.who(car.id, car.pname) if mine else car.pname).substr(0, 11)
 			_text(name, Vector2(64, yy + 17), 15, Color.WHITE if mine else Color("#d4d9e2"), false, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 3)
 			var gap := ""
 			if car.flags & RaceCar.F_OUT != 0:
@@ -612,7 +648,7 @@ class HudCanvas extends Control:
 				if name_col.get_luminance() < 0.35:
 					name_col = Color("#d7dde8")   # the oil's own colour is near black
 				# Light and outlined: it sits on whatever ground is below.
-				_text(RaceItems.NAMES[kind], Vector2(r.position.x - 20, r.end.y + 20), 15, name_col.lightened(0.4), true, HORIZONTAL_ALIGNMENT_CENTER, r.size.x + 40, 5)
+				_plated(RaceItems.NAMES[kind], r.end.y + 24, 15, name_col.lightened(0.4), true, r.position.x - 30, r.size.x + 60)
 				if kind == RaceItems.TRIPLE:
 					_text("x%d" % me.item_count, r.position + Vector2(70, 26), 16, Color.WHITE, true)
 		else:
@@ -715,12 +751,12 @@ class HudCanvas extends Control:
 			var age: float = hud._t - float(e[2])
 			if age > 6.0:
 				continue
-			var a := clampf((6.0 - age) / 1.0, 0.0, 1.0)
+			var a := clampf((6.0 - age) / 0.35, 0.0, 1.0)   # a quick fade: no ghost text
 			# A strip behind each line, so it reads on any ground.
 			var tw: float = hud._bold.get_string_size(str(e[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
-			draw_style_box(UiTheme.box(Color(0.05, 0.06, 0.085, 0.7 * a), Color.TRANSPARENT, 6, 0, 0), Rect2(sz.x - 24 - tw - 10, y - 16, tw + 20, 21))
+			draw_style_box(UiTheme.box(Color(0.03, 0.04, 0.06, 0.88 * a), Color.TRANSPARENT, 6, 0, 0), Rect2(sz.x - 24 - tw - 10, y - 17, tw + 20, 23))
 			_text(str(e[0]), Vector2(0, y), 15, Color(e[1].lightened(0.15), a), false, HORIZONTAL_ALIGNMENT_RIGHT, sz.x - 24, 3)
-			y += 22
+			y += 25
 
 	func _draw_warmup(race: Node, sz: Vector2) -> void:
 		var split: bool = race.is_split()
@@ -762,7 +798,7 @@ class HudCanvas extends Control:
 				draw_circle(p, 28.0, Color("#ff2a1a"))
 				draw_circle(p + Vector2(-8, -8), 8.0, Color(1, 0.7, 0.6, 0.7))
 		var name := TrackDefs.display_name(race.track_id)
-		_text("%s  ·  %s" % [name.to_upper(), hud._laps_text()], Vector2(0, c.y + 80), 20, Color.WHITE, true, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 5)
+		_plated("%s  ·  %s" % [name.to_upper(), hud._laps_text()], c.y + 84, 20, Color.WHITE)
 
 	## "ROCKET!" over the car's side of the screen, with an arrow toward it.
 	func _draw_rocket_warning(sz: Vector2) -> void:
@@ -774,7 +810,7 @@ class HudCanvas extends Control:
 		var flash := 0.55 + 0.45 * sin(hud._t * 16.0)
 		var c := Vector2(sz.x * 0.5, sz.y * 0.62)
 		var col := Color(UiTheme.ACCENT, flash)
-		_text("ROCKET!", Vector2(0, c.y), 30, col, true, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 6)
+		_plated("ROCKET!", c.y, 30, Color(UiTheme.ACCENT.lightened(0.15), 0.75 + 0.25 * flash))
 		# A slim pointer circling the text, on the rocket's side.
 		var mid := c + Vector2(0, -12)
 		var tip := mid + Vector2(dir.x * 120.0, dir.y * 62.0) + dir * 16.0
@@ -784,7 +820,7 @@ class HudCanvas extends Control:
 		draw_colored_polygon(PackedVector2Array([tip - dir * 3.0, back + side * 7.0 + dir * 2.0, back + dir * 7.0, back - side * 7.0 + dir * 2.0]), UiTheme.ACCENT.lightened(0.15))
 		var key := lv.label("item")
 		if car.item == RaceItems.SHIELD and key != "":
-			_text("%s  SHIELD UP" % key, Vector2(0, c.y + 28), 16, Color(RaceItems.COLORS[RaceItems.SHIELD], flash), true, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 4)
+			_plated("%s  SHIELD UP" % key, c.y + 32, 16, Color(RaceItems.COLORS[RaceItems.SHIELD].lightened(0.2), 0.75 + 0.25 * flash))
 
 	func _draw_bigs(sz: Vector2) -> void:
 		# Above your car (it sits mid-screen), under the clock.
@@ -797,8 +833,14 @@ class HudCanvas extends Control:
 			var pop := clampf(age / 0.12, 0.0, 1.0)
 			var a := clampf((life - age) / 0.3, 0.0, 1.0)
 			var fs := int(lerpf(80.0, 56.0, pop))
-			_text(str(e[0]), Vector2(0, y), fs, Color(e[1], a), true, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 8)
-			y += 70
+			if e.size() > 4 and bool(e[4]):
+				fs = 28
+			elif str(e[0]) == "YOU WIN!" or str(e[0]).ends_with(" WINS!"):
+				fs = int(lerpf(120.0, 92.0, pop) * (1.0 + 0.03 * sin(age * 6.0)))
+			# Clear of the clock and the line under it.
+			y = maxf(y, 146.0 + fs * 0.92)
+			_plated(str(e[0]), y, fs, Color(e[1], a))
+			y += fs + 22.0
 
 	func _draw_banner(sz: Vector2) -> void:
 		if hud._banner_until <= hud._t or hud._banner == "":
@@ -808,25 +850,28 @@ class HudCanvas extends Control:
 		var y := sz.y * 0.2
 		for i in range(lines.size()):
 			var fs := 40 if i == 0 else 20
-			_text(lines[i], Vector2(0, y), fs, Color(hud._banner_color if i == 0 else UiTheme.MUTED, a), i == 0, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 6)
-			y += 36
+			_plated(lines[i], y, fs, Color(hud._banner_color if i == 0 else Color("#d4d9e2"), a), i == 0)
+			y += 50 if i == 0 else 32
 
 	func _draw_results(race: Node, sz: Vector2) -> void:
 		var rows: Array = hud._results
 		var cup := int(race.setup.get("rounds", 1)) > 1
 		var left_w := 720.0
 		var w := left_w + (350.0 if cup else 0.0)
-		var h := 140.0 + rows.size() * 40.0
+		var h := 180.0 + rows.size() * 40.0 + (24.0 if hud.ladder_text != "" else 0.0)
 		var r := Rect2((sz.x - w) * 0.5, maxf(30.0, (sz.y - h) * 0.5), w, h)
 		draw_style_box(UiTheme.box(Color(0.04, 0.05, 0.07, 0.94), UiTheme.PANEL_EDGE, 16, 1, 0), r)
-		var title := "RESULTS"
+		var where := TrackDefs.display_name(race.track_id)
 		if cup:
 			var round := int(race.setup.get("round", 1))
 			var rounds := int(race.setup.get("rounds", 1))
-			title = "CUP RACE %d / %d" % [round, rounds] if round < rounds else "CUP FINAL"
-		_text(title, r.position + Vector2(28, 50), 34, Color.WHITE, true)
-		_text(TrackDefs.display_name(race.track_id), r.position + Vector2(0, 50), 18, UiTheme.MUTED, false, HORIZONTAL_ALIGNMENT_RIGHT, left_w - 28.0, 0)
-		var y := r.position.y + 96
+			where = ("CUP RACE %d / %d" % [round, rounds] if round < rounds else "CUP FINAL") + "  ·  " + where
+		var head := _headline(race, rows)
+		var pulse := 1.0 + 0.04 * sin(hud._t * 5.0) if head[2] else 1.0
+		_text(str(head[0]), r.position + Vector2(28, 54), int(40 * pulse), head[1], true)
+		_text(where, r.position + Vector2(0, 50), 17, UiTheme.MUTED, false, HORIZONTAL_ALIGNMENT_RIGHT, w - 28.0, 0)
+		_text(str(head[3]), r.position + Vector2(30, 86), 17, Color("#d4d9e2"), false, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 0)
+		var y := r.position.y + 136
 		var cols := [28.0, 104.0, 380.0, 500.0, 630.0]
 		var heads := ["", "DRIVER", "TIME" if race.mode != "trial" else "LAPS", "BEST LAP", "PTS"]
 		for i in range(heads.size()):
@@ -846,7 +891,7 @@ class HudCanvas extends Control:
 			_text(RaceHud.ordinal(place), Vector2(r.position.x + cols[0], yy + 24), 22, pc, true)
 			var col: Color = Player.COLORS[clampi(int(row[2]), 0, 7)]
 			draw_rect(Rect2(r.position.x + cols[1] - 12, yy + 4, 5, 24), col)
-			_text(str(row[1]) + ("  BOT" if bool(row[4]) else ""), Vector2(r.position.x + cols[1], yy + 24), 20, Color.WHITE, false)
+			_text(hud.who(int(row[0]), str(row[1])) + ("  BOT" if bool(row[4]) else ""), Vector2(r.position.x + cols[1], yy + 24), 20, UiTheme.ACCENT_2 if mine else Color.WHITE, mine)
 			var time_text := RaceHud.clock(float(row[6])) if float(row[6]) > 0.0 else ("DNF" if bool(row[10]) else ("OUT" if race.mode == "knockout" and place > 1 else ("WINNER" if race.mode == "knockout" else "-")))
 			if race.mode == "trial":
 				time_text = "%d" % int(row[11])
@@ -864,12 +909,49 @@ class HudCanvas extends Control:
 				var col: Color = Player.COLORS[clampi(int(srow[2]), 0, 7)]
 				_text("%d" % (i + 1), Vector2(sx, yy + 24), 20, UiTheme.ACCENT_2 if i == 0 else Color.WHITE, true)
 				draw_rect(Rect2(sx + 30, yy + 4, 5, 24), col)
-				_text(str(srow[1]), Vector2(sx + 44, yy + 24), 20, Color.WHITE, false)
+				_text(hud.who(int(srow[0]), str(srow[1])), Vector2(sx + 44, yy + 24), 20, Color.WHITE, false)
 				_text("%d" % int(srow[3]), Vector2(sx, yy + 24), 22, UiTheme.ACCENT_2, true, HORIZONTAL_ALIGNMENT_RIGHT, 310.0)
 		var next := "Next race in %d" % int(ceil(race.phase_left))
 		if cup and int(race.setup.get("round", 1)) >= int(race.setup.get("rounds", 1)) and not hud._standings.is_empty():
-			next = "%s WINS THE CUP!   New cup in %d" % [str(hud._standings[0][1]).to_upper(), int(ceil(race.phase_left))]
-		_text(next, Vector2(r.position.x, r.end.y - 18), 16, UiTheme.MUTED, false, HORIZONTAL_ALIGNMENT_CENTER, w, 0)
+			var champ := hud.who(int(hud._standings[0][0]), str(hud._standings[0][1])).to_upper()
+			next = "%s WIN%s THE CUP!   New cup in %d" % [champ, "" if champ == "YOU" else "S", int(ceil(race.phase_left))]
+		if hud.ladder_text != "":
+			_text(hud.ladder_text, Vector2(r.position.x, r.end.y - 42), 16, UiTheme.ACCENT_2, true, HORIZONTAL_ALIGNMENT_CENTER, w, 0)
+		_text(next, Vector2(r.position.x, r.end.y - 16), 16, UiTheme.MUTED, false, HORIZONTAL_ALIGNMENT_CENTER, w, 0)
+
+	## [headline, colour, pulse, sub line]: who won, and how close you were.
+	func _headline(race: Node, rows: Array) -> Array:
+		if race.mode == "trial" or rows.is_empty():
+			return ["RESULTS", Color.WHITE, false, ""]
+		var solo: bool = race.locals.size() == 1
+		var by_place := {}
+		var mine: Array = []
+		for row: Array in rows:
+			by_place[int(row[5])] = row
+			if solo and race.is_local_id(int(row[0])):
+				mine = row
+		var first: Array = by_place.get(1, rows[0])
+		var second: Array = by_place.get(2, [])
+		var first_name := hud.who(int(first[0]), str(first[1]))
+		if not mine.is_empty() and int(mine[5]) == 1:
+			var sub := "First across the line."
+			if not second.is_empty() and float(second[6]) > 0.0 and float(first[6]) > 0.0:
+				sub = "Won by %.2f s over %s." % [float(second[6]) - float(first[6]), str(second[1])]
+			elif race.mode == "knockout":
+				sub = "Last car standing."
+			return ["YOU WIN!", UiTheme.ACCENT_2, true, sub]
+		if mine.is_empty():
+			return ["%s WINS!" % first_name.to_upper(), UiTheme.ACCENT_2, false, "%s took 1st on %s." % [first_name, TrackDefs.display_name(race.track_id)]]
+		var place := int(mine[5])
+		var t := float(mine[6])
+		var head := "YOU FINISHED %s" % RaceHud.ordinal(place) if t > 0.0 else ("KNOCKED OUT  ·  %s" % RaceHud.ordinal(place) if race.mode == "knockout" else "DID NOT FINISH")
+		var ahead: Array = by_place.get(place - 1, [])
+		var sub := "%s won." % first_name
+		if t > 0.0 and not ahead.is_empty() and float(ahead[6]) > 0.0:
+			sub = "%.2f s behind %s in %s." % [t - float(ahead[6]), str(ahead[1]), RaceHud.ordinal(place - 1)]
+			if place > 2 and float(first[6]) > 0.0:
+				sub += "  %s won, %.2f s ahead." % [first_name, t - float(first[6])]
+		return [head, Color("#d7dde8") if place <= 3 else Color.WHITE, false, sub]
 
 	func _draw_vote(race: Node, sz: Vector2) -> void:
 		var opts: PackedStringArray = hud._vote_options

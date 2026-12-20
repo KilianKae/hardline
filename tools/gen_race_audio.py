@@ -34,7 +34,7 @@ LOUD_RACE = {
     "race_drift_charge_1": -10.0, "race_drift_charge_2": -9.0, "race_drift_charge_3": -8.0,
     "race_bump": -6.0, "race_wall": -4.0, "race_land": -7.0, "race_jump": -9.0,
     "race_beep_low": -7.0, "race_beep_go": -5.0, "race_lap": -6.0, "race_final_lap": -4.0,
-    "race_finish": -4.0, "race_finish_lose": -6.0, "race_best_lap": -6.0,
+    "race_finish": -4.0, "race_finish_lose": -6.0, "race_best_lap": -6.0, "race_win": -3.0,
     "race_item_box": -7.0, "race_item_roll": -14.0, "race_item_get": -7.0,
     "race_oil_drop": -6.0, "race_spin": -5.0, "race_rocket_fire": -5.0, "race_rocket_hit": -2.0,
     "race_shield_up": -6.0, "race_shield_pop": -5.0,
@@ -280,6 +280,28 @@ def race_sfx():
     for k in range(7):
         place(fi, bell(rng.uniform(2600.0, 5200.0), 0.3, 0.07), 1.0 + k * 0.06, 0.12)
     s["race_finish"] = fade_tail(fit(reverb(fi, 0.7, 0.4, 0.25, 0.4), L), 0.3)
+
+    # 1st place: the same fanfare, then a held G major chord over a crowd cheer.
+    L = 3.2
+    wn = zeros(L)
+    place(wn, fi, 0.0, 1.0)
+    for k, fr in enumerate((196.0, 246.94, 293.66, 392.0, 493.88, 587.33, 783.99)):
+        place(wn, brass((fr, fr * 2.0), 1.5, attack=0.03, tau=1.0, hold=0.7, bright=3200.0), 1.3 + k * 0.012, 0.42)
+    place(wn, brass((98.0, 196.0), 1.5, attack=0.03, tau=1.1, hold=0.6, bright=1100.0), 1.3, 0.5)
+    for t in (1.3, 1.6, 1.9):
+        place(wn, thump(0.5, 115.0, 50.0, 0.05, 0.14), t, 0.7)
+    place(wn, snare_hit(0.6, 851), 1.3, 0.3)
+    cl = 2.4
+    cx = zeros(cl)
+    for k in range(9):
+        p = 190.0 + 37.0 * k + (k % 3) * 11.0
+        v = voice(curve(cl, [(0.0, p * 0.92), (0.4, p * 1.12), (cl, p)]), cl,
+                  [(0.0, "a"), (cl * 0.5, "e" if k % 2 else "a"), (cl, "a")], 1.0 + 0.04 * k, 0.2, seed=860 + k)
+        place(cx, mul(norm(v), env_pts(cl, [(0.0, 0.0), (0.4, 1.0), (cl * 0.7, 0.6), (cl, 0.0)])), 0.02 * k, 0.12)
+    hiss = mul(nz(cl, 870, "bp", 1500.0, 0.6, attack=0.25, tau=cl * 0.5), tremolo(cl, 9.0, 0.3))
+    claps = crackle(cl, 871, 90, 0.2, cl * 0.85, 1200.0, 5000.0, 0.008, 0.7)
+    place(wn, mix_shares((cx, 0.45), (hiss, 0.3), (claps, 0.25)), 0.8, 0.35)
+    s["race_win"] = fade_tail(fit(reverb(wn, 0.7, 0.4, 0.25, 0.4), L), 0.4)
 
     def soft(f, d):
         return mul(layer((osc(f, d, "triangle"), 1.0), (osc(2.0 * f, d), 0.1)),
