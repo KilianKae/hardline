@@ -219,6 +219,10 @@
   - Menu pages scroll now.
   - The network list sits above the ring explainer, and the intro says what QUICK PLAY and HOST A
     MATCH do.
+- **The start-screen picture read as a pixel grid** (a flat 12×12 checkerboard seen from above).
+  `scripts/sumo/sumo_preview.gd` now draws the ring as the game shows it: a stone disc seen at an
+  angle on a thick rock side, circular seams, an outer band of stones with the light edge lip that
+  glow and drop, and marbles with the dark rim. The marble choreography is unchanged.
 - **Marbles are small** (low). Not changed: the camera frames the whole ring so you can see every
   edge, and closes in as the ring crumbles. To tune it, change `SumoCamera.MARGIN`.
 - **Bots in glued pairs, hollow round dots** (low): not changed.
