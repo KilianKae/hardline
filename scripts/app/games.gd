@@ -32,7 +32,14 @@ extends RefCounted
 ##
 ## (in a party the host takes everyone back to the party view; a member
 ## leaves the party). Optional: name the pause menu's leave button with
-## `Party.leave_label("LEAVE RACE")`. Nothing else: a party host that opens the game's menu
+## `Party.leave_label("LEAVE RACE")`. The results / rematch screen also needs a way back in
+## a party; one line in the scene's `_ready` adds the shared bar (scripts/ui/party_exit_bar.gd):
+##
+##     PartyExitBar.attach(self, func() -> bool: return <results / podium / vote is up>)
+##
+## (party host: a BACK TO THE PARTY button, Backspace or pad View; member: who picks next).
+## A game drawing its own button instead uses `Party.can_end_game()`, `Party.end_game()`,
+## `Party.BACK_LABEL` and `Party.wait_note()`. Nothing else: a party host that opens the game's menu
 ## and presses any host button starts it for the party (Net.host_lan and
 ## host_steam reuse the party's connection then).
 ##

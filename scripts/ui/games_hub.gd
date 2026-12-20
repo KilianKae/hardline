@@ -220,6 +220,16 @@ func _card(g: Dictionary) -> Button:
 	wants.add_theme_stylebox_override("normal", UiTheme.box(Color(0, 0, 0, 0.7), Color(1, 1, 1, 0.3), 4, 1, 2))
 	wants.position = Vector2(8, PIC_H - 28)
 	pic.add_child(wants)
+	# Alone: the level QUICK PLAY's bots start at (SkillLadder, adapts per game).
+	var bots := UiTheme.bold("", 11, Color(1, 1, 1, 0.85))
+	bots.add_theme_stylebox_override("normal", UiTheme.box(Color(0, 0, 0, 0.62), Color.TRANSPARENT, 4, 0, 2))
+	bots.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	bots.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	bots.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	bots.offset_right = -6
+	bots.offset_bottom = -6
+	bots.tooltip_text = "Quick play's bot level: one step up after a win, down after two losses."
+	pic.add_child(bots)
 
 	var row := HBoxContainer.new()
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -278,7 +288,10 @@ func _card(g: Dictionary) -> Button:
 	b.focus_exited.connect(func() -> void: _show_cta(cta, id, b.is_hovered()))
 	b.mouse_entered.connect(func() -> void: _show_cta(cta, id, true))
 	b.mouse_exited.connect(func() -> void: _show_cta(cta, id, b.has_focus()))
-	_cards[id] = {"button": b, "preview": pic, "tag": tag, "wants": wants, "cta": cta}
+	# Over the game's own picture (some add children of their own).
+	for chip: Control in [tag, wants, bots, cta]:
+		chip.z_index = 2
+	_cards[id] = {"button": b, "preview": pic, "tag": tag, "wants": wants, "cta": cta, "bots": bots}
 	return b
 
 func _show_cta(cta: Label, id: String, on: bool) -> void:
@@ -709,6 +722,9 @@ func _sync_party() -> void:
 	for id: String in _cards:
 		var cta: Label = _cards[id].cta
 		cta.text = _cta_text(id)
+		var bots: Label = _cards[id].bots
+		bots.visible = not on
+		bots.text = " %s " % SkillLadder.label(id)
 	_sync_overlay()
 	_fix_focus()
 
@@ -782,19 +798,28 @@ func _sync_overlay() -> void:
 func _sync_join() -> void:
 	if _join_list == null or _party.in_party():
 		return
+	# Parties first; a plain game someone hosts (no party) goes under its own
+	# heading and says so: joining it drops you into their game, not a party.
 	var rows: Array = []
 	for g: Dictionary in Lan.list():
 		if not Lan.compatible(g):
 			continue
 		var kind := Lan.game_kind(g)
-		var what := ("party" + (" · " + str(g.map).capitalize() if str(g.map) != "" else "")) if kind == "party" \
-			else Games.join_title(kind if kind != "" else "shooter")
-		rows.append({"label": "%s's %s  ·  %d/%d" % [g.name, what, int(g.players), int(g.max)] if kind == "party" \
-			else "%s  ·  %s  ·  %d/%d" % [g.name, what, int(g.players), int(g.max)],
-			"party": kind == "party", "lan": [str(g.address), int(g.port)]})
+		if kind == "party":
+			var picked := str(g.map).capitalize()
+			rows.append({"label": "%s's party%s  ·  %d/%d" % [g.name, ("  ·  " + picked) if picked != "" else "", int(g.players), int(g.max)],
+				"party": true, "lan": [str(g.address), int(g.port)]})
+		else:
+			rows.append({"label": "%s  ·  %s  ·  %d/%d" % [g.name, Games.join_title(kind if kind != "" else "shooter"), int(g.players), int(g.max)],
+				"party": false, "lan": [str(g.address), int(g.port)]})
 	for f: Dictionary in SteamTransport.hosting_friends():
-		rows.append({"label": "%s  ·  Steam  ·  %d/%d" % [f.name, int(f.members), int(f.limit)], "party": true, "steam": int(f.lobby)})
-	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return bool(a.party) and not bool(b.party))
+		var picked := str(Games.by_id(str(f.get("pick", ""))).get("title", "")).capitalize()
+		rows.append({"label": ("%s's party%s  ·  Steam  ·  %d/%d" % [f.name, ("  ·  " + picked) if picked != "" else "", int(f.members), int(f.limit)]) \
+			if bool(f.get("party", false)) else "%s  ·  Steam game  ·  %d/%d" % [f.name, int(f.members), int(f.limit)],
+			"party": bool(f.get("party", false)), "steam": int(f.lobby)})
+	var parties := rows.filter(func(r: Dictionary) -> bool: return bool(r.party))
+	var games := rows.filter(func(r: Dictionary) -> bool: return not bool(r.party))
+	rows = parties.slice(0, 4) + games.slice(0, maxi(0, 5 - mini(parties.size(), 4)))
 	var sig := str(rows)
 	if sig == _join_sig:
 		return
@@ -802,11 +827,14 @@ func _sync_join() -> void:
 	var had_focus := _join_list.is_ancestor_of(get_viewport().gui_get_focus_owner()) if get_viewport().gui_get_focus_owner() != null else false
 	for c in _join_list.get_children():
 		c.queue_free()
-	if rows.is_empty():
+	if parties.is_empty():
 		var l := UiTheme.label("No parties nearby yet. Listening…" if Lan.is_listening() else "LAN discovery is off.", 14, UiTheme.MUTED)
 		_join_list.add_child(l)
-		return
-	for r: Dictionary in rows.slice(0, 5):
+	var games_head := false
+	for r: Dictionary in rows:
+		if not bool(r.party) and not games_head:
+			games_head = true
+			_join_list.add_child(UiTheme.label("NOT A PARTY: JOIN THEIR GAME", 12, UiTheme.MUTED))
 		var b := UiTheme.button(str(r.label), func() -> void:
 			if r.has("steam"):
 				_party.join_steam(int(r.steam))

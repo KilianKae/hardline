@@ -154,7 +154,8 @@ static func online_friends() -> Array:
 	return out
 
 ## Online friends hosting a Hardline lobby right now:
-## [{id, name, lobby, members, limit}]. Lobbies whose data is not cached yet
+## [{id, name, lobby, members, limit, party, pick}] (`party`: a party, not a
+## plain game; `pick`: the party's picked game id). Lobbies whose data is not cached yet
 ## are requested; Steam's lobby_data_update then makes a refresh show them.
 static func hosting_friends() -> Array:
 	var found := []
@@ -182,7 +183,8 @@ static func hosting_friends() -> Array:
 		if limit > 0 and members >= limit:
 			continue
 		found.append({"id": id, "name": str(s.call("getFriendPersonaName", id)), "lobby": lobby,
-			"members": members, "limit": limit})
+			"members": members, "limit": limit, "party": str(s.call("getLobbyData", lobby, "party")) == "1",
+			"pick": str(s.call("getLobbyData", lobby, "pick"))})
 	return found
 
 ## A lobby to join from launch arguments ("+connect_lobby <id>"), which Steam

@@ -27,6 +27,12 @@ func _press(action: String) -> void:
 ## down, the last card, then right into the PARTY panel).
 func _shots(hub: Node, prefix: String) -> void:
 	var cards: Dictionary = hub.get("_cards")
+	# Two fake neighbours: a party and a plain game host (not a party).
+	Lan.games["shot-party"] = {"name": "Mia", "mode": "party", "map": "Skidline", "players": 3, "max": 8,
+		"address": "192.168.1.20", "port": 24600, "protocol": Proto.PROTOCOL, "seen": Net.now() + 600.0}
+	Lan.games["shot-game"] = {"name": "Player933", "mode": "ffa", "map": "arena", "players": 1, "max": 8,
+		"address": "192.168.1.21", "port": 24601, "protocol": Proto.PROTOCOL, "seen": Net.now() + 600.0}
+	hub.call("_sync_join")
 	(cards[str(Games.LIST[0].id)].button as Button).grab_focus()
 	await _wait(1.0)
 	_shot(prefix + "_top.png")
@@ -41,6 +47,8 @@ func _shots(hub: Node, prefix: String) -> void:
 		await _press("ui_right")
 	await _wait(0.5)
 	_shot(prefix + "_panel.png")
+	Lan.games.erase("shot-party")
+	Lan.games.erase("shot-game")
 
 func _shot(path: String) -> void:
 	get_viewport().get_texture().get_image().save_png(path)

@@ -205,7 +205,18 @@ func _host_run() -> void:
 			if not await _until(func() -> bool: return Net.members.size() == expected - 1, 20.0):
 				failures.append("%s: the leaving client is still in (%d)" % [g, Net.members.size()])
 			expected -= 1
-		if not _leave_scene():
+		if i == 3:
+			# This game's results screen: the shared PartyExitBar, by Backspace.
+			var bar := PartyExitBar.attach(get_tree().current_scene, func() -> bool: return true)
+			await _wait(0.3)
+			if not bar.visible:
+				failures.append("%s: PartyExitBar hidden in a party" % g)
+			var ev := InputEventKey.new()
+			ev.keycode = KEY_BACKSPACE
+			ev.pressed = true
+			Input.parse_input_event(ev)
+			notes.append("%s left by PartyExitBar" % g)
+		elif not _leave_scene():
 			failures.append("%s: no leave function on the scene" % g)
 			break
 		if not await _until(func() -> bool: return _scene_path() == START and Net.members.size() == expected, 30.0):

@@ -89,6 +89,29 @@ static func leave_label(alone: String) -> String:
 static func active() -> bool:
 	return _inst != null and _inst.in_party()
 
+## RESULTS AND REMATCH SCREENS. In a party the host must be able to take
+## everyone back to the party view from the end-of-match screen, not only
+## from the pause menu. Next to REMATCH / NEXT:
+##   if Party.can_end_game():          # this machine hosts the party
+##       add a button Party.BACK_LABEL that calls Party.end_game()
+##   elif Party.active():              # a party member
+##       show Party.wait_note() ("Sam picks what's next")
+## Rematch stays as the game has it. Party.end_game() does what the host's
+## leave hook does (everyone follows to the party view).
+const BACK_LABEL := "BACK TO THE PARTY"
+
+static func can_end_game() -> bool:
+	return active() and _inst.is_host()
+
+static func end_game() -> void:
+	if can_end_game():
+		_inst.back_to_party()
+
+static func wait_note() -> String:
+	if not active() or _inst.is_host():
+		return ""
+	return "%s picks what's next" % _inst.host_name()
+
 func _ready() -> void:
 	_inst = self
 	process_mode = Node.PROCESS_MODE_ALWAYS
