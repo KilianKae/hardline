@@ -36,6 +36,9 @@ var _my_vote := -1
 var _leave_btn: Button
 var _pause_leave: Button
 var _vote_thumbs := {}
+## Fresh circuits on the vote are generated on a worker (up to ~0.5 s each):
+## id -> [task id, {"pts": ...}].
+var _thumb_jobs := {}
 var _show_board := false
 
 static func ordinal(n: int) -> String:
@@ -99,6 +102,11 @@ func make_pane(lv: RaceLocal) -> HudCanvas:
 
 func rebuild() -> void:
 	_vote_thumbs.clear()
+
+func _exit_tree() -> void:
+	for job: Array in _thumb_jobs.values():
+		WorkerThreadPool.wait_for_task_completion(int(job[0]))
+	_thumb_jobs.clear()
 
 # --- Events from the race ---------------------------------------------------------
 
@@ -374,22 +382,39 @@ func _process(delta: float) -> void:
 	for c: HudCanvas in _panes:
 		c.queue_redraw()
 
+## The outline of a vote option; empty for a random pick, and while a fresh
+## circuit's shape is still being worked out (thumb_pending()).
 func thumb(id: String) -> PackedVector2Array:
 	if _vote_thumbs.has(id):
 		return _vote_thumbs[id]
+	if TrackDefs.generated(id):
+		# A fresh circuit on the vote: build it (once, off the main thread).
+		if not _thumb_jobs.has(id):
+			var out := {}
+			var task := WorkerThreadPool.add_task(func() -> void:
+				out.pts = _outline(TrackDefs.generate(TrackDefs.seed_of(id), id)), false, "skidline vote thumb")
+			_thumb_jobs[id] = [task, out]
+		var job: Array = _thumb_jobs[id]
+		if not WorkerThreadPool.is_task_completed(int(job[0])):
+			return PackedVector2Array()
+		WorkerThreadPool.wait_for_task_completion(int(job[0]))
+		_thumb_jobs.erase(id)
+		_vote_thumbs[id] = job[1].get("pts", PackedVector2Array())
+		return _vote_thumbs[id]
 	var pts := PackedVector2Array()
-	if id != TrackDefs.RANDOM:
-		var d := TrackDefs.find(id)
-		var t: RaceTrack = null
-		if not d.is_empty():
-			t = RaceTrack.from_def(d, false)
-		elif id.begins_with("random:") or id.begins_with("daily:"):
-			# A fresh circuit on the vote: build it (once) to show its shape.
-			t = TrackDefs.generate(TrackDefs.seed_of(id), id)
-		if t != null:
-			for i in range(0, t.count, 4):
-				pts.append(t.pts[i])
+	var d := TrackDefs.find(id)
+	if id != TrackDefs.RANDOM and not d.is_empty():
+		pts = _outline(RaceTrack.from_def(d, false))
 	_vote_thumbs[id] = pts
+	return pts
+
+func thumb_pending(id: String) -> bool:
+	return _thumb_jobs.has(id)
+
+static func _outline(t: RaceTrack) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	for i in range(0, t.count, 4):
+		pts.append(t.pts[i])
 	return pts
 
 ## The drawing surface.
@@ -976,7 +1001,9 @@ class HudCanvas extends Control:
 			var id: String = opts[i]
 			var thumb := hud.thumb(id)
 			var inner := Rect2(r.position + Vector2(20, 20), Vector2(cw - 40, 130))
-			if thumb.is_empty():
+			if thumb.is_empty() and hud.thumb_pending(id):
+				pass  # its shape is on the way
+			elif thumb.is_empty():
 				_text("?", Vector2(inner.position.x, inner.get_center().y + 30), 90, UiTheme.ACCENT_2, true, HORIZONTAL_ALIGNMENT_CENTER, inner.size.x)
 			else:
 				var b := Rect2(thumb[0], Vector2.ZERO)
