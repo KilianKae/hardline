@@ -18,7 +18,7 @@ so it plays solo too. Press PLAY and you are in a match within seconds.
 - **Feel:** screen shake, hit stop, recoil, confetti kills, punchy synthesized sound and music.
 - **A start screen and a party** (see [Start screen and party](#start-screen-and-party)): every
   game on one screen, and a Steam or LAN party that stays together from game to game.
-- **Five more games** on the start screen, all on the same netcode (LAN beacons tell them apart):
+- **Thirteen more games** on the start screen, all on the same netcode (LAN beacons tell them apart):
   - **Skidline:** a top-down multiplayer kart racer (see [Skidline](#skidline-top-down-racing)).
   - **Tiltline:** a 3D arcade room of electromechanical steel-ball machines for up to 8 players
     (see [Tiltline](#tiltline-3d-arcade-machine)).
@@ -27,10 +27,22 @@ so it plays solo too. Press PLAY and you are in a match within seconds.
   - **Pitline:** a 3D tilt-maze duel with two knobs, a steel ball and a board full of holes (see
     [Pitline](#pitline-tilt-maze-duel)).
   - **Dropline:** an isometric marble race for up to 8 (see [Dropline](#dropline-marble-racing)).
+  - **Teeterline:** a wobbly physics tower stacker; race to the ribbon or survive (see
+    [Teeterline](#teeterline-physics-tower-stacker)).
+  - **Timberline:** one block-pull timber tower, everyone takes turns; don't topple it (see
+    [Timberline](#timberline-block-pull-tower)).
+  - **Bluffline:** liar's dice for 2-8: bid on every cup, or call the bluff (see
+    [Bluffline](#bluffline-liars-dice)).
+  - **Slapline:** a real-time card slap: jack, pair or sandwich, first hand takes the pile (see
+    [Slapline](#slapline-card-slapping)).
   - **Crownline:** a climbing card game for 3-8: beat the pile or pass; first out is President
     (see [Crownline](#crownline-climbing-card-game)).
   - **Edgeline:** sumo marbles for 2-8: shove rivals off a crumbling ring (see
     [Edgeline](#edgeline-sumo-marbles)).
+  - **Puttline:** mini golf where everyone putts the same hole at once (see
+    [Puttline](#puttline-mini-golf-everyone-at-once)).
+  - **Arcline:** turn-based artillery on destructible hills, against the wind (see
+    [Arcline](#arcline-artillery-duel)).
 
 Play the exported build: `builds/macos/Hardline.app` (made with
 `$GODOT --headless --path . --export-release "macOS" builds/macos/Hardline.app`; presets for
@@ -888,7 +900,7 @@ drives the left motor and the right stick the right motor · Y camera · A start
   and star, sends them back (T_SCORE) and corrects a peer that disagrees.
 - A rod that moves faster than its motors allow is counted as `rejected`. Snapshots go out
   20 times a second.
-- Messages 100-114 are in `scripts/net/proto.gd` (PROTOCOL 14). A WELCOME with game `tilt`
+- Messages 100-114 are in `scripts/net/proto.gd` (PROTOCOL 15). A WELCOME with game `tilt`
   routes a joining peer to the Tiltline scene. LAN beacons say `tilt` with the round number, and
   Quick Play joins the best open Tiltline arcade.
 
@@ -1066,7 +1078,7 @@ A) starts the next round now on the host and hides the table on a guest.
 - The host also runs the round flow (warm-up, 3-2-1, race, results, next maze) and broadcasts
   ghost snapshots at 20 Hz.
 - Couch guests and bots are host-owned ids.
-- Messages 120-137 are in `scripts/net/proto.gd` (PROTOCOL 14). A WELCOME with game `pitline`
+- Messages 120-137 are in `scripts/net/proto.gd` (PROTOCOL 15). A WELCOME with game `pitline`
   routes a joining peer to the Pitline scene. The LAN beacon advertises the mode as `pitline`, so
   each menu lists only its own games.
 
@@ -1134,7 +1146,7 @@ to the host's state, replays the inputs the host hasn't used yet, and smooths wh
 correction into the drawing. Other marbles are dead-reckoned to the present moment. When your
 predicted marble knocks one of them, the client kicks it right away (and sparks the knock) until a
 snapshot that includes the knock arrives, so a rival you hit flies at once. Couch guests
-are host-owned ids, like Skidline's. Messages 140-158 are in `scripts/net/proto.gd` (PROTOCOL 14).
+are host-owned ids, like Skidline's. Messages 140-158 are in `scripts/net/proto.gd` (PROTOCOL 15).
 A WELCOME with game `marble` routes a joining peer to the marble scene, and LAN beacons say
 `marble` so each menu lists only its own games.
 
@@ -1213,7 +1225,7 @@ the warm-up, and Enter skips the results.
   and broadcasts a scoreboard.
 - Bots and couch guests are host-owned ids. A WELCOME with game `stack` routes a joining peer
   here. The LAN beacon advertises `stack`.
-- Messages 180-199 are in `scripts/net/proto.gd` (PROTOCOL 14).
+- Messages 180-199 are in `scripts/net/proto.gd` (PROTOCOL 15).
 
 Tests (keep to ports 24950-24969):
 
@@ -1485,7 +1497,7 @@ clients only receive card counts and the face-up cards.
 
 **Netcode:** the host runs `SlapServer` (a `RefCounted` with no nodes and no autoloads, so the tests
 drive it directly). It runs the lobby, deal, flips, slap decisions, cuts and results. Couch guests
-and bots are host-owned ids. Messages 240-259 are in `scripts/net/proto.gd` (PROTOCOL 14). A WELCOME
+and bots are host-owned ids. Messages 240-259 are in `scripts/net/proto.gd` (PROTOCOL 15). A WELCOME
 with game `slap` routes a joining peer to the Slapline scene, and the LAN beacon says `slap` so
 each menu lists only its own tables. Options and your record are in `user://slap.cfg`.
 

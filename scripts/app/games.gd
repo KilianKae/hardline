@@ -55,7 +55,7 @@ const LIST := [
 		"scene": "res://scenes/tilt.tscn", "join_title": "Tiltline arcade"},
 	{"id": "keep", "title": "KEEPLINE", "blurb": "Four keeps, one ward each: catch the spark, fire it back.",
 		"win": "Last keep standing takes the round; best of 3 or 5.",
-		"players": "2-4", "color": "#ff8a3d", "menu": "res://scenes/keep_menu.tscn",
+		"players": "2-4", "color": "#ff5cf0", "menu": "res://scenes/keep_menu.tscn",
 		"scene": "res://scenes/keep.tscn", "join_title": "Keepline"},
 	{"id": "pitline", "title": "PITLINE", "blurb": "Tilt-maze duel: two knobs, a steel ball, a board of holes.",
 		"win": "First ball in the cup takes the round. First to N rounds wins.",

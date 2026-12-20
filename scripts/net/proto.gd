@@ -6,7 +6,7 @@ extends RefCounted
 ## before the game sees it, and only accepts each kind from the side that
 ## may send it. Raise PROTOCOL for any layout or meaning change.
 
-const PROTOCOL := 14
+const PROTOCOL := 15
 
 # Client -> host
 const HELLO := 1     # [protocol:int, name:String]
@@ -322,14 +322,14 @@ const FROM_CLIENT := [HELLO, STATE, SHOT, THROW, BYE, PING, RELOAD, HIT,
 	K_STATE, K_LOOK,
 	M_STATE, M_CHECK, M_FALL, M_FINISH,
 	MB_INPUT, MB_LOOK,
-	P_PICK, P_READY]
-	S_STATE, S_PLACED, S_CLEAN, S_FALL, S_CURSE, S_FINISH, S_LOOK]
-	P_PULL, P_DONE]
-	D_BID, D_CALL]
-	SL_SLAP, SL_SYNC]
-	PR_PLAY, PR_GIVE, PR_LOOK, PR_READY, PR_TAUNT]
-	SU_INPUT, SU_LOOK]
-	G_SHOT, G_AIM, G_LOOK]
+	P_PICK, P_READY,
+	S_STATE, S_PLACED, S_CLEAN, S_FALL, S_CURSE, S_FINISH, S_LOOK,
+	P_PULL, P_DONE,
+	D_BID, D_CALL,
+	SL_SLAP, SL_SYNC,
+	PR_PLAY, PR_GIVE, PR_LOOK, PR_READY, PR_TAUNT,
+	SU_INPUT, SU_LOOK,
+	G_SHOT, G_AIM, G_LOOK,
 	A_AIM, A_FIRE, A_LOOK]
 
 const SCHEMA := {
