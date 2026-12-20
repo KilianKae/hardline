@@ -18,6 +18,9 @@ var shake := 0.0
 var _t := 0.0
 var _kick := 0.0
 var _noise := FastNoiseLite.new()
+## Where the focus sits across the screen, -1 left edge .. 1 right edge (0 the
+## middle). The menu sets it so the tower stays clear of its left column.
+var frame_x := 0.0
 
 func _ready() -> void:
 	fov = 46.0
@@ -99,3 +102,9 @@ func follow(dt: float, ctx: Dictionary) -> void:
 	var eye := focus + Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch)) * dist
 	eye.y = maxf(eye.y, 0.6)
 	look_at_from_position(eye + off + breath, focus + off * 0.4, Vector3.UP)
+	# Slide the image sideways (h_offset moves the lens, not the aim).
+	var vp := get_viewport()
+	var aspect := 16.0 / 9.0
+	if vp != null and vp.get_visible_rect().size.y > 0.0:
+		aspect = vp.get_visible_rect().size.x / vp.get_visible_rect().size.y
+	h_offset = -frame_x * dist * tan(deg_to_rad(fov) * 0.5) * aspect

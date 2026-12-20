@@ -1315,6 +1315,11 @@ HOST LAN GAME / HOST STEAM LOBBY), COUCH PARTY, JOIN GAME, HOW TO PLAY, your rec
   - A faint ghost shows where your block will land.
   - A steady block that starts sliding or tipping glows red (`F_SLIP`, flag 64), so you can see
     a collapse coming.
+- **Calling it:** while someone else pulls, press W / ↑ (▲) for "IT STANDS" or S / ↓ (▼) for
+  "IT FALLS", once a turn until the block is out. A right "stands" is worth 1 call point and a
+  right "falls" 3 (`CALL_STANDS`, `CALL_FALLS` in `pull.gd`). It's a side game kept on your own
+  machine (no messages, no effect on the match); the tally shows in the prompt and under the
+  final podium. Passes and time-outs don't count. Not in pass-the-pad games.
 - **Bots** (easy, normal, hard) read the tower's surface with rays and score each spot and turn.
   They favour low, flat, well-supported placements and keep the whole tower's centre of mass over
   the plinth. A shape cast checks the best spots, so no block snags on a neighbour's edge.
@@ -1374,7 +1379,9 @@ everyone else scores a point. A match is 3 rounds (1, 3, 5 or 7), and the loser 
 the next. Ties on points go to whoever made more clean pulls. Reach it from the start screen (**TIMBERLINE**; its card shows a tower at dusk with a block
 easing out, `scripts/pull/pull_preview.gd`). In a party, the menu's PLAY and HOST start Timberline
 for the party on its connection, and JOIN is refused (it would drop the party). Its menu has PLAY (joins a Timberline game
-on your network with room, else hosts one with bots), CUSTOM GAME (bots 0-7, skill, rounds, tower
+on your network with room, else hosts one with 3 bots at the `SkillLadder` level shown on the
+button, "PLAY · EASY BOTS" at first; alone with bots you take the first turn, about 6 s after
+pressing PLAY, and the match result is reported to the ladder), CUSTOM GAME (bots 0-7, skill, rounds, tower
 of 12 / 15 / 18 layers, turn clock, 1-4 players passing the pad, name, port, HOST LAN or HOST
 STEAM), JOIN GAME, HOW TO PLAY and **◂ ALL GAMES** (back to the start screen). Behind it a bot plays a tower of its own.
 
@@ -1421,10 +1428,10 @@ STEAM), JOIN GAME, HOW TO PLAY and **◂ ALL GAMES** (back to the start screen).
   drag 0.32 units before it notices, normal 0.22, hard 0.1, each seen 0.4 / 0.3 / 0.13 s late) or
   when the block won't budge, then pull at a steady speed, slowing as the strain rises; a block
   sliding free with nothing coming along gets pulled briskly. When placing they counter the
-  tower's lean. `pull_sim_test --mixed=N` seats one of each at a table and counts who topples: over 18 rounds
-  easy toppled 12, normal 4 and hard 2 (towers 11 pulls on average). The modelled person in
-  `pull_human_test` takes 14-17 s a turn and loses 8 of 18 rounds at a 4-seat table (a fair
-  share is a quarter; it never reads the gaps the way bots and players can).
+  tower's lean. `pull_sim_test --mixed=N` seats one of each at a table and counts who topples: on the 35 s clock,
+  over 12 rounds, easy toppled 6, normal 4 and hard 2 (towers 11 pulls on average). The modelled person in
+  `pull_human_test` (who looks for gaps, worse than a normal bot) takes 11-14 s a turn and loses
+  2 of 18 rounds at a 4-seat table (a fair share is a quarter).
 - **Look:** a pine shader (`assets/pull/timber.gdshader`) with grain, end rings and a bevel. The
   block being picked gets a bright cyan rim round every face and a pulsing tint (dimmer while it
   is pulled or carried), and the HUD rings its visible end with an arrow, for everyone watching, and the locked top layers dim on your turn. There are a sawn stump, a

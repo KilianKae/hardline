@@ -116,7 +116,7 @@ func fill_bots() -> void:
 	for r: Rec in players.values():
 		if r.bot:
 			have += 1
-	while have < PullConfig.bots and players.size() < MAX_PLAYERS:
+	while have < PullConfig.bot_count() and players.size() < MAX_PLAYERS:
 		var id := Net.free_bot_id()
 		Net.add_bot(id)
 		_join(id, _free_bot_name(), true)
@@ -374,6 +374,11 @@ func skip_results() -> void:
 
 func _start_match() -> void:
 	order.shuffle()
+	# Alone with bots: you go first (the first pull is the fun; no waiting
+	# through three bot turns to get there).
+	if Net.members.is_empty() and order.has(Net.local_id) and not players.get(Net.local_id).bot:
+		order.erase(Net.local_id)
+		order.push_front(Net.local_id)
 	for r: Rec in players.values():
 		r.points = 0
 		r.pulls = 0

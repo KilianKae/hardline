@@ -68,6 +68,7 @@ func _ready() -> void:
 		_set_status(Settings.menu_notice, UiTheme.ACCENT)
 		Settings.menu_notice = ""
 	_open_page(Settings.menu_page if Settings.menu_page in PAGES else "home")
+	print("[pull-menu] up at %.1f s" % (Time.get_ticks_msec() / 1000.0))
 	_play.grab_focus.call_deferred()
 	if Settings.auto_host:
 		Settings.auto_host = false
@@ -171,6 +172,8 @@ func _process(delta: float) -> void:
 			bx.y = 0.0
 			bx = bx.normalized()
 			ctx.axis = bx if bx.dot(PullTurn.view_dir(_turn.corner)) >= 0.0 else -bx
+		# Keep the tower in the right half, clear of the title and buttons.
+		_cam.frame_x = 0.36
 		_cam.follow(delta, ctx)
 		for i in range(_tower.meshes.size()):
 			_tower.meshes[i].set_instance_shader_parameter("glow", 0.6 if i == _turn.sel and _bot != null and _turn.stage <= PullTurn.Stage.LOWER else 0.0)
@@ -228,7 +231,8 @@ func _build_left() -> Control:
 	gap.custom_minimum_size.y = 18
 	col.add_child(gap)
 	_play = Button.new()
-	_play.text = "PLAY"
+	# The quick game's level, from the SkillLadder (it adapts to how you do).
+	_play.text = "PLAY   ·   %s" % SkillLadder.label("pull")
 	_play.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_play.custom_minimum_size = Vector2(0, 78)
 	_play.add_theme_font_override("font", _heavy)
@@ -358,7 +362,7 @@ func _build_home() -> Control:
 	_home_list = VBoxContainer.new()
 	_home_list.add_theme_constant_override("separation", 6)
 	v.add_child(_home_list)
-	var note := UiTheme.label("PLAY joins one of these if it has room, otherwise it starts yours with %s." % bots_text(PullConfig.bots).to_lower(), 14, UiTheme.MUTED)
+	var note := UiTheme.label("PLAY joins one of these if it has room, otherwise it starts yours with %d %s." % [PullConfig.QUICK_BOTS, SkillLadder.label("pull").to_lower()], 14, UiTheme.MUTED)
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(note)
 	var wrap := VBoxContainer.new()
@@ -527,6 +531,7 @@ func _host() -> void:
 		_set_status("Could not host: the ports are busy.", UiTheme.ACCENT)
 
 func _host_custom() -> void:
+	PullConfig.quick = false
 	var port := _port_edit.text.strip_edges().to_int()
 	if port <= 0 or port > 65535:
 		_set_status("Pick a LAN port between 1 and 65535.", UiTheme.ACCENT)
@@ -536,6 +541,7 @@ func _host_custom() -> void:
 
 func _host_steam() -> void:
 	_commit_name()
+	PullConfig.quick = false
 	if _party_blocks(true):
 		return
 	if Net.host_steam() != OK:
@@ -581,6 +587,8 @@ func _quick_decide() -> void:
 
 func _host_quick() -> void:
 	_quick_joining = false
+	PullConfig.quick = true
+	PullConfig.quick_level = SkillLadder.quick_skill("pull")
 	_host()
 
 func _join_direct() -> void:
@@ -599,6 +607,7 @@ func _join_direct() -> void:
 
 func _join_address(address: String, port: int, text: String) -> void:
 	_commit_name()
+	PullConfig.quick = false
 	if _party_blocks(false):
 		return
 	if Net.join_lan(address, port) != OK:

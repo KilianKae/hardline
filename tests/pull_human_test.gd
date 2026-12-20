@@ -4,15 +4,17 @@ const DT := 1.0 / PullTower.PHYSICS_HZ
 ##   $GODOT --headless --fixed-fps 240 --path . -s res://tests/pull_human_test.gd -- [--hand=keys|stick|mouse|all] [--rounds=n]
 ## The person plays only through input events (key presses, a stick's
 ## axis, mouse button and motion), fed to PullInput the way the scene does,
-## with a reaction time and no x-ray eyes: they can't see which blocks are
-## short, so they poke a block and watch the GRIP and SWAY meters and the
-## layer above, as the How to Play says. They sit at a table with one easy,
+## with a reaction time and no x-ray eyes: they look for the gap above a
+## short block (reading it worse than a normal bot), poke a block and watch
+## the GRIP and SWAY meters and the layer above, as the How to Play says. They sit at a table with one easy,
 ## one normal and one hard bot. Prints, per hand, how many turns they
 ## finished, how long a turn took, and who toppled the towers. Exit code 1
 ## if the person can't finish turns or loses more than half the rounds
 ## (over all the hands played: run --hand=all).
 
 const REACT := 0.25
+## How well the person reads a gap (units of noise; bots: 0.045 / 0.03 / 0.012).
+const EYE := 0.04
 
 var failures: Array[String] = []
 var tower: PullTower
@@ -98,6 +100,7 @@ func _table(hand: String) -> void:
 	var finished := 0
 	var timeouts := 0
 	var lasted: Array = []
+	var bot_timeouts := 0
 	for r in range(rounds):
 		tower.set_dynamic(false)
 		tower.build(7000 + r * 13, 15)
@@ -129,6 +132,8 @@ func _table(hand: String) -> void:
 					timeouts += 1
 			else:
 				res = await _bot_turn(bots[seat])
+				if res.get("timeout", false):
+					bot_timeouts += 1
 			if res.lost:
 				lost[seats[seat]] += 1
 				break
@@ -139,8 +144,8 @@ func _table(hand: String) -> void:
 	for t: float in times:
 		mean_t += t
 	mean_t /= maxf(1, times.size())
-	print("[pull-human] %s: %d clean turns (mean %.1f s, %d timeouts); topples: person %d, easy %d, normal %d, hard %d; towers lasted %s" % [
-		hand, finished, mean_t, timeouts, lost.human, lost[0], lost[1], lost[2], str(lasted)])
+	print("[pull-human] %s: %d clean turns (mean %.1f s, %d timeouts); topples: person %d, easy %d, normal %d, hard %d; towers lasted %s; bot time-outs %d" % [
+		hand, finished, mean_t, timeouts, lost.human, lost[0], lost[1], lost[2], str(lasted), bot_timeouts])
 	check(finished >= rounds * 2, "%s: the person finishes turns (%d)" % [hand, finished])
 	check(mean_t < 30.0, "%s: a turn takes a person under 30 s (%.1f)" % [hand, mean_t])
 	_lost_all += int(lost.human)
@@ -156,8 +161,10 @@ func _bot_turn(bot: PullBot) -> Dictionary:
 		t += DT
 		if turn.stage == PullTurn.Stage.DONE:
 			return {"lost": false, "t": t}
-		if turn.stage == PullTurn.Stage.FALLING or (turn.timed_out and turn.stage < PullTurn.Stage.SETTLE and t > turn.limit + 1.5):
+		if turn.stage == PullTurn.Stage.FALLING:
 			return {"lost": true, "t": t}
+		if turn.timed_out and turn.stage < PullTurn.Stage.SETTLE and t > turn.limit + 1.5:
+			return {"lost": true, "t": t, "timeout": true}
 	return {}
 
 # --- The person ---------------------------------------------------------------------
@@ -237,6 +244,16 @@ func _pick(tried: Dictionary) -> int:
 			if not turn.is_candidate(i) or tried.has(i):
 				continue
 			var v := rng.randf_range(0.0, 30.0)
+			# Looking for the gap, as How to Play says: a short block shows a
+			# sliver of shadow above it, a pixel or two at this distance, so
+			# the person reads it worse than a normal bot (EYE 0.03).
+			var tallest := 0.0
+			for j in layer:
+				if j != i:
+					tallest = maxf(tallest, tower.dims[j].y)
+			var gap := tallest - tower.dims[i].y + rng.randfn(0.0, EYE)
+			if layer.size() == 3 and gap > 0.02:
+				v += 60.0 + gap * 400.0
 			if layer.size() == 3:
 				var c := Vector3.ZERO
 				for j in layer:

@@ -26,6 +26,21 @@ static var turn_time := 35.0
 static var hotseat := 1
 static var warmup := -1.0
 static var seed := -1
+## This session is a QUICK PLAY game: bots play at the SkillLadder's level
+## (not the custom game's), and a solo match against bots reports to it.
+static var quick := false
+static var quick_level := 1
+
+## Bots in a quick game (custom games keep their own count).
+const QUICK_BOTS := 3
+
+## How many bots this session fills in.
+static func bot_count() -> int:
+	return QUICK_BOTS if quick else bots
+
+## The bots' skill for this session.
+static func bot_skill() -> int:
+	return quick_level if quick else skill
 static var _loaded := false
 
 static func ensure() -> void:

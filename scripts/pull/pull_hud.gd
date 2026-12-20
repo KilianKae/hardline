@@ -237,6 +237,37 @@ class Canvas extends Control:
 			var blink := 0.5 + 0.5 * sin(PullHud.now() * 14.0)
 			_text(Vector2(x - 40 * k, y - 12 * k), "IT'S PINCHED", 13 * k, Color(UiTheme.ACCENT, 0.5 + 0.5 * blink), null, HORIZONTAL_ALIGNMENT_CENTER, 150 * k)
 
+	## Watching someone else: call whether it stands (side points, your own).
+	func _call_hint(g: Node, k: float) -> void:
+		if int(g.get("phase")) != PullServer.Phase.TURN:
+			return
+		var c := int(g.get("my_call"))
+		var pts := int(g.get("call_points"))
+		var text := ""
+		var col := UiTheme.TEXT
+		if bool(g.call("can_call")):
+			var pad := Pad.using_pad
+			text = "CALL IT:   %s  IT STANDS (+%d)   ·   %s  IT FALLS (+%d)" % ["▲" if pad else "W / ↑", 1, "▼" if pad else "S / ↓", 3]
+		elif c != 0:
+			text = "Your call: %s" % ("IT STANDS" if c > 0 else "IT FALLS")
+			col = UiTheme.ACCENT_2
+		else:
+			return
+		if pts > 0 or int(g.get("calls_made")) > 0:
+			text += "      CALLS %d / %d  ·  %d pt%s" % [int(g.get("calls_right")), int(g.get("calls_made")), pts, "" if pts == 1 else "s"]
+		var w := 820 * k
+		_panel(Rect2(size.x * 0.5 - w * 0.5, size.y - 66 * k, w, 44 * k), 0.6)
+		_text(Vector2(size.x * 0.5 - w * 0.5, size.y - 37 * k), text, 16 * k, col, null, HORIZONTAL_ALIGNMENT_CENTER, w)
+
+	## Under the podium: the rematch, and the way back to the party, and your calls.
+	func _final_footer(g: Node) -> String:
+		var t := "New match in %d  ·  ENTER / A to go on" % int(ceil(float(g.get("phase_left"))))
+		if Party.active():
+			t += "  ·  ESC: %s" % Party.leave_label("leave").to_lower()
+		if int(g.get("calls_made")) > 0:
+			t += "  ·  your calls %d / %d, %d pts" % [int(g.get("calls_right")), int(g.get("calls_made")), int(g.get("call_points"))]
+		return t
+
 	## A pulsing ring and arrow on the block being picked (anyone's turn).
 	func _marker(g: Node, k: float) -> void:
 		if int(g.get("phase")) != PullServer.Phase.TURN or int(g.call("view_stage")) != PullTurn.Stage.SELECT:
@@ -265,7 +296,10 @@ class Canvas extends Control:
 		draw_colored_polygon(PackedVector2Array([tip, tip + Vector2(-11, -18) * k, tip + Vector2(11, -18) * k]), col)
 
 	func _hints(g: Node, k: float) -> void:
-		if not bool(g.call("is_my_turn")) or bool(g.get("paused")):
+		if bool(g.get("paused")):
+			return
+		if not bool(g.call("is_my_turn")):
+			_call_hint(g, k)
 			return
 		var stage := int(g.call("view_stage"))
 		# The mouse's rubber band: from where the button went down to the pointer.
@@ -384,4 +418,4 @@ class Canvas extends Control:
 			var row: Array = rows[i]
 			_text(Vector2(cx - 300 * k, y), "%d.  %s   %d pts" % [int(row[7]), str(row[1]), int(row[3])], 16 * k, Color(UiTheme.MUTED, a), null, HORIZONTAL_ALIGNMENT_CENTER, 600 * k)
 			y += 22 * k
-		_text(Vector2(cx - 380 * k, size.y * 0.92 - 18 * k), "New match in %d  ·  ENTER / A to go on" % int(ceil(float(g.get("phase_left")))), 14 * k, Color(UiTheme.MUTED, a), null, HORIZONTAL_ALIGNMENT_CENTER, 760 * k)
+		_text(Vector2(cx - 380 * k, size.y * 0.92 - 18 * k), _final_footer(g), 14 * k, Color(UiTheme.MUTED, a), null, HORIZONTAL_ALIGNMENT_CENTER, 760 * k)
