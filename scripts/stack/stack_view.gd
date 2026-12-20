@@ -26,6 +26,8 @@ var place := 0
 var gust := 0.0
 var gust_dir := 1.0
 var big := true
+## Which of StackArt.SKIES is behind the tower.
+var sky := 0
 ## No name bar (the menu's backdrop tower).
 var bare := false
 ## The local piece's landing (its pivot, cells), drawn as a ghost; INF: none.
@@ -123,7 +125,7 @@ func hexed(kind: int) -> void:
 
 func _draw() -> void:
 	var r := Rect2(Vector2.ZERO, size)
-	StackArt.sky(self, r, t, _bottom + BELOW, 0.35 if out else 0.0)
+	StackArt.sky(self, r, t, _bottom + BELOW, 0.35 if out else 0.0, sky)
 	var ts := Callable(self, "to_screen")
 	var base_tl := to_screen(Vector2(-StackTower.BASE_W * 0.5, 0))
 	var base_w := StackTower.BASE_W * _ppc
@@ -134,7 +136,10 @@ func _draw() -> void:
 		StackArt.ribbon(self, 0.0, size.x, fy, _ppc, t, lit)
 		if big:
 			# Centred under the line: the HUD panels sit in the top corners.
-			_text(Vector2(0, fy + _ppc * 0.75), "FINISH  %d m" % int(round(finish)), maxf(11.0, _ppc * 0.36), Color(StackArt.GOLD, 0.9), null, HORIZONTAL_ALIGNMENT_CENTER)
+			var lfs := maxf(11.0, _ppc * 0.36)
+			var lw := UiTheme.bold_font().get_string_size("FINISH  %d m" % int(round(finish)), HORIZONTAL_ALIGNMENT_LEFT, -1, int(lfs)).x + 14.0
+			draw_rect(Rect2((size.x - lw) * 0.5, fy + _ppc * 0.75 - lfs, lw, lfs * 1.3), Color(0.04, 0.03, 0.08, 0.85))
+			_text(Vector2(0, fy + _ppc * 0.75), "FINISH  %d m" % int(round(finish)), lfs, StackArt.GOLD, null, HORIZONTAL_ALIGNMENT_CENTER)
 	# Pieces (the one in play last, with its drop beam).
 	var i := 0
 	while i + StackPieces.ROW <= rows.size():
@@ -226,7 +231,7 @@ func _overlay() -> void:
 func _banner(text: String, col: Color, at := 0.42) -> void:
 	var fs := clampf(size.x * 0.11, 16.0, 44.0)
 	var y := size.y * at
-	draw_rect(Rect2(0, y - fs, size.x, fs * 1.5), Color(0, 0, 0, 0.45))
+	draw_rect(Rect2(0, y - fs, size.x, fs * 1.5), Color(0.04, 0.03, 0.08, 0.82))
 	_text(Vector2(size.x * 0.5, y + fs * 0.2), text, fs, col, UiTheme.display_font(), HORIZONTAL_ALIGNMENT_CENTER)
 
 static func _ordinal(n: int) -> String:

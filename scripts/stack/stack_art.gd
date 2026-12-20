@@ -2,16 +2,21 @@ class_name StackArt
 extends RefCounted
 ## Teeterline's drawing, all procedural: glazed clay blocks with a bevel, a
 ## glossy top and a darker foot; frost glaze, the bloated look and rush
-## embers on cursed pieces; the dusk sky with drifting cloud banks; the
-## stone plinth each tower stands on; the gold finish ribbon.
+## embers on cursed pieces; four skies (dusk, dawn, noon, night) with
+## drifting cloud banks; the stone plinth each tower stands on; the gold
+## finish ribbon.
 
-const SKY_TOP := Color("#1d1640")
-const SKY_MID := Color("#5b3a78")
-const SKY_LOW := Color("#f08a5d")
-const CLOUD := Color("#ffd6c2")
 const STONE := Color("#6c6378")
 const STONE_DARK := Color("#3a3446")
 const GOLD := Color("#ffd166")
+## The skies a round can have (picked from its deal): name, top, middle, low,
+## cloud, sun (or moon) colour, how high the sun sits (0 horizon, 1 top), stars.
+const SKIES := [
+	["DUSK", Color("#1d1640"), Color("#5b3a78"), Color("#f08a5d"), Color("#ffd6c2"), Color(1.0, 0.9, 0.7), 0.16, false],
+	["DAWN", Color("#27406e"), Color("#b98bb4"), Color("#ffd9a8"), Color("#fff1e8"), Color(1.0, 0.95, 0.8), 0.1, false],
+	["NOON", Color("#2f7fcf"), Color("#74b8ec"), Color("#cfeaff"), Color("#ffffff"), Color(1.0, 1.0, 0.92), 0.82, false],
+	["NIGHT", Color("#05081a"), Color("#111c44"), Color("#283766"), Color("#7d8bb8"), Color(0.9, 0.93, 1.0), 0.7, true],
+]
 
 static func piece_color(kind: int, flags: int) -> Color:
 	var c: Color = StackPieces.COLORS[clampi(kind, 0, StackPieces.COUNT - 1)]
@@ -59,20 +64,34 @@ static func piece(ci: CanvasItem, kind: int, pos: Vector2, angle: float, flags: 
 
 ## The sky behind a pane: dusk gradient, a low sun and slow cloud banks.
 ## `lift` (cells the view looks up) parallaxes the clouds.
-static func sky(ci: CanvasItem, r: Rect2, t: float, lift: float, dim := 0.0) -> void:
+static func sky(ci: CanvasItem, r: Rect2, t: float, lift: float, dim := 0.0, theme := 0) -> void:
+	var th: Array = SKIES[posmod(theme, SKIES.size())]
+	var top: Color = th[1]
+	var mid: Color = th[2]
+	var low: Color = th[3]
+	var cloud: Color = th[4]
+	var sun_c: Color = th[5]
 	var steps := 18
 	for i in range(steps):
 		var k0 := float(i) / steps
 		var k1 := float(i + 1) / steps
 		var kk := clampf((k0 + 0.5 / steps) - lift * 0.004, 0.0, 1.0)
-		var c := SKY_TOP.lerp(SKY_MID, clampf(kk * 1.6, 0.0, 1.0)) if kk < 0.62 else SKY_MID.lerp(SKY_LOW, clampf((kk - 0.62) / 0.38, 0.0, 1.0))
+		var c := top.lerp(mid, clampf(kk * 1.6, 0.0, 1.0)) if kk < 0.62 else mid.lerp(low, clampf((kk - 0.62) / 0.38, 0.0, 1.0))
 		ci.draw_rect(Rect2(r.position.x, r.position.y + r.size.y * k0, r.size.x, r.size.y * (k1 - k0) + 1.0), c.darkened(dim))
-	# Sun low on the horizon.
-	var sun := Vector2(r.position.x + r.size.x * 0.78, r.end.y - r.size.y * 0.16 + lift * 2.0)
+	if bool(th[7]):
+		# Stars, thinning toward the horizon.
+		var srng := RandomNumberGenerator.new()
+		srng.seed = 11
+		for i in range(70):
+			var sp := Vector2(srng.randf() * r.size.x, fposmod(srng.randf() * r.size.y * 0.9 + lift * 3.0, r.size.y))
+			var tw := 0.5 + 0.5 * sin(t * srng.randf_range(1.0, 3.0) + i)
+			ci.draw_circle(r.position + sp, srng.randf_range(0.8, 1.8), Color(1, 1, 1, (0.25 + 0.5 * tw) * (1.0 - sp.y / r.size.y)).darkened(dim))
+	# The sun (the moon at night), sinking as the view looks up.
+	var sun := Vector2(r.position.x + r.size.x * (0.78 if theme != 1 else 0.2), r.end.y - r.size.y * float(th[6]) + lift * 2.0)
 	if sun.y < r.end.y + 60.0:
 		for k in range(4):
-			ci.draw_circle(sun, r.size.y * (0.05 + k * 0.035), Color(1.0, 0.8, 0.55, 0.12 - k * 0.025).darkened(dim))
-		ci.draw_circle(sun, r.size.y * 0.035, Color(1.0, 0.9, 0.7, 0.9).darkened(dim))
+			ci.draw_circle(sun, r.size.y * (0.05 + k * 0.035), Color(sun_c.lerp(low, 0.3), 0.12 - k * 0.025).darkened(dim))
+		ci.draw_circle(sun, r.size.y * 0.035, Color(sun_c, 0.9).darkened(dim))
 	# Cloud banks: soft overlapping discs drifting sideways.
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7
@@ -83,7 +102,7 @@ static func sky(ci: CanvasItem, r: Rect2, t: float, lift: float, dim := 0.0) -> 
 		var y := r.position.y + r.size.y * rng.randf_range(0.35, 1.05) + lift * depth * 6.0
 		if y > r.end.y + 40.0 or y < r.position.y - 40.0:
 			continue
-		var col := CLOUD.lerp(SKY_MID, 1.0 - depth * 0.7)
+		var col := cloud.lerp(mid, 1.0 - depth * 0.7)
 		col.a = 0.18 + depth * 0.2
 		for k in range(6):
 			var cx := x + w * (k / 5.0)

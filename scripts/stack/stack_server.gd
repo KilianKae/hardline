@@ -41,6 +41,9 @@ const HOLD_SEEN := 2.0
 const MAX_PLAYERS := 8
 ## A tower just hexed is spared the next one for this long (if anyone else can take it).
 const HEX_BREATHER := 8.0
+## Pips every hex meter starts a round with: two clean drops (about 6 s)
+## fill it, so the first hexes fly, and get explained, in the opening seconds.
+const OPENING_CHARGE := 3
 ## Board row layout.
 const B_ID := 0
 const B_HEIGHT := 1
@@ -322,6 +325,7 @@ func _on_curse(rec: Rec, target: int) -> void:
 	rec.curse = -1
 	rec.hexes_sent += 1
 	to.hexes_got += 1
+	print("[stack-hex] %.1f s %s -> %s %s" % [build_t, rec.name, to.name, StackCurses.name_of(kind)])
 	Net.broadcast([Proto.S_CURSED, rec.id, to.id, kind])
 	_send_board()
 
@@ -410,7 +414,7 @@ func _start_countdown() -> void:
 		r.in_round = true
 		r.placed = 0
 		r.clean_seen.clear()
-		r.charge = 0
+		r.charge = OPENING_CHARGE if bool(setup.get("hexes", true)) else 0
 		r.curse = -1
 		r.falls = 0
 		r.lives_lost = 0

@@ -16,6 +16,8 @@ const RUSH := 3
 const COUNT := 4
 const NAMES := ["FROST", "BLOAT", "GUST", "RUSH"]
 const BLURBS := ["next piece is ice", "next piece is huge", "six seconds of wind", "three fast pieces"]
+## What sending one does, said to the sender the first time they hold it.
+const SEND_BLURBS := ["turns a rival's next piece to ice", "makes a rival's next piece huge", "blows wind on a rival for 6 s", "drops a rival's next 3 pieces fast"]
 const COLORS := [Color("#9fe8ff"), Color("#d77bff"), Color("#c8f0d0"), Color("#ff7a4a")]
 ## Clean placements to fill the meter.
 const PIPS := 5

@@ -95,6 +95,7 @@ func _build_backdrop() -> void:
 	_bot = StackBot.new(_tower, 1, randi())
 	_view = StackView.new()
 	_view.player_name = ""
+	_view.sky = randi() % StackArt.SKIES.size()
 	_view.color = Player.COLORS[3]
 	_view.mode = "survival"
 	_view.big = true
