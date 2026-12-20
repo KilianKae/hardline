@@ -96,7 +96,7 @@ const RACE_SETUP_KEYS := ["race_mode", "race_track", "race_bots", "race_items", 
 var race_saved := {}
 
 ## Host setup fields Quick Play overrides for one session.
-const SETUP_KEYS := ["game_mode", "map_name", "bot_count", "fog", "frag_limit"]
+const SETUP_KEYS := ["game_mode", "map_name", "bot_count", "fog", "frag_limit", "bot_skill"]
 ## The player's own host setup while a session overrides it (Quick Play
 ## rules, a resolved random map): save() writes these, the menu restores them.
 var saved_setup := {}
@@ -279,7 +279,7 @@ func save() -> void:
 	cfg.set_value("match", "mode", saved_setup.get("game_mode", game_mode))
 	cfg.set_value("match", "map", saved_setup.get("map_name", map_name))
 	cfg.set_value("match", "bots", saved_setup.get("bot_count", bot_count))
-	cfg.set_value("match", "bot_skill", bot_skill)
+	cfg.set_value("match", "bot_skill", saved_setup.get("bot_skill", bot_skill))
 	cfg.set_value("match", "fog", saved_setup.get("fog", fog))
 	cfg.set_value("player", "color", color_pref)
 	cfg.set_value("player", "hat", hat)
