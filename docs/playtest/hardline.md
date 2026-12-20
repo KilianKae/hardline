@@ -217,6 +217,7 @@ arrival) is accepted, a single charged state is refused. Arena 21/21, Reactor 23
   wake at 16:43) during koth-sim150 and koth-sim250: all four processes froze together, and the
   240 s watchdog only woke after 542 s. Those two runs never ran, so this pass counts neither way.
 - Pass 3: 8/8 ok, rejected=0 everywhere.
+- Pass 4: 8/8 ok, rejected=0 everywhere. Passes 3 and 4 make two clean in a row.
 `proto`, `fuzz` and `leave` passed on the same commit.
 
 ## Still to check
