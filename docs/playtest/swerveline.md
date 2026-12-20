@@ -245,3 +245,88 @@ What it shows:
 - **Start spots:** wins per spot are [29, 39, 39, 21] of 128 rounds, with spawns rotated. That
   is within the test's 20% spread.
 - **Pace:** something exciting happens within 4-7 s against easy bots.
+
+### Audit 3 (a fresh first-time player): 7/10
+
+"It reads well and plays fast: the start is clear and YOU is easy to spot." What held it back,
+and what was done in cycle 4:
+
+1. **Scoreboard text ran together** (the alive dot on the "+1", "OUT+3", "+2 … 0"). The total now
+   counts up live (this round's points so far go straight onto it, in green until banked), and
+   OUT has its own column. The dot went in the next cycle.
+2. **The 1v1 loss line was false comfort** ("so close: you were the last one out" with two
+   players). It now says "Zap outlasted you this time".
+3. **The rival-orb badge overflowed and read backwards** ("RIVALS FAST" on you). Effect badges
+   now size to their label and say what the effect does to you: SPED UP, FAT TRAIL, REVERSED.
+4. **Colours:**
+   - Every orb has a white rim.
+   - Posts and bars are hatched solid, so a post never reads as an empty orb.
+5. **The round card hid the replayed crash.** The replay now frames the crash above the card.
+6. **8-player defaults dragged** ("first to 70"). Targets count rivals past the third at half,
+   so 8 heads at the standard length play to 50, not 70.
+   - Fast-forward starts 0.8 s after the last person is out (it was 1.5 s), and runs at ×3
+     while 4 or more are left.
+   - The podium counts down to the rematch.
+7. **Hard bots spiralled.** Bots remember how much they've turned in the last ~4 s, and a plan
+   that keeps circling the same way scores lower when a straighter one is safe. It fires on
+   about 2.4% of bot ticks, only while circling.
+8. **"Easy doesn't feel easy"** (the expert model lost 3 matches against easy bots). Not
+   changed, because the balance test says otherwise over 32 rounds per pairing: an expert wins
+   72% of rounds against easy bots and a novice 38%.
+9. **Smaller points:**
+   - The "(2 × 3 rivals)" jargon is gone: the sidebar says "first to N · win by 2".
+   - The podium's dim is darker.
+   - Not changed: two callouts stack, and that is intended.
+
+### Audit 4 (a fresh first-time player): 7/10
+
+"It's readable, fast, juicy and clearly yours, but one serious bug spoils every match after the
+first."
+
+1. **Bug: the podium never cleared on the automatic rematch.** The rematch goes straight to a
+   countdown, and the podium was cleared only on WARMUP. It now clears on every countdown,
+   together with the last round's feed. Checked: `test-output/shots/c5_2.png` shows match 2
+   in live play.
+2. **Stacked callouts touched.** They now have more room between them.
+3. **The sidebar showed obstacles through it.** It is opaque now, and the unexplained alive dot
+   is gone.
+4. **The YOU tag lay over the floor ahead.** It sits behind your head now, on your own fresh
+   trail.
+5. **A duel podium said "so close: 2nd, only 2 behind" after losing 1-3.** A duel now shows the
+   score ("1 to 3"). "So close" appears only at a 1-point gap.
+6. **Smaller points:**
+   - The feed reads "Strobe grabbed FAST".
+   - How to Play's scoring line now reads "Reach the target 2 points clear of everyone to win
+     the match."
+   - Not changed: bots still coil when boxed in. There it is the right move.
+   - Not changed: the custom page's "No bots" comes from automated runs; real launches default
+     to 3.
+7. **Tried and reverted.** In the duel shots the casual model hit a wall 1.5 s in, so every
+   start was made to need 200 units straight ahead (over 2 s). It measured worse for people:
+   novice vs easy 38% → 25%, expert vs easy 72% → 60%, casual vs normal 12% → 6%. The bots
+   used the extra open floor better than the people did, so the floor is back at 150.
+
+## Final checks (end of cycle 4)
+
+All after `git merge main`. Windowed runs went through `tools/godot_quiet.sh`; the rest ran
+headless.
+
+| check | result |
+|---|---|
+| `swerve_sim_test` | 43 passed. 3-way bot rounds: easy 3 / normal 6 / hard 15 wins, life 11.3 / 17.4 / 17.7 s. Arena generation max 273 ms |
+| `swerve_human_test --rounds=16` | 14 checks, 0 failed (see the table below) |
+| `proto_test` | 1245 checked, passed |
+| `party_test --party-games=swerve --party-clients=1` | passed, everyone in after 0.3 s |
+| `start_screen_test` | 15 cards, passed, all blurbs on 2 lines |
+| `menu_fit_test --fit-games=swerve` (1600x900) | all 5 pages at 1.00 |
+| LAN: host + Alice + Bob, `--net-sim=150,30,3` | passed (details below) |
+| Arena probe (14 seeds per player count) | 0 fallbacks, 13-101 ms on average |
+| Logs | no SCRIPT ERROR, no ObjectDB leaks or "still in use" |
+
+LAN run details:
+- Alice left mid-match at 52 s.
+- Bob joined during round 2, watched, and played from round 3.
+- Hash checks: 5/4/3 ok, 0 bad.
+- Dropped messages: 0.
+- Client err_avg 0.15-0.17, err_max 10-14 units.
+- Host: avg_round 18.7, 16 inputs skipped, 0 rejected.
