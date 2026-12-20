@@ -31,6 +31,19 @@ const THEMES := {
 		"column": Color("#231d36"), "sky": Color("#1c1236"), "horizon": Color("#ff8a5c"), "deep": Color("#2a1d44"),
 		"gate": Color("#5ee06a"), "sun": Color("#ffc6e8"), "sun_e": 1.15, "ambient": Color("#8c7fd0"),
 	},
+	# Generated courses only (CourseGen): sun-baked rock, and a tropical shallows.
+	"canyon": {
+		"floor": Color("#d99459"), "alt": Color("#c7834c"), "bridge": Color("#7a5236"), "ice": Color("#c4ecf2"),
+		"post": Color("#4f9a5a"), "start": Color("#f4e8d4"), "finish": Color("#f4e8d4"), "bank": Color("#b66f3d"),
+		"column": Color("#84502f"), "sky": Color("#79bfe6"), "horizon": Color("#ffd39c"), "deep": Color("#c4835a"),
+		"gate": Color("#2fd0c0"), "sun": Color("#fff0d2"), "sun_e": 1.3, "ambient": Color("#ffe2c4"),
+	},
+	"lagoon": {
+		"floor": Color("#eedfb9"), "alt": Color("#e2d0a3"), "bridge": Color("#9a6b44"), "ice": Color("#a8f0ff"),
+		"post": Color("#ff7f6a"), "start": Color("#fdf8ec"), "finish": Color("#fdf8ec"), "bank": Color("#d6bf8c"),
+		"column": Color("#3b8d98"), "sky": Color("#6cd2f2"), "horizon": Color("#dafbff"), "deep": Color("#1f9bb0"),
+		"gate": Color("#ff4fa0"), "sun": Color("#fffaf0"), "sun_e": 1.2, "ambient": Color("#d2f4ff"),
+	},
 }
 
 var course: MarbleCourse

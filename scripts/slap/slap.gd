@@ -23,6 +23,12 @@ class Local:
 	var slapped_flip := -1
 	var auto_due := -1.0
 	var auto_flip := -1
+	## The human model (--slap-human): presses this player's real key.
+	var human: SlapBot
+	var human_due := -1.0
+	var human_flip := -1
+	var human_up := 0
+	var human_d := 0.0
 
 var server: SlapServer
 var clock := SlapClock.new()
@@ -53,16 +59,33 @@ var _takes_seen := 0
 var _slaps_sent := 0
 var _wrong_seen := 0
 var _games_seen := 0
+## The last flip that showed a pattern, and whether anyone slapped it in time
+## (else the feed says what was missed, so newcomers learn the patterns).
+var _hit_flip := -1
+var _hit_bits := 0
+var _hit_claimed := false
+## Players who left during this game: their seat keeps their name and colour.
+var _gone := {}
 
 func _ready() -> void:
 	SlapConfig.ensure()
 	Settings.last_game = "slap"
 	if not Net.active():
-		Net.host_lan(Settings.port)
+		# Opened directly (no menu, no party): host on the first free port.
+		for i in range(10):
+			if Net.host_lan(Settings.port + i) == OK:
+				break
+		if not Net.active():
+			Settings.menu_notice = "Could not host: the ports %d-%d are busy." % [Settings.port, Settings.port + 9]
+			get_tree().change_scene_to_file.call_deferred(MENU)
+			return
 	_make_locals()
+	SlapBot.even = SlapConfig.human >= 0
 	if Net.is_host():
 		server = SlapServer.new(Net.local_id, {"rules": SlapConfig.rules, "minutes": SlapConfig.minutes,
-			"skill": SlapConfig.skill, "bots": SlapConfig.bots, "lobby": SlapConfig.lobby, "seed": SlapConfig.seed})
+			"skill": SlapConfig.skill, "bots": SlapConfig.bots, "lobby": SlapConfig.lobby, "seed": SlapConfig.seed,
+			"open": SlapConfig.open or Party.active()})
+		SlapConfig.open = false
 		server.use_net(Net, Settings)
 		phase = server.phase
 		left = server.left
@@ -71,9 +94,13 @@ func _ready() -> void:
 	table = SlapTable.new()
 	table.game = self
 	add_child(table)
+	table.face_shown.connect(_on_face_shown)
 	hud = SlapHud.new()
 	hud.game = self
 	add_child(hud)
+	if hud_results_pending:
+		hud_results_pending = false
+		hud.show_results()
 	Audio.play_music("slap_loop")
 	Input.mouse_mode = Input.MOUSE_MODE_HIDDEN if locals.size() > 1 or Settings.bot else Input.MOUSE_MODE_VISIBLE
 	Net.message.connect(_on_message)
@@ -89,13 +116,19 @@ func _ready() -> void:
 		locals.resize(ids.size() + 1)
 		Lan.game_tag = "slap"
 		Lan.game_map = SlapRules.SET_NAMES.get(SlapConfig.rules, "Classic").get_slice(":", 0)
-	if Settings.bot:
+	if SlapConfig.human >= 0:
+		for lv in locals:
+			lv.human = SlapBot.new(SlapConfig.human, 777 + lv.slot)
+	elif Settings.bot:
 		for lv in locals:
 			lv.autopilot = SlapBot.new(2 if lv.slot == 0 else 1, 4242 + lv.slot + absi(hash(Settings.player_name)) % 9973)
 	Net.set_dispatch(true)
 	print("[slap] %s (%d local player%s)" % ["hosting" if Net.is_host() else "joined", locals.size(), "" if locals.size() == 1 else "s"])
 
 func _exit_tree() -> void:
+	# A couch table is set up for one game: never carry it into the next
+	# (a party start opens this scene without the menu).
+	SlapConfig.couch = PackedStringArray()
 	Lan.game_tag = ""
 	Lan.game_map = ""
 	Net.set_dispatch(false)
@@ -103,7 +136,7 @@ func _exit_tree() -> void:
 func _make_locals() -> void:
 	locals.clear()
 	var devices := SlapConfig.couch
-	if Net.is_host() and devices.size() >= 2:
+	if Net.is_host() and devices.size() >= 2 and not Party.active():
 		for i in range(mini(devices.size(), 4)):
 			var lv := Local.new()
 			lv.slot = i
@@ -132,14 +165,14 @@ func id_at(seat: int) -> int:
 	return int(seats[seat]) if seat >= 0 and seat < seats.size() else 0
 
 func color_of(id: int) -> Color:
-	var r: Dictionary = roster.get(id, {})
+	var r: Dictionary = roster.get(id, _gone.get(id, {}))
 	return Player.COLORS[clampi(int(r.get("color", 0)), 0, Player.COLORS.size() - 1)]
 
 func name_of(id: int) -> String:
-	return str(roster.get(id, {}).get("name", "?"))
+	return str(roster.get(id, _gone.get(id, {})).get("name", "?"))
 
 func playing() -> bool:
-	return phase == SlapServer.Phase.PLAY or phase == SlapServer.Phase.SUDDEN
+	return phase == SlapServer.Phase.PLAY or SlapServer.sudden(phase)
 
 ## The seat the table is drawn around (P1's, or the first seat when watching).
 func home_seat() -> int:
@@ -202,6 +235,10 @@ func slap(lv: Local) -> void:
 	_slaps_sent += 1
 	table.slap_hand(s, -1)
 	if server != null:
+		if lv.human != null and lv.human_flip == flip:
+			# The human model's pipeline lag: flip to key event, minus its reaction.
+			human_lag_sum += Net.now() - _flip_host_t - lv.human_d
+			human_lag_n += 1
 		server.slap(lv.id, flip, Net.now())
 	else:
 		Net.send_to_host([Proto.SL_SLAP, flip, clock.to_host(Net.now())])
@@ -232,6 +269,9 @@ func _process(delta: float) -> void:
 	left = maxf(0.0, left - delta)
 	var t := Net.now()
 	for lv in locals:
+		if lv.human != null and lv.human_due >= 0.0 and t >= lv.human_due:
+			lv.human_due = -1.0
+			_press_key(lv)
 		if lv.autopilot != null and lv.auto_due >= 0.0 and t >= lv.auto_due:
 			lv.auto_due = -1.0
 			if lv.auto_flip == flip:
@@ -241,6 +281,47 @@ func _process(delta: float) -> void:
 		if n != _beeped and n >= 1 and n <= 5:
 			_beeped = n
 			Audio.flat("slap_tick", -2.0)
+
+## The human model: a card's face reached the screen. Each modelled player
+## decides, like a bot of the same skill, and presses their key later.
+func _on_face_shown() -> void:
+	for lv in locals:
+		if lv.human == null or seat_of(lv.id) < 0 or out[seat_of(lv.id)]:
+			continue
+		var d := lv.human.react(up, rules, SlapServer.sudden(phase))
+		if d >= 0.0:
+			# One more frame until the drawn frame is on the display.
+			lv.human_due = Net.now() + 1.0 / 60.0 + d
+			lv.human_flip = flip
+			lv.human_d = d
+			human_presses += 1
+
+## A real key event for that player's slap key (it goes through _input).
+func _press_key(lv: Local) -> void:
+	var key := KEY_SPACE if lv.device == "" else int(COUCH_KEYS.get(lv.device, KEY_SPACE))
+	if lv.device.begins_with("pad:"):
+		var b := InputEventJoypadButton.new()
+		b.device = lv.device.get_slice(":", 1).to_int()
+		b.button_index = JOY_BUTTON_A
+		b.pressed = true
+		Input.parse_input_event(b)
+		var up_b := b.duplicate() as InputEventJoypadButton
+		up_b.pressed = false
+		Input.parse_input_event(up_b)
+		return
+	var ev := InputEventKey.new()
+	ev.keycode = key
+	ev.physical_keycode = key
+	ev.pressed = true
+	Input.parse_input_event(ev)
+	var rel := ev.duplicate() as InputEventKey
+	rel.pressed = false
+	Input.parse_input_event(rel)
+
+var human_presses := 0
+var human_lag_sum := 0.0
+var human_lag_n := 0
+var _flip_host_t := 0.0
 
 # --- Messages ---------------------------------------------------------------------------
 
@@ -261,6 +342,12 @@ func _take_welcome(state: Dictionary) -> void:
 		down = int(tb.get("down", 0))
 		flip = int(tb.get("flip", 0))
 		turn = int(tb.get("turn", 0))
+	results = state.get("results", [])
+	if not results.is_empty():
+		hud_results_pending = true
+
+## A welcome during RESULTS carries the podium; the HUD shows it once built.
+var hud_results_pending := false
 
 func _take_setup(st: Dictionary) -> void:
 	rules = int(st.get("rules", rules))
@@ -285,6 +372,9 @@ func _on_message(from: int, msg: Array) -> void:
 	match kind:
 		Proto.WELCOME:
 			_take_welcome(msg[3])
+			if hud_results_pending:
+				hud_results_pending = false
+				hud.show_results()
 			if Net.is_client():
 				Net.send_to_host([Proto.LOOK, Settings.color_pref, 0])
 			table.rebuild()
@@ -300,6 +390,8 @@ func _on_message(from: int, msg: Array) -> void:
 			var id := int(msg[1])
 			if roster.has(id) and not bool(roster[id].bot):
 				hud.feed("%s left" % name_of(id), UiTheme.MUTED)
+			if roster.has(id):
+				_gone[id] = roster[id]
 			roster.erase(id)
 			hud.rebuild()
 		Proto.LOOK_SET:
@@ -309,6 +401,7 @@ func _on_message(from: int, msg: Array) -> void:
 		Proto.SL_CLOCK:
 			clock.on_answer(float(msg[1]), float(msg[2]), Net.now())
 		Proto.SL_SETUP:
+			_gone.clear()
 			_take_setup(msg[1])
 			results.clear()
 			for lv in locals:
@@ -316,7 +409,9 @@ func _on_message(from: int, msg: Array) -> void:
 			table.deal()
 			hud.rebuild()
 		Proto.SL_FLOW: _on_flow(int(msg[1]), float(msg[2]))
-		Proto.SL_FLIP: _on_flip(int(msg[1]), int(msg[2]), int(msg[3]), int(msg[5]))
+		Proto.SL_FLIP:
+			_flip_host_t = float(msg[4])
+			_on_flip(int(msg[1]), int(msg[2]), int(msg[3]), int(msg[5]))
 		Proto.SL_SLAPPED: _on_slapped(int(msg[1]), int(msg[2]), int(msg[3]), int(msg[4]))
 		Proto.SL_TAKE: _on_take(msg)
 		Proto.SL_BURN:
@@ -331,7 +426,7 @@ func _on_message(from: int, msg: Array) -> void:
 				out[s] = true
 				places[s] = int(msg[2])
 				var id := id_at(s)
-				var why: String = ["ran out of cards", "slapped with nothing left", "was cut", "left"][clampi(int(msg[3]), 0, 3)]
+				var why: String = ["ran out of cards", "slapped with nothing left", "was cut", "left", "lost the final slap"][clampi(int(msg[3]), 0, 4)]
 				hud.feed("%s %s · %s" % [name_of(id), why, _ordinal(int(msg[2]))], color_of(id))
 				table.knocked(s, int(msg[3]))
 				if playing():
@@ -367,6 +462,10 @@ func _on_flow(p: int, l: float) -> void:
 			Audio.flat("slap_sudden", -2.0)
 			Audio.play_music("slap_sudden_loop", 0.3)
 			table.shake(16.0)
+		SlapServer.Phase.FINAL:
+			hud.big("FINAL SLAP", UiTheme.ACCENT_2, 2.6, "Two left: the next pile wins the game")
+			Audio.flat("slap_sudden", 0.0)
+			table.shake(20.0)
 		SlapServer.Phase.RESULTS:
 			Audio.play_music("slap_menu_loop", 1.0)
 		SlapServer.Phase.LOBBY, SlapServer.Phase.DEAL:
@@ -378,13 +477,23 @@ func _on_flip(k: int, s: int, card: int, hand_left: int) -> void:
 	turn = (s + 1) % maxi(1, seats.size())
 	if s >= 0 and s < counts.size():
 		counts[s] = hand_left
+	if _hit_flip == k - 1 and _hit_bits != 0 and not _hit_claimed and playing():
+		var rule := SlapRules.headline(_hit_bits)
+		var shown := PackedStringArray()
+		for c: int in SlapRules.proof(up, rule):
+			shown.append(SlapRules.RANK_TEXT[SlapRules.rank(c)])
+		hud.feed("Nobody slapped: %s (%s)" % [str(SlapRules.NAMES[rule]).to_lower(), " ".join(shown)], UiTheme.MUTED)
 	up.append(card)
+	_hit_flip = k
+	_hit_bits = SlapRules.matches(up, rules)
+	_hit_claimed = false
 	_flips_seen += 1
 	table.flip_card(s, card, k)
 	for lv in locals:
 		if lv.autopilot != null and seat_of(lv.id) >= 0 and not out[seat_of(lv.id)]:
-			var d := lv.autopilot.react(up, rules, phase == SlapServer.Phase.SUDDEN)
-			lv.auto_due = Net.now() + d if d >= 0.0 else -1.0
+			var d := lv.autopilot.react(up, rules, SlapServer.sudden(phase))
+			# Like a host bot: from when the card is readable, not when it arrives.
+			lv.auto_due = Net.now() + SlapServer.BOT_SEE - SlapServer.LOCAL_DELAY + d if d >= 0.0 else -1.0
 			lv.auto_flip = k
 
 func _on_slapped(s: int, k: int, result: int, ms: int) -> void:
@@ -394,11 +503,22 @@ func _on_slapped(s: int, k: int, result: int, ms: int) -> void:
 		table.slap_hand(s, result)
 	else:
 		table.mark_hand(s, result)
+	if result == SlapServer.Res.IN and k == _hit_flip:
+		_hit_claimed = true
 	match result:
 		SlapServer.Res.WRONG:
 			_wrong_seen += 1
 			table.seat_text(s, "WRONG!", UiTheme.ACCENT)
 			Audio.flat("slap_wrong", -3.0 if is_local(id) else -9.0)
+			var seen := _up_at(k)
+			var why := SlapRules.why_not(seen, rules)
+			var cost := "%d card%s" % [_penalty(), "" if _penalty() == 1 else "s"]
+			if is_local(id):
+				hud.big("NO SLAP", UiTheme.ACCENT, 1.7, "%s  ·  %s under the pile" % [why[0].to_upper() + why.substr(1), cost],
+					UiTheme.TEXT, seen.slice(maxi(0, seen.size() - 3)))
+				hud._big["wrong"] = true
+			else:
+				hud.feed("%s slapped wrong: %s" % [name_of(id), why], color_of(id))
 		SlapServer.Res.LATE:
 			table.seat_text(s, "TOO LATE  %.2f s" % (ms / 1000.0) if ms > 0 else "TOO LATE", UiTheme.MUTED)
 			if is_local(id):
@@ -416,10 +536,14 @@ func _on_take(msg: Array) -> void:
 	var id := id_at(s)
 	var col := color_of(id)
 	if rule != 0:
-		var sub := "%s takes %d  ·  %.2f s" % [name_of(id), pile, ms / 1000.0]
+		var who := "You take" if is_local(id) and not is_split() else "%s takes" % name_of(id)
+		var sub := "%s %d  ·  %.2f s" % [who, pile, ms / 1000.0]
 		if margin >= 0 and margin < 100:
 			sub += "  ·  by %d ms!" % margin
-		hud.big(SlapRules.NAMES.get(rule, "SLAP") + "!", SlapRules.COLORS.get(rule, col), 1.5, sub, col)
+		if phase == SlapServer.Phase.FINAL:
+			sub += "  ·  WINS THE GAME!"
+		hud.big(SlapRules.NAMES.get(rule, "SLAP") + "!", SlapRules.COLORS.get(rule, col), 1.6, sub, col,
+			SlapRules.proof(_up_at(int(msg[2])), rule))
 		Audio.flat("slap_call", -2.0)
 	else:
 		hud.big("KEPT", UiTheme.MUTED, 1.2, "Nobody could flip: %s keeps the pile" % name_of(id), col)
@@ -428,6 +552,14 @@ func _on_take(msg: Array) -> void:
 	down = 0
 	turn = s
 	Audio.flat("slap_take", -3.0, 0.0, 1.0 if pile < 12 else 0.92)
+
+## The face-up cards as they were when flip `k` landed.
+func _up_at(k: int) -> Array:
+	var extra := clampi(flip - k, 0, up.size())
+	return up.slice(0, up.size() - extra)
+
+func _penalty() -> int:
+	return SlapServer.PENALTY_SUDDEN if SlapServer.sudden(phase) else SlapServer.PENALTY
 
 static func _ordinal(n: int) -> String:
 	if n % 100 in [11, 12, 13]:
@@ -456,9 +588,10 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _quit_summary() -> void:
 	Settings.quit_after = 0.0
-	print("[slap-summary] id %d phase %d flips_seen %d takes_seen %d slaps_sent %d wrong_seen %d games_seen %d seats %d roster %d clock_offset %.4f rtt %.3f samples %d dropped %d fps %d" % [
+	print("[slap-summary] id %d phase %d flips_seen %d takes_seen %d slaps_sent %d wrong_seen %d games_seen %d seats %d roster %d clock_offset %.4f rtt %.3f samples %d dropped %d human_presses %d human_lag_ms %d (%d) fps %d" % [
 		Net.local_id, phase, _flips_seen, _takes_seen, _slaps_sent, _wrong_seen, _games_seen, seats.size(), roster.size(),
-		clock.offset, clock.rtt, clock.samples, Net.dropped_messages, Engine.get_frames_per_second()])
+		clock.offset, clock.rtt, clock.samples, Net.dropped_messages, human_presses,
+		int(round(human_lag_sum / maxi(1, human_lag_n) * 1000.0)), human_lag_n, Engine.get_frames_per_second()])
 	if server != null:
 		print("[slap-host-summary] " + server.summary())
 	Audio.quit_game()

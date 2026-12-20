@@ -475,7 +475,7 @@ func _on_setup(s: Dictionary) -> void:
 	for lv: SumoLocal in locals:
 		lv.out = false
 		lv.place = 0
-	var spawn: PackedInt32Array = s.get("spawn", PackedInt32Array())
+	var spawn: PackedInt64Array = s.get("spawn", PackedInt64Array())
 	fighters = {}
 	for id in spawn:
 		fighters[id] = true

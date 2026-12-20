@@ -41,9 +41,11 @@ const MAX_SPEED_MUL := 1.85
 const RELEASE_BOOST := 1.18
 ## Max deflection off the ward's normal at its very end.
 const DEFLECT := deg_to_rad(58.0)
-const MULTI_AT := [12.0, 28.0]
+## A second spark joins almost at once (one spark alone in the courtyard
+## is dull), a third a little later.
+const MULTI_AT := [5.0, 20.0]
 ## A round that starts with three or four keeps gets a fourth spark here.
-const MULTI_BIG_AT := 48.0
+const MULTI_BIG_AT := 40.0
 ## From here every spark burns hot: it breaks through one brick a pass
 ## (a miss costs two), so long rounds end on play, not on the clock.
 const HOT_AT := 35.0
@@ -494,18 +496,19 @@ func _check_end() -> void:
 
 ## Whether a straight line from outside reaches the heart without crossing
 ## a brick (the keep is breached: one more spark there knocks it out).
-static func breached(bricks: int) -> bool:
+## `depth` > 0: a spark that smashes through that many bricks (a hot one)
+## reaches the heart somewhere.
+static func breached(bricks: int, depth := 0) -> bool:
 	const SAMPLES := 40
 	for k in range(SAMPLES):
 		var rel := (k + 0.5) / SAMPLES * PI * 0.5
-		var open := true
+		var left := 0
 		for ring in range(RINGS.size()):
 			var n: int = RINGS[ring][2]
 			var j := mini(n - 1, int(rel / (PI * 0.5 / n)))
 			if bricks & (1 << brick_bit(ring, j)) != 0:
-				open = false
-				break
-		if open:
+				left += 1
+		if left <= depth:
 			return true
 	return false
 

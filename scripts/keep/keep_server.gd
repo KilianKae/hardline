@@ -322,7 +322,7 @@ func setup() -> Dictionary:
 	for r: Rec in players.values():
 		roster.append([r.id, r.name, r.color, r.bot, r.wins, r.seat])
 	return {
-		"round": round, "best_of": best_of, "need": need(), "seats": PackedInt32Array(seat_ids),
+		"round": round, "best_of": best_of, "need": need(), "seats": PackedInt64Array(seat_ids),
 		"roster": roster, "powerups": powerups, "match": match_no, "last_winner": last_winner,
 	}
 

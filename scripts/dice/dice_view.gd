@@ -648,6 +648,9 @@ func _process(delta: float) -> void:
 	xf.origin = xf.origin.lerp(Vector3(0, 0.0, 0.1), push * 0.07) + xf.basis * shake
 	camera.transform = xf
 	for p: Array in _puffs.duplicate():
+		if not is_instance_valid(p[0]):
+			_puffs.erase(p)  # its seat was rebuilt (a takeover)
+			continue
 		var node: MeshInstance3D = p[0]
 		p[1] = float(p[1]) + delta
 		var k := float(p[1]) / 0.55
@@ -737,9 +740,15 @@ func _animate_seat(s: Seat, delta: float, dt: float) -> void:
 		away = away.normalized()
 		var axis := Vector3.UP.cross(away).normalized()
 		xf = Transform3D(Basis(axis, PI * 0.5 * k), away * 0.15 * k + Vector3(0, CUP_MOUTH * 0.92 * k + 0.2 * sin(PI * k), 0)) * xf
-	# Out: lying on its side behind the seat.
+	# Out: knocked over, lying on its side with the mouth away from the camera
+	# (the same way a revealed cup lies), a little back from the seat.
 	if s.topple > 0.001:
-		xf = Transform3D(Basis(Vector3.RIGHT, PI * 0.5 * s.topple), Vector3(0, CUP_MOUTH * s.topple, 0.16 * s.topple)) * xf
+		var k := s.topple
+		var away := s.root.basis.inverse() * Vector3(0.25, 0, -1).normalized()
+		away.y = 0.0
+		away = away.normalized()
+		var axis := Vector3.UP.cross(away).normalized()
+		xf = Transform3D(Basis(axis, PI * 0.5 * k), away * 0.11 * k + Vector3(0, CUP_MOUTH * 0.92 * k, 0)) * xf
 	var y := HOVER * s.hover
 	var off := Vector3.ZERO
 	var rot := Vector3.ZERO
@@ -751,9 +760,9 @@ func _animate_seat(s: Seat, delta: float, dt: float) -> void:
 		rot.x += sin(_t * 5.3 + 1.0) * 0.04 * s.wobble
 	xf = Transform3D(Basis.from_euler(rot), Vector3(0, y, 0) + off) * xf
 	s.cup.transform = xf
-	var dim := 0.5 if s.out else 1.0
 	s.cup.visible = true
-	s.body.transparency = 0.0 if dim == 1.0 else 0.25
+	# An out player's band goes dark.
+	(s.band.material_override as StandardMaterial3D).emission_energy_multiplier = 0.0 if s.out and s.lift < 0.01 else 0.25
 	for d: Die in s.dice.duplicate():
 		d.t += dt
 		d.pop = lerpf(d.pop, d.pop_target, 1.0 - exp(-dt * 10.0))

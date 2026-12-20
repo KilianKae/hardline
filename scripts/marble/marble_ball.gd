@@ -67,7 +67,7 @@ var _ring: MeshInstance3D
 var _marker: Label3D
 var _t := 0.0
 var _flash := 0.0
-## Packed in behind a rival: the name tag fades (a pack's tags pile up).
+## Its tag would overprint one in front: the tag fades out.
 var crowded := false
 ## Squash on a knock: the axis it was hit along and how much.
 var _squash_dir := Vector3.RIGHT
@@ -148,6 +148,13 @@ func set_look(col: int, pat: int) -> void:
 		_marker.modulate = color.lightened(0.3)
 		_marker.outline_modulate = Color(0, 0, 0, 0.8)
 
+## Where the name tag sits (world), and whether it shows at all.
+func tag_point() -> Vector3:
+	return _tag.global_position
+
+func tag_shown() -> bool:
+	return _tag.visible
+
 ## Name tags: everyone else's, or every marble's on split screen.
 func show_tag(on: bool) -> void:
 	_tag.visible = on
@@ -193,6 +200,9 @@ func show_state(pos: Vector3, vel: Vector3, ghost: float, falling: bool, dt: flo
 		_ring.global_basis = Basis.IDENTITY
 		var pulse := 1.0 + 0.06 * sin(_t * 5.0)
 		_ring.scale = Vector3(pulse, 1.0, pulse)
-	_tag.modulate.a = 0.35 if falling or crowded else 0.9
+	# Crowded tags go (see Marble._declutter_tags), quickly but not in a blink.
+	var want := 0.0 if crowded else (0.35 if falling else 0.9)
+	_tag.modulate.a = move_toward(_tag.modulate.a, want, dt * (10.0 if want < _tag.modulate.a else 4.0))
+	_tag.outline_modulate.a = 0.75 * _tag.modulate.a / 0.9
 	if _marker != null:
 		_marker.position.y = 1.0 + 0.08 * sin(_t * 6.0)

@@ -18,6 +18,8 @@ var anchor: Control
 var above: ModeHud
 var _font: Font
 var _t := 0.0
+var _badge_rect := Rect2()
+var _timers_rect := Rect2()
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -32,6 +34,8 @@ func _arsenal() -> Arsenal:
 	return arena.get("arsenal") as Arsenal if arena != null else null
 
 func _draw() -> void:
+	_badge_rect = Rect2()
+	_timers_rect = Rect2()
 	var arsenal := _arsenal()
 	if arsenal == null:
 		return
@@ -42,9 +46,15 @@ func _draw() -> void:
 		if kind >= 0:
 			_draw_badge(pu, me, kind)
 	var y := above.left_column_end() + 10.0 if above != null else 38.0
+	var top := y
 	for slot: int in [Powerups.SLOT_POWERUP, Powerups.SLOT_WEAPON]:
 		if _draw_timer(pu, slot, Vector2(16, y)):
 			y += ICON + 8.0
+	_timers_rect = Rect2(global_position + Vector2(16, top), Vector2(ICON + 74, y - top)) if y > top else Rect2()
+
+## Global rects of what it drew last frame (the badge, the timers).
+func panel_rects() -> Array[Rect2]:
+	return [_badge_rect, _timers_rect]
 
 func _draw_badge(pu: Powerups, me: Player, kind: int) -> void:
 	var d: Dictionary = Powerups.DEFS[kind]
@@ -53,6 +63,7 @@ func _draw_badge(pu: Powerups, me: Player, kind: int) -> void:
 	if anchor != null:
 		base.y = anchor.global_position.y - BADGE_SIZE.y - 10.0 - global_position.y
 	var rect := Rect2(base, BADGE_SIZE)
+	_badge_rect = Rect2(global_position + base, BADGE_SIZE)
 	draw_style_box(UiTheme.box(Color(0.08, 0.09, 0.12, 0.88), Color(c, 0.8), 10, 2, 0), rect)
 	var pulse := 0.85 + 0.15 * sin(_t * 6.0)
 	var icon: Texture2D = Fx.tex(str(d.icon))

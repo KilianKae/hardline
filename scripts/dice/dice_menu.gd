@@ -38,6 +38,9 @@ var _name_edit: LineEdit
 var _rules_label: Label
 var _hot_count := 2
 var _hot_step: Stepper
+## Pass-the-pad name fields for players 2-6 (row, edit).
+var _hot_rows: Array = []
+var _hot_p1: Label
 
 func _ready() -> void:
 	DiceConfig.ensure()
@@ -150,7 +153,7 @@ func _build_left() -> Control:
 	_cancel.visible = false
 	status_row.add_child(_cancel)
 	col.add_child(status_row)
-	var back := _nav_button("◂  HARDLINE  (SHOOTER)", "", _switch_to_shooter)
+	var back := _nav_button("◂  ALL GAMES", "", _switch_to_shooter)
 	back.add_theme_color_override("font_color", UiTheme.ACCENT)
 	col.add_child(back)
 	col.add_child(_nav_button("QUIT", "", func() -> void: Audio.quit_game()))
@@ -257,8 +260,8 @@ func _bots_picker() -> Stepper:
 	return s
 
 func _rules_text() -> String:
-	var parts := ["%d dice each" % DiceConfig.start_dice, "1s wild" if DiceConfig.wild else "1s plain",
-		"SPOT ON on" if DiceConfig.exact else "no SPOT ON", "%s bots" % SKILLS[DiceConfig.skill].to_lower()]
+	var parts := ["%d dice each" % DiceConfig.start_dice if DiceConfig.start_dice > 0 else "5 dice each (4 at a big table)", "1s are wild (they count as any face)" if DiceConfig.wild else "no wild dice",
+		"SPOT ON allowed (call a bid exactly right)" if DiceConfig.exact else "no SPOT ON calls", "%s bots" % SKILLS[DiceConfig.skill].to_lower()]
 	return "  ·  ".join(parts) + ".  (CUSTOM GAME changes these.)"
 
 func _sync_rules() -> void:
@@ -313,9 +316,12 @@ func _build_custom() -> Control:
 	var v: VBoxContainer = f[1]
 	v.add_child(_row("Bots", _bots_picker()))
 	v.add_child(_row("Bot skill", _stepper(SKILLS, DiceConfig.skill, func(i: int) -> void: DiceConfig.skill = i)))
-	var starts := ["5 dice each", "4 dice each", "3 dice each (quick)", "2 dice each (sprint)"]
-	v.add_child(_row("Dice", _stepper(starts, clampi(5 - DiceConfig.start_dice, 0, 3), func(i: int) -> void: DiceConfig.start_dice = 5 - i)))
-	v.add_child(_row("1s", _stepper(["1s are plain", "1s are wild"], 1 if DiceConfig.wild else 0, func(i: int) -> void: DiceConfig.wild = i == 1)))
+	var starts := ["Auto (5; 4 at 7-8 players)", "5 dice each", "4 dice each", "3 dice each (quick)", "2 dice each (sprint)"]
+	var start_i := 0 if DiceConfig.start_dice == 0 else clampi(6 - DiceConfig.start_dice, 1, 4)
+	v.add_child(_row("Dice", _stepper(starts, start_i, func(i: int) -> void:
+		DiceConfig.start_dice = 0 if i == 0 else 6 - i
+		_sync_rules())))
+	v.add_child(_row("1s", _stepper(["1s are just 1s", "1s are wild"], 1 if DiceConfig.wild else 0, func(i: int) -> void: DiceConfig.wild = i == 1)))
 	v.add_child(_row("Spot on", _stepper(["SPOT ON call on", "SPOT ON call off"], 0 if DiceConfig.exact else 1, func(i: int) -> void: DiceConfig.exact = i == 0)))
 	_port_edit = LineEdit.new()
 	_port_edit.text = str(Settings.port)
@@ -339,8 +345,33 @@ func _build_hotseat() -> Control:
 		opts.append("%d players here" % n)
 	_hot_step = Stepper.new()
 	_hot_step.setup(opts, 0, 260.0)
-	_hot_step.changed.connect(func(i: int) -> void: _hot_count = i + 2)
+	_hot_step.changed.connect(func(i: int) -> void:
+		_hot_count = i + 2
+		_show_hot_rows())
 	v.add_child(_row("At this screen", _hot_step))
+	# Everyone at the screen gets a name (and their seat's colour at the table).
+	var names := GridContainer.new()
+	names.columns = 2
+	names.add_theme_constant_override("h_separation", 14)
+	names.add_theme_constant_override("v_separation", 6)
+	_hot_p1 = UiTheme.label("", 15, UiTheme.TEXT)
+	_hot_p1.custom_minimum_size = Vector2(230, 34)
+	_hot_p1.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	names.add_child(_hot_p1)
+	_hot_rows = []
+	for n in range(2, 7):
+		var e := LineEdit.new()
+		e.max_length = 16
+		e.placeholder_text = "Player %d" % n
+		e.text = DiceConfig.guest_names[n - 2]
+		e.custom_minimum_size = Vector2(230, 34)
+		e.select_all_on_focus = true
+		var k := n - 2
+		e.text_changed.connect(func(t: String) -> void: DiceConfig.guest_names[k] = Settings.clean_name(t) if t.strip_edges() != "" else "")
+		names.add_child(e)
+		_hot_rows.append(e)
+	v.add_child(_row("Names", names))
+	_show_hot_rows()
 	v.add_child(_row("Bots", _bots_picker()))
 	var buttons := HBoxContainer.new()
 	buttons.add_theme_constant_override("separation", 10)
@@ -395,9 +426,12 @@ func _build_howto() -> Control:
 	v.add_child(grid)
 	var notes := [
 		"A BID says how many dice on the WHOLE table show a face: \"four 5s\" means at least four 5s under all the cups together, yours included.",
-		"Each bid must go higher: more dice (any face), or the same number of a higher face. The picker always starts on a legal raise; A bids it.",
+		"Each bid must go higher: more dice (any face), or the same number of a higher face.",
 		"LIAR: you think the last bid is too high. Every cup lifts and the dice are counted. Fewer than bid: the bidder loses a die. Otherwise you lose one.",
+		"SPOT ON (on unless turned off): you think the last bid is EXACTLY right. Dead right: you win a die back (at full dice, the bidder pays one instead). Off by any number: you lose a die.",
+		"1s WILD (off unless turned on): every 1 counts as the face that was bid, and nobody bids on 1s.",
 		"The loser of a die opens the next round. Lose your last die and you are out. Last player with dice wins the match.",
+		"Rule of thumb: one die in six shows any face (one in three with wild 1s), plus the ones you hold.",
 	]
 	for n: String in notes:
 		var l := UiTheme.label("•  " + n, 14, UiTheme.MUTED)
@@ -453,7 +487,16 @@ func _sync_games() -> void:
 		if games.is_empty():
 			list.add_child(UiTheme.label("No Bluffline tables found yet. QUICK GAME starts your own; friends on your network see it here.", 14, UiTheme.MUTED))
 			continue
+		# The home page has room for three; JOIN GAME lists up to six.
+		var cap := 3 if list == _home_list else 6
+		if games.size() > cap:
+			var more := games.size() - cap
+			games = games.slice(0, cap)
+			games.append({"more": more})
 		for g: Dictionary in games:
+			if g.has("more"):
+				list.add_child(UiTheme.label("+ %d more on JOIN GAME" % int(g.more) if list == _home_list else "+ %d more" % int(g.more), 14, UiTheme.MUTED))
+				continue
 			var row := HBoxContainer.new()
 			row.add_theme_constant_override("separation", 10)
 			var l := UiTheme.label("%s's table  ·  %s  ·  %d / %d" % [g.name, str(g.map), int(g.players), DiceServer.MAX_PLAYERS], 16, UiTheme.TEXT)
@@ -492,8 +535,11 @@ func _quick_game() -> void:
 		return
 	DiceConfig.hotseat = 1
 	if DiceConfig.bots == 0:
-		DiceConfig.bots = 3
+		DiceConfig.bots = 5
 	_commit_name()
+	if Party.active():
+		_host_quick()  # in a party, QUICK GAME starts Bluffline for everyone
+		return
 	if Lan.is_listening() and Lan.listen_age() < QUICK_WAIT and _best_open().is_empty():
 		_quick_pending = true
 		_set_busy("Looking for Bluffline tables on your network…")
@@ -541,9 +587,18 @@ func _host_steam() -> void:
 		return
 	_set_busy("Creating a Steam lobby…")
 
+func _show_hot_rows() -> void:
+	_hot_p1.text = "1  %s  (your profile)" % Settings.player_name
+	for i in range(_hot_rows.size()):
+		(_hot_rows[i] as LineEdit).visible = i + 2 <= _hot_count
+
 func _start_hotseat() -> void:
 	_commit_name()
+	if Party.active() and Party.get_party().roster.size() + _hot_count - 1 > DiceServer.MAX_PLAYERS:
+		_set_status("The party and %d players here make more than 8 seats." % _hot_count, UiTheme.ACCENT)
+		return
 	DiceConfig.hotseat = _hot_count
+	DiceConfig.save()
 	if not _host_on_free_port():
 		_set_status("Could not host: the ports are busy.", UiTheme.ACCENT)
 
@@ -573,7 +628,7 @@ func _join_address(address: String, port: int, text: String) -> void:
 func _cancel_session() -> void:
 	_quick_pending = false
 	_quick_joining = false
-	if Net.active():
+	if Net.active() and not Party.active():  # never break up a party from here
 		Net.leave()
 	_set_status("Cancelled", UiTheme.MUTED)
 
@@ -606,9 +661,9 @@ func _go_to_game() -> void:
 	get_tree().change_scene_to_file.call_deferred(scene)
 
 func _switch_to_shooter() -> void:
-	Settings.last_game = "shooter"
+	# "◂ ALL GAMES": the start screen, which focuses this game's card.
 	Settings.save()
-	get_tree().change_scene_to_file.call_deferred(SHOOTER_MENU)
+	get_tree().change_scene_to_file.call_deferred(Games.START)
 
 func _process(delta: float) -> void:
 	_t += delta
