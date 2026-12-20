@@ -527,6 +527,16 @@ Screenshots are in `/private/tmp/claude-501/s/286317961315/scratchpad/`:
 - QUICK GAME now has a "vs EASY BOTS" tag on the button (it follows the ladder).
 - The catch hint covers "an idle newcomer is breached with no hint about the catch".
 
+## Follow-up checks
+
+- **Lost round, on screen** (`r12/s_11.png`): "QUARTZ TAKES ROUND 1" on the solid band, then
+  "Your keep fell 2nd of 4 · Quartz had 1 brick left". "Fell 2nd" read like a 2nd place, so
+  the line now says "You placed 3rd of 4 · …". The match screen (`r12/s_14.png`) reads "You
+  came 2nd · one round off the win", with YOU on the podium and in the table.
+- **Casual pad vs a hard bot, 0/8:** not a regression, just a short sample. Over 24 rounds
+  (`keep_human_test --hard-only --rounds=24`, a new quick flag) casual pad wins 10/24 and
+  casual keys 6/24. The test is seeded, so the default 8 rounds always give the same 0/8.
+
 ## Still needs a human hand
 
 - Whether 1.75× sparks and their tails feel right on a real TV. `SPARK_DRAW` is the knob.

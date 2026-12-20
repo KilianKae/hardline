@@ -119,7 +119,7 @@ func round_over(winner_id: int) -> void:
 			if keep.my_fell_with == 2:
 				_round_sub = "So close: you were the last keep to fall  ·  " + close
 			else:
-				_round_sub = "Your keep fell %s of %d  ·  %s" % [["", "", "2nd", "3rd", "4th"][clampi(keep.view.active_count() - keep.my_fell_with + 1, 0, 4)], keep.view.active_count(), close]
+				_round_sub = "You placed %s of %d  ·  %s" % [["", "1st", "2nd", "3rd", "4th"][clampi(keep.my_fell_with, 0, 4)], keep.view.active_count(), close]
 
 func phase_changed(_old: int, now: int) -> void:
 	if now == KeepServer.Phase.WARMUP:
