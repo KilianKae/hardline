@@ -50,7 +50,8 @@ players would.
 
    (6 rounds per hand at 4 seats, final bot settings.) The person still topples more than the
    bots, mostly while poking a block high in the tower that then drags the layer above. A fair
-   share would be 1.5 of 6. The test now fails if a person loses more than half the rounds.
+   share would be 1.5 of 6. The test now fails if a person loses more than half the rounds over all hands. With the
+   35 s clock: keys 1, stick 3, mouse 4 of 6 each (8 of 18), 14-17 s a turn.
 
 4. **The mouse pull was twitchy.** Speed came from the mouse's speed, so holding still stopped
    the block. It is now a rubber band: hold the button and draw down, and the distance from where
@@ -88,6 +89,32 @@ players would.
     cleaner but didn't remove it.
 12. **Tiltline and Pitline under Jolt:** fine. Neither uses Godot's 3D physics (their own sims);
     their tests pass and headless bot runs are clean.
+
+## Second batch: the first-time-player audit (main 52b13fe)
+
+The audit ranked Timberline last of 13 for readiness. Its points and what changed:
+
+1. **The selected block was nearly invisible** (a warm glow on pale wood). It now has a bright
+   cyan rim round every face, a pulsing tint, and a HUD ring and arrow on its visible end, for
+   the turn-taker and everyone watching.
+2. **"ROUND 1/3" ran past the scoreboard panel.** Fixed in the first batch (right-aligned text
+   with no width wasn't aligned); the panel is sized so it no longer runs under the build banner.
+3. **Slow with 4+ players, 35 s turns.** Most of the audit's slowness was the frame rate (point 5:
+   85 s of game took 373 s at 8 fps). Real pace: about 7.5 s a bot turn at 8 seats (first batch).
+   The default clock is now 35 s (was 45), 3 s shorter per lap, never under 25 s. A 30 s default
+   with a 20 s floor was tried: the modelled person then timed out in 3 of 12 rounds.
+4. **Idling meant losing.** If time runs out before a person touches a block, the first time in a
+   round is a pass, not a loss. The host checks the stream (no block taken hold of, nothing
+   knocked off); bots never pass. Seen in a windowed run: `[pull-host] 1 passed (idle, once a
+   round)`.
+5. **240 Hz physics went into slow motion below 60 fps.** The project allows 4 physics steps a
+   frame, so 240 Hz needed 60 fps. Timberline now allows 16 (restored on exit): real time down to
+   15 fps. A step costs about 0.9 ms with a block being pulled, and only the turn-taker
+   simulates (spectators replay the stream), so the extra steps don't run away.
+6. Card art: done in the first batch. 7. (How to Play camera) not changed. 8. Back button: main's.
+
+Player ids: every `PackedInt32Array` in `scripts/pull/` holds block indices (at most 54); player
+ids are kept in `int`, `Array[int]` and dictionary keys (64-bit), and sent as Variant ints.
 
 ## What still needs real hands
 

@@ -16,13 +16,13 @@ extends RefCounted
 ##   --pull-seed=<n>        the first round's tower (tests)
 
 const PATH := "user://pull.cfg"
-const TURN_TIMES := [30.0, 45.0, 60.0]
+const TURN_TIMES := [35.0, 45.0, 60.0]
 
 static var bots := 3
 static var skill := 1
 static var rounds := 3
 static var layers := 15
-static var turn_time := 45.0
+static var turn_time := 35.0
 static var hotseat := 1
 static var warmup := -1.0
 static var seed := -1

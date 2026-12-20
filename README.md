@@ -1295,7 +1295,9 @@ on your network with room, else hosts one with bots), CUSTOM GAME (bots 0-7, ski
 of 12 / 15 / 18 layers, turn clock, 1-4 players passing the pad, name, port, HOST LAN or HOST
 STEAM), JOIN GAME, HOW TO PLAY and **◂ ALL GAMES** (back to the start screen). Behind it a bot plays a tower of its own.
 
-- **Physics:** real rigid bodies at 240 Hz, under **Jolt** (`3d/physics_engine="Jolt Physics"` in
+- **Physics:** real rigid bodies at 240 Hz (Timberline's scenes also allow 16 physics steps a
+  frame instead of the project's 4, so the game stays real-time down to 15 fps; a step of a woken
+  tower costs about 0.9 ms, `tests/pull_step_cost.gd`, and only the turn-taker simulates), under **Jolt** (`3d/physics_engine="Jolt Physics"` in
   `project.godot`; Godot's own 3D solver let a 45-block stack sink and creep apart). No other game
   in the project uses 3D bodies. Gravity is 80 so a block 1 unit tall drops at a believable rate
   on screen. Friction is 0.55. The headless `-s` tests, which step physics flat out, log Jolt's
@@ -1323,8 +1325,10 @@ STEAM), JOIN GAME, HOW TO PLAY and **◂ ALL GAMES** (back to the start screen).
   breathes. The GRIP meter shows how hard the tower holds the block, and SWAY how far the rest of
   the tower has shifted since you took hold (full at 0.6 units: a layer dragging along, a lean). A scrape loop follows the block's speed, a creak loop follows the strain and the
   sway, the music muffles as it rises, and the camera shakes with the wobble. Each lap of the table
-  makes the clock 4 s shorter (45 s by default, never under 20 s; by lap, so a big table isn't
-  rushed). The last 5 s tick. The order panel tags who is NEXT and, on your own row, how many
+  makes the clock 3 s shorter (35 s by default, never under 25 s; by lap, so a big table isn't
+  rushed). If the clock runs out before a person has touched a block, the first time in a round
+  is a **pass** (the tower is unchanged and the next player goes; the feed says so), not a loss:
+  a newcomer still reading the controls isn't knocked out on turn one. The last 5 s tick. The order panel tags who is NEXT and, on your own row, how many
   turns until yours ("YOU · in 3"); the feed says "You're up next" a turn ahead. Bots at a table
   of more than 4 think and place faster (down to half), so 8 seats wait about 50 s between turns.
 - **Bots** (easy, normal, hard) look for loose blocks: they read the gap above each block with
@@ -1336,9 +1340,11 @@ STEAM), JOIN GAME, HOW TO PLAY and **◂ ALL GAMES** (back to the start screen).
   sliding free with nothing coming along gets pulled briskly. When placing they counter the
   tower's lean. `pull_sim_test --mixed=N` seats one of each at a table and counts who topples: over 18 rounds
   easy toppled 12, normal 4 and hard 2 (towers 11 pulls on average). The modelled person in
-  `pull_human_test` takes 15-18 s a turn and loses 2-4 of 6 rounds at a 4-seat table.
+  `pull_human_test` takes 14-17 s a turn and loses 8 of 18 rounds at a 4-seat table (a fair
+  share is a quarter; it never reads the gaps the way bots and players can).
 - **Look:** a pine shader (`assets/pull/timber.gdshader`) with grain, end rings and a bevel. The
-  block you're on glows, and the locked top layers dim on your turn. There are a sawn stump, a
+  block being picked gets a bright cyan rim round every face and a pulsing tint (dimmer while it
+  is pulled or carried), and the HUD rings its visible end with an arrow, for everyone watching, and the locked top layers dim on your turn. There are a sawn stump, a
   lantern, a pine forest and mountains, with ACES, SSAO, glow and fog. Sound and music come from
   `python3 tools/gen_pull_audio.py` (`assets/sfx/pull_*.wav`, `assets/music/pull_loop.wav`,
   `pull_menu_loop.wav`).
@@ -1389,6 +1395,7 @@ $GODOT --headless --fixed-fps 240 --path . -s res://tests/pull_sim_test.gd      
 $GODOT --headless --fixed-fps 240 --path . -s res://tests/pull_sim_test.gd -- --mixed=12   # + one easy, normal and hard bot per table: who topples
 $GODOT --headless --fixed-fps 240 --path . -s res://tests/pull_input_test.gd           # keys through PullInput: cursor (Up goes up), hold, let go, eased pull, slot, set down; exit 1 on failure
 $GODOT --headless --fixed-fps 240 --path . -s res://tests/pull_human_test.gd -- --hand=all --rounds=6   # a modelled person (0.25 s reactions, no x-ray: pokes and watches GRIP/SWAY) plays keys, stick or mouse events at a table with three bots
+$GODOT --headless --path . -s res://tests/pull_step_cost.gd                             # ms per 240 Hz physics step of a woken tower with a block being pulled
 $GODOT --headless --fixed-fps 240 --path . -s res://tests/pull_probe.gd -- --seed=7 --rate=0.5   # tuning aid: pull each block of a settled tower, print strain and falls
 $GODOT --headless --path . -- --pull --host --bot --pull-bots=3 --port=24942 --quit-after=120
 $GODOT --headless --path . -- --pull --host --bot --pull-bots=2 --port=24941 --quit-after=150 &

@@ -39,12 +39,17 @@ var _demo_wait := 0.0
 var _demo_n := 0
 var _t := 0.0
 var _prev_hz := 60
+var _prev_steps := 4
 
 func _ready() -> void:
 	PullConfig.ensure()
 	Settings.last_game = "pull"
 	_prev_hz = Engine.physics_ticks_per_second
 	Engine.physics_ticks_per_second = PullTower.PHYSICS_HZ
+	# The project allows 4 steps a frame: at 240 Hz that is slow motion under
+	# 60 fps. A step costs about 0.9 ms, so allow enough for 15 fps.
+	_prev_steps = Engine.max_physics_steps_per_frame
+	Engine.max_physics_steps_per_frame = PullTower.MAX_STEPS
 	theme = UiTheme.get_theme()
 	_heavy = UiTheme.display_font()
 	_bold = UiTheme.bold_font()
@@ -77,6 +82,7 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	Engine.physics_ticks_per_second = _prev_hz
+	Engine.max_physics_steps_per_frame = _prev_steps
 	Lan.listen(false)
 	PullConfig.save()
 	Settings.save()
@@ -373,7 +379,7 @@ func _build_custom() -> Control:
 	var heights := [12, 15, 18]
 	v.add_child(_row("Tower", _stepper(["Short (12 layers)", "Classic (15 layers)", "Tall (18 layers)"], maxi(0, heights.find(PullConfig.layers)), func(i: int) -> void: PullConfig.layers = heights[i])))
 	var times: Array = PullConfig.TURN_TIMES
-	v.add_child(_row("Turn clock", _stepper(["30 s, then faster", "45 s, then faster", "60 s, then faster"], maxi(0, times.find(PullConfig.turn_time)), func(i: int) -> void: PullConfig.turn_time = float(times[i]))))
+	v.add_child(_row("Turn clock", _stepper(["35 s, then faster", "45 s, then faster", "60 s, then faster"], maxi(0, times.find(PullConfig.turn_time)), func(i: int) -> void: PullConfig.turn_time = float(times[i]))))
 	_name_edit = LineEdit.new()
 	_name_edit.text = Settings.player_name
 	_name_edit.max_length = 16

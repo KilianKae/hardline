@@ -54,6 +54,7 @@ var _build_in := 0.0
 var _beeped := -1
 var _results_shown := 0
 var _prev_hz := 60
+var _prev_steps := 4
 # Sounds.
 var _scrape: AudioStreamPlayer
 var _creak: AudioStreamPlayer
@@ -81,6 +82,10 @@ func _ready() -> void:
 	Settings.last_game = "pull"
 	_prev_hz = Engine.physics_ticks_per_second
 	Engine.physics_ticks_per_second = PullTower.PHYSICS_HZ
+	# The project allows 4 steps a frame: at 240 Hz that is slow motion under
+	# 60 fps. A step costs about 0.9 ms, so allow enough for 15 fps.
+	_prev_steps = Engine.max_physics_steps_per_frame
+	Engine.max_physics_steps_per_frame = PullTower.MAX_STEPS
 	if not Net.active():
 		Net.host_lan(Settings.port)
 	PullStage.build(self)
@@ -124,6 +129,7 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	Engine.physics_ticks_per_second = _prev_hz
+	Engine.max_physics_steps_per_frame = _prev_steps
 	Engine.time_scale = 1.0
 	Lan.game_tag = ""
 	Lan.game_map = ""
@@ -214,6 +220,10 @@ func host_settled() -> PackedFloat32Array:
 # --- Turns ---------------------------------------------------------------------------
 
 func _begin_turn(t: int, who: int, limit: float, state: PackedFloat32Array) -> void:
+	# The last turn ran out of time and nothing fell: its player passed (the
+	# host gives a person one idle pass a round).
+	if phase == PullServer.Phase.TURN and roster.has(current) and current != who and not clock_stopped and clock <= 0.05:
+		hud.feed("%s ran out of time without touching a block: a pass (once a round)" % name_of(current), UiTheme.ACCENT_2)
 	cur_turn = t
 	current = who
 	turn_limit = limit
@@ -440,6 +450,9 @@ func view_sway() -> float:
 
 func _view_sel() -> int:
 	return turn.sel if _local else _spec_sel
+
+func view_sel() -> int:
+	return _view_sel()
 
 func _camera(delta: float) -> void:
 	var stage := view_stage()

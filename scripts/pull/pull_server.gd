@@ -67,6 +67,12 @@ var _start := PackedFloat32Array()
 var _ref := PackedFloat32Array()
 var _sel := -1
 var _stage := 0
+## The turn-taker took hold of a block this turn (or knocked one off).
+var _touched := false
+## Players who used their one idle pass this round (a person still finding
+## the controls): id -> true.
+var _passed := {}
+var passes_given := 0
 var _rejects := 0
 var _rounds_played := 0
 var _rng := RandomNumberGenerator.new()
@@ -249,6 +255,8 @@ func _on_pull(from: int, msg: Array) -> void:
 					_ref[_sel * PullTower.STRIDE + k] = frames[_sel * PullTower.STRIDE + k]
 			Net.broadcast([Proto.P_FLOW, int(phase), -1.0])
 		_stage = stage
+		if stage >= PullTurn.Stage.PULL:
+			_touched = true
 		PullTower.gather(_downs, PullTower.came_down(_start, frames, _sel, _ref if clock_stopped else PackedFloat32Array()))
 		if _downs.size() >= PullTower.TOPPLE_BLOCKS:
 			_fell(CAUSE_FELL, _downs[0])
@@ -332,10 +340,14 @@ func tick(dt: float) -> void:
 					tower_state = s
 				_turn_i = _first_turn_index()
 				_turns_this_round = 0
+				_passed.clear()
 				_start_turn(true)
 		Phase.TURN:
 			if not clock_stopped and left <= -TURN_GRACE:
-				_fell(CAUSE_TIME, -1)
+				if _may_pass():
+					_pass()
+				else:
+					_fell(CAUSE_TIME, -1)
 			elif clock_stopped and left <= 0.0:
 				# No word from the turn-taker: the last frames decide.
 				if last_frames.size() == _start.size() and _valid_end(last_frames):
@@ -387,9 +399,25 @@ func _first_turn_index() -> int:
 	var at := order.find(last_loser)
 	return at if at >= 0 else 0
 
+## Time ran out before a person touched a block: the first time in a round
+## that is a pass (the tower is unchanged, the next player goes), not a loss.
+func _may_pass() -> bool:
+	var r: Rec = players.get(current)
+	return r != null and not r.bot and not _touched and _downs.is_empty() and not _passed.has(current)
+
+func _pass() -> void:
+	_passed[current] = true
+	passes_given += 1
+	print("[pull-host] %d passed (idle, once a round)" % current)
+	tower_state = _start
+	_turn_i += 1
+	_turns_this_round += 1
+	_start_turn(true)
+
 func _start_turn(advance: bool) -> void:
 	if order.is_empty():
 		return
+	_touched = false
 	if not advance:
 		_turn_i = _turn_i % order.size()
 	phase = Phase.TURN
@@ -452,5 +480,5 @@ func summary() -> String:
 	var parts: Array = []
 	for row: Array in result_rows():
 		parts.append("%s %dp %d pulls %d falls" % [row[1], row[3], row[4], row[5]])
-	return "round %d/%d, match %d, %s, turn %d, rounds played %d, rejects %d: %s" % [int(setup.round), int(setup.rounds),
-		int(setup.match), Phase.keys()[phase], turn_no, _rounds_played, _rejects, ", ".join(parts)]
+	return "round %d/%d, match %d, %s, turn %d, rounds played %d, rejects %d, passes %d: %s" % [int(setup.round), int(setup.rounds),
+		int(setup.match), Phase.keys()[phase], turn_no, _rounds_played, _rejects, passes_given, ", ".join(parts)]

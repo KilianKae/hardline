@@ -89,6 +89,7 @@ class Canvas extends Control:
 		_order(g, k)
 		_banner(g, k)
 		_meters(g, k)
+		_marker(g, k)
 		_hints(g, k)
 		_bigs(k)
 		_feed(k)
@@ -116,7 +117,7 @@ class Canvas extends Control:
 		var setup: Dictionary = g.get("setup")
 		var x := 22.0 * k
 		var y := 22.0 * k
-		var w := 290.0 * k
+		var w := 262.0 * k
 		var h := (58.0 + 30.0 * rows.size()) * k
 		_panel(Rect2(x, y, w, h))
 		_text(Vector2(x + 14 * k, y + 28 * k), "TIMBERLINE", 20 * k, PullHud.WOOD, UiTheme.display_font())
@@ -139,7 +140,7 @@ class Canvas extends Control:
 				_text(Vector2(x + 10 * k, ty), "▸", 16 * k, col)
 			draw_circle(Vector2(x + 30 * k, ty - 6 * k), 6 * k, col)
 			var name := str(row[1])
-			_text(Vector2(x + 44 * k, ty), name, 16 * k, Color.WHITE if on else UiTheme.TEXT, null, HORIZONTAL_ALIGNMENT_LEFT, (130 if bool(row[5]) else 160) * k)
+			_text(Vector2(x + 44 * k, ty), name, 16 * k, Color.WHITE if on else UiTheme.TEXT, null, HORIZONTAL_ALIGNMENT_LEFT, (105 if bool(row[5]) else 150) * k)
 			# Who's up next, and how many turns until yours.
 			var dist := posmod(ri - cur_i, rows.size()) if cur_i >= 0 and turning else -1
 			var tag := ""
@@ -235,6 +236,33 @@ class Canvas extends Control:
 		if stage == PullTurn.Stage.PULL and strain > 0.85:
 			var blink := 0.5 + 0.5 * sin(PullHud.now() * 14.0)
 			_text(Vector2(x - 40 * k, y - 12 * k), "IT'S PINCHED", 13 * k, Color(UiTheme.ACCENT, 0.5 + 0.5 * blink), null, HORIZONTAL_ALIGNMENT_CENTER, 150 * k)
+
+	## A pulsing ring and arrow on the block being picked (anyone's turn).
+	func _marker(g: Node, k: float) -> void:
+		if int(g.get("phase")) != PullServer.Phase.TURN or int(g.call("view_stage")) != PullTurn.Stage.SELECT:
+			return
+		var tw: PullTower = g.get("tower")
+		var sel := int(g.call("view_sel"))
+		var cam := get_viewport().get_camera_3d()
+		if tw == null or cam == null or sel < 0 or sel >= tw.count():
+			return
+		# The end or side of the block that faces the camera (its centre is
+		# deep inside the tower when you look at its end).
+		var b: Node3D = tw.blocks[sel]
+		var p3: Vector3 = b.global_position
+		var ax := b.global_transform.basis.x.normalized()
+		var to_cam := (cam.global_position - p3).normalized()
+		if absf(ax.dot(to_cam)) > 0.55:
+			p3 += ax * signf(ax.dot(to_cam)) * PullTower.L * 0.5
+		if cam.is_position_behind(p3):
+			return
+		var p := cam.unproject_position(p3)
+		var t := Time.get_ticks_msec() / 1000.0
+		var col := Color(0.3, 0.92, 1.0)
+		var r := (20.0 + 4.0 * sin(t * 5.0)) * k
+		draw_arc(p, r, 0, TAU, 40, Color(col, 0.95), 3.0 * k, true)
+		var tip := p + Vector2(0, -r - 6 * k)
+		draw_colored_polygon(PackedVector2Array([tip, tip + Vector2(-11, -18) * k, tip + Vector2(11, -18) * k]), col)
 
 	func _hints(g: Node, k: float) -> void:
 		if not bool(g.call("is_my_turn")) or bool(g.get("paused")):

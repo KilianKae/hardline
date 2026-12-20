@@ -93,6 +93,19 @@ void fragment() {
 	ALBEDO = col;
 	ROUGHNESS = 0.62 - 0.1 * band + 0.08 * fine;
 	SPECULAR = 0.35;
-	float pulse = 0.75 + 0.25 * sin(TIME * 6.0);
-	EMISSION = vec3(1.0, 0.72, 0.32) * glow * (0.10 + 0.22 * edge + 0.05 * pulse);
+	// The selected block: a bright cyan rim round every face (wood is warm,
+	// so a warm glow vanished on it) and a pulsing tint over the face.
+	float face_e = 10.0;
+	for (int k = 0; k < 3; k++) {
+		if (abs(onorm[k]) < 0.5) {
+			face_e = min(face_e, e[k]);
+		}
+	}
+	float rim = 1.0 - smoothstep(0.045, 0.1, face_e);
+	float pulse = 0.5 + 0.5 * sin(TIME * 5.0);
+	vec3 sel_col = vec3(0.3, 0.92, 1.0);
+	float on = clamp(glow, 0.0, 1.0);
+	ALBEDO = mix(col, mix(col, sel_col, 0.25 + 0.15 * pulse), on * (1.0 - rim));
+	ALBEDO = mix(ALBEDO, sel_col, on * rim);
+	EMISSION = sel_col * on * (rim * 2.2 + (0.10 + 0.12 * pulse) * (1.0 - rim));
 }

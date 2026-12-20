@@ -29,6 +29,8 @@ const LINEAR_DAMP := 0.3
 const ANGULAR_DAMP := 0.8
 ## The tower needs a fine step: at 240 Hz a reloaded tower barely moves.
 const PHYSICS_HZ := 240
+## Physics steps a frame allowed in Timberline: real time down to 15 fps.
+const MAX_STEPS := 16
 ## Height scatter (fraction of H), kept under the solver's slop so the
 ## tower settles and sleeps instead of rocking.
 static var h_scatter := 0.003

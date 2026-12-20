@@ -15,8 +15,8 @@ enum Stage { SELECT, PULL, CARRY, PLACE, LOWER, SETTLE, DONE, FALLING }
 const SETTLE := 2.0
 ## Each lap of the table makes a turn this much shorter, down to TURN_MIN
 ## (by lap, so a big table doesn't rush the second round of turns).
-const TURN_SHRINK := 4.0
-const TURN_MIN := 20.0
+const TURN_SHRINK := 3.0
+const TURN_MIN := 25.0
 
 static func limit_for(turn_time: float, turns_this_round: int, players: int) -> float:
 	if turn_time < TURN_MIN:
