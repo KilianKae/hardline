@@ -205,16 +205,24 @@ func play_rect() -> Rect2:
 	var sz := get_viewport().get_visible_rect().size
 	return Rect2(Vector2(18, 64), Vector2(sz.x - 18 - GolfHud.BOARD_W - 26, sz.y - 64 - 58))
 
+## How a hole is fitted into the play area (no shake). Never closer than
+## the whole 1000 x 620 frame fits: a compact hole looks compact, with its
+## theme round it, and a ball is the same size on every hole (audit 4:
+## every hole filled the screen, so all looked one scale).
+func view_fit(h: GolfHole) -> Transform2D:
+	var r := play_rect()
+	var b := h.bounds.grow(24.0)
+	var frame := Vector2(1000.0, 620.0) + Vector2(48.0, 48.0)
+	var k := minf(minf(r.size.x / b.size.x, r.size.y / b.size.y), minf(r.size.x / frame.x, r.size.y / frame.y) * GolfConfig.ZOOM_CAP)
+	return Transform2D(0.0, Vector2(k, k), 0.0, r.get_center() - b.get_center() * k)
+
 func _place_view() -> void:
 	if hole == null:
 		return
-	var r := play_rect()
-	var b := hole.bounds.grow(24.0)
-	var k := minf(r.size.x / b.size.x, r.size.y / b.size.y)
-	var center := r.get_center()
+	var t := view_fit(hole)
 	if view.shake > 0.0:
-		center += Vector2(randf_range(-1, 1), randf_range(-1, 1)) * view.shake * 6.0 * Settings.shake_strength
-	view.transform = Transform2D(0.0, Vector2(k, k), 0.0, center - b.get_center() * k)
+		t.origin += Vector2(randf_range(-1, 1), randf_range(-1, 1)) * view.shake * 6.0 * Settings.shake_strength
+	view.transform = t
 
 func to_screen(p: Vector2) -> Vector2:
 	return view.transform * p
@@ -799,8 +807,15 @@ func _on_sink(id: int, strokes: int, pos: Vector2) -> void:
 		hud.sub_big("%d stroke%s  ·  %s in" % [strokes, "" if strokes == 1 else "s", _ordinal(_sink_order)], col)
 		view.shake = maxf(view.shake, 1.0 if strokes == 1 else (0.6 if under >= 1 else (0.35 if good else 0.2)))
 		if under >= 1:
-			hud.flash(col, 0.9 if strokes == 1 else 0.5)
-			view.cheer(pos, col, strokes == 1)
+			# Others still putting: rings round the cup and a light flash, no
+			# confetti over their balls (round 5: nothing covers live play).
+			var others := false
+			for r: Array in rows:
+				var st := int(r[3])
+				if int(r[0]) != id and st != GolfPhysics.State.SUNK and st != GolfPhysics.State.OUT:
+					others = true
+			hud.flash(col, (0.9 if strokes == 1 else 0.5) * (0.45 if others else 1.0))
+			view.cheer(pos, col, strokes == 1, not others)
 	var line := "%s: %s (%d)" % [label_of(id), title.capitalize() if strokes != 1 else "HOLE IN ONE!", strokes]
 	hud.feed(line, color_of(id))
 	if not is_me(id) and strokes < par:

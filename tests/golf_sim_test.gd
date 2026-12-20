@@ -29,6 +29,7 @@ func _init() -> void:
 		_pieces()
 		_limit()
 		_proto()
+		_ties()
 	_bot_holes(report_only)
 	print("[golf-test] %s" % ("all passed" if _fails == 0 else "%d FAILED" % _fails))
 	preload("res://tests/test_quit.gd").now(self, 1 if _fails > 0 else 0)
@@ -37,6 +38,19 @@ func _check(ok: bool, what: String) -> void:
 	if not ok:
 		_fails += 1
 		print("[golf-test] FAIL: " + what)
+
+## Ties on strokes: countback from the last hole, and the line the podium says.
+func _ties() -> void:
+	var a := PackedInt32Array([3, 2, 3])
+	var b := PackedInt32Array([2, 3, 3])
+	_check(GolfSim.countback(a, b) == -1 and GolfSim.countback_hole(a, b) == 1, "countback: hole 3 level, hole 2 decides (a 2 beats b 3)")
+	_check(GolfSim.countback(b, a) == 1, "countback is symmetric")
+	_check(GolfSim.countback(a, a) == 0 and GolfSim.countback_hole(a, a) == -1, "level on every hole")
+	var why := GolfSim.tie_reason(8, 8, 3, 3, a, b, "BOGEY", "TEE", 3)
+	print("[golf-tie] " + why)
+	_check(why.contains("hole 2 decides") and why.contains("BOGEY 2") and why.contains("TEE 3"), "the podium names the deciding hole")
+	_check(GolfSim.tie_reason(8, 8, 3, 2, a, b, "BOGEY", "TEE", 3).contains("holed 3 of 3"), "more holes holed comes first")
+	_check(GolfSim.tie_reason(8, 9, 3, 3, a, b, "BOGEY", "TEE", 3) == "", "no tie, no reason")
 
 func _flat_hole() -> GolfHole:
 	return GolfHole.build("flat", {"green": [Rect2(0, 0, 2000, 600)], "tee": [Vector2(100, 300), Vector2(1, 0)], "cup": Vector2(1900, 560)})

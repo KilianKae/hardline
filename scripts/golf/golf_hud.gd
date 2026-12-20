@@ -28,12 +28,8 @@ var _bigs: Array = []
 var _flash_col := Color.WHITE
 var _flash_born := -10.0
 var _flash_k := 0.0
-var _sub := ""
-var _shout := ""
-var _shout_col := Color.WHITE
-var _shout_born := -10.0
-var _sub_col := Color.WHITE
-var _sub_born := -10.0
+## The callout stack sits at the top of the play (else the bottom).
+var _callouts_top := true
 var _banner := ""
 var _banner_col := Color.WHITE
 var _banner_until := 0.0
@@ -76,16 +72,18 @@ func banner(text: String, col: Color, secs := 5.0) -> void:
 	_banner_col = col
 	_banner_until = _t + secs
 
+## A callout: at most two show at once (the newest replaces the oldest),
+## stacked at the top or the bottom edge of the play, whichever has no
+## ball in play and no cup under it (round 5: nothing covers live play).
+## [text, color, born, life, size, sub text, sub color]
 func big(text: String, col: Color, life := 1.8, size := 1.0) -> void:
-	_bigs.append([text, col, _t, life, size])
+	_bigs.append([text, col, _t, life, size, "", Color.WHITE])
 	if _bigs.size() > 2:
 		_bigs.pop_front()
 
-## Someone else's big moment: one line over the hole, the newest wins.
+## Someone else's big moment: a smaller callout in the same stack.
 func shout(text: String, col: Color) -> void:
-	_shout = text
-	_shout_col = col
-	_shout_born = _t
+	big(text, col.lerp(Color.WHITE, 0.45), 2.0, 0.56)
 
 ## A quick wash of colour over the screen (an ace, a birdie).
 func flash(col: Color, k: float) -> void:
@@ -93,10 +91,14 @@ func flash(col: Color, k: float) -> void:
 	_flash_born = _t
 	_flash_k = k
 
+## A second line under the callout made this frame, or a small one of its own.
 func sub_big(text: String, col: Color) -> void:
-	_sub = text
-	_sub_col = col
-	_sub_born = _t
+	if not _bigs.is_empty() and float(_bigs[-1][2]) == _t and str(_bigs[-1][5]) == "":
+		_bigs[-1][5] = text
+		_bigs[-1][6] = col
+		_bigs[-1][3] = maxf(float(_bigs[-1][3]), 2.4)
+		return
+	big(text, col, 2.4, 0.52)
 
 func intro() -> void:
 	_intro_born = _t
@@ -193,6 +195,19 @@ func _process(delta: float) -> void:
 static func party_host() -> bool:
 	return Party.active() and Party.get_party().is_host()
 
+## Why the top two of a match tied on strokes are in this order ("" if
+## they are not tied), the way GolfServer.ranking breaks it: more holes
+## holed, then countback from the last hole.
+static func tie_reason(g: Node, rows: Array) -> String:
+	if rows.size() < 2 or int(rows[0][4]) != int(rows[1][4]):
+		return ""
+	var a: Array = rows[0]
+	var b: Array = rows[1]
+	var sa: PackedInt32Array = (g.roster.get(int(a[0]), {}) as Dictionary).get("scores", PackedInt32Array())
+	var sb: PackedInt32Array = (g.roster.get(int(b[0]), {}) as Dictionary).get("scores", PackedInt32Array())
+	return GolfSim.tie_reason(int(a[4]), int(b[4]), int(a[6]), int(b[6]), sa, sb,
+		g.label_of(int(a[0]), str(a[1])), g.label_of(int(b[0]), str(b[1])), g.plan.count)
+
 static func place(n: int) -> String:
 	if n % 100 in [11, 12, 13]:
 		return "%dTH" % n
@@ -212,7 +227,7 @@ class HudCanvas extends Control:
 			draw_string_outline(f, at, t, align, width, size_px, outline, Color(0, 0, 0, 0.85 * col.a))
 		draw_string(f, at, t, align, width, size_px, col)
 
-	func _panel(r: Rect2, alpha := 0.78, edge := Color(1, 1, 1, 0.09)) -> void:
+	func _panel(r: Rect2, alpha := 0.94, edge := Color(1, 1, 1, 0.09)) -> void:
 		draw_style_box(UiTheme.box(Color(0.04, 0.06, 0.08, alpha), edge, 10, 1, 0), r)
 
 	## Text on a solid dark plate, edged in its colour: readable on every theme.
@@ -233,7 +248,8 @@ class HudCanvas extends Control:
 			draw_rect(Rect2(Vector2.ZERO, sz), Color(hud._flash_col, 0.28 * hud._flash_k * (1.0 - fage / 0.6)))
 		_draw_top(g, sz)
 		_draw_board(g, sz)
-		_draw_feed(g, sz)
+		if g.phase != GolfServer.Phase.RESULTS:
+			_draw_feed(g, sz)
 		_draw_meter(g, sz)
 		# Callouts belong to the hole in play: never over the scorecard or the podium.
 		if g.phase != GolfServer.Phase.HOLE_OVER and g.phase != GolfServer.Phase.RESULTS:
@@ -250,6 +266,7 @@ class HudCanvas extends Control:
 				_draw_card(g, sz)
 			GolfServer.Phase.RESULTS:
 				_draw_results(g, sz)
+				_draw_feed(g, sz)  # over the podium's dark layer: "Next match: normal bots" was grey on grey
 		if g.phase == GolfServer.Phase.PLAY and hud._t - hud._go_born < 1.0:
 			var age: float = hud._t - hud._go_born
 			var a := clampf((1.0 - age) / 0.3, 0.0, 1.0)
@@ -381,7 +398,7 @@ class HudCanvas extends Control:
 			return
 		var w := sz.x - GolfHud.BOARD_W - 30.0
 		var r := Rect2(14, sz.y - 50, w, 40)
-		_panel(r, 0.7)
+		_panel(r)
 		var me: Array = g.my_row()
 		var strokes := int(me[4]) if not me.is_empty() else 0
 		var st := int(me[3]) if not me.is_empty() else -1
@@ -420,31 +437,59 @@ class HudCanvas extends Control:
 		_text(help, Vector2(505, sz.y - 24), 13, Color(1, 1, 1, 0.6), false, HORIZONTAL_ALIGNMENT_LEFT, w - 500, 4)
 
 	func _draw_bigs(sz: Vector2) -> void:
+		var g: Node = hud.golf
 		var cx := sz.x - GolfHud.BOARD_W
-		var stack := 0
+		# Lay the stack out: [size px, alpha, entry] with each plate's height.
+		var items: Array = []
+		var total := 0.0
 		for b: Array in hud._bigs:
 			var age: float = hud._t - float(b[2])
-			var life := float(b[3])
-			var a := clampf((life - age) / 0.4, 0.0, 1.0)
+			var a := clampf((float(b[3]) - age) / 0.4, 0.0, 1.0)
 			var pop := 1.0 + 0.45 * maxf(0.0, 1.0 - age / 0.16)
-			var col: Color = b[1]
-			var k := float(b[4]) if b.size() > 4 else 1.0
-			_plated(str(b[0]), cx * 0.5, sz.y * 0.3 + stack * 70.0, int(46 * k * pop), col, a)
-			stack += 1
-		var shage: float = hud._t - hud._shout_born
-		if shage < 2.0:
-			var a := clampf((2.0 - shage) / 0.4, 0.0, 1.0) * clampf(shage / 0.15, 0.0, 1.0)
-			var sw := hud._heavy.get_string_size(hud._shout, HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x + 48.0
-			draw_style_box(UiTheme.box(Color(0.05, 0.06, 0.09, 0.92 * a), Color(hud._shout_col, 0.8 * a), 19, 2, 0), Rect2(cx * 0.5 - sw * 0.5, 76, sw, 40))
-			_text(hud._shout, Vector2(0, 104), 26, Color(hud._shout_col.lerp(Color.WHITE, 0.45), a), true, HORIZONTAL_ALIGNMENT_CENTER, cx, 7)
-		var sage: float = hud._t - hud._sub_born
-		if sage < 2.4:
-			var a := clampf((2.4 - sage) / 0.4, 0.0, 1.0)
-			# On a dark pill: bare text vanished on bright felt.
-			var w := hud._heavy.get_string_size(hud._sub, HORIZONTAL_ALIGNMENT_LEFT, -1, 24).x + 48.0
-			var pr := Rect2(cx * 0.5 - w * 0.5, sz.y * 0.3 + 30, w, 38)
-			draw_style_box(UiTheme.box(Color(0.05, 0.06, 0.09, 0.92 * a), Color(hud._sub_col, 0.8 * a), 19, 2, 0), pr)
-			_text(hud._sub, Vector2(0, sz.y * 0.3 + 58), 24, Color(hud._sub_col, a), true, HORIZONTAL_ALIGNMENT_CENTER, cx, 6)
+			var px := int(46 * float(b[4]) * pop)
+			var hgt := px * 1.3 + (44.0 if str(b[5]) != "" else 0.0)
+			items.append([px, a, b, hgt])
+			total += hgt + 8.0
+		if items.is_empty():
+			return
+		# Where the play is: balls still rolling or to putt, and the cup while anyone plays.
+		var live: Array = []
+		for r: Array in g.rows:
+			var st := int(r[3])
+			if st != GolfPhysics.State.SUNK and st != GolfPhysics.State.OUT:
+				live.append(g.to_screen(r[1]))
+		if not live.is_empty():
+			live.append(g.to_screen(g.hole.cup))
+		var top_y := 66.0
+		var bottom_y := sz.y - 58.0 - total
+		var hits_top := _hits(live, top_y, total, cx)
+		var hits_bottom := _hits(live, bottom_y, total, cx)
+		if hud._callouts_top and hits_top > 0 and hits_bottom < hits_top:
+			hud._callouts_top = false
+		elif not hud._callouts_top and hits_bottom > 0 and hits_top < hits_bottom:
+			hud._callouts_top = true
+		var y := top_y if hud._callouts_top else bottom_y
+		for it: Array in items:
+			var b: Array = it[2]
+			var px: int = it[0]
+			_plated(str(b[0]), cx * 0.5, y + px * 0.98, px, b[1], float(it[1]))
+			if str(b[5]) != "":
+				var sub: String = b[5]
+				var w := hud._heavy.get_string_size(sub, HORIZONTAL_ALIGNMENT_LEFT, -1, 24).x + 48.0
+				var pr := Rect2(cx * 0.5 - w * 0.5, y + px * 1.3 + 6.0, w, 38)
+				var a: float = it[1]
+				draw_style_box(UiTheme.box(Color(0.05, 0.06, 0.09, 0.92 * a), Color(b[6], 0.8 * a), 19, 2, 0), pr)
+				_text(sub, Vector2(pr.position.x, pr.position.y + 28), 24, Color(b[6], a), true, HORIZONTAL_ALIGNMENT_CENTER, w, 6)
+			y += float(it[3]) + 8.0
+
+	## How many of `pts` a callout stack from `y`, `h` tall, would cover.
+	func _hits(pts: Array, y: float, h: float, cx: float) -> int:
+		var band := Rect2(cx * 0.5 - 340.0, y - 22.0, 680.0, h + 44.0)
+		var n := 0
+		for p: Vector2 in pts:
+			if band.has_point(p):
+				n += 1
+		return n
 
 	func _draw_warmup(g: Node, sz: Vector2) -> void:
 		var cx := (sz.x - GolfHud.BOARD_W) * 0.5
@@ -563,7 +608,13 @@ class HudCanvas extends Control:
 		var ccol: Color = Player.COLORS[clampi(int(champ[2]), 0, 7)]
 		var cx := sz.x * 0.5
 		var me_won: bool = int(champ[0]) == Net.local_id and g.couch.is_empty()
-		if me_won:
+		var why := GolfHud.tie_reason(g, rows)
+		var dead_heat := why.begins_with("level on every hole")
+		if dead_heat:
+			# Level on every hole too: say so, first place is shared.
+			var names := "%s AND %s" % [g.label_of(int(champ[0]), str(champ[1])).to_upper(), g.label_of(int(rows[1][0]), str(rows[1][1])).to_upper()]
+			_text("YOU TIE FOR 1ST!" if names.contains("YOU") else names + " TIE", Vector2(0, 92), 52, Color(GolfHud.GOLD if names.contains("YOU") else ccol, a), true, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 10)
+		elif me_won:
 			# Confetti over the whole podium.
 			for i in range(70):
 				var px := fmod(i * 137.5 + sin(hud._t + i) * 14.0, sz.x)
@@ -573,12 +624,12 @@ class HudCanvas extends Control:
 				draw_line(Vector2(px, py) - d, Vector2(px, py) + d, Color(pc, a), 4.0)
 			var pulse := 1.0 + 0.04 * sin(hud._t * 5.0)
 			_text("YOU WIN!", Vector2(0, 98), int(68 * pulse), Color(GolfHud.GOLD, a), true, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 12)
-		else:
+		if not me_won and not dead_heat:
 			_text("%s WINS" % g.label_of(int(champ[0]), str(champ[1])).to_upper(), Vector2(0, 92), 52, Color(ccol, a), true, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 10)
 		var sub := "%d strokes  ·  %s  ·  %s" % [int(champ[4]), GolfConfig.to_par_text(int(champ[5])), g.plan.title()]
 		if me_won and rows.size() > 1:
 			var by := int(rows[1][4]) - int(champ[4])
-			sub = "%d strokes  ·  %s  ·  %s" % [int(champ[4]), "won by %d stroke%s" % [by, "" if by == 1 else "s"] if by > 0 else "won on the tie-break", g.plan.title()]
+			sub = "%d strokes  ·  %s  ·  %s" % [int(champ[4]), "won by %d stroke%s" % [by, "" if by == 1 else "s"] if by > 0 else "level on strokes", g.plan.title()]
 		if not me_won and g.couch.is_empty():
 			# How close it was.
 			for i in range(1, rows.size()):
@@ -586,6 +637,11 @@ class HudCanvas extends Control:
 					var behind := int(rows[i][4]) - int(champ[4])
 					sub = "YOU: %s  ·  %s" % [GolfHud.place(i + 1), "level on strokes" if behind <= 0 else "%d stroke%s behind" % [behind, "" if behind == 1 else "s"]]
 		_text(sub, Vector2(0, 128), 20 if sub.begins_with("YOU") else 18, Color(GolfHud.GOLD if sub.begins_with("YOU") else UiTheme.TEXT, a), sub.begins_with("YOU"), HORIZONTAL_ALIGNMENT_CENTER, sz.x, 5)
+		var line_y := 152.0
+		if why != "":
+			# A tie on strokes is settled out loud (audit 4: Bogey got gold over Tee on 7 each, no reason given).
+			_text(why, Vector2(0, line_y), 16, Color(GolfHud.GOLD.lerp(Color.WHITE, 0.4), a), true, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 4)
+			line_y += 22.0
 		var again := "Rematch in %d" % ceili(g.phase_left)
 		if g.phase_left <= 0.0 and g.server != null and g.server.next_plan != null and not g.server.next_plan.ready(0):
 			again = "Laying out the next course ..."
@@ -593,11 +649,11 @@ class HudCanvas extends Control:
 			again += "  ·  %s: rematch now" % ("X" if g.p1_pad() else "ENTER")
 		elif Party.active():
 			again += "  ·  the party host picks: rematch, or back to the party"
-		_text(again, Vector2(0, 150), 14, Color(UiTheme.MUTED, a), false, HORIZONTAL_ALIGNMENT_CENTER, sz.x)
+		_text(again, Vector2(0, line_y), 14, Color(UiTheme.MUTED, a), false, HORIZONTAL_ALIGNMENT_CENTER, sz.x)
 		var order := [1, 0, 2]
 		var heights := [110.0, 160.0, 80.0]
 		var bw := 170.0
-		var base_y := 400.0
+		var base_y := 400.0 + (line_y - 152.0)  # below the tie line when there is one
 		for i in range(3):
 			var idx: int = order[i]
 			if idx >= rows.size():

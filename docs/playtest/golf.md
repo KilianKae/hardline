@@ -1,5 +1,47 @@
 # Puttline playtest log
 
+## Round 5: nothing over the play (audit 4, ROUND5.md)
+
+Audit 4 gave 9/10. Its top 3, and what changed:
+
+1. **Props over the HUD** (golf_r_44, golf_ace_1): snowmen, trees and idols stood under the
+   clock, the SCORES board and the stroke bar. Props now go only inside the play area
+   (`GolfView.StaticLayer._vis` maps `golf.play_rect()` back into hole space, and the scatter
+   keeps one prop radius inside it). Proof: test-output/r5_frost_1.png, r5_kidney_1.png,
+   r5_funnel_1.png at 1600x900 have no prop under any panel. The HUD panels are also more
+   solid (0.78 to 0.94 alpha).
+2. **One-scale corridors; "Straight Shot" was a Z**: generator v4 adds two footprints: a
+   *kidney* (4 or 5 round pools in a hard-bent chain, test-output/r5_kidney_1.png "Meander")
+   and a *funnel / trumpet* (wide at one end, narrow at the other, r5_funnel_1.png "The
+   Shutters"). Par-2 straights can be shorter (420 px, was 560). The view no longer zooms a
+   small hole up to fill the screen (`GolfConfig.ZOOM_CAP` 1.12 of the whole frame), so a
+   compact hole looks compact and balls are one size on every hole. A plain hole (no defining
+   piece) is named after its shape (`GolfGen.SHAPE_NAMES`), so a Z can't be "Straight Shot".
+   golf_gen_test: 540 holes, 97% pass the static checks, 12 shapes. Kidney holes first got
+   judged par 2 too often (21 of 30 "par 2, the course wants 3"); bending the chain hard
+   each way fixed it (14 of 30 accepted on the first try, 0 of 24 seeds before).
+3. **A tie settled with no reason**: ties on strokes are broken by more holes holed, then
+   countback from the last hole (was: lowest player id). The podium says which, e.g.
+   `[golf-tie] Level on 8 strokes: countback, hole 2 decides (BOGEY 2, TEE 3)` (golf_sim_test).
+   Level on every hole: "X AND Y TIE" / "YOU TIE FOR 1ST!". The host log prints
+   `[golf-host] tie on N strokes: ...`.
+
+Also from ROUND5.md and the audit:
+
+- **Nothing covers live play.** One callout stack, at most 2 (the newest replaces the oldest;
+  the rival shout and the sub line joined it). It sits at the top or bottom edge of the play,
+  whichever has no live ball and no cup under it (test-output/r5_ace_1.png: HOLE IN ONE! at
+  the bottom edge, clear of all four balls and the cup). While anyone else still putts, a
+  birdie or ace gets rings at the cup and a lighter flash, no confetti. YOU WIN! shows only on
+  the podium.
+- **Podium side notes not dimmed**: the feed ("Next match: normal bots", "New best round")
+  draws above the podium's dark layer.
+- **No cut text**: scorecard and podium at 1280x720 (test-output/r5_720_4.png, r5_720_5.png)
+  and 1600x900 (r5_long_*.png).
+- **No exit leaks**: a 3-match windowed `--verbose` run through tools/godot_quiet.sh, quit by
+  `--quit-after`, logs no "ObjectDB instances leaked" and no "resources still in use"
+  (before the round-5 changes and after them).
+
 ## Round 4: from "works" to "fun" (audit 3, ROUND4.md)
 
 Commits 0b24f00 (set dressing) and the round 4 finish after it. Logs clean (no ERROR or SCRIPT

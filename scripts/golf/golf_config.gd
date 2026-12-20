@@ -78,6 +78,10 @@ static func ensure() -> void:
 	if course != "gen" and not GolfCourses.has(course):
 		course = "gen"
 
+## How much closer than the whole frame the view may zoom on a small hole
+## (1.0: never; a hand-tunable feel constant).
+const ZOOM_CAP := 1.12
+
 ## The courses the menu offers: [id, label].
 ## Starts laying out the first hole of the next generated course in the
 ## background (menu open). Cheap: one hole, then the plan rests.
