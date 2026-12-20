@@ -157,6 +157,13 @@ static func daily_id() -> String:
 	var t := Time.get_date_dict_from_system()
 	return "daily:%04d-%02d-%02d" % [t.year, t.month, t.day]
 
+## The usual lap count for a concrete id (generated circuits get about a
+## minute of racing from their length).
+static func laps_for(id: String) -> int:
+	if id.begins_with("random:") or id.begins_with("daily:"):
+		return build(id).laps
+	return int(find(id).get("laps", 3))
+
 ## Any id to a concrete one (random picks a seed, daily today's date).
 static func resolve(id: String) -> String:
 	if id == RANDOM:
@@ -167,12 +174,16 @@ static func resolve(id: String) -> String:
 		return id
 	return "greenhill"
 
-## Builds the track for a concrete id.
+static var _last_generated: RaceTrack
+
+## Builds the track for a concrete id. Generated ones are kept for the next
+## call (the host asks for the lap count, then the scene builds the track).
 static func build(id: String) -> RaceTrack:
-	if id.begins_with("random:"):
-		return generate(int(id.substr(7)), id)
-	if id.begins_with("daily:"):
-		return generate(hash(id) & 0x7fffffff, id)
+	if id.begins_with("random:") or id.begins_with("daily:"):
+		if _last_generated != null and _last_generated.id == id:
+			return _last_generated
+		_last_generated = generate(int(id.substr(7)) if id.begins_with("random:") else hash(id) & 0x7fffffff, id)
+		return _last_generated
 	var d := find(id)
 	if d.is_empty():
 		d = defs()[0]
@@ -183,10 +194,13 @@ static func build(id: String) -> RaceTrack:
 ## A seeded random circuit: points on a wobbly ring, pushed in and out,
 ## checked by RaceTrack's validator; a few tries with derived seeds until
 ## one passes (the result depends only on the seed).
+## Generated circuits are a little wider than the hand-made ones (92):
+## nobody has learned them, so they forgive a late turn-in more.
+const GEN_HW := 104.0
+
 static func generate(seed: int, id: String) -> RaceTrack:
 	var themes := ["meadow", "desert", "snow", "night", "harbor", "volcano"]
-	var best: RaceTrack = null
-	for attempt in range(60):
+	for attempt in range(40):
 		var rng := RandomNumberGenerator.new()
 		rng.seed = seed * 7919 + attempt * 104729 + 17
 		var n := rng.randi_range(9, 14)
@@ -195,13 +209,64 @@ static func generate(seed: int, id: String) -> RaceTrack:
 		var c := Vector2(rx + 500.0, ry + 500.0)
 		var pts: Array = []
 		var phase := rng.randf() * TAU
+		# Three kinds of layout, so random circuits are not all potatoes:
+		# a wobbly ring; a ring with two or three deep bays (S-bends and
+		# kinks); a ring with a peninsula or two (hairpins at the tip).
+		var style := rng.randi() % 3
+		var ks: Array = []
+		var angs: Array = []
 		for i in range(n):
-			var a := phase + TAU * (float(i) + rng.randf_range(-0.25, 0.25)) / n
-			var k := rng.randf_range(0.55, 1.08)
-			# Every few points dig in deep: hairpins and S-bends.
-			if rng.randf() < 0.22:
-				k *= 0.62
-			pts.append([c.x + cos(a) * rx * k, c.y + sin(a) * ry * k])
+			angs.append(phase + TAU * (float(i) + rng.randf_range(-0.25, 0.25)) / n)
+			match style:
+				0:
+					var k := rng.randf_range(0.55, 1.08)
+					if rng.randf() < 0.22:
+						k *= 0.62
+					ks.append(k)
+				1:
+					ks.append(rng.randf_range(0.82, 1.05))
+				_:
+					ks.append(rng.randf_range(0.7, 0.92))
+		if style == 1:
+			var at := rng.randi() % n
+			for b in range(rng.randi_range(2, 3)):
+				ks[at] = rng.randf_range(0.32, 0.5)
+				at = (at + rng.randi_range(2, n / 2)) % n
+		elif style == 2:
+			var at := rng.randi() % n
+			for b in range(rng.randi_range(1, 2)):
+				ks[at] = rng.randf_range(1.3, 1.55)
+				# Its neighbours close in, so the tip turns back on itself.
+				angs[(at + 1) % n] = lerpf(float(angs[(at + 1) % n]), float(angs[at]) + (TAU if at == n - 1 else 0.0), 0.3)
+				angs[(at - 1 + n) % n] = lerpf(float(angs[(at - 1 + n) % n]), float(angs[at]) - (TAU if at == 0 else 0.0), 0.3)
+				at = (at + n / 2) % n
+		for i in range(n):
+			pts.append([c.x + cos(angs[i]) * rx * ks[i], c.y + sin(angs[i]) * ry * ks[i]])
+		# Ease corners tighter than the barriers allow (they would fold the
+		# inner wall) by pulling the nearest control points towards their
+		# neighbours, instead of throwing the whole layout away.
+		var ok := false
+		for relax in range(14):
+			var tight: Array = RaceTrack.tightest({"points": pts, "hw": GEN_HW})
+			if float(tight[0]) >= float(tight[3]) + 40.0:
+				ok = float(tight[2]) > 9000.0 and float(tight[2]) < 17000.0
+				break
+			var at: Vector2 = tight[1]
+			var near := 0
+			var nd := INF
+			for i in range(n):
+				var dd := Vector2(pts[i][0], pts[i][1]).distance_to(at)
+				if dd < nd:
+					nd = dd
+					near = i
+			for i: int in [near, (near + 1) % n, (near - 1 + n) % n]:
+				var p := Vector2(pts[i][0], pts[i][1])
+				var mid := (Vector2(pts[(i - 1 + n) % n][0], pts[(i - 1 + n) % n][1]) + Vector2(pts[(i + 1) % n][0], pts[(i + 1) % n][1])) * 0.5
+				var w := 0.35 if i == near else 0.15
+				p = p.lerp(mid, w)
+				pts[i] = [p.x, p.y]
+		if not ok:
+			continue
 		var theme: String = themes[rng.randi() % themes.size()]
 		var features: Array = []
 		features.append({"kind": "items", "at": 0.2 + rng.randf() * 0.08, "count": 4})
@@ -215,17 +280,42 @@ static func generate(seed: int, id: String) -> RaceTrack:
 		elif rng.randf() < 0.5:
 			features.append({"kind": "oil" if rng.randf() < 0.5 else "mud", "at": 0.85, "len": 110, "d": rng.randf_range(-40, 40), "w": 70})
 		var def := {
-			"id": id, "name": display_name(id), "theme": theme, "laps": 3,
+			"id": id, "name": display_name(id), "theme": theme, "laps": 3, "hw": GEN_HW,
 			"points": pts, "features": features, "seed": seed,
 			"reverse": rng.randf() < 0.5,
 		}
 		var t := RaceTrack.from_def(def, false)
+		# A jump goes on the straightest stretch of its part of the lap (a car
+		# landing in a bend slides into the barrier).
+		for f: Dictionary in features:
+			if f.kind == "jump":
+				f.at = _straightest(t, 0.3, 0.6)
+				t._place_features(features)
+				t._validate()
+		# About a minute of racing, like the hand-made circuits.
+		t.laps = clampi(roundi(44000.0 / t.length), 3, 5)
 		if t.problems.is_empty() and t.length > 9000.0 and t.length < 17000.0:
 			t.finish_build()
 			return t
-		if best == null or t.problems.size() < best.problems.size():
-			best = t
-	if best != null:
-		best.finish_build()
-		return best
-	return RaceTrack.from_def(defs()[0])
+	# Never a broken layout: a known-good circuit under the random name.
+	var d: Dictionary = defs()[seed % defs().size()].duplicate()
+	d.id = id
+	d.name = display_name(id)
+	return RaceTrack.from_def(d)
+
+## The share of the lap between `from` and `to` whose road, from 300 px
+## before to 700 px after, turns least.
+static func _straightest(t: RaceTrack, from: float, to: float) -> float:
+	var step := t.length / t.count
+	var back := int(300.0 / step)
+	var ahead := int(700.0 / step)
+	var best := from
+	var best_turn := INF
+	for i in range(int(from * t.count), int(to * t.count), 2):
+		var turn := 0.0
+		for k in range(-back, ahead + 1, 2):
+			turn = maxf(turn, absf(t.curv[(i + k + t.count) % t.count]))
+		if turn < best_turn:
+			best_turn = turn
+			best = float(i) / t.count
+	return best

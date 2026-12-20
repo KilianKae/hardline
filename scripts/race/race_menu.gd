@@ -291,7 +291,7 @@ func _bots_picker() -> Stepper:
 # --- Pages -----------------------------------------------------------------------------
 
 func _build_home() -> Control:
-	var f := _page_frame("START YOUR ENGINES", "QUICK RACE joins a race on your network, or starts your own in seconds. Friends can drop in during the warm-up. Bots only race if you add them.")
+	var f := _page_frame("START YOUR ENGINES", "QUICK RACE joins a race on your network, or starts your own in seconds. Friends can drop in during the warm-up. With No bots picked, five bots race you (pick a number to change that; Custom Race can race nobody).")
 	var v: VBoxContainer = f[1]
 	v.add_child(_row("Bots", _bots_picker()))
 	var top := HBoxContainer.new()
@@ -311,8 +311,7 @@ func _build_home() -> Control:
 	daily.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	daily.add_child(UiTheme.section("TODAY'S DAILY TRACK"))
 	var did := TrackDefs.daily_id()
-	var pb := RaceRecords.best_lap(did)
-	var dl := UiTheme.label("A new circuit every day, the same for everyone. Best lap: %s" % RaceHud.clock(pb), 14, UiTheme.MUTED)
+	var dl := UiTheme.label("A new circuit every day, the same for everyone. %s." % RaceRecords.lap_line(did), 14, UiTheme.MUTED)
 	dl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	daily.add_child(dl)
 	daily.add_child(_button("Drive the daily track", _play_daily, 220, true))
@@ -356,10 +355,8 @@ func _record_card(id: String) -> Control:
 	var nm := UiTheme.label(TrackDefs.display_name(id), 16, UiTheme.TEXT)
 	nm.add_theme_font_override("font", _bold)
 	col.add_child(nm)
-	var lap := RaceRecords.best_lap(id)
-	var medal := RaceRecords.cached_medal(id, lap)
-	var line := "Best lap %s" % RaceHud.clock(lap) if lap > 0.0 else "No lap yet"
-	var info := UiTheme.label(line, 13, UiTheme.MUTED)
+	var medal := RaceRecords.medal(id)
+	var info := UiTheme.label(RaceRecords.lap_line(id), 13, UiTheme.MUTED)
 	col.add_child(info)
 	var w := RaceRecords.wins(id)
 	var extra := []
@@ -447,9 +444,8 @@ func _on_custom_changed() -> void:
 	var d := TrackDefs.find(id)
 	var info := str(d.get("blurb", "A fresh circuit from a random seed." if id == TrackDefs.RANDOM else "Today's circuit, the same for everyone."))
 	info += "\n\n" + str(MODE_INFO.get(mode, ""))
-	var pb := RaceRecords.best_lap(id)
-	if pb > 0.0:
-		info += "\n\nYour best lap: %s" % RaceHud.clock(pb)
+	if RaceRecords.best_lap(id) > 0.0 or RaceRecords.legacy_lap(id) > 0.0:
+		info += "\n\n" + RaceRecords.lap_line(id)
 	_preview_info.text = info
 
 func _build_trial() -> Control:
@@ -470,9 +466,8 @@ func _build_trial() -> Control:
 		card.add_child(pv)
 		var col := VBoxContainer.new()
 		col.add_child(UiTheme.label(TrackDefs.display_name(id), 17, UiTheme.TEXT))
-		var lap := RaceRecords.best_lap(id)
-		var medal := RaceRecords.cached_medal(id, lap)
-		var best := UiTheme.label("Best lap %s" % RaceHud.clock(lap), 13, UiTheme.MUTED)
+		var medal := RaceRecords.medal(id)
+		var best := UiTheme.label(RaceRecords.lap_line(id), 13, UiTheme.MUTED)
 		if medal >= 0:
 			best.text += "  ·  %s" % RaceRecords.MEDALS[medal]
 			best.add_theme_color_override("font_color", RaceRecords.MEDAL_COLORS[medal])
@@ -488,7 +483,7 @@ func _build_trial() -> Control:
 func _build_couch() -> Control:
 	var f := _page_frame("COUCH RACE", "Two to four players on this screen, split into panes, each on their own controls. Add bots if you like; friends on your network can still join.")
 	var v: VBoxContainer = f[1]
-	var how := UiTheme.label("JOIN with your DRIFT button: SPACE (left keyboard), / or RIGHT SHIFT (right keyboard), RB or B (gamepad).  Leave with ITEM: E, period or LB.", 15, UiTheme.ACCENT_2)
+	var how := UiTheme.label("JOIN with your DRIFT button: SPACE on the left half of the keyboard, the / key or RIGHT SHIFT on the right half, RB or B on a gamepad.  Leave with ITEM: E, the . key or LB.", 15, UiTheme.ACCENT_2)
 	how.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(how)
 	var grid := GridContainer.new()
@@ -878,6 +873,9 @@ func _host_quick() -> void:
 	Settings.race_track = TrackDefs.RANDOM if randf() < 0.25 else str(TrackDefs.ids().pick_random())
 	Settings.race_items = true
 	Settings.race_cup = false
+	# Nobody to race on an empty track: the first quick race is never one.
+	if Settings.race_bots <= 0:
+		Settings.race_bots = 5
 	if not _host_on_free_port():
 		_restore_setup()
 		_set_status("Could not host a race: the ports are busy.", UiTheme.ACCENT)

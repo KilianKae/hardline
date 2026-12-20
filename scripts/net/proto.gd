@@ -90,7 +90,7 @@ const R_ITEM := 87    # [item:int]  to the owner: the item it holds now (-1 none
 const R_FX := 88      # [kind:int, fid:int, owner:int, pos:Vector2, rot:float, target:int]
 const R_SPIN := 89    # [victim:int, by:int, kind:int]  to everyone: the victim's owner spins it
 const R_GONE := 90    # [fid:int, pos:Vector2]  an oil slick or rocket is gone (rockets burst at pos)
-const R_VOTES := 91   # [options:PackedStringArray, votes:PackedInt32Array]
+const R_VOTES := 91   # [options:PackedStringArray, votes:PackedInt64Array]  (id, option) pairs
 const R_LOOK_SET := 92 # [id:int, color:int, body:int, paint:int]
 const R_HONK := 93    # [id:int, horn:int]
 const R_OUT := 94     # [id:int, place:int]  knocked out (Knockout mode)
@@ -390,7 +390,7 @@ const SCHEMA := {
 	R_FX: [TYPE_INT, TYPE_INT, TYPE_INT, TYPE_VECTOR2, TYPE_FLOAT, TYPE_INT],
 	R_SPIN: [TYPE_INT, TYPE_INT, TYPE_INT],
 	R_GONE: [TYPE_INT, TYPE_VECTOR2],
-	R_VOTES: [TYPE_PACKED_STRING_ARRAY, TYPE_PACKED_INT32_ARRAY],
+	R_VOTES: [TYPE_PACKED_STRING_ARRAY, TYPE_PACKED_INT64_ARRAY],
 	R_LOOK_SET: [TYPE_INT, TYPE_INT, TYPE_INT, TYPE_INT],
 	R_HONK: [TYPE_INT, TYPE_INT],
 	R_OUT: [TYPE_INT, TYPE_INT],

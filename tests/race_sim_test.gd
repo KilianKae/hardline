@@ -37,6 +37,7 @@ func _initialize() -> void:
 	_bot_laps()
 	_oil_dodge()
 	_reference_lap()
+	_legacy_records()
 	print("[race-sim-test] %s (%d failures)" % ["PASS" if _fails == 0 else "FAIL", _fails])
 	quit(1 if _fails > 0 else 0)
 
@@ -218,6 +219,23 @@ func _reference_lap() -> void:
 	var track := TrackDefs.build("harbor")
 	var ref: float = _records_s.reference_lap(track)
 	_check(ref > 10.0 and absf(ref - track.length / 420.0) > 0.01, "the medal reference lap runs (%.2f s)" % ref)
+
+## Records from older physics become legacy bests, keep their medal, and
+## no longer stand as the PB; current ones stay.
+func _legacy_records() -> void:
+	var cfg := ConfigFile.new()
+	cfg.set_value("best_lap", "dunes", 19.93)                        # before versioning
+	cfg.set_value("best_lap", "harbor", 25.0)
+	cfg.set_value("best_lap_physics", "harbor", int(_records_s.PHYSICS_VERSION))
+	cfg.set_value("best_race", "dunes", 80.0)
+	cfg.set_value("medal", "dunes", 1)
+	_records_s._migrate(cfg)
+	_check(not cfg.has_section_key("best_lap", "dunes"), "an old best lap is no longer the PB")
+	_check(is_equal_approx(float(cfg.get_value("legacy_best_lap", "dunes", 0.0)), 19.93), "an old best lap is kept as a legacy best")
+	_check(float(cfg.get_value("legacy_best_race", "dunes", 0.0)) == 80.0, "an old best race is kept as a legacy best")
+	_check(int(cfg.get_value("medal", "dunes", -1)) == 1, "an earned medal is kept")
+	_check(int(cfg.get_value("ghost_physics", "dunes", 0)) == 1, "the old ghost is marked as old")
+	_check(float(cfg.get_value("best_lap", "harbor", 0.0)) == 25.0, "a current best lap stays")
 
 ## Stand-in race for bots driving alone (no effects, no network).
 class TestRace extends Node:

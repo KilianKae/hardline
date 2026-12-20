@@ -13,12 +13,19 @@ extends RefCounted
 ## the last fifth of the race. A bot that stops moving reverses out, and
 ## after 4 s asks to be put back on the road.
 
-const SKILL_SPEED := [0.84, 0.925, 0.985]
+const SKILL_SPEED := [0.74, 0.87, 0.985]
 const SKILL_LINE := [0.55, 0.8, 1.0]
 const SKILL_DRIFT := [false, true, true]
+## How much a bot ahead of the best human eases off (share of top speed, at
+## 3000 px ahead): easy and normal bots wait for you more than hard ones. A
+## bot behind catches up by at most 4.5 %. Both stop near the end.
+const RUBBER_AHEAD := [0.12, 0.07, 0.045]
+## Share of the race after which bots stop easing off: easy bots wait a
+## little longer, so a newcomer's late push can still pay.
+const RUBBER_RELEASE := [0.9, 0.8, 0.8]
 ## How hard the road must turn in the next ~0.8 s, as a share of the
 ## drift's yaw rate at this speed, before a bot drifts.
-const DRIFT_BEND := [9.0, 0.3, 0.24]
+const DRIFT_BEND := [9.0, 0.22, 0.18]
 
 var car: RaceCar
 var skill := 1
@@ -48,10 +55,11 @@ func top_mult() -> float:
 ## `leader_gap`: race distance of the best human minus this bot's
 ## (positive when the bot is behind); `progress` 0..1 of the race.
 func update_rubber(leader_gap: float, progress: float) -> void:
-	if progress > 0.8:
+	if progress > float(RUBBER_RELEASE[skill]):
 		rubber = move_toward(rubber, 1.0, 0.01)
 		return
-	var want := 1.0 + clampf(leader_gap / 3000.0, -1.0, 1.0) * 0.045
+	var k := 0.045 if leader_gap > 0.0 else float(RUBBER_AHEAD[skill])
+	var want := 1.0 + clampf(leader_gap / 3000.0, -1.0, 1.0) * k
 	rubber = move_toward(rubber, want, 0.004)
 
 func think(dt: float, race: Node, others: Array) -> CarPhysics.CarInput:
@@ -125,7 +133,7 @@ func think(dt: float, race: Node, others: Array) -> CarPhysics.CarInput:
 	else:
 		inp.throttle = 1.0
 	# Drift the bends (normal, hard). A drift turns at its own rate
-	# (CarPhysics: 0.2-1.1 of the drift yaw, set by the stick), so the bot
+	# (CarPhysics.drift_amount: 0.08-0.75 of the drift yaw, following the stick), so the bot
 	# works out the yaw that arcs it onto its aim point and steers the slide
 	# to match. It drifts where the road's own turn sits well inside that
 	# range, and lets go when the slide would turn tighter than the road
@@ -143,11 +151,11 @@ func think(dt: float, race: Node, others: Array) -> CarPhysics.CarInput:
 			# our way (or a spark level is nearly there) and not for ever.
 			# Nearly at the next spark level: worth holding a moment longer.
 			var near := st.drift_level < level_goal and st.drift_time > float(CarPhysics.DRIFT_LEVELS[st.drift_level]) - 0.35
-			var can := amount > 0.22 or _drift_hold < 0.3 or (near and amount > 0.08)
+			var can := amount > CarPhysics.DRIFT_WIDE * 0.4 or _drift_hold < 0.3 or (near and amount > 0.0)
 			var keep := can and (road > 0.06 or (near and road > -0.1)) and _drift_hold < 4.0
 			inp.drift = keep
 			if keep:
-				inp.steer = clampf(dir * (amount - 0.62) / 0.48, -1.0, 1.0)
+				inp.steer = dir * CarPhysics.drift_lean_for(amount)
 			else:
 				_drift_cool = 0.7
 		elif _drift_cool <= 0.0 and v > CarPhysics.DRIFT_MIN_SPEED + 60.0:

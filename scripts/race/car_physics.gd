@@ -33,6 +33,11 @@ const STEER_HIGH := 0.62
 const STEER_FULL_AT := 150.0
 ## Keyboard steering eases toward the target at this rate (per second).
 const STEER_EASE := 7.5
+## A held steering key at speed first turns at KEY_STEER_START of full lock
+## and tightens to full over KEY_STEER_RAMP seconds (slowly rolling, it is
+## full at once), so a sweeping corner can be held instead of tapped.
+const KEY_STEER_START := 0.5
+const KEY_STEER_RAMP := 0.45
 ## Lateral grip (exponential decay rate of sideways speed, per second).
 const GRIP_ROAD := 9.0
 const GRIP_OFFROAD := 4.5
@@ -53,6 +58,15 @@ const SLIP_CHARGE := 0.7
 const DRIFT_MIN_SPEED := 230.0
 const DRIFT_KEEP_SPEED := 160.0
 const DRIFT_STEER := 1.3
+## The drift's arc as a share of its yaw: hands off DRIFT_NEUTRAL, steering
+## into the drift tightens it up to DRIFT_TIGHT, away widens it down to
+## DRIFT_WIDE (gentle sweepers can be drifted too). The arc follows the
+## steering with a lag (DRIFT_LEAN_RATE per second), so slamming the stick
+## into a corner does not spear the apex.
+const DRIFT_NEUTRAL := 0.32
+const DRIFT_TIGHT := 0.75
+const DRIFT_WIDE := 0.08
+const DRIFT_LEAN_RATE := 5.0
 ## Seconds of drifting for spark levels 1, 2, 3, and the mini-turbo each gives.
 const DRIFT_LEVELS := [0.8, 1.7, 2.7]
 const DRIFT_BOOSTS := [0.4, 0.85, 1.4]
@@ -82,6 +96,8 @@ class CarState:
 	var vel := Vector2.ZERO
 	var rot := 0.0
 	var steer := 0.0          # smoothed -1..1 (drawn on the front wheels)
+	var key_hold := 0.0       # seconds a steering key has been held (keyboard)
+	var drift_lean := 0.0     # lagged steering into the drift, -1..1
 	var drifting := false
 	var drift_dir := 0
 	var drift_time := 0.0
@@ -110,6 +126,7 @@ class CarState:
 
 	func copy_from(o: CarState) -> void:
 		pos = o.pos; vel = o.vel; rot = o.rot; steer = o.steer
+		key_hold = o.key_hold; drift_lean = o.drift_lean
 		drifting = o.drifting; drift_dir = o.drift_dir; drift_time = o.drift_time
 		drift_level = o.drift_level; boost = o.boost; spin = o.spin; air = o.air
 		spin_total = o.spin_total; spin_from = o.spin_from; spin_turns = o.spin_turns
@@ -158,7 +175,14 @@ static func step(c: CarState, inp: CarInput, dt: float, top_mult := 1.0) -> void
 	var want_steer := clampf(inp.steer, -1.0, 1.0)
 	if inp.analog:
 		c.steer = want_steer
+		c.key_hold = 0.0
 	else:
+		if want_steer == 0.0 or signf(want_steer) != signf(c.steer) and c.steer != 0.0:
+			c.key_hold = 0.0
+		else:
+			c.key_hold += dt
+		var start := lerpf(1.0, KEY_STEER_START, clampf((absf(vf) - 150.0) / 300.0, 0.0, 1.0))
+		want_steer *= lerpf(start, 1.0, clampf(c.key_hold / KEY_STEER_RAMP, 0.0, 1.0))
 		c.steer = move_toward(c.steer, want_steer, STEER_EASE * dt)
 	var controllable := c.spin <= 0.0 and c.air <= 0.0
 
@@ -242,10 +266,11 @@ static func step(c: CarState, inp: CarInput, dt: float, top_mult := 1.0) -> void
 		c.drift_dir = 1 if c.steer > 0.0 else -1
 		c.drift_time = 0.0
 		c.drift_level = 0
+		c.drift_lean = 0.0
 	if c.drifting:
-		# Steering toward the drift side tightens it and charges faster.
-		var into := c.steer * c.drift_dir
-		c.drift_time += dt * (0.7 + 0.5 * clampf(into, 0.0, 1.0))
+		c.drift_lean = move_toward(c.drift_lean, clampf(c.steer * c.drift_dir, -1.0, 1.0), DRIFT_LEAN_RATE * dt)
+		# Leaning into the drift tightens it and charges a little faster.
+		c.drift_time += dt * (0.9 + 0.3 * clampf(c.drift_lean, 0.0, 1.0))
 		var lvl := 0
 		for i in range(DRIFT_LEVELS.size()):
 			if c.drift_time >= DRIFT_LEVELS[i]:
@@ -258,8 +283,7 @@ static func step(c: CarState, inp: CarInput, dt: float, top_mult := 1.0) -> void
 	var dir := 1.0 if vf >= 0.0 else -1.0
 	var yaw := 0.0
 	if c.drifting:
-		var amount := clampf(0.62 + 0.48 * c.steer * c.drift_dir, 0.2, 1.1)
-		yaw = c.drift_dir * amount * STEER_RATE * DRIFT_STEER * steer_factor(vf)
+		yaw = c.drift_dir * drift_amount(c.drift_lean) * STEER_RATE * DRIFT_STEER * steer_factor(vf)
 	else:
 		yaw = c.steer * STEER_RATE * steer_factor(vf) * dir
 	c.rot = wrapf(c.rot + yaw * dt, -PI, PI)
@@ -282,6 +306,18 @@ static func step(c: CarState, inp: CarInput, dt: float, top_mult := 1.0) -> void
 	c.vel = nf * vf + nr * vr
 	c.pos += c.vel * dt
 	c.boost = maxf(0.0, c.boost - dt)
+
+## The drift arc (share of the drift yaw) for a lean into the drift -1..1.
+static func drift_amount(lean: float) -> float:
+	if lean >= 0.0:
+		return DRIFT_NEUTRAL + lean * (DRIFT_TIGHT - DRIFT_NEUTRAL)
+	return DRIFT_NEUTRAL + lean * (DRIFT_NEUTRAL - DRIFT_WIDE)
+
+## The lean into the drift that gives arc `amount` (the inverse, clamped).
+static func drift_lean_for(amount: float) -> float:
+	if amount >= DRIFT_NEUTRAL:
+		return clampf((amount - DRIFT_NEUTRAL) / (DRIFT_TIGHT - DRIFT_NEUTRAL), 0.0, 1.0)
+	return clampf((amount - DRIFT_NEUTRAL) / (DRIFT_NEUTRAL - DRIFT_WIDE), -1.0, 0.0)
 
 ## Pushes the car back inside the walls. `inward` is the unit normal at the
 ## contact pointing back toward the road, `depth` how far past the wall the

@@ -195,7 +195,7 @@ func show_results(rows: Array, standings: Array) -> void:
 	_results = rows
 	_standings = standings
 
-func show_votes(options: PackedStringArray, flat: PackedInt32Array) -> void:
+func show_votes(options: PackedStringArray, flat: PackedInt64Array) -> void:
 	_vote_options = options
 	_votes.clear()
 	for i in range(0, flat.size() - 1, 2):
@@ -318,8 +318,8 @@ func _process(delta: float) -> void:
 			lv.rocket_beep -= delta
 			if lv.rocket_beep <= 0.0:
 				var d: float = (rk as Vector2).distance_to(lv.car.position)
-				lv.rocket_beep = clampf(d / 1800.0, 0.09, 0.4)
-				Audio.flat("race_beep_low", -10.0, 0.0, 1.9)
+				lv.rocket_beep = clampf(d / 1600.0, 0.13, 0.45)   # quickening, never a buzz
+				Audio.flat("race_beep_low", -12.0, 0.0, 1.9)
 		else:
 			lv.rocket_beep = 0.0
 		if lv.roll_until > _t:
@@ -365,7 +365,7 @@ class HudCanvas extends Control:
 			draw_string_outline(f, at, t, align, width, size, outline, Color(0, 0, 0, 0.75))
 		draw_string(f, at, t, align, width, size, col)
 
-	func _panel(r: Rect2, alpha := 0.74) -> void:
+	func _panel(r: Rect2, alpha := 0.86) -> void:
 		draw_style_box(UiTheme.box(Color(0.05, 0.06, 0.085, alpha), UiTheme.HUD_EDGE, 10, 1, 0), r)
 
 	func _draw() -> void:
@@ -383,7 +383,8 @@ class HudCanvas extends Control:
 				_draw_place(me)
 				_draw_clock(race, me)
 				_draw_minimap(race, sz)
-				_draw_standings(race)
+				if race.mode != "trial":
+					_draw_standings(race)
 				if me != null and me.visible:
 					_draw_item(me, sz)
 					_draw_speed(me, sz)
@@ -429,6 +430,11 @@ class HudCanvas extends Control:
 		var r := Rect2(20, 18, 200, 104)
 		_panel(r)
 		var race: Node = hud.race
+		if race.mode == "trial":
+			# Alone on the track: the lap you are on, not a place.
+			_text("LAP %d" % maxi(1, me.lap if me != null else 1), Vector2(34, 82), 48, Color.WHITE, true)
+			_text("TIME TRIAL", Vector2(34, 112), 20, UiTheme.ACCENT_2, true, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 4)
+			return
 		var n := 0
 		for car: RaceCar in race.cars.values():
 			if car.visible:
@@ -462,6 +468,8 @@ class HudCanvas extends Control:
 		if race.mode == "trial" and race.phase == RaceServer.Phase.RACING:
 			main_text = RaceHud.clock(lv.lap_clock)
 		_text(main_text, Vector2(r.position.x, 56), 34, Color.WHITE, true, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+		var what := "LAP" if race.mode == "trial" and race.phase == RaceServer.Phase.RACING else "RACE"
+		_text(what, Vector2(r.position.x + 12, 30), 11, UiTheme.MUTED, true, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 0)
 		var sub := "BEST %s" % RaceHud.clock(lv.best)
 		if lv.last_lap > 0.0:
 			sub += "   LAST %s" % RaceHud.clock(lv.last_lap)
@@ -470,7 +478,7 @@ class HudCanvas extends Control:
 		elif race.phase == RaceServer.Phase.RACING and race.phase_left > 0.0 and race.mode == "race":
 			sub = "RACE ENDS IN %d" % int(ceil(race.phase_left))
 		elif race.phase == RaceServer.Phase.RACING and race.mode == "knockout" and RaceHud.ko_last(race) != null:
-			sub = "NEXT KNOCKOUT IN %d" % int(ceil(RaceHud.ko_next(race.race_time) - race.race_time))
+			sub = "LAST PLACE OUT IN %d" % int(ceil(RaceHud.ko_next(race.race_time) - race.race_time))
 		_text(sub, Vector2(r.position.x, 80), 15, UiTheme.MUTED, false, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 3)
 		if lv.split_until > hud._t:
 			var s: float = lv.split
@@ -499,7 +507,7 @@ class HudCanvas extends Control:
 
 	func _draw_map_in(race: Node, box: Rect2) -> void:
 		var t: RaceTrack = race.track
-		_panel(box)
+		_panel(box, 0.97)   # nearly solid: bright name tags and cars showed through
 		var b := t.bounds.grow(-200.0)
 		var k := minf((box.size.x - 24) / b.size.x, (box.size.y - 24) / b.size.y)
 		var off := box.get_center() - b.get_center() * k
@@ -534,7 +542,7 @@ class HudCanvas extends Control:
 		var y := 140.0
 		var leader: RaceCar = list[0]
 		var rows := mini(list.size(), 8)
-		_panel(Rect2(20, y - 8, 200, rows * 26 + 14), 0.6)
+		_panel(Rect2(20, y - 8, 200, rows * 26 + 14), 0.86)
 		for i in range(rows):
 			var car: RaceCar = list[i]
 			var yy := y + i * 26
@@ -575,7 +583,10 @@ class HudCanvas extends Control:
 				draw_circle(c, 48.0, Color(1, 1, 1, 0.25 * flash))
 			_item_icon(kind, c, 1.0 if not rolling else 0.8)
 			if not rolling:
-				_text(RaceItems.NAMES[kind], Vector2(r.position.x, r.end.y + 18), 14, RaceItems.COLORS[kind], true, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 3)
+				var name_col: Color = RaceItems.COLORS[kind]
+				if name_col.get_luminance() < 0.35:
+					name_col = Color("#d7dde8")   # the oil's own colour is near black
+				_text(RaceItems.NAMES[kind], Vector2(r.position.x, r.end.y + 18), 14, name_col, true, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 3)
 				if kind == RaceItems.TRIPLE:
 					_text("x%d" % me.item_count, r.position + Vector2(70, 26), 16, Color.WHITE, true)
 		else:
@@ -621,12 +632,35 @@ class HudCanvas extends Control:
 			draw_arc(c, 64.0, a0, a0 + PI * 1.5 * frac, 40, col, 10.0)
 		_text("%d" % int(sp * RaceHud.SPEED_KMH), Vector2(c.x - 60, c.y + 14), 40, Color.WHITE, true, HORIZONTAL_ALIGNMENT_CENTER, 120.0)
 		_text("KM/H", Vector2(c.x - 60, c.y + 36), 13, UiTheme.MUTED, false, HORIZONTAL_ALIGNMENT_CENTER, 120.0, 0)
-		# Drift charge: three pips in the spark colours.
+		# Drift charge: three segments in the spark colours, the next one
+		# filling while you drift; the mini-turbo fires when you let go.
 		var lvl := me.st.drift_level
 		var pc := [Color("#4ad8ff"), Color("#ffa02a"), Color("#d05cff")]
+		var drifting: bool = me.st.drifting
+		var levels: Array = CarPhysics.DRIFT_LEVELS
+		var bw := 30.0
+		var x0 := c.x - bw * 1.5 - 4.0
+		var by := c.y + 50.0
 		for i in range(3):
-			var p := Vector2(c.x - 22 + i * 22, c.y + 56)
-			draw_circle(p, 6.0, pc[i] if lvl > i else Color(1, 1, 1, 0.15))
+			var seg := Rect2(x0 + i * (bw + 4.0), by, bw, 9.0)
+			draw_rect(seg, Color(1, 1, 1, 0.14))
+			var fill := 0.0
+			if lvl > i:
+				fill = 1.0
+			elif drifting and lvl == i:
+				var lo: float = 0.0 if i == 0 else float(levels[i - 1])
+				fill = clampf((me.st.drift_time - lo) / (float(levels[i]) - lo), 0.0, 1.0)
+			if fill > 0.0:
+				draw_rect(Rect2(seg.position, Vector2(bw * fill, 9.0)), Color(pc[i], 1.0 if lvl > i else 0.55))
+		var cap := "DRIFT TURBO"
+		var cap_col := UiTheme.MUTED
+		if lvl > 0 and drifting:
+			cap = "LET GO: TURBO %d" % lvl
+			cap_col = pc[lvl - 1]
+		elif drifting:
+			cap = "DRIFTING"
+			cap_col = Color.WHITE
+		_text(cap, Vector2(c.x - 80, by + 26), 12, cap_col, true, HORIZONTAL_ALIGNMENT_CENTER, 160.0, 3)
 		if me.flags & RaceCar.F_SLIP != 0:
 			_text("SLIPSTREAM", Vector2(c.x - 80, c.y - 84), 14, UiTheme.ACCENT_2, true, HORIZONTAL_ALIGNMENT_CENTER, 160.0)
 
@@ -644,7 +678,10 @@ class HudCanvas extends Control:
 			draw_circle(Vector2(r.position.x + 22, y - 5), 7.0, RaceRecords.MEDAL_COLORS[i] if got else Color(1, 1, 1, 0.15))
 			_text(RaceRecords.MEDALS[i], Vector2(r.position.x + 36, y), 15, RaceRecords.MEDAL_COLORS[i], true, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 0)
 			_text(RaceHud.clock(m[i]), Vector2(r.position.x, y), 15, Color.WHITE, false, HORIZONTAL_ALIGNMENT_RIGHT, r.size.x - 14, 0)
-		_text("PB %s" % RaceHud.clock(pb), Vector2(r.position.x, r.end.y - 6), 13, UiTheme.MUTED, false, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 0)
+		var pb_line := "PB %s" % RaceHud.clock(pb)
+		if RaceRecords.legacy_lap(race.track_id) > 0.0:
+			pb_line += "   OLD %s" % RaceHud.clock(RaceRecords.legacy_lap(race.track_id))
+		_text(pb_line, Vector2(r.position.x, r.end.y - 6), 13, UiTheme.MUTED, false, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 0)
 
 	func _draw_feed(sz: Vector2) -> void:
 		var y := 360.0
@@ -682,7 +719,10 @@ class HudCanvas extends Control:
 	func _draw_lights(race: Node, sz: Vector2) -> void:
 		var left: float = race.phase_left
 		var lit := clampi(4 - int(ceil(left)), 0, 3)
-		var c := Vector2(sz.x * 0.5, sz.y * 0.3)
+		# On the side of the screen the field is not: the cars ahead on the
+		# grid lie along your heading from the middle of the screen.
+		var up := lv != null and lv.car != null and Vector2.from_angle(lv.car.st.rot).y < 0.0
+		var c := Vector2(sz.x * 0.5, sz.y - 230.0 if up else 160.0)
 		var r := Rect2(c.x - 140, c.y - 50, 280, 100)
 		draw_style_box(UiTheme.box(Color(0.03, 0.03, 0.04, 0.92), Color(1, 1, 1, 0.15), 16, 2, 0), r)
 		for i in range(3):
@@ -693,8 +733,7 @@ class HudCanvas extends Control:
 				draw_circle(p, 28.0, Color("#ff2a1a"))
 				draw_circle(p + Vector2(-8, -8), 8.0, Color(1, 0.7, 0.6, 0.7))
 		var name := TrackDefs.display_name(race.track_id)
-		_text(name.to_upper(), Vector2(0, c.y + 92), 30, Color.WHITE, true, HORIZONTAL_ALIGNMENT_CENTER, sz.x)
-		_text(hud._laps_text(), Vector2(0, c.y + 122), 18, UiTheme.MUTED, false, HORIZONTAL_ALIGNMENT_CENTER, sz.x)
+		_text("%s  ·  %s" % [name.to_upper(), hud._laps_text()], Vector2(0, c.y + 80), 20, Color.WHITE, true, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 5)
 
 	## "ROCKET!" over the car's side of the screen, with an arrow toward it.
 	func _draw_rocket_warning(sz: Vector2) -> void:
@@ -841,7 +880,9 @@ class HudCanvas extends Control:
 			var d := TrackDefs.find(id)
 			_text(TrackDefs.display_name(id), Vector2(r.position.x, r.position.y + 180), 20, Color.WHITE, true, HORIZONTAL_ALIGNMENT_CENTER, cw)
 			var theme_label := str(TrackDefs.THEMES.get(str(d.get("theme", "")), {}).get("label", "Surprise circuit"))
-			_text("%s  ·  PB %s" % [theme_label, RaceHud.clock(RaceRecords.best_lap(id))] if not d.is_empty() else theme_label, Vector2(r.position.x, r.position.y + 204), 13, UiTheme.MUTED, false, HORIZONTAL_ALIGNMENT_CENTER, cw, 0)
+			var pb_t := RaceRecords.best_lap(id)
+			var pb_s := RaceHud.clock(pb_t) if pb_t > 0.0 or RaceRecords.legacy_lap(id) <= 0.0 else "old " + RaceHud.clock(RaceRecords.legacy_lap(id))
+			_text("%s  ·  PB %s" % [theme_label, pb_s] if not d.is_empty() else theme_label, Vector2(r.position.x, r.position.y + 204), 13, UiTheme.MUTED, false, HORIZONTAL_ALIGNMENT_CENTER, cw, 0)
 			var n := int(counts.get(i, 0))
 			for k2 in range(n):
 				draw_circle(Vector2(r.get_center().x - (n - 1) * 9.0 + k2 * 18.0, r.end.y - 22), 6.0, UiTheme.ACCENT_2)

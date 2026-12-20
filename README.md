@@ -775,15 +775,25 @@ opens next time. The design research (Micro Machines, Mario Kart, Circuit Supers
 rubber banding, top-down cameras, netcode) is in `docs/research/racing_design.md`.
 
 - **Driving:** a forward and sideways velocity split with tyre grip, so the car slides. Hold
-  DRIFT through a corner to charge blue, orange and purple sparks, then let go for a mini-turbo
-  (each tier is worth clearly more; no boost takes you past the boost top speed). An oil slick
+  DRIFT through a corner to charge blue, orange and purple sparks, then let go for a mini-turbo.
+  Hands off, a drift takes a gentle arc; steer into it to tighten, away to widen (the arc follows
+  the stick smoothly, so slamming it in does not spear the apex). On a keyboard a held steering
+  key starts at half lock at speed and tightens over half a second, so sweepers can be held
+  rather than tapped. Each spark tier is worth clearly more; no boost takes you past the boost top
+  speed. An oil slick
   spins you once and a rocket twice; either way you come out facing down the road.
   Tucking in behind another car builds slipstream. Grass, ice, oil and mud each handle
   differently. Boost pads and jumps are on the road. Walls bounce you off at a scrape, never stop
   you dead. Cars bump each other.
 - **6 circuits:** Greenhill Ring, Dune Run, Frostbite Pass, Neon Eight (a figure eight over a
   bridge), Harbor Loop and Magma Works, each with its own theme. Add **Random** (a seeded
-  generator) and the **Daily Track**: a new circuit every day, the same for everyone.
+  generator, always on the track vote) and the **Daily Track**: a new circuit every day, the
+  same for everyone. Generated circuits come in three kinds (a wobbly ring, a ring with deep
+  bays, a ring with hairpin peninsulas). Corners too tight for the barriers are eased rather than
+  rejected, jumps go on a straight, and the road is a little wider than on the hand-made tracks.
+  The lap count follows the length (3-5 laps, about a minute). A client builds the circuit from its
+  id and checks it against the host's layout number. 200 seeds are drivable by the hard bot
+  (tests/race_tracks.gd checks 60 of them each run). A build takes about 60 ms.
 - **Items** from the ? boxes, weighted by place so the back of the pack gets the strong ones:
   Nitro, Triple Nitro, Oil slick, homing Rocket (it follows the track to the car ahead), Shield.
 - **Modes:** Race, Knockout (the last car is out every 15 s from 30 s on; the HUD counts down
@@ -796,7 +806,10 @@ rubber banding, top-down cameras, netcode) is in `docs/research/racing_design.md
 - **Bots:** three skills. They steer onto a racing line computed from the track (pure pursuit);
   normal and hard bots drift the corners that need it and hold the drift for a mini-turbo, and all
   steer round oil slicks (easy bots miss some). They use items and recover when stuck. A light,
-  capped catch-up (±4.5 % top speed) switches off in the last 20 % of the race.
+  capped catch-up switches off near the end (easy bots at 90 % of the race, others at 80 %): a bot
+  behind the best human gains up to 4.5 % top speed, one ahead eases off by up to 12 % (easy),
+  7 % (normal) or 4.5 % (hard). Easy bots run at 74 % of top speed: a first-timer can beat them.
+  Quick Race with No bots picked still races five bots, so nobody drives an empty track.
 - **Couch race (split screen):** 2-4 players on one machine, each on their own controls: the
   left keyboard half (WASD), the right half (arrows) or a gamepad each. On the **COUCH RACE**
   page each player presses their DRIFT button to join and ITEM to leave. The screen splits side
@@ -809,7 +822,11 @@ rubber banding, top-down cameras, netcode) is in `docs/research/racing_design.md
   paints show their goal and progress there. A new unlock is announced in the race. Everyone
   sees your paint online, and bots wear the easier ones.
 - **Records:** best lap, best race, wins, medals, races finished and cups won in
-  `user://race_records.cfg`, ghosts in `user://race_ghosts/`. The menu shows them.
+  `user://race_records.cfg`, ghosts in `user://race_ghosts/`. The menu shows them. Each record
+  keeps the physics version it was driven with (`RaceRecords.PHYSICS_VERSION`). When the
+  handling changes, older bests become legacy bests ("Old best 0:19.93 (old handling)"), shown
+  until you beat them, while the current best starts afresh. Old ghosts are not replayed. Medals
+  you earned are kept, so paints never lock again.
 
 **Controls:** W gas · S brake/reverse · A/D steer · Space drift · E item · R back on the road ·
 H horn · Tab standings · Esc pause. Pad: RT gas · LT brake · stick · RB drift · LB item · Y reset.
@@ -839,6 +856,8 @@ Tests (keep to ports 24850-24879):
 ```sh
 $GODOT --headless --path . -s res://tests/race_tracks.gd                     # every circuit + random seeds; exit 1 on problems
 $GODOT --headless --path . -s res://tests/race_sim_test.gd                   # boosts, spins, bot laps/drifts/oil on every circuit
+$GODOT --headless --fixed-fps 60 --path . -s res://tests/race_human_test.gd -- --host --race-bots=7 --bot-skill=0 \
+    --track=harbor --port=24850 --human=keys:casual --human-want=3   # a model human on real key events; exit 1 below 3rd
 $GODOT --headless --path . -- --race --host --bot --race-bots=7 --track=magma --quit-after=75
 $GODOT --headless --path . -- --race --host --bot --race-bots=3 --track=harbor --port=24864 --quit-after=110 &
 $GODOT --headless --path . -- --race --join=127.0.0.1 --bot --port=24864 --net-sim=120,20,2 --quit-after=100

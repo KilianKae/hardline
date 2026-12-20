@@ -9,11 +9,19 @@ extends RefCounted
 ## lap's samples (20 per second) saved as bytes in user://race_ghosts/.
 ## Automated test runs never write anything. Paint jobs unlock from these
 ## records: races finished, wins, Time Trial medals and cup wins.
+##
+## Records carry the physics version they were driven with. When the
+## handling changes (PHYSICS_VERSION), older best laps and race times are
+## kept as "legacy" bests (shown as "old best"), so they neither vanish nor
+## stand as unbeatable targets: the current-physics best starts afresh, and
+## an old best stops being shown once a new one beats it. Old ghosts are
+## not replayed. Medals once earned are kept (and so are the paints they
+## unlocked).
 
 const PATH := "user://race_records.cfg"
 const GHOST_DIR := "user://race_ghosts/"
 ## Bump when the car physics change (old reference laps go stale).
-const PHYSICS_VERSION := 2
+const PHYSICS_VERSION := 3
 const MEDALS := ["AUTHOR", "GOLD", "SILVER", "BRONZE"]
 const MEDAL_FACTORS := [1.0, 1.04, 1.13, 1.30]
 const MEDAL_COLORS := [Color("#3ae0d8"), Color("#ffc93a"), Color("#d7dde8"), Color("#d08a4e")]
@@ -27,18 +35,70 @@ static func _load() -> ConfigFile:
 	if _cfg == null:
 		_cfg = ConfigFile.new()
 		_cfg.load(PATH)
+		_migrate(_cfg)
 	return _cfg
+
+## Moves bests from older physics to the legacy sections, keeping the medals
+## they had earned (judged by their own physics' reference).
+static func _migrate(cfg: ConfigFile) -> void:
+	for kind: String in ["best_lap", "best_race"]:
+		if not cfg.has_section(kind):
+			continue
+		for id: String in cfg.get_section_keys(kind):
+			var ver := int(cfg.get_value(kind + "_physics", id, 1))
+			if ver >= PHYSICS_VERSION:
+				continue
+			var t := float(cfg.get_value(kind, id, 0.0))
+			if kind == "best_lap":
+				var m := cached_medal(id, t, ver)
+				var had := int(cfg.get_value("medal", id, -1))
+				if m >= 0 and (had < 0 or m < had):
+					cfg.set_value("medal", id, m)
+				cfg.set_value("ghost_physics", id, ver)
+			var old := float(cfg.get_value("legacy_" + kind, id, 0.0))
+			if t > 0.0 and (old <= 0.0 or t < old):
+				cfg.set_value("legacy_" + kind, id, t)
+			cfg.erase_section_key(kind, id)
+			if cfg.has_section_key(kind + "_physics", id):
+				cfg.erase_section_key(kind + "_physics", id)
 
 static func _save() -> void:
 	if Settings.automated():
 		return
 	_load().save(PATH)
 
+## The best lap with the current physics (0 if none yet).
 static func best_lap(track_id: String) -> float:
 	return float(_load().get_value("best_lap", track_id, 0.0))
 
 static func best_race(track_id: String) -> float:
 	return float(_load().get_value("best_race", track_id, 0.0))
+
+## A best lap from older physics not beaten since (0 if none).
+static func legacy_lap(track_id: String) -> float:
+	var old := float(_load().get_value("legacy_best_lap", track_id, 0.0))
+	var now := best_lap(track_id)
+	return old if old > 0.0 and (now <= 0.0 or now > old) else 0.0
+
+## One line for menus and the HUD: "Best lap 0:21.30", "Old best 0:19.93
+## (old handling)" or "No lap yet".
+static func lap_line(track_id: String) -> String:
+	var now := best_lap(track_id)
+	var old := legacy_lap(track_id)
+	var parts: Array = []
+	if now > 0.0:
+		parts.append("Best lap %s" % RaceHud.clock(now))
+	if old > 0.0:
+		parts.append("Old best %s (old handling)" % RaceHud.clock(old))
+	return "  ·  ".join(parts) if not parts.is_empty() else "No lap yet"
+
+## The best medal ever earned on a track (-1 for none).
+static func medal(track_id: String) -> int:
+	var had := int(_load().get_value("medal", track_id, -1))
+	var now := cached_medal(track_id, best_lap(track_id))
+	if now >= 0 and (had < 0 or now < had):
+		return now
+	return had
 
 static func wins(track_id: String) -> int:
 	return int(_load().get_value("wins", track_id, 0))
@@ -49,6 +109,11 @@ static func submit_lap(track_id: String, time: float) -> bool:
 	if old > 0.0 and time >= old:
 		return false
 	_load().set_value("best_lap", track_id, time)
+	_load().set_value("best_lap_physics", track_id, PHYSICS_VERSION)
+	var m := cached_medal(track_id, time)
+	var had := int(_load().get_value("medal", track_id, -1))
+	if m >= 0 and (had < 0 or m < had):
+		_load().set_value("medal", track_id, m)
 	_save()
 	return true
 
@@ -56,6 +121,7 @@ static func submit_race(track_id: String, time: float, place: int) -> void:
 	var old := best_race(track_id)
 	if old <= 0.0 or time < old:
 		_load().set_value("best_race", track_id, time)
+		_load().set_value("best_race_physics", track_id, PHYSICS_VERSION)
 	if place == 1:
 		_load().set_value("wins", track_id, wins(track_id) + 1)
 	_load().set_value("stats", "races", races_done() + 1)
@@ -82,12 +148,16 @@ static func total_wins() -> int:
 ## Tracks whose best lap earns medal `best_index` or better (0 AUTHOR, 1 GOLD).
 static func medal_count(best_index: int) -> int:
 	var cfg := _load()
+	var ids := {}
+	for sec: String in ["best_lap", "medal"]:
+		if cfg.has_section(sec):
+			for id: String in cfg.get_section_keys(sec):
+				ids[id] = true
 	var n := 0
-	if cfg.has_section("best_lap"):
-		for id: String in cfg.get_section_keys("best_lap"):
-			var m := cached_medal(id, best_lap(id))
-			if m >= 0 and m <= best_index:
-				n += 1
+	for id: String in ids:
+		var m := medal(id)
+		if m >= 0 and m <= best_index:
+			n += 1
 	return n
 
 # --- Paint jobs ---------------------------------------------------------------------
@@ -153,9 +223,9 @@ static func medal_times(track: RaceTrack) -> PackedFloat32Array:
 ## must not run the reference simulation), else -1. Until the current
 ## physics has a reference, the last older one judges the lap, so medals
 ## (and the paints they unlock) survive a physics update.
-static func cached_medal(track_id: String, lap: float) -> int:
+static func cached_medal(track_id: String, lap: float, physics := PHYSICS_VERSION) -> int:
 	var ref := 0.0
-	var v := PHYSICS_VERSION
+	var v := physics
 	while ref <= 0.0 and v >= 1:
 		ref = float(_load().get_value("reference", "%s@%d" % [track_id, v], 0.0))
 		v -= 1
@@ -183,12 +253,17 @@ static func _ghost_path(track_id: String) -> String:
 static func save_ghost(track_id: String, samples: PackedVector3Array) -> void:
 	if Settings.automated():
 		return
+	_load().set_value("ghost_physics", track_id, PHYSICS_VERSION)
+	_save()
 	DirAccess.make_dir_recursive_absolute(GHOST_DIR)
 	var f := FileAccess.open(_ghost_path(track_id), FileAccess.WRITE)
 	if f != null:
 		f.store_var(samples)
 
 static func load_ghost(track_id: String) -> PackedVector3Array:
+	# A ghost driven with other handling would be no fair pacer.
+	if int(_load().get_value("ghost_physics", track_id, PHYSICS_VERSION)) != PHYSICS_VERSION:
+		return PackedVector3Array()
 	var path := _ghost_path(track_id)
 	if not FileAccess.file_exists(path):
 		return PackedVector3Array()
