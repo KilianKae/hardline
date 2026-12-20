@@ -51,6 +51,9 @@ const OPENING_STAGGER := 0.35
 const HOT_AT := 15.0
 const CRUMBLE_AT := 75.0
 const CRUMBLE_EVERY := 1.1
+## Every person is out (the host sets `rush`): the keeps crumble at once,
+## this much faster, so nobody watches bots for long.
+const RUSH_CRUMBLE := 0.5
 const SHRINK_AT := 30.0
 const SHRINK_RATE := 0.032
 const SHRINK_MIN := 0.4
@@ -85,6 +88,10 @@ class Seat:
 	## A player sits here this round (an empty corner is sealed).
 	var active := false
 	var alive := false
+	## A person (not a bot) sits here: once their keep falls, their ward
+	## stays as a ghost that still bounces sparks (no catching), so they
+	## keep playing, steering sparks at the keeps still standing.
+	var ghost := false
 	## Ward centre, as an angle off the middle of its track.
 	var off := 0.0
 	## Input -1..1 along the track (toward the end with the larger angle).
@@ -287,6 +294,7 @@ static func in_sector(c: Vector2, r0: float, r1: float, a0: float, a1: float, p:
 ## The opening sparks go one to each keep, this seat's first (-1: any
 ## order). The host sets it to the solo player in a quick game.
 var first_at := -1
+var rush := false
 var _launches := 0
 ## The round's opening: the keep each opening spark flies at, in order.
 var _opening: Array = []
@@ -296,6 +304,7 @@ var _start_sparks := 1
 func start_round(active: Array) -> void:
 	time = 0.0
 	_launches = 0
+	rush = false
 	running = true
 	over = false
 	winner = -1
@@ -469,10 +478,10 @@ func _pace(dt: float) -> void:
 		_event(Ev.HOT, -1, 0, Vector2(SIZE, SIZE) * 0.5)
 	if time >= SHRINK_AT and time - dt < SHRINK_AT:
 		_event(Ev.SHRINK, -1, 0, Vector2(SIZE, SIZE) * 0.5)
-	if time >= CRUMBLE_AT:
+	if time >= CRUMBLE_AT or rush:
 		_crumble_in -= dt
 		if _crumble_in <= 0.0:
-			_crumble_in = CRUMBLE_EVERY
+			_crumble_in = CRUMBLE_EVERY * (RUSH_CRUMBLE if rush else 1.0)
 			for s: Seat in seats:
 				if s.alive and s.bricks != 0:
 					var bits: Array = []
@@ -559,6 +568,8 @@ func _collide(b: Ball) -> void:
 				b.missed = -1
 			continue
 		if not s.alive:
+			if s.ghost and s.active and _ward(b, s.index):
+				continue
 			_sealed(b, s.index)
 			continue
 		if _ward(b, s.index):
@@ -693,7 +704,7 @@ func _ward(b: Ball, i: int) -> bool:
 		var sp := maxf(b.vel.length(), speed())
 		s.hits += 1
 		b.last = i
-		if s.hold and s.catch_cd <= 0.0 and not _holding(i):
+		if s.alive and s.hold and s.catch_cd <= 0.0 and not _holding(i):
 			b.held_by = i
 			b.hold_t = 0.0
 			b.hold_off = angle_difference(a, hit_a)

@@ -541,3 +541,87 @@ Screenshots are in `/private/tmp/claude-501/s/286317961315/scratchpad/`:
 
 - Whether 1.75× sparks and their tails feel right on a real TV. `SPARK_DRAW` is the knob.
 - Whether the YOU WIN flash is too much on repeat wins.
+
+# Round 5 (main 8f66145): audit 4 scored 7/10
+
+Every windowed run went through `tools/godot_quiet.sh`, on Keepline's ports 24781-24783.
+Screenshots are in `/private/tmp/claude-501/s/286317961315/scratchpad/`:
+- `r13/` and `r14/`: 1600x900 and the 1280x720 menu;
+- `r15/`: 1280x720, autopilot, best of 5;
+- `r16/`: 1280x720, idle player.
+
+## Audit-4 top 3
+
+1. **"vs EASY BOTS" overprinted by QUICK GAME.** The tag is now a line of its own under the
+   button: "vs EASY BOTS · win a match to step up" (`r14/m_1.png`).
+2. **20-40 s of watching after you're out.**
+   - **Ghost ward.** A person's ward stays on their track once their keep falls: see-through,
+     with a pulsing outline. It bounces sparks but can't catch them, and the bounce is theirs
+     (`b.last`), so a fallen player can still break a keep. In `r13` an idle player's ghost
+     ward got a KO.
+     - `KeepSim.Seat.ghost` is set by the host for people, not bots.
+     - It shows on clients through a new seat flag bit, `S_GHOST`. The message format is
+       unchanged.
+   - **Rush.** When every person is out and bots are still fighting, the host sets
+     `KeepSim.rush`. The keeps crumble at once, at twice the rate (`RUSH_CRUMBLE` 0.5), and
+     the callout reads "THE KEEPS CRUMBLE · everyone's out: fast finish".
+   - Measured with an idle player:
+     - out at 31.2 s, round over at 40.6 s;
+     - out at 31.8 s, over at 34.6 s;
+     - out at 46.5 s, over at 49.5 s.
+
+     Before, the same kind of round ran on for 20-40 s.
+   - The footer now says "YOUR KEEP FELL · your ghost ward still bounces sparks".
+   - **HOLD SPACE TO CATCH never seen.** It now shows at 0:04 and again every 12 s in the first
+     two rounds until you catch (it was once, at 0:06-0:09.5). It sits beside your plate,
+     clear of the courtyard (`r16/s_1.png`). CATCH READY on the plate is bigger (14 px bold,
+     was 11).
+3. **Generic loss line.**
+   - "one round off the win" now only shows when a match needs more than one round win.
+   - Otherwise the line says what you did: "You came 3rd of 4 · you smashed 6 bricks"
+     (`r16/s_9.png`) or "you broke 1 keep" (`r13/s_8.png`).
+   - The round banner says "You placed 4th of 4 · Slate had 4 bricks left" (`r16/s_6.png`).
+
+## Smaller audit-4 items
+
+- **Power-up text running into a ward:** now three short lines (MEND / "4 bricks back" / "hit
+  it with a spark") about 150 px wide (`r15/s_2.png`).
+- **Podium animating in:** not changed. It's transient and the auditor rated it cosmetic.
+
+## Nothing covers live play
+
+- Round callouts (SPARKS BURN HOT, WARDS SHRINK, THE KEEPS CRUMBLE, the extra spark) moved
+  from the middle of the courtyard into the left margin under the clock.
+  - Two at most, newest on top; a third pushes the oldest out.
+  - Each sits on a solid plate, and both lines shrink to fit the margin, so they fit at
+    1280x720 too (`r16/s_5.png`).
+- A keep's own callouts (KEEP BROKEN!, KEEP FALLEN, MEND, HOLD SPACE TO CATCH) sit beside its
+  name plate: right of a top or bottom plate, under a side plate.
+- The YOU WIN / TAKES ROUND band only shows at round over, once play has stopped.
+
+## No cut text
+
+I checked the menu, the plates, callouts, the orb label, the round band and the results at
+1600x900 and 1280x720.
+- The first 1600 shot cut HOLD SPACE TO CATCH at the right edge. The keep callouts are now
+  22 px and kept 28 px clear of the screen edge.
+- The first 1280 shot had the WARDS SHRINK plate run off the left edge; both lines now shrink
+  to fit.
+
+## No exit leaks
+
+- `r15`: windowed 1280x720 run, `--verbose`, best of 5 with the autopilot. 3 rounds (52.7 /
+  48.3 / 52.8 s), a match won, then quit at 215 s.
+- No "ObjectDB instances leaked", no "resources still in use", no ERROR or SCRIPT ERROR. At
+  exit there is only the engine's own "Orphan StringName" list.
+
+## Tests
+
+- `keep_sim_test`: all passed. It has a new ghost-and-rush check:
+  - a ghost ward bounces a spark as its own and can't catch it;
+  - a fallen bot's corner has no ghost;
+  - `rush` crumbles bricks long before `CRUMBLE_AT`.
+
+  The check fails when the ghost flag is off.
+- `keep_human_test`: all passed with the same numbers. Its models play `KeepSim` directly,
+  where ghost wards are off.
