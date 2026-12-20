@@ -22,6 +22,12 @@ const ANGLE_NOISE := [0.085, 0.03, 0.012]
 const POWER_NOISE := [0.16, 0.06, 0.025]
 ## Seconds from coming to rest to the putt.
 const DELAY := [[1.6, 3.0], [1.2, 2.4], [0.9, 1.8]]
+## Off the tee everyone goes at once, whatever the level: balls cross early
+## and the first seconds of a hole have knocks in them (round 4: easy bots
+## sat on the tee for up to 3 s, and a newcomer's first hole could pass
+## 13 s with nothing happening to their ball). Only the timing: aim and
+## power noise stay, so easy bots are no stronger.
+const TEE_DELAY := [0.4, 1.3]
 const SIM_DT := 1.0 / 60.0
 const SIM_MAX := 7.0
 ## Charging is shown this long before the putt.
@@ -98,7 +104,7 @@ func _begin(sim: GolfSim, field: GolfField, b: GolfPhysics.Ball) -> void:
 	phase = Phase.PLAN
 	_field = field
 	_start = b.pos
-	var d: Array = DELAY[skill]
+	var d: Array = TEE_DELAY if b.strokes == 0 else DELAY[skill]
 	shoot_at = sim.time + rng.randf_range(float(d[0]), float(d[1]))
 	_best_score = INF
 	_best = []

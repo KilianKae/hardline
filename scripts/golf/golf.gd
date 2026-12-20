@@ -75,6 +75,10 @@ var _shots_sent := 0
 var _sink_order := 0
 
 var _in_party := false
+## The first thing that happens to your ball on hole 1 ([golf-moment]): a
+## knock, a near miss at the cup, a splash, a bumper, a sink.
+var _moment_go := -1.0
+var _first_logged := false
 
 func _ready() -> void:
 	_in_party = Party.active()
@@ -138,6 +142,15 @@ func color_of(id: int) -> Color:
 
 func name_of(id: int) -> String:
 	return str((roster.get(id, {}) as Dictionary).get("name", "?"))
+
+## What the board, feed, callouts and podium call someone: "YOU" for this
+## machine's player, except on the couch, where everyone keeps a real name.
+func label_of(id: int, fallback := "") -> String:
+	if id == Net.local_id and couch.is_empty():
+		return "YOU"
+	if fallback != "" and not roster.has(id):
+		return fallback
+	return name_of(id)
 
 ## P1 is on a pad (on the couch the pads are the guests', so never).
 func p1_pad() -> bool:
@@ -231,6 +244,10 @@ func _load_hole(n: int) -> void:
 		_check_geometry(n)
 	GolfView.use_theme(plan.theme_id())
 	view.set_hole(hole)
+	if not practice and not _first_logged and plan.is_generated():
+		_first_logged = true
+		# One line a launch: the first course a newcomer sees differs every time.
+		print("[golf-first] first course: seed %d, %s, hole %d \"%s\" (par %d)" % [plan.seed, plan.theme_id(), n + 1, hole.name, hole.par])
 	_was_rest = false
 	_sink_order = 0
 	_place_view()
@@ -242,6 +259,9 @@ func _physics_process(delta: float) -> void:
 	if Settings.quit_after > 0.0 and _elapsed >= Settings.quit_after:
 		_quit_summary()
 		return
+	if _moment_go >= 0.0 and _elapsed - _moment_go > 30.0:
+		print("[golf-moment] hole 1: nothing happened to your ball in the first 30 s")
+		_moment_go = -1.0
 	if server != null:
 		if server.phase == GolfServer.Phase.WARMUP:
 			_warmup_tidy()
@@ -639,6 +659,8 @@ func _on_flow(p: int, left: float, hurry: bool) -> void:
 		GolfServer.Phase.PLAY:
 			hud.go()
 			Audio.flat("golf_go", -4.0)
+			if not practice and hole_no == 0:
+				_moment_go = _elapsed
 		GolfServer.Phase.HOLE_OVER:
 			Audio.flat("golf_hole_over", -6.0)
 	hud.phase_changed(old, phase)
@@ -674,6 +696,19 @@ func _play_event(ev: Array) -> void:
 	var pos: Vector2 = ev[4]
 	var at := to_screen(pos)
 	var mine := is_me(id)
+	if _moment_go >= 0.0 and phase == GolfServer.Phase.PLAY:
+		var what := ""
+		match kind:
+			GolfPhysics.Ev.KNOCK: what = "knock" if mine or is_me(arg) else ""
+			GolfPhysics.Ev.LIP: what = "near miss at the cup" if mine else ""
+			GolfPhysics.Ev.SINK: what = "sink" if mine else ""
+			GolfPhysics.Ev.SPLASH: what = "splash" if mine else ""
+			GolfPhysics.Ev.BUMPER: what = "bumper" if mine else ""
+			GolfPhysics.Ev.TUNNEL_OUT: what = "pipe" if mine else ""
+			GolfPhysics.Ev.JUMP: what = "jump" if mine else ""
+		if what != "":
+			print("[golf-moment] hole 1: first thing to your ball %.1f s after PUTT!: %s" % [_elapsed - _moment_go, what])
+			_moment_go = -1.0
 	match kind:
 		GolfPhysics.Ev.SHOT:
 			if not (mine and server == null):
@@ -756,14 +791,20 @@ func _on_sink(id: int, strokes: int, pos: Vector2) -> void:
 	elif strokes <= par - 1:
 		Audio.flat("golf_cheer", -4.0 if is_me(id) else -9.0)
 	if is_me(id):
-		var col := Color("#ffd24a") if good else UiTheme.TEXT
-		hud.big(title + "!" if good else title, col, 2.4)
+		var under := par - strokes
+		var col := Color("#ffd24a") if strokes == 1 or under >= 2 else (UiTheme.ACCENT if under == 1 else UiTheme.TEXT)
+		# The better the score, the bigger the moment: an ace fills the screen.
+		var size := 1.6 if strokes == 1 else (1.35 if under >= 2 else (1.15 if under == 1 else (1.0 if under == 0 else 0.8)))
+		hud.big(title + "!" if good else title, col, 3.0 if under >= 1 else 2.2, size)
 		hud.sub_big("%d stroke%s  ·  %s in" % [strokes, "" if strokes == 1 else "s", _ordinal(_sink_order)], col)
-		view.shake = maxf(view.shake, 0.45 if good else 0.2)
-	var line := "%s: %s (%d)" % [name_of(id), title.capitalize() if strokes != 1 else "HOLE IN ONE!", strokes]
+		view.shake = maxf(view.shake, 1.0 if strokes == 1 else (0.6 if under >= 1 else (0.35 if good else 0.2)))
+		if under >= 1:
+			hud.flash(col, 0.9 if strokes == 1 else 0.5)
+			view.cheer(pos, col, strokes == 1)
+	var line := "%s: %s (%d)" % [label_of(id), title.capitalize() if strokes != 1 else "HOLE IN ONE!", strokes]
 	hud.feed(line, color_of(id))
-	if strokes == 1 and not is_me(id):
-		hud.shout("%s: HOLE IN ONE!" % name_of(id).to_upper(), color_of(id))
+	if not is_me(id) and strokes < par:
+		hud.shout("%s: %s!" % [label_of(id).to_upper(), "HOLE IN ONE" if strokes == 1 else title.to_upper()], color_of(id))
 
 func _on_out(id: int, score: int, pos: Vector2, timed: bool) -> void:
 	view.ring(pos, 6.0, 30.0, 0.4, UiTheme.MUTED, 3.0)
@@ -771,7 +812,7 @@ func _on_out(id: int, score: int, pos: Vector2, timed: bool) -> void:
 		hud.big("TIME!  +%d" % score if timed else "PICKED UP  ·  %d" % score, UiTheme.ACCENT, 2.0)
 		Audio.flat("golf_out", -4.0)
 	elif not timed:
-		hud.feed("%s picked up (%d)" % [name_of(id), score], UiTheme.MUTED)
+		hud.feed("%s picked up (%d)" % [label_of(id), score], UiTheme.MUTED)
 
 static func _ordinal(n: int) -> String:
 	if n % 100 in [11, 12, 13]:

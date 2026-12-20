@@ -4,8 +4,9 @@ extends RefCounted
 ## dictionary the hand-made holes use (GolfCourses), so GolfHole.build,
 ## the view, the bots and the field read it unchanged.
 ##
-## A hole is a route of straight legs (straight, dogleg, zigzag, hairpin,
-## split lanes, an open green, a diagonal run, or two pads joined by pipes),
+## A hole is a route of straight legs (straight or a narrow alley, dogleg,
+## zigzag, hairpin, a staircase, split lanes, an open green, a round bowl,
+## a diagonal run, or two pads joined by pipes),
 ## then set pieces in the legs' free stretches: pinwheels, sliding gates,
 ## post slaloms, bumpers, islands, bunkers, side ponds, a lagoon with a
 ## kicker and a dry plank, humps, ramps, sidehills, a pipe across a
@@ -18,7 +19,7 @@ extends RefCounted
 ## and reaches clients from the host.
 
 ## Bump when a change here makes a seed lay out a different hole.
-const VERSION := 2  # 2: corner squares kept clear of set pieces
+const VERSION := 3  # 2: corner squares kept clear of set pieces; 3: stairs and bowl footprints, alleys, wider width ranges
 
 ## Where greens may go in the 1000 x 620 frame.
 const FX0 := 50.0
@@ -35,7 +36,7 @@ const THEMES := {
 		"block": "#c98b52",
 		"mix": {"spinner": 3, "gates": 4, "slalom": 2, "bumpers": 2, "island": 2, "bunker": 2, "pond": 4,
 			"lagoon": 4, "hump": 2, "ramp": 2, "sidehill": 2},
-		"shapes": {"straight": 2, "dogleg": 3, "zigzag": 2, "hairpin": 2, "split": 2, "open": 1, "diagonal": 2, "pipes": 2},
+		"shapes": {"straight": 2, "dogleg": 3, "zigzag": 2, "hairpin": 2, "split": 2, "open": 1, "diagonal": 2, "pipes": 2, "stairs": 2, "bowl": 1},
 		"corner_sand": 0.35, "water_back": 0.35,
 	},
 	"neon": {
@@ -45,7 +46,7 @@ const THEMES := {
 		"block": "#7a4fd6",
 		"mix": {"spinner": 5, "gates": 4, "slalom": 3, "bumpers": 5, "island": 2, "bunker": 1, "pond": 1,
 			"lagoon": 1, "hump": 1, "ramp": 1, "sidehill": 1},
-		"shapes": {"straight": 2, "dogleg": 3, "zigzag": 3, "hairpin": 2, "split": 2, "open": 3, "diagonal": 2, "pipes": 2},
+		"shapes": {"straight": 2, "dogleg": 3, "zigzag": 3, "hairpin": 2, "split": 2, "open": 3, "diagonal": 2, "pipes": 2, "stairs": 2, "bowl": 2},
 		"corner_sand": 0.1, "water_back": 0.15,
 	},
 	"dunes": {
@@ -55,7 +56,7 @@ const THEMES := {
 		"block": "#a0522d",
 		"mix": {"spinner": 1, "gates": 1, "slalom": 2, "bumpers": 1, "island": 2, "bunker": 5, "pond": 1,
 			"lagoon": 1, "hump": 4, "ramp": 3, "sidehill": 4},
-		"shapes": {"straight": 2, "dogleg": 3, "zigzag": 3, "hairpin": 1, "split": 2, "open": 2, "diagonal": 3, "pipes": 1},
+		"shapes": {"straight": 2, "dogleg": 3, "zigzag": 3, "hairpin": 1, "split": 2, "open": 2, "diagonal": 3, "pipes": 1, "stairs": 2, "bowl": 2},
 		"corner_sand": 0.7, "water_back": 0.15,
 	},
 	"frost": {
@@ -65,18 +66,18 @@ const THEMES := {
 		"block": "#7d97ad",
 		"mix": {"spinner": 2, "gates": 2, "slalom": 4, "bumpers": 2, "island": 3, "bunker": 2, "pond": 3,
 			"lagoon": 2, "hump": 2, "ramp": 3, "sidehill": 2},
-		"shapes": {"straight": 2, "dogleg": 3, "zigzag": 2, "hairpin": 3, "split": 2, "open": 1, "diagonal": 2, "pipes": 3},
+		"shapes": {"straight": 2, "dogleg": 3, "zigzag": 2, "hairpin": 3, "split": 2, "open": 1, "diagonal": 2, "pipes": 3, "stairs": 3, "bowl": 1},
 		"corner_sand": 0.3, "water_back": 0.3,
 	},
 	"ruins": {
 		"name": "Jungle Ruins", "blurb": "Mossy stone and green pools: islands, pipes and pinwheels.",
 		# Jade felt in sandstone walls over a dark jungle pool (it read as the pier's green before).
 		"felt": "#2e7d5b", "felt_dark": "#226147", "rail": "#dcc48a", "rail_edge": "#9a8455",
-		"deck": "#7a705c", "deck_line": "#655c4b", "sand": "#d8c79a", "lagoon": "#3fae7a", "bay": "#102a20",
+		"deck": "#7a705c", "deck_line": "#655c4b", "sand": "#d8c79a", "lagoon": "#3fae7a", "bay": "#17402f",
 		"block": "#8a8170",
 		"mix": {"spinner": 3, "gates": 2, "slalom": 2, "bumpers": 2, "island": 4, "bunker": 2, "pond": 3,
 			"lagoon": 3, "hump": 2, "ramp": 2, "sidehill": 2},
-		"shapes": {"straight": 1, "dogleg": 3, "zigzag": 2, "hairpin": 3, "split": 3, "open": 2, "diagonal": 2, "pipes": 3},
+		"shapes": {"straight": 1, "dogleg": 3, "zigzag": 2, "hairpin": 3, "split": 3, "open": 2, "diagonal": 2, "pipes": 3, "stairs": 3, "bowl": 2},
 		"corner_sand": 0.3, "water_back": 0.25,
 	},
 }
@@ -224,6 +225,8 @@ static func make(course_seed: int, index: int, attempt: int, theme_id: String, w
 		"open": _open(g)
 		"diagonal": _diagonal(g)
 		"pipes": _pipes(g)
+		"stairs": _stairs(g)
+		"bowl": _bowl(g)
 	_place_tee_and_cup(g)
 	_add_features(g, shape)
 	var d: Dictionary = g.d
@@ -274,11 +277,13 @@ static func _pick_shape(g: Dictionary) -> String:
 			w.erase("hairpin")
 			w.erase("zigzag")
 			w.erase("pipes")
+			w.erase("stairs")
 			w["straight"] = float(w.get("straight", 1)) * 2.0
 		4:
 			w.erase("straight")
 			w["zigzag"] = float(w.get("zigzag", 1)) * 1.5
 			w["hairpin"] = float(w.get("hairpin", 1)) * 1.5
+			w["stairs"] = float(w.get("stairs", 1)) * 1.5
 	return _pick(rng, w)
 
 static func _name(rng: RandomNumberGenerator, feat: String, taken: Array) -> String:
@@ -332,6 +337,8 @@ static func _straight(g: Dictionary) -> void:
 	var rng: RandomNumberGenerator = g.rng
 	var want := int(g.want)
 	var w := rng.randf_range(150.0, 200.0) if want == 2 else rng.randf_range(160.0, 240.0)
+	if rng.randf() < 0.3:
+		w = rng.randf_range(100.0, 120.0)  # a narrow alley: a different scale on first look
 	if want == 2 and rng.randf() < 0.3:
 		# Up the screen instead.
 		var x := rng.randf_range(250.0, 750.0)
@@ -344,7 +351,7 @@ static func _straight(g: Dictionary) -> void:
 
 static func _dogleg(g: Dictionary) -> void:
 	var rng: RandomNumberGenerator = g.rng
-	var w := rng.randf_range(140.0, 200.0)
+	var w := rng.randf_range(120.0, 230.0)
 	var ya := rng.randf_range(FY0 + w * 0.5, FY0 + w * 0.5 + 70.0)
 	var yb := rng.randf_range(FY1 - w * 0.5 - 60.0, FY1 - w * 0.5)
 	if int(g.want) == 2:
@@ -501,6 +508,48 @@ static func _pipes(g: Dictionary) -> void:
 	g.feats.append("tunnel")
 	g["pipes"] = true
 
+## A staircase: short legs turning back and forth down the frame (two
+## steps, or three on a par 4).
+static func _stairs(g: Dictionary) -> void:
+	var rng: RandomNumberGenerator = g.rng
+	var steps := 3 if int(g.want) >= 4 else 2
+	var w := rng.randf_range(110.0, 130.0) if steps == 3 else rng.randf_range(120.0, 150.0)
+	var x0 := FX0 + w * 0.5 + rng.randf_range(0.0, 30.0)
+	var y0 := FY0 + w * 0.5 + rng.randf_range(0.0, 30.0)
+	var dx := ((FX1 - w * 0.5) - x0) / steps
+	var dy := ((FY1 - w * 0.5) - y0 - rng.randf_range(0.0, 30.0)) / (steps if steps == 2 else steps - 1)
+	var pts: Array = [Vector2(x0, y0)]
+	var p := Vector2(x0, y0)
+	for k in range(steps * 2 - (1 if steps == 3 else 0)):
+		p = p + (Vector2(dx, 0) if k % 2 == 0 else Vector2(0, dy))
+		pts.append(p)
+	var raw: Array = []
+	for k in range(pts.size() - 1):
+		raw.append([pts[k], pts[k + 1], w])
+	_set_legs(g, raw)
+
+## A round bowl: one big circle of felt, a wide leg across it.
+static func _bowl(g: Dictionary) -> void:
+	var rng: RandomNumberGenerator = g.rng
+	var r := rng.randf_range(215.0, 255.0)
+	var c := Vector2(rng.randf_range(FX0 + r + 40.0, FX1 - r - 40.0), rng.randf_range(FY0 + r, maxf(FY0 + r, FY1 - r)))
+	# Stretched a little across: an ellipse reads less like a plate.
+	var sx := rng.randf_range(1.15, 1.5)
+	var poly: Array = []
+	for i in range(24):
+		var t := TAU * i / 24.0
+		poly.append(c + Vector2(cos(t) * r * sx, sin(t) * r))
+	g.green.append(poly)
+	var ang := rng.randf_range(-0.25, 0.25)
+	var dir := Vector2.RIGHT.rotated(ang)
+	if rng.randf() < 0.5:
+		dir = -dir
+	var reach := r * sx - 95.0
+	var leg := Leg.new(c - dir * reach, c + dir * reach, minf(r * 1.1, 250.0))
+	g.legs.append(leg)
+	g["open"] = Rect2(c - Vector2(r * sx, r), Vector2(r * sx, r) * 2.0)
+	g["bowl"] = r
+
 static func _poly_rect(p: Array) -> Variant:
 	var mn := Vector2(INF, INF)
 	var mx := Vector2(-INF, -INF)
@@ -536,6 +585,8 @@ static func _place_tee_and_cup(g: Dictionary) -> void:
 		cup = last.at(last.length + last.hw() - back, float(sp.narrow_v) * rng.randf_range(0.3, 0.8))
 	if g.has("diagonal"):
 		cup = last.b + last.d * 20.0 + last.n * rng.randf_range(-30.0, 30.0)
+	elif g.has("bowl"):
+		cup = last.b + last.n * rng.randf_range(-float(g.bowl) * 0.25, float(g.bowl) * 0.25)
 	elif g.has("open"):
 		var o: Rect2 = g.open
 		cup = last.b + last.n * rng.randf_range(-o.size.y * 0.3, o.size.y * 0.3)
