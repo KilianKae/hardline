@@ -38,11 +38,14 @@ enum Burn { WRONG, CUT, LEFT }
 enum Out { EMPTY, BROKE, CUT, LEFT, BEATEN }
 
 const LOBBY := 9.0
-const LOBBY_SOLO := 2.0
+const LOBBY_SOLO := 0.8
 const JOIN_EXTEND := 6.0
-const DEAL := 2.4
+const DEAL := 1.8
 const RESULTS := 11.0
-const FIRST_FLIP := 1.0
+const FIRST_FLIP := 0.7
+## The first game at a table: this flip (1-based) is a jack, so the first
+## slap comes within seconds of sitting down, not after a lucky run of cards.
+const FIRST_JACK_AT := 3
 const TEMPO_START := 1.15
 const TEMPO_END := 0.78
 const TEMPO_SUDDEN := 0.62
@@ -67,6 +70,9 @@ const LOCAL_COMP := 0.05
 ## an equal-skill human took 0 of 95 piles from three bots.
 const BOT_SEE := 0.125
 const MAX_SEATS := 8
+## People (not bots) a table takes in all: eight seated, the rest watch
+## until the next deal. Bots never count, since they give their seats up.
+const MAX_PEOPLE := MAX_SEATS + 4
 
 class Rec:
 	var id := 0
@@ -198,6 +204,13 @@ func add_local(id: int, pname: String, guest_names := PackedStringArray()) -> Ar
 	fill_bots()
 	return ids
 
+## Every bot plays at `skill` from now on (quick play's ladder between games).
+func set_bot_skill(skill: int) -> void:
+	bot_skill = skill
+	for r: Rec in players.values():
+		if r.bot:
+			r.brain = SlapBot.new(skill, r.id * 31 + rng.randi() % 1000)
+
 func fill_bots() -> void:
 	var have := 0
 	for r: Rec in players.values():
@@ -283,6 +296,13 @@ func remove_player(id: int) -> void:
 	if _running():
 		_check_end()
 
+func _people() -> int:
+	var n := 0
+	for r: Rec in players.values():
+		if not r.bot:
+			n += 1
+	return n
+
 func _on_hello(from: int, pname: String) -> void:
 	if players.has(from):
 		return
@@ -294,7 +314,8 @@ func _on_hello(from: int, pname: String) -> void:
 				remove_bot_id.call(r.id)
 				bcast.call([Proto.LEFT, r.id])
 				break
-	if players.size() >= MAX_SEATS + 4:
+	# Only people count: a bot seated in this game leaves at the next deal.
+	if _people() >= MAX_PEOPLE:
 		refuse.call(from, "The table is full")
 		return
 	accept.call(from)
@@ -636,6 +657,13 @@ func _deal() -> void:
 		if ra.bot != rb.bot:
 			return not ra.bot
 		return a < b)
+	# Bots that lose their seat to people leave the table, so they don't hold a place.
+	for id: int in ids.slice(MAX_SEATS):
+		var r: Rec = players[id]
+		if r.bot:
+			players.erase(id)
+			remove_bot_id.call(id)
+			bcast.call([Proto.LEFT, id])
 	ids = ids.slice(0, MAX_SEATS)
 	# A shuffled table, so the host is not always first to flip.
 	for i in range(ids.size() - 1, 0, -1):
@@ -676,6 +704,8 @@ func _deal() -> void:
 	last_flipper = -1
 	next_place = seats.size()
 	turn = rng.randi() % seats.size()
+	if match_no == 1 and FIRST_JACK_AT > 0:
+		_early_jack()
 	next_flip = INF
 	var counts: Array = []
 	for h: Array in hands:
@@ -686,6 +716,40 @@ func _deal() -> void:
 	left = DEAL
 	bcast.call([Proto.SL_SETUP, setup.duplicate(true)])
 	_send_flow()
+
+## Swaps a jack into the card that flips FIRST_JACK_AT-th (and no jack before
+## it), between hands, so every card is still dealt exactly once.
+func _early_jack() -> void:
+	var n := seats.size()
+	var at := []  # [seat, index in its hand] per flip, in order
+	var used := {}
+	for k in range(FIRST_JACK_AT):
+		var s := (turn + k) % n
+		at.append([s, int(used.get(s, 0))])
+		used[s] = int(used.get(s, 0)) + 1
+	var target: Array = at[FIRST_JACK_AT - 1]
+	if (hands[target[0]] as Array).size() <= int(target[1]):
+		return
+	# A jack from a place that does not flip in the first few cards.
+	for s in range(n):
+		var h: Array = hands[s]
+		for i in range(int(used.get(s, 0)), h.size()):
+			if SlapRules.rank(int(h[i])) == 11:
+				var th: Array = hands[target[0]]
+				var tmp: int = th[target[1]]
+				th[target[1]] = h[i]
+				h[i] = tmp
+				# An earlier flip that is a jack would steal the moment: move it back too.
+				for e in range(FIRST_JACK_AT - 1):
+					var es: Array = hands[at[e][0]]
+					if SlapRules.rank(int(es[at[e][1]])) == 11:
+						for j in range(es.size() - 1, int(used.get(at[e][0], 0)) - 1, -1):
+							if SlapRules.rank(int(es[j])) != 11:
+								var t2: int = es[j]
+								es[j] = es[at[e][1]]
+								es[at[e][1]] = t2
+								break
+				return
 
 func _finish() -> void:
 	var alive := _alive_seats()

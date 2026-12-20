@@ -17,6 +17,8 @@ var _pause_first: Button
 var _big := {}
 var _feed: Array = []
 var _results_t := 0.0
+## In a party: the results screen's way back (host: everyone to the party view).
+var _party_btn: Button
 
 func _ready() -> void:
 	layer = 5
@@ -26,6 +28,12 @@ func _ready() -> void:
 	canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(canvas)
 	_build_pause()
+	if Party.active():
+		# Mouse only (no focus): Space is the slap key and would press it. Esc / Start work too.
+		_party_btn = UiTheme.button(Party.leave_label("LEAVE GAME") + "  (ESC)", func() -> void: game.call("leave_game"), 300)
+		_party_btn.focus_mode = Control.FOCUS_NONE
+		_party_btn.visible = false
+		add_child(_party_btn)
 
 func rebuild() -> void:
 	canvas.queue_redraw()
@@ -58,6 +66,9 @@ func _process(delta: float) -> void:
 			keep.append(f)
 	_feed = keep
 	_results_t += delta
+	if _party_btn != null:
+		_party_btn.visible = int(game.phase) == SlapServer.Phase.RESULTS and _results_t >= 0.0
+		_party_btn.position = Vector2((canvas.size.x - _party_btn.size.x) * 0.5, canvas.size.y - 96.0)
 	canvas.queue_redraw()
 
 func _build_pause() -> void:
@@ -80,7 +91,7 @@ func _build_pause() -> void:
 			if s != null:
 				s.skip_lobby(), 300))
 	v.add_child(UiTheme.button("INVITE STEAM FRIENDS", func() -> void: Net.invite_friends(), 300))
-	v.add_child(UiTheme.button("LEAVE GAME", func() -> void: game.call("leave_game"), 300))
+	v.add_child(UiTheme.button(Party.leave_label("LEAVE GAME"), func() -> void: game.call("leave_game"), 300))
 
 func toggle_pause() -> void:
 	_pause.visible = not _pause.visible

@@ -12,6 +12,10 @@ const SHOOTER_MENU := "res://scenes/main.tscn"
 const Stepper = preload("res://scripts/ui/stepper.gd")
 const PAGES := ["home", "custom", "couch", "join", "howto"]
 const QUICK_WAIT := 1.2
+## SkillLadder's id for Slapline (the registry id).
+const QUICK_ID := "slap"
+## Bots quick play deals in (the game's QUICK_BOTS; the scene script has no class name).
+const QUICK_BOTS := 3
 const QUICK_JOIN_TIMEOUT := 5.0
 const PORT_TRIES := 10
 const ACCENT := Color("#ff4d6d")
@@ -177,6 +181,14 @@ func _build_left() -> Control:
 		Audio.flat("ui_click", -4.0)
 		_quick())
 	col.add_child(_play)
+	# The bot level quick play deals you in with (it adapts as you win and lose).
+	if not Party.active():
+		var lvl := UiTheme.label(SkillLadder.label(QUICK_ID), 16, Color(1, 1, 1, 0.85))
+		lvl.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
+		lvl.position.x -= 22
+		lvl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		lvl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_play.add_child(lvl)
 	var gap2 := Control.new()
 	gap2.custom_minimum_size.y = 8
 	col.add_child(gap2)
@@ -295,7 +307,9 @@ func _build_home() -> Control:
 	_home_list = VBoxContainer.new()
 	_home_list.add_theme_constant_override("separation", 6)
 	v.add_child(_home_list)
-	var note := UiTheme.label("PLAY joins one of these if it has a seat, otherwise it deals you in with %s." % bots_text(SlapConfig.bots).to_lower(), 14, UiTheme.MUTED)
+	var lvl_bots := SkillLadder.label(QUICK_ID).to_lower()  # "easy bots"
+	var deal_in := "%d %s" % [QUICK_BOTS, lvl_bots]
+	var note := UiTheme.label("PLAY joins one of these if it has a seat, otherwise it deals you in with %s (they get harder when you win, easier after two losses)." % deal_in, 14, UiTheme.MUTED)
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(note)
 	var wrap := VBoxContainer.new()
@@ -578,9 +592,10 @@ func _host_on_free_port() -> bool:
 	return false
 
 ## Hosts a LAN game on a free port (couch: the devices of the local players).
-func _host(couch: PackedStringArray) -> void:
+func _host(couch: PackedStringArray, quick := false) -> void:
 	_commit_name()
 	SlapConfig.couch = couch
+	SlapConfig.quick = quick and not Party.active()
 	if not _host_on_free_port():
 		SlapConfig.couch = PackedStringArray()
 		_set_status("Could not host: the ports are busy.", UiTheme.ACCENT)
@@ -629,7 +644,7 @@ func _quick_decide() -> void:
 
 func _host_quick() -> void:
 	_quick_joining = false
-	_host(PackedStringArray())
+	_host(PackedStringArray(), true)
 
 func _join_direct() -> void:
 	var text := _address_edit.text.strip_edges()

@@ -30,6 +30,9 @@ static var seed := 0
 static var human := -1
 ## The next table is hosted for others (HOST LAN / STEAM): a full lobby.
 static var open := false
+## This table is a QUICK PLAY game: its bots use SkillLadder's level, and a
+## solo game against them moves the ladder. Set by the menu, used once.
+static var quick := false
 ## Couch game on this machine: one slap key or pad per local player, P1 first.
 static var couch := PackedStringArray()
 static var wins := 0

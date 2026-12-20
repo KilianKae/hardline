@@ -1615,19 +1615,28 @@ your record, and **◂ HARDLINE** to go back.
   - A wrong slap puts a card of yours under the pile.
   - Run out of cards and you get one last chance: you're out as soon as anyone else takes a pile.
   - The last player holding cards wins.
+- **PLAY (quick play)** joins a table on your network with a seat, or deals you in with 3 bots
+  at the `SkillLadder` level shown on the button ("EASY BOTS" for a newcomer). A solo quick win
+  steps the bots up, two losses in a row step them down, and the rematch is dealt at the new
+  level. Custom, couch, LAN-with-people and party games never move the ladder.
 - **Rule sets** (CUSTOM GAME): **Classic** is jack, pair or sandwich. **Wild** adds tens (the top two
   add up to 10, ace = 1), runs (three in a row, up or down) and royals (a queen and a king together).
   **Jacks only** is the third set. The active rules are always on screen at the left, with example
   cards.
 - **Pace:**
   - A table hosted for others (HOST LAN, HOST STEAM, a party) waits 9 s in the lobby for friends
-    (and at least 6 s after anyone joins); solo and quick play deal after 2 s.
+    (and at least 6 s after anyone joins); solo and quick play deal after 0.8 s. The deal takes
+    1.8 s, and the first card flips 0.7 s later.
+  - The first game at a table always has a jack as its third card (`FIRST_JACK_AT`), so the first
+    slap comes about 7 s after clicking the start-screen card (measured: 6.9 s; it was 13.6 s).
   - The flip tempo speeds up from 1.15 s to 0.78 s a card over the round (3 minutes by default).
   - Then **sudden death** starts: cards come every 0.62 s, a wrong slap costs 2 cards, and every
     20 s the player with the fewest cards is cut.
   - Once only two are left, the cut is replaced by the **final slap**: the next pile taken wins the
     game, so a slap always decides it (bot games: 3-5.5 s of final slap on average).
   - Bot games last 2-4 minutes of play, or about 3.5-4.5 minutes with the lobby, deal and results.
+  - In a party, the results screen has **BACK TO THE PARTY** (mouse, or Esc / Start; it never
+    takes focus, since Space slaps), which takes everyone back to the party view.
   - Results show a podium (after a 1.6 s beat for the winning slap's callout) and each player's
     takes, wrong slaps, and best and average reaction. A rematch is dealt 11 s later, or the table
     goes back to the lobby if everyone else left.
@@ -1705,6 +1714,9 @@ $GODOT --path . -s res://tests/slap_look.gd -- --shot=test-output/slap_deck.png 
 $GODOT --path . -s res://tests/slap_look.gd -- --preview --shot=test-output/slap_preview.png   # the start-screen card picture
 $GODOT --path . --resolution 1600x900 -s res://tests/slap_couch_look.gd -- --port=24844   # COUCH GAME by real key and pad events; exit 1 on failure
 $GODOT --path . --resolution 1600x900 -s res://tests/slap_hub_look.gd   # the Slapline card on the start screen; exit 1 if its picture is missing
+$GODOT --path . --resolution 1280x720 --disable-vsync --max-fps 60 -s res://tests/slap_first_fun.gd -- --port=24846   # click the card -> first slappable card, timed
+$GODOT --headless --max-fps 60 --path . -s res://tests/slap_ladder_test.gd -- --bot --slap-minutes=1 --port=24843   # quick play moves SkillLadder once per game
+$GODOT --headless --path . -s res://tests/slap_party_results.gd -- --port=24845 --discovery-port=24849   # Esc on the results: back to the party view
 $GODOT --headless --max-fps 60 --path . -- --slap --host --slap-human=2 --slap-bots=3 --slap-skill=2 --slap-minutes=5 --port=24841 --quit-after=200   # fairness: human model vs equal bots
 $GODOT --headless --path . -s res://tests/party_test.gd -- --port=24847 --discovery-port=24848 --party-games=pitline,slap --party-clients=2
 ```
