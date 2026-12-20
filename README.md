@@ -185,6 +185,13 @@ reach players who already run Hardline until it has its own app id.
 
 ## Menus and Quick Play
 
+Every game's Quick Play may join a game someone else hosts on the same network. When it does (or
+a menu's JOIN does), a notice names whose game you are in for a few seconds, with "Esc: leave"
+(`Party._show_join_note`); the start screen's own JOIN shows none. Menu pages that may outgrow the
+1280x720 canvas (the default 1600x900 window) go in a `FitBox` (`scripts/ui/fit_box.gd`), which
+scales a page down (to 0.72 at most) instead of letting it run off an edge;
+`tests/menu_fit_test.gd` checks every page of every game menu and what a FitBox makes of it.
+
 Hardline's own menu (`scripts/ui/main_menu.gd`, the HARDLINE card) works with mouse, keyboard and gamepad (D-pad/stick
 to move, A/Enter to select, B/Esc to go back; left/right change a `‹ value ›` picker).
 
@@ -655,6 +662,8 @@ $GODOT --path . -s res://tests/arsenal_showcase.gd -- --perf --map=arena --port=
 # start each from its own menu), and the start screen by keyboard only (exit code 1 on failure;
 # windowed with --start-shots=<prefix> it saves four screenshots of a pad walk)
 $GODOT --headless --path . -s res://tests/party_test.gd -- --port=25410 --discovery-port=25419
+# Every game menu page on a 1600x900 window, as is and inside a FitBox (--fit-shots=<prefix>)
+$GODOT --path . --resolution 1600x900 -s res://tests/menu_fit_test.gd
 $GODOT --headless --path . -s res://tests/start_screen_test.gd -- --port=25450 --discovery-port=25459
 # A party to look at: a windowed host with three headless members (or --party-role=demo-client
 # --party-port=<host port> for a member's view)

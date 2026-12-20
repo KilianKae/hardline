@@ -75,6 +75,9 @@ var _since_send := 0.0
 var _hellos := {}
 ## The party (scripts/net/party.gd): a child node, `Party.get_party()`.
 var party: Node
+## Client: the name of the host joined last, from its LAN beacon or Steam
+## lobby ("" if unknown), for "You joined Mia's game".
+var join_host := ""
 
 func _ready() -> void:
 	process_priority = -100
@@ -131,6 +134,11 @@ func join_lan(address: String, port: int) -> Error:
 	if err != OK:
 		return err
 	_begin(Role.CLIENT, _wrap(t))
+	# Whose game this is, from its beacon (the list may be gone by WELCOME).
+	join_host = ""
+	for g: Dictionary in Lan.list():
+		if str(g.address) == address and int(g.port) == port:
+			join_host = str(g.name)
 	return OK
 
 func steam_available() -> bool:
@@ -155,6 +163,7 @@ func join_steam(lobby: int) -> Error:
 	if t.steam == null:
 		return ERR_UNAVAILABLE
 	_begin(Role.CLIENT, _wrap(t))
+	join_host = str(t.steam.call("getLobbyData", lobby, "host"))
 	return t.join(lobby)
 
 func invite_friends() -> void:
