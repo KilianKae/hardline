@@ -157,3 +157,91 @@ lost on screen, and colours collide." Problems found, and what was done:
     now hidden at the round's end.
   - Also found: a crash by the arena's edge still sat near the screen edge. The replay framing
     now has 150 px of slack.
+- 8 hard bots (autopilot host): rounds of 25.5, 25.5 and 31.6 s. The match ended 16-13 at a
+  target of 7. No script errors, and every client hash check passed.
+
+### Audit 2 (a fresh first-time player): 7/10
+
+"Steering feels good, the YOU markers are clear, the wins are loud and the loss lines tell you
+how close you were." What held it back, and what was done in cycle 3:
+
+1. **The sidebar's rule line was stale and cut off on the podium** ("MATCH POINT · 2 ahead,
+   or" clipped). It now says MATCH OVER at the end, the match-point line is shorter ("MATCH
+   POINT · lead by 2 (or 1 at N)"), and the line shrinks its font until it fits.
+2. **A leftover round plate showed through behind the couch podium.** Opening the podium now
+   clears callouts, pops, the feed and the banner.
+3. **The display font's lower-case "i" reads as an "l"** ("Gllnt", "Plxel"). Names on the
+   sidebar and the podium are upper case.
+4. **"+1 RIVAL OUT" popped, but the score stayed 0 until the round ended.** Each row now shows
+   its points so far this round ("+3") next to the score. They are banked when the round ends.
+5. **Long waits after you're out** (8 hard heads: a novice was out at 6 s, then watched for
+   27 s). A plate says "YOU'RE OUT · N still going". Once every person is out, the host runs
+   the round at double speed after 1.5 s, and the plate adds "ONLY BOTS LEFT: FAST FORWARD
+   ×2". Clients work this out from the roster.
+6. **"CLOSE SHAVE!" fired the moment you crashed and covered the YOU tag.** It now waits
+   0.45 s and shows only if you're still alive, and pops sit higher, above the tag.
+7. **Big banners covered the kill feed.** The feed keeps 3 lines.
+8. **Trails matched the wall** (blue on Midnight, green on Toxic). Walls and obstacles now have
+   a near-white core and small tick marks along the inside, so a wall never reads as a trail.
+   Not changed: red sits close to pink and blue close to cyan. That is the collection's shared
+   player palette (`Player.COLORS`), so it isn't Swerveline's to change.
+9. **The countdown plate hid the centre obstacle.** The countdown is now just the number on a
+   small see-through plate, and the steering hint moved to the bottom strip.
+10. **Couch names differed** between the board, the feed and the podium. They are P1 / P2
+    everywhere (`name_of`).
+11. **Normal and hard bots hit walls at 8-17 s.** They now see walls 1.3 s and 1.6 s ahead.
+12. **Smaller points:**
+    - The sidebar says "first to 7 (1 × 7 rivals) · by 2", and the quick-game note says "first
+      to 15 (5 per rival × 3)".
+    - Orb names in the feed match the field labels.
+    - The menu panels are opaque (0.97).
+
+## Cycle 3
+
+Screenshots:
+- `test-output/shots/c3_1.png`: the countdown with its number only, the hint at the bottom
+  and the ticked wall.
+- `c3_2.png`: CRASHED!, "YOU'RE OUT · 7 still going" and the live +1 per row.
+- `c3g_podium.png`: "you finished 8th · 18 points behind", MATCH OVER, upper-case names.
+- `c3c_3.png` and `c3c_podium.png`: couch, with "P1 3rd, 4 behind · P2 4th, 6 behind".
+
+The 8-head run (novice against 7 normal bots, target 1 per rival) ended 21-19 in round 4, with
+rounds of 13.8-27.1 s.
+
+### Final balance table (16 rounds per pairing, 4 heads, the model's spot rotating)
+
+`swerve_human_test --rounds=16`: 14 checks, 0 failed. Columns: the share of rounds won, the
+model's average life, points per round, time of the first crash, time to the first exciting
+thing (a crash, an orb or a squeeze), and round length.
+
+| model | bots | wins | life s | pts | 1st out s | 1st fun s | round s |
+|---|---|---|---|---|---|---|---|
+| novice keys | easy | 31% | 9.7 | 1.8 | 7.2 | 7.2 | 11.3 |
+| novice keys | normal | 0% | 8.6 | 0.2 | 8.1 | 6.5 | 15.5 |
+| novice keys | hard | 0% | 8.9 | 0.4 | 8.4 | 5.5 | 19.3 |
+| novice pad | easy | 44% | 9.4 | 1.8 | 6.6 | 6.1 | 11.5 |
+| novice pad | normal | 6% | 9.2 | 0.7 | 6.6 | 4.8 | 14.7 |
+| novice pad | hard | 0% | 9.6 | 0.4 | 9.5 | 4.2 | 21.2 |
+| casual keys | easy | 56% | 11.2 | 2.1 | 4.8 | 4.6 | 12.4 |
+| casual keys | normal | 19% | 12.2 | 1.1 | 8.8 | 5.5 | 18.3 |
+| casual keys | hard | 0% | 11.8 | 0.4 | 11.4 | 7.3 | 20.5 |
+| casual pad | easy | 38% | 12.0 | 1.9 | 5.3 | 5.1 | 13.1 |
+| casual pad | normal | 12% | 10.7 | 1.0 | 8.4 | 6.2 | 15.2 |
+| casual pad | hard | 25% | 14.1 | 1.3 | 10.2 | 5.8 | 19.9 |
+| expert keys | easy | 81% | 12.2 | 2.7 | 6.8 | 6.0 | 12.4 |
+| expert keys | normal | 19% | 12.5 | 1.2 | 6.7 | 4.9 | 15.7 |
+| expert keys | hard | 25% | 13.0 | 1.4 | 9.1 | 6.0 | 19.2 |
+| expert pad | easy | 69% | 10.9 | 2.2 | 7.0 | 5.0 | 12.4 |
+| expert pad | normal | 19% | 11.2 | 1.3 | 8.1 | 5.9 | 14.7 |
+| expert pad | hard | 19% | 13.3 | 0.8 | 8.1 | 4.1 | 22.5 |
+
+What it shows:
+- **Skill:** a novice gets 38% of rounds against easy bots (a fair share is 25%) and none
+  against hard ones. An expert wins 75% against easy bots and 19% / 22% against normal / hard.
+  A casual player wins 16% against normal bots.
+- **Keys and pad:** 26% vs 26% average win share.
+- **Bots:** rounds against easy bots run 11-13 s, against normal 15-18 s and against hard
+  19-23 s. The skills differ in how long the round survives, and in who wins it.
+- **Start spots:** wins per spot are [29, 39, 39, 21] of 128 rounds, with spawns rotated. That
+  is within the test's 20% spread.
+- **Pace:** something exciting happens within 4-7 s against easy bots.
