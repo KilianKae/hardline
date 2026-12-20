@@ -8,7 +8,7 @@ extends Control
 const GOLF := "res://scenes/golf.tscn"
 const SHOOTER_MENU := "res://scenes/main.tscn"
 const Stepper = preload("res://scripts/ui/stepper.gd")
-const PAGES := ["home", "custom", "join", "howto"]
+const PAGES := ["home", "custom", "couch", "join", "howto"]
 const QUICK_WAIT := 1.2
 const QUICK_JOIN_TIMEOUT := 5.0
 const PORT_TRIES := 10
@@ -94,6 +94,7 @@ func _build() -> void:
 	row.add_child(host)
 	_pages.home = _build_home()
 	_pages.custom = _build_custom()
+	_pages.couch = _build_couch()
 	_pages.join = _build_join()
 	_pages.howto = _build_howto()
 	for key: String in PAGES:
@@ -131,6 +132,7 @@ func _build_left() -> Control:
 	gap.custom_minimum_size.y = 8
 	col.add_child(gap)
 	col.add_child(_nav_button("CUSTOM GAME", "custom"))
+	col.add_child(_nav_button("COUCH GAME", "couch"))
 	col.add_child(_nav_button("JOIN GAME", "join"))
 	col.add_child(_nav_button("HOW TO PLAY", "howto"))
 	var spacer := Control.new()
@@ -232,7 +234,7 @@ func _stepper(opts: Array, current: int, cb: Callable) -> Stepper:
 	return s
 
 static func bots_text(n: int) -> String:
-	return "No bots (just you)" if n == 0 else ("1 bot" if n == 1 else "%d bots" % n)
+	return "No bots" if n == 0 else ("1 bot" if n == 1 else "%d bots" % n)
 
 func _bots_picker() -> Stepper:
 	var opts: Array = []
@@ -253,9 +255,9 @@ func _bots_picker() -> Stepper:
 func _sync_rules() -> void:
 	if _rules == null:
 		return
-	var c := GolfCourses.course(GolfConfig.course)
+	var what := "A new course every match" if GolfConfig.course == "gen" else str(GolfCourses.course(GolfConfig.course).name)
 	_rules.text = "%s  ·  %s  ·  %s bots.  (CUSTOM GAME changes these.)" % [
-		c.name, "quick 3 holes" if GolfConfig.quick else "9 holes", SKILLS[clampi(GolfConfig.skill, 0, 2)].to_lower()]
+		what, "quick 3 holes" if GolfConfig.quick else "9 holes", SKILLS[clampi(GolfConfig.skill, 0, 2)].to_lower()]
 
 # --- Pages --------------------------------------------------------------------------------
 
@@ -283,9 +285,14 @@ func _build_home() -> Control:
 	_rules.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	who.add_child(_rules)
 	_sync_rules()
-	var best9 := GolfConfig.best(GolfConfig.course)
-	if best9 > 0:
-		who.add_child(UiTheme.label("Your best round here: %d" % best9, 14, Color("#ffd24a")))
+	if GolfConfig.course == "gen":
+		var bg := GolfConfig.best("gen_quick" if GolfConfig.quick else "gen")
+		if bg > 0:
+			who.add_child(UiTheme.label("Your best on a new course: %s" % GolfConfig.to_par_text(bg - 1000), 14, Color("#ffd24a")))
+	else:
+		var best9 := GolfConfig.best(GolfConfig.course + ("_quick" if GolfConfig.quick else ""))
+		if best9 > 0:
+			who.add_child(UiTheme.label("Your best round here: %d" % best9, 14, Color("#ffd24a")))
 	top.add_child(who)
 	v.add_child(top)
 	v.add_child(UiTheme.section("PUTTLINE GAMES ON YOUR NETWORK"))
@@ -298,6 +305,7 @@ func _build_home() -> Control:
 		"Too fast over the cup and it rattles out. Firm is good, but not that firm.",
 		"Once more than half the field is down, the clock drops to 20 seconds. Don't dawdle.",
 		"The big wheel needs real pace. Too soft and it rolls you straight back.",
+		"Every match lays out a new course. The hole names give a hint: a Drawbridge has gates, a Wormhole has a pipe.",
 		"A ball that rests on its last stroke is picked up: strokes + 2, at most the limit + 1.",
 	]
 	var tip := UiTheme.label("TIP  ·  " + str(tips[randi() % tips.size()]), 14, Color("#9aa3b3"))
@@ -311,10 +319,16 @@ func _build_custom() -> Control:
 	v.add_child(_row("Bots", _bots_picker()))
 	v.add_child(_row("Bot skill", _stepper(SKILLS, clampi(GolfConfig.skill, 0, 2), func(i: int) -> void: GolfConfig.skill = i)))
 	v.add_child(_row("Match", _stepper(["9 holes", "Quick: 3 holes"], 1 if GolfConfig.quick else 0, func(i: int) -> void: GolfConfig.quick = i == 1)))
+	var choices := GolfConfig.course_choices()
 	var names: Array = []
-	for cid: String in GolfCourses.ORDER:
-		names.append(GolfCourses.course(cid).name)
-	v.add_child(_row("Course", _stepper(names, maxi(0, GolfCourses.ORDER.find(GolfConfig.course)), func(i: int) -> void: GolfConfig.course = GolfCourses.ORDER[i])))
+	var at := 0
+	for i in range(choices.size()):
+		names.append(choices[i][1])
+		if choices[i][0] == GolfConfig.course:
+			at = i
+	v.add_child(_row("Course", _stepper(names, at, func(i: int) -> void:
+		GolfConfig.course = str(choices[i][0])
+		_sync_course_notes())))
 	_port_edit = LineEdit.new()
 	_port_edit.text = str(Settings.port)
 	_port_edit.custom_minimum_size = Vector2(230, 40)
@@ -324,11 +338,63 @@ func _build_custom() -> Control:
 	buttons.add_child(_button("HOST LAN GAME", _host_custom_lan, 200, true))
 	buttons.add_child(_button("HOST STEAM LOBBY", _host_steam, 200))
 	v.add_child(buttons)
-	var c := GolfCourses.course(GolfConfig.course)
-	var notes := UiTheme.label("%s: %s Up to 8 golfers." % [c.name, c.blurb], 14, UiTheme.MUTED)
-	notes.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	v.add_child(notes)
+	_course_notes = UiTheme.label("", 14, UiTheme.MUTED)
+	_course_notes.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(_course_notes)
+	_sync_course_notes()
 	return f[0]
+
+var _course_notes: Label
+
+func _sync_course_notes() -> void:
+	if _course_notes == null:
+		return
+	if GolfConfig.course == "gen":
+		_course_notes.text = "New every match: the host lays out a fresh course each match (pier, neon, dunes, frost or ruins), every hole test-played by bots and set to a fair par. Up to 8 golfers."
+	else:
+		var c := GolfCourses.course(GolfConfig.course)
+		_course_notes.text = "%s: %s The same nine hand-made holes every time. Up to 8 golfers." % [c.name, c.blurb]
+	_sync_rules()
+
+var _couch_step: Stepper
+var _couch_info: Label
+
+func _build_couch() -> Control:
+	var f := _page_frame("COUCH GAME", "2-4 golfers at this screen, all putting at once on the one table: no split screen. P1 has the mouse and W A S D; the others take the arrow keys, I J K L or a gamepad each. Friends on your network can still join, and bots fill the rest.")
+	var v: VBoxContainer = f[1]
+	_couch_step = _stepper(["2 golfers", "3 golfers", "4 golfers"], 0, func(_i: int) -> void: _sync_couch())
+	v.add_child(_row("At this screen", _couch_step))
+	v.add_child(_row("Bots", _bots_picker()))
+	_couch_info = UiTheme.label("", 15, UiTheme.TEXT)
+	_couch_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(_couch_info)
+	v.add_child(_button("START COUCH GAME", _start_couch, 260, true))
+	_sync_couch()
+	return f[0]
+
+static func couch_devices(n: int) -> PackedStringArray:
+	var out := PackedStringArray(["keys_a", "keys_b"])
+	for p: int in Input.get_connected_joypads():
+		out.append("pad:%d" % p)
+	out.append("keys_c")
+	return out.slice(0, clampi(n, 2, 4))
+
+func _sync_couch() -> void:
+	if _couch_info == null:
+		return
+	var lines: Array = []
+	var devs := couch_devices(_couch_step.index + 2)
+	for i in range(devs.size()):
+		lines.append("P%d  ·  %s  ·  %s" % [i + 1, GolfSeat.device_name(devs[i]), GolfSeat.device_help(devs[i])])
+	_couch_info.text = "\n".join(lines)
+
+func _start_couch() -> void:
+	_commit_name()
+	GolfConfig.save()
+	GolfConfig.couch = couch_devices(_couch_step.index + 2)
+	if not _host_on_free_port():
+		GolfConfig.couch = PackedStringArray()
+		_set_status("Could not start: the ports are busy.", UiTheme.ACCENT)
 
 func _build_join() -> Control:
 	var f := _page_frame("JOIN GAME", "Puttline games hosted on your network show up here. Or type the host's address.")
@@ -373,6 +439,8 @@ func _build_howto() -> Control:
 		"EVERYONE PUTTS AT ONCE on the same hole. Putt whenever your ball has stopped; balls bounce off each other, so a rival's ball can be a backstop, or knock yours away.",
 		"Each hole has a PAR, a STROKE LIMIT and a CLOCK. Not in the cup when your strokes or the clock run out: strokes + 2, at most the limit + 1. Once more than half are down, the clock drops to 20 s.",
 		"WATER: +1 stroke and back to where you putted from (free if another ball knocked you in). SAND slows you right down. ARROWS on the felt show which way a ramp pulls.",
+		"COUCH GAME: 2-4 golfers at one screen, all on the same table: mouse and W A S D, the arrow keys, I J K L, or a gamepad each.",
+		"EVERY MATCH IS A NEW COURSE, laid out and test-played while you warm up on the practice green. The hand-made Sunset Pier is under CUSTOM GAME > Course.",
 		"PINWHEELS and TIDE GATES move on a beat: wait for the gap. PIPES carry you under the water. KICKERS jump the lagoon if you hit them hard. The BIG WHEEL needs real pace.",
 		"THE CUP: a ball that rolls over it gently drops in; too fast and it rattles out. Fewest strokes over the course wins.",
 	]
@@ -467,6 +535,7 @@ func _host_auto() -> void:
 func _quick_game() -> void:
 	if _busy or _quick_pending:
 		return
+	GolfConfig.couch = PackedStringArray()
 	_commit_name()
 	if Lan.is_listening() and Lan.listen_age() < QUICK_WAIT and _best_open().is_empty():
 		_quick_pending = true
@@ -496,6 +565,7 @@ func _host_quick() -> void:
 		_set_status("Could not host: the ports are busy.", UiTheme.ACCENT)
 
 func _host_custom_lan() -> void:
+	GolfConfig.couch = PackedStringArray()
 	_commit_name()
 	var port := _port_edit.text.strip_edges().to_int()
 	if port <= 0 or port > 65535:
@@ -507,6 +577,7 @@ func _host_custom_lan() -> void:
 		_set_status("Port %d is busy. Try another port." % port, UiTheme.ACCENT)
 
 func _host_steam() -> void:
+	GolfConfig.couch = PackedStringArray()
 	_commit_name()
 	if Net.host_steam() != OK:
 		_set_status("Steam is not available (is Steam running?)", UiTheme.ACCENT)
@@ -528,6 +599,7 @@ func _join_direct() -> void:
 	_join_address(address, port, "Connecting to %s:%d…" % [address, port])
 
 func _join_address(address: String, port: int, text: String) -> void:
+	GolfConfig.couch = PackedStringArray()
 	_commit_name()
 	if Net.join_lan(address, port) != OK:
 		_quick_joining = false

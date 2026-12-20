@@ -13,17 +13,33 @@ extends Node2D
 ## Two layers: the static hole (redrawn only on a new hole) under the live
 ## layer (every frame).
 
-const FELT := Color("#2f9e52")
-const FELT_DARK := Color("#237c40")
-const RAIL := Color("#f3ead8")
-const RAIL_EDGE := Color("#b6a88a")
-const DECK := Color("#8b5e3c")
-const DECK_LINE := Color("#6e4a2f")
-const SAND := Color("#ead7a4")
-const LAGOON := Color("#2aa3c8")
-const BAY := Color("#0f4a5c")
+## The course's palette (GolfGen.THEMES; use_theme sets it).
+static var FELT := Color("#2f9e52")
+static var FELT_DARK := Color("#237c40")
+static var RAIL := Color("#f3ead8")
+static var RAIL_EDGE := Color("#b6a88a")
+static var DECK := Color("#8b5e3c")
+static var DECK_LINE := Color("#6e4a2f")
+static var SAND := Color("#ead7a4")
+static var LAGOON := Color("#2aa3c8")
+static var BAY := Color("#0f4a5c")
 const SHADOW := Color(0, 0, 0, 0.28)
-const BLOCK := Color("#c98b52")
+static var BLOCK := Color("#c98b52")
+static var theme := "pier"
+
+static func use_theme(id: String) -> void:
+	var t: Dictionary = GolfGen.THEMES.get(id, GolfGen.THEMES.pier)
+	theme = id if GolfGen.THEMES.has(id) else "pier"
+	FELT = Color(str(t.felt))
+	FELT_DARK = Color(str(t.felt_dark))
+	RAIL = Color(str(t.rail))
+	RAIL_EDGE = Color(str(t.rail_edge))
+	DECK = Color(str(t.deck))
+	DECK_LINE = Color(str(t.deck_line))
+	SAND = Color(str(t.sand))
+	LAGOON = Color(str(t.lagoon))
+	BAY = Color(str(t.bay))
+	BLOCK = Color(str(t.block))
 const BLADE_A := Color("#ff6b5a")
 const BLADE_B := Color("#ffd166")
 const GATE_A := Color("#3f7fd9")
@@ -256,7 +272,7 @@ class StaticLayer extends Node2D:
 		for p in view._static.specks:
 			draw_circle(p, 1.2, GolfView.SAND.darkened(0.22))
 		for poly: PackedVector2Array in water:
-			draw_colored_polygon(poly, Color("#1c7f9f"))
+			draw_colored_polygon(poly, GolfView.LAGOON.darkened(0.25))
 			for q in Geometry2D.offset_polygon(poly, -4.0, Geometry2D.JOIN_ROUND):
 				draw_colored_polygon(q, GolfView.LAGOON)
 			draw_polyline(_closed(poly), Color(1, 1, 1, 0.35), 2.0, true)
@@ -289,9 +305,10 @@ class StaticLayer extends Node2D:
 				draw_circle(p, GolfHole.RAIL_R - 0.5, GolfView.RAIL)
 		for p: Array in h.posts:
 			draw_circle(p[0] + GolfView.SH, float(p[1]), GolfView.SHADOW)
-			draw_circle(p[0], float(p[1]), Color("#d9cdb3"))
-			draw_circle(p[0], float(p[1]) * 0.72, GolfView.RAIL)
-			draw_circle(p[0] - Vector2(3, 3), float(p[1]) * 0.3, Color(1, 1, 1, 0.6))
+			# A rail post, not a ball: flat cap, a bolt in the middle, no shine.
+			draw_circle(p[0], float(p[1]), GolfView.RAIL_EDGE)
+			draw_circle(p[0], float(p[1]) * 0.78, GolfView.RAIL)
+			draw_circle(p[0], float(p[1]) * 0.3, GolfView.RAIL_EDGE)
 		for p: Array in h.bumpers:
 			var r := float(p[1])
 			draw_circle(p[0] + GolfView.SH, r, GolfView.SHADOW)
@@ -404,7 +421,7 @@ class LiveLayer extends Node2D:
 		# Aim lines (others) under the balls.
 		for r: Array in rows:
 			var id := int(r[0])
-			if int(r[3]) != GolfPhysics.State.REST or g.is_me(id):
+			if int(r[3]) != GolfPhysics.State.REST or g.is_local(id):
 				continue
 			if not (g.phase == GolfServer.Phase.PLAY or g.phase == GolfServer.Phase.WARMUP):
 				continue
@@ -417,6 +434,10 @@ class LiveLayer extends Node2D:
 		var me: Array = g.my_row()
 		if not me.is_empty() and g.can_putt():
 			_guide(me[1], g.aim, g.power, g.charging, g.color_of(Net.local_id), h)
+		for s: GolfSeat in g.seats:
+			var sr := s.my_row()
+			if not sr.is_empty() and s.can_putt():
+				_guide(sr[1], s.aim, s.power, s.charging, g.color_of(s.id), h)
 		# The big wheel (back half), balls, the wheel's front.
 		for lp: GolfHole.Loop in h.loops:
 			_wheel(lp, false)
@@ -426,7 +447,7 @@ class LiveLayer extends Node2D:
 			var id := int(r[0])
 			if st == GolfPhysics.State.SUNK or st == GolfPhysics.State.OUT or st == GolfPhysics.State.WATER or st == GolfPhysics.State.TUNNEL:
 				continue
-			_ball(r[1], float(r[2]), g.color_of(id), g.is_me(id), st)
+			_ball(r[1], float(r[2]), g.color_of(id), g.is_local(id), st)
 			drawn[id] = true
 			v.last_pos[id] = r[1]
 		for lp: GolfHole.Loop in h.loops:
@@ -445,14 +466,15 @@ class LiveLayer extends Node2D:
 				continue
 			var st := int(r[3])
 			var p: Vector2 = r[1] - Vector2(0, float(r[2]))
-			var mine: bool = g.is_me(id)
+			var mine: bool = g.is_local(id)
 			if mine:
 				var bob := sin(v._t * 5.0) * 2.0
 				var tip := p + Vector2(0, -20 + bob)
 				draw_colored_polygon(PackedVector2Array([tip, tip + Vector2(-7, -10), tip + Vector2(7, -10)]), Color.WHITE)
 				if st == GolfPhysics.State.REST:
-					draw_string_outline(font, p + Vector2(-40, -33 + bob), "YOU", HORIZONTAL_ALIGNMENT_CENTER, 80, 13, 4, Color(0, 0, 0, 0.6))
-					draw_string(font, p + Vector2(-40, -33 + bob), "YOU", HORIZONTAL_ALIGNMENT_CENTER, 80, 13, Color.WHITE)
+					var tag: String = g.local_tag(id)
+					draw_string_outline(font, p + Vector2(-40, -33 + bob), tag, HORIZONTAL_ALIGNMENT_CENTER, 80, 13, 4, Color(0, 0, 0, 0.6))
+					draw_string(font, p + Vector2(-40, -33 + bob), tag, HORIZONTAL_ALIGNMENT_CENTER, 80, 13, Color.WHITE if g.is_me(id) else g.color_of(id).lightened(0.5))
 			elif st == GolfPhysics.State.REST:
 				# Names only where they read: not on the crowded tee (the board has them),
 				# not over another ball or another name.

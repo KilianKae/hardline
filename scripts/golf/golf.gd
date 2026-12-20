@@ -25,9 +25,16 @@ var view: GolfView
 var hud: GolfHud
 ## id -> {name, color, bot, scores: PackedInt32Array}
 var roster := {}
-var course_id := "pier"
-var hole_ids: Array = []
+## The match's holes (the host's own plan on the host, rebuilt from the
+## wire on clients).
+var plan: GolfPlan = GolfPlan.classic("pier", false)
+## Warm-up on the practice green.
+var practice := false
 var hole_no := -1
+var _hole_key := ""
+## Holes whose geometry hash matched / did not match the host's.
+var geo_ok := 0
+var geo_bad := 0
 var hole: GolfHole
 var field: GolfField
 var phase := GolfServer.Phase.WARMUP
@@ -70,6 +77,8 @@ var _sink_order := 0
 func _ready() -> void:
 	Settings.last_game = "golf"
 	GolfConfig.ensure()
+	if GolfConfig.human != "":
+		_hands = GolfHands.new(self, GolfConfig.human, GolfConfig.hands)
 	if not Net.active():
 		Net.host_lan(Settings.port)
 	add_child(GolfView.Bay.new())
@@ -86,8 +95,17 @@ func _ready() -> void:
 	if Net.is_host():
 		server = GolfServer.new(self)
 		Lan.game_tag = "golf"
-		Lan.game_map = GolfCourses.course(server.course_id).name + (" (quick)" if server.quick else "")
+		Lan.game_map = server.plan.title() + (" (quick)" if server.plan.quick else "")
 		server.add_local(Net.local_id, Settings.player_name)
+		if GolfConfig.couch.size() >= 2:
+			couch = GolfConfig.couch.duplicate()
+			for i in range(1, couch.size()):
+				var gid := server.add_guest("Player %d" % (i + 1))
+				if gid != 0:
+					var seat := GolfSeat.new(self, gid, couch[i], i)
+					seats.append(seat)
+					if GolfConfig.human != "" and GolfSeat.KEYS.has(couch[i]):
+						_seat_hands.append(GolfHands.new(self, GolfConfig.human, "keys", seat))
 		_on_setup(server.setup())
 		phase = server.phase
 		phase_left = server.left
@@ -97,6 +115,9 @@ func _ready() -> void:
 	print("[golf] %s" % ("hosting" if Net.is_host() else "joined"))
 
 func _exit_tree() -> void:
+	GolfConfig.couch = PackedStringArray()
+	if server != null:
+		server.close()
 	Lan.game_tag = ""
 	Lan.game_map = ""
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -117,6 +138,23 @@ func name_of(id: int) -> String:
 func is_me(id: int) -> bool:
 	return id == Net.local_id
 
+## Me or a couch guest at this screen.
+func is_local(id: int) -> bool:
+	return id == Net.local_id or seat_of(id) != null
+
+func seat_of(id: int) -> GolfSeat:
+	for s: GolfSeat in seats:
+		if s.id == id:
+			return s
+	return null
+
+## What the marker over a local ball says.
+func local_tag(id: int) -> String:
+	if seats.is_empty():
+		return "YOU"
+	var s := seat_of(id)
+	return "P%d" % (s.slot + 1 if s != null else 1)
+
 func my_row() -> Array:
 	for r: Array in rows:
 		if int(r[0]) == Net.local_id:
@@ -134,9 +172,9 @@ func total_of(id: int) -> int:
 func to_par_of(id: int) -> int:
 	var scores: PackedInt32Array = (roster.get(id, {}) as Dictionary).get("scores", PackedInt32Array())
 	var d := 0
-	for i in range(mini(scores.size(), hole_ids.size())):
+	for i in range(mini(scores.size(), plan.count)):
 		if scores[i] > 0:
-			d += scores[i] - int(GolfCourses.HOLES[hole_ids[i]].par)
+			d += scores[i] - plan.par(i)
 	return d
 
 # --- View ---------------------------------------------------------------------------------
@@ -164,15 +202,26 @@ func to_world(p: Vector2) -> Vector2:
 	return view.transform.affine_inverse() * p
 
 func _load_hole(n: int) -> void:
-	if n == hole_no and hole != null:
+	var key := "%s/%d/%s/%d" % [plan.mode, plan.seed, plan.course, -1 if practice else n]
+	if key == _hole_key and hole != null:
 		return
-	hole_no = n
 	if server != null:
 		hole = server.sim.hole
 		field = server.field
-	else:
-		hole = GolfCourses.build(str(hole_ids[clampi(n, 0, hole_ids.size() - 1)]))
+	elif practice:
+		hole = GolfServer._practice_green()
 		field = GolfField.new(hole)
+	else:
+		var built := plan.build(clampi(n, 0, plan.count - 1))
+		if built == null:
+			return  # not laid out yet; the next setup brings it
+		hole = built
+		field = GolfField.new(hole)
+	_hole_key = key
+	hole_no = n
+	if not practice:
+		_check_geometry(n)
+	GolfView.use_theme(plan.theme_id())
 	view.set_hole(hole)
 	_was_rest = false
 	_sink_order = 0
@@ -220,6 +269,10 @@ func _process(delta: float) -> void:
 				_play_event(ev)
 			_pending.clear()
 	_aim_input(delta)
+	for h: GolfHands in _seat_hands:
+		h.tick(delta)
+	for s: GolfSeat in seats:
+		s.tick(delta)
 	view.shake = maxf(0.0, view.shake - delta * 3.0)
 	_place_view()
 
@@ -280,6 +333,8 @@ func can_putt() -> bool:
 	return true
 
 func _aim_input(delta: float) -> void:
+	if _hands != null:
+		_hands.tick(delta)
 	var r := my_row()
 	var ok := can_putt()
 	if ok and not _was_rest:
@@ -291,7 +346,9 @@ func _aim_input(delta: float) -> void:
 		power = 0.0 if not charging else power
 		return
 	var ball: Vector2 = r[1]
-	if Settings.bot:
+	if _hands != null:
+		pass  # the human model's keys are read below like anyone's
+	elif Settings.bot:
 		_autopilot(delta)
 		return
 	# Mouse: point at where you want it to go.
@@ -306,12 +363,14 @@ func _aim_input(delta: float) -> void:
 			aim = (w - ball).angle()
 	# Keys and pad: turn (Shift / the right stick for fine aim).
 	var turn := 0.0
-	if Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT):
+	var arrows := not GolfSeat.owns_key(couch, KEY_LEFT)
+	if Input.is_physical_key_pressed(KEY_A) or (arrows and Input.is_physical_key_pressed(KEY_LEFT)):
 		turn -= 1.0
-	if Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT):
+	if Input.is_physical_key_pressed(KEY_D) or (arrows and Input.is_physical_key_pressed(KEY_RIGHT)):
 		turn += 1.0
 	var fine := Input.is_physical_key_pressed(KEY_SHIFT)
-	for p in Input.get_connected_joypads():
+	# On the couch the pads are the guests'.
+	for p in (Input.get_connected_joypads() if couch.is_empty() else []):
 		var st := Vector2(Input.get_joy_axis(p, JOY_AXIS_LEFT_X), Input.get_joy_axis(p, JOY_AXIS_LEFT_Y))
 		if st.length() > 0.45:
 			aim = lerp_angle(aim, st.angle(), minf(1.0, delta * 10.0))
@@ -404,6 +463,11 @@ func _autopilot(delta: float) -> void:
 		_send_aim(delta)
 
 var _mirror: GolfSim
+var _hands: GolfHands
+## Couch guests at this screen (host only), and the devices they hold.
+var seats: Array = []
+var couch := PackedStringArray()
+var _seat_hands: Array = []
 
 func _mirror_sim() -> GolfSim:
 	if server != null:
@@ -444,6 +508,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			charge_cancel()
 		return
 	var key := event as InputEventKey
+	if key != null and GolfSeat.owns_key(couch, key.physical_keycode):
+		return
+	if not couch.is_empty() and (event is InputEventJoypadButton or event is InputEventJoypadMotion):
+		return
 	if key != null and not key.echo:
 		if key.physical_keycode in [KEY_SPACE, KEY_W, KEY_UP]:
 			if key.pressed:
@@ -512,12 +580,28 @@ func _on_setup(s: Dictionary) -> void:
 		roster[id] = {"name": str(row[1]), "color": int(row[2]), "bot": bool(row[3]), "scores": row[4] as PackedInt32Array}
 		if not had.has(id) and not bool(row[3]) and id != Net.local_id and not had.is_empty():
 			hud.feed("%s joined" % str(row[1]), color_of(id))
-	course_id = str(s.get("course", course_id))
-	hole_ids = Array(s.get("holes", PackedStringArray(hole_ids)) as PackedStringArray)
+	if server != null:
+		plan = server.plan
+	elif s.has("plan"):
+		plan = GolfPlan.from_wire(s.plan)
+	practice = bool(s.get("practice", false))
 	match_no = int(s.get("match", match_no))
 	hurried = bool(s.get("hurried", false))
-	if not hole_ids.is_empty():
-		_load_hole(int(s.get("hole", 0)))
+	_load_hole(int(s.get("hole", 0)))
+
+## The hole built here against the host's fingerprint of it.
+func _check_geometry(n: int) -> void:
+	var e := plan.entry(n)
+	if not e.has("hash"):
+		return
+	var mine := GolfJudge.geo_hash(hole)
+	if mine == int(e.hash):
+		geo_ok += 1
+		print("[golf-geo] seed %d v%d hole %d %s: hash %x matches the host" % [plan.seed, plan.version, n + 1, hole.name, mine])
+	else:
+		geo_bad += 1
+		push_warning("[golf-geo] seed %d v%d hole %d: hash %x, host has %x" % [plan.seed, plan.version, n + 1, mine, int(e.hash)])
+		print("[golf-geo] seed %d v%d hole %d %s: hash %x MISMATCH (host %x)" % [plan.seed, plan.version, n + 1, hole.name, mine, int(e.hash)])
 
 func _on_flow(p: int, left: float, hurry: bool) -> void:
 	var old := phase
@@ -680,9 +764,15 @@ func _record_round() -> void:
 		return
 	for r: Array in results:
 		if int(r[0]) == Net.local_id:
-			var key := course_id + ("_quick" if hole_ids.size() < 9 else "")
-			if GolfConfig.record(key, int(r[4])):
-				hud.feed("New best round on this course: %d" % int(r[4]), Color("#ffd24a"))
+			if plan.is_generated():
+				# Courses change every match: the record is the best score against par.
+				var gkey := "gen" + ("_quick" if plan.quick else "")
+				if GolfConfig.record(gkey, int(r[5]) + 1000):
+					hud.feed("New best round against par: %s" % GolfConfig.to_par_text(int(r[5])), Color("#ffd24a"))
+			else:
+				var key := plan.course + ("_quick" if plan.quick else "")
+				if GolfConfig.record(key, int(r[4])):
+					hud.feed("New best round on this course: %d" % int(r[4]), Color("#ffd24a"))
 
 func _on_peer_gone(id: int) -> void:
 	if server != null:
@@ -701,8 +791,15 @@ func leave_game() -> void:
 
 func _quit_summary() -> void:
 	Settings.quit_after = 0.0
-	print("[golf-summary] id %d phase %d hole %d snaps %d events %d sunk_seen %d shots_sent %d roster %d dropped %d fps %d" % [
-		Net.local_id, phase, hole_no + 1, _snaps_seen, _events_seen, _sunk_seen, _shots_sent, roster.size(), Net.dropped_messages, Engine.get_frames_per_second()])
+	print("[golf-summary] id %d phase %d hole %d snaps %d events %d sunk_seen %d shots_sent %d roster %d dropped %d fps %d geo_ok %d geo_bad %d course %s seed %d" % [
+		Net.local_id, phase, hole_no + 1, _snaps_seen, _events_seen, _sunk_seen, _shots_sent, roster.size(), Net.dropped_messages, Engine.get_frames_per_second(),
+		geo_ok, geo_bad, plan.mode, plan.seed])
 	if server != null:
 		print("[golf-host-summary] " + server.summary())
+	if _hands != null:
+		var mine: PackedInt32Array = (roster.get(Net.local_id, {}) as Dictionary).get("scores", PackedInt32Array())
+		print("[golf-human] %s scores %s to_par %s" % [_hands.summary(), Array(mine), GolfConfig.to_par_text(to_par_of(Net.local_id))])
+	for h: GolfHands in _seat_hands:
+		var sc: PackedInt32Array = (roster.get(h.seat.id, {}) as Dictionary).get("scores", PackedInt32Array())
+		print("[golf-human] %s scores %s to_par %s" % [h.summary(), Array(sc), GolfConfig.to_par_text(to_par_of(h.seat.id))])
 	Audio.quit_game()
