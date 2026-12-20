@@ -1485,11 +1485,6 @@ HOST LAN GAME / HOST STEAM LOBBY), COUCH PARTY, JOIN GAME, HOW TO PLAY, your rec
   - A faint ghost shows where your block will land.
   - A steady block that starts sliding or tipping glows red (`F_SLIP`, flag 64), so you can see
     a collapse coming.
-- **Calling it:** while someone else pulls, press W / ↑ (▲) for "IT STANDS" or S / ↓ (▼) for
-  "IT FALLS", once a turn until the block is out. A right "stands" is worth 1 call point and a
-  right "falls" 3 (`CALL_STANDS`, `CALL_FALLS` in `pull.gd`). It's a side game kept on your own
-  machine (no messages, no effect on the match); the tally shows in the prompt and under the
-  final podium. Passes and time-outs don't count. Not in pass-the-pad games.
 - **Bots** (easy, normal, hard) read the tower's surface with rays and score each spot and turn.
   They favour low, flat, well-supported placements and keep the whole tower's centre of mass over
   the plinth. A shape cast checks the best spots, so no block snags on a neighbour's edge.
@@ -1502,6 +1497,14 @@ HOST LAN GAME / HOST STEAM LOBBY), COUCH PARTY, JOIN GAME, HOW TO PLAY, your rec
   touches a key no longer stacks a column that beats easy bots. Head to head with one easy bot
   dealt the same blocks, an idle player won 7 of 80 races (before: 6 of 16), and the novice
   model 24 of 80 (before: 4 of 16). Against three easy bots with hexes, idle won 2 rounds of 34.
+- **Callouts** sit in a column beside your tower, on the side with more room, and never over
+  the tower or the ribbon. At most two show at once (`StackLocal.MAX_CALLOUTS`), and the newest
+  replaces the oldest. Each one is a headline with its explanation on the same solid plate
+  ("HEX READY: RUSH" / "press E: drops a rival's next 3 pieces fast"). HEX READY comes down as
+  soon as the hex is sent. HOLD ON is also a plate in that column. Rival panes show OUT, HOLD
+  and their place as a small tab under the name, and your own pane gets a band only once your
+  round is over (OUT says how many towers are still standing). Each callout is logged as
+  `[stack-callout] <seconds since launch> P<n> <text>`, to match screenshots to callouts.
 - **Couch party:** 2-4 builders in a split screen, each with a big pane, next-piece box and hex
   meter. Rivals show as small panes on the right.
 - **Flow:** a warm-up (3 s alone, 12 s when others can join) with a practice tower that keeps
