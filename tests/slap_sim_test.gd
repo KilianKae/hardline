@@ -20,6 +20,7 @@ func _initialize() -> void:
 	_sudden_death()
 	_hidden_cards()
 	_left_alone()
+	_steam_ids()
 	var games := 12
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--games="):
@@ -381,6 +382,43 @@ func _left_alone() -> void:
 	run(s, SlapServer.RESULTS + 0.2)
 	check(s.phase == SlapServer.Phase.LOBBY, "alone after results: back to the lobby, no game of one")
 	check(s.full_state(1).has("results"), "a welcome carries the podium field")
+
+func _steam_ids() -> void:
+	# Steam peer ids are 64-bit: they survive the wire and the server's arrays.
+	var steam := 76561198012345678
+	var s := table(["local", "bot", "bot"], {"skill": 1, "minutes": 1})
+	s._join(steam, "Steamer", false).rtt = 0.06
+	run(s, 6.0)
+	check(s.seats.has(steam), "a 64-bit id takes a seat")
+	var me := seat_of(s, steam)
+	# It slaps every card it sees, right or wrong, until the game ends.
+	var slapped := 0
+	while s.stats.games < 1 and t < 600.0:
+		var flip := s.flip_no
+		run(s, 0.3)
+		me = seat_of(s, steam)
+		if s._running() and s.flip_no == flip and me >= 0 and me < s.out.size() and not s.out[me]:
+			s.slap(steam, flip, t - 0.05)
+			slapped += 1
+	check(slapped > 10 and s.stats.games == 1, "the 64-bit player played a whole game (%d slaps)" % slapped)
+	var seen := 0
+	for m: Array in sent:
+		var back: Variant = Proto.decode(Proto.encode(m))
+		check(back is Array and Proto.valid(back) and back == m, "message %d survives encoding" % int(m[0]))
+		if int(m[0]) == Proto.SL_SETUP and ((back[1] as Dictionary)["seats"] as Array).has(steam):
+			seen += 1
+		if int(m[0]) == Proto.SL_RESULTS:
+			for row: Array in back[1]:
+				if int(row[0]) == steam:
+					seen += 1
+	check(seen >= 2, "the 64-bit id arrives intact in the setup and the results")
+	var st: Variant = Proto.decode(Proto.encode([Proto.WELCOME, s.full_state(steam)]))
+	var w: Dictionary = st[1]
+	check((w["table"]["seats"] as Array).has(steam) and int(w["you"]) == steam, "a welcome keeps the 64-bit id")
+	var in_roster := false
+	for row: Array in w["roster"]:
+		in_roster = in_roster or int(row[0]) == steam
+	check(in_roster, "the welcome roster keeps the 64-bit id")
 
 func _hidden_cards() -> void:
 	# Nothing a peer receives carries a face-down card's value.

@@ -483,6 +483,10 @@ func _draw_seat(s: int) -> void:
 		var pulse := 0.5 + 0.5 * sin(_t * 9.0)
 		draw_circle(p, 64.0 + 4.0 * pulse, Color(col, 0.16 + 0.1 * pulse))
 		draw_arc(p, 64.0 + 4.0 * pulse, 0.0, TAU, 48, Color(col, 0.75), 3.0, true)
+		if int(game.flip) - int(game.deal_flip) < 12:
+			# Early in a game, say what the glow means.
+			draw_string_outline(_bold, p + Vector2(-40, -70), "NEXT", HORIZONTAL_ALIGNMENT_CENTER, 80, 13, 4, Color(0, 0, 0, 0.7))
+			draw_string(_bold, p + Vector2(-40, -70), "NEXT", HORIZONTAL_ALIGNMENT_CENTER, 80, 13, col.lightened(0.3))
 	if fl != 0.0:
 		var fc := col if fl > 0.0 else UiTheme.ACCENT
 		draw_circle(p, 70.0, Color(fc, absf(fl) * 0.35))

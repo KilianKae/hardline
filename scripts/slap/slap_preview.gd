@@ -24,6 +24,13 @@ func _ready() -> void:
 	_hand = load("res://assets/slap/hand.svg")
 	_back = load("res://assets/slap/card_back.svg")
 
+func _process(delta: float) -> void:
+	# Added by the hub's card as its child: play fast while the card is hovered.
+	var card := get_parent() as GamePreview
+	if card != null:
+		hot = card.hot
+	super(delta)
+
 func _face(c: int) -> Texture2D:
 	if not _faces.has(c):
 		_faces[c] = load("res://assets/slap/card_%d.svg" % c)
@@ -81,7 +88,7 @@ func _draw() -> void:
 			var word := str(SlapRules.NAMES[int(rd[1])]) + "!"
 			var fs := int(s.y * 0.26 * pop)
 			var col: Color = SlapRules.COLORS[int(rd[1])]
-			var base := Vector2(-s.x * 0.12, s.y * 0.2 + fs * 0.36)
+			var base := Vector2(-s.x * 0.12, s.y * 0.27 + fs * 0.36)
 			draw_string_outline(_font, base, word, HORIZONTAL_ALIGNMENT_CENTER, s.x, fs, 6, Color(0, 0, 0, 0.85))
 			draw_string(_font, base, word, HORIZONTAL_ALIGNMENT_CENTER, s.x, fs, col)
 	draw_rect(Rect2(0, s.y - 14, s.x, 14), Color(0, 0, 0, 0.18))

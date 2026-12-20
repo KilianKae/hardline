@@ -451,7 +451,7 @@ func _build_howto() -> Control:
 	flow.add_child(_example([6, 20], "NOT A PAIR", "7 then 8 is close, not a pair", UiTheme.MUTED))
 	v.add_child(flow)
 	for line: String in [
-		"SLAP with Space, Enter, a click or a pad's A. The first good slap takes the whole pile. A wrong slap puts a card of yours under the pile.",
+		"Nobody plays a card: each stack flips on its own, in turn (the glowing ring marks who is NEXT). You only SLAP, with Space, Enter, a click or a pad's A. The first good slap takes the whole pile. A wrong slap puts a card of yours under the pile.",
 		"Out of cards? You can still slap your way back in until someone else takes a pile. The last player holding cards wins.",
 		"When the clock runs out, SUDDEN DEATH: faster cards, wrong slaps cost two, the smallest stack is cut every 20 s. With two left, the FINAL SLAP: the next pile wins it all.",
 		"Wild rules add TENS (top two make 10), RUNS (three in a row) and ROYALS (king and queen). The table always lists the rules in play.",
