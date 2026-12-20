@@ -78,6 +78,8 @@ func _ready() -> void:
 	layer.add_child(hud)
 	hud.set_anchors_preset(Control.PRESET_FULL_RECT)
 	Audio.play_music("dice_loop")
+	if DiceConfig.human >= 0:
+		add_child(DiceHuman.new(self, DiceConfig.human))
 	Input.mouse_mode = Input.MOUSE_MODE_HIDDEN if Pad.using_pad else Input.MOUSE_MODE_VISIBLE
 	Net.message.connect(_on_message)
 	Net.bot_message.connect(_on_bot_message)
@@ -89,7 +91,7 @@ func _ready() -> void:
 		server = DiceServer.new(self)
 		var names := PackedStringArray()
 		for i in range(1, DiceConfig.hotseat):
-			names.append("Player %d" % (i + 1))
+			names.append(DiceConfig.guest_name(i + 1))
 		var ids: Array = server.add_local(Net.local_id, Settings.player_name, names)
 		for id: int in ids:
 			locals.append(id)
@@ -177,6 +179,10 @@ func _take_state(st: Dictionary) -> void:
 	rules = st.get("rules", rules)
 	phase = int(st.get("phase", 0)) as DiceServer.Phase
 	phase_left = float(st.get("left", 0.0))
+	if phase != DiceServer.Phase.RESULTS:
+		# The rematch's state comes before its flow: close the podium here too,
+		# or Enter / A keeps meaning "continue" all through the next match.
+		hud.hide_results()
 	round_no = int(st.get("round", 0))
 	match_no = int(st.get("match", 1))
 	speed = float(st.get("speed", 1.0))
@@ -202,6 +208,14 @@ func _take_seats(rows: Array) -> void:
 		seats.append({"id": int(row[0]), "name": str(row[1]), "color_i": int(row[2]),
 			"color": Player.COLORS[clampi(int(row[2]), 0, Player.COLORS.size() - 1)], "bot": bool(row[3]),
 			"count": int(row[4]), "out": bool(row[5]), "place": int(row[6]), "wins": int(row[7])})
+	# A state that arrives mid-reveal already has the loser's new count: hold
+	# it back until the table shows the die go.
+	if phase == DiceServer.Phase.REVEAL and not reveal.is_empty() and not _reveal_applied:
+		var s := seat_of(int(reveal.loser))
+		if not s.is_empty():
+			s.count = int(reveal.loser_count) - int(reveal.change)
+			s.out = false
+			s.place = 0
 	if server != null:
 		_sync_bots()
 
@@ -281,9 +295,10 @@ func _on_flow(p: int, left: float, rnd: int, spd: float) -> void:
 	phase_left = left
 	round_no = rnd
 	speed = spd
+	if phase != DiceServer.Phase.RESULTS:
+		hud.hide_results()
 	if phase == DiceServer.Phase.WAIT and old == DiceServer.Phase.RESULTS:
 		reveal = {}
-		hud.hide_results()
 	if phase == DiceServer.Phase.BID and old != DiceServer.Phase.BID:
 		view.set_thinking(turn)
 	hud.phase_changed(old)
@@ -341,9 +356,15 @@ func _on_turn(rnd: int, id: int, left: float) -> void:
 			p = brain.estimate(id, dice.get(id, PackedInt32Array()), total_dice() - (dice.get(id, PackedInt32Array()) as PackedInt32Array).size(), bid_q, bid_f, history, wild())
 		b.think = brain.think_time(p)
 	if Settings.bot and is_local(id):
-		_autopilot_think = randf_range(0.6, 1.4)
+		_autopilot_think = DiceConfig.think * randf_range(0.6, 1.4)
 
 var _autopilot_think := -1.0
+## The reveal's die change has reached the plates.
+var _reveal_applied := false
+## Table time of the match so far (shaking, bidding, reveals: not the
+## warm-up or the podium), at real speed.
+var _match_clock := 0.0
+var _match_round0 := 0
 
 func _on_bid(rnd: int, id: int, q: int, f: int) -> void:
 	if rnd != round_no:
@@ -362,6 +383,7 @@ func _on_bid(rnd: int, id: int, q: int, f: int) -> void:
 func _on_reveal(rv: Dictionary) -> void:
 	_reveals_seen += 1
 	reveal = rv
+	_reveal_applied = false
 	speed = float(rv.get("speed", speed))
 	peeking = false
 	view.set_thinking(0)
@@ -395,17 +417,19 @@ func _on_view_event(kind: String, data: Dictionary) -> void:
 		"lose":
 			Audio.flat("dice_out" if bool(data.out) else "dice_lose", -3.0)
 			hud.die_lost(int(data.id), bool(data.out))
+			_reveal_applied = true
 			var s := seat_of(int(data.id))
 			if not s.is_empty():
-				s.count = maxi(0, int(s.count) - 1)
+				s.count = int(reveal.get("loser_count", maxi(0, int(s.count) - 1)))
 				s.out = int(s.count) == 0
 				if s.out:
 					s.place = int(reveal.get("place", 0))
 		"gain":
 			Audio.flat("dice_gain", -3.0)
+			_reveal_applied = true
 			var s := seat_of(int(data.id))
 			if not s.is_empty():
-				s.count = int(s.count) + 1
+				s.count = int(reveal.get("loser_count", int(s.count) + 1))
 
 # --- Moves ---------------------------------------------------------------------------
 
@@ -553,6 +577,8 @@ func _process(delta: float) -> void:
 	phase_left = maxf(0.0, phase_left - delta * (DiceConfig.speed if slow else r))
 	if phase == DiceServer.Phase.BID:
 		turn_left = maxf(0.0, turn_left - delta * r)
+	if not slow:
+		_match_clock += delta * DiceConfig.speed  # real minutes (a bots-only finish runs faster)
 	if server != null:
 		server.tick(delta)
 		for id: int in bots:
@@ -584,6 +610,11 @@ func _autopilot() -> void:
 
 ## DiceServer: a match ended (tests can stop after n of them).
 func match_finished(n: int) -> void:
+	var rounds := int(round_no) - _match_round0
+	print("[dice-match] match %d: %d players, %d rounds, %.1f min at the table (%.0f s a round)" % [n, seats.size(), rounds,
+		_match_clock / 60.0, _match_clock / maxf(1.0, rounds)])
+	_match_clock = 0.0
+	_match_round0 = int(round_no)
 	if DiceConfig.matches > 0 and n >= DiceConfig.matches:
 		_quit_matches = n
 		get_tree().create_timer(1.5).timeout.connect(_quit_summary)

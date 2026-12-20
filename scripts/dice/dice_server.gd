@@ -80,6 +80,7 @@ var _auto: DiceBot
 var _out_order: Array[int] = []
 var matches_done := 0
 var rounds_done := 0
+var _match_round0 := 0
 var bad_moves := 0
 
 func _init(g: Object, seed_value := 0, p_net: Object = null) -> void:
@@ -91,7 +92,7 @@ func _init(g: Object, seed_value := 0, p_net: Object = null) -> void:
 		_rng.randomize()
 	_auto = DiceBot.new(0, _rng.randi() | 1)
 	DiceConfig.ensure()
-	rules = {"wild": DiceConfig.wild, "exact": DiceConfig.exact, "start": DiceConfig.start_dice, "skill": DiceConfig.skill}
+	rules = {"wild": DiceConfig.wild, "exact": DiceConfig.exact, "start": DiceConfig.dice_for(1), "skill": DiceConfig.skill}
 	left = _wait_time()
 
 func _wait_time() -> float:
@@ -126,7 +127,14 @@ func fill_bots() -> void:
 	var used := {}
 	for r: Rec in players.values():
 		used[r.name] = true
-	while have < DiceConfig.bots and players.size() < MAX_PLAYERS:
+	# The table seats this machine's players plus the bots asked for; a
+	# network player who took a bot's seat and left gets it back to a bot.
+	var mine := 0
+	for r: Rec in players.values():
+		if r.id == net.local_id or r.guest:
+			mine += 1
+	var target := mini(MAX_PLAYERS, mine + DiceConfig.bots)
+	while players.size() < target:
 		var id: int = net.free_bot_id()
 		net.add_bot(id)
 		var nm := DiceBot.bot_name(_rng.randi())
@@ -171,8 +179,8 @@ func _assign_color(rec: Rec) -> void:
 func _on_hello(from: int, pname: String) -> void:
 	if players.has(from):
 		return
-	var bot := _bot_to_replace()
-	if bot == null and players.size() >= MAX_PLAYERS:
+	var bot := _bot_to_replace() if phase != Phase.RESULTS else null
+	if bot == null and players.size() >= MAX_PLAYERS and (phase != Phase.RESULTS or not _any_bot()):
 		net.refuse(from, "The table is full")
 		return
 	net.accept(from)
@@ -184,6 +192,12 @@ func _on_hello(from: int, pname: String) -> void:
 	if phase == Phase.WAIT:
 		left = maxf(left, JOIN_EXTEND)
 		_send_flow()
+
+func _any_bot() -> bool:
+	for r: Rec in players.values():
+		if r.bot:
+			return true
+	return false
 
 ## A bot whose seat a newcomer takes: one still in the match (with the most
 ## dice), or any bot while the table waits.
@@ -212,6 +226,10 @@ func _take_over(bot: Rec, id: int, pname: String) -> void:
 	rec.count = bot.count
 	rec.out = bot.out
 	rec.place = bot.place
+	rec.wins = bot.wins
+	rec.bids = bot.bids
+	rec.good_calls = bot.good_calls
+	rec.caught = bot.caught
 	players.erase(bot.id)
 	net.remove_bot(bot.id)
 	players[id] = rec
@@ -241,7 +259,7 @@ func remove_player(id: int) -> void:
 	var rec: Rec = players.get(id)
 	if rec == null:
 		return
-	if seats.has(id) and not rec.out and not rec.bot and players.size() <= MAX_PLAYERS \
+	if seats.has(id) and not rec.out and not rec.bot \
 			and (phase == Phase.ROLL or phase == Phase.BID or phase == Phase.REVEAL):
 		_bot_takes_seat(rec)
 		return
@@ -251,8 +269,8 @@ func remove_player(id: int) -> void:
 	_out_order.erase(id)
 	print("[dice-host] %s left" % rec.name)
 	if not was_seated or rec.out or phase == Phase.WAIT or phase == Phase.RESULTS:
-		if phase == Phase.WAIT and not rec.bot:
-			fill_bots()  # the seat they took from a bot goes back to one
+		if (phase == Phase.WAIT or phase == Phase.RESULTS) and not rec.bot:
+			fill_bots()  # the seat they took from a bot goes back to one (at the podium: for the rematch)
 		_sync_all()
 		return
 	if _alive().size() < 2:
@@ -481,6 +499,8 @@ func _auto_move() -> void:
 		return
 	if not r.bot:
 		r.away = true
+	if Settings.quit_after > 0.0:
+		print("[dice-host] %s ran out of time (round %d)" % [r.name, round_no])
 	net.broadcast([Proto.D_NOTE, NOTE_TIMEOUT, r.id, r.name])
 	var d := _auto.decide(r.id, r.dice, total_dice(), bid_q, bid_f, history, wild(), false)
 	if str(d.kind) == "bid" and DiceRules.is_raise(int(d.q), int(d.f), bid_q, bid_f, wild(), total_dice()):
@@ -494,6 +514,8 @@ func _auto_move() -> void:
 func _start_match() -> void:
 	_out_order.clear()
 	results = []
+	rules.start = DiceConfig.dice_for(seats.size())
+	_match_round0 = rounds_done
 	for id: int in seats:
 		var r: Rec = players[id]
 		r.count = int(rules.start)
@@ -546,9 +568,11 @@ func _reveal(caller: int, kind: int) -> void:
 	if kind == DiceRules.Call.EXACT:
 		loser = caller
 		if n == bid_q:
-			change = 1 if c.count < int(rules.start) else 0
-		if n == bid_q:
 			c.good_calls += 1
+			if c.count < int(rules.start):
+				change = 1  # dead right: a die back
+			else:
+				loser = bidder  # already at full dice: the bidder pays one instead
 	else:
 		if n < bid_q:
 			loser = bidder
@@ -577,7 +601,7 @@ func _reveal(caller: int, kind: int) -> void:
 	if Settings.bot or OS.is_debug_build():
 		print("[dice-host] round %d: %s called %s on %s's %s, %d on the table -> %s %s" % [round_no, c.name,
 			"SPOT ON" if kind == DiceRules.Call.EXACT else "LIAR", b.name, DiceRules.bid_text(bid_q, bid_f), n,
-			l.name, ("gains a die" if change > 0 else ("keeps its dice" if change == 0 else ("is out" if out_now else "loses a die")))])
+			l.name, ("gains a die" if change > 0 else ("is out" if out_now else "loses a die"))])
 
 func _finish_match() -> void:
 	phase = Phase.RESULTS
@@ -606,7 +630,7 @@ func _finish_match() -> void:
 	net.broadcast([Proto.D_RESULTS, results, match_no])
 	_send_flow()
 	var top: Rec = ranked[0] if not ranked.is_empty() else null
-	print("[dice-host] match %d over after %d rounds: %s wins" % [match_no, rounds_done, top.name if top != null else "nobody"])
+	print("[dice-host] match %d over after %d rounds: %s wins" % [match_no, rounds_done - _match_round0, top.name if top != null else "nobody"])
 	if game != null and game.has_method("match_finished"):
 		game.call("match_finished", matches_done)
 
@@ -616,7 +640,13 @@ func _rematch() -> void:
 	for r: Rec in players.values():
 		if not r.seated:
 			if seats.size() >= MAX_PLAYERS:
-				var gone := _bot_to_replace()
+				# A bot stands up for the watcher (any seated bot: after a
+				# match most of them are out).
+				var gone: Rec = null
+				for sid: int in seats:
+					if (players[sid] as Rec).bot:
+						gone = players[sid]
+						break
 				if gone == null:
 					continue
 				players.erase(gone.id)

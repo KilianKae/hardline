@@ -1352,22 +1352,30 @@ LAN, direct IP or a Steam lobby. Open it from Hardline's main menu (**BLUFFLINE*
 QUICK GAME, CUSTOM GAME, PASS THE PAD, JOIN GAME, HOW TO PLAY and **◂ HARDLINE** to go back.
 
 - **Rules** (the traditional public-domain ones, in `dice_rules.gd`): everyone shakes 5 dice under
-  a leather cup and peeks at their own. In turn, players bid on how many dice on the *whole table*
+  a leather cup and peeks at their own (4 each at a table of 7-8, see below). In turn, players bid on how many dice on the *whole table*
   show a face ("four 5s"). Each bid must be more dice, or the same number on a higher face. Instead
   of raising you can call **LIAR**. The cups lift and the dice are counted one by one. If there are
   at least as many as bid, the caller loses a die; otherwise the bidder does. A player with no
   dice left is out, and the last cup with dice under it wins the match. The loser of a challenge
   opens the next round.
 - **Options:** **SPOT ON** (on by default) lets you call that the bid is exactly right. If it is,
-  you win a die back (up to the starting count); if not, you lose one. **1s wild** (off by
-  default) counts 1s as every face, and nobody may bid on 1s. You can also start with 2-5 dice for
-  shorter matches.
+  you win a die back; if you are already at full dice, the bidder pays a die instead, so a right
+  call always costs someone. If it is off by any number, you lose a die. **1s wild** (off by
+  default) counts 1s as every face, and nobody may bid on 1s. **Dice each:** auto (the default:
+  5, or 4 at a table of 7-8), or 5, 4, 3 or 2 for shorter matches.
+- **Reading the table:** the bid in the middle always spells itself out ("at least 3 fives under
+  ALL the cups", the dice in play, and a blue "1s WILD" pill when they are). A line over the
+  picker says what raising, LIAR and SPOT ON mean; on the opening bid it says how to guess. The
+  verdict says who called what and why someone pays ("Hettie called LIAR and was wrong: loses a
+  die", "only 2 fives on the table, the bid was 4"). HOW TO PLAY covers SPOT ON, wild 1s and a
+  rule of thumb (one die in six shows any face).
 - **Table:** cups shake and slam in turn. Your own dice tumble onto the felt, then your cup tips
   back so you can see them. Bots wobble their cups while they think. At the reveal, the cups are
   laid on their side, and the count runs from the bidder around the table: real faces first, then
   wilds, slower near the bid. The last die before the bid gets a pause. Then comes the verdict
   (THE BID HOLDS / CAUGHT BLUFFING / SPOT ON!). The losing die flies off the table, a won die drops
-  in, and a player who is out has their cup toppled. Each seat's plate shows its name, how many
+  in, and a player who is out has their cup knocked over on its side (mouth away from the camera,
+its colour band dark). Each seat's plate shows its name, how many
   dice are left, a ★ per match won, its last bid and its turn clock. The left panel holds the
   round's bid history, and quick emotes appear as bubbles over the cups.
 - **Bid picker:** it opens on the smallest legal raise on the face you hold most of. Change the
@@ -1381,11 +1389,16 @@ QUICK GAME, CUSTOM GAME, PASS THE PAD, JOIN GAME, HOW TO PLAY and **◂ HARDLINE
   hard beats easy about 73% of the time and normal beats easy about 68%.
 - **Pass the pad:** 2-6 players share one screen and controller. When it is your turn the screen
   goes dark ("hand the pad to X"); press A to peek, then bid. Your dice hide again when the turn
-  passes. Bots and network friends can fill the other seats.
+  passes. Each player types a name on the PASS THE PAD page (kept in `user://dice.cfg`; blank
+  ones are "Player 2" and so on). Bots and network friends can fill the other seats; in a party
+  the menu refuses a pass-the-pad count that would push the table past 8.
 - **Arcade pacing:** a 10 s warm-up (2 s solo) where friends sit down, about 2.4 s of shaking, a
   40 s turn clock (8 s once a player has timed out and been marked away; an easy-bot move is played
   for them), the reveal, a 14 s podium, and a quick rematch. When every human is out, the bots
-  finish the match at 2.5× speed.
+  finish the match at 2.5× speed. A round takes about 22 s with a person thinking ~6 s a move.
+  Measured (real minutes at the table, with the `--dice-think=6` autopilot): QUICK GAME, which is
+  you plus 5 bots, 11-12 min; 8 players with auto dice 10-12 min (14 min with 5 dice each); 4
+  players about 6 min. A quicker player who is knocked out early sees 8-9 min.
 
 **Controls:** ←/→ (A/D) change the face, ↑/↓ (W/S) the count, Enter/Space bid, L or C calls LIAR, E or
 X calls SPOT ON, 1-6 send emotes, Esc pauses. On a pad: the D-pad or left stick moves the picker, A
@@ -1398,10 +1411,16 @@ die and sends each player only their own dice (D_ROLL), per recipient. Everyone 
 counts until D_REVEAL lifts the cups for all. Every client checks the states it receives for
 leaks. Bids and calls are numbered by round, and the host refuses any that are late, out of turn
 or not a raise. A joiner takes a bot's seat, dice and all, even mid-round, or else waits as a
-spectator until the next match. A player who leaves mid-round has the round re-rolled. Bots and
+spectator until the next match; during the podium a joiner watches and sits down for the
+rematch. A network player who leaves mid-match hands their seat, dice and all, to a new bot, so the
+round goes on; one who leaves the warm-up gets their seat refilled by one bot. In a party, the
+menu's QUICK GAME starts Bluffline for the whole party and Cancel never ends the party. Bots and
 pass-the-pad guests are host-owned ids. Messages 220-237 are in `scripts/net/proto.gd` (PROTOCOL
-14). A WELCOME with game `dice` routes a joining peer to the Bluffline scene. The LAN beacon
+15; no layout changed in round 2). A WELCOME with game `dice` routes a joining peer to the Bluffline scene. The LAN beacon
 advertises `dice`. Options are kept in `user://dice.cfg`.
+
+The start-screen card is `scripts/dice/dice_preview.gd`: three cups shake, a bid, LIAR!, the cups lift
+and the matching dice glow (any game entry can name a `preview` script; `game_preview.gd` loads it).
 
 Sounds and music come from `python3 tools/gen_dice_audio.py` (`assets/sfx/dice_*.wav`,
 `assets/music/dice_loop.wav`, `assets/music/dice_menu_loop.wav`). The die meshes, pip atlas, felt,
@@ -1410,7 +1429,10 @@ wood, leather and brass are generated at runtime in `dice_art.gd`.
 Tests (keep to ports 24830-24849):
 
 ```sh
-$GODOT --headless --path . -s res://tests/dice_rules_test.gd          # rules, timeline, 2-8 player bot matches, forged moves, privacy, skill, seat takeover; exit 1 on failure
+$GODOT --headless --path . -s res://tests/dice_rules_test.gd          # rules, timeline, 2-8 player bot matches, forged moves, privacy, skill, seat takeover, round-2 rules; exit 1 on failure
+$GODOT --headless --path . -s res://tests/dice_balance_test.gd -- --balance   # a model of a person vs easy/normal/hard bots, 80 matches each: average place, win rate
+$GODOT --headless --path . -- --dice --host --port=24832 --dice-human=1 --dice-bots=4 --dice-skill=1 --dice-speed=8 --dice-matches=4 --quit-after=420
+$GODOT --headless --path . -- --dice --host --bot --port=24833 --dice-bots=7 --dice-speed=8 --dice-think=6 --dice-matches=2 --quit-after=400
 $GODOT --headless --path . -- --dice --host --bot --port=24830 --dice-bots=3 --dice-speed=6 --quit-after=60
 $GODOT --headless --path . -- --dice --host --bot --port=24840 --dice-bots=2 --dice-speed=3 --quit-after=70 &
 $GODOT --headless --path . -- --dice --join=127.0.0.1 --port=24840 --bot --quit-after=62
@@ -1420,12 +1442,18 @@ $GODOT --path . --resolution 1600x900 -- --dice --menu-page=home|custom|hotseat|
 ```
 
 Bluffline switches: `--dice` (open Bluffline), `--dice-bots=<0..7>`, `--dice-skill=<0..2>`,
-`--dice-start=<1..5>` (dice each), `--dice-wild` / `--dice-no-wild`, `--dice-exact` /
+`--dice-start=<0..5>` (dice each, 0 = auto), `--dice-wild` / `--dice-no-wild`, `--dice-exact` /
 `--dice-no-exact`, `--dice-hotseat=<2..6>` (pass-the-pad players), `--dice-warmup=<s>`,
 `--dice-speed=<x>` (everything faster, for tests), `--dice-matches=<n>` (quit after n matches).
-With `--bot`, the local player plays itself with a hard bot's brain. `--quit-after` prints
+`--dice-think=<s>` (seconds the `--bot` autopilot sits on a move: 6 is a person's pace),
+`--dice-human=<0..2>` (a model of a newcomer, a casual or a sharp player plays the local seat with
+real key presses at human reaction times; it prints `[dice-human] … place N of M`). Every match
+prints `[dice-match]` (players, rounds, real minutes at the table). With `--bot`, the local
+player plays itself with a hard bot's brain. `--quit-after` prints
 `[dice-summary]` (states, rolls, bids, reveals, own moves, `leaks` and `dropped`, which should stay
-0) and, on the host, `[dice-host-summary]` (`bad moves` should stay 0).
+0) and, on the host, `[dice-host-summary]` (`bad moves` should stay 0). Round-2 playtest notes:
+`docs/playtest/dice.md`.
+
 ## Slapline (card slapping)
 
 A real-time card-slapping game in the Slapjack / Egyptian Ratscrew family for 2-8 players. Play it
