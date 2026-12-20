@@ -28,6 +28,8 @@ var _t := 0.0
 var _refresh_in := 0.0
 var _quit_armed := 0.0
 var _name_edit: LineEdit
+## "Who's playing?" (scripts/ui/name_prompt.gd): first launch, then N / Select.
+var _name_prompt: NamePrompt
 var _sub: Label
 
 # Party panel.
@@ -93,6 +95,8 @@ func _ready() -> void:
 	var lobby := _party.take_launch_lobby()
 	if lobby != 0 and not _party.in_party():
 		_party.join_steam(lobby)
+	elif _should_ask_name():
+		_open_name(true)
 
 func _exit_tree() -> void:
 	Lan.listen(false)
@@ -135,6 +139,7 @@ func _build() -> void:
 	_name_edit.custom_minimum_size = Vector2(180, 40)
 	# Click to rename: arrows / pad never land in a text box they can't type in.
 	_name_edit.focus_mode = Control.FOCUS_CLICK
+	_name_edit.tooltip_text = "Click to rename, or press N / Select"
 	_name_edit.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_name_edit.text_submitted.connect(func(_t2: String) -> void:
 		_commit_name()
@@ -184,6 +189,9 @@ func _build() -> void:
 
 	_build_overlay()
 	_build_friends()
+	_name_prompt = NamePrompt.new()
+	add_child(_name_prompt)
+	_name_prompt.done.connect(_on_name_done)
 
 func _card(g: Dictionary) -> Button:
 	var c := Color(str(g.color))
@@ -365,7 +373,8 @@ func _build_party() -> Control:
 	gap.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_solo_box.add_child(gap)
 	_solo_box.add_child(UiTheme.section("HOW A PARTY WORKS"))
-	var steps := ["Start a party: Steam friends get an invite, LAN friends see it above.",
+	var steps := ["Start a party: Steam friends get an invite, LAN friends see it above." if Net.steam_available()
+		else "Start a party: friends on your network see it above, or join by IP.",
 		"The host picks a game; everyone can suggest one and say ready.",
 		"START moves everyone in. Leaving brings the whole party back here."]
 	for i in range(steps.size()):
@@ -579,6 +588,45 @@ func _commit_name() -> void:
 		Settings.save()
 	_name_edit.text = Settings.player_name
 
+## First launch: ask for a name while it is still the rolled PlayerNNN (once:
+## a skip is remembered too). Never in automated runs unless `--name-prompt`.
+static var _asked_this_launch := false
+
+func _should_ask_name() -> bool:
+	if _asked_this_launch:
+		return false
+	_asked_this_launch = true
+	if OS.get_cmdline_user_args().has("--name-prompt"):
+		return true
+	if Settings.automated() or _party.in_party() or not NamePrompt.is_default(Settings.player_name):
+		return false
+	var cfg := ConfigFile.new()
+	cfg.load(CFG)
+	return not bool(cfg.get_value("start", "name_asked", false))
+
+func _open_name(first: bool) -> void:
+	if _party.in_party():
+		_party.notice = "Leave the party to change your name"
+		_sync_party()
+		return
+	_name_prompt.open(first)
+
+func _on_name_done(n: String, picked: bool) -> void:
+	if not Settings.automated():
+		var cfg := ConfigFile.new()
+		cfg.load(CFG)
+		cfg.set_value("start", "name_asked", true)
+		cfg.save(CFG)
+	if picked and n != Settings.player_name:
+		Settings.player_name = n
+		Settings.save()
+		_party.notice = "Playing as %s" % n
+	elif not picked and NamePrompt.is_default(Settings.player_name):
+		_party.notice = "Playing as %s  ·  N / Select: change name" % Settings.player_name
+	_name_edit.text = Settings.player_name
+	_sync_party()
+	_focus_last()
+
 func _toggle_friends() -> void:
 	_friends.visible = not _friends.visible
 	if _friends.visible:
@@ -717,7 +765,7 @@ func _sync_party() -> void:
 	elif on:
 		_hints.text = "Enter / A: suggest   ·   X: ready   ·   Y: friends   ·   Esc / B twice: leave party"
 	else:
-		_hints.text = "Arrows / stick: choose   ·   Enter / A: play   ·   Y: invite friends   ·   Esc / B twice: quit"
+		_hints.text = "Arrows / stick: choose   ·   Enter / A: play   ·   Y: invite friends   ·   N / Select: name   ·   Esc / B twice: quit"
 	_notice.text = _party.notice
 	for id: String in _cards:
 		var cta: Label = _cards[id].cta
@@ -937,6 +985,8 @@ func _first_button(n: Node) -> Button:
 # --- Input and per frame ------------------------------------------------------------
 
 func _unhandled_input(event: InputEvent) -> void:
+	if _name_prompt != null and _name_prompt.visible:
+		return
 	if get_viewport().gui_get_focus_owner() is LineEdit and not event.is_action_pressed("ui_cancel"):
 		return
 	if event.is_action_pressed("ui_cancel"):
@@ -965,6 +1015,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			_start()
 		else:
 			_party.set_ready(not _party.my_ready)
+	elif (event is InputEventJoypadButton and event.pressed and (event as InputEventJoypadButton).button_index == JOY_BUTTON_BACK) \
+			or (event is InputEventKey and event.pressed and not event.is_echo() and (event as InputEventKey).keycode == KEY_N):
+		get_viewport().set_input_as_handled()
+		_open_name(false)
 	elif y:
 		get_viewport().set_input_as_handled()
 		if Net.steam_available():

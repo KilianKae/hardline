@@ -124,4 +124,4 @@ func _draw() -> void:
 		draw_rect(Rect2(-5.5, -3.5, 11, 7), CARS[i])
 		draw_rect(Rect2(1, -2.5, 3, 5), Color(0.1, 0.12, 0.16))
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	draw_string(_font, Vector2(10, 18), "TODAY'S DAILY TRACK" if _daily else "FRESH CIRCUIT", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.8))
+	GamePreview.caption(self, "TODAY'S DAILY TRACK" if _daily else "FRESH CIRCUIT", Vector2(6, 6), s.x * 0.6, 12, Color(1, 1, 1, 0.9), _font)
