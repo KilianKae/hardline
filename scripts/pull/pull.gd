@@ -61,6 +61,15 @@ var _impacts := 0
 var _impact_t := 0.0
 # Test-run counters (the --quit-after summary).
 var _elapsed := 0.0
+## The tower at this turn's start (for counting what came down, as a spectator too).
+var _turn_start := PackedFloat32Array()
+var _downs_seen := 0
+## SWAY counts from the moment the block was taken hold of.
+var _sway_from := PackedFloat32Array()
+var _sway_stage := 0
+var _downs_now := 0
+## Real-time end of the topple's slow motion (msec), 0 when off.
+var _slow_until := 0
 var _turns_seen := 0
 var _snaps_seen := 0
 var _falls_seen := 0
@@ -115,6 +124,7 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	Engine.physics_ticks_per_second = _prev_hz
+	Engine.time_scale = 1.0
 	Lan.game_tag = ""
 	Lan.game_map = ""
 	Net.set_dispatch(false)
@@ -215,8 +225,24 @@ func _begin_turn(t: int, who: int, limit: float, state: PackedFloat32Array) -> v
 	_spec_sel = -1
 	_spec_strain = 0.0
 	_turns_seen += 1
+	var cleared := 0
+	for i in range(tower.count()):
+		if PullTower.is_out(state, i) and not tower.gone[i]:
+			cleared += 1
+	if cleared > 0 and not _local:
+		hud.feed("%d stray block%s cleared away" % [cleared, "" if cleared == 1 else "s"], UiTheme.MUTED)
+	_turn_start = state
+	_sway_from = state
+	_downs_seen = 0
+	_downs_now = 0
 	tower.release_hold()
 	_local = runs_turn_of(who)
+	# A heads-up for whoever goes after this one (at a big table it's a wait).
+	var wi := order.find(who)
+	if wi >= 0 and order.size() > 2 and not hotseat():
+		var nxt: int = order[(wi + 1) % order.size()]
+		if is_human_here(nxt) and nxt != who:
+			hud.feed("You're up next, after %s" % name_of(who), UiTheme.ACCENT_2)
 	if _local:
 		_streaming = true
 		_stream_until = 0.0
@@ -232,6 +258,7 @@ func _begin_turn(t: int, who: int, limit: float, state: PackedFloat32Array) -> v
 		else:
 			var skill := PullConfig.skill if not is_human_here(who) else 2
 			bot = PullBot.new(skill, who * 131 + t)
+			bot.brisk = clampf(1.0 - 0.12 * float(order.size() - 4), 0.5, 1.0)
 	else:
 		_streaming = false
 		bot = null
@@ -321,7 +348,9 @@ func _turn_events() -> void:
 				if is_my_turn():
 					hud.big("TIME!", UiTheme.ACCENT, 1.4)
 			"fell":
-				pass
+				_slow_motion()
+			"cleared":
+				hud.feed("%d stray block%s cleared away" % [int(e[1]), "" if int(e[1]) == 1 else "s"], UiTheme.MUTED)
 	turn.events.clear()
 	_spec_corner = turn.corner
 
@@ -340,6 +369,16 @@ func _process(delta: float) -> void:
 			Audio.flat("pull_tick", -2.0 if is_my_turn() else -10.0, 0.0, 1.6)
 	if not _streaming and not (server != null and _building):
 		_spectate()
+	_count_downs()
+	var vs := view_stage()
+	if vs == PullTurn.Stage.PULL and _sway_stage != PullTurn.Stage.PULL:
+		_sway_from = tower.state()
+	_sway_stage = vs
+	if _slow_until > 0:
+		var left_ms := _slow_until - Time.get_ticks_msec()
+		Engine.time_scale = 1.0 if left_ms <= 0 else lerpf(1.0, 0.3, clampf(float(left_ms) / 700.0, 0.0, 1.0))
+		if left_ms <= 0:
+			_slow_until = 0
 	_camera(delta)
 	_audio(delta)
 	_highlight()
@@ -357,6 +396,33 @@ func _spectate() -> void:
 	var k := clampf((t - float(a[0])) / span, 0.0, 1.0)
 	tower.show_frames(a[1], b[1], k)
 
+## The tower going over, on the machine that simulates it: a moment of slow
+## motion (the stream carries it to everyone).
+func _slow_motion() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	_slow_until = Time.get_ticks_msec() + 1600
+
+## Blocks down this turn (TOPPLE_BLOCKS and the tower is down); a stray or two
+## gets called out.
+func _count_downs() -> void:
+	if phase != PullServer.Phase.TURN or tower.count() == 0:
+		return
+	if _local:
+		_downs_now = turn.downs.size()
+	elif _spec_stage < PullTurn.Stage.CARRY and _turn_start.size() == tower.count() * PullTower.STRIDE:
+		_downs_now = PullTower.came_down(_turn_start, tower.state(), _spec_sel).size()
+	if _downs_now > _downs_seen:
+		_downs_seen = _downs_now
+		if _downs_now < PullTower.TOPPLE_BLOCKS:
+			var more := PullTower.TOPPLE_BLOCKS - _downs_now
+			hud.big("ONE OFF!" if _downs_now == 1 else "TWO OFF!", UiTheme.ACCENT_2, 1.6,
+				"%s more and the tower's down" % ("One" if more == 1 else "Two"))
+			Audio.flat("pull_clack", -2.0, 0.1, 0.8)
+
+func view_downs() -> int:
+	return _downs_now
+
 func view_stage() -> int:
 	return int(turn.stage) if _local else _spec_stage
 
@@ -365,7 +431,12 @@ func view_strain() -> float:
 
 ## 0..1: how much the tower is moving.
 func view_sway() -> float:
-	return clampf(tower.wobble / 25.0, 0.0, 1.0)
+	if _sway_from.size() != tower.count() * PullTower.STRIDE:
+		return 0.0
+	var skip := _view_sel()
+	if _local and turn.taken >= 0:
+		skip = turn.taken
+	return clampf(PullTower.shift(_sway_from, tower.state(), skip) / PullTower.SWAY_FULL, 0.0, 1.0)
 
 func _view_sel() -> int:
 	return turn.sel if _local else _spec_sel
@@ -594,6 +665,7 @@ func _on_fell(t: int, who: int, cause: int) -> void:
 	_falls_seen += 1
 	last_loser = who
 	if _streaming and turn.stage < PullTurn.Stage.FALLING:
+		_slow_motion()
 		# The host saw it go first: keep streaming the fall.
 		turn.result = 1
 		turn.stage = PullTurn.Stage.FALLING

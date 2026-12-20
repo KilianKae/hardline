@@ -24,9 +24,7 @@ const LOBBY := 9.0
 const LOBBY_SOLO := 1.5
 const JOIN_EXTEND := 6.0
 const BUILD := 3.2
-## Each turn of a round is this much shorter, down to TURN_MIN.
-const TURN_SHRINK := 1.5
-const TURN_MIN := 15.0
+
 ## Lag allowance past a turn's clock.
 const TURN_GRACE := 1.5
 ## Once a block is down the clock stops; the turn-taker then has this long
@@ -73,6 +71,8 @@ var _rejects := 0
 var _rounds_played := 0
 var _rng := RandomNumberGenerator.new()
 var _beat := 0.0
+## Blocks that came down this turn, from the streamed frames.
+var _downs := PackedInt32Array()
 
 func _init(g: Node) -> void:
 	game = g
@@ -249,9 +249,9 @@ func _on_pull(from: int, msg: Array) -> void:
 					_ref[_sel * PullTower.STRIDE + k] = frames[_sel * PullTower.STRIDE + k]
 			Net.broadcast([Proto.P_FLOW, int(phase), -1.0])
 		_stage = stage
-		var down := PullTower.fallen(_ref if clock_stopped else _start, frames, -1 if clock_stopped else _sel)
-		if down >= 0:
-			_fell(CAUSE_FELL, down)
+		PullTower.gather(_downs, PullTower.came_down(_start, frames, _sel, _ref if clock_stopped else PackedFloat32Array()))
+		if _downs.size() >= PullTower.TOPPLE_BLOCKS:
+			_fell(CAUSE_FELL, _downs[0])
 	# Everyone else sees it (the host's own scene simulates bots and itself).
 	var except := from if Net.members.has(from) else Net.local_id
 	Net.broadcast([Proto.P_SNAP, turn, int(msg[2]), stage, sel, msg[5], float(msg[6]), frames], false, except)
@@ -260,7 +260,7 @@ func _on_done(from: int, turn: int, result: int, frames: PackedFloat32Array) -> 
 	if phase != Phase.TURN or turn != turn_no or from != current:
 		return
 	if result != 0:
-		_fell(CAUSE_FELL, PullTower.fallen(_start, frames, _sel) if frames.size() == _start.size() else -1)
+		_fell(CAUSE_FELL, _downs[0] if not _downs.is_empty() else -1)
 		return
 	if frames.size() != _start.size() or not _valid_end(frames):
 		_rejects += 1
@@ -273,12 +273,14 @@ func _on_done(from: int, turn: int, result: int, frames: PackedFloat32Array) -> 
 func _valid_end(frames: PackedFloat32Array) -> bool:
 	if _sel < 0:
 		return false
-	var ref := _start.duplicate()
-	for k in range(PullTower.STRIDE):
-		ref[_sel * PullTower.STRIDE + k] = frames[_sel * PullTower.STRIDE + k]
-	if PullTower.fallen(ref, frames, -1) >= 0:
+	# Strays (one or two blocks knocked loose, now cleared away) are fine.
+	var all := _downs.duplicate()
+	PullTower.gather(all, PullTower.came_down(_start, frames, _sel))
+	if all.size() >= PullTower.TOPPLE_BLOCKS:
 		return false
-	return PullTower.pos_of(frames, _sel).y > PullTower.pos_of(_start, _sel).y + 0.8 * PullTower.H
+	# The block taken is on top now, or it slid off once set down and was cleared.
+	return PullTower.pos_of(frames, _sel).y > PullTower.pos_of(_start, _sel).y + 0.8 * PullTower.H \
+		or (PullTower.is_out(frames, _sel) and not PullTower.is_out(_start, _sel))
 
 func _accept(frames: PackedFloat32Array) -> void:
 	tower_state = frames
@@ -393,12 +395,11 @@ func _start_turn(advance: bool) -> void:
 	phase = Phase.TURN
 	current = order[_turn_i % order.size()]
 	turn_no += 1
-	turn_limit = maxf(TURN_MIN, float(setup.get("turn_time", PullConfig.turn_time)) - TURN_SHRINK * _turns_this_round)
-	if float(setup.get("turn_time", PullConfig.turn_time)) < TURN_MIN:
-		turn_limit = float(setup.turn_time)
+	turn_limit = PullTurn.limit_for(float(setup.get("turn_time", PullConfig.turn_time)), _turns_this_round, order.size())
 	left = turn_limit
 	clock_stopped = false
 	_start = tower_state
+	_downs = PackedInt32Array()
 	_ref = tower_state
 	_sel = -1
 	_stage = 0

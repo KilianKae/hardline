@@ -68,7 +68,7 @@ func _build_pause() -> void:
 		if s != null:
 			(s as PullServer).skip_lobby(), 280)
 	v.add_child(_start_now)
-	v.add_child(UiTheme.button("LEAVE GAME", func() -> void: game.call("leave_game"), 280))
+	v.add_child(UiTheme.button(Party.leave_label("LEAVE GAME"), func() -> void: game.call("leave_game"), 280))
 
 func toggle_pause() -> void:
 	_pause.visible = not _pause.visible
@@ -96,6 +96,12 @@ class Canvas extends Control:
 
 	func _text(p: Vector2, text: String, sz: float, col: Color, font: Font = null, align := HORIZONTAL_ALIGNMENT_LEFT, w := -1.0) -> void:
 		var f := font if font != null else UiTheme.bold_font()
+		# Right or centre aligned with no width: anchor at p (draw_string
+		# needs a width to align in).
+		if w < 0.0 and align != HORIZONTAL_ALIGNMENT_LEFT:
+			var tw := f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, int(sz)).x
+			p.x -= tw if align == HORIZONTAL_ALIGNMENT_RIGHT else tw * 0.5
+			align = HORIZONTAL_ALIGNMENT_LEFT
 		draw_string_outline(f, p, text, align, w, int(sz), maxi(2, int(sz * 0.14)), Color(0, 0, 0, 0.6))
 		draw_string(f, p, text, align, w, int(sz), col)
 
@@ -110,7 +116,7 @@ class Canvas extends Control:
 		var setup: Dictionary = g.get("setup")
 		var x := 22.0 * k
 		var y := 22.0 * k
-		var w := 250.0 * k
+		var w := 290.0 * k
 		var h := (58.0 + 30.0 * rows.size()) * k
 		_panel(Rect2(x, y, w, h))
 		_text(Vector2(x + 14 * k, y + 28 * k), "TIMBERLINE", 20 * k, PullHud.WOOD, UiTheme.display_font())
@@ -118,7 +124,13 @@ class Canvas extends Control:
 			14 * k, UiTheme.MUTED, null, HORIZONTAL_ALIGNMENT_RIGHT, -1)
 		var cur := int(g.get("current"))
 		var ty := y + 56 * k
-		for row: Array in rows:
+		var cur_i := -1
+		for i in range(rows.size()):
+			if int(rows[i][0]) == cur:
+				cur_i = i
+		var turning := int(g.get("phase")) == PullServer.Phase.TURN
+		for ri in range(rows.size()):
+			var row: Array = rows[ri]
 			var id := int(row[0])
 			var col: Color = row[2]
 			var on := id == cur and int(g.get("phase")) == PullServer.Phase.TURN
@@ -126,8 +138,17 @@ class Canvas extends Control:
 				draw_rect(Rect2(x + 6 * k, ty - 20 * k, w - 12 * k, 27 * k), Color(col, 0.22))
 				_text(Vector2(x + 10 * k, ty), "▸", 16 * k, col)
 			draw_circle(Vector2(x + 30 * k, ty - 6 * k), 6 * k, col)
-			var name := str(row[1]) + ("  (you)" if bool(row[5]) else "")
-			_text(Vector2(x + 44 * k, ty), name, 16 * k, Color.WHITE if on else UiTheme.TEXT, null, HORIZONTAL_ALIGNMENT_LEFT, 140 * k)
+			var name := str(row[1])
+			_text(Vector2(x + 44 * k, ty), name, 16 * k, Color.WHITE if on else UiTheme.TEXT, null, HORIZONTAL_ALIGNMENT_LEFT, (130 if bool(row[5]) else 160) * k)
+			# Who's up next, and how many turns until yours.
+			var dist := posmod(ri - cur_i, rows.size()) if cur_i >= 0 and turning else -1
+			var tag := ""
+			if bool(row[5]):
+				tag = "YOU" if dist <= 0 else ("YOU · NEXT" if dist == 1 else "YOU · in %d" % dist)
+			elif dist == 1:
+				tag = "NEXT"
+			if tag != "":
+				_text(Vector2(x + w - 58 * k, ty - 1 * k), tag, 12 * k, UiTheme.ACCENT_2 if dist == 1 or bool(row[5]) else UiTheme.MUTED, null, HORIZONTAL_ALIGNMENT_RIGHT, -1)
 			_text(Vector2(x + w - 14 * k, ty), "%d" % int(row[3]), 18 * k, PullHud.PINE, UiTheme.display_font(), HORIZONTAL_ALIGNMENT_RIGHT, -1)
 			if bool(row[4]):
 				_text(Vector2(x + w - 44 * k, ty), "✕", 15 * k, UiTheme.ACCENT, null, HORIZONTAL_ALIGNMENT_RIGHT, -1)
@@ -189,7 +210,7 @@ class Canvas extends Control:
 		var sway := clampf(float(g.call("view_sway")), 0.0, 1.0)
 		var x := size.x - 120 * k
 		var y := size.y * 0.5 - 150 * k
-		_panel(Rect2(x - 18 * k, y - 40 * k, 120 * k, 340 * k), 0.55)
+		_panel(Rect2(x - 18 * k, y - 40 * k, 120 * k, 400 * k), 0.55)
 		var pairs := [["GRIP", strain if stage == PullTurn.Stage.PULL else 0.0, x], ["SWAY", sway, x + 46 * k]]
 		for p: Array in pairs:
 			var v: float = p[1]
@@ -202,6 +223,15 @@ class Canvas extends Control:
 			for t in range(1, 4):
 				draw_line(Vector2(bx, y + hh * t / 4.0), Vector2(bx + 26 * k, y + hh * t / 4.0), Color(0, 0, 0, 0.35), 1.0)
 			_text(Vector2(bx - 12 * k, y + hh + 26 * k), str(p[0]), 13 * k, UiTheme.MUTED, null, HORIZONTAL_ALIGNMENT_CENTER, 50 * k)
+		# Blocks down this turn: TOPPLE_BLOCKS of them and the tower is down.
+		var downs := int(g.call("view_downs"))
+		var py := y + 250 * k + 62 * k
+		_text(Vector2(x - 18 * k, py), "DOWN", 13 * k, UiTheme.MUTED, null, HORIZONTAL_ALIGNMENT_CENTER, 120 * k)
+		for i in range(PullTower.TOPPLE_BLOCKS):
+			var c := Vector2(x + 13 * k + i * 30 * k, py + 20 * k)
+			draw_circle(c, 10 * k, Color(1, 1, 1, 0.1))
+			if i < downs:
+				draw_circle(c, 8 * k, UiTheme.ACCENT if downs >= 2 else UiTheme.ACCENT_2)
 		if stage == PullTurn.Stage.PULL and strain > 0.85:
 			var blink := 0.5 + 0.5 * sin(PullHud.now() * 14.0)
 			_text(Vector2(x - 40 * k, y - 12 * k), "IT'S PINCHED", 13 * k, Color(UiTheme.ACCENT, 0.5 + 0.5 * blink), null, HORIZONTAL_ALIGNMENT_CENTER, 150 * k)
@@ -210,6 +240,16 @@ class Canvas extends Control:
 		if not bool(g.call("is_my_turn")) or bool(g.get("paused")):
 			return
 		var stage := int(g.call("view_stage"))
+		# The mouse's rubber band: from where the button went down to the pointer.
+		var inp: PullInput = g.get("input")
+		if stage == PullTurn.Stage.PULL and inp != null and inp.dragging():
+			var a := inp.drag_from
+			var b := inp.mouse_pos()
+			var m := absf(inp.drag_amount())
+			var bc := Color("#7cd26a").lerp(UiTheme.ACCENT_2, m)
+			draw_circle(a, 7 * k, Color(1, 1, 1, 0.5))
+			draw_line(a, b, Color(bc, 0.85), 3.0 * k, true)
+			draw_circle(b, 9 * k, Color(bc, 0.9))
 		var pad := Pad.using_pad
 		var text := ""
 		match stage:
@@ -218,7 +258,7 @@ class Canvas extends Control:
 					else "ARROWS / WASD or the MOUSE choose   ·   Q E turn the tower   ·   SPACE or CLICK take hold"
 			PullTurn.Stage.PULL:
 				text = "STICK DOWN pull it out   ·   UP push it through   ·   B let go" if pad \
-					else "S / ↓ pull it out   ·   W / ↑ push it through (or drag the mouse)   ·   ESC let go"
+					else "S / ↓ pull it out   ·   W / ↑ push it through   ·   or HOLD the mouse and draw it down   ·   ESC let go"
 			PullTurn.Stage.PLACE:
 				text = "◂ ▸ choose a spot   ·   A set it down" if pad else "◂ ▸ or the MOUSE choose a spot   ·   SPACE or CLICK set it down"
 		if text == "":
@@ -268,7 +308,7 @@ class Canvas extends Control:
 		if final:
 			_podium(g, rows, k, a)
 			return
-		var hh := (120 + 34 * rows.size()) * k
+		var hh := (138 + 34 * rows.size()) * k
 		_panel(Rect2(size.x * 0.5 - w * 0.5, top, w, hh), 0.86 * a)
 		var loser := ""
 		for row: Array in rows:
@@ -289,7 +329,7 @@ class Canvas extends Control:
 			_text(Vector2(size.x * 0.5 + 80 * k, y), "%d" % int(row[3]), 20 * k, Color(PullHud.PINE, a), UiTheme.display_font(), HORIZONTAL_ALIGNMENT_CENTER, 80 * k)
 			_text(Vector2(size.x * 0.5 + 170 * k, y), "%d" % int(row[4]), 18 * k, Color(UiTheme.TEXT, a), null, HORIZONTAL_ALIGNMENT_CENTER, 80 * k)
 			y += 34 * k
-		_text(Vector2(size.x * 0.5 - w * 0.5, top + hh - 14 * k), "Next round in %d  ·  ENTER / A to go on" % int(ceil(float(g.get("phase_left")))), 14 * k, Color(UiTheme.MUTED, a), null, HORIZONTAL_ALIGNMENT_CENTER, w)
+		_text(Vector2(size.x * 0.5 - w * 0.5, top + hh - 16 * k), "Next round in %d  ·  ENTER / A to go on" % int(ceil(float(g.get("phase_left")))), 14 * k, Color(UiTheme.MUTED, a), null, HORIZONTAL_ALIGNMENT_CENTER, w)
 
 	func _podium(g: Node, rows: Array, k: float, a: float) -> void:
 		var cx := size.x * 0.5

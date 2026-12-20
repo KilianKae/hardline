@@ -5,7 +5,7 @@ extends Control
 ## GAME; JOIN lists LAN games and takes an address. Mouse, keyboard, gamepad.
 
 const GAME := "res://scenes/pull.tscn"
-const SHOOTER_MENU := "res://scenes/main.tscn"
+const START_SCREEN := "res://scenes/games_hub.tscn"
 const Stepper = preload("res://scripts/ui/stepper.gd")
 const PAGES := ["home", "custom", "join", "howto"]
 const QUICK_WAIT := 1.2
@@ -259,7 +259,7 @@ func _build_left() -> Control:
 	_cancel.visible = false
 	status_row.add_child(_cancel)
 	col.add_child(status_row)
-	var back := _nav_button("◂  HARDLINE  (SHOOTER)", "", _switch_to_shooter)
+	var back := _nav_button("◂  ALL GAMES", "", _switch_to_shooter)
 	back.add_theme_color_override("font_color", UiTheme.ACCENT)
 	col.add_child(back)
 	col.add_child(_nav_button("QUIT", "", func() -> void: Audio.quit_game()))
@@ -416,11 +416,12 @@ func _build_howto() -> Control:
 	for line: String in [
 		"Take turns. On yours, pick any block below the top layers, slide it out, and set it on top. Then the tower has to stand for a moment.",
 		"Choose with the arrows, WASD, the D-pad or the mouse. Q / E (LB / RB) turn the tower to reach the other faces. SPACE, A or a click takes hold.",
-		"Pull it toward you with S / Down, the stick or by dragging the mouse down; push it through with W / Up. Slowly: a held key eases in.",
-		"Watch GRIP: a block the tower rests on fights back. Watch SWAY: if the tower moves with the block, let go (ESC / B) and try another.",
+		"Pull it toward you with S / Down or the stick, or hold the mouse button and draw the mouse down (further = faster); push it through with W / Up. Slowly: a held key eases in.",
+		"Watch GRIP: a block the tower rests on fights back. Watch SWAY: if the tower moves with the block, let go (ESC / B) and try another. Poking a block costs nothing.",
 		"Some blocks are a hair shorter than their neighbours: nothing rests on them and they slide right out. Look for the gap.",
-		"Never leave a layer standing on one edge block. And mind the clock: every turn is a little shorter than the last.",
-		"Whoever topples the tower, or runs out of time, loses the round. Everyone else scores a point. Most points after the last round wins.",
+		"Never leave a layer standing on one edge block. And mind the clock: every lap of the table the turns get a little shorter.",
+		"A block or two knocked off is only a scare (the DOWN pips count them): they're cleared away and play goes on. The third one down means the tower is down.",
+		"Whoever brings the tower down, or runs out of time, loses the round. Everyone else scores a point. Most points after the last round wins.",
 	]:
 		var l := UiTheme.label("•  " + line, 16, UiTheme.TEXT)
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -501,6 +502,8 @@ func _commit_name() -> void:
 	Settings.save()
 
 func _host_on_free_port() -> bool:
+	if Party.active():
+		return Net.host_lan(Settings.port) == OK  # the party's connection
 	var base := Settings.port
 	for i in range(PORT_TRIES):
 		var port := base + i
@@ -513,6 +516,8 @@ func _host_on_free_port() -> bool:
 
 func _host() -> void:
 	_commit_name()
+	if _party_blocks(true):
+		return
 	if not _host_on_free_port():
 		_set_status("Could not host: the ports are busy.", UiTheme.ACCENT)
 
@@ -526,15 +531,33 @@ func _host_custom() -> void:
 
 func _host_steam() -> void:
 	_commit_name()
+	if _party_blocks(true):
+		return
 	if Net.host_steam() != OK:
 		_set_status("Steam is not available (is Steam running?)", UiTheme.ACCENT)
 		return
 	_set_busy("Creating a Steam lobby…")
 
+## In a party the party's connection is the only one: never join or host
+## another game from here (that would drop everyone). The party host's PLAY
+## or HOST starts Timberline for the party (Net.host_lan does that).
+func _party_blocks(hosting: bool) -> bool:
+	if not Party.active():
+		return false
+	if hosting and Party.get_party().is_host():
+		return false
+	_set_status("You're in a party: the host starts the game (leave the party on the start screen to play elsewhere)." if not Party.get_party().is_host()
+		else "You're hosting a party: PLAY starts Timberline for everyone in it.", UiTheme.ACCENT)
+	return true
+
 func _quick() -> void:
 	if _busy or _quick_pending:
 		return
 	_commit_name()
+	if Party.active():
+		if not _party_blocks(true):
+			_host()
+		return
 	if Lan.is_listening() and Lan.listen_age() < QUICK_WAIT and _best_open().is_empty():
 		_quick_pending = true
 		_set_busy("Looking for games on your network…")
@@ -571,6 +594,8 @@ func _join_direct() -> void:
 
 func _join_address(address: String, port: int, text: String) -> void:
 	_commit_name()
+	if _party_blocks(false):
+		return
 	if Net.join_lan(address, port) != OK:
 		_quick_joining = false
 		_set_status("Could not start joining.", UiTheme.ACCENT)
@@ -580,7 +605,7 @@ func _join_address(address: String, port: int, text: String) -> void:
 func _cancel_session() -> void:
 	_quick_pending = false
 	_quick_joining = false
-	if Net.active():
+	if Net.active() and not Party.active():
 		Net.leave()
 	_set_status("Cancelled", UiTheme.MUTED)
 
@@ -612,7 +637,6 @@ func _go_to_game() -> void:
 		scene = "res://scenes/arena.tscn"
 	get_tree().change_scene_to_file.call_deferred(scene)
 
+## Back to the start screen (every game, the party), Timberline's card in focus.
 func _switch_to_shooter() -> void:
-	Settings.last_game = "shooter"
-	Settings.save()
-	get_tree().change_scene_to_file.call_deferred(SHOOTER_MENU)
+	get_tree().change_scene_to_file.call_deferred(START_SCREEN)

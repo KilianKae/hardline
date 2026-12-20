@@ -15,6 +15,9 @@ extends RefCounted
 const NAMES := ["Birch", "Alder", "Rowan", "Hazel", "Aspen", "Larch", "Cedar", "Juniper", "Willow", "Spruce", "Maple", "Linden"]
 
 var skill := 1
+## 1 at a small table; less at a big one, so the others wait less (think
+## times, cursor and placing shrink, the pull itself doesn't).
+var brisk := 1.0
 var rng := RandomNumberGenerator.new()
 var _plan: Array = []
 var _target := -1
@@ -27,6 +30,8 @@ var _hold := 0.0
 var _wobble_seed := 0.0
 var _placed_slot := -1
 var _stuck := 0.0
+## What it saw of the drag, for its reaction time: [time held, drag].
+var _seen: Array = []
 ## What it tried this turn (tests read it): [block, outcome, strain, sway, pulled].
 var log: Array = []
 
@@ -38,10 +43,16 @@ func _init(p_skill := 1, p_seed := 0) -> void:
 	rng.seed = p_seed
 	_wobble_seed = rng.randf() * 10.0
 
-## How far the layer above may come along with the block (it drags).
+## Per skill (easy, normal, hard). Eyes: noise on reading the gap above a
+## block (a gap is a pixel or two on screen, so a person mostly can't, and
+## pokes instead). Reaction: how late it sees the tower move.
+const EYE := [0.045, 0.03, 0.012]
+const REACT := [0.4, 0.3, 0.13]
+## How far the layer above may come along with the block before it lets go.
+const DRAG_LIMIT := [0.28, 0.2, 0.1]
+
 func _drag_limit(turn: PullTurn) -> float:
-	var base: float = [0.32, 0.16, 0.1][skill]
-	return lerpf(base, 0.8, _hurry(turn))
+	return lerpf(DRAG_LIMIT[skill], 0.8, _hurry(turn))
 
 func _hurry(turn: PullTurn) -> float:
 	return clampf(1.0 - turn.time_left / 9.0, 0.0, 1.0)
@@ -62,7 +73,7 @@ func intent(turn: PullTurn, dt: float) -> Dictionary:
 func _select(turn: PullTurn, dt: float) -> Dictionary:
 	if _phase != "aim":
 		_phase = "aim"
-		_think = rng.randf_range(0.5, 1.3) * [0.8, 1.0, 1.15][skill]
+		_think = rng.randf_range(0.5, 1.3) * [0.8, 1.0, 1.15][skill] * brisk
 		_target = _choose(turn)
 	_think -= dt
 	if _target < 0:
@@ -72,7 +83,7 @@ func _select(turn: PullTurn, dt: float) -> Dictionary:
 	# Walk the cursor there like a person would (it shows on every screen).
 	if turn.sel != _target:
 		if _nav_cool <= 0.0:
-			_nav_cool = rng.randf_range(0.09, 0.16)
+			_nav_cool = rng.randf_range(0.09, 0.16) * lerpf(1.0, brisk, 0.5)
 			var step := _step_toward(turn, _target)
 			if step == Vector2i.ZERO:
 				return {"pick": _target}
@@ -84,6 +95,7 @@ func _select(turn: PullTurn, dt: float) -> Dictionary:
 	_moved_at_grab = turn.tower.state()
 	_hold = 0.0
 	_stuck = 0.0
+	_seen.clear()
 	return {"grab": true}
 
 ## Cursor step from the current selection toward `target`.
@@ -102,7 +114,7 @@ func _step_toward(turn: PullTurn, target: int) -> Vector2i:
 	if at.x < 0 or to.x < 0:
 		return Vector2i.ZERO
 	if at.y != to.y:
-		return Vector2i(0, -1 if to.y > at.y else 1)
+		return Vector2i(0, 1 if to.y > at.y else -1)
 	if at.x != to.x:
 		return Vector2i(1 if to.x > at.x else -1, 0)
 	return Vector2i.ZERO
@@ -149,7 +161,7 @@ func _score(turn: PullTurn, s: PackedFloat32Array, layers: Array, i: int, li: in
 	for j in rest:
 		tallest = maxf(tallest, d[int(j)].y)
 	var gap := tallest - h
-	var eye: float = [0.03, 0.012, 0.004][skill]
+	var eye: float = EYE[skill]
 	gap += rng.randfn(0.0, eye)
 	if layer.size() == 3 and gap > 0.02:
 		score += 80.0 + gap * 400.0
@@ -191,7 +203,10 @@ static func _layer_mid(s: PackedFloat32Array, layers: Array, li: int) -> Vector3
 func _pull(turn: PullTurn, dt: float) -> Dictionary:
 	var tw := turn.tower
 	_hold += dt
-	var drag := _drag(turn)
+	_seen.append([_hold, _drag(turn)])
+	while _seen.size() > 1 and float(_seen[1][0]) <= _hold - REACT[skill]:
+		_seen.pop_front()
+	var drag: float = _seen[0][1] if float(_seen[0][0]) <= _hold - REACT[skill] else 0.0
 	var strain := tw.strain
 	var s := absf(tw.pull_s)
 	var careful := _phase == "test"
@@ -212,10 +227,12 @@ func _pull(turn: PullTurn, dt: float) -> Dictionary:
 	if careful:
 		speed = [0.55, 0.3, 0.22][skill]
 	else:
-		speed = [1.0, 0.65, 0.45][skill]
-		# Ease off when it fights back (not the easy bots).
-		if skill > 0:
-			speed *= lerpf(1.0, 0.5, clampf(strain, 0.0, 1.0))
+		speed = [0.85, 0.65, 0.45][skill]
+		# Ease off when it fights back (easy bots only a little).
+		speed *= lerpf(1.0, [0.75, 0.5, 0.5][skill], clampf(strain, 0.0, 1.0))
+		# Sliding free with nothing coming along: just pull it.
+		if strain < 0.15 and drag < 0.03 and s > 1.0:
+			speed = maxf(speed, 0.9)
 	speed = lerpf(speed, 1.0, _hurry(turn) * 0.7)
 	# An unsteady hand (worse at lower skill).
 	var shake: float = [0.35, 0.18, 0.07][skill]
@@ -256,7 +273,7 @@ func _drag(turn: PullTurn) -> float:
 func _place(turn: PullTurn, dt: float) -> Dictionary:
 	if _phase != "place":
 		_phase = "place"
-		_think = rng.randf_range(0.5, 1.0)
+		_think = rng.randf_range(0.5, 1.0) * brisk
 		_placed_slot = _best_slot(turn)
 	_think -= dt
 	if turn.slot_i != _placed_slot and _nav_cool <= 0.0:
@@ -278,7 +295,7 @@ func _best_slot(turn: PullTurn) -> int:
 	var nt := 0
 	var h := PullTower.height_of(s, turn.tower.dims)
 	for i in range(turn.tower.count()):
-		if i == turn.taken:
+		if i == turn.taken or PullTower.is_out(s, i):
 			continue
 		var p := PullTower.pos_of(s, i)
 		if p.y < 3.0:

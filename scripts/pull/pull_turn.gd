@@ -12,8 +12,17 @@ extends RefCounted
 
 enum Stage { SELECT, PULL, CARRY, PLACE, LOWER, SETTLE, DONE, FALLING }
 
-const SETTLE := 2.6
-const CARRY_TIME := 1.15
+const SETTLE := 2.0
+## Each lap of the table makes a turn this much shorter, down to TURN_MIN
+## (by lap, so a big table doesn't rush the second round of turns).
+const TURN_SHRINK := 4.0
+const TURN_MIN := 20.0
+
+static func limit_for(turn_time: float, turns_this_round: int, players: int) -> float:
+	if turn_time < TURN_MIN:
+		return turn_time
+	return maxf(TURN_MIN, turn_time - TURN_SHRINK * float(turns_this_round / maxi(1, players)))
+const CARRY_TIME := 0.9
 const HOVER := 1.6
 const LOWER_SPEED := 2.4
 ## A frozen tower wakes at the first grab; until then it rests exactly as it was handed over.
@@ -40,6 +49,8 @@ var events: Array = []
 var rate := 0.0
 var taken := -1
 var _woken := false
+## Blocks that came down this turn (TOPPLE_BLOCKS of them and the tower is down).
+var downs := PackedInt32Array()
 var _carry_from := Transform3D()
 var _hover := Transform3D()
 var _target := Transform3D()
@@ -63,6 +74,7 @@ func begin(state: PackedFloat32Array, p_limit: float, p_corner: int) -> void:
 	taken = -1
 	rate = 0.0
 	_woken = false
+	downs = PackedInt32Array()
 	events.clear()
 	tower.release_hold()
 	tower.set_dynamic(false)
@@ -80,7 +92,8 @@ static func view_dir(c: int) -> Vector3:
 	return Vector3(sin(y), 0.0, cos(y))
 
 func is_candidate(i: int) -> bool:
-	return i >= 0 and i < tower.count() and not i in locked and i != taken
+	return i >= 0 and i < tower.count() and not i in locked and i != taken and not i in downs \
+		and not PullTower.is_out(start, i)
 
 ## Candidates by layer (bottom up), each sorted left to right as seen from the view.
 func rows() -> Array:
@@ -120,7 +133,8 @@ func _nav(step: Vector2i) -> void:
 		_pick_default()
 		return
 	if step.y != 0:
-		var nr := clampi(r - step.y, 0, rs.size() - 1)
+		# Rows run bottom up: Up (+y) goes up the tower.
+		var nr := clampi(r + step.y, 0, rs.size() - 1)
 		if nr != r:
 			var row: Array = rs[nr]
 			# Keep the same side: left, middle, right.
@@ -150,22 +164,28 @@ func step(dt: float, intent: Dictionary) -> void:
 		Stage.LOWER: _lower(dt)
 		Stage.SETTLE:
 			if t_stage >= SETTLE:
+				# It stood. Strays knocked loose this turn are cleared away.
+				for i in downs:
+					tower.park(i)
+				if not downs.is_empty():
+					events.append(["cleared", downs.size()])
 				_set_stage(Stage.DONE)
 				result = 0
 				events.append(["stood"])
 		Stage.FALLING:
 			pass
 	if stage <= Stage.SETTLE and _woken:
-		var skip := -1
-		if stage < Stage.SETTLE:
-			skip = taken if taken >= 0 else (sel if stage == Stage.PULL else -1)
-		var down := PullTower.fallen(_ref, tower.state(), skip)
-		if down >= 0:
-			fell_block = down
+		var tk := taken if taken >= 0 else (sel if stage == Stage.PULL else -1)
+		var before := downs.size()
+		PullTower.gather(downs, PullTower.came_down(start, tower.state(), tk, _ref if stage == Stage.SETTLE else PackedFloat32Array()))
+		if downs.size() >= PullTower.TOPPLE_BLOCKS:
+			fell_block = downs[0]
 			result = 1
 			tower.release_hold()
 			_set_stage(Stage.FALLING)
-			events.append(["fell", down])
+			events.append(["fell", fell_block])
+		elif downs.size() > before:
+			events.append(["stray", downs.size()])
 
 func _set_stage(s: Stage) -> void:
 	stage = s

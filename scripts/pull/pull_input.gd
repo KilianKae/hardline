@@ -18,6 +18,9 @@ const DEAD := 0.22
 ## Keyboard pull: starting speed of a held key, full speed after RAMP s.
 const KEY_START := 0.18
 const RAMP := 1.6
+## Mouse pull: pixels of drag before it moves, and more for full speed.
+const DRAG_DEAD := 10.0
+const DRAG_FULL := 260.0
 
 var camera: Camera3D
 var tower: PullTower
@@ -25,8 +28,11 @@ var _held_dir := Vector2i.ZERO
 var _repeat := 0.0
 var _key_t := 0.0
 var _mouse_drag := false
-var _mouse_dy := 0.0
+## Where the button went down: the drag's distance from it sets the speed.
+var drag_from := Vector2.ZERO
 var _mouse_rate := 0.0
+## Pads seen sending events (a connected pad, or one a test feeds).
+var _pads := {}
 var _mouse_moved := false
 var _mouse_pos := Vector2.ZERO
 var _queued := {}
@@ -44,6 +50,8 @@ func handle_event(event: InputEvent) -> void:
 				_queued.rotate = -1
 			KEY_E:
 				_queued.rotate = 1
+	if event is InputEventJoypadButton or event is InputEventJoypadMotion:
+		_pads[event.device] = true
 	var jb := event as InputEventJoypadButton
 	if jb != null and jb.pressed:
 		match jb.button_index:
@@ -61,7 +69,7 @@ func handle_event(event: InputEvent) -> void:
 			if mb.pressed:
 				_queued.click = true
 				_mouse_drag = true
-				_mouse_dy = 0.0
+				drag_from = mb.position
 			else:
 				_mouse_drag = false
 		elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
@@ -71,14 +79,29 @@ func handle_event(event: InputEvent) -> void:
 	if mm != null:
 		_mouse_moved = true
 		_mouse_pos = mm.position
-		if _mouse_drag:
-			_mouse_dy += mm.relative.y
 
 func clear() -> void:
 	_queued.clear()
 	_mouse_drag = false
-	_mouse_dy = 0.0
 	_mouse_rate = 0.0
+
+## Connected pads and any that sent an event.
+func _joys() -> Array:
+	var out: Array = Input.get_connected_joypads()
+	for d: int in _pads:
+		if not d in out:
+			out.append(d)
+	return out
+
+## While dragging to pull: 0..1 of the way to full speed (for the HUD's band).
+func drag_amount() -> float:
+	return _mouse_rate if _mouse_drag else 0.0
+
+func dragging() -> bool:
+	return _mouse_drag
+
+func mouse_pos() -> Vector2:
+	return _mouse_pos
 
 func intent(turn: PullTurn, dt: float) -> Dictionary:
 	var out := {}
@@ -129,7 +152,7 @@ func _dir() -> Vector2:
 		v.y += 1.0
 	if Input.is_physical_key_pressed(KEY_DOWN) or Input.is_physical_key_pressed(KEY_S):
 		v.y -= 1.0
-	for joy in Input.get_connected_joypads():
+	for joy in _joys():
 		if Input.is_joy_button_pressed(joy, JOY_BUTTON_DPAD_LEFT):
 			v.x -= 1.0
 		if Input.is_joy_button_pressed(joy, JOY_BUTTON_DPAD_RIGHT):
@@ -166,7 +189,7 @@ func _repeat_step(dir: Vector2, dt: float) -> Vector2i:
 func _pull_rate(dt: float) -> float:
 	# Stick: its square, so the middle of its travel is fine control.
 	var stick := 0.0
-	for joy in Input.get_connected_joypads():
+	for joy in _joys():
 		var y := -Input.get_joy_axis(joy, JOY_AXIS_LEFT_Y)
 		var ry := -Input.get_joy_axis(joy, JOY_AXIS_RIGHT_Y)
 		for a: float in [y, ry]:
@@ -182,7 +205,7 @@ func _pull_rate(dt: float) -> float:
 		k += 1.0
 	if Input.is_physical_key_pressed(KEY_UP) or Input.is_physical_key_pressed(KEY_W):
 		k -= 1.0
-	for joy in Input.get_connected_joypads():
+	for joy in _joys():
 		if Input.is_joy_button_pressed(joy, JOY_BUTTON_DPAD_DOWN):
 			k += 1.0
 		if Input.is_joy_button_pressed(joy, JOY_BUTTON_DPAD_UP):
@@ -192,11 +215,12 @@ func _pull_rate(dt: float) -> float:
 		var e := clampf(_key_t / RAMP, 0.0, 1.0)
 		return signf(k) * lerpf(KEY_START, 1.0, e * e)
 	_key_t = 0.0
-	# Mouse: drag down to pull, up to push; the speed follows the drag.
+	# Mouse: hold the button and draw the mouse down to pull (up to push):
+	# like a rubber band, the further from where you pressed, the faster.
 	if _mouse_drag:
-		var target := clampf(_mouse_dy / (dt * 420.0), -1.0, 1.0) if dt > 0.0 else 0.0
-		_mouse_dy = 0.0
-		_mouse_rate = lerpf(_mouse_rate, target, 0.25)
+		var dy := _mouse_pos.y - drag_from.y
+		var m := clampf((absf(dy) - DRAG_DEAD) / DRAG_FULL, 0.0, 1.0)
+		_mouse_rate = signf(dy) * m * m
 		return _mouse_rate
 	_mouse_rate = 0.0
 	return 0.0

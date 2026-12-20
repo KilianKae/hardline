@@ -52,9 +52,14 @@ const HOLD_ROT_C := 9.0
 const FREE_AT := 0.96
 ## Hand speed at full stick (units/s).
 const HAND_SPEED := 2.0
-## Fell: dropped this far below where the turn started, or tipped this far.
+## A block came down: dropped this far below where the turn started, or tipped this far.
 const FALL_DROP := 0.55
 const FALL_TILT_DEG := 32.0
+## The tower is down (the round is lost) once this many blocks came down in
+## one turn. One or two strays knocked loose are cleared away and play goes on.
+const TOPPLE_BLOCKS := 3
+## Cleared-away blocks are parked here, out of play (no collision, hidden).
+const OUT_Y := -30.0
 
 signal impact(pos: Vector3, strength: float)
 
@@ -79,6 +84,8 @@ var strain := 0.0
 var wobble := 0.0
 ## A block left out of the wobble (the one being carried or lowered).
 var quiet := -1
+## Per block: cleared away (parked, out of play).
+var gone: Array[bool] = []
 var _last_v := PackedVector3Array()
 var _floor: StaticBody3D
 var _material: PhysicsMaterial
@@ -146,10 +153,15 @@ static func initial_state(d: PackedVector3Array) -> PackedFloat32Array:
 func build(p_seed: int, layers: int, look: Callable = Callable()) -> void:
 	seed_value = p_seed
 	layer_count = layers
+	# Out of the physics space now, not at the end of the frame: the old
+	# blocks would sit inside the new ones for a step (a pile of contacts
+	# that ran Jolt's job system out of jobs).
 	for b in blocks:
+		remove_child(b)
 		b.queue_free()
 	blocks.clear()
 	meshes.clear()
+	gone.clear()
 	held = -1
 	dims = make_dims(p_seed, layers)
 	_last_v.resize(dims.size())
@@ -180,6 +192,7 @@ func build(p_seed: int, layers: int, look: Callable = Callable()) -> void:
 		b.freeze = not dynamic
 		add_child(b)
 		blocks.append(b)
+		gone.append(false)
 	apply_state(initial_state(dims), true)
 
 func count() -> int:
@@ -188,9 +201,10 @@ func count() -> int:
 ## Dynamic: this machine simulates (its turn). Frozen: shows streamed frames.
 func set_dynamic(on: bool) -> void:
 	dynamic = on
-	for b in blocks:
-		b.freeze = not on
-		if on:
+	for i in range(blocks.size()):
+		var b := blocks[i]
+		b.freeze = not on or gone[i]
+		if on and not gone[i]:
 			b.linear_velocity = Vector3.ZERO
 			b.angular_velocity = Vector3.ZERO
 
@@ -231,6 +245,7 @@ func apply_state(s: PackedFloat32Array, sleep := false) -> void:
 		return
 	for i in range(blocks.size()):
 		var b := blocks[i]
+		_set_gone(i, is_out(s, i))
 		b.global_transform = xf_of(s, i)
 		if not b.freeze:
 			b.linear_velocity = Vector3.ZERO
@@ -238,6 +253,27 @@ func apply_state(s: PackedFloat32Array, sleep := false) -> void:
 			if sleep:
 				b.sleeping = true
 		_last_v[i] = Vector3.ZERO
+
+## Takes block i out of play: parked under the ground, no collision, hidden.
+func park(i: int) -> void:
+	if i < 0 or i >= blocks.size():
+		return
+	if i == held:
+		release_hold()
+	_set_gone(i, true)
+	blocks[i].global_transform = Transform3D(Basis.IDENTITY, Vector3(float(i) * 0.2, OUT_Y, 0.0))
+
+func _set_gone(i: int, on: bool) -> void:
+	var b := blocks[i]
+	if gone[i] == on:
+		return
+	gone[i] = on
+	b.freeze = on or not dynamic
+	(b.get_child(0) as CollisionShape3D).disabled = on
+	meshes[i].visible = not on
+	if on:
+		b.linear_velocity = Vector3.ZERO
+		b.angular_velocity = Vector3.ZERO
 
 ## Frozen display: moves blocks between two streamed frames (k 0..1).
 func show_frames(a: PackedFloat32Array, b: PackedFloat32Array, k: float) -> void:
@@ -250,6 +286,7 @@ func show_frames(a: PackedFloat32Array, b: PackedFloat32Array, k: float) -> void
 		var ta := xf_of(a, i)
 		var tb := xf_of(b, i)
 		var was := blocks[i].global_position
+		meshes[i].visible = not is_out(b, i)
 		blocks[i].global_transform = ta.interpolate_with(tb, k)
 		# Speeds from the motion, for sounds and the camera, as if simulated.
 		var v := (blocks[i].global_position - was) / dt
@@ -264,26 +301,71 @@ func show_frames(a: PackedFloat32Array, b: PackedFloat32Array, k: float) -> void
 
 # --- Rules on a state (no physics: the host checks streamed frames) --------------------
 
-## Whether any block other than `skip` fell compared with `ref` (the turn's start).
-static func fallen(ref: PackedFloat32Array, now: PackedFloat32Array, skip := -1) -> int:
-	if ref.size() != now.size():
-		return -1
-	var cos_tilt := cos(deg_to_rad(FALL_TILT_DEG))
-	for i in range(ref.size() / STRIDE):
-		if i == skip:
+## Cleared away: parked under the ground.
+static func is_out(s: PackedFloat32Array, i: int) -> bool:
+	if s.size() <= i * STRIDE + 1:
+		return false
+	return s[i * STRIDE + 1] < OUT_Y * 0.5
+
+## Whether block i came down from `ref` to `now` (dropped or tipped).
+static func is_down(ref: PackedFloat32Array, now: PackedFloat32Array, i: int) -> bool:
+	if is_out(ref, i):
+		return false
+	var a := xf_of(ref, i)
+	var b := xf_of(now, i)
+	if b.origin.y < a.origin.y - FALL_DROP * H:
+		return true
+	return a.basis.y.normalized().dot(b.basis.y.normalized()) < cos(deg_to_rad(FALL_TILT_DEG))
+
+## The blocks that came down this turn: any block but `taken` compared with
+## the turn's start, and `taken` itself compared with `placed` (where it was
+## set down) once it is on top. Blocks already out at the start don't count.
+static func came_down(start: PackedFloat32Array, now: PackedFloat32Array, taken := -1, placed := PackedFloat32Array()) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	if start.size() != now.size():
+		return out
+	for i in range(start.size() / STRIDE):
+		if i == taken:
+			if placed.size() == now.size() and is_down(placed, now, i):
+				out.append(i)
+		elif is_down(start, now, i):
+			out.append(i)
+	return out
+
+## How far the tower has moved from `start` (the most any block but `skip`
+## has shifted): what SWAY shows. A settle after waking is hundredths; a
+## dragging layer or a lean is tenths.
+static func shift(start: PackedFloat32Array, now: PackedFloat32Array, skip := -1) -> float:
+	if start.size() != now.size():
+		return 0.0
+	var m := 0.0
+	for i in range(start.size() / STRIDE):
+		if i == skip or is_out(start, i) or is_out(now, i) or is_down(start, now, i):
 			continue
-		var a := xf_of(ref, i)
-		var b := xf_of(now, i)
-		if b.origin.y < a.origin.y - FALL_DROP * H:
-			return i
-		if a.basis.y.normalized().dot(b.basis.y.normalized()) < cos_tilt:
-			return i
-	return -1
+		m = maxf(m, pos_of(start, i).distance_to(pos_of(now, i)))
+	return m
+
+## SWAY full at this shift.
+const SWAY_FULL := 0.6
+
+## Adds what came down now to a turn's running list (blocks that fell stay fallen).
+static func gather(acc: PackedInt32Array, more: PackedInt32Array) -> void:
+	for i in more:
+		if not i in acc:
+			acc.append(i)
+
+## The first block of a toppled tower (TOPPLE_BLOCKS or more came down), else -1.
+static func fallen(ref: PackedFloat32Array, now: PackedFloat32Array, skip := -1) -> int:
+	var d := came_down(ref, now, skip)
+	return d[0] if d.size() >= TOPPLE_BLOCKS else -1
 
 ## Blocks grouped into layers, bottom up: Array of PackedInt32Array.
 static func layers_of(s: PackedFloat32Array) -> Array:
 	var n := s.size() / STRIDE
-	var order: Array = range(n)
+	var order: Array = []
+	for i in range(n):
+		if not is_out(s, i):
+			order.append(i)
 	order.sort_custom(func(a: int, b: int) -> bool: return s[a * STRIDE + 1] < s[b * STRIDE + 1])
 	var out: Array = []
 	var cur := PackedInt32Array()
@@ -386,6 +468,8 @@ static func place_slots(s: PackedFloat32Array, d: PackedVector3Array, skip: int)
 static func height_of(s: PackedFloat32Array, d: PackedVector3Array) -> float:
 	var top := 0.0
 	for i in range(s.size() / STRIDE):
+		if is_out(s, i):
+			continue
 		top = maxf(top, s[i * STRIDE + 1] + (d[i].y * 0.5 if i < d.size() else H * 0.5))
 	return top
 
