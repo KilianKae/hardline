@@ -48,6 +48,14 @@ const IFRAME_LATE := 0.05
 ## share of the charge time (lost or late states).
 const CHARGE_RECENT := 0.5
 const CHARGE_SHARE := 0.4
+## The charge is measured in the client's own time, from the STATE sequence
+## numbers (30 a second), not from when the states arrived: on a jittery link
+## the first charged states come late or out of order (on_late_state may move
+## the start back this many states), and the shot (reliable) can overtake the
+## last ones, so up to CHARGE_TAIL seconds since the last charged state count
+## too. QA net koth-sim250 refused an honest shot under the arrival clock.
+const CHARGE_LATE_STATES := 4
+const CHARGE_TAIL := 0.12
 ## Haste keeps the larger movement budget this long after it ends (s).
 const HASTE_GRACE := 0.6
 ## Missile ids sit above hand grenade ids (both name EXPLODEs).
@@ -69,6 +77,8 @@ class Arms:
 	var shots := {}  # shot id -> Shot
 	var charge_since := -10.0
 	var charge_seen := -10.0
+	var charge_since_seq := 0  # first charged STATE seq of the current charge
+	var charge_seen_seq := 0  # latest charged STATE seq
 	var dash_rises: Array[float] = []
 	var prev_flags := 0
 	var life := -1
@@ -203,12 +213,14 @@ func absorb(victim: MatchServer.Rec, amount: int) -> int:
 	return amount
 
 ## A STATE the host accepted: sniper charge and dash rising edges.
-func on_state(r: MatchServer.Rec, flags: int, t: float) -> void:
+func on_state(r: MatchServer.Rec, flags: int, t: float, seq: int) -> void:
 	var a := _arms(r.id)
 	if flags & Proto.FLAG_CHARGE:
 		if not (a.prev_flags & Proto.FLAG_CHARGE):
 			a.charge_since = t
+			a.charge_since_seq = seq
 		a.charge_seen = t
+		a.charge_seen_seq = maxi(a.charge_seen_seq, seq)
 	if flags & Proto.FLAG_DASH and not (a.prev_flags & Proto.FLAG_DASH):
 		# At most one dash per cooldown earns i-frames (Haste halves it).
 		var gap := Player.DASH_COOLDOWN * _dash_scale(a) * 0.75
@@ -217,6 +229,18 @@ func on_state(r: MatchServer.Rec, flags: int, t: float) -> void:
 			if a.dash_rises.size() > 4:
 				a.dash_rises.pop_front()
 	a.prev_flags = flags
+
+## A STATE that came after a newer one (dropped for movement): a charged one a
+## little older than the charge's first seen state moves the start back.
+func on_late_state(r: MatchServer.Rec, flags: int, seq: int) -> void:
+	var a := _arms(r.id)
+	if flags & Proto.FLAG_CHARGE and a.prev_flags & Proto.FLAG_CHARGE \
+			and seq < a.charge_since_seq and seq >= a.charge_since_seq - CHARGE_LATE_STATES:
+		a.charge_since_seq = seq
+
+## How long the current (or just finished) charge lasted, in the client's time.
+func charge_held(a: Arms, t: float) -> float:
+	return (a.charge_seen_seq - a.charge_since_seq) * Player.STATE_INTERVAL + clampf(t - a.charge_seen, 0.0, CHARGE_TAIL)
 
 func _dash_scale(a: Arms) -> float:
 	return Powerups.HASTE_DASH if a.power == Powerups.Kind.HASTE else 1.0
@@ -262,8 +286,9 @@ func on_shot(from: int, msg: Array) -> void:
 		server._resync(rec)
 		return
 	if Weapons.charge(w) > 0.0 and (t - a.charge_seen > CHARGE_RECENT
-			or a.charge_seen - a.charge_since < Weapons.charge(w) * CHARGE_SHARE):
-		_reject("shot: sniper fired without a charge")
+			or charge_held(a, t) < Weapons.charge(w) * CHARGE_SHARE):
+		_reject("shot: sniper fired without a charge (held %.2fs, last seen %.2fs ago)" % [
+			charge_held(a, t) if t - a.charge_seen <= CHARGE_RECENT else 0.0, t - a.charge_seen])
 		return
 	a.tokens[w] -= 1.0
 	rec.clip[w] -= 1
@@ -538,6 +563,8 @@ func _track_players(t: float) -> void:
 			a.dash_rises.clear()
 			a.charge_since = -10.0
 			a.charge_seen = -10.0
+			a.charge_since_seq = 0
+			a.charge_seen_seq = 0
 			if r.alive:
 				a.shield_until = t + SPAWN_SHIELD
 		if a.alive and not r.alive:

@@ -163,7 +163,8 @@ func _hit(shot: int, pellet: int, at: Vector2, life := -1) -> void:
 
 ## Runs `forge` and checks what the host did: "land" (damage, no reject),
 ## "reject" (one rejection, no damage), "block" (turned away by a shield or
-## i-frames), "ignore" (an unknown shot: nothing at all).
+## i-frames), "ignore" (an unknown shot: nothing at all), "accept" (a shot
+## the host recorded, nothing hit).
 func _expect(label: String, want: String, forge: Callable) -> void:
 	var trec := _rec(target)
 	var rej := server.rejected
@@ -180,6 +181,8 @@ func _expect(label: String, want: String, forge: Callable) -> void:
 		got = "block"
 	elif server.rejected == rej and trec.hp == hp and server.arsenal.ignored > ignored:
 		got = "ignore"
+	elif server.rejected == rej and trec.hp == hp:
+		got = "accept"  # a shot the host took (no hit forged)
 	if got == want:
 		passed.append("%s: %s" % [label, want])
 	else:
@@ -267,17 +270,33 @@ func _sniper_cases(a: Vector2, b: Vector2) -> void:
 	arms.charge_since = -10.0
 	arms.prev_flags = 0
 	_expect("sniper without a charge", "reject", func() -> void: _fire(shooter, Weapons.RIFLE, a, ang))
+	# STATE seqs (30 a second): the host measures the charge in the client's time.
 	var t := MatchServer.now()
-	server.arsenal.on_state(rec, Proto.FLAG_CHARGE, t - Weapons.CHARGE_TIME - 0.02)
-	server.arsenal.on_state(rec, Proto.FLAG_CHARGE, t)
+	server.arsenal.on_state(rec, Proto.FLAG_CHARGE, t - Weapons.CHARGE_TIME - 0.02, 1000)
+	server.arsenal.on_state(rec, Proto.FLAG_CHARGE, t, 1011)
 	var rej := server.rejected
 	var s := _fire(shooter, Weapons.RIFLE, a, ang)
-	server.arsenal.on_state(rec, 0, t)
+	server.arsenal.on_state(rec, 0, t, 1012)
 	if server.rejected != rej:
 		_fail("charged sniper shot was refused")
 		return
 	passed.append("charged sniper shot: accept")
 	_expect("charged sniper hit", "land", func() -> void: _hit(s, 0, b - (b - a).normalized() * Player.RADIUS))
+	# 250 ms with jitter: the charge's first states came late or out of order
+	# and the shot overtook its last ones. Seen by arrival it lasted 0.03 s.
+	await _wait(Weapons.def(Weapons.RIFLE).rate + 0.1)
+	t = MatchServer.now()
+	server.arsenal.on_state(rec, Proto.FLAG_CHARGE, t - 0.05, 1105)
+	server.arsenal.on_late_state(rec, Proto.FLAG_CHARGE, 1101)
+	server.arsenal.on_state(rec, Proto.FLAG_CHARGE, t - 0.02, 1107)
+	_expect("sniper shot after a jittery charge", "accept", func() -> void: _fire(shooter, Weapons.RIFLE, a, ang))
+	server.arsenal.on_state(rec, 0, t, 1112)
+	# A cheat: one charged state, then the shot at once.
+	await _wait(Weapons.def(Weapons.RIFLE).rate + 0.1)
+	t = MatchServer.now()
+	server.arsenal.on_state(rec, Proto.FLAG_CHARGE, t, 1200)
+	_expect("sniper shot after one charged state", "reject", func() -> void: _fire(shooter, Weapons.RIFLE, a, ang))
+	server.arsenal.on_state(rec, 0, t, 1201)
 
 ## A fresh respawn's shield turns hits away until the player fires.
 func _shield_cases(b: Vector2) -> void:

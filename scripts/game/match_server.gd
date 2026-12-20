@@ -374,6 +374,7 @@ func _on_state(from: int, msg: Array) -> void:
 		return
 	var seq: int = msg[2]
 	if seq <= rec.last_seq:
+		arsenal.on_late_state(rec, int(msg[6]), seq)  # a charge's start can still count
 		return  # unreliable, out of order
 	rec.last_seq = seq
 	var t := now()
@@ -401,7 +402,7 @@ func _on_state(from: int, msg: Array) -> void:
 		rec.weapon = w
 		rec.drawn[w] = t
 	rec.flags = int(msg[6]) & (Proto.FLAG_DASH | Proto.FLAG_RELOAD | Proto.FLAG_CHARGE) | (Proto.FLAG_AIR if link >= 0 else 0)
-	arsenal.on_state(rec, int(msg[6]), t)
+	arsenal.on_state(rec, int(msg[6]), t, seq)
 	_record(rec, t)
 
 func _record(rec: Rec, t: float) -> void:
