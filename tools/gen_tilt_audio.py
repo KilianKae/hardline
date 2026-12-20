@@ -31,6 +31,7 @@ LOUD_TILT = {
     "tilt_clack": -9.0, "tilt_drop": -6.0, "tilt_star": -5.0, "tilt_miss": -6.0,
     "tilt_clear": -3.0, "tilt_over": -5.0, "tilt_feed": -10.0, "tilt_coin": -6.0,
     "tilt_jolt": -4.0, "tilt_win": -2.0,
+    "tilt_hit": -5.0, "tilt_ko": -3.0, "tilt_frenzy": -4.0,
 }
 gr.LOUD_RACE.update(LOUD_TILT)
 
@@ -158,6 +159,35 @@ def tilt_sfx():
     zap = mul(lp4(osc(120.0, 0.25, shape="square"), 1800.0), env_pts(0.25, [(0.0, 0.0), (0.01, 1.0), (0.2, 0.6), (0.25, 0.0)]))
     place(j, zap, 0.05, 0.35)
     s["tilt_jolt"] = fade_tail(j, 0.1)
+
+    # Your star's jolt lands on a rival: a rising zing, then a bright slap.
+    L = 0.6
+    h = zeros(L)
+    rise = mul(fm(curve(0.16, [(0.0, 900.0), (0.16, 2600.0)]), 0.16, 2.0, 1.5), env_pts(0.16, [(0.0, 0.0), (0.02, 0.8), (0.16, 1.0)]))
+    place(h, rise, 0.0, 0.35)
+    place(h, thump(0.25, 220.0, 70.0, 0.002, 0.06), 0.16, 1.2)
+    place(h, nz(0.06, 977, "bp", 2400.0, 1.0, tau=0.015), 0.16, 0.6)
+    place(h, bell(3200.0, 0.3, 0.08, 0.8), 0.17, 0.4)
+    s["tilt_hit"] = fade_tail(h, 0.1)
+
+    # Your jolt cost a rival a ball: ka-ching, and their ball drains away.
+    L = 1.2
+    ko = zeros(L)
+    place(ko, thump(0.2, 180.0, 80.0, 0.002, 0.05), 0.0, 1.0)
+    for k, m in enumerate((79, 84, 91)):
+        place(ko, bell(hz(m), 0.6, 0.18, 1.0), 0.04 + 0.07 * k, 0.6)
+    wah = mul(lp4(osc(curve(0.5, [(0.0, 330.0), (0.5, 120.0)]), 0.5, shape="saw"), 1400.0), env_pts(0.5, [(0.0, 0.0), (0.03, 1.0), (0.4, 0.7), (0.5, 0.0)]))
+    place(ko, wah, 0.32, 0.4)
+    s["tilt_ko"] = fit(reverb(ko, 0.4, 0.3, 0.2, tail=0.3), L)
+
+    # FRENZY: the last 30 s, stars count double: an alarm bell and a rising siren.
+    L = 1.4
+    fz = zeros(L)
+    for k in range(6):
+        place(fz, bell(1800.0, 0.09, 0.03, 0.8), 0.09 * k, 0.45)
+    siren = mul(osc(curve(0.8, [(0.0, 440.0), (0.8, 990.0)]), 0.8, shape="square"), env_pts(0.8, [(0.0, 0.0), (0.05, 0.6), (0.7, 1.0), (0.8, 0.0)]))
+    place(fz, lp4(siren, 2600.0), 0.5, 0.3)
+    s["tilt_frenzy"] = fit(reverb(fz, 0.4, 0.3, 0.2, tail=0.3), L)
 
     # YOU WIN: the replay knocker twice, then a bright rising fanfare and bells.
     L = 3.2

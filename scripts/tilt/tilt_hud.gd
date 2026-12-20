@@ -49,6 +49,7 @@ var _results_rows: VBoxContainer
 var _results_leave: Button
 var _results_next: Label
 var _results_why: Label
+var _results_jolts: Label
 var _pause: PanelContainer
 var _board_big := false
 var _root: Control
@@ -270,6 +271,9 @@ func _process(delta: float) -> void:
 				_big_t = 0.4
 		TiltServer.Phase.PLAYING:
 			_phase.text = _round_line()
+			if scene.in_frenzy():
+				_phase.text = "FRENZY  ·  STARS ×2"
+			_phase.add_theme_color_override("font_color", GOLD if scene.in_frenzy() else UiTheme.MUTED)
 			var s := ceili(scene.round_left)
 			_clock.text = "%d:%02d" % [s / 60, s % 60]
 			_clock.add_theme_color_override("font_color", UiTheme.ACCENT if s <= 30 else UiTheme.TEXT)
@@ -279,6 +283,7 @@ func _process(delta: float) -> void:
 				_banner.modulate.a = 0.85
 		TiltServer.Phase.RESULTS:
 			_phase.text = "NEXT ROUND IN"
+			_phase.add_theme_color_override("font_color", UiTheme.MUTED)
 			_clock.add_theme_color_override("font_color", UiTheme.TEXT)
 			_clock.text = "%d s" % ceili(left)
 			_results_next.text = ("Next round in %d s" % ceili(left)) + ("  ·  Enter: now" if Net.is_host() else "")
@@ -394,10 +399,14 @@ func board_big() -> bool:
 	return _board_big
 
 ## A rival's star jolted `id`: flash its live board (gold: it jolted you).
-func rivals_flash(id: int, from: int) -> void:
+func rivals_jolt(id: int, from: int, dir: float) -> void:
 	_rivals.flash(id, UiTheme.ACCENT)
 	if id == Net.local_id:
 		_rivals.flash(from, GOLD)
+	_rivals.jolt(id, from, dir)
+
+func rivals_knockout(id: int, col: Color) -> void:
+	_rivals.knockout(id, col)
 
 func show_board(on: bool) -> void:
 	_board_big = on
@@ -422,8 +431,11 @@ func _build_results() -> void:
 	_results_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(_results_title)
 	_results_why = UiTheme.label("", 16, UiTheme.MUTED)
+	_results_jolts = UiTheme.label("", 15, UiTheme.MUTED)
 	_results_why.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_results_jolts.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(_results_why)
+	v.add_child(_results_jolts)
 	_results_rows = VBoxContainer.new()
 	_results_rows.add_theme_constant_override("separation", 6)
 	_results_rows.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -453,6 +465,9 @@ func show_results(rows: Array) -> void:
 	_results_title.text = "ROUND OVER"
 	_results_title.add_theme_color_override("font_color", GOLD)
 	_results_why.text = why
+	var j: Vector2i = scene.my_jolts()
+	_results_jolts.text = ("Your jolts: %d landed" % j.x) + ("  ·  %d KNOCKOUT%s" % [j.y, "" if j.y == 1 else "S"] if j.y > 0 else "")
+	_results_jolts.visible = j.x > 0
 	if mine == 0 and rows.size() > 1:
 		var lead := int(rows[0][2]) - int(rows[1][2])
 		_results_title.text = "YOU WIN!"
@@ -494,11 +509,20 @@ func show_results(rows: Array) -> void:
 	_results.visible = true
 	if Pad.using_pad and _results_leave.visible:
 		_results_leave.grab_focus()
-	if not rows.is_empty() and int(rows[0][0]) == Net.local_id and rows.size() > 1:
-		callout("YOU WIN!", "", GOLD, 3.0)
+	# The card says it all: the side areas' callouts, banners and feed would
+	# sit half under it (round 5), so they step aside until the next round.
+	_left_col.visible = false
+	_right_col.visible = false
 
 func hide_results() -> void:
 	_results.visible = false
+	_left_col.visible = true
+	_right_col.visible = true
+	_call_t = 0.0
+	_toast_t = 0.0
+	_banner_t = 0.0
+	for c in _feed.get_children():
+		c.queue_free()
 
 # --- Pause -------------------------------------------------------------------------------
 

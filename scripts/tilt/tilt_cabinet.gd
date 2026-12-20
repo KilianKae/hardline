@@ -81,6 +81,7 @@ var _smooth := false
 ## A jolt (TiltServer's JOLTS): seconds since, and which way it kicked.
 var _jolt_t := 9.0
 var _jolt_dir := 0.0
+var _frenzy := false
 var _field_home := Vector3.ZERO
 
 static var _mats := {}
@@ -613,6 +614,12 @@ func _set_state(s: int, at: Vector2) -> void:
 func jolt(dir: float) -> void:
 	_jolt_t = 0.0
 	_jolt_dir = dir
+	_board_mat.set_shader_parameter("jolt_at", _ball_xy)
+
+## FRENZY (TiltServer.FRENZY): gold lights chase up the rails.
+func frenzy(on: bool) -> void:
+	_frenzy = on
+	_board_mat.set_shader_parameter("frenzy", 1.0 if on else 0.0)
 
 func _process(delta: float) -> void:
 	_t += delta
@@ -622,12 +629,15 @@ func _process(delta: float) -> void:
 		var k := exp(-_jolt_t * 7.0)
 		field.position = _field_home + Vector3(_jolt_dir * 0.006 * k * cos(_jolt_t * 55.0), 0.003 * k * sin(_jolt_t * 70.0), 0.0)
 		_board_mat.set_shader_parameter("jolt", exp(-_jolt_t * 4.0) if _jolt_t < 0.8 else 0.0)
+		_board_mat.set_shader_parameter("jolt_ring", 0.02 + 0.3 * _jolt_t)
 		if _jolt_t >= 0.8:
 			field.position = _field_home
 			_board_mat.set_shader_parameter("jolt", 0.0)
 	if _state == TiltSim.Ball.ON_BAR:
 		_bonus_ran += delta
 	_board_mat.set_shader_parameter("pulse", 0.5 + 0.5 * sin(_t * 7.0))
+	if _frenzy:
+		_board_mat.set_shader_parameter("frenzy_t", _t)
 	var beat := 0.5 + 0.5 * sin(_t * 7.0)
 	_glow_mat.emission_energy_multiplier = 0.22 + 0.3 * beat
 	if _target_light != null:

@@ -112,6 +112,9 @@ var balls := BALLS
 var score := 0
 ## Practice (warm-up): a lost ball is given straight back, nothing scores.
 var practice := false
+## Points per star are multiplied by this: 2 in the FRENZY (the round's last
+## TiltServer.FRENZY seconds; the scene sets it, the host counts it too).
+var mult := 1
 ## Events since the owner last read them: ["wall", speed], ["drop", hole,
 ## kind], ["target", star, bonus, points, code, at], ["miss", kind, balls,
 ## code, at], ["clear", next_board], ["over", score], ["fed"].
@@ -321,7 +324,7 @@ func _sunk() -> void:
 	var code_then := code()
 	if kind == target:
 		var b := int(bonus)
-		var pts := star_points(target, board.number) + b
+		var pts := (star_points(target, board.number) + b) * mult
 		if not practice:
 			score += pts
 		_event(["target", target, b, pts, code_then, return_from])

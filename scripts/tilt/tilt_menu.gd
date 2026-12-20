@@ -379,13 +379,13 @@ func _build_howto() -> Control:
 	var f := _frame("HOW TO PLAY", "")
 	var v: VBoxContainer = f[1]
 	for line: String in [
-		"A steel ball sits on a rod in front of a playfield full of holes. Each end of the rod has its own motor and its own joystick.",
-		"Push both up to lift the ball. Raise one end more than the other and the ball rolls downhill; level the rod to stop it. It is real rolling physics: the steeper the rod, the faster it goes, and it keeps rolling.",
-		"Bring the ball under the glowing star, then lift it in. Any other hole swallows the ball: you have 3.",
-		"Sink stars 1 to 10 in order to clear the board: +3,000, an extra ball and the next board, busier than the last.",
-		"Each star pays more than the last, plus a bonus that ticks down while your ball is on the rod: be quick, not hasty.",
-		"Every round brings six new boards (lanes, shelves, moats and more), the same for everyone. BOARDS: Classic keeps one fixed set to learn.",
-		"Best score when every ball is gone or the clock runs out wins.",
+		"A steel ball sits on a rod in front of a board full of holes. Each end of the rod has its own motor and stick.",
+		"Push both up to lift the ball. Raise one end more and it rolls downhill (real physics: steeper is faster); level the rod to stop it.",
+		"Lift the ball into the glowing star. Any other hole costs a ball: you have 3.",
+		"Stars 1 to 10 in order clear the board: +3,000, an extra ball and a busier board. Each star pays more, plus a bonus that ticks down.",
+		"New boards every round, the same for everyone (BOARDS: Classic keeps one set to learn).",
+		"JOLTS: your rivals play live beside you. Each star you sink kicks the ball of the player just ahead (a board clear: everyone's). A ball lost right after a jolt is a KNOCKOUT.",
+		"Best score when the clock runs out or every ball is gone wins. FRENZY: in the last 30 s, stars count double.",
 	]:
 		var l := UiTheme.label("•  " + line, 16, UiTheme.TEXT)
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

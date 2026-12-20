@@ -19,6 +19,9 @@ extends RefCounted
 ## EV_JOLT: points = the sender's id, negative for a kick to the left. A
 ## cabinet can be bumped at most once every JOLT_COOLDOWN seconds.
 ##
+## FRENZY: in a round's last FRENZY seconds every star (and its bonus) counts
+## double. No message: every peer runs the round clock; the host's count wins.
+##
 ## Phases: WARMUP (practice while people join; Enter on the host starts) ->
 ## COUNTDOWN -> PLAYING (until everyone is out of balls or the clock runs
 ## out) -> RESULTS -> COUNTDOWN on a new seed. Joining mid-round: practice
@@ -31,6 +34,9 @@ const EV_CLEAR := 2
 const EV_OVER := 3
 const EV_FIX := 4
 const EV_JOLT := 5
+const FRENZY := 30.0
+## --tilt-no-frenzy turns it off.
+static var frenzy := true
 const JOLT_COOLDOWN := 6.0
 ## Off for a test run that measures the machines alone (--tilt-no-jolts).
 static var jolts := true
@@ -98,7 +104,7 @@ var _snap_in := 0.0
 var _flow_in := 0.0
 var _round_t := 0.0
 var _rng := RandomNumberGenerator.new()
-var stats := {"rounds": 0, "targets": 0, "misses": 0, "clears": 0, "rejected": 0, "fixes": 0, "clamped": 0, "jolts": 0}
+var stats := {"rounds": 0, "targets": 0, "misses": 0, "clears": 0, "rejected": 0, "fixes": 0, "clamped": 0, "jolts": 0, "frenzy": 0}
 
 func _init(s: Node) -> void:
 	scene = s
@@ -123,30 +129,50 @@ func _pick_seed() -> int:
 		return TiltBoard.CLASSIC_SEED
 	if round <= 1 and Settings.tilt_seed != 0:
 		return Settings.tilt_seed
-	# Board 1 looks different from the last game's board 1 (ROUND4: variety
-	# on first look; most players see board 1 only).
-	var last := _last_first_style()
+	# Board 1 looks different from the last two games' (ROUND4: variety on
+	# first look; most players see board 1 only. Audit 4: avoiding only the
+	# last one, and never in automated runs, gave 2 styles in 5 launches).
+	var recent := _recent_first_styles()
 	var s := _rng.randi_range(1, 999999)
-	for _try in range(12):
-		if TiltBoard.first_style(s) != last:
+	for _try in range(40):
+		if not recent.has(TiltBoard.first_style(s)):
 			break
 		s = _rng.randi_range(1, 999999)
-	_save_first_style(TiltBoard.first_style(s))
+	var st := TiltBoard.first_style(s)
+	print("[tilt-board1] round %d opens on %s (recent: %s)" % [maxi(1, round), TiltBoard.NAMES[st], ", ".join(recent.map(func(x: int) -> String: return TiltBoard.NAMES[x]))])
+	recent.push_front(st)
+	_save_first_styles(recent.slice(0, RECENT_FIRST))
 	return s
 
-func _last_first_style() -> int:
-	var cfg := ConfigFile.new()
-	if cfg.load(BOARDS_FILE) != OK:
-		return -1
-	return int(cfg.get_value("tilt", "last_first_style", -1))
+## How many past board-1 styles a new one avoids (of the 4 that open).
+const RECENT_FIRST := 2
 
-func _save_first_style(st: int) -> void:
-	if Settings.automated():
-		return
+## Automated runs keep their own list, so the rule runs (and is logged)
+## there too without touching the player's.
+static func _first_file() -> String:
+	return "user://tilt_boards_auto.cfg" if Settings.automated() else BOARDS_FILE
+
+func _recent_first_styles() -> Array:
 	var cfg := ConfigFile.new()
-	cfg.load(BOARDS_FILE)
-	cfg.set_value("tilt", "last_first_style", st)
-	cfg.save(BOARDS_FILE)
+	if cfg.load(_first_file()) != OK:
+		return []
+	var out: Array = []
+	for x in cfg.get_value("tilt", "recent_first_styles", []):
+		out.append(int(x))
+	var old := int(cfg.get_value("tilt", "last_first_style", -1))
+	if out.is_empty() and old >= 0:
+		out.append(old)
+	return out.slice(0, RECENT_FIRST)
+
+func _save_first_styles(list: Array) -> void:
+	var cfg := ConfigFile.new()
+	cfg.load(_first_file())
+	cfg.set_value("tilt", "recent_first_styles", list)
+	cfg.save(_first_file())
+
+## The round's last FRENZY seconds: stars count double.
+func in_frenzy() -> bool:
+	return frenzy and phase == Phase.PLAYING and left <= FRENZY
 
 func gen() -> int:
 	return int(setup.get("gen", TiltBoard.GEN))
@@ -355,6 +381,9 @@ func _on_event(from: int, kind: int, code: int, bonus: int, at: Vector2) -> void
 		if got < bonus:
 			stats.clamped += 1
 		var pts := TiltSim.star_points(t, bn) + got
+		if in_frenzy():
+			pts *= 2
+			stats.frenzy += 1
 		rec.score += pts
 		rec.targets += 1
 		stats.targets += 1
@@ -550,5 +579,5 @@ func _send_snapshot() -> void:
 	Net.broadcast([Proto.T_SNAP, _seq, now(), rows, maxf(0.0, left) if phase == Phase.PLAYING else 0.0], false)
 
 func summary() -> String:
-	return "rounds=%d targets=%d misses=%d clears=%d rejected=%d fixes=%d clamped=%d jolts=%d players=%d" % [
-		stats.rounds, stats.targets, stats.misses, stats.clears, stats.rejected, stats.fixes, stats.clamped, stats.jolts, players.size()]
+	return "rounds=%d targets=%d misses=%d clears=%d rejected=%d fixes=%d clamped=%d jolts=%d frenzy_stars=%d players=%d" % [
+		stats.rounds, stats.targets, stats.misses, stats.clears, stats.rejected, stats.fixes, stats.clamped, stats.jolts, stats.frenzy, players.size()]

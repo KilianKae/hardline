@@ -24,6 +24,12 @@ uniform float board_tint = 0.0;
 uniform int theme = 0;
 // A rival's star just bumped this machine (1 fading to 0): the edges flash red.
 uniform float jolt = 0.0;
+// Where the ball was when it was kicked (m), and the shock ring's radius (m).
+uniform vec2 jolt_at = vec2(-1.0);
+uniform float jolt_ring = 0.0;
+// FRENZY (the last 30 s, stars count double): gold lights chase up the rails.
+uniform float frenzy = 0.0;
+uniform float frenzy_t = 0.0;
 uniform vec3 art : source_color = vec3(0.9, 0.9, 1.0);
 
 float hash(vec2 p) {
@@ -180,9 +186,19 @@ void fragment() {
 	// A darker worn ring just inside each rim, like real wear from the ball.
 	col *= mix(1.0, 0.75, (1.0 - smoothstep(hole_r + 0.0024, hole_r + 0.006, d)) * (1.0 - rim));
 	// A jolt: red light floods in from the side rails.
+	// Only the rails and a shock ring round the ball: the holes keep their
+	// contrast (audit 4: a flood over the whole board hid them).
 	if (jolt > 0.0) {
-		float edge = 1.0 - smoothstep(0.0, 0.09, min(p.x, size.x - p.x));
-		emit += vec3(1.0, 0.18, 0.08) * jolt * (edge * 2.2 + 0.25) * (1.0 - rim);
+		float edge = 1.0 - smoothstep(0.0, 0.05, min(p.x, size.x - p.x));
+		emit += vec3(1.0, 0.18, 0.08) * jolt * edge * 2.4 * (1.0 - rim);
+		float rd = abs(length(p - jolt_at) - jolt_ring);
+		float ring = 1.0 - smoothstep(0.002, 0.007, rd);
+		emit += vec3(1.0, 0.3, 0.12) * ring * jolt * 3.0 * (1.0 - rim);
+	}
+	if (frenzy > 0.0) {
+		float edge = 1.0 - smoothstep(0.0, 0.03, min(p.x, size.x - p.x));
+		float chase = step(0.55, fract(p.y * 9.0 - frenzy_t * 2.5));
+		emit += vec3(1.0, 0.72, 0.2) * frenzy * edge * chase * 1.6 * (1.0 - rim);
 	}
 	// Orange peel in the enamel.
 	float peel = vnoise(p * 1800.0);

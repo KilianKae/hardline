@@ -26,6 +26,7 @@ var machines := {}       # id -> TiltSim (owned: this peer's own, the host's bot
 var bots := {}           # id -> TiltBot
 ## --tilt-no-jolts: rivals' stars don't bump your machine (measuring);
 ## --tilt-jolt=0.06: the kick's speed in m/s (TiltSim.jolt_speed).
+## --tilt-no-frenzy: no double points in a round's last 30 s.
 ## --tilt-human=keys|pad: a model of a person plays this peer's machine
 ## through real key presses or stick motion (TiltHuman), for playtests.
 var human: TiltHuman
@@ -60,6 +61,14 @@ var _missed := 0
 var _ready_t := 0.0
 ## Camera shake left from a jolt on the watched machine (0..1).
 var _shake := 0.0
+## Who last jolted each machine and when (msec): a ball lost inside
+## KO_WINDOW of it was knocked out by that jolt.
+var _jolted_by := {}
+const KO_WINDOW := 3.0
+## This round: your jolts that landed, and those that cost a ball.
+var _my_jolts := 0
+var _my_kos := 0
+var _frenzy := false
 ## Near misses on your own machine: the rim it dipped into, and when the
 ## last "CLOSE ONE" was shown.
 var _near_hole := -1
@@ -79,6 +88,8 @@ func _ready() -> void:
 			TiltServer.jolts = false
 		if a.begins_with("--tilt-jolt="):
 			TiltSim.jolt_speed = a.get_slice("=", 1).to_float()
+		if a == "--tilt-no-frenzy":
+			TiltServer.frenzy = false
 	var welcome: Dictionary = Net.welcome_state if Net.is_client() else {}
 	if Net.is_host():
 		server = TiltServer.new(self)
@@ -114,14 +125,24 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	TiltServer.quick = false
-	for p: AudioStreamPlayer in [_motor, _roll]:
-		if p != null:
-			p.stop()
-			p.stream = null
+	_stop_loops()
 	Lan.tilt_round = 0
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	Net.set_dispatch(false)
 	Settings.save()
+
+## The motor and roll loops are this scene's own players: stop them before
+## Audio.quit_game's wait, or the quit frame leaks their playbacks (round 5:
+## a windowed --verbose run leaked both loops' streams at exit).
+func _stop_loops() -> void:
+	for p: AudioStreamPlayer in [_motor, _roll]:
+		if p != null:
+			p.stop()
+			p.stream = null
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		_stop_loops()
 
 func _loop_player(sound: String) -> AudioStreamPlayer:
 	var p := AudioStreamPlayer.new()
@@ -250,6 +271,8 @@ func _add_player(id: int, info: Dictionary) -> void:
 	var cab := TiltCabinet.new(id == Net.local_id, _color(id), str(info.name))
 	add_child(cab)
 	cabinets[id] = cab
+	if _frenzy:
+		cab.frenzy(true)
 	var owned := id == Net.local_id or (Net.is_host() and Net.is_bot(id))
 	if owned:
 		var sim := TiltSim.new(seed, gen)
@@ -278,7 +301,9 @@ func _remove_player(id: int) -> void:
 		cabinets.erase(id)
 	if watch_id == id:
 		watch_id = Net.local_id
+	_jolted_by.erase(id)
 	_layout()
+	hud.rebuild()
 
 func _color(id: int) -> Color:
 	var info: Dictionary = roster.get(id, {})
@@ -436,7 +461,7 @@ func _handle_events(id: int, sim: TiltSim) -> void:
 				if heard:
 					Audio.flat("tilt_star", -2.0, 0.0, pow(2.0, (int(e[1]) - 1) / 12.0))
 				if mine:
-					hud.callout("STAR %d" % int(e[1]), "+%s" % TiltHud.thousands(int(e[3])) if not sim.practice else "practice", TiltHud.GOLD)
+					hud.callout("STAR %d" % int(e[1]), ("+%s" % TiltHud.thousands(int(e[3])) + ("  ·  ×2 FRENZY" if sim.mult > 1 else "")) if not sim.practice else "practice", TiltHud.GOLD)
 			"miss":
 				_missed += 1
 				if not sim.practice and phase == TiltServer.Phase.PLAYING:
@@ -469,6 +494,7 @@ func _process(delta: float) -> void:
 	phase_left = maxf(0.0, phase_left - delta)
 	if phase == TiltServer.Phase.PLAYING:
 		round_left = maxf(0.0, round_left - delta)
+	_update_frenzy()
 	# Draw owned machines exactly as simulated.
 	for id: int in machines:
 		var inp: Vector2 = _inputs.get(id, Vector2.ZERO)
@@ -624,6 +650,8 @@ func _on_message(from: int, msg: Array) -> void:
 			_add_player(id, {"name": str(msg[2]), "color": int(msg[3]), "bot": bool(msg[4]), "in_round": phase == TiltServer.Phase.COUNTDOWN, "score": 0, "code": 17, "balls": TiltSim.BALLS})
 			if not bool(msg[4]):
 				hud.feed("%s walked up to a machine" % str(msg[2]), _color(id))
+			# Audit 4: the bots showed in the rival boards but not the standings.
+			hud.rebuild()
 		Proto.LEFT:
 			var id := int(msg[1])
 			if roster.has(id) and not bool(roster[id].bot):
@@ -689,6 +717,9 @@ func _on_flow(p: int, left: float) -> void:
 	match phase:
 		TiltServer.Phase.COUNTDOWN:
 			hud.hide_results()
+			_my_jolts = 0
+			_my_kos = 0
+			_jolted_by.clear()
 		TiltServer.Phase.PLAYING:
 			round_left = left
 			Audio.flat("race_beep_go", -2.0)
@@ -765,6 +796,8 @@ func _on_score(msg: Array) -> void:
 		sim.apply_authority(score, code, balls)
 		if sim.board != before:
 			(cabinets[id] as TiltCabinet).set_board(sim.board)
+	if ev == TiltServer.EV_MISS or ev == TiltServer.EV_OVER:
+		_knockout(id, balls)
 	if id != Net.local_id and not info.is_empty():
 		var who := str(info.get("name", "?"))
 		match ev:
@@ -821,15 +854,66 @@ func _on_jolt(id: int, from_signed: int) -> void:
 		sim.jolt(dir)
 	if id == watch_id:
 		_shake = 1.0
+	if phase == TiltServer.Phase.PLAYING:
+		_jolted_by[id] = [from, Time.get_ticks_msec()]
 	if id == Net.local_id:
 		Audio.flat("tilt_jolt", 0.0, 0.05)
 		hud.callout("JOLTED!", "%s's star bumped your machine" % name_of(from), UiTheme.ACCENT, 1.4)
 	elif from == Net.local_id:
-		Audio.flat("tilt_jolt", -9.0, 0.05)
-		hud.feed("YOU jolted %s" % name_of(id), TiltHud.GOLD)
+		# Your moment: a gold spark flies from your board to theirs, it lands
+		# with a slap, and their machine shakes (TiltRivals).
+		_my_jolts += 1
+		hud.toast("YOU JOLTED %s!" % name_of(id).to_upper())
+		get_tree().create_timer(TiltRivals.ZAP_TIME).timeout.connect(func() -> void:
+			Audio.flat("tilt_hit", -2.0, 0.04))
 	else:
 		hud.feed("%s jolted %s" % [name_of(from), name_of(id)], UiTheme.MUTED)
-	hud.rivals_flash(id, from)
+	hud.rivals_jolt(id, from, dir)
+
+## A ball lost within KO_WINDOW of a jolt: the jolt gets the credit.
+func _knockout(id: int, balls_left: int) -> void:
+	var j: Array = _jolted_by.get(id, [])
+	if j.is_empty() or phase != TiltServer.Phase.PLAYING:
+		return
+	_jolted_by.erase(id)
+	if (Time.get_ticks_msec() - int(j[1])) / 1000.0 > KO_WINDOW:
+		return
+	var from := int(j[0])
+	var nm := func(x: int) -> String: return str((roster.get(x, {}) as Dictionary).get("name", "?"))
+	print("[tilt-ko] %s's jolt cost %s a ball" % [nm.call(from), nm.call(id)])
+	if from == Net.local_id:
+		_my_kos += 1
+		Audio.flat("tilt_ko", -1.0)
+		hud.callout("KNOCKOUT!", "your jolt cost %s a ball" % name_of(id), TiltHud.GOLD, 2.2)
+		hud.rivals_knockout(id, TiltHud.GOLD)
+	elif id == Net.local_id:
+		if balls_left > 0:
+			hud.callout("BALL LOST", "%d left  ·  %s's jolt did it" % [balls_left, name_of(from)], UiTheme.ACCENT)
+	else:
+		hud.feed("%s's jolt cost %s a ball" % [name_of(from), name_of(id)], UiTheme.MUTED)
+		hud.rivals_knockout(id, UiTheme.ACCENT)
+
+## Your jolts this round: landed, and how many cost a ball.
+func my_jolts() -> Vector2i:
+	return Vector2i(_my_jolts, _my_kos)
+
+## FRENZY: the round's last TiltServer.FRENZY seconds, stars count double
+## on every machine this peer runs; gold lights chase up every cabinet's rails.
+func _update_frenzy() -> void:
+	var on := TiltServer.frenzy and phase == TiltServer.Phase.PLAYING and round_left > 0.0 and round_left <= TiltServer.FRENZY
+	for sim: TiltSim in machines.values():
+		sim.mult = 2 if on and not sim.practice else 1
+	if on == _frenzy:
+		return
+	_frenzy = on
+	for cab: TiltCabinet in cabinets.values():
+		cab.frenzy(on)
+	if on:
+		Audio.flat("tilt_frenzy", -1.0)
+		hud.callout("FRENZY!", "last 30 s  ·  every star counts double", TiltHud.GOLD, 2.6)
+
+func in_frenzy() -> bool:
+	return _frenzy
 
 func _on_peer_gone(id: int) -> void:
 	if server != null:
@@ -904,4 +988,5 @@ func _quit_summary() -> void:
 	for r: Dictionary in standings():
 		line.append("%s%s=%d(b%d s%d)" % [r.name, "(bot)" if r.bot else "", r.score, r.code / 16, r.code % 16])
 	print("[tilt-scores] " + ", ".join(line))
+	_stop_loops()
 	Audio.quit_game()
