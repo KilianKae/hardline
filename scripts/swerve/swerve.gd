@@ -481,7 +481,9 @@ func _start_replay() -> void:
 	var title := "REPLAY  ·  THE FINAL CRASH"
 	if int(_last_cut[0]) >= 0:
 		_last_crash = [_last_cut[0], _last_cut[1], _last_cut[2]]
-		title = "REPLAY  ·  %s CUT OFF %s" % [name_of(id_at(int(_last_cut[3]))).to_upper(), name_of(id_at(int(_last_cut[2]))).to_upper()]
+		var cn := name_of(id_at(int(_last_cut[3]))).to_upper()
+		var vn := name_of(id_at(int(_last_cut[2]))).to_upper()
+		title = ("REPLAY  ·  %s CUT YOU OFF" % cn) if vn == "YOU" else "REPLAY  ·  %s CUT OFF %s" % [cn, vn]
 	var t := int(_last_crash[0])
 	if t < 0 or _hist.size() < 4 or view.sim == null:
 		return

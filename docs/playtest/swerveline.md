@@ -451,9 +451,86 @@ It ran 6 windowed runs: casual vs 3 easy, expert vs 5 normal, a novice duel vs h
   - One spawn about 1.5 s from a wall.
   - gen_ms_max 106 with 8 heads.
 
+## Cycle 7: the presentation round (after merging main at e3c6c2b)
+
+The top four items from "what I'd still change":
+
+1. **One home for the HUD, off the arena.** The arena fills a play rect (`SwerveHud.play_rect`).
+   The scoreboard, at most 2 callouts (the newest replaces the oldest; CLOSE SHAVE never pushes
+   out a fresh cut-off) and the feed share the right column. Callouts shrink their title and
+   wrap their sub to fit it. The countdown hint, the round's name, your effect chips and the
+   YOU'RE OUT / SPIRIT / banner plates sit in a strip under the arena. "+1" for a rival out
+   pops next to your score.
+2. **Spirit walls are a choice.** A spirit with no turn input for 1 s (`SPIRIT_IDLE`) is idle:
+   no charge, no wall, and a dim dotted ring. Every spirit starts idle. Spirit strokes are
+   marked (SW_TRAIL piece element 7, PROTOCOL 18) and drawn pale and dashed. The cut beam is
+   marching chevrons from the cutter's live head (or its replayed spot) to a burning cross.
+   The replay clears the live beams and draws its own only from the cut tick on.
+3. **Replay framing.** The crash and the cutter are kept in `SwerveHud.replay_rect`, between
+   the REPLAY plate and the round card (which moved lower).
+4. **Wording and colour.** One target wording everywhere ("first to N · win by 2": the
+   scoreboard, quick-play note, How to Play, the custom stepper and the LAN name). The pink is a
+   chartreuse here (`SwerveView.PALETTE`). The podium gained a MOST CUT-OFFS title.
+
+### Measured
+
+- `swerve_sim_test`: 54 passed. That includes 3 new checks: an idle spirit lays nothing and
+  shows idle; steered again, it lays its walls; the mark reaches a client.
+- `swerve_human_test --rounds=16`: 16/16.
+  - Balance is unchanged: novice vs easy 38%, novice vs hard 0%, expert vs easy 75%, expert vs
+    normal/hard 19%/12%, casual vs normal 22% (17.0 s rounds), keys vs pad 22% vs 29%.
+  - Cut-offs: 1.50 a round, 62 of them by spirits (65 before). The models made 23 of their cuts
+    as spirits (24 before): people who steer barely lose anything.
+- Couch with an idle P2 (1280x720): P2's spirit laid no walls and scored nothing over 3 rounds.
+- LAN: host + 2 bots, Alice at `--net-sim=150,30,3`. hash_bad 0, client error avg 0.11 / max
+  8.0, and a spirit cut Alice off.
+- `proto_test` 1245 checked, passed. `start_screen_test`: 15 cards, all blurbs 2 lines.
+  `party_test` (swerve) passed. `menu_fit_test`: 5/5 pages at 1.00.
+- A 200 s `--verbose` windowed run (expert pad vs 5 bots, 8 rounds) quit with no ObjectDB or
+  RID leaks. Only the engine's "orphan StringName" lines appear at exit.
+- Screenshots in `test-output/c9/`:
+  - `a_cut.png`, `a_spirit.png`, `a_duel.png`: 8 heads at 1600x900; the column, the strip, the
+    chevron beam, a dashed spirit wall.
+  - `a_replay.png`, `b_replay.png`: the replay at 1600x900 and 1280x720.
+  - `a_podium.png`: MOST CUT-OFFS.
+  - `b_2.png`, `b_4.png`: couch at 1280x720, with the idle P2 spirit.
+  - `a_1.png`: the countdown strip.
+  - `menu_custom2_1.png`, `menu_howto_1.png`: the menus at 1280x720.
+
+### Audit 8 (a fresh auditor that hadn't seen the earlier ones): 7/10
+
+It ran 13 quiet windowed runs (8 games) at 1600x900 and 1280x720. Screenshots are in
+`test-output/audit-swerve8/`.
+
+- **Now works:**
+  - "Live arena is clear at both sizes, even with 8 heads."
+  - YOU is unmistakable before GO.
+  - A loud win, and good how-close lines.
+  - Spirit mode with dashed walls gives being out a job.
+- **Kept at 7 by, ranked:**
+  1. The replay still zooms too far. Trails run under the scoreboard, the arena edge is cut
+     off, and in one case your crash sat at the card's top edge (`g2_replay`, `g4_round`,
+     `c1_spirit`). "THE FINAL CRASH" doesn't say whose crash it was.
+  2. The match-winning moment cuts straight to the podium (`g5_cut`).
+  3. Couch says "you" on a shared screen ("SLOW! for you"), and an idle couch seat drives
+     into the wall every round.
+  4. Wording slips: "GLINT CUT OFF YOU", "CUT OFFS" vs "MOST CUT-OFFS", "run into".
+     **Fixed after the audit** (one-line string changes).
+  5. Small issues: the DUEL! sub leaves one word on its last line; YOU/SPIRIT tags are tiny at
+     1280 with 8 heads; "MADE YOU FAT!" fires while you're a spirit; the countdown plate
+     overlaps the Pinwheel.
+  6. Very early crashes in some rounds, quiet duels.
+  7. The default length grows with the table ("first to 50" with 8), which reads as
+     inconsistent with the menu's "first to 30".
+
 ## Where it stands
 
-- **Score history:** audits 1-6: 7, 7, 7, 7, 7, 7; the final audit after the design swing: 7.
+- **Score history:** audits 1-6: 7, 7, 7, 7, 7, 7; after the design swing: 7; after the
+  presentation round (a fresh auditor): 7.
+- **Done in cycle 7:** items 1-3 and 5 of the list below, plus the MOST CUT-OFFS title from item 4.
+- **Next, from audit 8:** a replay zoom cap that keeps the whole arena outline in view and
+  names the crash ("FLUX HIT THE WALL"); a replay of the match-deciding moment before the
+  podium; couch plates that say P1/P2 and a bot (or a press-to-join) for an idle seat.
 - **What I'd still change, biggest first:**
   1. **Give the HUD one home off the arena.** Wrap and clamp every column plate to the column right of the arena, move the feed under the scoreboard, and move the bottom plates below the arena. Every audit's top issue has been some plate over play.
   2. **Make spirit walls a choice.** Lay a wall only while the spirit's player holds a turn (or on a key press, with a cooldown), so an idle spirit never scores. Draw spirit walls dashed or dimmer, and give the cut beam an animated dashed style tied to the replayed head and shown only from the cut tick.

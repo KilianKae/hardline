@@ -668,7 +668,7 @@ class Canvas extends Control:
 		_panel(Rect2(cx - w * 0.5, top, w, h), 0.95 * a)
 		_text("PLAYER", Vector2(cx - w * 0.5 + 60, top + 32), 14, Color(UiTheme.MUTED, a), false, HORIZONTAL_ALIGNMENT_LEFT, -1, 0)
 		_text("ROUNDS WON", Vector2(cx - 44, top + 32), 14, Color(UiTheme.MUTED, a), false, HORIZONTAL_ALIGNMENT_LEFT, -1, 0)
-		_text("CUT OFFS", Vector2(cx + 78, top + 32), 14, Color(UiTheme.MUTED, a), false, HORIZONTAL_ALIGNMENT_LEFT, -1, 0)
+		_text("CUT-OFFS", Vector2(cx + 78, top + 32), 14, Color(UiTheme.MUTED, a), false, HORIZONTAL_ALIGNMENT_LEFT, -1, 0)
 		_text("POINTS", Vector2(cx + w * 0.5 - 100, top + 32), 14, Color(UiTheme.MUTED, a), false, HORIZONTAL_ALIGNMENT_LEFT, -1, 0)
 		for i in range(rows.size()):
 			var row: Array = rows[i]
@@ -704,7 +704,7 @@ class Canvas extends Control:
 				who.append("YOU" if g.is_you(cid) and not g.is_couch() else g.name_of(cid).to_upper())
 			var title_col: Color = g.color_of_id(cutters[0]) if cutters.size() == 1 else SwerveHud.GOLD
 			var r := _callout("MOST CUT-OFFS:  %s" % " & ".join(who), cx, top + h + 52, 24, title_col, a,
-				"%d rival%s run into %s trail" % [best_cuts, "" if best_cuts == 1 else "s", "your" if who == ["YOU"] else ("their" if cutters.size() > 1 else g.name_of(cutters[0]) + "'s")], UiTheme.TEXT, 0.95, w, 16)
+				"%d rival%s ran into %s trail" % [best_cuts, "" if best_cuts == 1 else "s", "your" if who == ["YOU"] else ("their" if cutters.size() > 1 else g.name_of(cutters[0]) + "'s")], UiTheme.TEXT, 0.95, w, 16)
 			h += r.size.y + 18.0
 		var secs := int(ceil(float(g.phase_left)))
 		var hint := ("next match in %d s  ·  ENTER: now  ·  ESC: pause" % secs) if g.server != null else ("next match in %d s  ·  ESC: pause" % secs)
