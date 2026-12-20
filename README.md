@@ -16,8 +16,9 @@ so it plays solo too. Press PLAY and you are in a match within seconds.
   all in under 30 s.
 - **Soft fog of war:** you see what your character sees; gunfire reveals the shooter briefly.
 - **Feel:** screen shake, hit stop, recoil, confetti kills, punchy synthesized sound and music.
-- **Five more games**, each on its own button in the main menu's games row and on the same
-  netcode (LAN beacons tell them apart):
+- **A start screen and a party** (see [Start screen and party](#start-screen-and-party)): every
+  game on one screen, and a Steam or LAN party that stays together from game to game.
+- **Five more games** on the start screen, all on the same netcode (LAN beacons tell them apart):
   - **Skidline:** a top-down multiplayer kart racer (see [Skidline](#skidline-top-down-racing)).
   - **Tiltline:** a 3D arcade room of electromechanical steel-ball machines for up to 8 players
     (see [Tiltline](#tiltline-3d-arcade-machine)).
@@ -90,9 +91,70 @@ first time: run `xattr -cr Hardline.app` once (this also lets it update itself i
 To test an update without GitHub, serve a fake `releases/latest` answer and pass
 `-- --update-api=http://127.0.0.1:8000` to an exported build.
 
+## Start screen and party
+
+The app opens on the **start screen** (`scripts/ui/games_hub.gd`, `scenes/games_hub.tscn`): a card
+for every entry of `Games.LIST` (`scripts/app/games.gd`), Hardline first, each with a small live
+vignette drawn from code (`scripts/ui/game_preview.gd`; a game without its own gets a generated one
+in its colour), what you do, how to win and the player count, beside the **PARTY** panel. The grid
+takes as many columns as fit and scrolls; mouse, keyboard and pad (arrows / stick, Enter / A,
+X ready or start, Y friends, Esc / B twice to quit or leave). The card opened last comes back
+focused. Alone, a card opens that game's own menu, whose "back" (to `main.tscn`) lands here again;
+the HARDLINE card opens the shooter's menu (below), whose **◂ ALL GAMES** comes back. Launch flags
+(`--race`, `--tilt`, ...) and automated runs still open a game's menu or the shooter menu directly.
+
+**The party** (`scripts/net/party.gd`, a child node of the `Net` autoload: `Party.get_party()`):
+
+- **One session for the night.** A party is an ordinary Net session, a friends-only Steam lobby
+  or a LAN / direct-IP ENet host, that is never torn down between games. INVITE STEAM FRIENDS
+  starts a Steam party and opens the overlay's invite dialog; the FRIENDS list (Y) invites one
+  friend at a time or joins a friend's party; HOST A LAN PARTY is the same over ENet, and LAN
+  friends see it in their PARTY panel (beacon mode `party`) or join by address. Steam invites
+  accepted in the overlay, and "Join game" (rich presence `connect`), always land on the start
+  screen, whatever was open.
+- **The party view** is the start screen with the party in it: who is in (host, ready, each
+  member's suggestion as a ♥ on the card), the host's pick, and START. Members browse freely;
+  pressing a card suggests it, X toggles ready. The host's press picks the game (press again, X or
+  START to play); START is refused when the game seats fewer than the party (`players` upper
+  bound). CHANGE SETUP opens the pick's own menu; its host button then starts it for the party.
+- **Moving the party.** The host's machine runs one authority at a time. In the party view
+  `Party` answers every HELLO with a WELCOME whose state has `game: "party"`. To start a game the
+  host broadcasts `P_GO <game>` and calls `Net.regroup()`: every peer goes back to "awaiting
+  hello" (30 s grace) with bots and queued messages dropped, and message delivery pauses. Each
+  client's Net handles `P_GO` itself (`Net.rehello()`: unwelcomed, says HELLO again). The host
+  opens the game's scene with that game's last setup; its server answers the queued HELLOs exactly
+  as if everyone had just joined (duplicates are dropped), and each client follows its new
+  WELCOME's `game` to the same scene. Leaving the game does the same with `P_GO party`: everyone
+  lands back in the party view together.
+- **Party messages** (`Proto` 340-359: `P_PICK`, `P_READY` up, `P_STATE`, `P_GO` down) are handled
+  by Net on arrival, outside the game's message stream, so games never see them. The host sends
+  `P_STATE` (members, pick, playing, setup) on every change and every 2 s, and to each player a
+  game scene accepts, so someone who joins the host mid-game becomes a member too.
+- **Leaving.** A member who leaves a game leaves the party (and lands on the start screen); the
+  host leaving a game takes everyone back; END PARTY / the host quitting ends it for all (members
+  see why on the start screen, or in the game's own menu if they were playing).
+
+**The one per-game hook.** A game's leave function (pause menu, results) starts with
+
+```gdscript
+if Party.leave_game():
+    return
+```
+
+Nothing else: game scenes already host only `if not Net.active()` and answer HELLO with WELCOME,
+and `Net.host_lan` / `host_steam` while hosting a party reuse its connection (so a game's menu,
+opened from the party view, starts the game for everyone). Each of the six games has exactly that
+one line. `scripts/app/games.gd` documents the registry fields (`win`, `preview` are new and
+optional) and the hook for new games.
+
+Tested headless: `tests/party_test.gd` runs a LAN party of a host and spawned client processes
+through every game (one started from its own menu, a late joiner who follows into a running game,
+a member leaving mid-game), and `tests/start_screen_test.gd` drives the start screen with arrow
+keys and Enter only. Real Steam invites need two Steam accounts and are untested here.
+
 ## Menus and Quick Play
 
-The title screen (`scripts/ui/main_menu.gd`) works with mouse, keyboard and gamepad (D-pad/stick
+Hardline's own menu (`scripts/ui/main_menu.gd`, the HARDLINE card) works with mouse, keyboard and gamepad (D-pad/stick
 to move, A/Enter to select, B/Esc to go back; left/right change a `‹ value ›` picker).
 
 - **PLAY** (focused at start) gets you into a match in a second or two: if LAN discovery has heard
@@ -550,6 +612,15 @@ $GODOT --headless --path . -s res://tests/arsenal_test.gd -- --map=arena --port=
 $GODOT --path . -s res://tests/arsenal_showcase.gd -- --map=reactor --port=24753 --bots=5 --bot \
   --screenshot=test-output/showcase.png --screenshot-times=5,7 --quit-after=13
 $GODOT --path . -s res://tests/arsenal_showcase.gd -- --perf --map=arena --port=24753 --bots=7 --bot
+# The party (tests keep to ports 25410-25459): a LAN host and spawned clients through every game
+# (--party-games=race,tilt --party-clients=3 --party-play=5 to narrow it), and the start screen
+# by keyboard only (exit code 1 on failure)
+$GODOT --headless --path . -s res://tests/party_test.gd -- --port=25410 --discovery-port=25419
+$GODOT --headless --path . -s res://tests/start_screen_test.gd -- --port=25450 --discovery-port=25459
+# A party to look at: a windowed host with three headless members (or --party-role=demo-client
+# --party-port=<host port> for a member's view)
+$GODOT --path . -s res://tests/party_test.gd -- --party-role=demo-host --party-clients=3 --party-pick=race \
+  --party-demo-quit=30 --port=25430 --discovery-port=25439
 ```
 
 Every match a host finishes also prints `[balance]` (readable) and `[baljson]` lines
@@ -610,7 +681,7 @@ python3 tests/qa_run.py soak --soak-minutes=12   # memory and node counts across
 ```
 scripts/app/   settings.gd (input map, args, config) · audio.gd (pools, buses, music) · pad.gd
 scripts/net/   net.gd · proto.gd · transport_enet.gd · transport_steam.gd · net_sim.gd
-               lan_discovery.gd
+               lan_discovery.gd · party.gd (the party across games)
 scripts/game/  arena.gd · match_server.gd · player.gd · bot_brain.gd · bot_nav.gd · weapons.gd · map_data.gd
                arsenal.gd · arsenal_server.gd · projectiles.gd · missile.gd · powerups.gd
                prop.gd · pickup.gd · grenade.gd · fog.gd · fx.gd
@@ -635,7 +706,8 @@ scripts/marble/  marble.gd (scene) · marble_server.gd (host) · marble_physics.
                marble_course.gd · course_defs.gd · marble_bot.gd · marble_view.gd · marble_ball.gd
                marble_camera.gd · marble_hud.gd · marble_local.gd · marble_config.gd
                marble_menu.gd   (Dropline)
-scripts/ui/    main_menu.gd (+ menu_backdrop, player_preview, stepper, map_list) · how_to_play.gd
+scripts/ui/    games_hub.gd (start screen + party view) · game_preview.gd (card vignettes)
+               main_menu.gd (+ menu_backdrop, player_preview, stepper, map_list) · how_to_play.gd
                hud.gd · hud_vitals.gd · hud_weapons.gd · hud_fx.gd · hud_powerups.gd
                mode_hud.gd (mode banner, team bar, tiers, hill, scoreboard sections)
                crosshair.gd · hints.gd · ui_theme.gd · results_screen.gd · vote_screen.gd
@@ -643,7 +715,7 @@ scripts/ui/    main_menu.gd (+ menu_backdrop, player_preview, stepper, map_list)
 tests/         pad_selftest.tscn · arsenal_test.gd (+ _check) · arsenal_showcase.gd (+ _run, perf_run)
                ux_tour.gd (+ _run)
                qa_run.py · proto_test.gd · leave_test.gd (+ _check) · net_fuzz_test.gd
-               session_cycle_test.gd (+ _check)
+               session_cycle_test.gd (+ _check) · party_test.gd (+ _check) · start_screen_test.gd (+ _check)
 tools/         gen_sprites.py · gen_audio.py · gen_map.py · make_splash.gd · gen_race_audio.py
                gen_tilt_audio.py
                gen_keep_audio.py

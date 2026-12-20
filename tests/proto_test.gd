@@ -65,6 +65,11 @@ func _honest() -> Array:
 	out.append([P.M_FALL, 7])
 	out.append([P.BYE])
 	out.append([P.PING])
+	# Party: a member's suggestion and ready flag.
+	for g: String in ["race", "", "marble", "日本"]:
+		out.append([P.P_PICK, g])
+	for v: Variant in [0, 1, 4294967296]:
+		out.append([P.P_READY, v])
 	return out
 
 func _forged(honest: Array) -> void:

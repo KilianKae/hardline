@@ -1,37 +1,68 @@
 class_name Games
 extends RefCounted
-## Every game besides the shooter that Hardline's GAMES hub offers.
+## Every game in the collection: the start screen (scripts/ui/games_hub.gd)
+## shows one card per entry of LIST, in this order, and the party
+## (scripts/net/party.gd) starts them for everyone.
 ##
 ## To add a game: append one entry to LIST. Fields:
 ## - id: the WELCOME `game` its host sends, its LAN beacon tag and
-##   `Settings.last_game` (the game played last opens at start-up).
-## - title, blurb, players, color: the hub card.
-## - menu: the game's own menu scene (it needs a way back to Hardline:
-##   `get_tree().change_scene_to_file("res://scenes/main.tscn")` after setting
-##   `Settings.last_game = "shooter"`).
-## - scene: the scene a client joining that game's host from Hardline's JOIN
-##   list opens.
-## - join_title: how the JOIN list names that game's hosts.
+##   `Settings.last_game`.
+## - title, blurb (what you do, one sentence), win (how to win, one line),
+##   players ("1-8": the party will not start it with more people than the
+##   upper number), color: the start screen card.
+## - menu: the game's own menu scene. Its "back" goes to
+##   `res://scenes/main.tscn` (after `Settings.last_game = "shooter"`); coming
+##   from a game menu, that lands on the start screen.
+## - scene: the game scene. A party host opens it directly (with the setup
+##   last chosen in the game's menu), and every client joining that game's
+##   host opens it from its WELCOME's `game`.
+## - join_title: how JOIN lists name that game's hosts.
 ## - flag (optional): the command-line flag that opens its menu at start-up
 ##   (games added before this registry handle their own flags).
+## - preview (optional): a script (extends Control, draws in `_draw`, may
+##   animate in `_process`) for the card's picture; without one the card
+##   gets a generated vignette in the game's colour.
+##
+## THE PARTY HOOK (one line per game). The party keeps one Net session for
+## every game: a game scene must host only `if not Net.active()` (as every
+## scene here does) and answer HELLO with WELCOME as always, and its "leave"
+## function must start with
+##
+##     if Party.leave_game():
+##         return
+##
+## (in a party the host takes everyone back to the party view; a member
+## leaves the party). Optional: name the pause menu's leave button with
+## `Party.leave_label("LEAVE RACE")`. Nothing else: a party host that opens the game's menu
+## and presses any host button starts it for the party (Net.host_lan and
+## host_steam reuse the party's connection then).
 ##
 ## Network message ids: each game owns a block in `scripts/net/proto.gd`
 ## (see RESERVED_IDS) so games built in parallel never collide.
 
 const LIST := [
+	{"id": "shooter", "title": "HARDLINE", "blurb": "Top-down arena shooter: dash, frag, grab the power weapons.",
+		"win": "Most frags at the limit, or hold the hill, or climb the gun ladder.",
+		"players": "1-8", "color": "#ff5a4a", "menu": "res://scenes/main.tscn",
+		"scene": "res://scenes/arena.tscn", "join_title": "Hardline match"},
 	{"id": "race", "title": "SKIDLINE", "blurb": "Top-down kart racing with items and drift boosts.",
+		"win": "First across the line after the last lap. Cups add up points.",
 		"players": "1-8", "color": "#3ae0d8", "menu": "res://scenes/race_menu.tscn",
 		"scene": "res://scenes/race.tscn", "join_title": "Skidline race"},
 	{"id": "tilt", "title": "TILTLINE", "blurb": "A 3D steel-ball arcade machine: raise the rod, sink the stars.",
+		"win": "Best score when every ball is gone or the clock runs out.",
 		"players": "1-8", "color": "#ffc93a", "menu": "res://scenes/tilt_menu.tscn",
 		"scene": "res://scenes/tilt.tscn", "join_title": "Tiltline arcade"},
-	{"id": "keep", "title": "KEEPLINE", "blurb": "Four keeps, one ward each. Last keep standing wins.",
+	{"id": "keep", "title": "KEEPLINE", "blurb": "Four keeps, one ward each: catch the spark, fire it back.",
+		"win": "Last keep standing takes the round; best of 3 or 5.",
 		"players": "2-4", "color": "#ff8a3d", "menu": "res://scenes/keep_menu.tscn",
 		"scene": "res://scenes/keep.tscn", "join_title": "Keepline"},
 	{"id": "pitline", "title": "PITLINE", "blurb": "Tilt-maze duel: two knobs, a steel ball, a board of holes.",
+		"win": "First ball in the cup takes the round. First to N rounds wins.",
 		"players": "1-4", "color": "#e0b97a", "menu": "res://scenes/pitline_menu.tscn",
 		"scene": "res://scenes/pitline.tscn", "join_title": "Pitline maze"},
 	{"id": "marble", "title": "DROPLINE", "blurb": "Isometric marble racing with no rails. Bump rivals off.",
+		"win": "Most points after the last course (10-8-6-5... by place).",
 		"players": "1-8", "color": "#7ad8ff", "menu": "res://scenes/marble_menu.tscn",
 		"scene": "res://scenes/marble.tscn", "join_title": "Dropline marbles"},
 ]
@@ -42,7 +73,11 @@ const RESERVED_IDS := {
 	"marble": "140-159", "keep": "160-179",
 	"stack": "180-199", "pull": "200-219", "dice": "220-239", "slap": "240-259",
 	"president": "260-279", "sumo": "280-299", "golf": "300-319", "artillery": "320-339",
+	"party": "340-359",
 }
+
+## The start screen, which is also the party view.
+const START := "res://scenes/games_hub.tscn"
 
 static var _launch_taken := false
 
@@ -52,12 +87,25 @@ static func by_id(id: String) -> Dictionary:
 			return g
 	return {}
 
-## The scene a WELCOME with this `game` opens ("" for the shooter's arena).
+## The scene a WELCOME with this `game` opens ("" or "shooter" for the
+## shooter's arena, "party" for the start screen's party view).
 static func scene_for(id: String) -> String:
+	if id == "party":
+		return START
+	if id == "":
+		return ""
 	return str(by_id(id).get("scene", ""))
 
 static func join_title(id: String) -> String:
+	if id == "party":
+		return "Party"
 	return str(by_id(id).get("join_title", id.capitalize()))
+
+## The most players a game seats ("2-4" -> 4; unknown: Net.MAX_PLAYERS).
+static func max_players(id: String) -> int:
+	var p := str(by_id(id).get("players", ""))
+	var top := p.get_slice("-", p.get_slice_count("-") - 1).strip_edges()
+	return top.to_int() if top.is_valid_int() and top.to_int() > 0 else 8
 
 ## The id of the registry game whose `flag` is on the command line, once
 ## (later calls return ""), or "" if none was given.

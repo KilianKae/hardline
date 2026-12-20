@@ -645,6 +645,8 @@ func _on_session_ended(reason: String) -> void:
 	get_tree().change_scene_to_file.call_deferred(MENU)
 
 func leave() -> void:
+	if Party.leave_game():
+		return
 	Net.leave()
 	Settings.menu_notice = ""
 	get_tree().change_scene_to_file.call_deferred(MENU)

@@ -18,12 +18,18 @@ signal message(from: int, msg: Array)
 signal bot_message(id: int, msg: Array)
 signal peer_gone(id: int)           ## host: an accepted player left
 signal steam_lobby_ready(lobby_id: int)
+## Host: a game (or the party view) accepted this player's hello.
+signal accepted(id: int)
+## A party message (Proto P_*: P_PICK / P_READY on the host, P_STATE / P_GO
+## on a client), handled at once, outside the game's message stream.
+signal party_message(from: int, msg: Array)
 
 enum Role { NONE, HOST, CLIENT }
 
 const EnetTransport = preload("res://scripts/net/transport_enet.gd")
 const SteamTransport = preload("res://scripts/net/transport_steam.gd")
 const NetSim = preload("res://scripts/net/net_sim.gd")
+const PartyScript = preload("res://scripts/net/party.gd")
 
 const MAX_PLAYERS := 8
 const HELLO_INTERVAL := 1.0
@@ -33,6 +39,9 @@ const HELLO_TIMEOUT := 10.0
 const MAX_PACKET := 8192
 const MAX_PACKETS_PER_TICK := 64
 const KEEPALIVE := 1.0
+## After a regroup (the party moving to another game), how long a player
+## may take to say hello to the next game's host scene (it loads first).
+const REGROUP_GRACE := 30.0
 
 var role := Role.NONE
 var transport: RefCounted
@@ -61,6 +70,11 @@ var dropped_messages := 0
 ## read by the arena before it builds the world.
 var welcome_state := {}
 var _since_send := 0.0
+## Host: awaiting peers whose hello is already queued (a slow scene load
+## must not hand the game the same hello several times).
+var _hellos := {}
+## The party (scripts/net/party.gd): a child node, `Party.get_party()`.
+var party: Node
 
 func _ready() -> void:
 	process_priority = -100
@@ -69,6 +83,9 @@ func _ready() -> void:
 	var steam := SteamTransport.api()
 	if steam != null and steam.has_signal("join_requested"):
 		steam.connect("join_requested", _on_steam_join_requested)
+	party = PartyScript.new()
+	party.name = "Party"
+	add_child(party)
 
 func active() -> bool:
 	return role != Role.NONE
@@ -84,7 +101,11 @@ static func now() -> float:
 
 # --- Starting and ending ---------------------------------------------------
 
+## Hosting while this machine hosts a party (a game's own menu opened from
+## the party view) reuses the party's connection: everyone follows.
 func host_lan(port: int) -> Error:
+	if party.call("host_from_menu"):
+		return OK
 	leave()
 	var t := EnetTransport.new()
 	var err := t.host(port)
@@ -108,6 +129,8 @@ func steam_available() -> bool:
 	return SteamTransport.available()
 
 func host_steam() -> Error:
+	if party.call("host_from_menu"):
+		return OK
 	leave()
 	var t := SteamTransport.new()
 	if t.steam == null:
@@ -127,6 +150,11 @@ func join_steam(lobby: int) -> Error:
 func invite_friends() -> void:
 	if transport != null and transport.has_method("invite"):
 		transport.call("invite")
+
+## The Steam lobby of this session (0 on LAN or before it exists).
+func steam_lobby() -> int:
+	var v: Variant = transport.get("lobby_id") if transport != null and is_steam() else null
+	return int(v) if v != null else 0
 
 func is_steam() -> bool:
 	return kind_label.begins_with("STEAM")
@@ -154,6 +182,7 @@ func _begin(new_role: Role, t: RefCounted) -> void:
 	_hello_elapsed = HELLO_INTERVAL
 	_host_reached = false
 	_welcomed = false
+	_hellos.clear()
 	t.connect("peer_joined", _on_peer_joined)
 	t.connect("peer_left", _on_peer_left)
 	t.connect("failed", _on_failed)
@@ -194,9 +223,60 @@ func _teardown() -> void:
 	_awaiting.clear()
 	_loopback.clear()
 	_queue.clear()
+	_hellos.clear()
 	_dispatch = false
 	if t != null:
 		t.call("close")
+
+# --- Party: one session, many games -------------------------------------------
+
+## Host: the party moves to another game (or back to the party view). Every
+## player goes back to waiting for its hello, which the next scene's
+## authority answers with its own WELCOME; bots and queued messages of the
+## old game go. Message delivery stops until the next scene turns it on.
+func regroup() -> void:
+	if role != Role.HOST:
+		return
+	for id: int in members:
+		_awaiting[id] = -REGROUP_GRACE
+	members.clear()
+	bots.clear()
+	_loopback.clear()
+	_queue.clear()
+	_hellos.clear()
+	_dispatch = false
+
+## Client: the host moved the party (P_GO): say hello again and wait for the
+## next welcome. Nothing reaches the old scene meanwhile.
+func rehello() -> void:
+	if role != Role.CLIENT:
+		return
+	_welcomed = false
+	welcome_state = {}
+	_loopback.clear()
+	_queue.clear()
+	_dispatch = false
+	_join_elapsed = -REGROUP_GRACE
+	_hello_elapsed = HELLO_INTERVAL
+
+## Host: players in the session, accepted by the scene or waiting for it.
+func peer_ids() -> Array:
+	var out: Array = members.keys()
+	for id: int in _awaiting:
+		if not members.has(id):
+			out.append(id)
+	return out
+
+## Host: a party message to every peer, accepted or waiting (never the host).
+func party_send(msg: Array) -> void:
+	if role != Role.HOST:
+		return
+	var bytes := Proto.encode(msg)
+	for id: int in peer_ids():
+		transport.call("send", id, bytes, true)
+
+func is_welcomed() -> bool:
+	return role == Role.HOST or _welcomed
 
 ## The arena turns message delivery on once it listens; until then they queue.
 func set_dispatch(on: bool) -> void:
@@ -271,9 +351,11 @@ func broadcast(msg: Array, reliable := true, except_id := 0) -> void:
 ## Host: the arena accepted this hello; the player now gets broadcasts.
 func accept(id: int) -> void:
 	_awaiting.erase(id)
+	_hellos.erase(id)
 	if id != local_id:
 		members[id] = true
 		_last_heard[id] = 0.0
+		accepted.emit(id)
 
 ## Host: refuse and drop a joining peer.
 func refuse(id: int, reason: String) -> void:
@@ -281,6 +363,7 @@ func refuse(id: int, reason: String) -> void:
 		return
 	transport.call("send", id, Proto.encode([Proto.REFUSE, reason]), true)
 	_awaiting.erase(id)
+	_hellos.erase(id)
 	# Give the refusal a moment to leave before the kick.
 	get_tree().create_timer(0.5).timeout.connect(func() -> void:
 		if role == Role.HOST and transport != null:
@@ -312,6 +395,7 @@ func _on_peer_joined(id: int) -> void:
 func _on_peer_left(id: int) -> void:
 	if role == Role.HOST:
 		_awaiting.erase(id)
+		_hellos.erase(id)
 		_drop_member(id)
 	elif id == host_id:
 		_end("The host left the match")
@@ -335,11 +419,10 @@ func _drop_bad_peer(id: int) -> void:
 		refuse(id, "Invalid data")
 
 func _on_steam_join_requested(lobby: int, _friend: int) -> void:
-	# Accepting a friend's invite in the overlay: leave whatever we are in.
-	if active():
-		leave()
-		session_ended.emit("Joining a friend's lobby…")
-	join_steam(lobby)
+	# Accepting a friend's invite in the overlay: leave whatever we are in
+	# and join from the start screen, which follows the host's welcome
+	# (their party view or the game they are in).
+	party.call("join_steam", lobby, true)
 
 # --- Tick ------------------------------------------------------------------
 
@@ -398,12 +481,19 @@ func _handle(from: int, msg: Array) -> void:
 			return
 		if kind == Proto.PING:
 			return  # _receive already refreshed _last_heard
+		if kind == Proto.P_PICK or kind == Proto.P_READY:
+			if members.has(from) or _awaiting.has(from):
+				party_message.emit(from, msg)
+			return
 		if kind == Proto.HELLO:
 			if members.has(from) or not _awaiting.has(from):
 				return  # repeated hello from an accepted player
 			if int(msg[1]) != Proto.PROTOCOL:
 				refuse(from, "Version mismatch (host v%d, you v%d)" % [Proto.PROTOCOL, int(msg[1])])
 				return
+			if _hellos.has(from):
+				return  # already queued for the scene
+			_hellos[from] = true
 		elif not members.has(from):
 			return  # gameplay before the handshake
 		_enqueue(from, msg)
@@ -415,6 +505,11 @@ func _handle(from: int, msg: Array) -> void:
 				_end("The host closed the match")
 			Proto.REFUSE:
 				_end(str(msg[1]))
+			Proto.P_STATE:
+				party_message.emit(from, msg)
+			Proto.P_GO:
+				rehello()
+				party_message.emit(from, msg)
 			Proto.WELCOME:
 				if _welcomed:
 					return

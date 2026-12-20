@@ -368,6 +368,8 @@ func _on_peer_gone(id: int) -> void:
 		server.remove_player(id)
 
 func leave_match() -> void:
+	if Party.leave_game():
+		return
 	Net.leave()
 	Settings.menu_notice = ""
 	get_tree().change_scene_to_file.call_deferred("res://scenes/main.tscn")
