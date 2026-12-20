@@ -3,25 +3,39 @@ extends Container
 ## Keeps a menu page on screen: lays its children out over the whole box, and
 ## when one needs more room than the box has (a long How to Play, a tall
 ## course list, a wide home row), scales it down uniformly until it fits,
-## instead of letting it run off the right or bottom edge. Never scales up.
-## Input still works (Godot maps clicks through the scale).
+## instead of letting it run off the right or bottom edge. A page that fits
+## keeps scale 1.0. Never scales up. Input still works (Godot maps clicks
+## through the scale).
 ##
-## One line where a menu builds its page root, e.g. instead of
-##     add_child(margin)
-## write
+## One word where a menu builds its page holder:
+##     var host := FitBox.new()        # was Control.new()
+## or, around one page root:
 ##     add_child(FitBox.wrap(margin))
-## (`margin` keeps its own margins and anchors; the box fills the parent).
 ## A page that is simply too long to shrink well (MIN_SCALE) should scroll
 ## instead: put it in a ScrollContainer.
+##
+## How it measures: a page's minimum size is only right once its wrapped
+## labels have been laid out at their real width, which takes a frame or two
+## (on the very first pass a wrapped label is one word wide and thousands of
+## pixels tall). So the scale is never decided inside a layout pass: when the
+## box resizes, a page shows, the theme changes or a page's content changes,
+## FitBox lays the page out at scale 1.0 over the box, lets it settle for two
+## frames, reads its minimum size, and only then picks the scale.
 
 ## Below this the text gets hard to read; past it the page overflows as before.
 const MIN_SCALE := 0.72
 
-## How much the last layout shrank its content (1.0: it fit).
+## The smallest scale among the visible children (1.0: all fit).
 var fit_scale := 1.0
 
-## A full-rect FitBox holding `content` (anchors on `content` are dropped:
-## the box positions it).
+var _scale := {}     # child id -> scale in use
+var _need := {}      # child id -> its settled minimum size at scale 1.0
+var _after := {}     # child id -> its minimum size right after the fit (content-change check)
+var _fitting := false
+var _queued := false
+var _again := false
+
+## A full-rect FitBox holding `content`.
 static func wrap(content: Control) -> FitBox:
 	var box := FitBox.new()
 	box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -29,40 +43,106 @@ static func wrap(content: Control) -> FitBox:
 	box.add_child(content)
 	return box
 
+## What `child` needs at scale 1.0, as last measured (ZERO before the first fit).
+func measured(child: Control) -> Vector2:
+	return _need.get(child.get_instance_id(), Vector2.ZERO)
+
+## The scale `child` is shown at.
+func scale_of(child: Control) -> float:
+	return _scale.get(child.get_instance_id(), 1.0)
+
+## True while a fit is being measured (tests wait for it).
+func busy() -> bool:
+	return _fitting or _queued
+
+func _init() -> void:
+	child_entered_tree.connect(func(n: Node) -> void:
+		if n.get_parent() == self and n is Control and not (n as Control).visibility_changed.is_connected(refit):
+			(n as Control).visibility_changed.connect(refit))
+	resized.connect(refit)
+
 func _get_minimum_size() -> Vector2:
 	return Vector2.ZERO  # never pushes its own parent bigger
 
-## child id -> [box size, scale]: for one box size a child's scale only
-## shrinks, so wrapped text (shorter when laid out wider) cannot make the
-## layout flip between two scales forever.
-var _fit := {}
-
 func _notification(what: int) -> void:
-	if what != NOTIFICATION_SORT_CHILDREN:
-		return
+	match what:
+		NOTIFICATION_SORT_CHILDREN:
+			_layout()
+		NOTIFICATION_ENTER_TREE, NOTIFICATION_THEME_CHANGED:
+			refit()
+
+## Lays every child out at its current scale (decides nothing).
+func _layout() -> void:
 	fit_scale = 1.0
+	for c in _children():
+		var id := c.get_instance_id()
+		var s: float = _scale.get(id, 1.0)
+		_place(c, s)
+		fit_scale = minf(fit_scale, s)
+		# The page's content changed since it was fitted (a list filled in, a
+		# page rebuilt): fit it again.
+		if not _fitting and _after.has(id):
+			var now := c.get_combined_minimum_size()
+			var was: Vector2 = _after[id]
+			if absf(now.x - was.x) > 6.0 or absf(now.y - was.y) > 6.0:
+				_after.erase(id)
+				refit()
+
+## Measure and pick the scales again (soon, once).
+func refit() -> void:
+	if _fitting:
+		_again = true
+		return
+	if _queued:
+		return
+	_queued = true
+	_fit.call_deferred()
+
+func _fit() -> void:
+	_queued = false
+	if not is_inside_tree():
+		return
+	_fitting = true
+	var kids := _children()
+	for c in kids:
+		_scale[c.get_instance_id()] = 1.0
+	queue_sort()
+	await _settle()
+	for c in kids:
+		if not is_instance_valid(c):
+			continue
+		var need := c.get_combined_minimum_size()
+		var s := 1.0
+		if size.x > 0.0 and need.x > size.x + 0.5:
+			s = minf(s, size.x / need.x)
+		if size.y > 0.0 and need.y > size.y + 0.5:
+			s = minf(s, size.y / need.y)
+		var id := c.get_instance_id()
+		_need[id] = need
+		_scale[id] = maxf(s, MIN_SCALE)
+	queue_sort()
+	await _settle()
+	for c in kids:
+		if is_instance_valid(c):
+			_after[c.get_instance_id()] = c.get_combined_minimum_size()
+	_fitting = false
+	if _again:
+		_again = false
+		refit()
+
+func _settle() -> void:
+	for i in range(2):
+		if not is_inside_tree():
+			return
+		await get_tree().process_frame
+
+func _children() -> Array[Control]:
+	var out: Array[Control] = []
 	for child in get_children():
 		var c := child as Control
-		if c == null or not c.visible or c.top_level:
-			continue
-		var key := c.get_instance_id()
-		var prev: Array = _fit.get(key, [])
-		var s := 1.0 if prev.is_empty() or prev[0] != size else float(prev[1])
-		for i in range(4):
-			_place(c, s)
-			var need := c.get_combined_minimum_size()
-			var ns := s
-			if size.x > 0.0 and need.x * s > size.x + 0.5:
-				ns = minf(ns, size.x / need.x)
-			if size.y > 0.0 and need.y * s > size.y + 0.5:
-				ns = minf(ns, size.y / need.y)
-			ns = maxf(ns, MIN_SCALE)
-			if ns >= s - 0.001:
-				break
-			s = ns
-		_place(c, s)
-		_fit[key] = [size, s]
-		fit_scale = minf(fit_scale, s)
+		if c != null and c.visible and not c.top_level:
+			out.append(c)
+	return out
 
 ## Lays `c` out in unscaled units over the whole box, then shrinks it by `s`.
 func _place(c: Control, s: float) -> void:

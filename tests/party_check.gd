@@ -291,13 +291,13 @@ func _finish() -> void:
 	if role == "client":
 		_write()
 		await _wait(0.3)
-		get_tree().quit(0)
+		_quit_clean(0)
 		return
 	print("[party] games=%d passed=%s failed=%d %s | %s" % [games.size(), str(failures.is_empty()), failures.size(),
 		"; ".join(failures), "; ".join(notes)])
 	Net.leave()
 	await _wait(0.3)
-	get_tree().quit(0 if failures.is_empty() else 1)
+	_quit_clean(0 if failures.is_empty() else 1)
 
 # --- Client ------------------------------------------------------------------------
 
@@ -384,7 +384,7 @@ func _demo_host() -> void:
 func _demo_tick() -> void:
 	if _elapsed > _demo_quit:
 		Net.leave()
-		get_tree().quit(0)
+		_quit_clean(0)
 		return
 	if role == "demo-client" and party.in_party() and _scene_path() == START and Net.is_welcomed() \
 			and _elapsed - _readied_at > 1.5 and (party.my_pick != _suggest or party.my_ready != _demo_ready):
@@ -393,3 +393,10 @@ func _demo_tick() -> void:
 			party.set_ready(true)
 		if _suggest != "":
 			party.suggest(_suggest)
+
+## Quits once the music has let go of its stream (a quit while a loop plays
+## leaves menu_loop.wav "still in use at exit", as Audio.quit_game explains).
+func _quit_clean(code: int) -> void:
+	Audio.stop_music(0.0)
+	await get_tree().create_timer(0.2, true, false, true).timeout
+	get_tree().quit(code)

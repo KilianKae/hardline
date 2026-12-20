@@ -2,7 +2,7 @@ extends SceneTree
 ## Skidline driven by a model human (tests/race_human.gd) through real key
 ## or pad events, in the real race scene, faster than real time:
 ##   $GODOT --headless --fixed-fps 60 --path . -s res://tests/race_human_test.gd -- \
-##       --host --race-bots=7 --bot-skill=0 --track=greenhill --laps=3 --port=24850 \
+##       --host --race-bots=7 --bot-skill=0 --track=greenhill --laps=3 --port=24860 \
 ##       --human=keys:casual [--human-seed=1] [--human-want=4]
 ## --human=<keys|pad>:<novice|casual|good>. Prints a [human] line (place,
 ## lap times, drifts, mini-turbos by level, failed drifts, off-road seconds,

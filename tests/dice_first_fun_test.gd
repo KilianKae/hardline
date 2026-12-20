@@ -4,7 +4,7 @@ extends SceneTree
 ## GAME (Enter), then the table with a model of a person in the seat
 ## (--dice-human). Each step waits a person's reaction time.
 ##
-##   $GODOT --path . -s res://tests/dice_first_fun_test.gd -- --dice-human=1 --discovery-port=24847
+##   $GODOT --path . -s res://tests/dice_first_fun_test.gd -- --dice-human=1 --discovery-port=24819
 ##
 ## Prints `[first-fun]` (the card and QUICK GAME presses) and the game's
 ## `[dice-first]` lines (your first move, the first reveal); quits after the
