@@ -103,6 +103,23 @@ The cuts:
   session ends under a client, golf now sends it to the party view instead of the golf menu.
 - **"1 resources still in use at exit":** every process, every game (sumo too). It isn't Puttline's.
 
+### Second first-time-player audit (docs/playtest/audit2/puttline.md, main a1086cb)
+
+- **"YOU ▼" pointed at a rival's ball on a crowded tee:** fixed. The marker goes over the ball
+  when that is clear of other balls, else to the clearest side (`LiveLayer._clear_side`). Checked
+  with 6 balls in two tee rows (`test-output/dunes_1.png`).
+- **The HURRY banner showed through the scorecard:** fixed. The callouts (HURRY, PAR!, shouts)
+  are no longer drawn during the scorecard or podium. The pill itself reads on the felt
+  (`test-output/couch2_1.png`).
+- **Gold callouts on the sand-coloured Dune theme:** fixed. The side feed lines and the top shout
+  now sit on dark strips (`test-output/dunes_2.png`).
+- **"Bumper Cars" with one bumper:** fixed. Holes with only 1-2 bumpers take singular names (Boing,
+  Kickback, The Bumper, Ricochet). Names come from the host, so geometry and hashes are unchanged
+  (the LAN check matched every hole after the change).
+- **Jungle Ruins barely showed:** jade felt, sandstone rails and a dark pool now
+  (`test-output/ruins_1.png`). These are colours only, so the generator is still v2.
+- "Sandbar" for a single bunker: left as is.
+
 ### Still needs real hands
 
 - Whether 49% wins against easy feels right to a real newcomer. Tune with `GolfBot.ANGLE_NOISE[0]`

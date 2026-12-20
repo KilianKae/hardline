@@ -207,7 +207,9 @@ class HudCanvas extends Control:
 		_draw_board(g, sz)
 		_draw_feed(g, sz)
 		_draw_meter(g, sz)
-		_draw_bigs(sz)
+		# Callouts belong to the hole in play: never over the scorecard or the podium.
+		if g.phase != GolfServer.Phase.HOLE_OVER and g.phase != GolfServer.Phase.RESULTS:
+			_draw_bigs(sz)
 		if hud._t < hud._banner_until:
 			var a := clampf(hud._banner_until - hud._t, 0.0, 1.0)
 			_text(hud._banner, Vector2(0, sz.y - 70), 18, Color(hud._banner_col, a), false, HORIZONTAL_ALIGNMENT_CENTER, sz.x - GolfHud.BOARD_W)
@@ -331,8 +333,11 @@ class HudCanvas extends Control:
 		for f: Array in hud._feed:
 			var age: float = hud._t - float(f[2])
 			var a := clampf((GolfHud.FEED_LIFE - age) / 1.0, 0.0, 1.0)
+			# On a dark strip: bright theme backdrops (the dunes) swallowed gold text.
+			var tw := minf(GolfHud.BOARD_W, hud._bold.get_string_size(str(f[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 16.0)
+			draw_style_box(UiTheme.box(Color(0.04, 0.06, 0.08, 0.72 * a), Color.TRANSPARENT, 6, 0, 0), Rect2(x, y - 16, tw, 22))
 			_text(str(f[0]), Vector2(x + 8, y), 14, Color(f[1], a), false, HORIZONTAL_ALIGNMENT_LEFT, GolfHud.BOARD_W - 16, 4)
-			y += 22.0
+			y += 25.0
 
 	## Bottom bar: power meter, the stroke, the controls.
 	func _draw_meter(g: Node, sz: Vector2) -> void:
@@ -392,6 +397,8 @@ class HudCanvas extends Control:
 		var shage: float = hud._t - hud._shout_born
 		if shage < 2.0:
 			var a := clampf((2.0 - shage) / 0.4, 0.0, 1.0) * clampf(shage / 0.15, 0.0, 1.0)
+			var sw := hud._heavy.get_string_size(hud._shout, HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x + 48.0
+			draw_style_box(UiTheme.box(Color(0.05, 0.06, 0.09, 0.8 * a), Color(hud._shout_col, 0.6 * a), 19, 2, 0), Rect2(cx * 0.5 - sw * 0.5, 76, sw, 40))
 			_text(hud._shout, Vector2(0, 104), 26, Color(hud._shout_col, a), true, HORIZONTAL_ALIGNMENT_CENTER, cx, 7)
 		var sage: float = hud._t - hud._sub_born
 		if sage < 2.4:

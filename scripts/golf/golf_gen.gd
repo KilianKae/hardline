@@ -70,8 +70,9 @@ const THEMES := {
 	},
 	"ruins": {
 		"name": "Jungle Ruins", "blurb": "Mossy stone and green pools: islands, pipes and pinwheels.",
-		"felt": "#3f8f3a", "felt_dark": "#30702c", "rail": "#cfc6a8", "rail_edge": "#8c846a",
-		"deck": "#6d6a5c", "deck_line": "#59574b", "sand": "#d8c79a", "lagoon": "#3d9970", "bay": "#1f3b2a",
+		# Jade felt in sandstone walls over a dark jungle pool (it read as the pier's green before).
+		"felt": "#2e7d5b", "felt_dark": "#226147", "rail": "#dcc48a", "rail_edge": "#9a8455",
+		"deck": "#7a705c", "deck_line": "#655c4b", "sand": "#d8c79a", "lagoon": "#3fae7a", "bay": "#102a20",
 		"block": "#8a8170",
 		"mix": {"spinner": 3, "gates": 2, "slalom": 2, "bumpers": 2, "island": 4, "bunker": 2, "pond": 3,
 			"lagoon": 3, "hump": 2, "ramp": 2, "sidehill": 2},
@@ -86,7 +87,9 @@ const NAMES := {
 	"spinner": ["The Pinwheel", "Windmill Lane", "Whirligig", "The Propeller", "Spin Cycle", "Turnstile"],
 	"gates": ["Tide Gates", "Sliding Doors", "The Shutters", "Gatekeeper", "Drawbridge", "Lock and Key"],
 	"slalom": ["Slalom", "The Picket Fence", "Pin Alley", "Weaver", "Forest of Posts"],
-	"bumpers": ["Bumper Cars", "Pinball", "Boing", "Rebound Row", "Ricochet"],
+	"bumpers": ["Bumper Cars", "Pinball", "Rebound Row", "Ricochet"],
+	# One or two bumpers: no "Bumper Cars" (a first-time audit found it bland for its name).
+	"bumper": ["Boing", "Kickback", "The Bumper", "Ricochet"],
 	"island": ["Pick a Side", "The Island", "Fork in the Road", "Split Decision", "Two Ways Round"],
 	"bunker": ["The Beach", "Sandtrap", "Bunker Hill", "Dune Walk", "Sandbar"],
 	"pond": ["Duck Pond", "Close to the Edge", "Shoreline", "Wet Feet", "Puddle Lane"],
@@ -231,6 +234,8 @@ static func make(course_seed: int, index: int, attempt: int, theme_id: String, w
 		if feats.has(f):
 			main = f
 			break
+	if main == "bumpers" and ((d as Dictionary).get("bumpers", []) as Array).size() < 3:
+		main = "bumper"
 	d["name"] = _name(rng, main, taken)
 	var hints: Array = []
 	var ordered: Array = []
