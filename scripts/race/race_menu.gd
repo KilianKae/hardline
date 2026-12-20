@@ -483,7 +483,7 @@ func _build_trial() -> Control:
 func _build_couch() -> Control:
 	var f := _page_frame("COUCH RACE", "Two to four players on this screen, split into panes, each on their own controls. Add bots if you like; friends on your network can still join.")
 	var v: VBoxContainer = f[1]
-	var how := UiTheme.label("JOIN with your DRIFT button: SPACE (left keyboard), / or RIGHT SHIFT (right keyboard), RB or B (gamepad).  Leave with ITEM: E, period or LB.", 15, UiTheme.ACCENT_2)
+	var how := UiTheme.label("JOIN with your DRIFT button: SPACE on the left half of the keyboard, the / key or RIGHT SHIFT on the right half, RB or B on a gamepad.  Leave with ITEM: E, the . key or LB.", 15, UiTheme.ACCENT_2)
 	how.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(how)
 	var grid := GridContainer.new()

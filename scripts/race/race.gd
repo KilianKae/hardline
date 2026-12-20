@@ -818,6 +818,9 @@ func _on_finish(id: int, place: int, time: float, best: float) -> void:
 		Audio.flat("race_finish" if place <= 3 else "race_finish_lose", -2.0)
 		hud.finished(lv, place, time)
 		if lv.slot == 0:
+			var old := RaceRecords.best_race(track_id)
+			if old > 0.0 and time < old:
+				lv.finished_text += "  ·  NEW BEST RACE, %.2f s faster" % (old - time)
 			RaceRecords.submit_race(track_id, time, place)
 			_check_unlocks()
 
