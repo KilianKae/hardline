@@ -133,6 +133,9 @@ var marks := PackedByteArray()
 ## Posts to steer round (bots): [centre (xz), radius] pairs.
 var obstacles: Array = []
 var checkpoints: Array[Gate] = []
+## Shortcut planks off the centre line (see `corner_cut`), for bots that
+## take them: each [from sample, to sample, plank start, end, width, gap length].
+var lanes: Array = []
 var start: Gate
 var finish: Gate
 var par := 40.0
@@ -339,6 +342,71 @@ func posts(length: float, w := -1.0, rows := 3, inset := 0.12) -> void:
 			var p := a + _dir * along + right * (o * _w)
 			boxes.append(Box.new(p + Vector3(0, 0.55, 0), basis_along(_dir), Vector3(0.35, 0.55, 0.35), SOLID, T_POST))
 			obstacles.append([Vector2(p.x, p.z), 0.5])
+
+## A corner with a shortcut: `lead` metres of straight, a square turn to
+## `side` (+1 right, -1 left), `reach` + 2 metres of straight after it, and a
+## plank (`cut_w` wide, no rails) straight across the void inside the corner,
+## from the inner edge `reach` metres before the corner to `reach` metres
+## after it: about 0.6 × `reach` shorter than going round. With `cut_gap`
+## above 0 the plank has a gap in its middle: at speed you clear it, slow
+## you drop in. `cut_step` lowers the track after the corner, and the
+## plank beyond the gap with it: you land on a lower lip, not into the far
+## plank's end face. The centre line (respawns, bots) goes round the corner;
+## `follow_cut` sends it over the plank instead (tests: a player who always
+## takes it). Needs `lead` > `reach`.
+func corner_cut(side: int, lead: float, reach: float, cut_w: float, cut_gap := 0.0, follow_cut := false, cut_step := 0.0) -> void:
+	var sd := float(signi(side)) if side != 0 else 1.0
+	var p0 := _pos
+	var i0 := path.size() - 1
+	var w := _w
+	flat(lead)
+	var s := _right() * sd
+	var d0 := _dir
+	var inner := _pos + s * (w * 0.5)
+	turn(side)
+	drop(cut_step)
+	flat(reach + 2.0)
+	var e1 := inner - d0 * reach
+	var e2 := inner + s * reach - Vector3(0, cut_step, 0)
+	# The plank, on the line through the two inner-edge points, its ends
+	# reaching in over the track (a hair higher, so it doesn't flicker there).
+	var along := Vector3(e2.x - e1.x, 0.0, e2.z - e1.z).normalized()
+	var span := Vector2(e2.x - e1.x, e2.z - e1.z).length()
+	var lift := Vector3(0, 0.005, 0)
+	var bs := basis_along(along)
+	var over := cut_w * 0.5
+	var a := e1 - along * over
+	var total := span + 2.0 * over
+	var pieces: Array = [[0.0, total]] if cut_gap <= 0.0 else [[0.0, (total - cut_gap) * 0.5], [(total + cut_gap) * 0.5, total]]
+	for pc: Array in pieces:
+		var c := a + along * ((float(pc[0]) + float(pc[1])) * 0.5) + lift - Vector3(0, THICK * 0.5, 0)
+		if float(pc[0]) > 0.0:
+			c.y -= cut_step
+		boxes.append(Box.new(c, bs, Vector3(cut_w * 0.5, THICK * 0.5, (float(pc[1]) - float(pc[0])) * 0.5), SOLID, T_BRIDGE))
+	var i1 := path.size() - 1
+	if follow_cut:
+		# Over the plank: drop the samples round the corner, run straight.
+		var keep := i0 + 1
+		path.resize(keep)
+		widths.resize(keep)
+		dist.resize(keep)
+		dirs.resize(keep)
+		marks.resize(keep)
+		var end := _pos
+		_dir = d0
+		_samples(p0, e1, w)
+		var flat_e2 := Vector3(e2.x, e1.y, e2.z)
+		var mid0 := e1.lerp(flat_e2, 0.5 - cut_gap * 0.5 / span)
+		_samples(e1, mid0, cut_w)
+		if cut_gap > 0.0:
+			_mark = M_GAP
+			_samples(mid0, e1.lerp(flat_e2, 0.5 + cut_gap * 0.5 / span) - Vector3(0, cut_step, 0), cut_w)
+			_mark = 0
+		_samples(path[path.size() - 1], e2, cut_w)
+		_dir = s.normalized()
+		_samples(e2, end, w)
+		i1 = path.size() - 1
+	lanes.append([i0 + 1, i1, e1, e2, cut_w, cut_gap])
 
 ## A checkpoint across the course here (falling respawns you at the last one).
 func checkpoint() -> void:

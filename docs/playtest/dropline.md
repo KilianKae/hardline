@@ -1,5 +1,183 @@
 # Dropline playtest log
 
+## Audit 2 (2026-12-20): tension, name tags, the start pad
+
+Audit 2 of main (`docs/playtest/audit2/dropline.md`, main 5bad114) found the races low on
+tension: courses took 18-21 s and nobody fell in three of them. It also found that name tags
+still mushed together in the pack, the place label had no backing, and the start pad was
+chequered like the finish.
+
+### Longer courses with risk lines (CourseGen version 2, ids `g2.<seed>`)
+
+- Courses are **215-275 m** (were 140-195), with 4-5 hazards (were 3-4). On 100 seeds the
+  median is 232 m and the first bot home takes a median of 27.8 s (23.2-35.2), against 18-21 s
+  before.
+- Every course has one or two **risk lines**:
+  - A **shortcut** (`MarbleCourse.corner_cut`): a corner with a plank 2.4-2.8 m wide, no
+    rails, straight across the void inside it. It runs from 10-13 m before the corner to the
+    same distance after it, and saves about 8 m.
+  - A **gap shortcut**: the same plank, 3.0-3.4 m wide, with a 1.25-1.5 m gap halfway. The
+    track after the corner (and the plank beyond the gap) is 0.3-0.45 m lower, so a marble
+    lands on a lip and doesn't hit the far plank's end face.
+  - Going round is an ordinary corner, and the centre line (bots, respawns) goes round.
+- **What didn't work first.** A forked lane (a wide safe lane with posts beside a narrow fast
+  one) had casual players falling 30-60 times a run:
+  - The path's jog onto the safe lane overshot.
+  - Two-post rows bounced marbles into the void.
+  - A respawn just before the fork restarted them into it.
+  - The corner shortcut has none of these problems.
+  - Two smaller bugs were found and fixed along the way:
+    - A 0.85 m gap wedged a 1 m marble for good (gaps now 1.25 m or more).
+    - The player models were sharing the bots' "take a shortcut" dice (models now keep to
+      their line: `MarbleBot.risk = 0`).
+- **Bots** take a shortcut by skill: easy never, normal 30%, hard 55%. After a fall they go
+  round for the rest of that course. On a plank they don't brake for the corner they are
+  cutting.
+
+### Measured (`tests/marble_playtest.gd`, 2 Godot processes at most)
+
+The safe line (going round), on 100 seeds, 2 runs per model, plus a field of 8 normal bots:
+
+| model | falls/run | courses over 1 fall/run | DNF |
+| --- | --- | --- | --- |
+| casual-tap (keyboard taps) | 0.03 | 0 | 0 |
+| casual-stick | 0.04 | 0 | 0 |
+| kid-mash | 0.71 | 16 | 0 |
+
+- **Bot fields: 100 of 100 had all 8 finish.** 16 of 100 fields had at least one fall (mostly
+  a bot on a gap shortcut), 0.20 falls a field.
+
+Always taking every shortcut (`--fast-lanes`), on 16 seeds, 2 runs:
+
+| model | falls/run on shortcuts |
+| --- | --- |
+| good-stick | 0.00 |
+| casual-tap | about 2.5 (worst course 19, 1 DNF in 16) |
+| kid-mash | about 21 (DNF on 13 of 16) |
+
+- So the shortcut rewards a steady hand and punishes a masher.
+- **Fields of bots that always cut** (`--bot-risk=1`, against `--bot-risk=0`) on 32 fields:
+  - The first finisher is **1.8 s faster** on average, and faster on every field (by 0.5 to
+    4.6 s).
+  - There are 0.25 falls a field (against 0.09), and all 8 finish on all 32.
+  - Before a fix found in review, a bot left the plank about 3.7 m before its end and rolled
+    off the side. It judged the plank's end from the centre line, not from where it was.
+- `tests/marble_test.gd`:
+  - 200 seeds build in the length band, with a checkpoint before every shortcut.
+  - Seeds 0-5 race 8 normal bots home.
+  - The golden seed 4242 is pinned again for version 2.
+- **LAN**: host and client over `--net-sim=120,20,2` on g2.900-902. The geometry matched on all
+  three courses, with 0 errors.
+
+### HUD and look
+
+- **Name tags** now draw over every marble (`render_priority`). Other balls in the pack had
+  cut the names in half: that was most of the mush. The overlap test is also a bit roomier. A
+  start grid now shows two or three whole names, not eight broken ones.
+- **The place** ("3RD / OF 8") sits on a panel like the course box opposite. The panel is sized
+  for "8TH", so it doesn't jitter.
+- **The start pad** is striped in the theme's gate colour and cream. Only the finish is
+  chequered.
+
+### Not done
+
+- The menu panel running off a 1600x900 window in the classic-course list, and decorative
+  marbles behind the menu labels (low priority in the audit).
+
+### Still needs a human hand-test
+
+- Whether a shortcut feels worth it for a real player (about 1 s each at full tilt), and whether
+  a casual player sees the plank as a choice and not as the track.
+- Whether 25-35 s courses feel long enough, or now too long, for a 4-course match.
+
+## Round 3 (2026-12-20): newcomer defaults, leftovers, robustness
+
+### Adaptive quick play (SkillLadder)
+
+- **Bot skill** on the QUICK RACE page now starts on **Adapts**, the new default: QUICK RACE
+  follows `SkillLadder.quick_skill("marble")`. A newcomer's first quick race is against easy
+  bots, a quick match won steps the next one up (to hard at most), and two lost in a row step
+  it down. Easy, Normal or Hard can still be picked, and a picked level stays put. The level
+  shows under the QUICK RACE button ("vs EASY BOTS · win a match to step up").
+- `SkillLadder.report` is called once, on the final standings, only for a QUICK RACE match the
+  player hosted alone against bots, with the skill on Adapts. Never for HOST A RACE, a couch
+  race, a party, a race with anyone else in it, or a picked skill. When the level changes, the
+  feed says "Next match: normal bots". At the next match the host swaps the bots' brains
+  to the new level.
+- Evidence: an automated quick match (`--quick-play --marble-skill=adapt --bot --marble-bots=-1`)
+  logged "quick match won: bots now normal", then, at normal, "quick match lost: bots now
+  normal" (one loss doesn't step down). `marble_test` checks the rule (easy first, win up, two
+  losses down, a pick stays) through `MarbleBot.pick_level`.
+- Dropline's skill setting is its own now (`user://dropline.cfg`, match/skill), not the
+  shared `Settings.bot_skill`. Automated runs still use `--bot-skill`, unless `--marble-skill`
+  says otherwise, so tests stay reproducible.
+
+### Round-2 leftovers
+
+- **Low contrast (audit)**: "OF 8" under the place now has an outline and near-white text
+  (it was plain grey on the sky). Feed lines sit on a dark strip, with colours lifted a touch:
+  a red name on canyon orange reads now (screenshot on g1.4). The feed is also drawn over the
+  results panel, which used to cover it.
+- **Plank length against the keyboard model**, re-measured with the fixed tap model (16
+  runs, falls on the plank per run, rest / fast approach):
+
+  | width | 7 m | 8.5 m | 10 m | 12 m |
+  | --- | --- | --- | --- | --- |
+  | 2.8 m, casual-tap | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+  | 2.8 m, kid-mash | 0.06 / 0.12 | 0.38 / 2.06 | 3.9 / 7.9 | 6.0 / 8.4 |
+  | 3.0 m, kid-mash | 0.12 / 0.00 | 0.25 / 0.50 | 1.5 / 3.0 | 1.4 / 5.6 |
+  | 3.2 m, kid-mash | 0.19 / 0.25 | 0.19 / 0.31 | 0.19 / 0.44 | 2.5 / 0.94 |
+
+  A tapping keyboard player doesn't fall off any of them. The masher sets the cap, and the
+  current cap `CourseGen.plank_max(w) = min(8.5, 7 + (w - 2.8) × 5)` (7 m at 2.8 m, 8.5 m at
+  3.1 m and up) stops just before its falls take off. Unchanged. The dials are `PLANK_W`,
+  `PLANK_LEN_MIN` and `plank_max` in `scripts/marble/course_gen.gd`.
+
+### The first 30 seconds
+
+Measured with `[marble-time]` log lines (process seconds), windowed, from the Dropline menu
+opening (where the start-screen card leads) with QUICK RACE taken at once:
+
+| Step | Before | Now |
+| --- | --- | --- |
+| menu open → race scene (LAN look ≤ 1.2 s, host, load) | 1.4 s | 1.4 s |
+| race scene → GO (solo warm-up + 3.5 s countdown with the course's name) | 6.5 s | 5.5 s |
+| GO → first knock with you (a full field of bots) | 0.3-1.0 s | 0.3-1.0 s |
+| **menu open → first knock** | ~8.5 s | **7.2-7.9 s** |
+
+The start screen loads the menu in a fraction of a second. Add a second or two for the click
+on QUICK RACE (it has focus, so Enter works too), and it's about 9-10 s from the card to the
+first shove. The cut: a solo warm-up of 2 s instead of 3 (`MarbleServer.WARMUP_SOLO`). The
+countdown stays at 3.5 s because it names the course and what's on it.
+
+### Robustness
+
+- **10 minutes solo with 7 bots** (headless): 17 courses, 4 matches, 123 finishes, 8585 knocks,
+  0 ERROR or SCRIPT ERROR lines, no leak lines.
+- **LAN, 3 players** (host + 2 clients over `--net-sim=80,10,1`; the leaver goes before the late
+  joiner arrives, to keep within 2 Godot processes): client A joins and takes a bot's seat,
+  then leaves at 61 s, and a bot fills the seat again. Client B joins mid-race, watches, rolls
+  in at the next course, and stays into a new match. The geometry hash matched on every course
+  for both. 0 errors in all three logs.
+- **Party return from results**: the final standings now carry a button. It reads BACK TO
+  THE PARTY for a party host (focused, so Enter or the pad takes everyone back),
+  LEAVE THE PARTY for a member, and LEAVE RACE alone. The pause menu's leave button uses the
+  same wording. `tests/party_test.gd --party-games=marble` passes.
+- **Found and fixed**:
+  - After a match ended, the live standings at the next match's countdown still showed the
+    old match's points (the host had reset them, the HUD hadn't). Now a round-1 setup zeroes
+    them.
+  - `--quit-after` in the menu waited for a session to end, so a test run left in the menu
+    mid-join ran on for good (one did, for 12 minutes). It now quits at most 30 s late.
+  - Test runs of QUICK RACE on the default discovery port joined other marble games running
+    on this machine. Use `--discovery-port` for such runs (noted for the test commands).
+
+### Still needs a human hand-test (round 3)
+
+- Whether easy bots are a fair first match for a real newcomer, and whether one win per step
+  is the right pace (`SkillLadder` is shared; Dropline's side is `MarbleConfig.bot_level`).
+- The 2 s solo warm-up: enough to find your own marble before the countdown?
+
 ## Round 2 (2026-12-20): a fresh course every race
 
 Goal: a new, human-playable, fun course for every race, from a seeded generator, on by default,

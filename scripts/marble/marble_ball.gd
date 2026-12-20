@@ -105,6 +105,10 @@ func _build() -> void:
 	_tag.outline_size = 9
 	_tag.font = UiTheme.bold_font()
 	_tag.position = Vector3(0, 0.95, 0)
+	# Over every marble, not sorted in among them: other balls in a pack
+	# cut the names in half (audit 2).
+	_tag.render_priority = 20
+	_tag.outline_render_priority = 19
 	add_child(_tag)
 	if local_slot >= 0:
 		# Your own marble: a marker over it and a ring under it.
@@ -118,6 +122,8 @@ func _build() -> void:
 		_marker.font = UiTheme.display_font()
 		_marker.text = "▼"
 		_marker.position = Vector3(0, 1.0, 0)
+		_marker.render_priority = 22
+		_marker.outline_render_priority = 21
 		add_child(_marker)
 		_ring = MeshInstance3D.new()
 		var torus := TorusMesh.new()

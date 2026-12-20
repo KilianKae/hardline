@@ -164,7 +164,11 @@ func _piece(b: MarbleCourse.Box) -> void:
 		mi.material_override = _mat(key, col, 0.08, true)
 	elif b.tint == MarbleCourse.T_POST:
 		mi.material_override = _mat(key, col, 0.5)
-	elif b.tint == MarbleCourse.T_START or b.tint == MarbleCourse.T_FINISH:
+	elif b.tint == MarbleCourse.T_START:
+		# Stripes, not chequers: only the finish is chequered (audit 2: the
+		# start pad looked like a finish).
+		mi.material_override = _stripe_mat(key, col, Color(theme.gate))
+	elif b.tint == MarbleCourse.T_FINISH:
 		mi.material_override = _checker_mat(key, col)
 	else:
 		mi.material_override = _tile_mat(key, col)
@@ -250,6 +254,30 @@ func _checker_mat(key: String, col: Color, scale := 1.0) -> StandardMaterial3D:
 	m.roughness = 0.7
 	_mats[key] = m
 	return m
+
+func _stripe_mat(key: String, col: Color, band: Color) -> StandardMaterial3D:
+	if _mats.has(key):
+		return _mats[key]
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = _stripe_texture(col, band)
+	m.uv1_triplanar = true
+	m.uv1_scale = Vector3(0.5, 0.5, 0.5)
+	m.roughness = 0.75
+	_mats[key] = m
+	return m
+
+## Diagonal bands of the start colour and the theme's gate colour, with a
+## soft edge between (it tiles: the bands run corner to corner).
+static func _stripe_texture(col: Color, band: Color) -> ImageTexture:
+	var n := 64
+	var img := Image.create(n, n, false, Image.FORMAT_RGB8)
+	var light := band
+	for y in range(n):
+		for x in range(n):
+			var u := float((x + y) % 32) / 32.0
+			var k := smoothstep(0.42, 0.5, u) - smoothstep(0.92, 1.0, u)
+			img.set_pixel(x, y, col.lerp(light, k))
+	return ImageTexture.create_from_image(img)
 
 ## A 2 m stone tile: the base colour with a little grain and a darker seam.
 static func _tile_texture(col: Color, grain: float, smooth: bool) -> ImageTexture:

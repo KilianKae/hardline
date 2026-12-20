@@ -68,7 +68,13 @@ var _finishes_seen := 0
 var _cps_seen := 0
 var _last_beep := -1
 
+## Time to first fun (logged once: process seconds at the first GO and
+## at your first knock).
+var _went := false
+var _first_knock := false
+
 func _ready() -> void:
+	print("[marble-time] race scene at %.1f s" % (Time.get_ticks_msec() / 1000.0))
 	Settings.last_game = "marble"
 	MarbleConfig.ensure()
 	if not Net.active():
@@ -503,6 +509,9 @@ func _bump_fx(ida: int, idb: int, speed: float) -> void:
 	var along := b.position - a.position
 	a.hit(speed, along)
 	b.hit(speed, along)
+	if not _first_knock and (is_local_id(ida) or is_local_id(idb)):
+		_first_knock = true
+		print("[marble-time] first knock with you at %.1f s (%s)" % [Time.get_ticks_msec() / 1000.0, MarbleServer.Phase.keys()[phase]])
 	for lv: MarbleLocal in locals:
 		if (lv.id == ida or lv.id == idb) and lv.camera != null:
 			lv.camera.add_trauma(clampf(speed / 30.0, 0.08, 0.4))
@@ -609,12 +618,20 @@ func _on_flow(p: int, left: float) -> void:
 		MarbleServer.Phase.RACING:
 			Audio.flat("race_beep_go", -2.0)
 			hud.go()
+			if not _went:
+				_went = true
+				print("[marble-time] first GO at %.1f s (%.1f s of game time in the race scene)" % [Time.get_ticks_msec() / 1000.0, _elapsed])
 		MarbleServer.Phase.COUNTDOWN:
 			hud.hide_results()
 
 ## A new course: the course (maybe new), the round, the grid.
 func _on_setup(s: Dictionary) -> void:
 	setup = s
+	# A new match starts everyone on 0 (the host reset its points; ours
+	# would show the old match's until the first results).
+	if int(s.get("round", 1)) == 1:
+		for id: int in roster:
+			roster[id].points = 0
 	change_course(str(s.get("course", course_id)))
 	_check_geometry()
 	view.mark_passed(0)
@@ -682,6 +699,29 @@ func _on_results(rows: Array, standings: Array, final: bool) -> void:
 		if lv != null and lv.slot == 0:
 			MarbleConfig.add_match_win()
 		print("[marble] match winner %s" % str(standings[0][1]))
+		_report_ladder(winner)
+
+## A QUICK RACE match against bots alone has ended: the bots' level for the
+## next quick race steps up after a win, down after two losses. Never for a
+## race with other people, couch races, parties or a picked skill.
+func _report_ladder(winner: int) -> void:
+	if server == null or not MarbleConfig.quick or not MarbleConfig.adapting() or Party.active() or locals.size() != 1:
+		return
+	var bots := 0
+	for id: int in roster:
+		if bool(roster[id].get("bot", false)):
+			bots += 1
+		elif not is_local_id(id):
+			return
+	if bots == 0:
+		return
+	var won := winner == locals[0].id
+	var was := SkillLadder.quick_skill(MarbleConfig.LADDER_ID)
+	var level := SkillLadder.report(MarbleConfig.LADDER_ID, won)
+	var names := ["easy", "normal", "hard"]
+	print("[marble] quick match %s: bots now %s" % ["won" if won else "lost", names[level]])
+	if level != was:
+		hud.feed("Next match: %s bots" % names[level], UiTheme.ACCENT_2)
 
 func _on_peer_gone(id: int) -> void:
 	if server != null:
@@ -839,8 +879,8 @@ func _declutter_tags(shown: Dictionary) -> void:
 			continue
 		var p := cam.unproject_position(at)
 		# With a gap round it: tags that just touch read as one word.
-		var w := letter * (b.pname.length() + 1.5)
-		var r := Rect2(p.x - w * 0.5, p.y - line * 0.7, w, line * 1.4)
+		var w := letter * (b.pname.length() + 2.5)
+		var r := Rect2(p.x - w * 0.5, p.y - line * 0.8, w, line * 1.6)
 		# A tag that's already hidden waits until it's clear by a margin, so
 		# a shuffling pack doesn't blink its names on and off.
 		var test := r.grow_individual(w * 0.25, line * 0.3, w * 0.25, line * 0.3) if b.crowded else r

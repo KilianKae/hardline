@@ -19,6 +19,9 @@ var _results: Array = []
 var _standings: Array = []
 var _final := false
 var _go_at := -10.0
+## On the final standings: leave, or in a party the host's way back to the
+## party view ("BACK TO THE PARTY") for everyone.
+var _leave_btn: Button
 
 func _ready() -> void:
 	layer = 5
@@ -27,6 +30,31 @@ func _ready() -> void:
 	add_child(overlay)
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_build_pause()
+	_leave_btn = UiTheme.button(Party.leave_label("LEAVE RACE"), func() -> void: race.call("leave_race"), 320)
+	_leave_btn.theme = UiTheme.get_theme()
+	_leave_btn.custom_minimum_size.y = 48
+	_leave_btn.visible = false
+	add_child(_leave_btn)
+
+func _process(_d: float) -> void:
+	if _leave_btn == null or race == null:
+		return
+	var show := _final and not _results.is_empty() and not paused and int(race.get("phase")) == MarbleServer.Phase.RESULTS
+	if show != _leave_btn.visible:
+		_leave_btn.visible = show
+		# In a party that's what the host is here for; alone, a stray Enter
+		# shouldn't end the evening.
+		if show and Party.active():
+			_leave_btn.grab_focus.call_deferred()
+		elif not show and not paused:
+			Input.mouse_mode = Input.MOUSE_MODE_HIDDEN
+	if show:
+		if Input.mouse_mode != Input.MOUSE_MODE_VISIBLE:
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		var sz := overlay.size
+		var h := minf(620.0, sz.y - 60.0)
+		_leave_btn.size = _leave_btn.custom_minimum_size
+		_leave_btn.position = Vector2((sz.x - _leave_btn.size.x) * 0.5, (sz.y - h) * 0.5 + h - 74.0)
 
 ## A pane for a local player, to parent into its viewport (split) or here.
 func make_pane(lv: MarbleLocal) -> Pane:
@@ -95,7 +123,7 @@ func _build_pause() -> void:
 	_pause_box.add_child(note)
 	_resume = UiTheme.button("RESUME", toggle_pause, 320)
 	_pause_box.add_child(_resume)
-	var leave := UiTheme.button("LEAVE RACE", func() -> void: race.call("leave_race"), 320)
+	var leave := UiTheme.button(Party.leave_label("LEAVE RACE"), func() -> void: race.call("leave_race"), 320)
 	_pause_box.add_child(leave)
 	_resume.theme = UiTheme.get_theme()
 	leave.theme = UiTheme.get_theme()
@@ -159,11 +187,19 @@ class Pane extends Control:
 		if me_in and lv.place > 0:
 			var place_text := MarbleHud.ordinal(lv.place).to_upper()
 			var w := font.get_string_size(place_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 54).x
+			# On a panel like the course box opposite (audit 2: the bare
+			# place read poorly over sky and track). Sized for "8TH" so it
+			# doesn't jitter as the place changes.
+			var bw := maxf(w, font.get_string_size("8TH", HORIZONTAL_ALIGNMENT_LEFT, -1, 54).x) + 34.0
+			draw_style_box(UiTheme.box(UiTheme.HUD_PANEL, UiTheme.HUD_EDGE, 10, 1), Rect2(sz.x - 18 - bw, 16, bw, 96))
 			draw_string_outline(font, Vector2(sz.x - 34 - w, 70), place_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 54, 8, Color(0, 0, 0, 0.6))
 			draw_string(font, Vector2(sz.x - 34 - w, 70), place_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 54, UiTheme.ACCENT_2 if lv.place == 1 else UiTheme.TEXT)
 			var of := "OF %d" % int(r.call("racer_count"))
-			var w2 := bold.get_string_size(of, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
-			draw_string(bold, Vector2(sz.x - 34 - w2, 92), of, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, UiTheme.MUTED)
+			# Outlined like the place above it: plain grey vanished on a
+			# bright sky (first-time-player audit).
+			var w2 := bold.get_string_size(of, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+			draw_string_outline(bold, Vector2(sz.x - 34 - w2, 94), of, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, 5, Color(0, 0, 0, 0.6))
+			draw_string(bold, Vector2(sz.x - 34 - w2, 94), of, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(UiTheme.TEXT, 0.9))
 		# Countdown and GO.
 		# Above the marble (it sits mid-screen), never on it.
 		var centre := Vector2(sz.x * 0.5, sz.y * 0.28)
@@ -238,18 +274,6 @@ class Overlay extends Control:
 			return
 		var bold := UiTheme.bold_font()
 		var sz := size
-		var t := hud.now()
-		# Feed, bottom left.
-		var y := sz.y - 24.0
-		for i in range(hud._feed.size() - 1, -1, -1):
-			var f: Array = hud._feed[i]
-			var age := t - float(f[2])
-			if age > 6.0:
-				continue
-			var a := clampf((6.0 - age) * 1.5, 0.0, 1.0)
-			draw_string_outline(bold, Vector2(22, y), str(f[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, 4, Color(0, 0, 0, 0.6 * a))
-			draw_string(bold, Vector2(22, y), str(f[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(f[1], a))
-			y -= 24.0
 		# Three or four on split screen: the course and what's on it, once,
 		# on the seam between the top and bottom quarters.
 		if r.phase == MarbleServer.Phase.COUNTDOWN and r.call("is_split") and (r.get("locals") as Array).size() >= 3 and r.course != null:
@@ -275,6 +299,26 @@ class Overlay extends Control:
 				if 26.0 * rows.size() + 32.0 > wr.size.y - 30.0:
 					top.y = wr.position.y + 8.0
 				_draw_standings(top)
+		_draw_feed(sz)
+
+	## The event feed, bottom left: drawn last, over the results panel.
+	func _draw_feed(sz: Vector2) -> void:
+		var bold := UiTheme.bold_font()
+		var t := hud.now()
+		var y := sz.y - 24.0
+		for i in range(hud._feed.size() - 1, -1, -1):
+			var f: Array = hud._feed[i]
+			var age := t - float(f[2])
+			if age > 6.0:
+				continue
+			var a := clampf((6.0 - age) * 1.5, 0.0, 1.0)
+			# On a dark strip: a red name on an orange canyon floor was
+			# unreadable (first-time-player audit). Colours lifted a little.
+			var line := str(f[0])
+			var lw := bold.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
+			draw_rect(Rect2(14, y - 17, lw + 16, 23), Color(UiTheme.HUD_PANEL, 0.82 * a))
+			draw_string(bold, Vector2(22, y), line, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color((f[1] as Color).lightened(0.2), a))
+			y -= 24.0
 
 	## The field in live order with match points (its panel's top left at `at`).
 	func _draw_standings(at: Vector2) -> void:
@@ -366,4 +410,4 @@ class Overlay extends Control:
 		if hud._final and not hud._standings.is_empty():
 			var winner := "%s WINS THE MATCH" % str(hud._standings[0][1]).to_upper()
 			var ww := font.get_string_size(winner, HORIZONTAL_ALIGNMENT_LEFT, -1, 30).x
-			draw_string(font, Vector2(rect.position.x + (w - ww) * 0.5, rect.end.y - 30), winner, HORIZONTAL_ALIGNMENT_LEFT, -1, 30, UiTheme.ACCENT_2)
+			draw_string(font, Vector2(rect.position.x + (w - ww) * 0.5, rect.end.y - 92), winner, HORIZONTAL_ALIGNMENT_LEFT, -1, 30, UiTheme.ACCENT_2)

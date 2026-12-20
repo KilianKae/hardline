@@ -4,7 +4,7 @@ extends RefCounted
 ## shape as CourseDefs.DEFS (a start and a list of track pieces), so a
 ## generated course is built, drawn, raced and checked exactly like a
 ## hand-made one. Same seed and VERSION, same course, on every peer: the
-## host only sends the id ("g1.48213"), each peer builds it.
+## host only sends the id ("g2.48213"), each peer builds it.
 ##
 ## A course is a theme (palette, names and character) and a run of
 ## sections. Every section is one feature (a hazard such as planks or a
@@ -18,7 +18,7 @@ extends RefCounted
 ## the human models): see docs/playtest/dropline.md.
 
 ## Bump this whenever the same seed would build a different course.
-const VERSION := 1
+const VERSION := 2
 const PREFIX := "g"
 
 ## Plank caps, measured (marble_playtest.gd --plank-sweep): a key masher
@@ -38,42 +38,42 @@ const THEMES := {
 	"meadow": {
 		"first": ["Clover", "Bramble", "Willow", "Honey", "Thistle", "Fern", "Daisy", "Hazel"],
 		"second": ["Steps", "Terraces", "Run", "Hollow", "Glen", "Meander", "Downs", "Rise"],
-		"hazards": [3, 3], "width": [6.0, 7.0], "drop": [2.0, 3.0],
+		"hazards": [4, 4], "width": [6.0, 7.0], "drop": [2.0, 3.0], "risk": {"cut": 2, "leap": 1},
 		"pool": {"narrows": 3, "posts": 1, "plank": 1, "jump": 1, "steps": 2},
 		"easy": {"chute": 3, "ramp": 3, "funnel_s": 1},
 	},
 	"copper": {
 		"first": ["Copper", "Brass", "Rivet", "Boiler", "Cog", "Piston", "Foundry", "Gear"],
 		"second": ["Works", "Mill", "Yard", "Line", "Press", "Shop", "Plant", "Drive"],
-		"hazards": [3, 4], "width": [6.0, 6.5], "drop": [2.5, 3.5],
+		"hazards": [4, 5], "width": [6.0, 6.5], "drop": [2.5, 3.5], "risk": {"cut": 3, "leap": 1},
 		"pool": {"sweeper": 3, "posts": 3, "plank": 1, "narrows": 1},
 		"easy": {"ramp": 3, "chute": 1, "steps_e": 1, "zigzag": 1},
 	},
 	"glacier": {
 		"first": ["Glacier", "Frost", "Rime", "Polar", "Hoar", "Floe", "Snowcap", "Icefall"],
 		"second": ["Run", "Slide", "Shelf", "Pass", "Sheet", "Couloir", "Crest", "Drift"],
-		"hazards": [3, 4], "width": [6.0, 6.5], "drop": [2.5, 3.5],
+		"hazards": [4, 5], "width": [6.0, 6.5], "drop": [2.5, 3.5], "risk": {"cut": 1, "leap": 2},
 		"pool": {"ice": 3, "jump": 2, "plank": 1, "posts": 1},
 		"easy": {"chute": 3, "ramp": 2},
 	},
 	"dusk": {
 		"first": ["Dusk", "Twilight", "Gloam", "Violet", "Umbra", "Nightjar", "Vesper", "Shade"],
 		"second": ["Spires", "Towers", "Walk", "Heights", "Needles", "Ledges", "Reach", "Peaks"],
-		"hazards": [4, 4], "width": [5.5, 6.0], "drop": [2.5, 4.0],
+		"hazards": [4, 5], "width": [5.5, 6.0], "drop": [2.5, 4.0], "risk": {"cut": 2, "leap": 1},
 		"pool": {"plank": 3, "hops": 1, "sweeper": 1, "posts": 1, "ice": 1, "narrows": 1},
 		"easy": {"ramp": 3, "chute": 2, "zigzag": 1},
 	},
 	"canyon": {
 		"first": ["Red Rock", "Mesa", "Dust", "Sandstone", "Coyote", "Butte", "Ochre", "Sunbaked"],
 		"second": ["Canyon", "Gulch", "Drop", "Ledges", "Gorge", "Leap", "Wash", "Bluffs"],
-		"hazards": [3, 4], "width": [6.0, 7.0], "drop": [2.5, 3.5],
+		"hazards": [4, 5], "width": [6.0, 7.0], "drop": [2.5, 3.5], "risk": {"cut": 1, "leap": 3},
 		"pool": {"jump": 3, "steps": 2, "posts": 1, "sweeper": 1, "narrows": 1},
 		"easy": {"ramp": 3, "steps_e": 2, "chute": 1, "zigzag": 1},
 	},
 	"lagoon": {
 		"first": ["Lagoon", "Coral", "Reef", "Tide", "Palm", "Shell", "Mangrove", "Seafoam"],
 		"second": ["Cove", "Keys", "Boardwalk", "Shallows", "Bay", "Pier", "Atoll", "Inlet"],
-		"hazards": [3, 4], "width": [6.0, 6.5], "drop": [2.0, 3.0],
+		"hazards": [4, 5], "width": [6.0, 6.5], "drop": [2.0, 3.0], "risk": {"cut": 2, "leap": 1},
 		"pool": {"hops": 3, "posts": 2, "plank": 1, "ice": 1, "narrows": 1, "sweeper": 1},
 		"easy": {"chute": 2, "ramp": 3, "funnel_s": 1, "zigzag": 1},
 	},
@@ -90,7 +90,21 @@ const SAY := {
 	"jump": ["a jump", "two jumps", "jumps"],
 	"narrows": ["a narrows", "two narrows", "narrows"],
 	"steps": ["a staircase", "two staircases", "staircases"],
+	"cut": ["a shortcut", "two shortcuts", "shortcuts"],
+	"leap": ["a gap shortcut", "two gap shortcuts", "gap shortcuts"],
 }
+
+## Risk lines (risk and reward): a corner with a shortcut plank straight
+## across the void inside it, from `reach` metres before the corner to
+## `reach` after (about 0.6 × reach shorter than going round). Going round
+## is an ordinary corner, as safe as any; the plank has no rails. A
+## "leap"'s plank has a gap in the middle: at speed you clear it, slow you
+## drop in. Taking either is always a choice. These are the dials.
+const CUT_REACH := [10.0, 13.0]
+const CUT_W := [2.4, 2.8]
+const LEAP_W := [3.0, 3.4]
+const LEAP_GAP := [1.25, 1.5]
+const LEAP_STEP := [0.3, 0.45]
 
 static func id_for(seed: int) -> String:
 	return "%s%d.%d" % [PREFIX, VERSION, seed & 0x7fffffff]
@@ -121,7 +135,7 @@ static func random_seed() -> int:
 	return randi() & 0x7fffffff
 
 ## Course length band (metres along the centre line): about 30-40 s a race.
-const LENGTH := [140.0, 195.0]
+const LENGTH := [215.0, 275.0]
 
 ## The course def of `seed` (CourseDefs.DEFS shape, plus "features").
 ## Each attempt is built and measured; the first that fits wins, else the
@@ -163,7 +177,13 @@ static func _make(rng: RandomNumberGenerator, theme: String) -> Dictionary:
 	var th: Dictionary = THEMES[theme]
 	var hz: Array = th.hazards
 	var count := rng.randi_range(int(hz[0]), int(hz[1]))
-	var hazards := _pick_hazards(rng, th.pool, count)
+	# One risk line on every course (two on the longest), among the rest.
+	var risky := 2 if count >= 5 else 1
+	var hazards := _pick_hazards(rng, th.pool, count - risky)
+	for r in range(risky):
+		var kind := _weighted(rng, th.risk) if r == 0 else ("leap" if hazards.has("cut") else "cut")
+		var at := rng.randi_range(0, hazards.size())
+		hazards.insert(at, kind)
 	var w := _range(rng, th.width)
 	var drop: Array = th.drop
 	var heading := Vector3(0, 0, -1) if rng.randf() < 0.5 else Vector3(1, 0, 0)
@@ -369,6 +389,22 @@ static func _hazard(g: Dictionary, kind: String) -> void:
 			_add(g, ["ramp", rng.randf_range(8.0, 12.0), rng.randf_range(1.5, 2.5)])
 			_add(g, ["flat", rng.randf_range(3.0, 5.0)])
 			_add(g, ["funnel", 4.0, bw])
+		"cut", "leap":
+			# A corner with a plank across the void inside it: go round
+			# (safe, as any corner) or take the plank (shorter, no rails).
+			_checkpoint(g, 3.0)
+			var d: Vector3 = g.dir
+			var side := 1 if d.z < -0.5 else -1
+			var reach := _range(rng, CUT_REACH)
+			var cw := _range(rng, CUT_W if kind == "cut" else LEAP_W)
+			var jump := _range(rng, LEAP_GAP) if kind == "leap" else 0.0
+			# A run down to the corner: a respawn right before a corner
+			# had players cutting it from a standstill.
+			_add(g, ["ramp", rng.randf_range(7.0, 9.0), rng.randf_range(1.0, 1.5)])
+			var lip := _range(rng, LEAP_STEP) if kind == "leap" else 0.0
+			_add(g, ["corner_cut", side, reach + 1.5, reach, cw, jump, false, lip])
+			g.dir = Vector3(1, 0, 0) if side == 1 else Vector3(0, 0, -1)
+			g.turns = int(g.turns) + 1
 		"steps":
 			_checkpoint(g, 3.0)
 			for k in range(3):

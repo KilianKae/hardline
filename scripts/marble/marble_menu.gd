@@ -14,7 +14,6 @@ const PAGES := ["home", "join", "couch", "marble", "howto"]
 const QUICK_WAIT := 1.2
 const QUICK_JOIN_TIMEOUT := 5.0
 const PORT_TRIES := 10
-const SKILLS := ["Easy", "Normal", "Hard"]
 const ACCENT := Color("#7ad8ff")
 
 var _nav := {}
@@ -27,6 +26,8 @@ var _heavy: Font
 var _bold: Font
 var _busy := false
 var _quick_pending := false
+## Under QUICK RACE: the bots' level it will use.
+var _level: Label
 var _quick_joining := false
 var _quick_deadline := 0.0
 var _lan_list: VBoxContainer
@@ -38,6 +39,7 @@ var _swatch: MarbleSwatch
 var _t := 0.0
 
 func _ready() -> void:
+	print("[marble-time] menu at %.1f s" % (Time.get_ticks_msec() / 1000.0))
 	Settings.last_game = "marble"
 	MarbleConfig.ensure()
 	theme = UiTheme.get_theme()
@@ -135,6 +137,9 @@ func _build_left() -> Control:
 		_quick())
 	col.add_child(_play)
 	_nav.home = _play
+	_level = UiTheme.bold("", 14, UiTheme.ACCENT_2)
+	col.add_child(_level)
+	_show_level()
 	var gap := Control.new()
 	gap.custom_minimum_size.y = 8
 	col.add_child(gap)
@@ -249,9 +254,13 @@ func _build_home() -> Control:
 	for n in range(8):
 		bot_opts.append(MarbleConfig.bots_text(n))
 	v.add_child(_row("Bots", _stepper(bot_opts, MarbleConfig.bots + 1, func(i: int) -> void: MarbleConfig.bots = i - 1)))
-	v.add_child(_row("Bot skill", _stepper(SKILLS, Settings.bot_skill, func(i: int) -> void:
-		Settings.bot_skill = i
-		Settings.save())))
+	var skill_opts: Array = [MarbleConfig.skill_text(MarbleConfig.ADAPT)]
+	for n in range(3):
+		skill_opts.append(MarbleConfig.skill_text(n))
+	v.add_child(_row("Bot skill", _stepper(skill_opts, MarbleConfig.skill_pick + 1, func(i: int) -> void:
+		MarbleConfig.skill_pick = i - 1
+		MarbleConfig.save()
+		_show_level())))
 	v.add_child(_row("Courses", _stepper(["3 courses", "4 courses"], MarbleConfig.courses - 3, func(i: int) -> void: MarbleConfig.courses = i + 3)))
 	v.add_child(_row("Tracks", _stepper(["Fresh every race", "Classic four"], 0 if MarbleConfig.fresh else 1, func(i: int) -> void:
 		MarbleConfig.fresh = i == 0
@@ -444,9 +453,18 @@ func _host_on_free_port() -> bool:
 	return false
 
 ## keep_couch: a launch with --host --couch=... keeps its split-screen devices.
-func _host(keep_couch := false) -> void:
+## What QUICK RACE will race against, under its button.
+func _show_level() -> void:
+	if _level == null:
+		return
+	var lv := MarbleConfig.bot_level()
+	var who: String = ["EASY", "NORMAL", "HARD"][lv] + " BOTS"
+	_level.text = ("   vs %s  ·  win a match to step up" % who) if MarbleConfig.adapting() and lv < 2 else ("   vs %s" % who)
+
+func _host(keep_couch := false, quick := false) -> void:
 	if _busy:
 		return
+	MarbleConfig.quick = quick
 	if not keep_couch:
 		Settings.couch_devices = PackedStringArray()
 	_commit_name()
@@ -484,9 +502,10 @@ func _quick_decide() -> void:
 func _host_quick() -> void:
 	_quick_joining = false
 	_busy = false
-	_host()
+	_host(false, true)
 
 func _start_couch() -> void:
+	MarbleConfig.quick = false
 	_commit_name()
 	MarbleConfig.save()
 	Settings.couch_devices = _couch_devices(_couch_step.index + 2)
@@ -561,8 +580,13 @@ func _switch_to_shooter() -> void:
 
 func _process(delta: float) -> void:
 	_t += delta
-	if Settings.quit_after > 0.0 and Time.get_ticks_msec() / 1000.0 >= Settings.quit_after and not Net.active():
+	# Tests: quit on time, or 30 s late at the most if a session is still
+	# starting (a run left in the menu mid-join used to run on for good).
+	var up := Time.get_ticks_msec() / 1000.0
+	if Settings.quit_after > 0.0 and up >= Settings.quit_after and (not Net.active() or up >= Settings.quit_after + 30.0):
 		Settings.quit_after = 0.0
+		if Net.active():
+			Net.leave()
 		Audio.quit_game()
 	if _quick_pending and (not Lan.is_listening() or Lan.listen_age() >= QUICK_WAIT or not _best_open().is_empty()):
 		_quick_decide()
