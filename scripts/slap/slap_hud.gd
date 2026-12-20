@@ -112,8 +112,8 @@ class HudCanvas extends Control:
 		var g: Node = hud.game
 		if g == null:
 			return
-		_clock(g)
-		_rules(g)
+		# What to slap leads; the clock sits under it.
+		_clock(g, _rules(g))
 		_feed()
 		_lobby(g)
 		_watching(g)
@@ -124,10 +124,12 @@ class HudCanvas extends Control:
 	func _panel(r: Rect2, edge := UiTheme.HUD_EDGE) -> void:
 		draw_style_box(UiTheme.box(UiTheme.HUD_PANEL, edge, 10, 1, 0), r)
 
-	func _clock(g: Node) -> void:
+	func _clock(g: Node, top: float) -> void:
 		var ph: int = g.phase
-		var r := Rect2(16, 14, 236, 70)
 		var sudden := SlapServer.sudden(ph)
+		# In the main round it is only a reminder; it grows once it matters.
+		var quiet := ph == SlapServer.Phase.PLAY and float(g.left) > 10.0
+		var r := Rect2(16, top, 226, 54 if quiet else 70)
 		_panel(r, UiTheme.ACCENT if sudden else UiTheme.HUD_EDGE)
 		var l := float(g.left)
 		var big := "%d:%02d" % [int(l) / 60, int(l) % 60]
@@ -141,7 +143,7 @@ class HudCanvas extends Control:
 				cap = "DEALING"
 				big = "%d CARDS" % (52 * 2)
 			SlapServer.Phase.PLAY:
-				cap = "TIME TO SUDDEN DEATH"
+				cap = "SUDDEN DEATH IN"
 				if l <= 10.0:
 					col = UiTheme.ACCENT if int(l * 4.0) % 2 == 0 else UiTheme.ACCENT_2
 			SlapServer.Phase.SUDDEN:
@@ -155,19 +157,21 @@ class HudCanvas extends Control:
 			SlapServer.Phase.RESULTS:
 				cap = "REMATCH IN"
 				big = "%d" % int(ceil(l))
-		draw_string(_bold, r.position + Vector2(14, 22), cap, HORIZONTAL_ALIGNMENT_LEFT, 220, 13, UiTheme.MUTED)
-		draw_string(_font, r.position + Vector2(14, 58), big, HORIZONTAL_ALIGNMENT_LEFT, 220, 34 if big.length() <= 9 else 25, col)
+		draw_string(_bold, r.position + Vector2(14, 20), cap, HORIZONTAL_ALIGNMENT_LEFT, 200, 12, UiTheme.MUTED)
+		var by := 44.0 if quiet else 58.0
+		draw_string(_font, r.position + Vector2(14, by), big, HORIZONTAL_ALIGNMENT_LEFT, 200, (22 if quiet else 34) if big.length() <= 9 else 25, col if not quiet else UiTheme.MUTED.lightened(0.2))
 		if g.playing() and ph != SlapServer.Phase.FINAL:
 			var pile := (g.up as Array).size() + int(g.down)
-			draw_string(_bold, r.position + Vector2(130, 58), "PILE %d" % pile, HORIZONTAL_ALIGNMENT_RIGHT, 92, 16, UiTheme.ACCENT_2)
+			draw_string(_bold, r.position + Vector2(120, by), "PILE %d" % pile, HORIZONTAL_ALIGNMENT_RIGHT, 92, 16, UiTheme.ACCENT_2)
 
-	func _rules(g: Node) -> void:
+	## Draws SLAP ON and its rule chips from the top; returns the y below them.
+	func _rules(g: Node) -> float:
 		var list := SlapRules.rule_list(int(g.rules))
-		var y := 96.0
+		var y := 12.0
 		draw_string(_bold, Vector2(18, y + 12), "SLAP ON", HORIZONTAL_ALIGNMENT_LEFT, 200, 13, UiTheme.MUTED)
 		y += 20.0
 		for rule: int in list:
-			var r := Rect2(16, y, 210, 50)
+			var r := Rect2(16, y, 226, 50)
 			var col: Color = SlapRules.COLORS[rule]
 			_panel(r, Color(col, 0.45))
 			var cards: Array = RULE_EXAMPLES[rule]
@@ -176,12 +180,13 @@ class HudCanvas extends Control:
 				_mini(Vector2(x, r.position.y + 7), c)
 				x += 17.0
 			x += 14.0
-			draw_string(_font, Vector2(x, r.position.y + 23), SlapRules.NAMES[rule], HORIZONTAL_ALIGNMENT_LEFT, 226 - x, 18, col)
-			draw_string(_bold, Vector2(x, r.position.y + 41), SlapRules.HELP[rule], HORIZONTAL_ALIGNMENT_LEFT, 224 - x, 11, UiTheme.MUTED)
+			draw_string(_font, Vector2(x, r.position.y + 23), SlapRules.NAMES[rule], HORIZONTAL_ALIGNMENT_LEFT, 236 - x, 18, col)
+			draw_string(_bold, Vector2(x, r.position.y + 41), SlapRules.HELP[rule], HORIZONTAL_ALIGNMENT_LEFT, 232 - x, 11, UiTheme.MUTED)
 			y += 56.0
 		var hot := SlapServer.sudden(int(g.phase))
 		var foot := "Wrong slap: 2 cards under the pile" if hot else "Wrong slap: 1 card under the pile"
-		draw_string(_bold, Vector2(18, y + 12), foot, HORIZONTAL_ALIGNMENT_LEFT, 220, 12, UiTheme.ACCENT if hot else UiTheme.MUTED)
+		draw_string(_bold, Vector2(18, y + 12), foot, HORIZONTAL_ALIGNMENT_LEFT, 226, 12, UiTheme.ACCENT if hot else UiTheme.MUTED)
+		return y + 26.0
 
 	## A tiny card for a rule chip: white, its rank big in its suit colour.
 	func _mini(at: Vector2, c: int) -> void:

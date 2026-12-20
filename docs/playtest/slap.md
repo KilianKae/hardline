@@ -79,6 +79,14 @@ newcomer can tell why a slap was right or wrong, the start-screen picture and th
    `GamePreview`), so the card still shows the placeholder until the hub instantiates the entry's
    script. Checked with `tests/slap_look.gd --preview`.
 
+8. **From the independent audit on main** (`docs/playtest/audit/slapline.md`):
+   - The take line ("X takes 2 · 0.28 s") was unreadable over the banner. It now sits under the
+     lifted cards on a dark pill (`slap_hud_24.png`, `slap_hud_32.png`).
+   - The HUD led with "TIME TO SUDDEN DEATH". SLAP ON now leads the left column. The clock sits
+     under it as a small grey "SUDDEN DEATH IN" until the last 10 s, then grows (red in sudden
+     death).
+   - The SANDWICH chip is wider.
+
 ## Evidence (screenshots looked at)
 
 `test-output/`:
