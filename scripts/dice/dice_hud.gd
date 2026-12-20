@@ -1,0 +1,755 @@
+class_name DiceHud
+extends Control
+## Bluffline's screen: everything drawn over the 3D table.
+##   - a plate at every seat: name, dice left, whose turn (with the clock),
+##     their last bid this round, and at a reveal the dice under their cup
+##   - the bid on the table, big at the top; this round's bids on the left
+##   - the dock: your dice, and on your turn the bid picker (count, face,
+##     BID / LIAR / SPOT ON), keyboard, pad or mouse
+##   - the reveal: the call, the count going up die by die, the verdict
+##   - emotes, the feed, the pass-the-pad privacy screen, the pause menu
+##     and the podium at the end of a match
+
+var game: DiceGame
+var _t := 0.0
+var _feed: Array = []  # [text, color, t]
+var _emotes := {}  # id -> [i, t]
+var _bid_t := 10.0
+var _splash: Array = []  # [text, color, t, life]
+var _count_n := 0
+var _count_q := 0
+var _count_t := 10.0
+var _verdict := {}
+var _verdict_t := 10.0
+var _lost := {}  # id -> t
+var _results_open := false
+var _results_t := 0.0
+var _pause_open := false
+var _pause_sel := 0
+var _hits: Array = []  # [Rect2, Callable]
+var _stick := Vector2i.ZERO
+var _stick_wait := 0.0
+var _turn_t := 0.0
+var _round_t := 0.0
+var _heavy: Font
+var _bold: Font
+
+const PLATE := Vector2(176, 56)
+const GOLD := Color("#ffcf4a")
+const WILD := Color("#5ad2ff")
+const RED := Color("#ff5a4a")
+const GREEN := Color("#6ee07a")
+
+func _ready() -> void:
+	mouse_filter = Control.MOUSE_FILTER_PASS
+	_heavy = UiTheme.display_font()
+	_bold = UiTheme.bold_font()
+
+func rebuild() -> void:
+	queue_redraw()
+
+func feed(text: String, col: Color) -> void:
+	_feed.append([text, col, 0.0])
+	if _feed.size() > 5:
+		_feed.pop_front()
+
+func emote(id: int, i: int) -> void:
+	_emotes[id] = [i, 0.0]
+
+func phase_changed(_old: int) -> void:
+	pass
+
+func round_started(_starter: int) -> void:
+	_verdict = {}
+	_count_n = 0
+	_count_q = 0
+	_round_t = 0.0
+	_splash.clear()
+
+func turn_changed(_prev: int) -> void:
+	_turn_t = 0.0
+
+func bid_made(_id: int, _q: int, _f: int) -> void:
+	_bid_t = 0.0
+
+func picker_changed() -> void:
+	queue_redraw()
+
+func reveal_started(rv: Dictionary) -> void:
+	var liar := int(rv.kind) == DiceRules.Call.LIAR
+	_splash = [("LIAR!" if liar else "SPOT ON!"), RED if liar else WILD, 0.0, 1.3]
+	_count_n = 0
+	_count_q = int(rv.q)
+	_verdict = {}
+
+func counted(n: int, q: int) -> void:
+	_count_n = n
+	_count_q = q
+	_count_t = 0.0
+
+func verdict(rv: Dictionary) -> void:
+	_verdict = rv
+	_verdict_t = 0.0
+
+func die_lost(id: int, _out: bool) -> void:
+	_lost[id] = 0.0
+
+func show_results() -> void:
+	_results_open = true
+	_results_t = 0.0
+
+func hide_results() -> void:
+	_results_open = false
+
+func toggle_pause() -> void:
+	_pause_open = not _pause_open
+	_pause_sel = 0
+	game.paused = _pause_open
+
+# --- Input -----------------------------------------------------------------------------
+
+func _unhandled_input(event: InputEvent) -> void:
+	if _pause_open:
+		_pause_input(event)
+		return
+	var key := event as InputEventKey
+	var btn := event as InputEventJoypadButton
+	if (key != null and key.pressed and key.physical_keycode == KEY_ESCAPE and not key.echo) or (btn != null and btn.pressed and btn.button_index == JOY_BUTTON_START):
+		toggle_pause()
+		_handled()
+		return
+	if game.curtain_for() != 0:
+		if _is_accept(event):
+			game.peek()
+			_handled()
+		return
+	if _results_open or game.phase == DiceServer.Phase.WAIT:
+		if _is_accept(event):
+			game.press_continue()
+			_handled()
+			return
+	if key != null and key.pressed:
+		var k := key.physical_keycode
+		if k >= KEY_1 and k <= KEY_6 and not key.echo:
+			game.send_emote(k - KEY_1)
+			_handled()
+			return
+		match k:
+			KEY_UP, KEY_W: _step(1, 0)
+			KEY_DOWN, KEY_S: _step(-1, 0)
+			KEY_LEFT, KEY_A: _step(0, -1)
+			KEY_RIGHT, KEY_D: _step(0, 1)
+			KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
+				if not key.echo:
+					game.submit_bid()
+			KEY_L, KEY_C:
+				if not key.echo:
+					game.call_liar(DiceRules.Call.LIAR)
+			KEY_E, KEY_X:
+				if not key.echo:
+					game.call_liar(DiceRules.Call.EXACT)
+			_: return
+		_handled()
+	elif btn != null and btn.pressed:
+		match btn.button_index:
+			JOY_BUTTON_DPAD_UP: _step(1, 0)
+			JOY_BUTTON_DPAD_DOWN: _step(-1, 0)
+			JOY_BUTTON_DPAD_LEFT: _step(0, -1)
+			JOY_BUTTON_DPAD_RIGHT: _step(0, 1)
+			JOY_BUTTON_A: game.submit_bid()
+			JOY_BUTTON_Y: game.call_liar(DiceRules.Call.LIAR)
+			JOY_BUTTON_X: game.call_liar(DiceRules.Call.EXACT)
+			JOY_BUTTON_LEFT_SHOULDER: game.send_emote(0)
+			JOY_BUTTON_RIGHT_SHOULDER: game.send_emote(1)
+			JOY_BUTTON_LEFT_STICK: game.send_emote(3)
+			JOY_BUTTON_RIGHT_STICK: game.send_emote(5)
+			JOY_BUTTON_BACK: game.send_emote(2)
+			_: return
+		_handled()
+	elif event is InputEventMouseButton and (event as InputEventMouseButton).pressed and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+		var p: Vector2 = (event as InputEventMouseButton).position
+		for h: Array in _hits:
+			if (h[0] as Rect2).has_point(p):
+				(h[1] as Callable).call()
+				_handled()
+				return
+
+func _step(dq: int, df: int) -> void:
+	game.picker_step(dq, df)
+
+func _handled() -> void:
+	get_viewport().set_input_as_handled()
+
+static func _is_accept(event: InputEvent) -> bool:
+	if event.is_echo():
+		return false
+	var key := event as InputEventKey
+	if key != null and key.pressed and key.physical_keycode in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE]:
+		return true
+	var btn := event as InputEventJoypadButton
+	return btn != null and btn.pressed and btn.button_index == JOY_BUTTON_A
+
+func _pause_input(event: InputEvent) -> void:
+	var key := event as InputEventKey
+	var btn := event as InputEventJoypadButton
+	var up := (key != null and key.pressed and key.physical_keycode in [KEY_UP, KEY_W]) or (btn != null and btn.pressed and btn.button_index == JOY_BUTTON_DPAD_UP)
+	var down := (key != null and key.pressed and key.physical_keycode in [KEY_DOWN, KEY_S]) or (btn != null and btn.pressed and btn.button_index == JOY_BUTTON_DPAD_DOWN)
+	var back := (key != null and key.pressed and key.physical_keycode == KEY_ESCAPE) or (btn != null and btn.pressed and btn.button_index in [JOY_BUTTON_B, JOY_BUTTON_START])
+	if up or down:
+		_pause_sel = posmod(_pause_sel + (1 if down else -1), _pause_items().size())
+		Audio.flat("ui_hover", -14.0)
+	elif back:
+		toggle_pause()
+	elif _is_accept(event):
+		_pause_pick(_pause_sel)
+	elif event is InputEventMouseButton and (event as InputEventMouseButton).pressed:
+		for h: Array in _hits:
+			if (h[0] as Rect2).has_point((event as InputEventMouseButton).position):
+				(h[1] as Callable).call()
+	else:
+		return
+	_handled()
+
+func _pause_items() -> Array:
+	var items := ["RESUME"]
+	if game.server != null and game.phase == DiceServer.Phase.WAIT:
+		items.append("START NOW")
+	items.append("LEAVE TABLE")
+	return items
+
+func _pause_pick(i: int) -> void:
+	var item: String = _pause_items()[i]
+	Audio.flat("ui_click", -6.0)
+	match item:
+		"RESUME": toggle_pause()
+		"START NOW":
+			toggle_pause()
+			game.press_continue()
+		"LEAVE TABLE": game.leave_game()
+
+# --- Frame -------------------------------------------------------------------------------
+
+func _process(delta: float) -> void:
+	_t += delta
+	_bid_t += delta
+	_count_t += delta
+	_verdict_t += delta
+	_turn_t += delta
+	_round_t += delta
+	_results_t += delta
+	for f: Array in _feed.duplicate():
+		f[2] = float(f[2]) + delta
+		if float(f[2]) > 6.0:
+			_feed.erase(f)
+	for id: int in _emotes.keys():
+		_emotes[id][1] = float(_emotes[id][1]) + delta
+		if float(_emotes[id][1]) > 2.4:
+			_emotes.erase(id)
+	for id: int in _lost.keys():
+		_lost[id] = float(_lost[id]) + delta
+		if float(_lost[id]) > 2.0:
+			_lost.erase(id)
+	if not _splash.is_empty():
+		_splash[2] = float(_splash[2]) + delta
+		if float(_splash[2]) > float(_splash[3]):
+			_splash.clear()
+	_pad_stick(delta)
+	queue_redraw()
+
+## The left stick steps the picker too, with a hold repeat.
+func _pad_stick(delta: float) -> void:
+	var v := Vector2.ZERO
+	for joy in Input.get_connected_joypads():
+		var s := Vector2(Input.get_joy_axis(joy, JOY_AXIS_LEFT_X), Input.get_joy_axis(joy, JOY_AXIS_LEFT_Y))
+		if s.length() > v.length():
+			v = s
+	var dir := Vector2i.ZERO
+	if v.length() > 0.6:
+		dir = Vector2i(signi(roundi(v.x)), 0) if absf(v.x) > absf(v.y) else Vector2i(0, signi(roundi(v.y)))
+	if dir != _stick:
+		_stick = dir
+		_stick_wait = 0.32
+		if dir != Vector2i.ZERO:
+			_stick_go(dir)
+	elif dir != Vector2i.ZERO:
+		_stick_wait -= delta
+		if _stick_wait <= 0.0:
+			_stick_wait = 0.09
+			_stick_go(dir)
+
+func _stick_go(dir: Vector2i) -> void:
+	if _pause_open or game.curtain_for() != 0:
+		return
+	_step(-dir.y, dir.x)
+
+## Camera3D.unproject_position already answers in canvas units.
+func _canvas(p: Vector2) -> Vector2:
+	return p
+
+# --- Drawing -------------------------------------------------------------------------------
+
+func _draw() -> void:
+	_hits.clear()
+	if game == null or game.view == null:
+		return
+	var vp := get_viewport_rect().size
+	# A vignette so the table glows in the dark.
+	for i in range(6):
+		var w := 70.0 + i * 26.0
+		var a := 0.07
+		draw_rect(Rect2(0, 0, vp.x, w), Color(0, 0, 0, a))
+		draw_rect(Rect2(0, vp.y - w, vp.x, w), Color(0, 0, 0, a))
+	if _results_open and not game.results.is_empty():
+		_draw_results(vp)
+		_draw_feed(vp)
+		return
+	_draw_plates()
+	_draw_bid_banner(vp)
+	_draw_history(vp)
+	_draw_feed(vp)
+	_draw_dock(vp)
+	_draw_reveal(vp)
+	_draw_emotes()
+	_draw_phase(vp)
+	var who: int = game.curtain_for()
+	if who != 0:
+		_draw_curtain(vp, who)
+	if _pause_open:
+		_draw_pause(vp)
+
+func _text(pos: Vector2, s: String, sz: int, col: Color, font: Font = null, align := HORIZONTAL_ALIGNMENT_LEFT, width := -1.0, outline := 0) -> void:
+	var f := font if font != null else _bold
+	if outline > 0:
+		draw_string_outline(f, pos, s, align, width, sz, outline, Color(0, 0, 0, 0.75 * col.a))
+	draw_string(f, pos, s, align, width, sz, col)
+
+func _center_text(c: Vector2, s: String, sz: int, col: Color, font: Font = null, outline := 0) -> void:
+	_text(Vector2(c.x - 600, c.y), s, sz, col, font, HORIZONTAL_ALIGNMENT_CENTER, 1200, outline)
+
+func _panel(r: Rect2, bg := Color(0.04, 0.035, 0.03, 0.82), edge := Color(1, 1, 1, 0.1), radius := 10, border := 1) -> void:
+	draw_style_box(UiTheme.box(bg, edge, radius, border, 0), r)
+
+func _draw_plates() -> void:
+	var rv: Dictionary = game.reveal
+	var counted_set := {}
+	if not rv.is_empty():
+		var order: Array = game.view.count_order()
+		for k in range(mini(_count_n, order.size())):
+			counted_set["%d:%d" % [int(order[k][0]), int(order[k][1])]] = bool(order[k][2])
+	var faces_by := {}
+	if not rv.is_empty() and game.view.reveal_time() > DiceRules.LIFT * 0.6:
+		for row: Array in rv.dice:
+			faces_by[int(row[0])] = row[1]
+	var last_bid := {}
+	for h: Array in game.history:
+		last_bid[int(h[0])] = h
+	for s: Dictionary in game.seats:
+		var id := int(s.id)
+		var c := _canvas(game.view.screen_pos(id, "plate"))
+		var is_viewer: bool = id == game.viewer and game.is_local(id)
+		if is_viewer and not game.shown_dice().is_empty() and rv.is_empty():
+			continue
+		var r := Rect2(c - PLATE * 0.5, PLATE)
+		# The reveal's camera push must not shove a plate off the screen.
+		var vp := get_viewport_rect().size
+		r.position = r.position.clamp(Vector2(6, 6), vp - PLATE - Vector2(6, 6))
+		var col: Color = s.color
+		var out := bool(s.out)
+		var on_turn: bool = int(game.turn) == id and game.phase == DiceServer.Phase.BID
+		var lost := float(_lost.get(id, -1.0))
+		var bg := Color(0.05, 0.045, 0.04, 0.86)
+		if on_turn:
+			bg = Color(col.darkened(0.55), 0.92)
+		if lost >= 0.0:
+			bg = bg.lerp(Color(0.6, 0.08, 0.05, 0.95), clampf(1.0 - lost, 0.0, 1.0))
+		var edge := Color(col, 0.9) if on_turn else Color(1, 1, 1, 0.12)
+		if out:
+			bg = Color(0.04, 0.04, 0.045, 0.6)
+			edge = Color(1, 1, 1, 0.06)
+		var grow := 3.0 * (0.5 + 0.5 * sin(_t * 6.0)) if on_turn else 0.0
+		_panel(r.grow(grow), bg, edge, 10, 2 if on_turn else 1)
+		draw_rect(Rect2(r.position + Vector2(0, 8), Vector2(5, r.size.y - 16)), Color(col, 0.5 if out else 1.0))
+		var nm := str(s.name) + ("  (you)" if is_viewer and not game.hotseat() else "")
+		_text(r.position + Vector2(14, 22), nm, 16, Color(1, 1, 1, 0.45) if out else Color.WHITE, _bold, HORIZONTAL_ALIGNMENT_LEFT, PLATE.x - 50)
+		if bool(s.bot):
+			_text(r.position + Vector2(PLATE.x - 38, 20), "BOT", 11, Color(1, 1, 1, 0.4))
+		if int(s.wins) > 0:
+			_text(r.position + Vector2(PLATE.x - 38, 46), "★%d" % int(s.wins), 13, GOLD)
+		if out:
+			_text(r.position + Vector2(14, 45), "OUT  ·  %s" % _place_word(int(s.place)), 13, Color(1, 1, 1, 0.4))
+		elif faces_by.has(id):
+			var f: PackedInt32Array = faces_by[id]
+			for i in range(f.size()):
+				var key := "%d:%d" % [id, i]
+				var hl := Color(0, 0, 0, 0)
+				var alpha := 1.0
+				if counted_set.has(key):
+					hl = Color(WILD if bool(counted_set[key]) else GOLD, 1.0)
+				elif game.view.reveal_time() > DiceRules.LIFT and not DiceRules.matches(f[i], int(rv.f), bool(rv.get("wild", false))):
+					alpha = 0.35
+				DiceArt.draw_die(self, r.position + Vector2(22 + i * 24, 40), 19, f[i], col, alpha, hl)
+		else:
+			var start := int(game.rules.get("start", 5))
+			for i in range(maxi(start, int(s.count))):
+				var have := i < int(s.count)
+				var box := Rect2(r.position + Vector2(14 + i * 17, 33), Vector2(13, 13))
+				if have:
+					draw_style_box(UiTheme.box(Color(DiceArt.IVORY, 0.95), Color(0, 0, 0, 0.3), 3, 1, 0), box)
+					draw_circle(box.get_center(), 1.8, DiceArt.PIP)
+				else:
+					draw_style_box(UiTheme.box(Color(1, 1, 1, 0.04), Color(1, 1, 1, 0.18), 3, 1, 0), box)
+			_text(r.position + Vector2(18 + maxi(start, int(s.count)) * 17, 45), "%d" % int(s.count), 14, Color(1, 1, 1, 0.75))
+		# Their last bid this round, in a bubble above the plate.
+		if last_bid.has(id) and rv.is_empty() and not out:
+			var h: Array = last_bid[id]
+			var top: bool = int(game.bidder) == id
+			var br := Rect2(Vector2(c.x - 40, r.position.y - 34), Vector2(80, 30))
+			_panel(br, Color(0.97, 0.94, 0.86, 0.96) if top else Color(0.2, 0.18, 0.16, 0.85), Color(col, 1.0) if top else Color(0, 0, 0, 0), 8, 2 if top else 0)
+			_text(br.position + Vector2(10, 22), "%d ×" % int(h[1]), 18, DiceArt.PIP if top else Color(1, 1, 1, 0.6), _heavy)
+			DiceArt.draw_die(self, br.position + Vector2(60, 15), 20, int(h[2]), Color.WHITE, 1.0 if top else 0.6)
+		# The clock of the player in turn.
+		if on_turn and not bool(s.bot):
+			var frac := clampf(float(game.turn_left) / maxf(1.0, float(game.turn_max)), 0.0, 1.0)
+			draw_rect(Rect2(r.position + Vector2(10, r.size.y - 6), Vector2((r.size.x - 20) * frac, 3)), GOLD if frac > 0.25 else RED)
+		elif on_turn:
+			var dots := ".".repeat(1 + int(_t * 3.0) % 3)
+			_text(r.position + Vector2(PLATE.x - 40, r.size.y - 6), dots, 18, Color(1, 1, 1, 0.8))
+
+static func _place_word(p: int) -> String:
+	return ["", "1st", "2nd", "3rd"][p] if p >= 1 and p <= 3 else "%dth" % p
+
+func _draw_bid_banner(vp: Vector2) -> void:
+	var rv: Dictionary = game.reveal
+	if not rv.is_empty():
+		return
+	# The bid sits in the middle of the table, inside the brass ring.
+	var c := game.view.camera.unproject_position(Vector3.ZERO)
+	if game.bid_q <= 0:
+		if game.phase == DiceServer.Phase.BID and game.turn != 0:
+			var who := absi(game.turn)
+			_center_text(c + Vector2(0, -6), "NO BID YET", 16, Color(1, 1, 1, 0.45), _bold)
+			_center_text(c + Vector2(0, 22), "%s opens" % game.name_of(who), 22, Color(game.color_of(who), 0.95), _heavy, 3)
+		return
+	var pop := 1.0 + 0.25 * maxf(0.0, 1.0 - _bid_t * 4.0)
+	var col: Color = game.color_of(game.bidder)
+	var r := Rect2(c.x - 132, c.y - 62, 264, 112)
+	_panel(r, Color(0.03, 0.06, 0.04, 0.72), Color(col, 0.85), 14, 2)
+	_text(Vector2(c.x - 128, c.y + 12), str(game.bid_q), int(64 * pop), Color.WHITE, _heavy, HORIZONTAL_ALIGNMENT_RIGHT, 100, 2)
+	_text(Vector2(c.x - 18, c.y + 2), "×", 30, Color(1, 1, 1, 0.6), _heavy)
+	DiceArt.draw_die(self, Vector2(c.x + 54, c.y - 12), 58.0 * pop, game.bid_f, Color.WHITE)
+	_center_text(Vector2(c.x, c.y + 40), "%s's bid  ·  %d dice in play" % [game.name_of(game.bidder), game.total_dice()], 14, Color(1, 1, 1, 0.75), _bold)
+	if game.wild() and game.bid_f != 1:
+		_center_text(Vector2(c.x, c.y - 70), "1s are wild", 13, WILD, _bold, 3)
+	if vp.x < 0:
+		pass
+
+func _draw_history(vp: Vector2) -> void:
+	var h: Array = game.history
+	var top := 44.0
+	var x := 18.0
+	_text(Vector2(x, top - 10), "THIS ROUND", 12, Color(1, 1, 1, 0.45))
+	if h.is_empty():
+		_text(Vector2(x, top + 14), "no bids yet", 14, Color(1, 1, 1, 0.3))
+		return
+	var shown := h.slice(maxi(0, h.size() - 6))
+	for i in range(shown.size()):
+		var row: Array = shown[i]
+		var y := top + i * 30.0
+		var newest := i == shown.size() - 1
+		var col: Color = game.color_of(int(row[0]))
+		_panel(Rect2(x - 6, y, 196, 26), Color(0.05, 0.045, 0.04, 0.8 if newest else 0.55), Color(col, 0.6) if newest else Color(0, 0, 0, 0), 6, 1)
+		draw_circle(Vector2(x + 6, y + 13), 5, col)
+		_text(Vector2(x + 18, y + 19), game.name_of(int(row[0])), 14, Color(1, 1, 1, 0.95 if newest else 0.6), _bold, HORIZONTAL_ALIGNMENT_LEFT, 100)
+		_text(Vector2(x + 122, y + 20), "%d ×" % int(row[1]), 16, Color.WHITE if newest else Color(1, 1, 1, 0.6), _heavy)
+		DiceArt.draw_die(self, Vector2(x + 172, y + 13), 19, int(row[2]), Color.WHITE, 1.0 if newest else 0.85)
+	if vp.x < 0:
+		pass
+
+func _draw_feed(vp: Vector2) -> void:
+	var y := 24.0
+	for f: Array in _feed:
+		var a := clampf(6.0 - float(f[2]), 0.0, 1.0)
+		_text(Vector2(vp.x - 420, y), str(f[0]), 15, Color(f[1], a), _bold, HORIZONTAL_ALIGNMENT_RIGHT, 400, 3)
+		y += 22.0
+
+func _draw_dock(vp: Vector2) -> void:
+	var mine: PackedInt32Array = game.shown_dice()
+	var me: int = game.my_turn()
+	var cx := vp.x * 0.5
+	var face: int = game.pick_f if me != 0 else int(game.bid_f)
+	var dock_y := vp.y - 18.0
+	if not mine.is_empty() and game.reveal.is_empty():
+		var sz := 44.0
+		var w := mine.size() * (sz + 10) + 140
+		var r := Rect2(cx - w * 0.5, dock_y - sz - 22, w, sz + 22)
+		_panel(r, Color(0.05, 0.04, 0.035, 0.85), Color(1, 1, 1, 0.1), 12, 1)
+		_text(r.position + Vector2(14, 26), "YOUR", 12, Color(1, 1, 1, 0.5))
+		_text(r.position + Vector2(14, 42), "DICE", 12, Color(1, 1, 1, 0.5))
+		var held := 0
+		for i in range(mine.size()):
+			var m := face > 0 and DiceRules.matches(mine[i], face, game.wild())
+			if m:
+				held += 1
+			var hl := Color(WILD if mine[i] == 1 and face != 1 else GOLD, 0.9) if m else Color(0, 0, 0, 0)
+			DiceArt.draw_die(self, r.position + Vector2(84 + i * (sz + 10), r.size.y * 0.5), sz, mine[i], Color.WHITE, 1.0, hl)
+		if face > 0:
+			_text(r.position + Vector2(r.size.x - 50, 30), "%d" % held, 24, GOLD, _heavy)
+			_text(r.position + Vector2(r.size.x - 54, 46), "of %ds" % face, 11, Color(1, 1, 1, 0.55))
+		dock_y = r.position.y - 10
+	elif game.reveal.is_empty() and not game.seat_of(game.viewer).is_empty():
+		dock_y -= 66.0  # the viewer's own plate sits at the bottom
+	if me != 0:
+		_draw_picker(Vector2(cx, dock_y), vp)
+	elif game.phase == DiceServer.Phase.BID and game.turn != 0 and game.reveal.is_empty():
+		var who := absi(int(game.turn))
+		var msg := "%s is thinking…" % game.name_of(who) if not game.is_local(who) else "Bid sent…"
+		_center_text(Vector2(cx, dock_y - 6), msg, 18, Color(game.color_of(who), 0.95), _bold, 4)
+
+func _draw_picker(bottom: Vector2, vp: Vector2) -> void:
+	var w := 600.0
+	var h := 122.0
+	var r := Rect2(bottom.x - w * 0.5, bottom.y - h, w, h)
+	var glow := 0.5 + 0.5 * sin(_t * 4.0)
+	_panel(r, Color(0.06, 0.05, 0.04, 0.94), Color(GOLD, 0.5 + 0.4 * glow), 14, 2)
+	_text(r.position + Vector2(16, 20), "YOUR BID", 12, GOLD)
+	var total: int = game.total_dice()
+	# Count: ▲ number ▼
+	var qc := r.position + Vector2(74, 56)
+	_arrow(qc + Vector2(0, -30), 0, func() -> void: game.picker_step(1, 0))
+	_arrow(qc + Vector2(0, 32), 2, func() -> void: game.picker_step(-1, 0))
+	_text(Vector2(qc.x - 60, qc.y + 19), str(game.pick_q), 50, Color.WHITE, _heavy, HORIZONTAL_ALIGNMENT_CENTER, 120, 2)
+	_text(qc + Vector2(48, 12), "×", 28, Color(1, 1, 1, 0.55), _heavy)
+	# Face: ◀ die ▶
+	var fc := r.position + Vector2(218, 56)
+	_arrow(fc + Vector2(-48, 0), 3, func() -> void: game.picker_step(0, -1))
+	_arrow(fc + Vector2(48, 0), 1, func() -> void: game.picker_step(0, 1))
+	DiceArt.draw_die(self, fc, 56, game.pick_f, Color.WHITE)
+	var mine: PackedInt32Array = game.dice.get(game.my_turn(), PackedInt32Array())
+	var held := DiceRules.count_in(mine, game.pick_f, game.wild())
+	_text(Vector2(r.position.x + 16, r.end.y - 11), "you hold %d of them  ·  %d dice in play" % [held, total], 12, Color(1, 1, 1, 0.5), _bold, HORIZONTAL_ALIGNMENT_LEFT, 290)
+	# Moves.
+	var bx := r.position.x + 310
+	var ok := DiceRules.is_raise(game.pick_q, game.pick_f, game.bid_q, game.bid_f, game.wild(), total)
+	var can_call: bool = game.bid_q > 0
+	var pad := Pad.using_pad
+	_move_button(Rect2(bx, r.position.y + 12, 134, 44), "BID", "A" if pad else "ENTER", GOLD, ok, func() -> void: game.submit_bid())
+	_move_button(Rect2(bx + 142, r.position.y + 12, 134, 44), "LIAR!", "Y" if pad else "L", RED, can_call, func() -> void: game.call_liar(DiceRules.Call.LIAR))
+	if bool(game.rules.get("exact", false)):
+		_move_button(Rect2(bx, r.position.y + 64, 276, 36), "SPOT ON", "X" if pad else "E", WILD, can_call, func() -> void: game.call_liar(DiceRules.Call.EXACT))
+	else:
+		_text(Vector2(bx, r.position.y + 86), "↑↓ how many   ←→ which face", 13, Color(1, 1, 1, 0.45), _bold, HORIZONTAL_ALIGNMENT_CENTER, 276)
+	# The clock.
+	var frac := clampf(float(game.turn_left) / maxf(1.0, float(game.turn_max)), 0.0, 1.0)
+	draw_rect(Rect2(r.position + Vector2(14, r.size.y - 4), Vector2((r.size.x - 28) * frac, 3)), GOLD if frac > 0.25 else RED)
+	if vp.x < 0:
+		pass
+
+func _arrow(c: Vector2, dir: int, cb: Callable) -> void:
+	var pts := PackedVector2Array()
+	var s := 11.0
+	match dir:
+		0: pts = [c + Vector2(-s, s * 0.6), c + Vector2(s, s * 0.6), c + Vector2(0, -s * 0.7)]
+		2: pts = [c + Vector2(-s, -s * 0.6), c + Vector2(s, -s * 0.6), c + Vector2(0, s * 0.7)]
+		1: pts = [c + Vector2(-s * 0.6, -s), c + Vector2(-s * 0.6, s), c + Vector2(s * 0.7, 0)]
+		3: pts = [c + Vector2(s * 0.6, -s), c + Vector2(s * 0.6, s), c + Vector2(-s * 0.7, 0)]
+	draw_colored_polygon(pts, Color(1, 1, 1, 0.75))
+	_hits.append([Rect2(c - Vector2(18, 18), Vector2(36, 36)), cb])
+
+func _move_button(r: Rect2, label: String, keys: String, col: Color, enabled: bool, cb: Callable) -> void:
+	var a := 1.0 if enabled else 0.3
+	_panel(r, Color(col.darkened(0.55), 0.95 * a), Color(col, a), 8, 2)
+	var sz := 20 if r.size.y >= 40 else 16
+	_text(Vector2(r.position.x + 8, r.position.y + r.size.y * 0.5 + sz * 0.36), label, sz, Color(1, 1, 1, a), _heavy, HORIZONTAL_ALIGNMENT_CENTER, r.size.x - 40)
+	# The key, as a little cap at the right.
+	var kw := _bold.get_string_size(keys, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 10
+	var kr := Rect2(r.end.x - kw - 8, r.position.y + r.size.y * 0.5 - 9, kw, 18)
+	draw_style_box(UiTheme.box(Color(0, 0, 0, 0.35 * a), Color(1, 1, 1, 0.3 * a), 4, 1, 0), kr)
+	_text(Vector2(kr.position.x, kr.position.y + 13), keys, 11, Color(1, 1, 1, 0.8 * a), _bold, HORIZONTAL_ALIGNMENT_CENTER, kw)
+	if enabled:
+		_hits.append([r, cb])
+
+func _draw_reveal(vp: Vector2) -> void:
+	var rv: Dictionary = game.reveal
+	var tc := game.view.camera.unproject_position(Vector3.ZERO)
+	var cx := tc.x
+	var cy := tc.y - 10.0
+	if not _splash.is_empty():
+		var k := float(_splash[2]) / float(_splash[3])
+		var sc := 1.0 + 0.6 * maxf(0.0, 1.0 - float(_splash[2]) * 5.0)
+		var a := clampf((1.0 - k) * 3.0, 0.0, 1.0)
+		_center_text(Vector2(cx, cy + 30), str(_splash[0]), int(96 * sc), Color(_splash[1], a), _heavy, 6)
+		if not rv.is_empty():
+			_center_text(Vector2(cx, cy + 74), "%s calls %s on %s" % [game.name_of(int(rv.caller)), "liar" if int(rv.kind) == DiceRules.Call.LIAR else "spot on", game.name_of(int(rv.bidder))], 20, Color(1, 1, 1, a), _bold, 4)
+	if rv.is_empty():
+		return
+	var t: float = game.view.reveal_time()
+	if t < DiceRules.LIFT:
+		return
+	var q := int(rv.q)
+	var f := int(rv.f)
+	var reached := _count_n >= q
+	if _verdict.is_empty():
+		# The count, die by die.
+		var r := Rect2(cx - 120, cy - 58, 240, 124)
+		_panel(r, Color(0.04, 0.035, 0.03, 0.8), Color(1, 1, 1, 0.12), 16, 1)
+		var pulse := 1.0 + 0.35 * maxf(0.0, 1.0 - _count_t * 5.0)
+		_text(Vector2(cx - 130, cy + 22), str(_count_n), int(72 * pulse), GREEN if reached else Color.WHITE, _heavy, HORIZONTAL_ALIGNMENT_CENTER, 190, 3)
+		DiceArt.draw_die(self, Vector2(cx + 66, cy - 4), 40, f, Color.WHITE)
+		_center_text(Vector2(cx, cy + 50), "the bid: %s" % DiceRules.bid_text(q, f), 15, Color(1, 1, 1, 0.75))
+		if bool(rv.get("wild", false)) and f != 1:
+			_center_text(Vector2(cx, cy - 40), "1s count as %ds" % f, 12, WILD)
+	else:
+		var k := clampf(_verdict_t * 4.0, 0.0, 1.0)
+		var sc := 1.0 + 0.15 * maxf(0.0, 1.0 - _verdict_t * 4.0)
+		var good := int(rv.count) >= q
+		var title := ""
+		var sub := ""
+		var vc := GREEN
+		var loser := game.name_of(int(rv.loser))
+		if int(rv.kind) == DiceRules.Call.EXACT:
+			if int(rv.count) == q:
+				title = "SPOT ON!"
+				sub = "%s %s" % [loser, "wins a die back" if int(rv.change) > 0 else "was dead right"]
+				vc = WILD
+			else:
+				title = "NOT EXACTLY"
+				sub = "%s loses a die" % loser
+				vc = RED
+		elif good:
+			title = "THE BID HOLDS"
+			sub = "%s loses a die" % loser
+		else:
+			title = "CAUGHT BLUFFING"
+			sub = "%s loses a die" % loser
+			vc = RED
+		if bool(rv.out):
+			sub = "%s is OUT" % loser
+		var vr := Rect2(cx - 190 * sc, cy - 62 * sc, 380 * sc, 128 * sc)
+		_panel(vr, Color(vc.darkened(0.72), 0.94 * k), Color(vc, k), 14, 3)
+		_center_text(Vector2(cx, vr.position.y + 40 * sc), title, int(30 * sc), Color(vc.lightened(0.3), k), _heavy, 3)
+		_center_text(Vector2(cx, vr.position.y + 72 * sc), "%d %s on the table  ·  bid: %s" % [int(rv.count), DiceRules.face_word(f, int(rv.count) != 1), DiceRules.bid_text(q, f)], 14, Color(1, 1, 1, 0.8 * k), _bold)
+		_center_text(Vector2(cx, vr.position.y + 106 * sc), sub, 20, Color(game.color_of(int(rv.loser)).lightened(0.35), k), _heavy, 3)
+	# Count numbers over the counted dice.
+	var order: Array = game.view.count_order()
+	for i in range(mini(_count_n, order.size())):
+		var o: Array = order[i]
+		var p := _canvas(game.view.die_screen(int(o[0]), int(o[1])))
+		var fresh := i == _count_n - 1
+		var s := 22 if not fresh else int(22 + 14 * maxf(0.0, 1.0 - _count_t * 4.0))
+		_text(Vector2(p.x - 40, p.y - 6), str(i + 1), s, WILD if bool(o[2]) else GOLD, _heavy, HORIZONTAL_ALIGNMENT_CENTER, 80, 4)
+
+func _draw_emotes() -> void:
+	for id: int in _emotes:
+		var e: Array = _emotes[id]
+		var t := float(e[1])
+		var p := _canvas(game.view.screen_pos(id, "cup"))
+		var a := clampf(2.4 - t, 0.0, 1.0) * clampf(t * 8.0, 0.0, 1.0)
+		var txt: String = game.EMOTES[int(e[0])]
+		var w := _bold.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x + 24
+		var r := Rect2(p.x - w * 0.5, p.y - 44 - t * 12.0, w, 32)
+		_panel(r, Color(0.98, 0.96, 0.9, 0.95 * a), Color(game.color_of(id), a), 14, 2)
+		draw_colored_polygon(PackedVector2Array([Vector2(p.x - 7, r.end.y), Vector2(p.x + 7, r.end.y), Vector2(p.x, r.end.y + 9)]), Color(0.98, 0.96, 0.9, 0.95 * a))
+		_text(Vector2(r.position.x, r.position.y + 23), txt, 18, Color(0.1, 0.08, 0.08, a), _bold, HORIZONTAL_ALIGNMENT_CENTER, w)
+
+func _draw_phase(vp: Vector2) -> void:
+	var cx := vp.x * 0.5
+	match game.phase:
+		DiceServer.Phase.WAIT:
+			var r := Rect2(cx - 260, vp.y * 0.42 - 56, 520, 112)
+			_panel(r, Color(0.04, 0.035, 0.03, 0.88), Color(GOLD, 0.5), 14, 1)
+			var n: int = game.seats.size()
+			_center_text(Vector2(cx, r.position.y + 42), "BLUFFLINE", 34, GOLD, _heavy)
+			var line := "%d at the table  ·  first roll in %d" % [n, ceili(game.phase_left)] if n >= 2 else "Waiting for a second player…"
+			_center_text(Vector2(cx, r.position.y + 72), line, 17, Color.WHITE)
+			var rules: Dictionary = game.rules
+			var parts := ["%d dice each" % int(rules.get("start", 5))]
+			if bool(rules.get("wild", false)):
+				parts.append("1s wild")
+			if bool(rules.get("exact", false)):
+				parts.append("spot on")
+			var hint := "  ·  ENTER / A starts now" if game.server != null and n >= 2 else ""
+			_center_text(Vector2(cx, r.position.y + 96), "  ·  ".join(parts) + hint, 14, Color(1, 1, 1, 0.55))
+		DiceServer.Phase.ROLL:
+			if _round_t < 1.6:
+				var a := clampf(1.6 - _round_t, 0.0, 1.0)
+				var tc := game.view.camera.unproject_position(Vector3.ZERO)
+				_center_text(tc + Vector2(0, -8), "ROUND %d" % int(game.round_no), 18, Color(1, 1, 1, 0.6 * a), _bold, 3)
+				_center_text(tc + Vector2(0, 26), "SHAKE!", 34, Color(GOLD, a), _heavy, 4)
+	if float(game.speed) > 1.0 and game.phase != DiceServer.Phase.RESULTS:
+		_text(Vector2(vp.x - 300, vp.y - 14), "▶▶ playing on fast (no humans left with dice)", 12, Color(1, 1, 1, 0.5), _bold, HORIZONTAL_ALIGNMENT_RIGHT, 280)
+	if game.phase == DiceServer.Phase.BID and game.my_turn() == 0 and game.curtain_for() == 0 and game.is_local(int(game.turn)) == false:
+		pass
+	# Controls, small, bottom left.
+	var hint := "1-6 emotes  ·  ESC menu" if not Pad.using_pad else "LB / RB / BACK emotes  ·  START menu"
+	_text(Vector2(16, vp.y - 12), hint, 12, Color(1, 1, 1, 0.35))
+
+func _draw_curtain(vp: Vector2, who: int) -> void:
+	draw_rect(Rect2(Vector2.ZERO, vp), Color(0.02, 0.015, 0.012, 0.96))
+	var col: Color = game.color_of(who)
+	for i in range(12):
+		var x := fmod(i * 140.0 + _t * 12.0, vp.x + 140.0) - 70.0
+		draw_line(Vector2(x, 0), Vector2(x - 120, vp.y), Color(col, 0.035), 40.0)
+	var cy := vp.y * 0.45
+	_center_text(Vector2(vp.x * 0.5, cy - 60), "PASS THE PAD TO", 22, Color(1, 1, 1, 0.6), _bold)
+	_center_text(Vector2(vp.x * 0.5, cy + 10), str(game.name_of(who)).to_upper(), 72, col, _heavy, 4)
+	var a := 0.6 + 0.4 * sin(_t * 4.0)
+	_center_text(Vector2(vp.x * 0.5, cy + 70), "Press A / ENTER to peek at your dice", 22, Color(1, 1, 1, a), _bold)
+	var bid := "Bid on the table: %s by %s" % [DiceRules.bid_text(game.bid_q, game.bid_f), game.name_of(game.bidder)] if game.bid_q > 0 else "You open the bidding."
+	_center_text(Vector2(vp.x * 0.5, cy + 110), bid, 17, Color(1, 1, 1, 0.5))
+	_hits.append([Rect2(Vector2.ZERO, vp), func() -> void: game.peek()])
+
+func _draw_pause(vp: Vector2) -> void:
+	draw_rect(Rect2(Vector2.ZERO, vp), Color(0, 0, 0, 0.6))
+	var items := _pause_items()
+	var r := Rect2(vp.x * 0.5 - 170, vp.y * 0.5 - 40 - items.size() * 26, 340, 70 + items.size() * 52)
+	_panel(r, Color(0.05, 0.045, 0.04, 0.97), Color(GOLD, 0.5), 14, 1)
+	_center_text(Vector2(vp.x * 0.5, r.position.y + 40), "PAUSED", 26, GOLD, _heavy)
+	_hits.clear()
+	for i in range(items.size()):
+		var br := Rect2(r.position.x + 30, r.position.y + 60 + i * 52, r.size.x - 60, 42)
+		var sel := i == _pause_sel
+		_panel(br, Color(GOLD.darkened(0.6), 0.9) if sel else Color(1, 1, 1, 0.04), GOLD if sel else Color(1, 1, 1, 0.1), 8, 2 if sel else 1)
+		_text(Vector2(br.position.x, br.position.y + 28), items[i], 18, Color.WHITE, _heavy, HORIZONTAL_ALIGNMENT_CENTER, br.size.x)
+		var idx := i
+		_hits.append([br, func() -> void: _pause_pick(idx)])
+
+func _draw_results(vp: Vector2) -> void:
+	var k := clampf(_results_t * 2.5, 0.0, 1.0)
+	draw_rect(Rect2(Vector2.ZERO, vp), Color(0.02, 0.015, 0.01, 0.86 * k))
+	var rows: Array = game.results
+	var cx := vp.x * 0.5
+	var win: Array = rows[0]
+	var wcol: Color = Player.COLORS[clampi(int(win[2]), 0, 7)]
+	_center_text(Vector2(cx, 96), "%s WINS" % str(win[1]).to_upper(), 58, Color(wcol.lightened(0.2), k), _heavy, 5)
+	_center_text(Vector2(cx, 130), "the last cup with dice under it  ·  %d %s left" % [int(win[9]), "die" if int(win[9]) == 1 else "dice"], 17, Color(1, 1, 1, 0.7 * k))
+	# The podium: 2nd, 1st, 3rd.
+	var heights := {1: 190.0, 2: 140.0, 3: 105.0}
+	var xs := {1: cx, 2: cx - 200, 3: cx + 200}
+	var base := vp.y * 0.78
+	for row: Array in rows:
+		var place := int(row[4])
+		if place > 3:
+			continue
+		var col: Color = Player.COLORS[clampi(int(row[2]), 0, 7)]
+		var hgt: float = heights[place] * clampf(_results_t * 2.0 - (3 - place) * 0.25, 0.0, 1.0)
+		var x: float = xs[place]
+		var r := Rect2(x - 85, base - hgt, 170, hgt)
+		_panel(r, Color(col.darkened(0.5), 0.95), col, 8, 2)
+		if hgt > 60:
+			_center_text(Vector2(x, r.position.y + 50), str(place), 44, Color(1, 1, 1, 0.9), _heavy)
+		_center_text(Vector2(x, r.position.y - 40), str(row[1]), 22, Color.WHITE, _heavy, 3)
+		var stats := "%d caught  ·  %d bids" % [int(row[6]), int(row[8])]
+		_center_text(Vector2(x, r.position.y - 16), stats, 13, Color(1, 1, 1, 0.65))
+		if int(row[5]) > 0:
+			if hgt > 90:
+				_center_text(Vector2(x, r.position.y + 80), "★ %d" % int(row[5]), 18, GOLD)
+	var y := base + 34
+	var rest: Array = []
+	for row: Array in rows:
+		if int(row[4]) > 3:
+			rest.append("%s %s" % [_place_word(int(row[4])), str(row[1])])
+	if not rest.is_empty():
+		_center_text(Vector2(cx, y), "   ".join(rest), 15, Color(1, 1, 1, 0.6))
+	var left := ceili(float(game.phase_left))
+	var foot := ("ENTER / A: rematch now  ·  next match in %d" % left) if game.server != null else ("next match in %d  ·  ENTER / A hides this" % left)
+	_center_text(Vector2(cx, vp.y - 30), foot, 16, Color(GOLD, 0.6 + 0.4 * sin(_t * 3.0)))
