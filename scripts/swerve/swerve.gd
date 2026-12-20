@@ -796,7 +796,7 @@ func _on_orb(slot: int, kind: int, pos: Vector2) -> void:
 		hud.big(text % who.to_upper(), col, 1.4)
 		Audio.flat("sw_bad", -3.0)
 	else:
-		hud.feed("%s took %s" % [who, nm.to_lower()], view.color_of(slot))
+		hud.feed("%s grabbed %s" % [who, nm], view.color_of(slot))
 		Audio.at("sw_good", to_screen(pos), -12.0)
 
 func _on_round(rows: Array, winner: int, match_over: bool) -> void:

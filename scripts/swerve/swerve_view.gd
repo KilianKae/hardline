@@ -402,7 +402,9 @@ class Top extends Node2D:
 				var label: String = str(view.names.get(slot, "YOU"))
 				var fs := 11
 				var lw := view._font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-				var at := p + Vector2(-lw * 0.5 - 4.0, -r - 26.0)
+				# Behind the head (on your own fresh trail), never over the floor ahead.
+				var back := -Vector2.from_angle(ang) * (r + 24.0)
+				var at := p + back + Vector2(-lw * 0.5 - 4.0, -(fs + 5.0) * 0.5)
 				var plate := Rect2(at, Vector2(lw + 8.0, fs + 5.0))
 				draw_rect(plate, Color(0.02, 0.03, 0.06, 0.85))
 				draw_rect(plate, Color(c, 0.9), false, 1.2)

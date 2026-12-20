@@ -447,7 +447,7 @@ func _build_howto() -> Control:
 	_bullets(v, [
 		"STEER: your line never stops. A / D, ← / → or a pad's stick turn it. Before GO an arrow marked YOU shows your start.",
 		"DON'T TOUCH: any trail (yours too), an obstacle or the wall puts you out of the round. Slip through the short gaps every trail leaves.",
-		"SCORE: a point for every rival out before you. First to the target with a 2-point lead wins (any lead, once well past it).",
+		"SCORE: a point for every rival out before you. Reach the target 2 points clear of everyone to win the match.",
 		"ORBS: round GREEN ones help you (speed, slow, thin, ghost, wrap). Spiked RED ones hit everyone else. The WHITE hexagon wipes all trails.",
 		"Last two left? It's a DUEL and the pace picks up. Each round's final crash plays again (ENTER skips).",
 	])

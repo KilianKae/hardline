@@ -102,8 +102,12 @@ func replay(on: bool) -> void:
 		_duel_born = -10.0
 
 func phase_changed(_old: int, now: int) -> void:
-	if now == SwerveServer.Phase.WARMUP:
+	if now == SwerveServer.Phase.WARMUP or now == SwerveServer.Phase.COUNTDOWN:
+		# A new round (or the rematch, which goes straight to its countdown):
+		# the podium and last round's feed are gone.
 		_results.clear()
+		_results_hidden = false
+		_feed.clear()
 
 func round_over(rows: Array, winner: int) -> void:
 	_round_rows = rows
@@ -298,7 +302,7 @@ class Canvas extends Control:
 			var life := float(b[3])
 			var a := clampf(minf(age / 0.08, (life - age) / 0.3), 0.0, 1.0)
 			var r := _callout(str(b[0]), cx, y, fs, b[1] as Color, a, "" if steering else str(b[4]))
-			y += r.size.y + 10.0
+			y += r.size.y + 22.0
 		if hud._replay:
 			var pulse := 0.6 + 0.4 * sin(t * 6.0)
 			var label := "REPLAY  ·  THE FINAL CRASH"
@@ -361,7 +365,7 @@ class Canvas extends Control:
 		var row_h := 50.0 if ids.size() <= 6 else 42.0
 		var top := 16.0
 		var h := 70.0 + ids.size() * (row_h + 6.0) + 8.0
-		_panel(Rect2(x, top, w, h), 0.9)
+		_panel(Rect2(x, top, w, h), 0.98)
 		_text("SWERVELINE", Vector2(x + 16, top + 28), 20, Color("#7cf8ff"), true, HORIZONTAL_ALIGNMENT_LEFT, -1, 4)
 		var top_score := 0
 		var second_score := 0
@@ -415,8 +419,6 @@ class Canvas extends Control:
 			_text(nm, Vector2(r.position.x + 16, r.position.y + row_h * 0.5 + 2), 19 if mine else 17, col.lightened(0.45) if mine else UiTheme.TEXT, true, HORIZONTAL_ALIGNMENT_LEFT, w - 150, 3)
 			if status != "":
 				_text(status, Vector2(r.end.x - 170, r.position.y + row_h * 0.5 + 5), 11, SwerveView.RIVAL_COL if status == "OUT" else UiTheme.MUTED, true, HORIZONTAL_ALIGNMENT_RIGHT, 60, 2)
-			elif alive and g.phase == SwerveServer.Phase.PLAY:
-				draw_circle(Vector2(r.end.x - 130, r.position.y + row_h * 0.5), 4.0, Color(col.lightened(0.4), 0.6 + 0.4 * sin(hud._t * 6.0)))
 			# Score and its bar towards the target.
 			# The total counts up live: points earned this round so far (one per
 			# rival out while this head is still going) go straight onto it.
@@ -510,8 +512,12 @@ class Canvas extends Control:
 				if g.is_you(int(row[0])):
 					var short := int((rows[0] as Array)[4]) - int(row[4])
 					sub = "you finished %s  ·  %d point%s behind" % [RaceHud.ordinal(i + 1).to_lower(), short, "" if short == 1 else "s"]
-					if short <= 2:
-						sub = "so close: %s, only %d point%s behind" % [RaceHud.ordinal(i + 1).to_lower(), short, "" if short == 1 else "s"]
+					if rows.size() == 2:
+						sub = "%d to %d" % [int(row[4]), int((rows[0] as Array)[4])]
+						if short == 1:
+							sub = "so close: %d to %d" % [int(row[4]), int((rows[0] as Array)[4])]
+					elif short == 1:
+						sub = "so close: %s, just 1 point behind" % RaceHud.ordinal(i + 1).to_lower()
 			if g.is_couch():
 				# One line for the whole sofa: where each of you finished.
 				var bits: Array = []
