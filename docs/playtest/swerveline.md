@@ -208,7 +208,7 @@ Screenshots:
 The 8-head run (novice against 7 normal bots, target 1 per rival) ended 21-19 in round 4, with
 rounds of 13.8-27.1 s.
 
-### Final balance table (16 rounds per pairing, 4 heads, the model's spot rotating)
+### Final balance table (16 rounds per pairing, 4 heads, the model's spot rotating; re-run after cycle 4)
 
 `swerve_human_test --rounds=16`: 14 checks, 0 failed. Columns: the share of rounds won, the
 model's average life, points per round, time of the first crash, time to the first exciting
@@ -217,32 +217,32 @@ thing (a crash, an orb or a squeeze), and round length.
 | model | bots | wins | life s | pts | 1st out s | 1st fun s | round s |
 |---|---|---|---|---|---|---|---|
 | novice keys | easy | 31% | 9.7 | 1.8 | 7.2 | 7.2 | 11.3 |
-| novice keys | normal | 0% | 8.6 | 0.2 | 8.1 | 6.5 | 15.5 |
-| novice keys | hard | 0% | 8.9 | 0.4 | 8.4 | 5.5 | 19.3 |
-| novice pad | easy | 44% | 9.4 | 1.8 | 6.6 | 6.1 | 11.5 |
-| novice pad | normal | 6% | 9.2 | 0.7 | 6.6 | 4.8 | 14.7 |
-| novice pad | hard | 0% | 9.6 | 0.4 | 9.5 | 4.2 | 21.2 |
-| casual keys | easy | 56% | 11.2 | 2.1 | 4.8 | 4.6 | 12.4 |
-| casual keys | normal | 19% | 12.2 | 1.1 | 8.8 | 5.5 | 18.3 |
-| casual keys | hard | 0% | 11.8 | 0.4 | 11.4 | 7.3 | 20.5 |
-| casual pad | easy | 38% | 12.0 | 1.9 | 5.3 | 5.1 | 13.1 |
+| novice keys | normal | 0% | 8.6 | 0.2 | 8.1 | 6.5 | 15.9 |
+| novice keys | hard | 0% | 8.9 | 0.4 | 8.4 | 5.5 | 19.2 |
+| novice pad | easy | 44% | 9.4 | 1.8 | 6.6 | 6.1 | 11.4 |
+| novice pad | normal | 6% | 9.2 | 0.7 | 6.6 | 4.8 | 14.6 |
+| novice pad | hard | 0% | 9.6 | 0.4 | 9.5 | 4.2 | 21.1 |
+| casual keys | easy | 56% | 11.4 | 2.1 | 4.8 | 4.6 | 12.5 |
+| casual keys | normal | 12% | 12.4 | 1.1 | 8.8 | 5.5 | 18.4 |
+| casual keys | hard | 0% | 12.0 | 0.5 | 11.4 | 7.3 | 20.5 |
+| casual pad | easy | 50% | 12.9 | 2.1 | 5.3 | 5.1 | 14.1 |
 | casual pad | normal | 12% | 10.7 | 1.0 | 8.4 | 6.2 | 15.2 |
-| casual pad | hard | 25% | 14.1 | 1.3 | 10.2 | 5.8 | 19.9 |
-| expert keys | easy | 81% | 12.2 | 2.7 | 6.8 | 6.0 | 12.4 |
-| expert keys | normal | 19% | 12.5 | 1.2 | 6.7 | 4.9 | 15.7 |
-| expert keys | hard | 25% | 13.0 | 1.4 | 9.1 | 6.0 | 19.2 |
+| casual pad | hard | 25% | 14.4 | 1.3 | 10.2 | 5.8 | 19.9 |
+| expert keys | easy | 75% | 12.2 | 2.6 | 6.8 | 6.0 | 12.5 |
+| expert keys | normal | 19% | 12.4 | 1.2 | 6.7 | 4.9 | 15.5 |
+| expert keys | hard | 19% | 13.2 | 1.3 | 9.1 | 6.0 | 19.2 |
 | expert pad | easy | 69% | 10.9 | 2.2 | 7.0 | 5.0 | 12.4 |
-| expert pad | normal | 19% | 11.2 | 1.3 | 8.1 | 5.9 | 14.7 |
-| expert pad | hard | 19% | 13.3 | 0.8 | 8.1 | 4.1 | 22.5 |
+| expert pad | normal | 19% | 11.0 | 1.3 | 8.1 | 5.9 | 14.6 |
+| expert pad | hard | 12% | 13.1 | 0.8 | 8.1 | 4.1 | 21.8 |
 
 What it shows:
 - **Skill:** a novice gets 38% of rounds against easy bots (a fair share is 25%) and none
-  against hard ones. An expert wins 75% against easy bots and 19% / 22% against normal / hard.
-  A casual player wins 16% against normal bots.
-- **Keys and pad:** 26% vs 26% average win share.
+  against hard ones. An expert wins 72% against easy bots and 19% / 16% against normal / hard.
+  A casual player wins 12% against normal bots.
+- **Keys and pad:** 24% vs 26% average win share.
 - **Bots:** rounds against easy bots run 11-13 s, against normal 15-18 s and against hard
   19-23 s. The skills differ in how long the round survives, and in who wins it.
-- **Start spots:** wins per spot are [29, 39, 39, 21] of 128 rounds, with spawns rotated. That
+- **Start spots:** wins per spot are [30, 39, 37, 22] of 128 rounds, with spawns rotated. That
   is within the test's 20% spread.
 - **Pace:** something exciting happens within 4-7 s against easy bots.
 
