@@ -64,8 +64,10 @@ static func ensure() -> void:
 	# A classic course asked for by name: a classic match, unless told otherwise.
 	if CourseDefs.is_classic(first_course) and not _args_tracks:
 		fresh = false
-	# Tests are reproducible: no bots unless asked for.
-	if Settings.automated() and not _args_bots:
+	# Tests are reproducible: no bots unless asked for. A screenshot of the
+	# menus alone keeps what a player sees (every empty seat filled).
+	var menu_look := Settings.screenshot_path != "" and not Settings.auto_host and Settings.auto_join == "" and not Settings.bot
+	if Settings.automated() and not _args_bots and not menu_look:
 		bots = 0
 
 static func save() -> void:
@@ -94,7 +96,7 @@ static func take_launch() -> bool:
 static func bots_text(n: int) -> String:
 	if n == FILL:
 		return "Fill the field"
-	return "None" if n == 0 else str(n)
+	return "None (race alone)" if n == 0 else str(n)
 
 # --- Records (this machine only; automated runs never write) -----------------------
 

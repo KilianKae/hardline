@@ -272,7 +272,7 @@ class Overlay extends Control:
 				var top := wr.position + Vector2(wr.size.x - 248.0, 16.0)
 				draw_string_outline(bold, wr.position + Vector2(22, 38), "LEADER", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, 4, Color(0, 0, 0, 0.6))
 				draw_string(bold, wr.position + Vector2(22, 38), "LEADER", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, UiTheme.ACCENT_2)
-				if 26.0 * rows.size() + 12.0 > wr.size.y - 30.0:
+				if 26.0 * rows.size() + 32.0 > wr.size.y - 30.0:
 					top.y = wr.position.y + 8.0
 				_draw_standings(top)
 
@@ -285,8 +285,15 @@ class Overlay extends Control:
 		var w := 230.0
 		var x := at.x
 		var y := at.y
-		var h := 26.0 * rows.size() + 12.0
+		var h := 26.0 * rows.size() + 12.0 + 20.0
 		draw_style_box(UiTheme.box(UiTheme.HUD_PANEL, UiTheme.HUD_EDGE, 10, 1), Rect2(x, y, w, h))
+		# Rows are in race order; the number on the right is the match so
+		# far, so the two columns say which is which.
+		draw_string(bold, Vector2(x + 12, y + 20), "THIS RACE", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, UiTheme.MUTED)
+		var head := "MATCH PTS"
+		var hw := bold.get_string_size(head, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
+		draw_string(bold, Vector2(x + w - 14 - hw, y + 20), head, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, UiTheme.MUTED)
+		y += 20.0
 		y += 24.0
 		for row: Array in rows:
 			var col: Color = Player.COLORS[clampi(int(row[2]), 0, 7)]

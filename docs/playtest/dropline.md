@@ -128,6 +128,26 @@ Things I checked: the countdown line is clear of the tags; copper's short sweepe
 its wide platform; the lagoon's coral posts stand out against the sand; canyon and dusk read
 well; checkpoint arches sit at every hazard.
 
+### First-time-player audit (docs/playtest/audit/dropline.md)
+
+- **Name tags mushed together on the start grid.** Before, a tag only faded (to 35%) when its
+  marble sat within 1.6 m behind a rival's, and the black outline didn't fade at all. Now tags
+  are laid out on the screen in order: your own marbles first, then tags already showing, then
+  by place. A tag that would overprint one already drawn, with a small gap round it, fades out,
+  outline and all. A hidden tag comes back only once it is clear by a margin, so a shuffling
+  pack doesn't blink. Screenshots: on the grid the leaders' names show cleanly instead of
+  "GlintShale…aw", and in a pack the front marble of each clump keeps its name.
+- **Standings in race order with match points.** The panel now has two column heads: THIS
+  RACE (the place numbers on the left) and MATCH PTS (the right-hand number). The
+  split-screen leader panel has them too.
+- **"Bots: None" in the menu shot.** Automated runs zero the bots so tests are reproducible,
+  and a menu screenshot was zeroed as well. Now a run that only screenshots the menus (no
+  --host, --join or --bot) keeps the player's default, "Fill the field". A real player always
+  starts on "Fill the field": nothing but their own pick saves anything else. "None" now reads
+  "None (race alone)", and the Quick Race text points at the Bots row.
+- Low contrast (OF 8, red feed lines on orange) and the short courses: not changed here.
+  Generated courses run 140-195 m (about 25-35 s) against Meadow's 18 s.
+
 ### Still needs a human hand-test (round 2)
 
 - **Is a fresh course fun the first time?** The models say it's fair. Whether a first look at the

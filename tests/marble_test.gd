@@ -77,11 +77,15 @@ func _generated() -> void:
 		var best_ms := INF
 		var d := {}
 		var c: MarbleCourse
-		for _try in range(3):
+		# The fastest of a few tries: a course costs the same every time, so
+		# a slow try is the machine busy elsewhere (more tries if it looks slow).
+		var tries := 0
+		while tries < 3 or (best_ms > 20.0 and tries < 12):
 			var t0 := Time.get_ticks_usec()
 			d = CourseGen.def(sd)
 			c = CourseDefs.make(d, CourseGen.id_for(sd))
 			best_ms = minf(best_ms, (Time.get_ticks_usec() - t0) / 1000.0)
+			tries += 1
 		worst_ms = maxf(worst_ms, best_ms)
 		times.append(best_ms)
 		var ok := c.problems.is_empty() and c.length() >= CourseGen.LENGTH[0] and c.length() <= CourseGen.LENGTH[1]

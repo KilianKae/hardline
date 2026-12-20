@@ -243,7 +243,7 @@ func _stepper(opts: Array, current: int, on_change: Callable) -> Stepper:
 # --- Pages ---------------------------------------------------------------------------------
 
 func _build_home() -> Control:
-	var f := _page_frame("ROLL OUT", "QUICK RACE joins a marble race on your network, or starts your own at once with bots in every empty seat. A match is %d short courses; points carry from one to the next. Fresh courses are new every race, so nobody knows them by heart." % MarbleConfig.courses)
+	var f := _page_frame("ROLL OUT", "QUICK RACE joins a marble race on your network, or starts your own at once, with bots in the empty seats (the Bots row below). A match is %d short courses; points carry from one to the next. Fresh courses are new every race, so nobody knows them by heart." % MarbleConfig.courses)
 	var v: VBoxContainer = f[1]
 	var bot_opts: Array = [MarbleConfig.bots_text(-1)]
 	for n in range(8):
