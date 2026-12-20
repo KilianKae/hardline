@@ -494,18 +494,19 @@ func _check_end() -> void:
 
 ## Whether a straight line from outside reaches the heart without crossing
 ## a brick (the keep is breached: one more spark there knocks it out).
-static func breached(bricks: int) -> bool:
+## `depth` > 0: a spark that smashes through that many bricks (a hot one)
+## reaches the heart somewhere.
+static func breached(bricks: int, depth := 0) -> bool:
 	const SAMPLES := 40
 	for k in range(SAMPLES):
 		var rel := (k + 0.5) / SAMPLES * PI * 0.5
-		var open := true
+		var left := 0
 		for ring in range(RINGS.size()):
 			var n: int = RINGS[ring][2]
 			var j := mini(n - 1, int(rel / (PI * 0.5 / n)))
 			if bricks & (1 << brick_bit(ring, j)) != 0:
-				open = false
-				break
-		if open:
+				left += 1
+		if left <= depth:
 			return true
 	return false
 

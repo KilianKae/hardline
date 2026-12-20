@@ -147,6 +147,11 @@ static func rot_for(seat: int) -> float:
 	var d := KeepSim.corner(seat) - half
 	return PI * 0.5 - d.angle()
 
+## A world point as drawn with the view turned by `rot` (unscaled, centred
+## on the courtyard's middle): which way is "right" on screen.
+static func screen_of(rot: float, p: Vector2) -> Vector2:
+	return (p - Vector2(KeepSim.SIZE, KeepSim.SIZE) * 0.5).rotated(rot)
+
 func view_scale() -> float:
 	var sz := get_viewport().get_visible_rect().size
 	var diag := KeepSim.SIZE * sqrt(2.0) + 60.0
@@ -192,10 +197,7 @@ func _input_of(lv: KeepLocal) -> Vector2:
 		return Vector2.ZERO
 	if Settings.bot:
 		return _autopilot(lv)
-	var dir := lv.direction()
-	var world := dir.rotated(-_rot)
-	var move := clampf(world.dot(KeepSim.chord(lv.seat)) * 1.45, -1.0, 1.0)
-	return Vector2(move, 1.0 if lv.catching() else 0.0)
+	return Vector2(KeepLocal.track_move(lv.direction(), _rot, lv.seat), 1.0 if lv.catching() else 0.0)
 
 var _auto: KeepBot
 var _auto_sim: KeepSim
@@ -445,11 +447,10 @@ func _play_event(ev: Array) -> void:
 			hud.big("%s SPARK!" % ["", "", "SECOND", "THIRD", "FOURTH"][clampi(arg, 0, 4)], UiTheme.ACCENT_2)
 		KeepSim.Ev.HOT:
 			Audio.flat("keep_hot", -3.0)
-			hud.big("SPARKS BURN HOT", KeepView.HOT)
-			hud.feed("A miss now breaks through a brick", KeepView.HOT)
+			hud.big("SPARKS BURN HOT", KeepView.HOT, 3.2, "every spark now smashes through a brick")
 		KeepSim.Ev.SHRINK:
 			Audio.flat("keep_rumble", -6.0)
-			hud.big("WARDS SHRINK", UiTheme.ACCENT)
+			hud.big("WARDS SHRINK", UiTheme.TEXT, 3.2, "every ward gets shorter from now on")
 		KeepSim.Ev.ORB:
 			if arg >= 0:
 				Audio.flat("keep_orb", -8.0)

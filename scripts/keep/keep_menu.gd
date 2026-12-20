@@ -297,7 +297,7 @@ func _build_home() -> Control:
 		"Hold CATCH (Space / A) as a spark arrives to grab it. Steer to aim, let go to fire a power shot.",
 		"A spark that slips past your ward smashes a brick and flies back out. Clear a path through all three walls to reach the heart.",
 		"The orb in the middle goes to the last ward that touched the spark flying through it: Wide Ward or Mend.",
-		"From 0:35 the sparks burn hot: every miss breaks through a brick. A plate that flashes BREACH has an open path to its heart.",
+		"From 0:35 the sparks burn hot: each one smashes straight through a brick. A plate that flashes BREACH is one hit from losing its heart.",
 		"A caught spark leaves as a power shot: faster, and it breaks through the first brick it meets.",
 	]
 	var tip := UiTheme.label("TIP  ·  " + str(tips[randi() % tips.size()]), 14, Color("#9aa3b3"))
@@ -462,11 +462,11 @@ func _build_howto() -> Control:
 	v.add_child(grid)
 	var notes := [
 		"YOUR KEEP is always at the bottom of the screen: a crystal HEART behind three walls of bricks. Your WARD slides along the curved track in front of them.",
-		"A SPARK that gets past your ward smashes a brick and flies back out (wards only block from the front). One that reaches the heart knocks your keep out, and its corner is sealed with stone. Last keep standing takes the round. Your plate shows the bricks left, and flashes BREACH when a straight path to your heart is open.",
+		"A SPARK that gets past your ward smashes a brick and flies back out (wards only block from the front). One that reaches the heart knocks your keep out, and its corner is sealed with stone. Last keep standing takes the round. Your plate shows the bricks left, and flashes BREACH when one more hit could reach your heart.",
 		"AIM with the ward: the middle sends the spark straight back, the ends send it off at a steep angle.",
 		"CATCH: hold the catch button as a spark arrives (a press just after it bounces still counts). The ward holds still while you steer the aim; let go (or wait 1.4 s) for a power shot that is faster and breaks through a brick. Then it needs 3 s to recharge.",
 		"POWER-UPS: an orb drifts into the middle. The last ward to touch a spark that flies through it gets WIDE WARD or MEND.",
-		"No stalling: the sparks speed up, a second joins at 0:12 and a third at 0:28, from 0:35 they burn hot (a miss breaks through a brick), with three or four keeps a fourth joins at 0:48, from 1:05 the wards shrink and from 1:40 the keeps crumble.",
+		"No stalling: the sparks speed up, a second joins at 0:12 and a third at 0:28, from 0:35 they burn hot (smashing straight through a brick), with three or four keeps a fourth joins at 0:48, from 1:05 the wards shrink and from 1:40 the keeps crumble.",
 	]
 	for n: String in notes:
 		var l := UiTheme.label("•  " + n, 14, UiTheme.MUTED)
@@ -564,6 +564,11 @@ func _quick_game() -> void:
 		return
 	Settings.couch_devices = PackedStringArray()
 	_commit_name()
+	if Party.active():
+		# Opened from the party view: QUICK GAME starts Keepline for the
+		# party (Net.host_lan hands over to it), never joins a stranger.
+		_host_quick()
+		return
 	if Lan.is_listening() and Lan.listen_age() < QUICK_WAIT and _best_open().is_empty():
 		_quick_pending = true
 		_set_busy("Looking for Keepline games on your network…")
@@ -637,7 +642,8 @@ func _join_address(address: String, port: int, text: String) -> void:
 func _cancel_session() -> void:
 	_quick_pending = false
 	_quick_joining = false
-	if Net.active():
+	# In a party the connection is the party's: cancelling must not end it.
+	if Net.active() and not Party.active():
 		Net.leave()
 	_set_status("Cancelled", UiTheme.MUTED)
 
@@ -718,9 +724,12 @@ class KeepPreview extends Control:
 		queue_redraw()
 	func _draw() -> void:
 		var s := minf(size.x, size.y)
-		var k := s / KeepSim.SIZE
+		# Turned like the match (red's keep at the bottom): a diamond.
+		var k := s / (KeepSim.SIZE * sqrt(2.0)) * 0.98
 		draw_style_box(UiTheme.box(Color(1, 1, 1, 0.035), Color(1, 1, 1, 0.08), 10, 1, 0), Rect2(Vector2.ZERO, size))
-		draw_set_transform(Vector2(size.x - s, size.y - s) * 0.5, 0.0, Vector2(k, k))
+		var half := Vector2(KeepSim.SIZE, KeepSim.SIZE) * 0.5
+		var rot := PI * 0.5 - (KeepSim.corner(0) - half).angle()
+		draw_set_transform_matrix(Transform2D(rot, Vector2(k, k), 0.0, size * 0.5) * Transform2D(0.0, -half))
 		draw_rect(Rect2(0, 0, KeepSim.SIZE, KeepSim.SIZE), KeepView.FLOOR)
 		for i in range(4):
 			var c := KeepSim.corner(i)

@@ -59,14 +59,18 @@ func banner(text: String, col: Color, secs := 5.0) -> void:
 	_banner_col = col
 	_banner_until = _t + secs
 
-func big(text: String, col: Color, life := 1.8) -> void:
-	_bigs.append([text, col, _t, life, -1])
+## A callout across the middle; `sub` is a smaller line under it saying
+## what it means.
+func big(text: String, col: Color, life := 1.8, sub := "") -> void:
+	_bigs.append([text, col, _t, life, -1, sub])
 	if _bigs.size() > 3:
 		_bigs.pop_front()
 
-## A callout next to a keep (the local player's own news).
+## A callout next to a keep (the local player's own news). One per keep: a
+## new one replaces the last (KEEP FALLEN over BREACH!).
 func big_at(seat: int, text: String, col: Color, life := 1.8) -> void:
-	_bigs.append([text, col, _t, life, seat])
+	_bigs = _bigs.filter(func(b: Array) -> bool: return int(b[4]) != seat)
+	_bigs.append([text, col, _t, life, seat, ""])
 
 func countdown(left: float) -> void:
 	_results.clear()
@@ -160,7 +164,7 @@ func _build_pause() -> void:
 		Audio.apply_volumes())
 	sl.add_child(music)
 	v.add_child(sl)
-	_pause_button(v, "LEAVE GAME", func() -> void: keep.leave_game())
+	_pause_button(v, Party.leave_label("LEAVE GAME"), func() -> void: keep.leave_game())
 
 func _pause_button(parent: Control, text: String, cb: Callable) -> Button:
 	var b := Button.new()
@@ -202,7 +206,10 @@ func _watch_keeps() -> void:
 		if _bricks_seen[seat] >= 0 and KeepSim._bits(bricks) < KeepSim._bits(_bricks_seen[seat]):
 			_hurt_at[seat] = _t
 		_bricks_seen[seat] = bricks
-		var br: bool = alive and keep.phase == KeepServer.Phase.PLAY and KeepSim.breached(bricks)
+		# Once sparks burn hot a spark smashes through a brick, so one brick
+		# left in a line to the heart is already a breach.
+		var depth := 1 if keep.round_time >= KeepSim.HOT_AT else 0
+		var br: bool = alive and keep.phase == KeepServer.Phase.PLAY and KeepSim.breached(bricks, depth)
 		if br and not _breached[seat]:
 			if keep.is_local_seat(seat):
 				big_at(seat, "BREACH!", KeepView.BREACH, 1.4)
@@ -371,13 +378,18 @@ class HudCanvas extends Control:
 		if k.phase == KeepServer.Phase.RESULTS:
 			return
 		var lines: Array = []
+		var play: bool = k.phase == KeepServer.Phase.PLAY
+		if k.locals.size() == 1 and play and k.locals[0].seat >= 0 and not k.view.alive(k.locals[0].seat):
+			_text("YOUR KEEP FELL  ·  watching till the round ends: the next one starts fresh", Vector2(18, sz.y - 22.0), 15, Color(KeepView.BREACH, 0.9), false, HORIZONTAL_ALIGNMENT_LEFT, -1, 4)
+			return
 		if k.locals.size() == 1:
 			var pad := Pad.using_pad
 			lines.append(("Stick: slide your ward  ·  hold A: catch, steer to aim, let go to fire" if pad
 				else "← → / A D: slide your ward  ·  hold SPACE: catch, steer to aim, let go to fire"))
 		else:
 			for lv: KeepLocal in k.locals:
-				lines.append("P%d  %s" % [lv.slot + 1, KeepLocal.device_help(lv.device)])
+				var out: bool = play and lv.seat >= 0 and not k.view.alive(lv.seat)
+				lines.append("P%d  %s" % [lv.slot + 1, "OUT: watching till the round ends" if out else KeepLocal.device_help(lv.device)])
 		var y := sz.y - 22.0 - (lines.size() - 1) * 20.0
 		for l: String in lines:
 			_text(l, Vector2(18, y), 13, Color(1, 1, 1, 0.55), false, HORIZONTAL_ALIGNMENT_LEFT, -1, 4)
@@ -396,8 +408,12 @@ class HudCanvas extends Control:
 				var at: Vector2 = k.to_screen(KeepSim.heart_pos(seat)).lerp(sz * 0.5, 0.35)
 				_text(str(b[0]), at + Vector2(-300, 0), int(30 * pop), Color(col, a), true, HORIZONTAL_ALIGNMENT_CENTER, 600.0, 8)
 			else:
-				_text(str(b[0]), Vector2(0, sz.y * 0.34 + stack * 54.0), int(44 * pop), Color(col, a), true, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 10)
+				var y := sz.y * 0.34 + stack * 54.0
+				_text(str(b[0]), Vector2(0, y), int(44 * pop), Color(col, a), true, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 10)
 				stack += 1
+				if b.size() > 5 and str(b[5]) != "":
+					_text(str(b[5]), Vector2(0, y + 32.0), 19, Color(1, 1, 1, 0.9 * a), false, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 6)
+					stack += 1
 
 	func _draw_warmup(k: Node, sz: Vector2) -> void:
 		var r := Rect2(sz.x * 0.5 - 220, sz.y * 0.5 - 92, 440, 184)
