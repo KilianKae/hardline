@@ -69,12 +69,91 @@ trail, and slip through the gaps. Each cycle below is a build pass, then my own 
 
 ### Human models vs bots (16 rounds per pairing, 4 heads, the model's spot rotating)
 
-| model | vs easy: wins / life | vs normal | vs hard | round length (easy / normal / hard) |
-|---|---|---|---|---|
-| novice keys | see final table in cycle 3 | | | |
-
-(The full table is in cycle 3, after the last tuning.) All 14 balance checks pass: a novice wins
+The full table is in cycle 3, after the last tuning. All 14 balance checks pass: a novice wins
 38% against easy bots, hard bots are out of a novice's reach (0%), an expert wins 66% against
 easy and 16% / 22% against normal / hard, a casual player wins 12% against normal, keys and pad
 are 18% vs 29%, and a casual player's rounds against normal bots last 16.3 s. Something happens
 (a crash, an orb, a squeeze) within 4.2-5.7 s against easy bots.
+
+### Shared tests (end of cycle 1)
+
+- `menu_fit_test --fit-games=swerve`: all five pages fit at scale 1.00.
+- `start_screen_test` failed: the card's blurb wrapped to three lines and pushed the WIN line
+  past the card's bottom. Both lines are shorter now ("Steer a line that never stops. Dodge
+  every trail." / "A point per rival out before you. Reach the target."). It passes, and every
+  card has two blurb lines.
+- `party_test --party-games=swerve --party-clients=1`: everyone is in after 0.3 s, and the host
+  leaving takes the party back. Passes.
+- The in-game pad model moved the test stick by its plan, not by the stick it would really
+  push (as it does in the balance test). Now it does both the same way. An expert on a pad
+  against normal bots won rounds 3 and 4 of a match.
+- Couch: the start markers said P1 / P2 / P3, but not which keys each player uses. Each marker
+  now has its keys on a plate on the far side of the label from the head ("A · D", "← · →",
+  "PAD 1"). Screenshot: `test-output/shots/sw_couch_1.png`.
+
+### Audit 1 (independent first-time player): 7/10
+
+"Easy to read and fast, with strong callouts. But easy-bot wins come cheap, the player gets
+lost on screen, and colours collide." Problems found, and what was done:
+
+1. **Win by 2 never ended big matches.** With 6 heads up to 5 points go out per round, so a
+   2-point gap is rare: one match went 11-10 with "first to 5" already reached. Now the lead
+   stops mattering once the leader is a full round's points past the target (at least 4) and
+   still strictly ahead. Past the target, the sidebar says "MATCH POINT · 2 ahead, or any lead
+   at N" in gold. Three new sim-test cases: 24-23 wins at target 20, 23-22 doesn't, a 24-24 tie
+   never does.
+2. **You got lost after GO.** Your head now keeps a white ring and a small YOU tag all round, and
+   under GHOST it never fades (it flickers white instead). On the sidebar YOU is written in your
+   own colour, no longer gold (which is a bot's colour).
+3. **Orb colours clashed with player colours** (you are red, and red orbs hurt rivals). Shape now
+   says who an orb is for: a round orb helps you, a spinning spiked diamond hits rivals, a
+   hexagon wipes. Rival orbs are labelled "RIVALS FAST", "RIVALS FAT" and "RIVALS FLIP".
+4. **Easy bots drove into walls.** All 3 were out by 7.2 s, so wins came cheap. Easy and normal
+   bots now see walls and obstacles 1.1 s ahead (hard 1.3 s), while easy bots still see trails
+   only 0.55 s ahead. They lose to people, not to the arena: in the next 6-head run every bot
+   crash was into a trail.
+5. **Couch waited 7 s on "WAITING FOR PLAYERS"** with every seat filled, and the sidebar said
+   "first to 30" until the match began. Warmup now counts only people on other machines, so a
+   couch starts at once, and the host shows the planned target from the first frame.
+6. **The replay showed a stale DUEL! banner** behind the zoom, and a crash near an edge ended up
+   under the sidebar. The replay now clears live callouts and pops. It puts the crash in the
+   middle of the open screen and allows a little dark floor rather than a crash in a corner.
+7. **The couch podium had no line per player.** It now says, for example, "P1 2nd, 3 behind ·
+   P2 4th, 7 behind".
+8. **Polish:**
+   - "OUT" moved off the score bar.
+   - Ordinals are lower case ("3rd of 4").
+   - "CLOSE!" is now "CLOSE SHAVE!" and only shows while you're alive.
+   - Obstacle pills have round glows.
+   - Match lengths read "Short · 5 per rival".
+   - The menu text matches the scoring.
+   - How to Play is down from 8 bullets to 5, each led by a keyword (STEER, DON'T TOUCH, SCORE,
+     ORBS, DUEL).
+   - Not changed: the card title sits close to the player chip. That is the shared card layout,
+     and Crownline is the same.
+   - Not changed: the custom page showed "No bots" because automated runs start with no bots.
+     A real launch defaults to 3.
+
+## Cycle 2
+
+### Measured
+
+- `swerve_sim_test`: 43 passed (the match-cap cases added).
+- Balance test (16 rounds per pairing): 14 checks, 0 failed.
+  - A novice beats easy bots in 34% of rounds; hard bots stay out of a novice's reach (0%).
+  - An expert wins 75% against easy bots and 19% / 22% against normal / hard.
+  - A casual player wins 19% against normal bots.
+  - Keys and pad are 27% vs 25%.
+  - A casual player's rounds against normal bots last 16.1 s.
+  - Wins per start spot are [28, 39, 35, 24] of 126.
+  - Something happens within 4.6-6.1 s against easy bots.
+  - Rounds against easy bots got shorter (11-13 s), because easy bots now die to trails early
+    rather than wandering.
+- 6-head run (casual model against 5 easy bots): rounds of 19.6 s and 12.3 s, first crash at
+  4.3 s, every bot crash into a trail. Screenshots: `test-output/shots/c2_1.png` (YOU tag
+  during play, round FAST orb) and `c2g_replay.png` (spiked RIVALS FAST orb, YOU WIN THE ROUND
+  on a plate).
+  - Found in those shots: "OUT" ran into the "+N" points at the round's end. The OUT label is
+    now hidden at the round's end.
+  - Also found: a crash by the arena's edge still sat near the screen edge. The replay framing
+    now has 150 px of slack.
