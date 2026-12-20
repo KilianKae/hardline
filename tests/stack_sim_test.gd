@@ -27,6 +27,7 @@ func _initialize() -> void:
 	root.add_child(world)
 	_server_checks()
 	_ladder()
+	_callouts()
 	# Physics checks run over physics frames, one after the other.
 	_steps = [_t_land, _t_blocked, _t_lost, _t_clean, _t_curses, _t_bots_race, _t_bots_survival]
 	physics_frame.connect(_tick)
@@ -42,6 +43,21 @@ func _finish() -> void:
 	_quit(0 if failures.is_empty() else 1)
 
 # --- Pure checks --------------------------------------------------------------------
+
+## At most two callouts on a pane: the newest replaces the oldest, a tagged
+## one replaces its own tag, and HEX READY can be taken down when sent.
+func _callouts() -> void:
+	var lv := StackLocal.new()
+	lv.big("HEX READY: RUSH", Color.WHITE, 0.0, 3.2, "press E", "ready")
+	lv.big("FROST FROM GABLE!", Color.WHITE, 0.1, 2.6, "next piece is ice", "hit")
+	lv.big("-1 ♥", Color.WHITE, 0.2, 1.8, "slid off", "life")
+	check(lv.bigs.size() == StackLocal.MAX_CALLOUTS and StackLocal.MAX_CALLOUTS == 2, "callouts capped at 2 (%d)" % lv.bigs.size())
+	check(str(lv.bigs[0][0]) == "FROST FROM GABLE!" and str(lv.bigs[1][0]) == "-1 ♥", "the newest callout replaces the oldest")
+	lv.big("BLOAT FROM CORBEL!", Color.WHITE, 0.3, 2.6, "next piece is huge", "hit")
+	check(lv.bigs.size() == 2 and str(lv.bigs[0][0]) == "-1 ♥" and str(lv.bigs[1][0]) == "BLOAT FROM CORBEL!", "a tagged callout replaces its own tag")
+	lv.big("HEX READY: GUST", Color.WHITE, 0.4, 1.6, "press E", "ready")
+	lv.drop_big("ready")
+	check(lv.bigs.size() == 1 and str(lv.bigs[0][0]) == "BLOAT FROM CORBEL!", "HEX READY comes down when the hex is sent")
 
 ## Quick play follows the SkillLadder; custom games keep the picked skill.
 func _ladder() -> void:

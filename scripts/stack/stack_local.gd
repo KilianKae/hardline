@@ -27,7 +27,14 @@ var _held := 0
 var _repeat_in := 0.0
 var _prev := {}
 # HUD state.
-var bigs: Array = []
+var bigs: Array = []  # [text, colour, born, life, sub, tag]
+const MAX_CALLOUTS := 2
+## The callout column beside the tower: which side (-1 left, 1 right, 0 not
+## chosen yet) and the tower's smoothed screen span it keeps clear of.
+var col_side := 0
+var col_lo := INF
+var col_hi := -INF
+var col_t := 0.0
 ## Key hint: shown until this player has moved twice and turned once, and
 ## never after the first round has started.
 var moves := 0
@@ -135,8 +142,18 @@ static func device_help(dev: String) -> String:
 		return "← → move · ↑ turn · . back · ↓ drop · ENTER hex"
 	return "A D / ← → move · W / ↑ turn · Q / . back · S / ↓ drop · E / ENTER hex"
 
-## `small`: an explaining line, drawn at two thirds the size.
-func big(text: String, col: Color, t: float, life := 1.6, small := false) -> void:
-	bigs.append([text, col, t, life, small])
-	if bigs.size() > 3:
+## A callout: `text` on a plate, with `sub` (what it means, smaller) under
+## it on the same plate. At most MAX_CALLOUTS show: the newest replaces the
+## oldest, and a callout with a `tag` replaces one with the same tag.
+func big(text: String, col: Color, t: float, life := 1.6, sub := "", tag := "") -> void:
+	if tag != "":
+		drop_big(tag)
+	bigs.append([text, col, t, life, sub, tag])
+	while bigs.size() > MAX_CALLOUTS:
 		bigs.pop_front()
+
+## Takes down the callout with this tag (HEX READY once the hex is sent).
+func drop_big(tag: String) -> void:
+	for i in range(bigs.size() - 1, -1, -1):
+		if str(bigs[i][5]) == tag:
+			bigs.remove_at(i)
