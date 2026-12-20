@@ -61,6 +61,8 @@ var _replay_fx := false
 var _shake := 0.0
 var _zoom := 1.0
 var _focus := Vector2.ZERO
+## Replay: the crash-to-survivor offset the shot must hold (zero: just the crash).
+var _focus_span := Vector2.ZERO
 var _focus_zoom := 1.0
 # Test drivers.
 var _human: SwerveHuman
@@ -418,7 +420,12 @@ func _update_camera(delta: float) -> void:
 	var want_z := z
 	var want := center
 	if _replay_t >= 0.0:
-		want_z = z * 1.7
+		# Zoom in, but never so far that the crash and the survivor (with a
+		# margin) leave the open screen left of the sidebar.
+		var room := Vector2(vp.x - PANEL_W - 60.0, vp.y - 260.0)
+		var need := _focus_span.abs() + Vector2(220.0, 200.0)
+		want_z = minf(z * 1.7, minf(room.x / need.x, room.y / need.y))
+		want_z = maxf(want_z, z)
 		# The crash in the middle of the open screen, left of the sidebar.
 		# (and above the round card at the bottom).
 		want = _focus + Vector2(PANEL_W * 0.5 + 10.0, 90.0) / want_z
@@ -452,6 +459,15 @@ func _start_replay() -> void:
 	_replay_t = float(_replay_from)
 	_replay_fx = false
 	_focus = _last_crash[1]
+	# Frame the survivor too, when there is one near enough to share the shot.
+	_focus_span = Vector2.ZERO
+	for h in view.sim.heads:
+		if h.alive:
+			var d: Vector2 = h.pos - _focus
+			if d.length() < 520.0:
+				_focus_span = d
+				_focus += d * 0.5
+			break
 	_stats.replays += 1
 	hud.replay(true)
 	Audio.flat("sw_replay", -6.0)

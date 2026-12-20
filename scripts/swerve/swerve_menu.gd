@@ -359,8 +359,8 @@ func _build_home() -> Control:
 	_home_list = VBoxContainer.new()
 	_home_list.add_theme_constant_override("separation", 6)
 	v.add_child(_home_list)
-	var note := UiTheme.label("QUICK GAME joins one of these if it has room, otherwise it starts yours: you and 3 bots, first to %d (%d per rival × 3), %s: win to step up." % [
-		SwerveConfig.QUICK_TARGET * 3, SwerveConfig.QUICK_TARGET, SkillLadder.label(SwerveConfig.LADDER_ID).to_lower()], 14, UiTheme.MUTED)
+	var note := UiTheme.label("QUICK GAME joins one of these if it has room, otherwise it starts yours: you and 3 bots, first to %d, %s: win to step up." % [
+		SwerveConfig.QUICK_TARGET * 3, SkillLadder.label(SwerveConfig.LADDER_ID).to_lower()], 14, UiTheme.MUTED)
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(note)
 	return f[0]
@@ -373,7 +373,7 @@ func _build_custom() -> Control:
 		bots.append(SwerveConfig.bots_text(n))
 	v.add_child(_row("Bots", _stepper(bots, clampi(SwerveConfig.bots, 0, 7), func(i: int) -> void: SwerveConfig.bots = i)))
 	v.add_child(_row("Bot skill", _stepper(["Easy", "Normal", "Hard"], SwerveConfig.skill, func(i: int) -> void: SwerveConfig.skill = i)))
-	var targets: Array = ["Short · 5 per rival", "Normal · 10 per rival", "Long · 15 per rival"]
+	var targets: Array = ["Short · to 15 for 4", "Normal · to 30 for 4", "Long · to 45 for 4"]
 	v.add_child(_row("Match", _stepper(targets, maxi(0, SwerveConfig.TARGETS.find(SwerveConfig.target)), func(i: int) -> void: SwerveConfig.target = SwerveConfig.TARGETS[i])))
 	_name_edit = LineEdit.new()
 	_name_edit.text = Settings.player_name

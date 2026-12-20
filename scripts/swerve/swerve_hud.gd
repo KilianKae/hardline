@@ -38,6 +38,8 @@ var _results_born := -10.0
 var _results_hidden := false
 var _replay := false
 var _point_born := -10.0
+## Where the scoreboard ends (screen y): live callouts go under it.
+var _board_end := 300.0
 var _last_count := -1
 
 func _ready() -> void:
@@ -77,6 +79,8 @@ func point_pop() -> void:
 
 func duel() -> void:
 	_duel_born = _t
+	# The duel is the news now: no CRASHED plate stacked over it.
+	_bigs = _bigs.filter(func(b: Array) -> bool: return not str(b[0]).contains("CRASHED"))
 	big("DUEL!", Color("#ff6a3a"), 1.8, "the last two · the pace picks up")
 
 func round_setup(a: SwerveArena) -> void:
@@ -295,14 +299,22 @@ class Canvas extends Control:
 		# Callouts. While you're still steering they stay in a strip at the
 		# top, small, so they never cover the trails you have to read.
 		var steering: bool = phase == SwerveServer.Phase.PLAY and g.lv0_alive() and not hud._replay
-		var y := 86.0 if steering else sz.y * 0.5 - 150.0
-		var fs := 30 if steering else 44
+		# While you steer they go in the empty column under the scoreboard
+		# (never over the arena); otherwise they're centred and big.
+		var col_x := sz.x - SwerveHud.PANEL_W * 0.5 - 2.0
+		var y := hud._board_end + 96.0 if steering else sz.y * 0.5 - 150.0
+		var fs := 24 if steering else 44
 		for b: Array in hud._bigs:
 			var age := t - float(b[2])
 			var life := float(b[3])
 			var a := clampf(minf(age / 0.08, (life - age) / 0.3), 0.0, 1.0)
-			var r := _callout(str(b[0]), cx, y, fs, b[1] as Color, a, "" if steering else str(b[4]))
-			y += r.size.y + 22.0
+			var label := str(b[0])
+			var size_px := fs
+			if steering:
+				while size_px > 14 and hud._heavy.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px).x > SwerveHud.PANEL_W - 90.0:
+					size_px -= 1
+			var r := _callout(label, col_x if steering else cx, y, size_px, b[1] as Color, a, "" if steering else str(b[4]))
+			y += r.size.y + (12.0 if steering else 22.0)
 		if hud._replay:
 			var pulse := 0.6 + 0.4 * sin(t * 6.0)
 			var label := "REPLAY  ·  THE FINAL CRASH"
@@ -353,6 +365,8 @@ class Canvas extends Control:
 
 	## The scoreboard down the right.
 	func _board(g: Node, sz: Vector2) -> void:
+		if not hud._results.is_empty() and not hud._results_hidden:
+			return  # the podium has the table
 		var x := sz.x - SwerveHud.PANEL_W + 6.0
 		var w := SwerveHud.PANEL_W - 22.0
 		var ids: Array = g.roster.keys()
@@ -384,7 +398,7 @@ class Canvas extends Control:
 		elif top_score >= g.target:
 			# Past the target: say what still decides it.
 			var sudden: int = int(g.target) + maxi(4, ids.size() - 1)
-			rule = "MATCH POINT · lead by 2 (or 1 at %d)" % sudden
+			rule = "MATCH POINT · 2 clear wins · any lead at %d" % sudden
 			rule_col = SwerveHud.GOLD
 		var rule_fs := 15
 		while rule_fs > 10 and hud._bold.get_string_size(rule, HORIZONTAL_ALIGNMENT_LEFT, -1, rule_fs).x > w - 30:
@@ -442,6 +456,7 @@ class Canvas extends Control:
 					if int(rr[0]) == id and int(rr[1]) > 0:
 						_text("+%d" % int(rr[1]), Vector2(r.end.x - 110, r.position.y + row_h * 0.5 + 7), 18, SwerveView.SELF_COL, true, HORIZONTAL_ALIGNMENT_RIGHT, 40, 4)
 			y += row_h + 6.0
+		hud._board_end = top + h
 		# A point for you as a rival goes out.
 		var age := hud._t - hud._point_born
 		if age < 0.9:
@@ -532,7 +547,7 @@ class Canvas extends Control:
 		var h := 50.0 + rows.size() * 46.0
 		_panel(Rect2(cx - w * 0.5, top, w, h), 0.95 * a)
 		_text("PLAYER", Vector2(cx - w * 0.5 + 60, top + 32), 14, Color(UiTheme.MUTED, a), false, HORIZONTAL_ALIGNMENT_LEFT, -1, 0)
-		_text("ROUNDS WON", Vector2(cx + 60, top + 32), 14, Color(UiTheme.MUTED, a), false, HORIZONTAL_ALIGNMENT_LEFT, -1, 0)
+		_text("LAST ALIVE", Vector2(cx + 60, top + 32), 14, Color(UiTheme.MUTED, a), false, HORIZONTAL_ALIGNMENT_LEFT, -1, 0)
 		_text("POINTS", Vector2(cx + w * 0.5 - 100, top + 32), 14, Color(UiTheme.MUTED, a), false, HORIZONTAL_ALIGNMENT_LEFT, -1, 0)
 		for i in range(rows.size()):
 			var row: Array = rows[i]
