@@ -6,7 +6,7 @@ extends RefCounted
 ## before the game sees it, and only accepts each kind from the side that
 ## may send it. Raise PROTOCOL for any layout or meaning change.
 
-const PROTOCOL := 17
+const PROTOCOL := 18
 
 # Client -> host
 const HELLO := 1     # [protocol:int, name:String]
@@ -326,9 +326,9 @@ const SW_LOOK := 361   # [color:int]  colour wish (-1 any), right after the welc
 # Host -> client
 const SW_SETUP := 370  # [setup:Dictionary]  round, match, target, arena (SwerveArena.describe), hash, slots (slot -> id)
 const SW_FLOW := 371   # [phase:int, left:float]  SwerveServer.Phase and its seconds left
-## 30 Hz, unreliable; rows: SwerveServer.head_row [slot, pos, ang, speed, turn, width, flags, ack, fx]
+## 30 Hz, unreliable; rows: SwerveServer.head_row [slot, pos, ang, speed, turn, width, flags, ack, fx, burst]
 const SW_SNAP := 372   # [tick:int, rows:Array]
-## 30 Hz, reliable: only new trail points; pieces [slot, stroke, from, pts:PackedVector2Array, ticks:PackedInt32Array, width, closed]
+## 30 Hz, reliable: only new trail points; pieces [slot, stroke, from, pts:PackedVector2Array, ticks:PackedInt32Array, width, closed, spirit]
 const SW_TRAIL := 373  # [tick:int, pieces:Array]
 ## SwerveSim.Ev (crash: arg = what it hit, a slot, -2 wall, -3 obstacle, -4 left; orb take: arg = kind, last = orb id).
 const SW_EVENT := 374  # [kind:int, slot:int, arg:int, pos:Vector2, tick:int]

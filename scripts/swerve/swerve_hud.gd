@@ -9,6 +9,21 @@ extends CanvasLayer
 const GOLD := Color("#ffd24a")
 const FEED_LIFE := 4.5
 const PANEL_W := 290.0
+## The HUD's homes: the column right of the arena (scoreboard, callouts, the
+## feed at its foot) and the strip under it (the countdown hint, your
+## effects, YOU'RE OUT / SPIRIT, banners). Nothing goes over the arena.
+const TOP_PAD := 12.0
+const STRIP_H := 64.0
+## At most this many callouts at once: the newest replaces the oldest.
+const MAX_CALLOUTS := 2
+
+## Where the arena is drawn: left of the column, above the strip.
+static func play_rect(vp: Vector2) -> Rect2:
+	return Rect2(16.0, TOP_PAD, vp.x - PANEL_W - 28.0, vp.y - TOP_PAD - STRIP_H)
+
+## The replay's open screen: under its title, above the round card.
+static func replay_rect(vp: Vector2) -> Rect2:
+	return Rect2(16.0, 70.0, vp.x - PANEL_W - 28.0, vp.y - 70.0 - 186.0)
 
 var game: Node
 var _canvas: Canvas
@@ -68,20 +83,30 @@ func banner(text: String, col: Color, secs := 5.0) -> void:
 	_banner_until = _t + secs
 
 func big(text: String, col: Color, life := 1.3, sub := "") -> void:
-	_bigs.append([text, col, _t, life, sub])
-	if _bigs.size() > 2:
-		_bigs.pop_front()
+	_push([text, col, _t, life, sub, false])
 
-## A cut-off: louder and longer than a big, with its sub kept even in the
-## side column (who got the bonus).
+## A cut-off: louder and longer than a big, with its sub kept (who got the bonus).
 func cut(text: String, col: Color, sub: String) -> void:
 	_bigs = _bigs.filter(func(b: Array) -> bool: return not str(b[0]).contains("CRASHED"))
-	_bigs.append([text, col, _t, 2.4, sub, true])
-	if _bigs.size() > 2:
-		_bigs.pop_front()
+	_push([text, col, _t, 2.4, sub, true])
 
-func pop_at(world: Vector2, text: String, col: Color, large := false) -> void:
-	_pops.append([world, text, col, _t, large])
+## A small one about your own head (CLOSE SHAVE!, THREADED IT!): it goes in
+## the column too, and never pushes out a cut-off still fresh.
+func pop_at(_world: Vector2, text: String, col: Color, _large := false) -> void:
+	if _bigs.size() >= MAX_CALLOUTS:
+		for b: Array in _bigs:
+			if not bool(b[5]) or _t - float(b[2]) > 1.0:
+				_bigs.erase(b)
+				break
+		if _bigs.size() >= MAX_CALLOUTS:
+			return
+	_push([text, col, _t, 1.1, "", false, true])
+
+## The newest callout replaces the oldest.
+func _push(b: Array) -> void:
+	_bigs.append(b)
+	while _bigs.size() > MAX_CALLOUTS:
+		_bigs.pop_front()
 
 func point_pop() -> void:
 	_point_born = _t
@@ -247,125 +272,181 @@ class Canvas extends Control:
 		draw_style_box(UiTheme.box(Color(0.03, 0.035, 0.06, alpha), edge, radius, 1, 0), r)
 
 	## A callout on a solid dark plate with a coloured edge and top stripe.
-	func _callout(t: String, cx: float, y: float, size_px: int, col: Color, a: float, sub := "", sub_col := UiTheme.TEXT, plate := 0.95) -> Rect2:
+	## With max_w the title shrinks to fit and the sub wraps (up to 2 lines).
+	func _callout(t: String, cx: float, y: float, size_px: int, col: Color, a: float, sub := "", sub_col := UiTheme.TEXT, plate := 0.95, max_w := -1.0, sub_px := 20) -> Rect2:
 		if a <= 0.01:
 			return Rect2()
+		if max_w > 0.0:
+			while size_px > 14 and hud._heavy.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px).x > max_w - 40.0:
+				size_px -= 1
 		var w := hud._heavy.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px).x
+		var lines: Array = []
 		if sub != "":
-			w = maxf(w, hud._bold.get_string_size(sub, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x)
-		w += 72.0
-		var h := size_px * 1.15 + 22.0 + (34.0 if sub != "" else 0.0)
+			lines = [sub] if max_w <= 0.0 else _wrap(sub, sub_px, max_w - 36.0, 2)
+			for ln: String in lines:
+				w = maxf(w, hud._bold.get_string_size(ln, HORIZONTAL_ALIGNMENT_LEFT, -1, sub_px).x)
+		w += 72.0 if max_w <= 0.0 else 36.0
+		if max_w > 0.0:
+			w = minf(w, max_w)
+		var line_h := sub_px + 8.0
+		var h := size_px * 1.15 + 22.0 + (14.0 + line_h * lines.size() if not lines.is_empty() else 0.0)
 		var r := Rect2(cx - w * 0.5, y - size_px * 0.95 - 12.0, w, h)
 		_panel(r, plate * a, Color(col, 0.9 * a))
 		draw_rect(Rect2(r.position.x + 12, r.position.y, w - 24, 4), Color(col, a))
-		_text(t, Vector2(r.position.x, y), size_px, Color(col.lightened(0.15), a), true, HORIZONTAL_ALIGNMENT_CENTER, w, 8)
-		if sub != "":
-			_text(sub, Vector2(r.position.x, y + 34), 20, Color(sub_col, a), false, HORIZONTAL_ALIGNMENT_CENTER, w, 5)
+		_text(t, Vector2(r.position.x, y), size_px, Color(col.lightened(0.15), a), true, HORIZONTAL_ALIGNMENT_CENTER, w, 8 if size_px > 30 else 5)
+		var ly := y + 14.0 + line_h
+		for ln: String in lines:
+			_text(ln, Vector2(r.position.x, ly - 6.0), sub_px, Color(sub_col, a), false, HORIZONTAL_ALIGNMENT_CENTER, w, 4)
+			ly += line_h
 		return r
+
+	## Words into lines no wider than `w` (the last one cut with an ellipsis).
+	func _wrap(text: String, px: int, w: float, most: int) -> Array:
+		var out: Array = []
+		var cur := ""
+		for word: String in text.split(" ", false):
+			var next := word if cur == "" else cur + " " + word
+			if cur != "" and hud._bold.get_string_size(next, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x > w:
+				out.append(cur)
+				cur = word
+			else:
+				cur = next
+		if cur != "":
+			out.append(cur)
+		if out.size() > most:
+			var last := " ".join(out.slice(most - 1))
+			while last.length() > 1 and hud._bold.get_string_size(last + "…", HORIZONTAL_ALIGNMENT_LEFT, -1, px).x > w:
+				last = last.substr(0, last.length() - 1)
+			out = out.slice(0, most - 1)
+			out.append(last.strip_edges() + "…")
+		return out
+
+	## A plate in the strip under the arena, centred on it (text shrunk to fit,
+	## kept clear of `left`, where your effect chips are).
+	func _strip(label: String, col: Color, edge: Color, left := 0.0, a := 1.0) -> void:
+		var sz := size
+		var play := SwerveHud.play_rect(sz)
+		var room := play.size.x - maxf(0.0, left - play.position.x) - 10.0
+		var fs := 18
+		while fs > 12 and hud._bold.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 40.0 > room:
+			fs -= 1
+		var w := minf(room, hud._bold.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 40.0)
+		var x := clampf(play.get_center().x - w * 0.5, maxf(play.position.x, left + 10.0), play.end.x - w)
+		var y := sz.y - SwerveHud.STRIP_H + 10.0
+		_panel(Rect2(x, y, w, 42), 0.94 * a, Color(edge, edge.a * a))
+		_text(label, Vector2(x, y + 28), fs, Color(col, a), false, HORIZONTAL_ALIGNMENT_CENTER, w, 4)
 
 	func _draw() -> void:
 		var g: Node = hud.game
 		var sz := size
 		var t := hud._t
-		var cx := (sz.x - SwerveHud.PANEL_W) * 0.5
+		var play := SwerveHud.play_rect(sz)
+		var cx := play.get_center().x
 		_duel_edge(g, sz)
 		_board(g, sz)
-		_effects(g, sz)
-		_feed_lines(sz)
-		# Pops by the head (CLOSE!, THREADED IT!).
-		for p: Array in hud._pops:
-			var age := t - float(p[3])
-			var at: Vector2 = g.to_screen(p[0]) + Vector2(0, -58.0 - age * 30.0)
-			var a := clampf(1.0 - age / 1.1, 0.0, 1.0)
-			var fs := 26 if bool(p[4]) else 20
-			var w := hud._heavy.get_string_size(str(p[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-			_panel(Rect2(at.x - w * 0.5 - 10, at.y - fs, w + 20, fs + 12), a, Color(p[2] as Color, a), 6)
-			_text(str(p[1]), Vector2(at.x - w * 0.5, at.y + 2), fs, Color(p[2] as Color, a), true, HORIZONTAL_ALIGNMENT_LEFT, -1, 5)
+		var chips_end := _effects(g, sz)
+		var feed_top := _feed_lines(sz)
 		var phase: int = g.phase
-		# The arena's name while the round gets going.
-		if phase in [SwerveServer.Phase.COUNTDOWN, SwerveServer.Phase.PLAY] and t - hud._arena_born < 4.5 and hud._arena_name != "":
-			var a := clampf((4.5 - (t - hud._arena_born)) / 0.6, 0.0, 1.0)
-			var label := "ROUND %d  ·  %s" % [g.round, hud._arena_name.to_upper()]
-			var w := hud._bold.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x + 36.0
-			_panel(Rect2(cx - w * 0.5, 14, w, 36), 0.92 * a, Color(1, 1, 1, 0.12 * a))
-			_text(label, Vector2(cx - w * 0.5, 39), 18, Color(UiTheme.TEXT, a), false, HORIZONTAL_ALIGNMENT_CENTER, w, 4)
+		# The strip under the arena: one plate at a time, most important first.
+		var strip := ""
+		var strip_col := UiTheme.TEXT
+		var strip_edge := Color(1, 1, 1, 0.2)
+		var strip_a := 1.0
+		var round_label := "ROUND %d  ·  %s" % [g.round, hud._arena_name.to_upper()] if hud._arena_name != "" else "ROUND %d" % g.round
 		if phase == SwerveServer.Phase.COUNTDOWN:
-			var n := clampi(int(ceil(g.phase_left / (SwerveServer.COUNTDOWN_TIME / 3.0))), 1, 3)
-			var sub := "steer with A / D, ← / → or the stick" if g.round <= 2 and not g.is_couch() else ""
+			strip = round_label
 			if g.watching():
-				sub = "you're watching this round"
-			# The middle of the arena: every start spot is out on the ring.
-			# Just the number, on a small see-through plate, so whatever stands
-			# in the middle shows before GO; the hint goes in the bottom strip.
-			_callout(str(n), cx, sz.y * 0.5 + 10.0, 48, UiTheme.TEXT, 1.0, "", UiTheme.TEXT, 0.55)
-			if sub != "":
-				var sw := hud._bold.get_string_size(sub, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x + 40.0
-				_panel(Rect2(cx - sw * 0.5, sz.y - 70, sw, 40), 0.94, Color(1, 1, 1, 0.2))
-				_text(sub, Vector2(cx - sw * 0.5, sz.y - 43), 18, UiTheme.TEXT, false, HORIZONTAL_ALIGNMENT_CENTER, sw, 4)
-		var go_age := t - hud._go_born
-		if go_age < 0.8 and phase == SwerveServer.Phase.PLAY:
-			_callout("GO!", cx, sz.y * 0.5 + 10.0, 64, SwerveView.SELF_COL, clampf((0.8 - go_age) / 0.3, 0.0, 1.0))
-		# Callouts. While you're still steering they stay in a strip at the
-		# top, small, so they never cover the trails you have to read.
-		# (Out of the round too: heads are still going, and you may be a spirit.)
-		var steering: bool = phase == SwerveServer.Phase.PLAY and not hud._replay
-		# While you steer they go in the empty column under the scoreboard
-		# (never over the arena); otherwise they're centred and big.
-		var col_x := sz.x - SwerveHud.PANEL_W * 0.5 - 2.0
-		var y := hud._board_end + 96.0 if steering else sz.y * 0.5 - 150.0
-		var fs := 24 if steering else 44
-		for b: Array in hud._bigs:
-			var age := t - float(b[2])
-			var life := float(b[3])
-			var a := clampf(minf(age / 0.08, (life - age) / 0.3), 0.0, 1.0)
-			var label := str(b[0])
-			var loud := b.size() > 5 and bool(b[5])
-			var size_px := fs + (6 if loud else 0)
-			if steering:
-				while size_px > 14 and hud._heavy.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px).x > SwerveHud.PANEL_W - 70.0:
-					size_px -= 1
-			if loud:
-				# Pops in: a quick overshoot so the whole table looks up.
-				size_px = int(size_px * (1.0 + 0.35 * clampf(1.0 - age / 0.18, 0.0, 1.0)))
-			var r := _callout(label, col_x if steering else cx, y, size_px, b[1] as Color, a, str(b[4]) if loud or not steering else "")
-			y += r.size.y + (12.0 if steering else 22.0)
-		if hud._replay:
-			var pulse := 0.6 + 0.4 * sin(t * 6.0)
-			var label := hud.replay_title
-			var w := hud._heavy.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x + 40.0
-			_panel(Rect2(cx - w * 0.5, 16, w, 42), 0.95, Color(1, 0.3, 0.3, 0.8))
-			draw_circle(Vector2(cx - w * 0.5 + 18, 37), 6.0, Color(1, 0.25, 0.25, pulse))
-			_text(label, Vector2(cx - w * 0.5 + 8, 46), 22, UiTheme.TEXT, true, HORIZONTAL_ALIGNMENT_CENTER, w, 5)
+				strip += "  ·  you're watching this round"
+			elif g.round <= 2 and not g.is_couch():
+				strip += "  ·  steer with A / D, ← / → or the stick"
+		elif phase == SwerveServer.Phase.PLAY and not hud._replay and t - hud._arena_born < 4.5:
+			strip = round_label
+			strip_a = clampf((4.5 - (t - hud._arena_born)) / 0.6, 0.0, 1.0)
 		# Out, but the round goes on: say so, and how many are left.
 		if phase == SwerveServer.Phase.PLAY and not hud._replay and not g.local_slots().is_empty() and not g.lv0_alive() and g.view.sim != null:
 			var left_n: int = g.view.sim.alive_count()
 			var ff: bool = g.fast_forwarding()
 			var spirit := false
+			var idle := false
 			for slot: int in g.local_slots():
 				var sh: SwerveSim.Head = g.view.sim.head(slot)
 				if sh != null and sh.spirit:
 					spirit = true
-			var label := "YOU'RE OUT  ·  %d still going" % left_n if not g.is_couch() else "%d still going" % left_n
+					idle = SwerveSim.spirit_idle(g.view.sim.burst_state(sh))
+			strip = "YOU'RE OUT  ·  %d still going" % left_n if not g.is_couch() else "%d still going" % left_n
 			if spirit:
-				label = ("YOU'RE A SPIRIT  ·  steer across their path: your walls still cut them off  ·  %d left" % left_n) if not g.is_couch() \
-					else "SPIRITS: steer across their path, your walls still cut them off  ·  %d left" % left_n
+				if g.is_couch():
+					strip = "SPIRITS: keep steering to drop walls that cut them off  ·  %d left" % left_n
+				elif idle:
+					strip = "YOU'RE A SPIRIT  ·  STEER to drop walls in their path  ·  %d left" % left_n
+				else:
+					strip = "YOU'RE A SPIRIT  ·  keep steering: your walls still cut them off  ·  %d left" % left_n
 			if ff:
-				label += "  ·  ONLY BOTS LEFT: FAST FORWARD ×2"
-			var w := hud._bold.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x + 40.0
-			_panel(Rect2(cx - w * 0.5, sz.y - 70, w, 40), 0.94, Color(SwerveHud.GOLD if ff else UiTheme.MUTED, 0.7))
-			_text(label, Vector2(cx - w * 0.5, sz.y - 43), 17, SwerveHud.GOLD if ff else UiTheme.TEXT, false, HORIZONTAL_ALIGNMENT_CENTER, w, 4)
-		# The round card.
+				strip += "  ·  ONLY BOTS LEFT: FAST FORWARD ×2"
+			strip_col = SwerveHud.GOLD if ff else UiTheme.TEXT
+			strip_edge = Color(SwerveHud.GOLD if ff else UiTheme.MUTED, 0.7)
+			strip_a = 1.0
+		if hud._banner != "" and t < hud._banner_until:
+			strip = hud._banner
+			strip_col = hud._banner_col
+			strip_edge = Color(hud._banner_col, 0.6)
+			strip_a = 1.0
+		if strip != "" and strip_a > 0.01:
+			_strip(strip, strip_col, strip_edge, chips_end, strip_a)
+		if phase == SwerveServer.Phase.COUNTDOWN:
+			var n := clampi(int(ceil(g.phase_left / (SwerveServer.COUNTDOWN_TIME / 3.0))), 1, 3)
+			# The middle of the arena: every start spot is out on the ring.
+			# Just the number, on a small see-through plate, so whatever stands
+			# in the middle shows before GO.
+			_callout(str(n), cx, play.get_center().y + 10.0, 48, UiTheme.TEXT, 1.0, "", UiTheme.TEXT, 0.55)
+		var go_age := t - hud._go_born
+		if go_age < 0.6 and phase == SwerveServer.Phase.PLAY:
+			# Where the countdown was, for a moment: nobody is near the middle yet.
+			_callout("GO!", cx, play.get_center().y + 10.0, 64, SwerveView.SELF_COL, clampf((0.6 - go_age) / 0.25, 0.0, 1.0), "", UiTheme.TEXT, 0.7)
+		# Callouts: in the column under the scoreboard, never over the arena.
+		# At most MAX_CALLOUTS, the newest replacing the oldest.
+		var col_x := sz.x - SwerveHud.PANEL_W * 0.5 - 2.0
+		var col_w := SwerveHud.PANEL_W - 22.0
+		var y := hud._board_end + 14.0
+		for b: Array in hud._bigs:
+			var age := t - float(b[2])
+			var life := float(b[3])
+			var a := clampf(minf(age / 0.08, (life - age) / 0.3), 0.0, 1.0)
+			var label := str(b[0])
+			var loud := bool(b[5])
+			var minor := b.size() > 6 and bool(b[6])
+			var size_px := 28 if loud else (20 if minor else 24)
+			if loud:
+				# Pops in: a quick overshoot so the whole table looks up.
+				size_px = int(size_px * (1.0 + 0.3 * clampf(1.0 - age / 0.18, 0.0, 1.0)))
+			var sub := str(b[4])
+			# Room for it above the feed? Drop the sub first, then the callout.
+			var need := size_px * 1.15 + 22.0 + (56.0 if sub != "" else 0.0)
+			if y + need > feed_top - 6.0:
+				sub = ""
+				need = size_px * 1.15 + 22.0
+				if y + need > feed_top - 6.0:
+					break
+			var r := _callout(label, col_x, y + size_px * 0.95 + 12.0, size_px, b[1] as Color, a, sub, UiTheme.TEXT, 0.97, col_w, 16)
+			y += r.size.y + 10.0
+		if hud._replay:
+			var pulse := 0.6 + 0.4 * sin(t * 6.0)
+			var label := hud.replay_title
+			var fs := 22
+			while fs > 14 and hud._heavy.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 60.0 > play.size.x:
+				fs -= 1
+			var w := hud._heavy.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 60.0
+			_panel(Rect2(cx - w * 0.5, 16, w, 42), 0.95, Color(1, 0.3, 0.3, 0.8))
+			draw_circle(Vector2(cx - w * 0.5 + 18, 37), 6.0, Color(1, 0.25, 0.25, pulse))
+			_text(label, Vector2(cx - w * 0.5 + 12, 45), fs, UiTheme.TEXT, true, HORIZONTAL_ALIGNMENT_CENTER, w - 12, 5)
+		# The round card, low, under the replay's open screen.
 		if phase == SwerveServer.Phase.ROUND_END and hud._results.is_empty():
 			var age := t - hud._round_born
 			var a := clampf(age / 0.2, 0.0, 1.0)
-			_callout(hud._round_title, cx, sz.y - 150.0, 40, hud._round_col, a, hud._round_sub)
-		if hud._banner != "" and t < hud._banner_until:
-			var w := hud._bold.get_string_size(hud._banner, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x + 40.0
-			_panel(Rect2(cx - w * 0.5, sz.y - 70, w, 40), 0.94, Color(hud._banner_col, 0.6))
-			_text(hud._banner, Vector2(cx - w * 0.5, sz.y - 43), 17, hud._banner_col, false, HORIZONTAL_ALIGNMENT_CENTER, w, 4)
+			_callout(hud._round_title, cx, sz.y - 128.0, 40, hud._round_col, a, hud._round_sub, UiTheme.TEXT, 0.95, play.size.x)
 		if phase == SwerveServer.Phase.WARMUP:
 			var host: bool = g.server != null
-			_callout("WAITING FOR PLAYERS", cx, sz.y * 0.5 - 40.0, 40, UiTheme.TEXT, 1.0,
+			_callout("WAITING FOR PLAYERS", cx, play.get_center().y - 40.0, 40, UiTheme.TEXT, 1.0,
 				"ENTER starts now" if host else "the host starts the match soon", UiTheme.MUTED)
 		if not hud._results.is_empty() and not hud._results_hidden:
 			_podium(g, sz)
@@ -399,10 +480,14 @@ class Canvas extends Control:
 				return int(ra.score) > int(rb.score)
 			return a < b)
 		var row_h := 50.0 if ids.size() <= 6 else 42.0
+		if sz.y < 800.0:
+			row_h = 44.0 if ids.size() <= 6 else 34.0
 		var top := 16.0
 		var h := 70.0 + ids.size() * (row_h + 6.0) + 8.0
 		_panel(Rect2(x, top, w, h), 0.98)
 		_text("SWERVELINE", Vector2(x + 16, top + 28), 20, Color("#7cf8ff"), true, HORIZONTAL_ALIGNMENT_LEFT, -1, 4)
+		if int(g.round) > 0 and g.phase != SwerveServer.Phase.WARMUP:
+			_text("ROUND %d" % g.round, Vector2(x + w - 116, top + 27), 15, UiTheme.MUTED, true, HORIZONTAL_ALIGNMENT_RIGHT, 100, 3)
 		var top_score := 0
 		var second_score := 0
 		for id2: int in ids:
@@ -420,7 +505,7 @@ class Canvas extends Control:
 		elif top_score >= g.target:
 			# Past the target: say what still decides it.
 			var sudden: int = int(g.target) + maxi(4, ids.size() - 1)
-			rule = "MATCH POINT · 2 clear wins · any lead at %d" % sudden
+			rule = "MATCH POINT  ·  win by 2  ·  any lead wins at %d" % sudden
 			rule_col = SwerveHud.GOLD
 		var rule_fs := 15
 		while rule_fs > 10 and hud._bold.get_string_size(rule, HORIZONTAL_ALIGNMENT_LEFT, -1, rule_fs).x > w - 30:
@@ -472,6 +557,15 @@ class Canvas extends Control:
 			# Points this round so far (banked when it ends): one per rival
 			# out while this head is still going.
 
+			# A point for you as a rival goes out: it pops up by your score.
+			var pa := hud._t - hud._point_born
+			if mine and pa < 0.9 and g.phase == SwerveServer.Phase.PLAY:
+				var ka := clampf(1.0 - pa / 0.9, 0.0, 1.0)
+				var lbl := "+1"
+				var lw := hud._heavy.get_string_size(lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x + 16.0
+				var pr := Rect2(r.end.x - 70 - lw, r.position.y + row_h * 0.5 - 13 - pa * 8.0, lw, 26)
+				_panel(pr, ka, Color(SwerveView.SELF_COL, ka), 6)
+				_text(lbl, Vector2(pr.position.x, pr.position.y + 20), 18, Color(SwerveView.SELF_COL, ka), true, HORIZONTAL_ALIGNMENT_CENTER, lw, 3)
 			# This round's points just in.
 			if g.phase == SwerveServer.Phase.ROUND_END:
 				for rr: Array in hud._round_rows:
@@ -479,30 +573,22 @@ class Canvas extends Control:
 						_text("+%d" % int(rr[1]), Vector2(r.end.x - 110, r.position.y + row_h * 0.5 + 7), 18, SwerveView.SELF_COL, true, HORIZONTAL_ALIGNMENT_RIGHT, 40, 4)
 			y += row_h + 6.0
 		hud._board_end = top + h
-		# A point for you as a rival goes out.
-		var age := hud._t - hud._point_born
-		if age < 0.9:
-			var a := clampf(1.0 - age / 0.9, 0.0, 1.0)
-			var label := "+1  RIVAL OUT"
-			var lw := hud._heavy.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x + 28.0
-			var py := top + h + 12.0 - age * 14.0
-			_panel(Rect2(x + w * 0.5 - lw * 0.5, py, lw, 36), a, Color(SwerveView.SELF_COL, a), 8)
-			_text(label, Vector2(x + w * 0.5 - lw * 0.5, py + 27), 22, Color(SwerveView.SELF_COL, a), true, HORIZONTAL_ALIGNMENT_CENTER, lw, 4)
 
 	## Your effects, bottom left, with time left.
 	## What an effect on you is called (a rival's orb on you reads as what it does to you).
 	const FX_LABEL := ["FAST", "SLOW", "THIN", "GHOST", "WRAP", "SPED UP", "FAT TRAIL", "REVERSED", "WIPE"]
 
-	func _effects(g: Node, sz: Vector2) -> void:
+	## Returns where the chips end (screen x; 0 with none).
+	func _effects(g: Node, sz: Vector2) -> float:
 		var sim: SwerveSim = g.view.sim
 		if sim == null or g.phase != SwerveServer.Phase.PLAY:
-			return
+			return 0.0
 		var slots: Array = g.local_slots()
 		if slots.is_empty():
-			return
+			return 0.0
 		var h := sim.head(slots[0])
-		if h == null or not h.alive:
-			return
+		if h == null or not h.alive or h.fx.is_empty():
+			return 0.0
 		var x := 18.0
 		for k: int in h.fx:
 			if k >= SwerveSim.ORB_TIME.size():
@@ -512,22 +598,33 @@ class Canvas extends Control:
 			var col := SwerveView.orb_color(k)
 			var label: String = FX_LABEL[k]
 			var bw := maxf(128.0, hud._heavy.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 56.0)
-			var r := Rect2(x, sz.y - 62, bw, 44)
+			var r := Rect2(x, sz.y - SwerveHud.STRIP_H + 10.0, bw, 42)
 			_panel(r, 0.92, Color(col, 0.8), 8)
 			SwerveView.icon(self, k, r.position + Vector2(22, 22), 11.0, col)
 			_text(label, r.position + Vector2(42, 22), 15, col, true, HORIZONTAL_ALIGNMENT_LEFT, -1, 3)
 			draw_rect(Rect2(r.position.x + 42, r.position.y + 30, (bw - 54.0) * clampf(left / full, 0.0, 1.0), 5), col)
 			x += bw + 10.0
+		return x - 10.0
 
-	func _feed_lines(sz: Vector2) -> void:
-		var y := 70.0
+	## The feed at the foot of the column, newest at the bottom. Returns its top.
+	func _feed_lines(sz: Vector2) -> float:
+		if not hud._results.is_empty() and not hud._results_hidden:
+			return sz.y
+		var x := sz.x - SwerveHud.PANEL_W + 6.0
+		var w := SwerveHud.PANEL_W - 22.0
+		var y := sz.y - 14.0 - hud._feed.size() * 30.0
+		var top := y
 		for f: Array in hud._feed:
 			var age := hud._t - float(f[2])
 			var a := clampf((SwerveHud.FEED_LIFE - age) / 0.5, 0.0, 1.0)
-			var w := hud._bold.get_string_size(str(f[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 20.0
-			_panel(Rect2(14, y - 19, w, 26), 0.85 * a, Color(f[1] as Color, 0.5 * a), 6)
-			_text(str(f[0]), Vector2(24, y), 15, Color(f[1] as Color, a).lightened(0.25), false, HORIZONTAL_ALIGNMENT_LEFT, -1, 3)
+			var label := str(f[0])
+			var fs := 15
+			while fs > 11 and hud._bold.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > w - 20.0:
+				fs -= 1
+			_panel(Rect2(x, y, w, 26), 0.85 * a, Color(f[1] as Color, 0.5 * a), 6)
+			_text(label, Vector2(x + 10, y + 19), fs, Color(f[1] as Color, a).lightened(0.25), false, HORIZONTAL_ALIGNMENT_LEFT, w - 16.0, 3)
 			y += 30.0
+		return top
 
 	func _podium(g: Node, sz: Vector2) -> void:
 		var rows := hud._results
@@ -565,8 +662,9 @@ class Canvas extends Control:
 				sub = "  ·  ".join(bits)
 			_callout("%s WINS THE MATCH" % nm.to_upper(), cx, 120, 48, g.color_of_id(champ), a, sub)
 		var w := 560.0
-		var top := 200.0
-		var h := 50.0 + rows.size() * 46.0
+		var top := 200.0 if sz.y >= 800.0 else 184.0
+		var rs := 46.0 if sz.y >= 800.0 or rows.size() <= 5 else 40.0
+		var h := 50.0 + rows.size() * rs
 		_panel(Rect2(cx - w * 0.5, top, w, h), 0.95 * a)
 		_text("PLAYER", Vector2(cx - w * 0.5 + 60, top + 32), 14, Color(UiTheme.MUTED, a), false, HORIZONTAL_ALIGNMENT_LEFT, -1, 0)
 		_text("ROUNDS WON", Vector2(cx - 44, top + 32), 14, Color(UiTheme.MUTED, a), false, HORIZONTAL_ALIGNMENT_LEFT, -1, 0)
@@ -574,8 +672,8 @@ class Canvas extends Control:
 		_text("POINTS", Vector2(cx + w * 0.5 - 100, top + 32), 14, Color(UiTheme.MUTED, a), false, HORIZONTAL_ALIGNMENT_LEFT, -1, 0)
 		for i in range(rows.size()):
 			var row: Array = rows[i]
-			var y := top + 50.0 + i * 46.0
-			var col: Color = Player.COLORS[clampi(int(row[2]), 0, 7)]
+			var y := top + 50.0 + i * rs
+			var col: Color = SwerveView.PALETTE[clampi(int(row[2]), 0, 7)]
 			var id := int(row[0])
 			if g.is_local_id(id):
 				draw_rect(Rect2(cx - w * 0.5 + 10, y, w - 20, 40), Color(1, 1, 1, 0.08 * a))
@@ -590,6 +688,24 @@ class Canvas extends Control:
 			var cuts := int(row[8]) if row.size() > 8 else 0
 			_text(str(cuts), Vector2(cx + 106, y + 28), 20, Color(SwerveHud.GOLD if most_cuts and cuts > 0 else UiTheme.TEXT, a), most_cuts and cuts > 0, HORIZONTAL_ALIGNMENT_LEFT, -1, 3)
 			_text(str(int(row[4])), Vector2(cx + w * 0.5 - 100, y + 28), 24, Color(SwerveHud.GOLD if i == 0 else UiTheme.TEXT, a), true, HORIZONTAL_ALIGNMENT_LEFT, -1, 3)
+		# The match's other title: whoever cut off the most rivals.
+		var best_cuts := 0
+		var cutters: Array = []
+		for row: Array in rows:
+			var c := int(row[8]) if row.size() > 8 else 0
+			if c > best_cuts:
+				best_cuts = c
+				cutters = [int(row[0])]
+			elif c == best_cuts and c > 0:
+				cutters.append(int(row[0]))
+		if best_cuts > 0:
+			var who: Array = []
+			for cid: int in cutters:
+				who.append("YOU" if g.is_you(cid) and not g.is_couch() else g.name_of(cid).to_upper())
+			var title_col: Color = g.color_of_id(cutters[0]) if cutters.size() == 1 else SwerveHud.GOLD
+			var r := _callout("MOST CUT-OFFS:  %s" % " & ".join(who), cx, top + h + 52, 24, title_col, a,
+				"%d rival%s run into %s trail" % [best_cuts, "" if best_cuts == 1 else "s", "your" if who == ["YOU"] else ("their" if cutters.size() > 1 else g.name_of(cutters[0]) + "'s")], UiTheme.TEXT, 0.95, w, 16)
+			h += r.size.y + 18.0
 		var secs := int(ceil(float(g.phase_left)))
 		var hint := ("next match in %d s  ·  ENTER: now  ·  ESC: pause" % secs) if g.server != null else ("next match in %d s  ·  ESC: pause" % secs)
 		if Party.active():

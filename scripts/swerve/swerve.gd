@@ -18,7 +18,7 @@ const HISTORY_KEEP := 240
 const REPLAY_BEFORE := 72
 const REPLAY_AFTER := 18
 const REPLAY_SPEED := 0.55
-const PANEL_W := 290.0
+const PANEL_W := SwerveHud.PANEL_W
 
 var server: SwerveServer
 var view: SwerveView
@@ -145,7 +145,7 @@ func _set_lan(on: bool) -> void:
 	if not Net.is_host() and on:
 		return
 	Lan.game_tag = "swerve" if on else ""
-	Lan.game_map = ("first to %d" % target) if on else ""
+	Lan.game_map = ("first to %d · win by 2" % target) if on else ""
 
 # --- Who is who ------------------------------------------------------------------------------
 
@@ -182,7 +182,7 @@ func color_of_id(id: int) -> Color:
 	var info: Dictionary = roster.get(id, {})
 	if info.is_empty():
 		return Color("#9aa3b2")
-	return Player.COLORS[clampi(int(info.color), 0, Player.COLORS.size() - 1)]
+	return SwerveView.PALETTE[clampi(int(info.color), 0, SwerveView.PALETTE.size() - 1)]
 
 func local_slots() -> Array:
 	var out: Array = []
@@ -432,27 +432,35 @@ func _update_camera(delta: float) -> void:
 		return
 	var vp := _vp()
 	var a := sim.arena.size
-	var play := Vector2(vp.x - PANEL_W - 40.0, vp.y - 110.0)
-	var z := minf(play.x / a.x, play.y / a.y)
-	var center := a * 0.5 + Vector2(PANEL_W * 0.5 - 10.0, -18.0) / z
+	# The arena fills the play rect: the HUD lives in the column to the right
+	# and the strip below, never over the arena.
+	var play := SwerveHud.play_rect(vp)
+	var z := minf(play.size.x / a.x, play.size.y / a.y)
+	var center := a * 0.5 + (vp * 0.5 - play.get_center()) / z
 	var want_z := z
 	var want := center
 	if _replay_t >= 0.0:
-		# Zoom in, but never so far that the crash and the survivor (with a
-		# margin) leave the open screen left of the sidebar.
-		var room := Vector2(vp.x - PANEL_W - 60.0, vp.y - 260.0)
-		var need := _focus_span.abs() + Vector2(220.0, 200.0)
-		want_z = minf(z * 1.7, minf(room.x / need.x, room.y / need.y))
-		want_z = maxf(want_z, z)
-		# The crash in the middle of the open screen, left of the sidebar.
-		# (and above the round card at the bottom).
-		want = _focus + Vector2(PANEL_W * 0.5 + 10.0, 90.0) / want_z
+		# The replay's open screen: under its title, above the round card.
+		var open := SwerveHud.replay_rect(vp)
+		var need := _focus_span.abs() + Vector2(220.0, 180.0)
+		want_z = minf(z * 1.7, minf(open.size.x / need.x, open.size.y / need.y))
+		want_z = maxf(want_z, z * 0.8)
+		# The crash (and the cutter) in the middle of that open screen.
+		want = _focus + (vp * 0.5 - open.get_center()) / want_z
 		var half := vp / (2.0 * want_z)
-		# A crash by the edge may pull a little dark floor into view: better
-		# than leaving it in a corner of the screen.
+		# Keep the arena on screen where it can, but never so far that the
+		# moment slides under the title or the card.
 		var slack := 150.0 / want_z
-		want.x = clampf(want.x, half.x - 40.0 - slack, a.x - half.x + 40.0 + PANEL_W / want_z) if a.x > half.x * 2.0 else center.x
-		want.y = clampf(want.y, half.y - 40.0 - slack, a.y - half.y + 40.0 + slack) if a.y > half.y * 2.0 else center.y
+		if a.x > half.x * 2.0:
+			want.x = clampf(want.x, half.x - 40.0 - slack, a.x - half.x + 40.0 + SwerveHud.PANEL_W / want_z)
+		if a.y > half.y * 2.0:
+			want.y = clampf(want.y, half.y - 40.0 - slack, a.y - half.y + 40.0 + slack)
+		# The span's box must sit inside the open rect: that wins.
+		var box := Rect2(_focus - _focus_span.abs() * 0.5, _focus_span.abs()).grow(50.0)
+		var lo := box.end - (open.end - vp * 0.5) / want_z
+		var hi := box.position - (open.position - vp * 0.5) / want_z
+		want.x = clampf(want.x, minf(lo.x, hi.x), maxf(lo.x, hi.x))
+		want.y = clampf(want.y, minf(lo.y, hi.y), maxf(lo.y, hi.y))
 	var k := minf(1.0, delta * 4.0)
 	_zoom = lerpf(_zoom if _zoom > 0.01 else z, want_z, k)
 	_focus_zoom = _zoom
@@ -478,6 +486,8 @@ func _start_replay() -> void:
 	if t < 0 or _hist.size() < 4 or view.sim == null:
 		return
 	hud.replay_title = title
+	# The live beams are old news: the replay draws its own at the cut tick.
+	view.cut_links.clear()
 	_replay_from = maxi(int(_hist[0][0]), t - REPLAY_BEFORE)
 	_replay_to = t + REPLAY_AFTER
 	_replay_t = float(_replay_from)
@@ -544,9 +554,10 @@ func _update_replay(delta: float) -> void:
 		view.crash_fx(_last_crash[1], view.color_of(slot), 1.3)
 		var cutter := int(_last_cut[3]) if int(_last_cut[0]) == int(_last_crash[0]) else -1
 		if cutter >= 0 and view.heads_override.has(cutter):
-			view.cut_fx((view.heads_override[cutter] as Array)[0], _last_crash[1], view.color_of(cutter))
+			view.cut_fx(cutter, (view.heads_override[cutter] as Array)[0], _last_crash[1], view.color_of(cutter))
 		Audio.flat("sw_crash", -2.0, 0.05, 0.8)
 		shake(0.6)
+		_shot("replay", 0.45)
 
 # --- Messages ----------------------------------------------------------------------------------
 
@@ -620,7 +631,7 @@ func _on_setup(s: Dictionary) -> void:
 		_played = true
 		print("[swerve] playing from round %d" % round)
 	if server != null:
-		Lan.game_map = "first to %d" % target
+		Lan.game_map = "first to %d · win by 2" % target
 	hud.round_setup(arena)
 	Audio.flat("sw_round", -6.0)
 
@@ -852,7 +863,7 @@ func _on_cut(cutter: int, victim: int, pos: Vector2) -> void:
 	var ch := view.sim.head(cutter) if view.sim != null else null
 	var from := ch.pos if ch != null else pos
 	var col := view.color_of(cutter)
-	view.cut_fx(from, pos, col)
+	view.cut_fx(cutter, from, pos, col)
 	shake(0.7)
 	var cn := name_of(id_at(cutter))
 	var vn := name_of(id_at(victim))
@@ -899,7 +910,7 @@ func _on_round(rows: Array, winner: int, match_over: bool) -> void:
 			info.score = int(row[2])
 	if not match_over:
 		_start_replay()
-	_shot("replay", 1.2)
+	_shot("round", 0.6)
 	var mine := is_local_id(winner)
 	for row: Array in rows:
 		if is_local_id(int(row[0])):

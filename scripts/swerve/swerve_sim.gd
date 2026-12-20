@@ -74,6 +74,10 @@ const BURST_FIRST := 1.2
 const BURST_LEN := 0.5
 const BURST_WARN := 0.8
 const BURST_SAFE := 60.0
+## A spirit lays walls only while its player steers it: no turn input for
+## this long and it goes idle (no charge, no wall), so a spirit left alone
+## on the couch never scores. It starts idle until steered.
+const SPIRIT_IDLE := 1.0
 const CUT_BONUS := 1
 
 class Head:
@@ -107,8 +111,10 @@ class Head:
 	## Spirit: seconds to its next burst; seconds of burst left.
 	var burst_next := 0.0
 	var burst_left := 0.0
-	## A mirror's burst state from the snapshot (0..1 charging, >1 laying).
-	var burst_flag := 0.0
+	## A mirror's burst state from the snapshot (see burst_state; -1: none sent).
+	var burst_flag := -1.0
+	## Spirit: seconds since its player last steered it (see SPIRIT_IDLE).
+	var quiet := 0.0
 	## Rivals this head's trail has cut off this round.
 	var cuts := 0
 
@@ -122,6 +128,8 @@ class Stroke:
 	var pts := PackedVector2Array()
 	var ticks := PackedInt32Array()
 	var closed := false
+	## Laid by a spirit (drawn dashed and pale).
+	var spirit := false
 	## Points the host has sent.
 	var sent := 0
 
@@ -434,11 +442,14 @@ func _spirits(turns: Dictionary) -> void:
 				h.spirit = true
 				h.burst_next = BURST_FIRST
 				h.burst_left = 0.0
+				h.quiet = SPIRIT_IDLE
 				h.fx.clear()
 				events.append([Ev.SPIRIT, h.slot, 0, h.pos])
 			continue
 		var tv := clampf(float(turns.get(h.slot, 0.0)), -1.0, 1.0)
 		h.turn = tv
+		h.quiet = 0.0 if tv != 0.0 else h.quiet + DT
+		var steered := h.quiet < SPIRIT_IDLE
 		h.ang = wrapf(h.ang + tv * TURN * DT, -PI, PI)
 		var dir := Vector2.from_angle(h.ang)
 		var step_len := SPEED * pace * SPIRIT_MUL * DT
@@ -449,7 +460,7 @@ func _spirits(turns: Dictionary) -> void:
 		var laying := h.burst_left > 0.0
 		if laying:
 			h.burst_left -= DT
-			var safe := _spirit_safe(np)
+			var safe := steered and _spirit_safe(np)
 			if safe:
 				var n := maxi(1, int(ceil(step_len / (WIDTH * 0.45))))
 				for k in range(n):
@@ -461,6 +472,7 @@ func _spirits(turns: Dictionary) -> void:
 			if safe:
 				if h.stroke == null:
 					_new_stroke(h, WIDTH)
+					h.stroke.spirit = true
 				elif tick % TRAIL_EVERY == 0:
 					_point(h)
 			else:
@@ -470,7 +482,8 @@ func _spirits(turns: Dictionary) -> void:
 		else:
 			h.pos = np
 			h.dist += step_len
-			h.burst_next -= DT
+			if steered:
+				h.burst_next -= DT
 			if h.burst_next <= 0.0:
 				h.burst_left = BURST_LEN
 				h.burst_next = BURST_EVERY
@@ -483,15 +496,22 @@ func _spirit_safe(p: Vector2) -> bool:
 	var v := cell_at(p)
 	return v != OBST and v != OUT
 
-## Spirit charge for the view: 0..1 until the burst, above 1 while laying.
+## Spirit charge for the view: 0..1 until the burst, 1.5 while laying, and
+## 2 + the charge while idle (nobody steering it: no charge, no wall).
 func burst_state(h: Head) -> float:
-	if h.burst_flag > 0.0:
+	if h.burst_flag >= 0.0:
 		return h.burst_flag
 	if not h.spirit:
 		return 0.0
+	var charge := clampf(1.0 - h.burst_next / BURST_EVERY, 0.0, 1.0)
+	if h.quiet >= SPIRIT_IDLE:
+		return 2.0 + charge
 	if h.burst_left > 0.0:
 		return 1.5
-	return clampf(1.0 - h.burst_next / BURST_EVERY, 0.0, 1.0)
+	return charge
+
+static func spirit_idle(state: float) -> bool:
+	return state >= 2.0
 
 func _stamp(p: Vector2, r: float, slot: int, at := -1) -> void:
 	if at < 0:
@@ -728,7 +748,7 @@ func mirror_start(a: SwerveArena, n: int) -> void:
 	orbs_on = false
 	_mirror.clear()
 
-## One SW_TRAIL piece: [slot, stroke, from, pts, ticks, width, closed].
+## One SW_TRAIL piece: [slot, stroke, from, pts, ticks, width, closed, spirit].
 func apply_piece(pc: Array) -> void:
 	if pc.size() < 7 or not (pc[3] is PackedVector2Array) or not (pc[4] is PackedInt32Array):
 		return
@@ -740,6 +760,7 @@ func apply_piece(pc: Array) -> void:
 		s.slot = slot
 		s.no = int(pc[1])
 		s.width = clampf(float(pc[5]), 1.0, 20.0)
+		s.spirit = pc.size() > 7 and bool(pc[7])
 		_mirror[key] = s
 		strokes.append(s)
 	var pts: PackedVector2Array = pc[3]
@@ -784,7 +805,7 @@ func apply_row(row: Array) -> Head:
 	h.alive = flags & 1 != 0
 	h.gap_flag = flags & 2 != 0
 	h.spirit = flags & 32 != 0
-	h.burst_flag = float(row[9]) if row.size() > 9 else 0.0
+	h.burst_flag = maxf(0.0, float(row[9])) if row.size() > 9 else -1.0
 	h.fx.clear()
 	var fx: PackedFloat32Array = row[8]
 	for k in range(fx.size()):

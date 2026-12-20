@@ -575,7 +575,7 @@ func _send_trail() -> void:
 	for s in sim.strokes:
 		var n := s.pts.size()
 		if n > s.sent or (s.closed and not _closed_sent.has(s)):
-			pieces.append([s.slot, s.no, s.sent, s.pts.slice(s.sent), s.ticks.slice(s.sent), s.width, s.closed])
+			pieces.append([s.slot, s.no, s.sent, s.pts.slice(s.sent), s.ticks.slice(s.sent), s.width, s.closed, s.spirit])
 			stats.trail_pts += n - s.sent
 			s.sent = n
 			if s.closed:

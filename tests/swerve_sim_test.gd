@@ -171,6 +171,46 @@ func _spirits() -> void:
 			break
 	_check(by == 0 and s2.heads[0].cuts == 1 and s2.heads[0].points >= SwerveSim.CUT_BONUS,
 		"a rival running into a spirit's wall is cut off by it (+%d to the spirit)" % SwerveSim.CUT_BONUS)
+	# Left alone (nobody steering it), a spirit lays nothing and never charges:
+	# an idle couch spirit can't score. It wakes as soon as it's steered.
+	var s4 := _sim(3)
+	s4.spirits_on = true
+	_place(s4.heads[0], Vector2(760, 250), 0.0)
+	_place(s4.heads[1], Vector2(100, 100), 0.0)
+	_place(s4.heads[2], Vector2(100, 400), 0.0)
+	_run_until(s4, {}, 200, func() -> bool: return s4.heads[0].spirit)
+	var idle_laid := 0
+	var idle_shown := true
+	for i in range(int(SwerveSim.BURST_EVERY * 60.0 * 3.0)):
+		var before := _trail_cells(s4)
+		s4.step({})
+		if s4.heads[0].spirit and _trail_cells(s4) > before and s4.heads[0].burst_left > 0.0:
+			idle_laid += 1
+		if s4.heads[0].spirit and not SwerveSim.spirit_idle(s4.burst_state(s4.heads[0])):
+			idle_shown = false
+	_check(idle_laid == 0 and idle_shown, "a spirit nobody steers lays no wall and shows as idle (%d ticks laid)" % idle_laid)
+	var woke := 0
+	for i in range(int(SwerveSim.BURST_EVERY * 60.0 * 1.5)):
+		var before := _trail_cells(s4)
+		s4.step({0: 0.3})
+		if _trail_cells(s4) > before and s4.heads[0].burst_left > 0.0:
+			woke += 1
+	var dashed := false
+	for st in s4.strokes:
+		if st.slot == 0 and st.spirit:
+			dashed = true
+	_check(woke > 5 and dashed, "steered again, it lays its walls (%d ticks), marked as a spirit's" % woke)
+	# The mark goes over the wire: a client draws the same wall dashed.
+	var far := SwerveSim.new()
+	far.start(s4.arena, [0, 1, 2], 1)
+	var sent_ok := false
+	for st in s4.strokes:
+		if st.slot == 0 and st.spirit:
+			far.apply_piece([st.slot, st.no, 0, st.pts, st.ticks, st.width, st.closed, st.spirit])
+	for st in far.strokes:
+		if st.spirit:
+			sent_ok = true
+	_check(sent_ok, "a spirit's wall reaches a client marked as a spirit's")
 	# A head whose player left is no spirit.
 	var s3 := _sim(2)
 	s3.spirits_on = true
@@ -480,7 +520,7 @@ func _mirror() -> void:
 			for s in host.strokes:
 				var n := s.pts.size()
 				if n > s.sent or (s.closed and not closed.has(s)):
-					mirror.apply_piece([s.slot, s.no, s.sent, s.pts.slice(s.sent), s.ticks.slice(s.sent), s.width, s.closed])
+					mirror.apply_piece([s.slot, s.no, s.sent, s.pts.slice(s.sent), s.ticks.slice(s.sent), s.width, s.closed, s.spirit])
 					s.sent = n
 					if s.closed:
 						closed[s] = true

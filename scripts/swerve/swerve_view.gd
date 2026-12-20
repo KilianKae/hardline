@@ -11,6 +11,10 @@ extends Node2D
 const SELF_COL := Color("#5ef08a")
 const RIVAL_COL := Color("#ff4d5e")
 const ALL_COL := Color("#f4f6ff")
+## The players' colours: Player.COLORS, but the pink (too near the red at a
+## glance on a thin trail) is a chartreuse here.
+const PALETTE := [Color("#ff5a4a"), Color("#4aa8ff"), Color("#5ee06a"), Color("#ffc93a"),
+	Color("#c46bff"), Color("#3ae0d8"), Color("#c8f03a"), Color("#f2f2f2")]
 const GRID := 40.0
 
 var sim: SwerveSim
@@ -26,7 +30,8 @@ var cutoff := -1
 var markers := 0.0
 ## Slot -> where it crashed this round (its cross stays there).
 var crash_at := {}
-## Cut-offs being shown: [from (cutter head), to (crash), colour, born].
+## Cut-offs being shown: [cutter slot, to (crash), colour, born]. The beam's
+## near end rides the cutter's head (live, or as the replay has it).
 var cut_links: Array = []
 var you_label := true
 ## Couch: slot -> the keys or pad that steer it (under its countdown plate).
@@ -112,10 +117,10 @@ func crash_fx(pos: Vector2, col: Color, big := 1.0) -> void:
 
 const CUT_SHOW := 2.2
 
-## A cut-off: a bright beam from the cutter's head to where the rival died,
-## so the whole table sees who did it.
-func cut_fx(from: Vector2, to: Vector2, col: Color) -> void:
-	cut_links.append([from, to, col, t])
+## A cut-off: a beam of marching chevrons from the cutter's head to where the
+## rival died, so the whole table sees who did it. It follows the cutter.
+func cut_fx(cutter: int, from: Vector2, to: Vector2, col: Color) -> void:
+	cut_links.append([cutter, to, col, t])
 	_rings.append([to, 8.0, 120.0, 0.7, 0.7, col, 7.0])
 	_rings.append([from, 6.0, 60.0, 0.5, 0.5, Color.WHITE, 4.0])
 	for i in range(30):
@@ -280,6 +285,10 @@ class Glow extends Node2D:
 			if pts.size() < 2:
 				continue
 			var c := view.color_of(s.slot)
+			if s.spirit:
+				# A spirit's wall: a faint haze, no glow of a live trail.
+				draw_polyline(pts, Color(c.lightened(0.5), 0.07), s.width * 2.6, true)
+				continue
 			draw_polyline(pts, Color(c, 0.13), s.width * 3.6, true)
 			draw_polyline(pts, Color(c, 0.22), s.width * 2.0, true)
 		for slot: int in view.tips:
@@ -307,23 +316,43 @@ class Glow extends Node2D:
 			var v: Vector2 = s[1]
 			draw_line(p, p - v * 0.04, Color(s[4] as Color, k), float(s[5]))
 		for l: Array in view.cut_links:
-			var age := view.t - float(l[3])
-			var k := clampf(age / 0.25, 0.0, 1.0)
-			var fade := 1.0 - clampf((age - 1.2) / (CUT_SHOW - 1.2), 0.0, 1.0)
-			var a: Vector2 = l[0]
-			var b: Vector2 = a.lerp(l[1], k)
-			var c: Color = l[2]
-			draw_line(a, b, Color(c, 0.35 * fade), 14.0, true)
-			draw_line(a, b, Color(c.lerp(Color.WHITE, 0.5), 0.95 * fade), 3.5, true)
-			# Arrow head at the victim.
-			if k >= 1.0:
-				var d := (b - a).normalized()
-				draw_line(b, b - d.rotated(0.5) * 16.0, Color(c.lerp(Color.WHITE, 0.5), fade), 3.5, true)
-				draw_line(b, b - d.rotated(-0.5) * 16.0, Color(c.lerp(Color.WHITE, 0.5), fade), 3.5, true)
+			_beam(l)
 		for r: Array in view._rings:
 			var k := 1.0 - float(r[3]) / float(r[4])
 			var rad := lerpf(float(r[1]), float(r[2]), 1.0 - pow(1.0 - k, 2.0))
 			draw_arc(r[0], rad, 0.0, TAU, 64, Color(r[5] as Color, (1.0 - k) * 0.9), float(r[6]) * (1.0 - k * 0.5), true)
+
+	## A cut-off beam: chevrons marching from the cutter's head (wherever it
+	## is now) to the crash, nothing like a trail's solid line.
+	func _beam(l: Array) -> void:
+		var age := view.t - float(l[3])
+		var fade := 1.0 - clampf((age - 1.4) / (CUT_SHOW - 1.4), 0.0, 1.0)
+		var a: Vector2 = view.head_pos(int(l[0]))
+		var b: Vector2 = l[1]
+		var c: Color = l[2]
+		var hot := c.lerp(Color.WHITE, 0.55)
+		var span := a.distance_to(b)
+		if span < 4.0:
+			return
+		var d := (b - a) / span
+		var n := d.orthogonal()
+		var reach := span * clampf(age / 0.25, 0.0, 1.0)
+		var gap := 22.0
+		var off := fmod(age * 140.0, gap)
+		var x := off
+		while x < reach - 6.0:
+			var p := a + d * x
+			var w := 7.0
+			draw_polyline(PackedVector2Array([p - d * 6.0 + n * w, p, p - d * 6.0 - n * w]), Color(hot, 0.95 * fade), 3.0, true)
+			x += gap
+		# A ring on the cutter and a burning cross where the rival died.
+		var pulse := 0.5 + 0.5 * sin(view.t * 10.0)
+		draw_arc(a, 16.0 + pulse * 4.0, 0.0, TAU, 28, Color(hot, 0.85 * fade), 2.5, true)
+		if reach >= span - 6.0:
+			var r := 12.0
+			draw_arc(b, r + 4.0, 0.0, TAU, 28, Color(c, 0.9 * fade), 3.0, true)
+			draw_line(b + Vector2(-r, -r) * 0.6, b + Vector2(r, r) * 0.6, Color(hot, fade), 3.0, true)
+			draw_line(b + Vector2(-r, r) * 0.6, b + Vector2(r, -r) * 0.6, Color(hot, fade), 3.0, true)
 
 ## The trails' bright cores (normal blend, round ends like the collision shape).
 class Trails extends Node2D:
@@ -337,11 +366,23 @@ class Trails extends Node2D:
 			var pts := view.visible_points(s)
 			if pts.is_empty():
 				continue
+			if s.spirit:
+				_spirit_wall(pts, view.color_of(s.slot), s.width)
+				continue
 			_core(pts, view.color_of(s.slot), s.width, true, s.closed or view.cutoff >= 0)
 		for slot: int in view.tips:
 			var tp: PackedVector2Array = view.tips[slot]
 			if tp.size() >= 2:
 				_core(tp, view.color_of(slot), view.tip_width(slot), false, false)
+
+	## A spirit's wall: pale dashes over a faint line (it's as solid as any
+	## trail, but plainly not a live one).
+	func _spirit_wall(pts: PackedVector2Array, c: Color, w: float) -> void:
+		var pale := c.lerp(Color.WHITE, 0.45)
+		if pts.size() >= 2:
+			draw_polyline(pts, Color(pale, 0.22), w * 0.9, true)
+		for dash: PackedVector2Array in SwerveView.dashes(pts, 9.0, 6.0):
+			draw_polyline(dash, Color(pale, 0.9), w * 0.8, true)
 
 	func _core(pts: PackedVector2Array, c: Color, w: float, cap_start: bool, cap_end: bool) -> void:
 		var core := c.lightened(0.12)
@@ -478,7 +519,12 @@ class Top extends Node2D:
 		draw_arc(p, r, 0.0, TAU, 24, Color(c.lightened(0.5), flick), 1.6, true)
 		var dir := Vector2.from_angle(ang)
 		draw_line(p + dir * r, p + dir * (r + 6.0), Color(1, 1, 1, flick), 1.6)
-		if st > 1.0:
+		if SwerveSim.spirit_idle(st):
+			# Nobody steering it: no charge, no wall. Dim, dotted ring.
+			for i in range(8):
+				var a0 := view.t * 1.5 + i * TAU / 8.0
+				draw_arc(p, r + 5.0, a0, a0 + 0.25, 4, Color(c.lightened(0.4), 0.45), 1.4, true)
+		elif st > 1.0:
 			# Laying its wall now.
 			draw_arc(p, r + 6.0, 0.0, TAU, 28, Color(c.lightened(0.3), 0.95), 3.0, true)
 		elif st > 0.0:
@@ -559,6 +605,48 @@ func head_list() -> Array:
 			out.append([h.slot, o[0], o[1], o[2], SwerveSim.width_of(h), int(o[3]) if o.size() > 3 else flags])
 		else:
 			out.append([h.slot, h.pos, h.ang, h.alive, SwerveSim.width_of(h), flags])
+	return out
+
+## Where a head is drawn now (the replay's spot during the replay).
+func head_pos(slot: int) -> Vector2:
+	if heads_override.has(slot):
+		return (heads_override[slot] as Array)[0]
+	var h := sim.head(slot) if sim != null else null
+	return h.pos if h != null else Vector2.ZERO
+
+## A polyline cut into dashes (spirit walls).
+static func dashes(pts: PackedVector2Array, on: float, off: float) -> Array:
+	var out: Array = []
+	var cur := PackedVector2Array()
+	var pos := 0.0
+	var period := on + off
+	for i in range(pts.size() - 1):
+		var a := pts[i]
+		var b := pts[i + 1]
+		var seg := a.distance_to(b)
+		if seg <= 0.0001:
+			continue
+		var done := 0.0
+		while done < seg:
+			var phase := fmod(pos, period)
+			var drawing := phase < on
+			var left := (on - phase) if drawing else (period - phase)
+			var step := minf(left, seg - done)
+			var p0 := a.lerp(b, done / seg)
+			var p1 := a.lerp(b, (done + step) / seg)
+			if drawing:
+				if cur.is_empty():
+					cur.append(p0)
+				cur.append(p1)
+			elif cur.size() >= 2:
+				out.append(cur)
+				cur = PackedVector2Array()
+			else:
+				cur = PackedVector2Array()
+			done += step
+			pos += step
+	if cur.size() >= 2:
+		out.append(cur)
 	return out
 
 func tip_width(slot: int) -> float:
