@@ -18,6 +18,12 @@ const AIM_SEND := 1.0 / 15.0
 const FOLLOW_ZOOM := 1.45
 const PASS_CARD := 2.2
 
+## Tests: a virtual pad's left stick and left trigger ({"lx", "ly", "lt"},
+## raw axis values, stick y down), read exactly like a connected pad's (a
+## script can't connect a joypad; its button presses still arrive as real
+## InputEventJoypadButton events).
+static var test_pad := {}
+
 var server: ArcServer
 var view: ArcView
 var sky: ArcSky
@@ -65,6 +71,8 @@ var _pending_turn: Array = []
 var _pending_wait := 0.0
 var _apex_played := {}
 var _direct_called := false
+## Turns seen this round (the flood warning).
+var _round_turns := 0
 var _marked := false
 var _trail_in := 0.0
 var _last_boom := Vector2.ZERO
@@ -274,10 +282,13 @@ func _axis() -> Vector2:
 		v.y += 1.0
 	if Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN):
 		v.y -= 1.0
-	for p in Input.get_connected_joypads():
-		var sx := Input.get_joy_axis(p, JOY_AXIS_LEFT_X)
-		var sy := -Input.get_joy_axis(p, JOY_AXIS_LEFT_Y)
-		var ry := -Input.get_joy_axis(p, JOY_AXIS_RIGHT_Y)
+	var pads: Array = Array(Input.get_connected_joypads())
+	if not test_pad.is_empty():
+		pads.append(-1)
+	for p: int in pads:
+		var sx := Input.get_joy_axis(p, JOY_AXIS_LEFT_X) if p >= 0 else float(test_pad.get("lx", 0.0))
+		var sy := -Input.get_joy_axis(p, JOY_AXIS_LEFT_Y) if p >= 0 else -float(test_pad.get("ly", 0.0))
+		var ry := -Input.get_joy_axis(p, JOY_AXIS_RIGHT_Y) if p >= 0 else 0.0
 		if absf(sx) > 0.2:
 			v.x += (absf(sx) - 0.2) / 0.8 * signf(sx)
 		if absf(sy) > 0.2:
@@ -296,6 +307,8 @@ func _axis() -> Vector2:
 
 func _fine() -> bool:
 	if Input.is_physical_key_pressed(KEY_SHIFT):
+		return true
+	if float(test_pad.get("lt", 0.0)) > 0.4:
 		return true
 	for p in Input.get_connected_joypads():
 		if Input.get_joy_axis(p, JOY_AXIS_TRIGGER_LEFT) > 0.4:
@@ -508,6 +521,7 @@ func _on_round(info: Dictionary) -> void:
 	_finish_shot()
 	_pending_turn = []
 	_stats.rounds += 1
+	_round_turns = 0
 	round = int(info.get("round", round))
 	round_name = str(info.get("name", ""))
 	view.load_round(info)
@@ -539,7 +553,13 @@ func _apply_turn(msg: Array) -> void:
 	view.sim.tide = float(msg[7])
 	if old_tide >= ArcSim.NO_TIDE and view.sim.tide < ArcSim.NO_TIDE:
 		hud.big("SUDDEN DEATH", UiTheme.ACCENT, 2.2)
-		hud.banner("The flood is rising: low ground goes under first", UiTheme.ACCENT_2, 6.0)
+		hud.banner("The water rises every turn. Low cannons go under first: stay high, dig rivals down.", UiTheme.ACCENT_2, 7.0)
+	elif view.sim.tide >= ArcSim.NO_TIDE:
+		# One full lap of turns before the tide: say it's coming.
+		_round_turns += 1
+		var n := view.sim.cannons.size()
+		if n > 0 and _round_turns == ArcSim.flood_turns(n) - n + 1:
+			hud.banner("The flood comes after this lap of turns: the lowest cannon sinks first.", UiTheme.ACCENT_2, 6.0)
 		Audio.flat("arc_round", -4.0, 0.0, 0.8)
 	for c in view.sim.cannons:
 		if bool(was_alive.get(c.seat, false)) and not c.alive:

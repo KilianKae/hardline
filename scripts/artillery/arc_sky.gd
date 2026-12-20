@@ -12,6 +12,9 @@ var cam_x := 960.0
 var world_w := 1920.0
 var _ranges: Array = []  # per range: PackedFloat32Array of heights (0..1)
 var _clouds: Array = []  # [x share, y share, scale, speed]
+## Wind streaks: [x share, y share, length, speed]; as many show as the
+## wind is strong, all moving with it.
+var _streaks: Array = []
 var _stars: Array = []
 var _t := 0.0
 var _seed := 0
@@ -46,6 +49,13 @@ func _process(delta: float) -> void:
 	_t += delta
 	for c: Array in _clouds:
 		c[0] = fposmod(float(c[0]) + wind * 0.0016 * float(c[3]) * delta + 0.002 * delta, 1.3)
+	if _streaks.is_empty():
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 77
+		for i in range(24):
+			_streaks.append([rng.randf(), rng.randf_range(0.06, 0.55), rng.randf_range(40.0, 110.0), rng.randf_range(0.7, 1.4)])
+	for st: Array in _streaks:
+		st[0] = fposmod(float(st[0]) + wind * 0.022 * float(st[3]) * delta, 1.2)
 	queue_redraw()
 
 func _draw() -> void:
@@ -78,6 +88,18 @@ func _draw() -> void:
 		for b in range(5):
 			var off := Vector2((b - 2) * 26.0 * k, -absf(b - 2.0) * -6.0 * k - (8.0 * k if b == 2 else 0.0))
 			draw_circle(Vector2(x, y) + off, (22.0 - absf(b - 2.0) * 3.0) * k, Color(cloud_c, 0.16 if bool(pal.stars) else 0.32))
+	# Wind streaks: none in a calm, a sky full of them in a gale.
+	var n := int(round(absf(wind) / 10.0 * _streaks.size()))
+	var sc: Color = pal.cloud
+	for i in range(mini(n, _streaks.size())):
+		var st: Array = _streaks[i]
+		var x := (float(st[0]) - 0.1) * sz.x
+		var y := float(st[1]) * sz.y
+		var ln := float(st[2]) * (0.6 + absf(wind) * 0.06)
+		var tail := -signf(wind) * ln
+		var a := (0.22 if bool(pal.stars) else 0.34) * clampf(absf(wind) / 3.0, 0.3, 1.0)
+		draw_line(Vector2(x + tail, y), Vector2(x, y), Color(sc, a * 0.4), 3.0)
+		draw_line(Vector2(x + tail * 0.5, y), Vector2(x, y), Color(sc, a), 2.0)
 	# Far ranges, faded into the haze.
 	var hills: Array = pal.hills
 	for r in range(_ranges.size()):

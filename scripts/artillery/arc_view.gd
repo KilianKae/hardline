@@ -484,17 +484,50 @@ class UnitLayer extends Node2D:
 		draw_rect(Rect2(-12, -13, 24, 3), body)
 		draw_arc(pivot, 8.5, PI + 0.4, TAU - 0.4, 12, body.lightened(0.35), 2.0)
 		draw_circle(pivot + Vector2(-3, -3), 2.2, Color(1, 1, 1, 0.55))
+		if on_turn:
+			_pennant(col)
 		draw_set_transform(Vector2.ZERO)
 
-	## Where this cannon's last shot landed: a small cross to correct from.
+	## A pennant on a short mast at the back of the cannon on its turn: it
+	## streams downwind, longer and livelier the harder the wind blows.
+	func _pennant(col: Color) -> void:
+		var w := view.sim.wind
+		var f := clampf(absf(w) / ArcSim.WIND_MAX, 0.0, 1.0)
+		var side := -1.0 if w >= 0.0 else 1.0  # the mast stands upwind of the dome
+		var foot := Vector2(side * 13.0, -8.0)
+		var tip := foot + Vector2(0, -15)
+		draw_line(foot, tip, Color(0.1, 0.1, 0.12), 3.0)
+		draw_line(foot, tip, Color(0.75, 0.75, 0.78), 1.5)
+		var dir := signf(w) if absf(w) > 0.05 else 0.0
+		var length := 7.0 + 15.0 * f
+		var droop := (1.0 - f) * 9.0
+		var t := view.time * (3.0 + 9.0 * f)
+		var pts := PackedVector2Array([tip])
+		for k in range(1, 6):
+			var u := k / 5.0
+			pts.append(tip + Vector2(dir * length * u + (0.0 if dir != 0.0 else 2.0 * u), droop * u + sin(t - u * 4.0) * (1.0 + 2.5 * f) * u))
+		for k in range(5, 0, -1):
+			var u := k / 5.0
+			pts.append(tip + Vector2(dir * length * u, 6.0 * (1.0 - u * 0.75) + droop * u + sin(t - u * 4.0) * (1.0 + 2.5 * f) * u))
+		draw_colored_polygon(pts, col.lightened(0.25))
+		draw_polyline(pts, Color(0, 0, 0, 0.45), 1.0)
+
+	## Where this cannon's last shot landed: a cross to correct from, big
+	## enough to find at the overview zoom, with a label.
 	func _last_mark(p: Vector2, col: Color, a: float) -> void:
-		var s := 9.0
-		var c := Color(col.lightened(0.4), 0.85 * a)
-		draw_line(p + Vector2(-s, -s), p + Vector2(s, s), Color(0, 0, 0, 0.5 * a), 6.0)
-		draw_line(p + Vector2(-s, s), p + Vector2(s, -s), Color(0, 0, 0, 0.5 * a), 6.0)
-		draw_line(p + Vector2(-s, -s), p + Vector2(s, s), c, 3.0)
-		draw_line(p + Vector2(-s, s), p + Vector2(s, -s), c, 3.0)
-		draw_arc(p, 16.0 + sin(view.time * 3.0) * 2.0, 0, TAU, 24, Color(c, 0.4 * a), 2.0)
+		var s := 15.0
+		var c := Color(col.lightened(0.45), 0.95 * a)
+		for d: Vector2 in [Vector2(s, s), Vector2(s, -s)]:
+			draw_line(p - d, p + d, Color(0, 0, 0, 0.6 * a), 9.0)
+		for d: Vector2 in [Vector2(s, s), Vector2(s, -s)]:
+			draw_line(p - d, p + d, c, 4.5)
+		var r := 24.0 + sin(view.time * 3.0) * 3.0
+		draw_arc(p, r, 0, TAU, 32, Color(0, 0, 0, 0.35 * a), 5.0)
+		draw_arc(p, r, 0, TAU, 32, Color(c, 0.65 * a), 2.5)
+		var f := ThemeDB.fallback_font
+		var at := p + Vector2(-60, -r - 10)
+		draw_string_outline(f, at, "LAST SHOT", HORIZONTAL_ALIGNMENT_CENTER, 120, 17, 6, Color(0, 0, 0, 0.75 * a))
+		draw_string(f, at, "LAST SHOT", HORIZONTAL_ALIGNMENT_CENTER, 120, 17, c)
 
 	## The first moments of the shot only (gravity, no wind): enough to see
 	## the line it leaves on, not where it lands.

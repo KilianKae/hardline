@@ -113,7 +113,7 @@ func _bots() -> void:
 		var sunk := 0
 		while s.alive_count() > 1 and turn < 160:
 			var c := s.cannon(seat)
-			if c.alive and turn >= n * ArcSim.FLOOD_AFTER:
+			if c.alive and turn >= ArcSim.flood_turns(n):
 				sunk += s.rise().size()
 			if c.alive and s.alive_count() > 1 and c.alive:
 				var b := bots[seat]
@@ -141,7 +141,7 @@ func _bots() -> void:
 				s.roll_wind()
 			seat = (seat + 1) % n
 		_check(s.alive_count() <= 1, "bot game %d (%d cannons) ended (turns %d)" % [g, n, turn])
-		_check(turn <= n * ArcSim.FLOOD_AFTER + 30, "the flood ends a stalemate (%d turns, %d cannons)" % [turn, n])
+		_check(turn <= ArcSim.flood_turns(n) + 30, "the flood ends a stalemate (%d turns, %d cannons)" % [turn, n])
 		var key := "%d cannons skill %d" % [n, skill]
 		by_n[key] = "%d turns, %d sunk" % [turn, sunk]
 	print("[arc-sim] turns per round: %s" % str(by_n))

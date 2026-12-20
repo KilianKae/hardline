@@ -60,7 +60,7 @@ func _ready() -> void:
 	if Settings.menu_notice != "":
 		_set_status(Settings.menu_notice, UiTheme.ACCENT)
 		Settings.menu_notice = ""
-	_open_page("home")
+	_open_page(Settings.menu_page if Settings.menu_page in PAGES else "home")
 	_play.grab_focus.call_deferred()
 	if Settings.auto_host:
 		Settings.auto_host = false
@@ -102,8 +102,6 @@ func _build_backdrop() -> void:
 		_view.colors[i] = Player.COLORS[(i * 3 + 1) % 8]
 	_sky.set_style(st, randi())
 	_sky.world_w = 1920.0
-	var shade := ColorRect.new()
-	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var grad := Gradient.new()
 	grad.set_color(0, Color(0.03, 0.02, 0.04, 0.9))
 	grad.set_color(1, Color(0.03, 0.02, 0.04, 0.0))
@@ -206,7 +204,7 @@ func _build_left() -> Control:
 	gap.custom_minimum_size.y = 18
 	col.add_child(gap)
 	_play = Button.new()
-	_play.text = "PLAY"
+	_play.text = "START FOR THE PARTY" if Party.active() else "PLAY"
 	_play.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_play.custom_minimum_size = Vector2(0, 78)
 	_play.add_theme_font_override("font", _heavy)
@@ -229,7 +227,8 @@ func _build_left() -> Control:
 	col.add_child(gap2)
 	col.add_child(_nav_button("CUSTOM GAME", "custom"))
 	col.add_child(_nav_button("HOT-SEAT (PASS THE PAD)", "hotseat"))
-	col.add_child(_nav_button("JOIN GAME", "join"))
+	if not Party.active():  # a party already has its players
+		col.add_child(_nav_button("JOIN GAME", "join"))
 	col.add_child(_nav_button("HOW TO PLAY", "howto"))
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -243,7 +242,7 @@ func _build_left() -> Control:
 	_cancel.visible = false
 	status_row.add_child(_cancel)
 	col.add_child(status_row)
-	var back := _nav_button("◂  ALL GAMES", "", _switch_to_shooter)
+	var back := _nav_button("◂  BACK TO THE PARTY" if Party.active() else "◂  ALL GAMES", "", _switch_to_shooter)
 	back.add_theme_color_override("font_color", UiTheme.ACCENT)
 	col.add_child(back)
 	col.add_child(_nav_button("QUIT", "", func() -> void: Audio.quit_game()))
@@ -429,7 +428,10 @@ func _build_howto() -> Control:
 		"The dotted line shows only the first moment of the flight. The wind gauge at the top (and the clouds) tell you how hard it pushes, and which way.",
 		"Shells: SHELL (unlimited), SCATTER bursts into five bomblets at the top of its arc, AUGER bores into the ground and blows up deep so the ground caves in, SKIPPER bounces up to three times. Q / E (LB / RB, or 1-4) pick one; the specials have 2 rounds each per round.",
 		"Craters are for keeps. Ground left hanging falls into the hole, and a cannon on it falls too: a long drop hurts.",
+		"A cross marks where your last shot went off: too short? More power. Too long? Less.",
 		"Each turn has a clock. When it runs out, the cannon fires as aimed.",
+		"No single shot takes more than 80 health, so a full-health cannon always survives one hit.",
+		"Sudden death: after a few laps of turns (you get a warning) the water starts rising, a little every turn. The lowest cannon goes under first, so keep high ground, or blast the ground out from under your rivals.",
 		"Last cannon standing takes the round. First to the round target takes the match.",
 	]:
 		var l := UiTheme.label("•  " + line, 16, UiTheme.TEXT)
@@ -549,6 +551,10 @@ func _quick() -> void:
 	if _busy or _quick_pending:
 		return
 	_commit_name()
+	if Party.active():
+		# The party's host button: start Arcline for everyone in it.
+		_host(1)
+		return
 	if Lan.is_listening() and Lan.listen_age() < QUICK_WAIT and _best_open().is_empty():
 		_quick_pending = true
 		_set_busy("Looking for games on your network…")
@@ -594,7 +600,7 @@ func _join_address(address: String, port: int, text: String) -> void:
 func _cancel_session() -> void:
 	_quick_pending = false
 	_quick_joining = false
-	if Net.active():
+	if Net.active() and not Party.active():
 		Net.leave()
 	_set_status("Cancelled", UiTheme.MUTED)
 
@@ -626,6 +632,10 @@ func _go_to_game() -> void:
 	get_tree().change_scene_to_file.call_deferred(scene)
 
 func _switch_to_shooter() -> void:
+	if Party.active():
+		# Opened from the party view to change the setup: back to the party.
+		get_tree().change_scene_to_file.call_deferred(Party.START)
+		return
 	# "◂ ALL GAMES": the start screen, which focuses this game's card.
 	Settings.save()
 	get_tree().change_scene_to_file.call_deferred(Games.START)

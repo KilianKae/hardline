@@ -100,7 +100,8 @@ const LIST := [
 	{"id": "artillery", "title": "ARCLINE", "blurb": "Turn-based artillery on crumbling hills. Mind the wind.",
 		"win": "Last cannon standing takes the round. First to 3 wins.",
 		"players": "2-8", "color": "#ffb35a", "menu": "res://scenes/artillery_menu.tscn",
-		"scene": "res://scenes/artillery.tscn", "join_title": "Arcline artillery", "flag": "--artillery"},
+		"scene": "res://scenes/artillery.tscn", "join_title": "Arcline artillery", "flag": "--artillery",
+		"preview": "res://scripts/artillery/arc_preview.gd"},
 ]
 
 ## Message id blocks in `Proto`, by game id. New games take the next free one.

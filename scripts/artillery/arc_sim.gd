@@ -21,9 +21,9 @@ enum Hit { NONE, TERRAIN, CANNON, OUT, APEX, END }
 const SHELL_NAMES := ["SHELL", "SCATTER", "AUGER", "SKIPPER"]
 const SHELL_HELP := [
 	"Standard round. Unlimited.",
-	"Bursts into five bomblets at the top of its arc.",
-	"Bores through the ground and blows up deep: the dirt above caves in.",
-	"Skips off the ground up to three times before it goes off.",
+	"Five bomblets at the top of its arc. Forgiving.",
+	"Bores into the ground, blows up deep: it caves in.",
+	"Skips off the ground up to three times, then blows.",
 ]
 ## Rounds of each special shell per cannon per round (index by Shell).
 const AMMO := [-1, 2, 2, 2]
@@ -55,13 +55,13 @@ const SETTLE_DELAY := 0.18
 ## Per shell: blast radius, max damage at the centre.
 const BLAST := {
 	Shell.STANDARD: [42.0, 55.0],
-	Shell.CLUSTER: [25.0, 22.0],
+	Shell.CLUSTER: [25.0, 25.0],
 	Shell.DIGGER: [48.0, 32.0],
 	Shell.BOUNCER: [36.0, 46.0],
 }
 const CLUSTER_EARLY := [32.0, 30.0]  # a scatter shell that lands before its apex
 const BOMBLETS := 5
-const BOMBLET_SPREAD := 70.0
+const BOMBLET_SPREAD := 58.0
 const DIG_SPEED := 310.0
 const DIG_TIME := 0.62
 const DIG_R := 21.0
@@ -90,12 +90,30 @@ class Cannon:
 	func row() -> Array:
 		return [x, y, hp, alive, ammo[1], ammo[2], ammo[3]]
 
+## The most one shot (every bomblet, blast and fall of it) takes off a cannon.
+const SHOT_MAX := 80
+## Maps the host tries before it settles for one with unfair spawns.
+const FAIR_TRIES := 12
+## Cannons start at least this far apart.
+const SPAWN_GAP := 170.0
+
 ## Sudden death: the flood's surface (y); NO_TIDE until it starts.
 const NO_TIDE := 100000.0
 const TIDE_START := 70.0
 const TIDE_RISE := 22.0
-## Sudden death (the flood) once every cannon has had this many turns.
-const FLOOD_AFTER := 4
+## Sudden death (the flood) once every cannon has had this many turns: a
+## duel gets longer to settle it with shells (two players need about 3 hits
+## each at a person's hit rate), a crowd less (shells land on more people).
+const FLOOD_AFTER := [7, 7, 7, 6, 5, 5, 4, 4, 4]
+
+## Turns in a round before the flood starts, for n cannons.
+static func flood_turns(n: int) -> int:
+	if flood_override > 0:
+		return n * flood_override
+	return n * int(FLOOD_AFTER[clampi(n, 0, FLOOD_AFTER.size() - 1)])
+
+## Tests and screenshots (--arc-flood): turns per cannon before the flood.
+static var flood_override := 0
 
 var width := 1920.0
 var top := PackedFloat32Array()
@@ -103,6 +121,8 @@ var tide := NO_TIDE
 var cannons: Array[Cannon] = []
 var wind := 0.0
 var _rng := RandomNumberGenerator.new()
+## seat -> damage taken during the shot being fired.
+var _taken := {}
 
 func columns() -> int:
 	return top.size()
@@ -230,8 +250,65 @@ func place(order: Array) -> void:
 	cannons.sort_custom(func(p: Cannon, q: Cannon) -> bool: return p.seat < q.seat)
 	for c in cannons:
 		c.y = rest_y(c.x)
-		c.angle = 45.0 if c.x < width * 0.5 else 135.0
 		c.power = 62.0
+	# The opening aim faces the nearest rival at the first clear angle, so
+	# the very first press never blows up on your own hillside.
+	for c in cannons:
+		var near := INF
+		var right := c.x < width * 0.5
+		for o in cannons:
+			if o != c and absf(o.x - c.x) < near:
+				near = absf(o.x - c.x)
+				right = o.x > c.x
+		c.angle = 45.0 if right else 135.0
+		for a in [45.0, 52.0, 38.0, 60.0, 68.0, 76.0]:
+			var ang: float = a if right else 180.0 - a
+			if _lands_far(c, ang, c.power, 140.0):
+				c.angle = ang
+				break
+
+## Why these spawns would be unfair ("" when they are fine): cannons too
+## close, or one boxed in so it can't lob a shell clear toward a rival, or
+## whose opening aim blows up in its own face. The host rerolls the map.
+func spawn_problem() -> String:
+	for c in cannons:
+		for o in cannons:
+			if o != c and absf(o.x - c.x) < SPAWN_GAP:
+				return "too close"
+		var rivals_left := false
+		var rivals_right := false
+		for o in cannons:
+			if o != c:
+				rivals_left = rivals_left or o.x < c.x
+				rivals_right = rivals_right or o.x > c.x
+		for side in [-1.0, 1.0]:
+			if (side < 0.0 and not rivals_left) or (side > 0.0 and not rivals_right):
+				continue
+			var open := 0
+			for a in range(25, 81, 5):
+				var ang := float(a) if side > 0.0 else 180.0 - a
+				if _lands_far(c, ang, 80.0, 260.0):
+					open += 1
+			if open < 4:
+				return "boxed in"
+		if not _lands_far(c, c.angle, c.power, 140.0):
+			return "opening aim hits itself"
+	return ""
+
+## A windless shot from c lands at least `far` away (or off the map).
+func _lands_far(c: Cannon, ang: float, pw: float, far: float) -> bool:
+	var p := Proj.new()
+	p.p0 = c.muzzle(ang)
+	p.v0 = launch_velocity(ang, pw)
+	p.a = Vector2(0.0, GRAVITY)
+	p.safe_until = SELF_SAFE
+	var h := trace(p, 0.0, c.seat)
+	match int(h.hit):
+		Hit.TERRAIN:
+			return absf((h.pos as Vector2).x - c.x) >= far
+		Hit.CANNON:
+			return int(h.seat) != c.seat
+	return true
 
 func cannon(seat: int) -> Cannon:
 	for c in cannons:
@@ -390,9 +467,7 @@ func fire(seat: int, angle_deg: float, power: float, kind: int) -> Dictionary:
 	var next_id := 1
 	var now := 0.0
 	var guard := 0
-	var hp_before := {}
-	for k in cannons:
-		hp_before[k.seat] = k.hp
+	_taken.clear()
 	while not active.is_empty() and guard < 200:
 		guard += 1
 		# The projectile whose next contact comes first goes next.
@@ -525,8 +600,12 @@ func _blast(t: float, at: Vector2, kind: int, shooter: int, early: bool) -> void
 				_hurt(t1, c, int(round((drop - FALL_FREE) * FALL_DMG)), shooter, Vector2(c.x, ny), true)
 
 func _hurt(t: float, c: Cannon, dmg: int, by: int, at: Vector2, fall := false) -> void:
+	# No single shot takes more than SHOT_MAX off one cannon, blasts and
+	# falls together: a cannon at full health always survives one hit.
+	dmg = mini(dmg, SHOT_MAX - int(_taken.get(c.seat, 0)))
 	if dmg <= 0 or not c.alive:
 		return
+	_taken[c.seat] = int(_taken.get(c.seat, 0)) + dmg
 	c.hp = maxi(0, c.hp - dmg)
 	_ev(t, Ev.DAMAGE, c.seat, by, at, float(dmg), 1.0 if fall else 0.0)
 	if c.seat == by:
