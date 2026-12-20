@@ -42,6 +42,8 @@ var hill := -1
 var next_hill := -1
 var points := {}
 var holder := ModeKoth.EMPTY
+## Sudden death after a tied finish (GameMode.overtime).
+var overtime := false
 ## Test counters: DAMAGE between teammates (must stay 0), seconds an owned
 ## player held another gun than its tier's, kill events seen.
 var ff_damage := 0
@@ -196,6 +198,12 @@ func _on_welcome(state: Dictionary) -> void:
 func apply_state(d: Dictionary) -> void:
 	limit = int(d.get("limit", limit))
 	leader = int(d.get("leader", -1))
+	var ot := bool(d.get("overtime", false))
+	if ot and not overtime:
+		_callout("OVERTIME", GOLD, true)
+		_callout(overtime_rule(), GOLD, false)
+		Audio.flat("final_minute", 0.0)
+	overtime = ot
 	match mode:
 		"tdm":
 			var ts: Variant = d.get("team_score")
@@ -221,6 +229,14 @@ func apply_state(d: Dictionary) -> void:
 			next_hill = int(d.get("next", -1))
 			_move_at = Net.now() + float(d.get("move_in", 0.0))
 			_light_features()
+
+## What breaks the tie in overtime, for the callout and the HUD's goal line.
+func overtime_rule() -> String:
+	match mode:
+		"tdm": return "Next team frag wins"
+		"gun": return "Next tier up wins"
+		"koth": return "Next hill point wins"
+	return "Next frag wins"
 
 func set_team(pid: int, team: int, shade: int) -> void:
 	var before := team_of(pid)

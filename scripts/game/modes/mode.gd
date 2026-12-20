@@ -19,6 +19,9 @@ extends RefCounted
 ## - The mode state (Proto.MODE): on change at most every STATE_GAP, every
 ##   STATE_INTERVAL anyway, and in the welcome. ModeView mirrors it on every
 ##   peer.
+## - Overtime: when time runs out with the top score shared (players, or the
+##   two teams), the match plays on for up to OVERTIME seconds and the first
+##   score that breaks the tie wins (sudden death; `overtime` in the state).
 
 const IDS := ["ffa", "tdm", "gun", "koth"]
 
@@ -65,6 +68,8 @@ const TEAM_COLORS := [
 
 const STATE_INTERVAL := 2.0
 const STATE_GAP := 0.25
+## Seconds of sudden death after a tied finish (once per match).
+const OVERTIME := 30.0
 
 ## Per player: kill streak, deaths in a row without a kill, last killer.
 class Stat:
@@ -82,8 +87,10 @@ var map: MapData
 var spawns: SpawnPicker
 ## Player id wearing the crown (-1: nobody leads alone).
 var leader := -1
-## How the match ended, for logs: "score", "time", "final weapon".
+## How the match ended, for logs: "score", "time", "final weapon", "overtime".
 var end_reason := ""
+## Sudden death after a tied finish (start_overtime).
+var overtime := false
 ## Damage refused because attacker and victim are teammates (host summary).
 var friendly_blocked := 0
 var _stats := {}  # id -> Stat
@@ -157,13 +164,29 @@ func goal_reached() -> bool:
 func loadout(rec: MatchServer.Rec) -> Array:
 	return [Proto.LOADOUT, rec.ammo, rec.clip, rec.grenades, -1]
 
-## The winning player's id when the match ends (-1: nobody).
+## The winning player's id when the match ends (-1: nobody): the best
+## score, then more frags, then fewer deaths.
 func _winner() -> int:
 	var best: MatchServer.Rec = null
 	for r: MatchServer.Rec in server.players.values():
-		if best == null or score(r) > score(best) or (score(r) == score(best) and r.kills > best.kills):
+		if best == null or score(r) > score(best) or (score(r) == score(best) and (r.kills > best.kills \
+				or (r.kills == best.kills and r.deaths < best.deaths))):
 			best = r
 	return best.id if best != null else -1
+
+## Is the top score shared (two or more players on it, above zero)? Team
+## modes compare the teams.
+func tied_at_top() -> bool:
+	var best := 0
+	var count := 0
+	for r: MatchServer.Rec in server.players.values():
+		var s := score(r)
+		if s > best:
+			best = s
+			count = 1
+		elif s == best and s > 0:
+			count += 1
+	return count >= 2
 
 ## A kill was scored: `delta` is the killer's frag change (+1, +2 with a
 ## shutdown bonus, -1 for a suicide where killer == victim).
@@ -211,6 +234,7 @@ func begin_match() -> void:
 	_begun = true
 	_first_blood = false
 	end_reason = ""
+	overtime = false
 	leader = -1
 	for s: Stat in _stats.values():
 		s.streak = 0
@@ -313,18 +337,34 @@ func always_visible(rec: MatchServer.Rec) -> bool:
 func streak_of(pid: int) -> int:
 	return _stat(pid).streak
 
+## The clock ran out (MatchServer.tick): a tie at the top starts sudden
+## death once (true: the server adds OVERTIME seconds); otherwise the match
+## ends (false).
+func start_overtime() -> bool:
+	if overtime or not tied_at_top():
+		return false
+	overtime = true
+	send_state()
+	print("[mode-host] %s overtime: tied at the top, %s" % [id, summary()])
+	return true
+
+## The match ends now: someone reached the limit, or in overtime the tie is
+## broken.
+func decided() -> bool:
+	return goal_reached() or (overtime and not tied_at_top())
+
 ## MatchServer._end_match: the winner's player id (-1: nobody); the final
 ## state goes out before the MATCH message.
 func match_winner() -> int:
 	if end_reason == "":
-		end_reason = "time" if server.time_left <= 0.0 else "score"
+		end_reason = "time" if server.time_left <= 0.0 else ("overtime" if overtime else "score")
 	var w := _winner()
 	send_state()
 	print("[mode-host] %s over (%s): winner=%s %s" % [id, end_reason, _name(w), summary()])
 	return w
 
 func state() -> Dictionary:
-	var d := {"mode": id, "limit": server.frag_limit, "leader": leader}
+	var d := {"mode": id, "limit": server.frag_limit, "leader": leader, "overtime": overtime}
 	_state(d)
 	return d
 

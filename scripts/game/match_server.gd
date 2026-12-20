@@ -498,7 +498,7 @@ func _kill(victim: Rec, attacker: int, source: int) -> void:
 	balance.kill(victim, killer, source)
 	Net.broadcast([Proto.KILL, victim.id, killer.id, source, killer.kills, victim.deaths, victim.pos])
 	mode.on_kill(victim, killer, source)  # KILL_EVENT, bonus frags, mode scores
-	if mode.goal_reached():
+	if mode.decided():
 		_end_match()
 
 func damage_prop(pid: int, amount: int, attacker: int) -> void:
@@ -553,7 +553,10 @@ func tick(delta: float) -> void:
 		time_left -= delta
 		if time_left <= 0.0:
 			time_left = 0.0
-			_end_match()
+			if mode.start_overtime():
+				time_left = GameMode.OVERTIME  # a tie at the top: sudden death
+			else:
+				_end_match()
 	flow.tick(delta)  # results -> vote -> countdown -> playing
 	for r: Rec in players.values():
 		if not r.alive and r.respawn_at > 0.0 and t >= r.respawn_at and (phase == Phase.PLAYING or phase == Phase.COUNTDOWN):
@@ -561,8 +564,8 @@ func tick(delta: float) -> void:
 	_tick_pickups(t)
 	_tick_props(t)
 	mode.tick(delta)
-	if phase == Phase.PLAYING and mode.goal_reached():
-		_end_match()  # King of the Hill scores over time
+	if phase == Phase.PLAYING and mode.decided():
+		_end_match()  # King of the Hill scores over time; a tie broken in overtime
 	for gid: int in _grenades.keys():
 		var g: Dictionary = _grenades[gid]
 		if t - float(g.born) >= Weapons.GRENADE_FUSE:

@@ -18,17 +18,19 @@ func setup(g: Dictionary) -> void:
 	color = Color(str(g.get("color", "#ffffff")))
 	_seed = hash(str(g.get("id", "")))
 	_t = float(_seed % 1000) / 100.0
-	# A registry entry's own picture: drawn over this one (it may read get_parent().hot).
-	if str(g.get("preview", "")) != "" and ResourceLoader.exists(str(g.preview)):
-		var pic: Control = (load(str(g.preview)) as GDScript).new()
-		pic.set_anchors_preset(Control.PRESET_FULL_RECT)
-		pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		add_child(pic)
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	clip_contents = true
 	_font = UiTheme.display_font()
+	# A registry entry's own picture (`preview`): a full-size child that
+	# draws over this one; it may read `hot` from its parent.
+	var script_path := str(game.get("preview", ""))
+	if script_path != "" and ResourceLoader.exists(script_path):
+		var pic: Control = (load(script_path) as GDScript).new()
+		pic.set_anchors_preset(Control.PRESET_FULL_RECT)
+		pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(pic)
 
 func _process(delta: float) -> void:
 	if not is_visible_in_tree():
@@ -140,30 +142,52 @@ func _tilt() -> void:
 	draw_circle(bp + Vector2(-2, -2), 2.2, Color.WHITE)
 
 func _keep() -> void:
+	# The courtyard as the game draws it: a diamond with a keep at each tip
+	# (yours at the bottom), wards sliding to meet one spark passed around.
 	var s := size
-	var side := minf(s.x, s.y) * 0.92
-	var o := (s - Vector2(side, side)) / 2.0
-	draw_rect(Rect2(o, Vector2(side, side)), Color("#20160f"))
-	var corners := [o, o + Vector2(side, 0), o + Vector2(side, side), o + Vector2(0, side)]
-	var cols := [Color("#ff5a4a"), Color("#4aa8ff"), Color("#5ee06a"), Color("#ffc93a")]
-	var rad := side * 0.3
+	draw_rect(Rect2(Vector2.ZERO, s), Color("#0d1220"))
+	var c := s * 0.5
+	var h := s.y * 0.47
+	var tips := [c + Vector2(0, -h), c + Vector2(h, 0), c + Vector2(0, h), c + Vector2(-h, 0)]
+	var cols := [Color("#5ee06a"), Color("#ffc93a"), Color("#ff5a4a"), Color("#4aa8ff")]
+	draw_colored_polygon(PackedVector2Array(tips), Color("#141c2e"))
+	draw_polyline(PackedVector2Array(tips + [tips[0]]), Color(1, 1, 1, 0.16), 2.0)
+	# The spark flies tip to tip in turn; each ward slides to meet it.
+	var n := int(_t / 0.9)
+	var u := _t / 0.9 - n
+	var from := n % 4
+	var to := (n + 1) % 4
+	# Where along its ward hit number m lands.
+	var land := func(m: int) -> float: return 0.42 * sin(m * 2.3 + 0.7)
+	var offs := [0.0, 0.0, 0.0, 0.0]
+	offs[from] = land.call(n)
+	offs[to] = land.call(n + 1)
+	var ward_r := h * 0.5
 	for i in range(4):
-		var start := PI * 0.5 * i
-		var pts := PackedVector2Array([corners[i]])
-		for k in range(9):
-			var a := start + PI * 0.5 * k / 8.0
-			pts.append(corners[i] + Vector2(cos(a), sin(a)) * rad * 0.55)
-		draw_colored_polygon(pts, Color(cols[i], 0.35))
-		var wa := start + PI * 0.25 + 0.55 * sin(_t * (1.3 + i * 0.2) + i)
-		var wp: Vector2 = corners[i] + Vector2(cos(wa), sin(wa)) * rad
-		var tan := Vector2(-sin(wa), cos(wa))
-		draw_line(wp - tan * 10.0, wp + tan * 10.0, cols[i], 4.0)
-	# The spark bouncing between the walls.
-	var bx := fmod(_t * 0.37, 2.0)
-	var by := fmod(_t * 0.53 + 0.4, 2.0)
-	bx = bx if bx < 1.0 else 2.0 - bx
-	by = by if by < 1.0 else 2.0 - by
-	var sp := o + Vector2(0.2 + 0.6 * bx, 0.2 + 0.6 * by) * side
+		var tip: Vector2 = tips[i]
+		var inward := (c - tip).angle()
+		# Bricks: two curved rows, one chipped.
+		for ring in range(2):
+			var r := h * (0.17 + ring * 0.09)
+			for b in range(3 + ring):
+				if i == 1 and ring == 1 and b == 2:
+					continue
+				var span := PI * 0.5 / (3 + ring)
+				var a0 := inward - PI * 0.25 + b * span + 0.04
+				draw_arc(tip, r, a0, a0 + span - 0.08, 6, Color(cols[i], 0.55), h * 0.06)
+		draw_circle(tip + Vector2.from_angle(inward) * h * 0.07, h * 0.045, cols[i].lightened(0.3))
+		# The ward: it eases toward where the spark will land.
+		var o: float = offs[i]
+		if i == to:
+			o = lerpf(0.0, o, smoothstep(0.0, 0.6, u))
+		elif i == from:
+			o = lerpf(o, 0.0, smoothstep(0.3, 1.0, u))
+		draw_arc(tip, ward_r, inward + o - 0.2, inward + o + 0.2, 10, cols[i], 4.0)
+	var p0: Vector2 = tips[from] + Vector2.from_angle((c - tips[from]).angle() + float(offs[from])) * (ward_r + 4.0)
+	var p1: Vector2 = tips[to] + Vector2.from_angle((c - tips[to]).angle() + float(offs[to])) * (ward_r + 4.0)
+	var sp := p0.lerp(p1, u)
+	var trail := (p1 - p0).normalized()
+	draw_line(sp - trail * 16.0, sp, Color(1, 0.9, 0.5, 0.35), 3.0)
 	draw_circle(sp, 7.0, Color(1, 0.9, 0.5, 0.25))
 	draw_circle(sp, 3.5, Color(1, 0.95, 0.75))
 

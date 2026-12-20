@@ -8,6 +8,8 @@ then checks on every log. Exit code 1 when any check fails.
     proto    the host's raw-packet checks (tests/proto_test.gd, no network)
     leave    leaving with the rocket, a power-up, a bounty, the hill; mid-vote
              (tests/leave_test.gd)
+    overtime a tie at the top when time runs out: sudden death in every mode
+             (tests/overtime_test.gd)
     modes    every mode x every map that lists it (`; modes:`), host + 7 bots,
              two full match cycles each (1-minute matches)
     net      host + 3 clients per mode at --net-sim=150,30,3 and 250,60,8:
@@ -511,7 +513,24 @@ def suite_leave():
     return run_all([Run("leave", out, [t], 150, [check])], jobs=1)
 
 
-SUITES = {"proto": suite_proto, "leave": suite_leave, "modes": suite_modes, "net": suite_net, "phases": suite_phases, "full": suite_full,
+def suite_overtime():
+    out = ROOT / "test-output/qa_overtime"
+    runs = []
+    for m, map_id in [("ffa", "arena"), ("tdm", "yard"), ("gun", "reactor"), ("koth", "chasm")]:
+        t = Proc(m, ["-s", "res://tests/overtime_test.gd", "--", "--mode=" + m, "--map=" + map_id, "--port={port}",
+                     "--discovery-port=%d" % DISCOVERY, "--bots=3"], out / ("overtime_%s.txt" % m),
+                 cmd=[GODOT, "--headless", "--path", str(ROOT)])
+        t.expect_summary = False
+        def check(run, m=m):
+            line = grep(run.procs[0], r"^\[overtime\] ")
+            run.notes.append(line[-1][11:60] if line else "no [overtime] line")
+            if run.procs[0].code != 0:
+                run.problems.append("overtime %s exit code %s: %s" % (m, run.procs[0].code, line[-1] if line else ""))
+        runs.append(Run("overtime_" + m, out, [t], 150, [check]))
+    return run_all(runs)
+
+
+SUITES = {"proto": suite_proto, "leave": suite_leave, "overtime": suite_overtime, "modes": suite_modes, "net": suite_net, "phases": suite_phases, "full": suite_full,
           "fuzz": suite_fuzz, "soak": suite_soak, "cycle": suite_cycle, "export": suite_export}
 
 
@@ -541,7 +560,7 @@ def main():
         print(__doc__)
         return 2
     if names == ["all"]:
-        names = ["proto", "leave", "fuzz", "cycle", "full", "phases", "export", "modes", "net", "soak"]
+        names = ["proto", "leave", "overtime", "fuzz", "cycle", "full", "phases", "export", "modes", "net", "soak"]
     failed = []
     for n in names:
         if n not in SUITES:

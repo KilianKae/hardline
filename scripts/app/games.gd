@@ -10,9 +10,8 @@ extends RefCounted
 ## - title, blurb (what you do, one sentence), win (how to win, one line),
 ##   players ("1-8": the party will not start it with more people than the
 ##   upper number), color: the start screen card.
-## - menu: the game's own menu scene. Its "back" goes to
-##   `res://scenes/main.tscn` (after `Settings.last_game = "shooter"`); coming
-##   from a game menu, that lands on the start screen.
+## - menu: the game's own menu scene. Its "◂  ALL GAMES" goes to `START`,
+##   which focuses that game's card (the one whose menu or scene was open).
 ## - scene: the game scene. A party host opens it directly (with the setup
 ##   last chosen in the game's menu), and every client joining that game's
 ##   host opens it from its WELCOME's `game`.
@@ -53,7 +52,7 @@ const LIST := [
 		"win": "Best score when every ball is gone or the clock runs out.",
 		"players": "1-8", "color": "#ffc93a", "menu": "res://scenes/tilt_menu.tscn",
 		"scene": "res://scenes/tilt.tscn", "join_title": "Tiltline arcade"},
-	{"id": "keep", "title": "KEEPLINE", "blurb": "Four keeps, one ward each: catch the spark, fire it back.",
+	{"id": "keep", "title": "KEEPLINE", "blurb": "Paddle-ball: guard your heart, smash the other keeps open.",
 		"win": "Last keep standing takes the round; best of 3 or 5.",
 		"players": "2-4", "color": "#ff5cf0", "menu": "res://scenes/keep_menu.tscn",
 		"scene": "res://scenes/keep.tscn", "join_title": "Keepline"},
@@ -61,7 +60,7 @@ const LIST := [
 		"win": "First ball in the cup takes the round. First to N rounds wins.",
 		"players": "1-4", "color": "#e0b97a", "menu": "res://scenes/pitline_menu.tscn",
 		"scene": "res://scenes/pitline.tscn", "join_title": "Pitline maze"},
-	{"id": "marble", "title": "DROPLINE", "blurb": "Isometric marble racing with no rails. Bump rivals off.",
+	{"id": "marble", "title": "DROPLINE", "blurb": "Marble racing with no rails, on a new course every race. Bump rivals off.",
 		"win": "Most points after the last course (10-8-6-5... by place).",
 		"players": "1-8", "color": "#7ad8ff", "menu": "res://scenes/marble_menu.tscn",
 		"scene": "res://scenes/marble.tscn", "join_title": "Dropline marbles"},
@@ -77,11 +76,13 @@ const LIST := [
 	{"id": "dice", "title": "BLUFFLINE", "blurb": "Liar's dice: bid on the dice under every cup, or call the bluff.",
 		"win": "Lose a die for every wrong call. Last player with dice wins.",
 		"players": "2-8", "color": "#ff6f61", "menu": "res://scenes/dice_menu.tscn",
-		"scene": "res://scenes/dice.tscn", "join_title": "Bluffline table", "flag": "--dice"},
+		"scene": "res://scenes/dice.tscn", "join_title": "Bluffline table", "flag": "--dice",
+		"preview": "res://scripts/dice/dice_preview.gd"},
 	{"id": "slap", "title": "SLAPLINE", "blurb": "Cards flip, hands fly: slap the jack, pair or sandwich first and the pile is yours.",
 		"win": "A wrong slap costs a card. Last player holding cards wins.",
 		"players": "2-8", "color": "#ff4d6d", "menu": "res://scenes/slap_menu.tscn",
-		"scene": "res://scenes/slap.tscn", "join_title": "Slapline table", "flag": "--slap"},
+		"scene": "res://scenes/slap.tscn", "join_title": "Slapline table", "flag": "--slap",
+		"preview": "res://scripts/slap/slap_preview.gd"},
 	{"id": "president", "title": "CROWNLINE", "blurb": "Climbing card game: beat the pile or pass. First out is President, last is Scum.",
 		"win": "Go out first to be President. Most points after 5 rounds wins.",
 		"players": "3-8", "color": "#b48cff", "menu": "res://scenes/president_menu.tscn",

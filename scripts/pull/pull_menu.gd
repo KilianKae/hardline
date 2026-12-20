@@ -5,7 +5,6 @@ extends Control
 ## GAME; JOIN lists LAN games and takes an address. Mouse, keyboard, gamepad.
 
 const GAME := "res://scenes/pull.tscn"
-const START_SCREEN := "res://scenes/games_hub.tscn"
 const Stepper = preload("res://scripts/ui/stepper.gd")
 const PAGES := ["home", "custom", "join", "howto"]
 const QUICK_WAIT := 1.2
@@ -637,6 +636,7 @@ func _go_to_game() -> void:
 		scene = "res://scenes/arena.tscn"
 	get_tree().change_scene_to_file.call_deferred(scene)
 
-## Back to the start screen (every game, the party), Timberline's card in focus.
 func _switch_to_shooter() -> void:
-	get_tree().change_scene_to_file.call_deferred(START_SCREEN)
+	# "◂ ALL GAMES": the start screen, which focuses this game's card.
+	Settings.save()
+	get_tree().change_scene_to_file.call_deferred(Games.START)
