@@ -225,25 +225,25 @@ func result_headline() -> Array:
 				loser = shown_name(int(row[0]), str(row[1]))
 		var standing := _standing(me)
 		if me.is_empty():
-			return ["%s TOPPLED IT" % loser.to_upper() if loser != "" else "ROUND OVER", PullHud.WOOD, "Everyone else scores a point"]
+			return ["%s TOPPLED IT" % loser.to_upper() if loser != "" else "ROUND OVER", PullHud.WOOD, "That's a topple against them. Fewest topples wins."]
 		if bool(me[8]):
 			return ["YOU TOPPLED IT", UiTheme.ACCENT, _cap(standing)]
 		var said := ("%s toppled it." % loser) if loser != "" else ""
 		if standing != "":
 			said = (said + "  " if said != "" else "") + _cap(standing)
-		return ["YOU SURVIVED  +1", Color("#b4f08a"), said]
+		return ["YOU KEPT IT UP", Color("#b4f08a"), said]
 	if me.is_empty():
-		return ["%s WINS!" % str(lead[1]).to_upper(), PullHud.WOOD, "%d points" % int(lead[3])]
+		return ["%s WINS!" % str(lead[1]).to_upper(), PullHud.WOOD, _topples(int(lead[5]))]
 	if int(me[7]) == 1:
 		var shared := 0
 		for row: Array in results:
 			if int(row[7]) == 1:
 				shared += 1
 		var second: Array = results[1] if results.size() > 1 else []
-		var by := int(me[3]) - (int(second[3]) if not second.is_empty() else 0)
+		var by := (int(second[5]) if not second.is_empty() else 0) - int(me[5])
 		if shared > 1:
-			return ["YOU SHARE 1ST!", UiTheme.ACCENT_2, "Level on points and clean pulls"]
-		return ["YOU WIN!", UiTheme.ACCENT_2, ("by %d point%s" % [by, "" if by == 1 else "s"]) if by > 0 else "level on points, ahead on clean pulls"]
+			return ["YOU SHARE 1ST!", UiTheme.ACCENT_2, "Level on topples and clean pulls"]
+		return ["YOU WIN!", UiTheme.ACCENT_2, ("%s, %d fewer than anyone" % [_topples(int(me[5])), by]) if by > 0 else "Level on topples, ahead on clean pulls"]
 	return ["%s PLACE" % _ordinal(int(me[7])), PullHud.WOOD, _cap(_standing(me))]
 
 ## How close you are to the lead ("1 point behind Birch").
@@ -252,16 +252,19 @@ func _standing(me: Array) -> String:
 		return ""
 	var best: Array = []
 	for row: Array in results:
-		if int(row[0]) != int(me[0]) and (best.is_empty() or int(row[3]) > int(best[3])):
+		if int(row[0]) != int(me[0]) and (best.is_empty() or int(row[5]) < int(best[5])):
 			best = row
 	if best.is_empty():
 		return ""
-	var diff := int(best[3]) - int(me[3])
+	var diff := int(me[5]) - int(best[5])
 	if diff > 0:
-		return "%d point%s behind %s" % [diff, "" if diff == 1 else "s", str(best[1])]
+		return "%d topple%s more than %s" % [diff, "" if diff == 1 else "s", str(best[1])]
 	if diff == 0:
-		return "level with %s on points" % str(best[1])
-	return "you lead by %d" % -diff
+		return "level with %s on topples" % str(best[1])
+	return "you lead by %d topple%s" % [-diff, "" if diff == -1 else "s"]
+
+static func _topples(n: int) -> String:
+	return "no topples" if n == 0 else ("1 topple" if n == 1 else "%d topples" % n)
 
 static func _cap(t: String) -> String:
 	return t if t == "" else t[0].to_upper() + t.substr(1)
@@ -274,7 +277,7 @@ func order_rows() -> Array:
 	for id: int in order:
 		if roster.has(id):
 			var r: Dictionary = roster[id]
-			out.append([id, name_of(id), color_of(id), int(r.points), id == last_loser, is_human_here(id) and not hotseat()])
+			out.append([id, name_of(id), color_of(id), int(r.points), id == last_loser, is_human_here(id) and not hotseat(), int(r.falls)])
 	return out
 
 # --- Host hooks (PullServer) -------------------------------------------------------------
@@ -448,11 +451,18 @@ func _turn_events() -> void:
 
 # --- Frame -------------------------------------------------------------------------------
 
+var _seen_stage := -1
+
 func _process(delta: float) -> void:
 	_elapsed += delta
 	if Settings.quit_after > 0.0 and _elapsed >= Settings.quit_after:
 		_quit_summary()
 	phase_left = maxf(0.0, phase_left - delta)
+	# Once the next player takes hold, the last turn's callout gets out of the way.
+	var now_stage := view_stage() if phase == PullServer.Phase.TURN else -1
+	if now_stage == PullTurn.Stage.PULL and _seen_stage != PullTurn.Stage.PULL:
+		hud.cut_bigs(0.15)
+	_seen_stage = now_stage
 	if phase == PullServer.Phase.TURN and not clock_stopped:
 		clock = maxf(0.0, clock - delta)
 		var n := int(ceil(clock))

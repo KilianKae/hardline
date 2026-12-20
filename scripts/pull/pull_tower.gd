@@ -136,10 +136,27 @@ static func make_dims(p_seed: int, layers: int) -> PackedVector3Array:
 	return out
 
 ## The fresh tower: each layer sits on the tallest block of the layer below.
-static func initial_state(d: PackedVector3Array) -> PackedFloat32Array:
+## A fresh tower starts already played this many pulls: one block gone from
+## each of WORN low layers, all three stacked as a new top layer. It is
+## fragile from the first turn (the first topple came after 11-13 pulls on
+## a square tower). Picked from the block sizes, so every machine agrees.
+const WORN := 3
+
+static func initial_state(d: PackedVector3Array, worn := WORN) -> PackedFloat32Array:
 	var out := PackedFloat32Array()
 	var base := 0.0
 	var layers := d.size() / 3
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(d)
+	var pulled := {}
+	if worn > 0 and layers >= worn + 3:
+		var pool: Array = range(1, layers - 2)
+		for n in range(worn):
+			var li: int = pool.pop_at(rng.randi() % pool.size())
+			# The middle block: the layer still stands on both edges, so the
+			# start is taller and tippier, not a trap for the first player.
+			pulled[li * 3 + 1] = true
+	out.resize(d.size() * STRIDE)
 	for k in range(layers):
 		var top := base
 		for s in range(3):
@@ -147,10 +164,25 @@ static func initial_state(d: PackedVector3Array) -> PackedFloat32Array:
 			var off := float(s - 1) * SLOT
 			var pos := Vector3(0.0, base + d[i].y * 0.5, off) if k % 2 == 0 else Vector3(off, base + d[i].y * 0.5, 0.0)
 			var q := Quaternion.IDENTITY if k % 2 == 0 else Quaternion(Vector3.UP, PI * 0.5)
-			out.append_array([pos.x, pos.y, pos.z, q.x, q.y, q.z, q.w])
-			top = maxf(top, base + d[i].y)
+			_put(out, i, pos, q)
+			if not pulled.has(i):
+				top = maxf(top, base + d[i].y)
 		base = top + 0.0005
+	# The pulled blocks make the new top layer.
+	var s := 0
+	var k := layers
+	for i: int in pulled:
+		var off := float(s - 1) * SLOT
+		var pos := Vector3(0.0, base + d[i].y * 0.5, off) if k % 2 == 0 else Vector3(off, base + d[i].y * 0.5, 0.0)
+		_put(out, i, pos, Quaternion.IDENTITY if k % 2 == 0 else Quaternion(Vector3.UP, PI * 0.5))
+		s += 1
 	return out
+
+static func _put(out: PackedFloat32Array, i: int, p: Vector3, q: Quaternion) -> void:
+	var o := i * STRIDE
+	var v := [p.x, p.y, p.z, q.x, q.y, q.z, q.w]
+	for j in range(7):
+		out[o + j] = v[j]
 
 func build(p_seed: int, layers: int, look: Callable = Callable()) -> void:
 	seed_value = p_seed

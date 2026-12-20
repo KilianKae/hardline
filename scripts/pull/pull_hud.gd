@@ -35,8 +35,16 @@ func big(text: String, col: Color, life := 1.8, sub := "") -> void:
 
 func feed(text: String, col: Color) -> void:
 	_feed.append([text, col, now()])
-	if _feed.size() > 5:
+	# At most two lines at once: the newest replaces the oldest.
+	if _feed.size() > 2:
 		_feed.pop_front()
+
+## A new turn is starting: whatever callout is up goes within `left` s
+## (IT STANDS must not hang over the next player's pull).
+func cut_bigs(left := 0.35) -> void:
+	for b: Array in _bigs:
+		var age := now() - float(b[2])
+		b[3] = minf(float(b[3]), age + left)
 
 func show_results() -> void:
 	results_at = now()
@@ -106,6 +114,9 @@ class Canvas extends Control:
 		draw_string_outline(f, p, text, align, w, int(sz), maxi(2, int(sz * 0.14)), Color(0, 0, 0, 0.6))
 		draw_string(f, p, text, align, w, int(sz), col)
 
+	static func _tp(n: int) -> String:
+		return "no topples" if n == 0 else ("1 topple" if n == 1 else "%d topples" % n)
+
 	## Text with a thick, solid outline (callouts over the play field).
 	func _loud(p: Vector2, text: String, sz: float, col: Color, w: float, a := 1.0) -> void:
 		var f := UiTheme.display_font()
@@ -119,6 +130,9 @@ class Canvas extends Control:
 	func _order(g: Node, k: float) -> void:
 		var rows: Array = g.call("order_rows")
 		if rows.is_empty():
+			return
+		# The results table has the standings (and the podium is wider than the gap).
+		if int(g.get("phase")) == PullServer.Phase.RESULTS and not (g.get("results") as Array).is_empty():
 			return
 		var setup: Dictionary = g.get("setup")
 		var x := 22.0 * k
@@ -156,9 +170,14 @@ class Canvas extends Control:
 				tag = "NEXT"
 			if tag != "":
 				_text(Vector2(x + w - 58 * k, ty - 1 * k), tag, 12 * k, UiTheme.ACCENT_2 if dist == 1 or bool(row[5]) else UiTheme.MUTED, null, HORIZONTAL_ALIGNMENT_RIGHT, -1)
-			_text(Vector2(x + w - 14 * k, ty), "%d" % int(row[3]), 18 * k, PullHud.PINE, UiTheme.display_font(), HORIZONTAL_ALIGNMENT_RIGHT, -1)
-			if bool(row[4]):
-				_text(Vector2(x + w - 44 * k, ty), "✕", 15 * k, UiTheme.ACCENT, null, HORIZONTAL_ALIGNMENT_RIGHT, -1)
+			# Topples so far: a red ✕ each (fewest wins), a dash for none.
+			var tops := int(row[6])
+			if tops == 0:
+				_text(Vector2(x + w - 14 * k, ty), "–", 16 * k, UiTheme.MUTED, null, HORIZONTAL_ALIGNMENT_RIGHT, -1)
+			elif tops <= 3:
+				_text(Vector2(x + w - 14 * k, ty), "✕".repeat(tops), 15 * k, UiTheme.ACCENT, null, HORIZONTAL_ALIGNMENT_RIGHT, -1)
+			else:
+				_text(Vector2(x + w - 14 * k, ty), "✕%d" % tops, 15 * k, UiTheme.ACCENT, null, HORIZONTAL_ALIGNMENT_RIGHT, -1)
 			ty += 30 * k
 
 	## Top middle: whose turn, the clock; the lobby and build in between.
@@ -176,7 +195,7 @@ class Canvas extends Control:
 			PullServer.Phase.BUILD:
 				_panel(Rect2(c.x - 360 * k, 18 * k, 720 * k, 88 * k))
 				_text(Vector2(c.x - 400 * k, 54 * k), "STACKING A FRESH TOWER", 30 * k, PullHud.WOOD, UiTheme.display_font(), HORIZONTAL_ALIGNMENT_CENTER, 800 * k)
-				_text(Vector2(c.x - 400 * k, 84 * k), "Whoever topples it loses the round. Everyone else scores.", 17 * k, UiTheme.MUTED, null, HORIZONTAL_ALIGNMENT_CENTER, 800 * k)
+				_text(Vector2(c.x - 400 * k, 84 * k), "Topple it and that's one against you. Fewest topples wins.", 17 * k, UiTheme.MUTED, null, HORIZONTAL_ALIGNMENT_CENTER, 800 * k)
 			PullServer.Phase.TURN, PullServer.Phase.FALL:
 				var cur := int(g.get("current"))
 				var col: Color = g.call("color_of", cur)
@@ -351,19 +370,21 @@ class Canvas extends Control:
 			var pop := 1.0 + 0.35 * maxf(0.0, 1.0 - age * 5.0)
 			var col: Color = b[1]
 			# Left of the tower, under the order panel (8 rows end near 0.36).
-			var bx := 24 * k
-			var bw := 560 * k
+			# In the left margin, under the order panel, on a solid dark plate
+			# sized to the words (the forest behind is dark and busy). Left
+			# anchored, so it never reaches in over the tower.
+			var bx := 22 * k
 			var by := size.y * 0.5
-			# A solid dark plate under it: the forest behind is dark and busy.
+			var sz := 50 * k
 			var sub := str(b[4])
-			var tw := UiTheme.display_font().get_string_size(str(b[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, int(64 * k)).x
+			var tw := UiTheme.display_font().get_string_size(str(b[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, int(sz)).x
 			if sub != "":
-				tw = maxf(tw, UiTheme.bold_font().get_string_size(sub, HORIZONTAL_ALIGNMENT_LEFT, -1, int(20 * k)).x)
-			var pw := minf(bw, tw + 56 * k)
-			_panel(Rect2(bx + (bw - pw) * 0.5, by - 66 * k, pw, (96.0 if sub == "" else 126.0) * k), 0.9 * a)
-			_loud(Vector2(bx, by), str(b[0]), 64 * k * pop, col, bw, a)
+				tw = maxf(tw, UiTheme.bold_font().get_string_size(sub, HORIZONTAL_ALIGNMENT_LEFT, -1, int(18 * k)).x)
+			var pw := tw + 44 * k
+			_panel(Rect2(bx, by - 54 * k, pw, (78.0 if sub == "" else 104.0) * k), 0.9 * a)
+			_loud(Vector2(bx, by), str(b[0]), sz * pop, col, pw, a)
 			if sub != "":
-				_text(Vector2(bx, by + 38 * k), sub, 20 * k, Color(UiTheme.TEXT, a), null, HORIZONTAL_ALIGNMENT_CENTER, bw)
+				_text(Vector2(bx, by + 32 * k), sub, 18 * k, Color(UiTheme.TEXT, a), null, HORIZONTAL_ALIGNMENT_CENTER, pw)
 		hud._bigs = keep
 
 	func _feed(k: float) -> void:
@@ -402,7 +423,7 @@ class Canvas extends Control:
 		_loud(Vector2(size.x * 0.5 - w * 0.5, top + 78 * k), str(head[0]), 44 * k * pop, head[1], w, a)
 		_text(Vector2(size.x * 0.5 - w * 0.5, top + 110 * k), str(head[2]), 17 * k, Color(UiTheme.TEXT, a), null, HORIZONTAL_ALIGNMENT_CENTER, w)
 		var y := top + 152 * k
-		_text(Vector2(size.x * 0.5 + 80 * k, y - 4 * k), "POINTS", 12 * k, Color(UiTheme.MUTED, a), null, HORIZONTAL_ALIGNMENT_CENTER, 80 * k)
+		_text(Vector2(size.x * 0.5 + 80 * k, y - 4 * k), "TOPPLES", 12 * k, Color(UiTheme.MUTED, a), null, HORIZONTAL_ALIGNMENT_CENTER, 80 * k)
 		_text(Vector2(size.x * 0.5 + 170 * k, y - 4 * k), "PULLS", 12 * k, Color(UiTheme.MUTED, a), null, HORIZONTAL_ALIGNMENT_CENTER, 80 * k)
 		y += 22 * k
 		for row: Array in rows:
@@ -413,7 +434,7 @@ class Canvas extends Control:
 			if me:
 				draw_rect(Rect2(size.x * 0.5 - w * 0.5 + 12 * k, y - 24 * k, w - 24 * k, 32 * k), Color(UiTheme.ACCENT_2, 0.14 * a))
 			_text(Vector2(size.x * 0.5 - w * 0.5 + 62 * k, y), str(g.call("shown_name", int(row[0]), str(row[1]))) + ("   toppled it" if bool(row[8]) else ""), 18 * k, Color(UiTheme.ACCENT if bool(row[8]) else (UiTheme.ACCENT_2 if me else UiTheme.TEXT), a))
-			_text(Vector2(size.x * 0.5 + 80 * k, y), "%d" % int(row[3]), 20 * k, Color(PullHud.PINE, a), UiTheme.display_font(), HORIZONTAL_ALIGNMENT_CENTER, 80 * k)
+			_text(Vector2(size.x * 0.5 + 80 * k, y), "%d" % int(row[5]), 20 * k, Color(UiTheme.ACCENT if int(row[5]) > 0 else PullHud.PINE, a), UiTheme.display_font(), HORIZONTAL_ALIGNMENT_CENTER, 80 * k)
 			_text(Vector2(size.x * 0.5 + 170 * k, y), "%d" % int(row[4]), 18 * k, Color(UiTheme.TEXT, a), null, HORIZONTAL_ALIGNMENT_CENTER, 80 * k)
 			y += 34 * k
 		_text(Vector2(size.x * 0.5 - w * 0.5, top + hh - 16 * k), "Next round in %d  ·  ENTER / A to go on" % int(ceil(float(g.get("phase_left")))), 14 * k, Color(UiTheme.MUTED, a), null, HORIZONTAL_ALIGNMENT_CENTER, w)
@@ -442,10 +463,10 @@ class Canvas extends Control:
 			draw_rect(Rect2(x - 80 * k, base - hh, 160 * k, 6 * k), Color(col, a))
 			_text(Vector2(x - 80 * k, base - hh + 44 * k), "%d" % int(row[7]), 34 * k, Color(1, 1, 1, a), UiTheme.display_font(), HORIZONTAL_ALIGNMENT_CENTER, 160 * k)
 			_text(Vector2(x - 120 * k, base - hh - 40 * k), str(g.call("shown_name", int(row[0]), str(row[1]))), 22 * k, Color(col.lightened(0.3), a), null, HORIZONTAL_ALIGNMENT_CENTER, 240 * k)
-			_text(Vector2(x - 120 * k, base - hh - 16 * k), "%d pts · %d pulls" % [int(row[3]), int(row[4])], 14 * k, Color(UiTheme.TEXT, a), null, HORIZONTAL_ALIGNMENT_CENTER, 240 * k)
+			_text(Vector2(x - 120 * k, base - hh - 16 * k), "%s · %d pulls" % [_tp(int(row[5])), int(row[4])], 14 * k, Color(UiTheme.TEXT, a), null, HORIZONTAL_ALIGNMENT_CENTER, 240 * k)
 		var y := base + 34 * k
 		for i in range(3, rows.size()):
 			var row: Array = rows[i]
-			_text(Vector2(cx - 300 * k, y), "%d.  %s   %d pts" % [int(row[7]), str(g.call("shown_name", int(row[0]), str(row[1]))), int(row[3])], 16 * k, Color(UiTheme.MUTED, a), null, HORIZONTAL_ALIGNMENT_CENTER, 600 * k)
+			_text(Vector2(cx - 300 * k, y), "%d.  %s   %s" % [int(row[7]), str(g.call("shown_name", int(row[0]), str(row[1]))), _tp(int(row[5]))], 16 * k, Color(UiTheme.MUTED, a), null, HORIZONTAL_ALIGNMENT_CENTER, 600 * k)
 			y += 22 * k
 		_text(Vector2(cx - 380 * k, size.y * 0.92 - 18 * k), _final_footer(g), 14 * k, Color(UiTheme.MUTED, a), null, HORIZONTAL_ALIGNMENT_CENTER, 760 * k)
