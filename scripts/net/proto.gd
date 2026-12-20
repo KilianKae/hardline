@@ -296,6 +296,25 @@ const G_SETUP := 312   # [setup:Dictionary]  course, holes, hole no, roster with
 ## GolfPhysics.Ev at host time `time` (clients play it when their view gets there).
 const G_EVENT := 313   # [kind:int, id:int, arg:int, pos:Vector2, time:float]
 const G_RESULTS := 314 # [rows:Array]  [id, name, color, bot, total, to_par, sunk] in final order
+# Arcline artillery duel (320-339; scripts/artillery/). An Arcline host's
+# WELCOME state has game "artillery". The host owns turns and terrain: it
+# simulates each shot and sends its record (shell segments, timed blasts
+# with their circle cuts, damage, falls); every peer replays it.
+# Client -> host
+const A_AIM := 320     # [seq:int, angle:float, power:float, shell:int]  ~15 Hz on your turn
+const A_FIRE := 321    # [turn:int, angle:float, power:float, shell:int]  ArcSim.Shell
+const A_LOOK := 322    # [color:int]  colour wish (-1 any), right after the welcome
+# Host -> client
+const A_SETUP := 330   # [setup:Dictionary]  roster, round, wins to take, match
+const A_FLOW := 331    # [phase:int, left:float]  ArcServer.Phase and its seconds left
+## A new round: terrain (seed, style, width, tops), cannons, wind, turn order.
+const A_ROUND := 332   # [round:Dictionary]
+## Whose turn, the wind, seconds to fire, the host's terrain and cannon rows,
+## the sudden-death flood's surface (ArcSim.NO_TIDE: none yet).
+const A_TURN := 333    # [turn:int, seat:int, wind:float, left:float, tops:PackedFloat32Array, cannons:Array, tide:float]
+const A_AIMING := 334  # [seat:int, angle:float, power:float, shell:int]  the active cannon's aim, ~15 Hz
+const A_SHOT := 335    # [turn:int, record:Dictionary]  ArcSim.fire's record
+const A_RESULTS := 336 # [rows:Array]  [id, name, color, bot, wins, kills, damage] in final order
 
 const FROM_CLIENT := [HELLO, STATE, SHOT, THROW, BYE, PING, RELOAD, HIT,
 	VOTE, LOOK, EMOTE, R_STATE, R_GRAB, R_USE, R_HIT, R_VOTE, R_LOOK, R_HORN,
@@ -311,6 +330,7 @@ const FROM_CLIENT := [HELLO, STATE, SHOT, THROW, BYE, PING, RELOAD, HIT,
 	PR_PLAY, PR_GIVE, PR_LOOK, PR_READY, PR_TAUNT]
 	SU_INPUT, SU_LOOK]
 	G_SHOT, G_AIM, G_LOOK]
+	A_AIM, A_FIRE, A_LOOK]
 
 const SCHEMA := {
 	HELLO: [TYPE_INT, TYPE_STRING],
@@ -493,6 +513,16 @@ const SCHEMA := {
 	G_SETUP: [TYPE_DICTIONARY],
 	G_EVENT: [TYPE_INT, TYPE_INT, TYPE_INT, TYPE_VECTOR2, TYPE_FLOAT],
 	G_RESULTS: [TYPE_ARRAY],
+	A_AIM: [TYPE_INT, TYPE_FLOAT, TYPE_FLOAT, TYPE_INT],
+	A_FIRE: [TYPE_INT, TYPE_FLOAT, TYPE_FLOAT, TYPE_INT],
+	A_LOOK: [TYPE_INT],
+	A_SETUP: [TYPE_DICTIONARY],
+	A_FLOW: [TYPE_INT, TYPE_FLOAT],
+	A_ROUND: [TYPE_DICTIONARY],
+	A_TURN: [TYPE_INT, TYPE_INT, TYPE_FLOAT, TYPE_FLOAT, TYPE_PACKED_FLOAT32_ARRAY, TYPE_ARRAY, TYPE_FLOAT],
+	A_AIMING: [TYPE_INT, TYPE_FLOAT, TYPE_FLOAT, TYPE_INT],
+	A_SHOT: [TYPE_INT, TYPE_DICTIONARY],
+	A_RESULTS: [TYPE_ARRAY],
 }
 
 ## Snapshot player row: [id, pos, aim, weapon, flags, hp, armor]

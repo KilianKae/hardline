@@ -68,6 +68,11 @@ func _honest() -> Array:
 		out.append([P.SL_SLAP, 41, f])
 		out.append([P.SL_SYNC, f, 0.042])
 	out.append([P.SL_SLAP, 2147483647, 3.0])
+	# Arcline (artillery): aim reports, the shot, the colour wish.
+	for v: Variant in [0, 1, 2147483647, 4294967296]:
+		out.append([P.A_AIM, v, 47.5, 63.25, 2])
+		out.append([P.A_FIRE, v, 180.0, 100, 0])
+	out.append([P.A_LOOK, -1])
 	out.append([P.BYE])
 	out.append([P.PING])
 	# Party: a member's suggestion and ready flag.
