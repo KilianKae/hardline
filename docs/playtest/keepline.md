@@ -358,3 +358,68 @@ The path is:
 - The results buttons clicked with a mouse and a pad, in a real party.
 - Whether a 1.2 s solo warm-up is too short to find your keep on the very first game. The pace
   line and the YOU plate help; `KeepServer.WARMUP_SOLO` is the knob.
+
+## Audit 2 (main 5bad114): Keepline ranked last of 13
+
+### 1. Empty first 15 s → busy from second 1
+
+- A round now **opens with one spark per keep**.
+  - Each spark launches nearly straight at its own keep, 0.35 s apart (`KeepSim.OPENING_STAGGER`).
+  - In a quick game you go first (`first_at`).
+- With 2-3 keeps one more spark joins at 0:30 (`EXTRA_AT`). The old schedule was 2nd spark at
+  0:05, 3rd at 0:20, 4th at 0:40.
+- The pace moved forward to keep round length the same with more sparks:
+
+  | | before | now |
+  |---|---|---|
+  | hot | 0:35 | 0:25 |
+  | ward shrink | 1:05 | 0:55 |
+  | crumble | 1:40 | 1:35 |
+
+- Screenshots: 4 sparks in flight at 0:02, and the HUD says "sparks burn hot in 23".
+  - 0:02: `/private/tmp/claude-501/s/286317961315/scratchpad/r8/s_2.png`
+  - 0:18: `/private/tmp/claude-501/s/286317961315/scratchpad/r8/s_3.png`
+- First crumble try (crumble 1:20, shrink 0:50): the crumble decided 30-70 % of rounds, so I
+  moved it back to 1:35.
+
+`keep_balance` (20 rounds each), before → now:
+
+| | first brick | round mean | decided by the crumble |
+|---|---|---|---|
+| 2 keeps easy / normal / hard | (was 8-30 s) → 3 / 12 / 37 s | 69 / 67 / 78 s | 5 / 5 / 15 % |
+| 3 keeps easy / normal / hard | → 3 / 6 / 12 s | 70 / 73 / 77 s | 0 / 10 / 10 % |
+| 4 keeps easy / normal / hard | → 3 / 4 / 6 s | 75 / 76 / 88 s | 10 / 5 / 20 % |
+
+Skill still decides:
+- hard vs 3 easy: 18/20 wins;
+- hard vs 3 normal: 10/20 (even odds 5);
+- normal vs easy 1v1: 20/20.
+
+`keep_human_test` (8 rounds each):
+
+| | vs easy | vs normal | vs hard |
+|---|---|---|---|
+| novice keys | 8/8 | 4/8 | 1/8 |
+| casual keys | 7/8 | 5/8 | 3/8 |
+| expert keys | 7/8 | 6/8 | 3/8 |
+| casual pad | 7/8 | 7/8 | 5/8 |
+
+- Against 3 bots: novice wins 6/8 vs easy, 4/8 vs normal (even odds 2).
+- Human rounds last 59-97 s.
+- First touch is still 6.4 s after the scene opens.
+
+`keep_sim_test`'s tunnelling check now runs just before the shrink (it had pinned 90 s, which
+is now past it).
+
+### 2. Power-up orb had only an icon
+
+- The HUD writes the name in its colour under the orb, plus what it does: "a longer ward for
+  10 s" or "4 bricks back", then ": send a spark through it".
+- It blinks with the orb in its last 3 s.
+- Screenshot: `/private/tmp/claude-501/s/286317961315/scratchpad/r9/o_2.png`.
+
+### 3. Name plates on the keeps
+
+- The top and bottom plates now start past the outer brick ring's reach, not at a fixed +40 px.
+- In the screenshots they no longer touch the bricks. The left and right plates were already
+  clear.

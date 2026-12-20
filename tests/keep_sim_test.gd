@@ -70,7 +70,7 @@ func _no_tunnel() -> void:
 		sim.powerups = false
 		sim.start_round([0, 2])
 		sim.balls.clear()
-		sim.time = 90.0  # near top speed, before the wards shrink
+		sim.time = KeepSim.SHRINK_AT - 1.0  # before the wards shrink (the shot is at top speed anyway)
 		sim.running = true
 		var s := sim.seats[0]
 		s.off = lerpf(-sim.off_limit(0), sim.off_limit(0), (k % 7) / 6.0)
@@ -88,7 +88,7 @@ func _no_tunnel() -> void:
 		var behind := false
 		for f in range(90):
 			sim._multi_done = 99  # no extra sparks
-			sim.time = 90.0
+			sim.time = KeepSim.SHRINK_AT - 1.0
 			sim.step(DT)
 			if b.pos.length() < KeepSim.WARD_R - KeepSim.WARD_T:
 				behind = true

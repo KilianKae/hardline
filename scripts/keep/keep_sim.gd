@@ -41,17 +41,17 @@ const MAX_SPEED_MUL := 1.85
 const RELEASE_BOOST := 1.18
 ## Max deflection off the ward's normal at its very end.
 const DEFLECT := deg_to_rad(58.0)
-## A second spark joins almost at once (one spark alone in the courtyard
-## is dull), a third a little later.
-const MULTI_AT := [5.0, 20.0]
-## A round that starts with three or four keeps gets a fourth spark here.
-const MULTI_BIG_AT := 40.0
+## A round opens with one spark per keep, each flying at its own keep (busy
+## from the first second). With two or three keeps one more joins here.
+const EXTRA_AT := 30.0
+## Seconds between the opening sparks' launches.
+const OPENING_STAGGER := 0.35
 ## From here every spark burns hot: it breaks through one brick a pass
 ## (a miss costs two), so long rounds end on play, not on the clock.
-const HOT_AT := 35.0
-const CRUMBLE_AT := 100.0
+const HOT_AT := 25.0
+const CRUMBLE_AT := 95.0
 const CRUMBLE_EVERY := 1.1
-const SHRINK_AT := 65.0
+const SHRINK_AT := 55.0
 const SHRINK_RATE := 0.02
 const SHRINK_MIN := 0.45
 ## A round that somehow outlives this ends on bricks left.
@@ -162,7 +162,7 @@ var _outs := 0
 var _crumble_in := 0.0
 var _power_in := POWER_FIRST
 var _multi_done := 0
-## When the extra sparks join this round (MULTI_AT, plus one more for 3-4 keeps).
+## When extra sparks join this round (EXTRA_AT with two or three keeps).
 var _multi_at: Array = []
 
 func _init(seed_value := 0) -> void:
@@ -284,11 +284,13 @@ static func in_sector(c: Vector2, r0: float, r1: float, a0: float, a1: float, p:
 
 # --- Round ------------------------------------------------------------------------
 
-## The round's first spark flies at this seat's keep (-1: any keep). The
-## host sets it to the solo player in a quick game, so the action starts
-## at you.
+## The opening sparks go one to each keep, this seat's first (-1: any
+## order). The host sets it to the solo player in a quick game.
 var first_at := -1
 var _launches := 0
+## The round's opening: the keep each opening spark flies at, in order.
+var _opening: Array = []
+var _start_sparks := 1
 
 ## A fresh round: full keeps for the active seats, wards in the middle.
 func start_round(active: Array) -> void:
@@ -300,9 +302,17 @@ func start_round(active: Array) -> void:
 	_outs = 0
 	_next_ball = 1
 	_multi_done = 0
-	_multi_at = MULTI_AT.duplicate()
-	if active.size() >= 3:
-		_multi_at.append(MULTI_BIG_AT)
+	_multi_at = [EXTRA_AT] if active.size() < SEATS else []
+	_start_sparks = maxi(1, active.size())
+	_opening = active.duplicate()
+	for i in range(_opening.size() - 1, 0, -1):
+		var j := rng.randi() % (i + 1)
+		var tmp: int = _opening[i]
+		_opening[i] = _opening[j]
+		_opening[j] = tmp
+	if first_at in _opening:
+		_opening.erase(first_at)
+		_opening.push_front(first_at)
 	_crumble_in = 0.0
 	_power_in = POWER_FIRST
 	orb_kind = -1
@@ -325,7 +335,8 @@ func start_round(active: Array) -> void:
 		s.hits = 0
 		s.smashed = 0
 		s.kos = 0
-	_spawn_ball(SPAWN_DELAY)
+	for i in range(_start_sparks):
+		_spawn_ball(SPAWN_DELAY + i * OPENING_STAGGER)
 
 func _spawn_ball(wait: float) -> Ball:
 	var b := Ball.new()
@@ -342,14 +353,18 @@ func _launch(b: Ball) -> void:
 		if s.alive:
 			targets.append(s.index)
 	var aim := Vector2(1, 0)
-	var first := _launches == 0 and first_at in targets
+	# An opening spark flies nearly straight at its own keep: everyone gets
+	# an easy first touch at once.
+	var opening := _launches < _opening.size() and int(_opening[_launches]) in targets
+	var t := -1
+	if opening:
+		t = _opening[_launches]
+	elif not targets.is_empty():
+		t = targets[rng.randi() % targets.size()]
 	_launches += 1
-	if not targets.is_empty():
-		var t: int = first_at if first else targets[rng.randi() % targets.size()]
+	if t >= 0:
 		aim = (heart_pos(t) - b.pos).normalized()
-	# The first spark at the solo player comes nearly straight, at the
-	# ward's middle: an easy first touch.
-	aim = aim.rotated(rng.randf_range(-0.12, 0.12) if first else rng.randf_range(-0.42, 0.42))
+	aim = aim.rotated(rng.randf_range(-0.12, 0.12) if opening else rng.randf_range(-0.42, 0.42))
 	b.vel = aim * speed()
 	b.last = -1
 	b.pierce = 1 if hot() else 0
@@ -449,7 +464,7 @@ func _late_catch() -> void:
 func _pace(dt: float) -> void:
 	while _multi_done < _multi_at.size() and time >= float(_multi_at[_multi_done]):
 		_multi_done += 1
-		_event(Ev.MULTI, -1, _multi_done + 1, Vector2(SIZE, SIZE) * 0.5)
+		_event(Ev.MULTI, -1, want_balls(), Vector2(SIZE, SIZE) * 0.5)
 	if time >= HOT_AT and time - dt < HOT_AT:
 		_event(Ev.HOT, -1, 0, Vector2(SIZE, SIZE) * 0.5)
 	if time >= SHRINK_AT and time - dt < SHRINK_AT:
@@ -483,7 +498,7 @@ func _pace(dt: float) -> void:
 				_knock_out(s.index, -1)
 
 func want_balls() -> int:
-	return 1 + _multi_done
+	return _start_sparks + _multi_done
 
 func _keep_ball_count() -> void:
 	var n := 0

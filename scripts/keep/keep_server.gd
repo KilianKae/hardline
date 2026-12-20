@@ -475,9 +475,9 @@ func _start_round() -> void:
 		if seat_ids[i] != 0:
 			active.append(i)
 	sim.powerups = powerups
+	sim.first_at = _solo_seat() if quick else -1
 	sim.start_round(active)
 	sim.running = false
-	sim.first_at = _solo_seat() if quick else -1
 	for seat: int in ai:
 		ai[seat] = KeepBot.new(seat, bot_skill(), _rng.randi())
 	phase = Phase.COUNTDOWN

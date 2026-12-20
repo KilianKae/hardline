@@ -289,6 +289,7 @@ class HudCanvas extends Control:
 		var sz := size
 		_draw_clock(k)
 		_draw_plates(k, sz)
+		_draw_orb_label(k)
 		_draw_feed(sz)
 		_draw_controls(k, sz)
 		_draw_bigs(k, sz)
@@ -317,14 +318,13 @@ class HudCanvas extends Control:
 				_text(next, Vector2(124, 100), 13, UiTheme.ACCENT_2, false, HORIZONTAL_ALIGNMENT_LEFT, 140)
 
 	func _next_pace(k: Node, t: float) -> String:
-		var steps := [[KeepSim.MULTI_AT[0], "2nd spark"], [KeepSim.MULTI_AT[1], "3rd spark"],
-			[KeepSim.HOT_AT, "sparks burn hot"]]
+		var steps := [[KeepSim.HOT_AT, "sparks burn hot"]]
 		var active := 0
 		for row: Array in k.view.seats:
 			if int(row[2]) & KeepServer.S_ACTIVE != 0:
 				active += 1
-		if active >= 3:
-			steps.append([KeepSim.MULTI_BIG_AT, "4th spark"])
+		if active < KeepSim.SEATS:
+			steps.append([KeepSim.EXTRA_AT, "%s spark" % ["", "", "2nd", "3rd", "4th"][clampi(active + 1, 0, 4)]])
 		steps.append([KeepSim.SHRINK_AT, "wards shrink"])
 		steps.append([KeepSim.CRUMBLE_AT, "keeps crumble"])
 		for s: Array in steps:
@@ -333,6 +333,20 @@ class HudCanvas extends Control:
 		return "sudden death"
 
 	## A plate beside each keep: name, round wins, YOU / P2..., OUT.
+	## What the orb gives, under it: newcomers can't read the icon alone.
+	func _draw_orb_label(k: Node) -> void:
+		var orb: Array = k.view.orb
+		var kind := int(orb[0])
+		if kind < 0 or k.phase != KeepServer.Phase.PLAY:
+			return
+		if float(orb[2]) < 3.0 and fmod(hud._t, 0.3) < 0.12:
+			return
+		var col: Color = KeepView.ORB_COLORS[kind % KeepView.ORB_COLORS.size()]
+		var at: Vector2 = k.to_screen(orb[1])
+		_text(KeepSim.POWER_NAMES[kind % 2], at + Vector2(-100, 36), 15, col, true, HORIZONTAL_ALIGNMENT_CENTER, 200.0, 5)
+		var what := "a longer ward for %d s" % int(KeepSim.WIDE_TIME) if kind == KeepSim.Power.WIDE else "%d bricks back" % KeepSim.MEND_BRICKS
+		_text(what + ": send a spark through it", at + Vector2(-140, 52), 12, Color(1, 1, 1, 0.75), false, HORIZONTAL_ALIGNMENT_CENTER, 280.0, 4)
+
 	func _draw_plates(k: Node, sz: Vector2) -> void:
 		var center := sz * 0.5
 		for seat in range(KeepSim.SEATS):
@@ -355,8 +369,11 @@ class HudCanvas extends Control:
 				pos.x += 12.0 * signf(out.x) + (0.0 if out.x > 0 else -w)
 				pos.y -= h * 0.5
 			else:
-				pos.x += 40.0
-				pos.y += -h * 0.5 if out.y > 0 else -h * 0.5
+				# Top and bottom keeps: clear of the brick rows that run down
+				# the courtyard's edges from the tip.
+				var reach: float = (k.to_screen(KeepSim.corner(seat) + Vector2.from_angle(KeepSim.base_angle(seat)) * float(KeepSim.RINGS[2][1])) - corner).length()
+				pos.x += reach * 0.72 + 18.0
+				pos.y += -h * 0.5
 			pos.x = clampf(pos.x, 8.0, sz.x - w - 8.0)
 			pos.y = clampf(pos.y, 8.0, sz.y - h - 8.0)
 			var r := Rect2(pos, Vector2(w, h))

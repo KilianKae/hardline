@@ -299,7 +299,7 @@ func _build_home() -> Control:
 		"Hold CATCH (Space / A) as a spark arrives to grab it. Steer to aim, let go to fire a power shot.",
 		"A spark that slips past your ward smashes a brick and flies back out. Clear a path through all three walls to reach the heart.",
 		"The orb in the middle goes to the last ward that touched the spark flying through it: Wide Ward or Mend.",
-		"From 0:35 the sparks burn hot: each one smashes straight through a brick. A plate that flashes BREACH is one hit from losing its heart.",
+		"Every keep gets a spark at once. From 0:25 the sparks burn hot: each one smashes straight through a brick. A plate that flashes BREACH is one hit from losing its heart.",
 		"A caught spark leaves as a power shot: faster, and it breaks through the first brick it meets.",
 	]
 	var tip := UiTheme.label("TIP  ·  " + str(tips[randi() % tips.size()]), 14, Color("#9aa3b3"))
