@@ -1042,7 +1042,8 @@ copies no existing machine's art or layouts.
 - **Room:** your machine is in the middle with the other players' machines beside you, each in
   its player's colour with their name on the marquee. Your ball wears a ring in your colour. Three camera views (C): standing at the
   machine (the playfield fills the screen's height), close on the playfield, or the whole arcade.
-  The key hints step aside after 20 s of play. When you are out, in practice or on the
+  The key hints step aside after 20 s of play. Callouts and toasts sit in the dark area left of
+  the playfield, banners and the feed in the area right of it, so nothing covers the board. When you are out, in practice or on the
   results screen, Q/E walk over to watch another machine.
 - **Bots:** two by default so a solo player has rivals (0-7 in SETUP). QUICK PLAY's own
   arcade starts them on easy and adapts after each round you play alone with them
