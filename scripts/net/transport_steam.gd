@@ -37,6 +37,14 @@ var label := "STEAM"
 var is_host := false
 var peers := {}
 var pending_sessions := {}
+## The lobby this transport asked to create or join, still on its way.
+var _creating := false
+var _joining := 0
+## Lobbies asked for by a transport that closed before they arrived (a host
+## that left within a second, an invite accepted while joining): left on
+## arrival, so they neither reach the next transport nor keep us in them.
+static var _stray_creates := 0
+static var _stray_joins := {}
 
 ## The GodotSteam singleton, initialized once per launch; null without the
 ## extension, without a running Steam client, or headless.
@@ -59,6 +67,12 @@ static func api() -> Object:
 static func available() -> bool:
 	return api() != null
 
+## The Steam overlay is up (its invite dialog does nothing without it: games
+## started outside Steam, some Macs).
+static func overlay_enabled() -> bool:
+	var s := api()
+	return s != null and s.has_method("isOverlayEnabled") and bool(s.call("isOverlayEnabled"))
+
 static func persona_name() -> String:
 	var s := api()
 	return str(s.call("getPersonaName")) if s != null else ""
@@ -79,6 +93,7 @@ func host() -> Error:
 		return ERR_UNAVAILABLE
 	is_host = true
 	host_id = local_id
+	_creating = true
 	steam.call("createLobby", LOBBY_FRIENDS_ONLY, MAX_MEMBERS)
 	return OK
 
@@ -86,6 +101,7 @@ func join(lobby: int) -> Error:
 	if steam == null:
 		return ERR_UNAVAILABLE
 	is_host = false
+	_joining = lobby
 	steam.call("joinLobby", lobby)
 	return OK
 
@@ -182,6 +198,14 @@ static func launch_lobby() -> int:
 	return 0
 
 func _on_lobby_created(result: int, lobby: int) -> void:
+	if _stray_creates > 0:
+		_stray_creates -= 1
+		if result == 1:
+			steam.call("leaveLobby", lobby)
+		return
+	if not is_host or not _creating:
+		return
+	_creating = false
 	if result != 1:
 		failed.emit("Steam could not create a lobby (%d)" % result)
 		return
@@ -195,8 +219,15 @@ func _on_lobby_created(result: int, lobby: int) -> void:
 	lobby_ready.emit(lobby)
 
 func _on_lobby_joined(lobby: int, _permissions: int, _locked: bool, response: int) -> void:
-	if is_host:
+	if _stray_joins.has(lobby) and lobby != _joining:
+		_stray_joins.erase(lobby)
+		if response == ENTER_SUCCESS:
+			steam.call("leaveLobby", lobby)
 		return
+	_stray_joins.erase(lobby)
+	if is_host or lobby != _joining:
+		return
+	_joining = 0
 	if response != ENTER_SUCCESS:
 		failed.emit("Could not join the lobby (%d)" % response)
 		return
@@ -292,6 +323,10 @@ func close() -> void:
 	if lobby_id != 0:
 		steam.call("leaveLobby", lobby_id)
 		lobby_id = 0
+	if _creating:
+		_stray_creates += 1
+	if _joining != 0:
+		_stray_joins[_joining] = true
 	steam.call("setRichPresence", "status", "")
 	steam.call("setRichPresence", "connect", "")
 	steam.disconnect("lobby_created", _on_lobby_created)

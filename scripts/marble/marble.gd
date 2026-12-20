@@ -593,7 +593,7 @@ func _reconcile(row: Array) -> void:
 			_offset = Vector3.ZERO
 
 func _grid_slot(id: int) -> int:
-	var grid: PackedInt32Array = setup.get("grid", PackedInt32Array())
+	var grid: PackedInt64Array = setup.get("grid", PackedInt64Array())
 	var i := grid.find(id)
 	return maxi(0, i)
 
@@ -619,7 +619,7 @@ func _on_setup(s: Dictionary) -> void:
 		lv.reset_course()
 		if lv.camera != null:
 			lv.camera.snap()
-	var grid: PackedInt32Array = s.get("grid", PackedInt32Array())
+	var grid: PackedInt64Array = s.get("grid", PackedInt64Array())
 	places = {}
 	for i in range(grid.size()):
 		places[grid[i]] = i + 1

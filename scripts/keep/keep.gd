@@ -22,7 +22,7 @@ var hud: KeepHud
 var locals: Array[KeepLocal] = []
 ## id -> {name, color, bot, wins, seat}
 var roster := {}
-var seat_ids := PackedInt32Array([0, 0, 0, 0])
+var seat_ids := PackedInt64Array([0, 0, 0, 0])
 var phase := KeepServer.Phase.WARMUP
 var phase_left := 0.0
 var round := 0
@@ -325,7 +325,7 @@ func _on_setup(s: Dictionary) -> void:
 		roster[id] = {"name": str(row[1]), "color": int(row[2]), "bot": bool(row[3]), "wins": int(row[4]), "seat": int(row[5])}
 		if not had.has(id) and not bool(row[3]) and id != Net.local_id and not had.is_empty():
 			hud.feed("%s joined" % str(row[1]), Player.COLORS[clampi(int(row[2]), 0, 7)])
-	var seats: PackedInt32Array = s.get("seats", PackedInt32Array([0, 0, 0, 0]))
+	var seats: PackedInt64Array = s.get("seats", PackedInt64Array([0, 0, 0, 0]))
 	if seats.size() == 4:
 		seat_ids = seats
 	round = int(s.get("round", round))
