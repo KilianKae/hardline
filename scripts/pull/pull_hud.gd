@@ -367,7 +367,7 @@ class Canvas extends Control:
 			keep.append(b)
 			# Snap in, stay solid, and fade only in the last 0.2 s.
 			var a := clampf(minf(age * 8.0, (float(b[3]) - age) * 5.0), 0.0, 1.0)
-			var pop := 1.0 + 0.35 * maxf(0.0, 1.0 - age * 5.0)
+			var pop := 1.0 + 0.15 * maxf(0.0, 1.0 - age * 5.0)
 			var col: Color = b[1]
 			# Left of the tower, under the order panel (8 rows end near 0.36).
 			# In the left margin, under the order panel, on a solid dark plate
@@ -375,14 +375,15 @@ class Canvas extends Control:
 			# anchored, so it never reaches in over the tower.
 			var bx := 22 * k
 			var by := size.y * 0.5
-			var sz := 50 * k
+			# Sized with the pop, so the plate always holds the whole word.
+			var sz := 50 * k * pop
 			var sub := str(b[4])
 			var tw := UiTheme.display_font().get_string_size(str(b[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, int(sz)).x
 			if sub != "":
 				tw = maxf(tw, UiTheme.bold_font().get_string_size(sub, HORIZONTAL_ALIGNMENT_LEFT, -1, int(18 * k)).x)
 			var pw := tw + 44 * k
 			_panel(Rect2(bx, by - 54 * k, pw, (78.0 if sub == "" else 104.0) * k), 0.9 * a)
-			_loud(Vector2(bx, by), str(b[0]), sz * pop, col, pw, a)
+			_loud(Vector2(bx, by), str(b[0]), sz, col, pw, a)
 			if sub != "":
 				_text(Vector2(bx, by + 32 * k), sub, 18 * k, Color(UiTheme.TEXT, a), null, HORIZONTAL_ALIGNMENT_CENTER, pw)
 		hud._bigs = keep

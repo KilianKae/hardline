@@ -316,8 +316,8 @@ func _fell(cause: int, block: int) -> void:
 		else:
 			r.points += 1
 	var who: Rec = players.get(current)
-	print("[pull-host] round %d: %s %s after %d turns" % [int(setup.round), who.name if who != null else "?",
-		"toppled the tower" if cause == CAUSE_FELL else "ran out of time", _turns_this_round])
+	print("[pull-host] round %d: %s %s after %d turns (%.0f s in)" % [int(setup.round), who.name if who != null else "?",
+		"toppled the tower" if cause == CAUSE_FELL else "ran out of time", _turns_this_round, Time.get_ticks_msec() / 1000.0])
 	Net.broadcast([Proto.P_FELL, turn_no, current, cause, block])
 	_send_flow()
 
