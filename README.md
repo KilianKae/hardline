@@ -1919,10 +1919,11 @@ its menu has a way back (**◂ HARDLINE**).
   - a **field**: ice (a band, the rim, spokes, patches or the core) or a ring of bumpers;
   - a **crumble pattern**, a **theme** (ten palettes), and a name and one-line blurb that show in the
     countdown ("Ember Clover", "Night Halo: bumpers round the field, a hole in the middle, whole
-    rings drop at once.").
+    rings drop at once."). Ice still grips a little (`SumoPhysics.ICE_GRIP`), so an ice round
+  isn't over in a few knocks.
 
   Each plan is then checked, and rejected and drawn again (up to 24 times) if:
-  - the ring is too small, or more than 38% of it is ice;
+  - the ring is too small, or more than 28% of it is ice;
   - the bar tips or the turntable's rim are too fast to read;
   - a bumper is off the floor or too near the edge;
   - nothing is left to stand on near the end;
@@ -1940,9 +1941,16 @@ its menu has a way back (**◂ HARDLINE**).
 - **Match:** a warm-up where friends drop in (falling just puts you back), a 3-2-1 countdown, then
   rounds; first to 3, 5 or 7 round wins. A knock that sends someone off within 3 s is your
   knockout. The results podium shows rounds, knockouts and falls, and the rematch starts by
-  itself (Enter starts it now). The menu keeps your rounds, matches and knockouts
+  itself (Enter starts it now). In a party, the host's podium has **REMATCH** and **BACK TO THE
+  PARTY** (everyone goes back to the party view). Each marble has a dark rim, so it reads on
+  every theme's floor. The menu keeps your rounds, matches and knockouts
   (`user://sumo_records.cfg`).
-- **Bots** fill every empty seat by default (or 0-7, at three skills; alone with none, you get one
+- **QUICK PLAY** uses `SkillLadder`: a newcomer starts against two rookies (a softer tier than
+  easy) in a short match (first to 3). Win a match and the bots step up (three easy bots, then
+  five normal ones); lose two in a row and they step down. The menu shows the level ("vs EASY
+  BOTS"). Custom games, LAN games with other people and parties keep the chosen level. The rungs
+  are `SumoConfig.QUICK_LADDER`.
+- **Bots** in custom games fill every empty seat by default (or 0-7, at three skills; alone with none, you get one
   until a friend joins). They react a beat late, like a person: easy 0.55 s, normal 0.28 s,
   hard 0.15 s. They get on the inside of a
   rival and push outward, dash when lined up, keep a margin from the edge (and from crumbling

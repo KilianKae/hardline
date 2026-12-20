@@ -77,6 +77,18 @@ var _mats := {}
 var _env: WorldEnvironment
 var _sun: DirectionalLight3D
 var _t := 0.0
+## The edge lip: a thin strip along every tile side that faces the drop (no
+## neighbour, or one that has gone), light on dark floors and dark on light
+## ones, so the edge reads on every theme (Lava's brown on red, Teal's mint
+## on teal). It moves in as the ring crumbles.
+const LIP_WIDTH := 0.11
+const LIP_LIGHT := Color("#fff1d8")
+const LIP_DARK := Color("#17191f")
+const SIDES: Array[Vector2i] = [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
+var _cell := {}
+var _lips: Array = []
+var _gone: PackedByteArray
+var _gone_n := -1
 
 func setup(a: SumoArena) -> SumoView:
 	arena = a
@@ -105,6 +117,7 @@ func _ready() -> void:
 		mi.material_override = _tile_mat(tile)
 		add_child(mi)
 		_tiles.append(mi)
+	_build_lips()
 	# Bumpers in the accent, unless that is as pale as the floor (lotus).
 	var bump_col := Color(theme_d.accent)
 	if absf(bump_col.get_luminance() - Color(theme_d.floor).get_luminance()) < 0.3:
@@ -162,10 +175,58 @@ func _ready() -> void:
 	_build_rocks()
 	update_clock(0.0, 0.0)
 
+func _build_lips() -> void:
+	var dark_floor := Color(theme_d.floor).get_luminance() < 0.45
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_color = LIP_LIGHT if dark_floor else LIP_DARK
+	var strip := BoxMesh.new()
+	var side := SumoArena.TILE - 0.07
+	strip.size = Vector3(side, 0.05, LIP_WIDTH)
+	var y := MarbleCourse.THICK * 0.5 - 0.02
+	var half := side * 0.5 - LIP_WIDTH * 0.5
+	_gone.resize(arena.tiles.size())
+	for k in range(arena.tiles.size()):
+		var tile: SumoArena.Tile = arena.tiles[k]
+		_cell[Vector2i(tile.i, tile.j)] = k
+		var four: Array[MeshInstance3D] = []
+		for d in SIDES:
+			var lip := MeshInstance3D.new()
+			lip.mesh = strip
+			lip.material_override = m
+			lip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			lip.position = Vector3(d.x * half, y, d.y * half)
+			if d.x != 0:
+				lip.rotation.y = PI * 0.5
+			lip.visible = false
+			_tiles[k].add_child(lip)
+			four.append(lip)
+		_lips.append(four)
+
+## Shows the lips on every side that faces the drop (run when a tile goes).
+func _update_lips() -> void:
+	var n := 0
+	for k in range(arena.tiles.size()):
+		var tile: SumoArena.Tile = arena.tiles[k]
+		var g := 1 if tile.box.center.y < tile.rest.y - 0.3 else 0
+		_gone[k] = g
+		n += g
+	if n == _gone_n:
+		return
+	_gone_n = n
+	for k in range(arena.tiles.size()):
+		var tile: SumoArena.Tile = arena.tiles[k]
+		var four: Array = _lips[k]
+		for s in range(4):
+			var at := Vector2i(tile.i, tile.j) + SIDES[s]
+			var other: int = _cell.get(at, -1)
+			(four[s] as MeshInstance3D).visible = _gone[k] == 0 and (other < 0 or _gone[other] == 1)
+
 ## Moves everything to arena time t (seconds); dt for the wobble.
 func update_clock(t: float, dt: float) -> void:
 	_t += dt
 	arena.update(t)
+	_update_lips()
 	for i in range(_tiles.size()):
 		var tile: SumoArena.Tile = arena.tiles[i]
 		var mi := _tiles[i]
@@ -405,19 +466,19 @@ func _build_rocks() -> void:
 	sea.position = Vector3(0, -34, 0)
 	add_child(sea)
 	_sea = sea
-	# The ring's own rock under the middle, and stray ones far below.
-	var core := MeshInstance3D.new()
-	var cm := CylinderMesh.new()
-	cm.top_radius = clampf(arena.ring_r * 0.35, 3.0, 4.6)
-	cm.bottom_radius = 0.4
-	cm.height = 9.0
-	cm.radial_segments = 9
-	core.mesh = cm
-	core.material_override = mat
-	core.position = Vector3(0, -7.5, 0)
-	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	# (Not under a hole: it would read as floor.)
+	# The ring's own rock under the middle (not under a hole: it would read
+	# as floor; and built only when used, or it leaks), and stray ones far below.
 	if arena.hole_r <= 0.0:
+		var core := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = clampf(arena.ring_r * 0.35, 3.0, 4.6)
+		cm.bottom_radius = 0.4
+		cm.height = 9.0
+		cm.radial_segments = 9
+		core.mesh = cm
+		core.material_override = mat
+		core.position = Vector3(0, -7.5, 0)
+		core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(core)
 	for i in range(14):
 		var mi := MeshInstance3D.new()

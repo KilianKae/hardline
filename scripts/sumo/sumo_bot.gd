@@ -12,18 +12,25 @@ extends RefCounted
 ## Harder bots look further ahead, keep a wider margin from the edge, aim
 ## better, dash more readily and sidestep incoming dashes.
 
-const SKILL_SPEED := [5.4, 8.0, 9.4]
-const SKILL_MARGIN := [0.9, 1.5, 2.0]
-const SKILL_LOOK := [0.35, 0.5, 0.62]
-const SKILL_GAIN := [2.0, 2.6, 3.2]
+## Skills: 0 easy, 1 normal, 2 hard, and 3 ROOKIE, below easy: only quick
+## play's first rung uses it (SumoConfig.QUICK_LADDER), so a newcomer's first
+## matches are winnable.
+const ROOKIE := 3
+const SKILL_SPEED := [5.4, 8.0, 9.4, 4.6]
+const SKILL_MARGIN := [0.9, 1.5, 2.0, 1.3]
+const SKILL_LOOK := [0.35, 0.5, 0.62, 0.35]
+const SKILL_GAIN := [2.0, 2.6, 3.2, 1.7]
 ## Seconds of patience after the dash is ready before it may be used again (min, max).
-const SKILL_PATIENCE := [[1.5, 4.0], [0.8, 2.6], [0.4, 1.6]]
-const SKILL_DODGE := [0.0, 0.4, 0.8]
-const SKILL_THINK := [0.4, 0.22, 0.1]
-const SKILL_AIM := [0.55, 0.2, 0.06]
+const SKILL_PATIENCE := [[1.5, 4.0], [0.8, 2.6], [0.4, 1.6], [2.5, 5.0]]
+const SKILL_DODGE := [0.0, 0.4, 0.8, 0.0]
+const SKILL_THINK := [0.4, 0.22, 0.1, 0.5]
+const SKILL_AIM := [0.55, 0.2, 0.06, 0.7]
 ## How late a bot sees its rivals (s): a person's reaction time, so bots
 ## can't answer a dash the instant it starts.
-const SKILL_LAG := [0.55, 0.28, 0.15]
+const SKILL_LAG := [0.55, 0.28, 0.15, 0.75]
+## How far ahead a bot reads the crumble's warning (share of the ring's warn
+## time): a rookie notices a tile going late, like a newcomer.
+const SKILL_FLOOR := [0.8, 0.8, 0.8, 0.1]
 ## Brake from full speed takes about this many metres per (m/s)^2.
 const BRAKE := 1.0 / (2.0 * 21.0)
 
@@ -51,7 +58,7 @@ var _flip := 0.0
 var lag := -1.0
 
 func _init(p_skill := 1, seed_value := 0) -> void:
-	skill = clampi(p_skill, 0, 2)
+	skill = clampi(p_skill, 0, ROOKIE)
 	_rng.seed = seed_value if seed_value != 0 else randi()
 	if _rng.randf() < 0.45:
 		reach = _rng.randf_range(4.0, 6.0)
@@ -93,7 +100,7 @@ func think(me: SumoPhysics.SumoState, arena: SumoArena, rivals: Dictionary, t: f
 	# Danger: where we stop if we brake now, and where we'll be in a moment.
 	var stop_at := p + (v.normalized() * (speed * speed * BRAKE + margin * 0.5) if speed > 0.3 else Vector2.ZERO)
 	var soon := p + v * look
-	var warn := t + arena.warn * 0.8
+	var warn := t + arena.warn * float(SKILL_FLOOR[skill])
 	var here_ok := arena.floor_ok(p, warn)
 	var danger := 0.0
 	if not arena.floor_ok(stop_at, warn) or not arena.floor_ok(soon, warn):
