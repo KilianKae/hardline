@@ -113,11 +113,27 @@ func release_all() -> void:
 		p.stop()
 	for p in _pool_flat:
 		p.stop()
-	var until := Time.get_ticks_msec() + 120
-	while Time.get_ticks_msec() < until:
+	# The mixer must really run (twice) after the stop, and the main loop
+	# then frees the playbacks a frame later. A window in the background on
+	# macOS can be throttled so the mixer runs rarely: a fixed 120 ms then
+	# left every sound playing at quit "still in use at exit". At most 1.5 s.
+	var t0 := Time.get_ticks_msec()
+	var until := t0 + 120
+	var deadline := t0 + 1500
+	var frames := 0
+	var mixes := 0
+	var last := AudioServer.get_time_since_last_mix()
+	while Time.get_ticks_msec() < deadline and (Time.get_ticks_msec() < until or frames < 8 or mixes < 2):
 		await get_tree().process_frame
-		if Time.get_ticks_msec() < until:
+		frames += 1
+		var since := AudioServer.get_time_since_last_mix()
+		if since < last:
+			mixes += 1
+		last = since
+		if Time.get_ticks_msec() < deadline:
 			OS.delay_msec(4)  # a fast fixed-fps run would spin otherwise
+	if OS.is_stdout_verbose():
+		print("[audio] released for quit: %d ms, %d frames, %d mixes" % [Time.get_ticks_msec() - t0, frames, mixes])
 
 func _exit_tree() -> void:
 	# Release streams still playing so nothing outlives the engine cleanup.

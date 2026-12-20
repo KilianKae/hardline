@@ -19,6 +19,7 @@ const JITTER_ANGLE := [1.8, 1.2, 0.6]
 const JITTER_POWER := [2.4, 1.4, 0.7]
 const WIND_ERR := [2.0, 1.1, 0.35]
 const THINK := [2.0, 1.5, 1.1]
+const CROWD_THINK := 0.5
 const BATCH := 36
 ## Look tuning (--arc-force-shell): fire this shell whenever there is one.
 static var force_shell := -1
@@ -77,6 +78,9 @@ func begin(sim: ArcSim) -> void:
 	_done = false
 	_t = 0.0
 	_think = THINK[skill] * rng.randf_range(0.8, 1.25)
+	# With a crowd, everyone else is waiting: bots make up their minds faster.
+	if _sim.alive_count() >= 3:
+		_think *= CROWD_THINK
 	_start_angle = _me.angle if _me != null else 45.0
 	_start_power = _me.power if _me != null else 60.0
 	angle = _start_angle

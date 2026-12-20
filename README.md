@@ -2295,11 +2295,14 @@ PARTY**).
   aim faces the nearest rival at a clear angle.
 - **Shells:** SHELL (unlimited, big crater) plus 2 each per round of SCATTER (splits at the top of
   its arc into 5 bomblets), AUGER (bores into the ground, then blows from below and caves in what
-  is above) and SKIPPER (bounces up to 3 times before it blows). No single shot takes more than 80
-  health off one cannon (blasts and falls together), so a full-health cannon always survives one
-  hit.
-- **Rounds:** last cannon standing wins the round, and first to 3 round wins takes the match.
-  After 7 turns per cannon in a duel (fewer in a crowd, 4 for 6-8), sudden death begins: a tide
+  is above) and SKIPPER (bounces up to 3 times before it blows). In the first lap of a round no
+  single shot takes more than 80 health off one cannon (blasts and falls together), so a
+  full-health cannon survives one hit. **Heat:** from the second lap, every lap adds 45% blast
+  damage (up to ×2; the per-shot cap and the crater size grow with it), shown as ×DMG on the
+  scoreboard and in the feed (`HEAT_*` in `arc_sim.gd`).
+- **Rounds:** last cannon standing wins the round, and first to 2 round wins takes the match (custom
+  games go up to 5). After 6 turns per cannon in a duel (5 with 3 cannons, 4 with 4, 3 for 5-8;
+  `FLOOD_AFTER`), sudden death begins: a tide
   starts rising from the lowest cannon and goes up a little every turn, sinking whoever it
   reaches, so no round stalls. A banner warns a lap of turns ahead and explains it when it starts. A results podium follows, then a rematch
   (Enter starts it at once on the host).
@@ -2343,7 +2346,10 @@ Tests (keep to ports 24930-24949):
 $GODOT --headless --path . -s res://tests/artillery_sim_test.gd   # terrain cuts, falls, every shell on every style, replay = host, bot duels 2-8; exit 1 on failure
 # fair spawns over 240 maps, no opening-shot kills, each bot skill's hit rate by shot (about 3 min; --skill=<k> runs one)
 $GODOT --headless --path . -s res://tests/artillery_balance_test.gd -- --maps=240 --shot-maps=12 --duels=12
+# round pace with bots only: turns and seconds a round for 2-4 cannons, and how many the flood ended
+$GODOT --headless --path . -s res://tests/artillery_balance_test.gd -- --pace-only --pace=30
 # a human model plays through real key events (or a pad) at human reaction times against bots
+# (--human-hands=new: a newcomer; prints a pace line, and the host line counts flood-ended rounds)
 $GODOT --headless --path . -s res://tests/artillery_human_test.gd -- --port=24921 --arc-bots=1 --arc-skill=0 --arc-warmup=1 --human=keys --human-matches=2 --human-speed=5
 $GODOT --headless --path . -s res://tests/party_test.gd -- --party-games=artillery --party-clients=1 --port=24920 --discovery-port=24939
 $GODOT --headless --path . -- --artillery --host --bot --arc-bots=3 --port=24930 --quit-after=60

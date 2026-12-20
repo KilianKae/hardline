@@ -430,7 +430,7 @@ func _build_howto() -> Control:
 		"Craters are for keeps. Ground left hanging falls into the hole, and a cannon on it falls too: a long drop hurts.",
 		"A cross marks where your last shot went off: too short? More power. Too long? Less.",
 		"Each turn has a clock. When it runs out, the cannon fires as aimed.",
-		"No single shot takes more than 80 health, so a full-health cannon always survives one hit.",
+		"In the first lap no shot takes more than 80 health. After that, shells hit harder every lap (the scoreboard shows ×DMG), so rounds end with a bang.",
 		"Sudden death: after a few laps of turns (you get a warning) the water starts rising, a little every turn. The lowest cannon goes under first, so keep high ground, or blast the ground out from under your rivals.",
 		"Last cannon standing takes the round. First to the round target takes the match.",
 	]:

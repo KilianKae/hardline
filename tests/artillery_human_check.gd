@@ -50,6 +50,12 @@ var _hp_before := 0
 var _shot_no := 0
 var _results_pressed := false
 
+var _game_t := 0.0
+var _round_t0 := -1.0
+var _match_t0 := 0.0
+var _round_lens: Array = []
+var _round_turns: Array = []
+var _match_lens: Array = []
 var stats := {"overshoots": 0, "shots": 0, "hits": 0, "rounds_won": 0, "rounds_lost": 0, "matches": 0, "match_wins": 0,
 	"timeouts": 0, "aim_time": 0.0, "presses": 0}
 var hits_by_shot := [0, 0, 0, 0, 0, 0]
@@ -89,6 +95,7 @@ func _process(delta: float) -> void:
 	if _g == null or not ("server" in _g) or _g.server == null or _g.view == null:
 		return
 	var dt := delta  # already scaled by Engine.time_scale: game seconds
+	_game_t += dt
 	_watch_flow()
 	if int(_g.phase) == ArcServer.Phase.RESULTS:
 		_release_all()
@@ -140,14 +147,21 @@ func _watch_flow() -> void:
 		var won: bool = int(_g.server.last_winner) == Net.local_id
 		stats.rounds_won += 1 if won else 0
 		stats.rounds_lost += 0 if won else 1
-		print("[arc-human] round %d %s after %d turns (host so far: %s)" % [int(_g.round), "WON" if won else "lost", int(_g.server.turn_in_round), _g.server.summary()])
+		var rl := _game_t - _round_t0 if _round_t0 >= 0.0 else 0.0
+		_round_lens.append(rl)
+		_round_turns.append(int(_g.server.turn_in_round))
+		print("[arc-human] round %d %s after %d turns, %.0f s (host so far: %s)" % [int(_g.round), "WON" if won else "lost", int(_g.server.turn_in_round), rl, _g.server.summary()])
 	elif ph == ArcServer.Phase.RESULTS:
 		stats.matches += 1
+		_match_lens.append(_game_t - _match_t0)
 		var mine: ArcServer.Rec = _g.server.players.get(Net.local_id)
 		if mine != null and mine.wins >= int(_g.server.need):
 			stats.match_wins += 1
 		_results_pressed = false
 	elif ph == ArcServer.Phase.INTRO:
+		_round_t0 = _game_t
+		if int(_g.round) == 1:
+			_match_t0 = _game_t
 		if int(_g.round) != _round_seen:
 			_round_seen = int(_g.round)
 			_memory.clear()
@@ -397,7 +411,23 @@ func _finish() -> void:
 		mode, stats.matches, stats.match_wins, stats.rounds_won, stats.rounds_lost, stats.shots, stats.hits,
 		int(round(100.0 * stats.hits / maxf(1.0, stats.shots))), ", ".join(rates), fh / maxf(1.0, first_hit.size()),
 		stats.aim_time / maxf(1.0, stats.shots), float(stats.presses) / maxf(1.0, stats.shots), float(stats.overshoots) / maxf(1.0, stats.shots), stats.timeouts])
+	print("[arc-human] pace: %s" % pace())
 	print("[arc-human] host: %s" % _g.server.summary())
 	print("[arc-human] table: %s" % str(_g.results))
 	Engine.time_scale = 1.0
 	get_tree().quit(0)
+
+## Rounds: average turns and game-seconds (intro to round over); matches: game-seconds.
+func pace() -> String:
+	var t := 0.0
+	var n := 0
+	for v: float in _round_lens:
+		t += v
+	for v: int in _round_turns:
+		n += v
+	var m := 0.0
+	for v: float in _match_lens:
+		m += v
+	var k := maxf(1.0, _round_lens.size())
+	return "%d rounds, %.1f turns and %.0f s a round (longest %d turns); %d matches, %.0f s a match" % [
+		_round_lens.size(), n / k, t / k, (_round_turns.max() if not _round_turns.is_empty() else 0), _match_lens.size(), m / maxf(1.0, _match_lens.size())]

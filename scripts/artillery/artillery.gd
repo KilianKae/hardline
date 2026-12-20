@@ -628,6 +628,7 @@ func _on_round(info: Dictionary) -> void:
 	round = int(info.get("round", round))
 	round_name = str(info.get("name", ""))
 	view.load_round(info)
+	view.sim.heat = 1.0
 	for i in range(seat_ids.size()):
 		view.colors[i] = seat_color(i)
 		view.names[i] = seat_name(i)
@@ -661,6 +662,10 @@ func _apply_turn(msg: Array) -> void:
 		# One full lap of turns before the tide: say it's coming.
 		_round_turns += 1
 		var n := view.sim.cannons.size()
+		var heat_now := ArcSim.heat_for(_round_turns, n)
+		if heat_now > view.sim.heat + 0.01 and n > 0:
+			hud.feed("Shells hit harder now: ×%.2f damage" % heat_now, Color("#ffb35a"))
+		view.sim.heat = heat_now
 		if n > 0 and _round_turns == ArcSim.flood_turns(n) - n + 1:
 			hud.banner("The flood comes after this lap of turns: the lowest cannon sinks first.", UiTheme.ACCENT_2, 6.0)
 		Audio.flat("arc_round", -4.0, 0.0, 0.8)
@@ -899,6 +904,8 @@ func _play_event(e: Array, quiet := false) -> void:
 var _boomshot_n := 0
 
 func _boomshot() -> void:
+	if ArcConfig.boomshots == "":
+		return
 	_boomshot_n += 1
 	var path := "%s_%02d.png" % [ArcConfig.boomshots.get_basename(), _boomshot_n]
 	get_viewport().get_texture().get_image().save_png(path)
@@ -931,4 +938,5 @@ func _quit_summary() -> void:
 		Net.dropped_messages, Engine.get_frames_per_second()])
 	if server != null:
 		print("[arc-host-summary] " + server.summary())
+	ArcConfig.boomshots = ""  # no screenshot readback while the sound winds down
 	Audio.quit_game()
