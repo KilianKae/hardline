@@ -42,6 +42,9 @@ static var think := 1.0
 static var human := -1
 ## Tests: hold the podium this many real seconds (0 = the normal 14 s).
 static var podium := 0.0
+## Tests: save a screenshot at the moments that matter (your turn, each
+## verdict, the podium) to <shots>_<moment>_<n>.png. Windowed runs only.
+static var shots := ""
 ## Pass-the-pad: the names of players 2-6 at this screen (player 1 is the
 ## profile name).
 static var guest_names := PackedStringArray(["", "", "", "", ""])
@@ -83,6 +86,7 @@ static func ensure() -> void:
 			"--dice-human": human = clampi(value.to_int(), 0, 2)
 			"--dice-podium": podium = maxf(0.0, value.to_float())
 			"--dice-quick": quick = true  # tests: a QUICK GAME table (SkillLadder bots)
+			"--dice-shots": shots = value  # tests: screenshots at the moments (path prefix)
 
 static func wants_launch() -> bool:
 	ensure()

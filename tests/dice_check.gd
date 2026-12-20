@@ -49,7 +49,7 @@ func _ready() -> void:
 		get_tree().quit(0)
 		return
 	# A section a script error cuts short never counts itself done.
-	for section: Callable in [_rules, _timeline, _matches, _forged, _skill, _takeover, _round2, _steam_ids, _quick_ladder]:
+	for section: Callable in [_rules, _timeline, _matches, _forged, _skill, _takeover, _round2, _steam_ids, _quick_ladder, _round4]:
 		var before := _sections
 		section.call()
 		_check(_sections == before + 1, "section %s ran to the end" % section.get_method())
@@ -503,4 +503,44 @@ func _quick_ladder() -> void:
 	_check(int(custom.rules.skill) == 2, "a custom table keeps the chosen skill")
 	DiceConfig.skill = 1
 	DiceConfig.warmup = -1.0
+	_sections += 1
+
+# --- Round 4: the words of a reveal and the podium, for "you" ------------------------------
+
+func _round4() -> void:
+	var names := {1: "Rosa", 2: "Vic", 3: "Mags"}
+	var plain := func(id: int) -> String: return names.get(id, "?")
+	var me_vic := func(id: int) -> String: return "You" if id == 2 else names.get(id, "?")
+	# The audit's case: the count equals the bid.
+	var rv := {"q": 3, "f": 4, "count": 3, "kind": DiceRules.Call.LIAR, "caller": 2, "bidder": 1, "loser": 2, "change": -1, "out": false}
+	var w: Array = DiceHud.verdict_words(rv, plain)
+	_check(w[0] == "THE BID HOLDS", "count = bid holds: %s" % w[0])
+	_check(str(w[1]).contains("exactly the 3 bid"), "count = bid reads 'exactly': %s" % w[1])
+	_check(not str(w[1]).contains("more than"), "count = bid never says 'more than': %s" % w[1])
+	_check(w[2] == "Vic called LIAR and was wrong: loses a die", "third person: %s" % w[2])
+	w = DiceHud.verdict_words(rv, me_vic)
+	_check(w[2] == "You called LIAR and were wrong: you lose a die", "you: %s" % w[2])
+	rv.count = 5
+	_check(str(DiceHud.verdict_words(rv, plain)[1]).contains("more than the 3 bid"), "count > bid says 'more than'")
+	rv.count = 1
+	rv.loser = 1
+	w = DiceHud.verdict_words(rv, me_vic)
+	_check(w[0] == "CAUGHT BLUFFING" and str(w[1]).begins_with("only 1"), "caught: %s / %s" % [w[0], w[1]])
+	_check(w[2] == "Rosa bid too high: loses a die", "caught, third person: %s" % w[2])
+	var me_rosa := func(id: int) -> String: return "You" if id == 1 else names.get(id, "?")
+	rv.out = true
+	_check(DiceHud.verdict_words(rv, me_rosa)[2] == "You bid too high: you're OUT", "caught, you out")
+	_check(DiceHud.call_words(rv, me_rosa) == "Vic calls LIAR on your three 4s", "call words, your bid: %s" % DiceHud.call_words(rv, me_rosa))
+	_check(DiceHud.call_words(rv, me_vic) == "You call LIAR on Rosa's three 4s", "call words, you call: %s" % DiceHud.call_words(rv, me_vic))
+	var ex := {"q": 2, "f": 6, "count": 2, "kind": DiceRules.Call.EXACT, "caller": 3, "bidder": 1, "loser": 3, "change": 1, "out": false}
+	var me_mags := func(id: int) -> String: return "You" if id == 3 else names.get(id, "?")
+	_check(DiceHud.verdict_words(ex, me_mags)[2] == "You were dead right: you win a die back", "spot on, you: %s" % DiceHud.verdict_words(ex, me_mags)[2])
+	# The podium: you win, or how close it was.
+	var rows := [[1, "Rosa", 0, true, 1, 1, 3, 0, 9, 1], [2, "Vic", 1, false, 2, 0, 2, 1, 8, 0], [3, "Mags", 2, true, 3, 0, 1, 2, 7, 0]]
+	_check(DiceHud.results_words(rows, 1)[0] == "YOU WIN!", "podium: you win")
+	var r2: Array = DiceHud.results_words(rows, 2)
+	_check(r2[0] == "ROSA WINS" and r2[1] == "SO CLOSE!  YOU FINISHED 2ND" and r2[2] == "Rosa won the final duel by a single die", "podium 2nd: %s" % [r2])
+	var r3: Array = DiceHud.results_words(rows, 3)
+	_check(r3[1] == "YOU FINISHED 3RD" and r3[2] == "2 cups outlasted yours", "podium 3rd: %s" % [r3])
+	_check(str(DiceHud.results_words(rows, 0)[1]).contains("1 die left"), "podium, pass the pad")
 	_sections += 1

@@ -234,3 +234,14 @@ Brief: `docs/playtest/ROUND3.md`. Main merged at a1086cb (PROTOCOL 16, unchanged
 - A couch session with 3-4 people: reading faces, the 40 s clock, the reveal's pace.
 - Pass the pad with a real controller.
 - A Steam lobby.
+
+## Round 4 (audit 3, ROUND4.md)
+
+- Reveal: "exactly the 3 bid" when the count equals the bid; "You"/"your" in the call and verdict lines.
+- A loud stamp above the verdict when it was your call: YOU WIN THE CALL! (sting `dice_callwin`) or YOU LOSE A DIE / YOU'RE OUT.
+- Podium: YOU WIN! on a gold plate with confetti and a room cheer (`dice_cheer`); a loss says how close (2nd: "SO CLOSE", the final duel's margin; 3rd+: cups outlasted). "YOU" on the podium, plates and history (pass the pad keeps names).
+- History die faces 19 → 32 px, rows stop above the left plates; YOUR DICE tray shows "N left".
+- Every callout (feed, hints, "is thinking", fast-forward) on a solid dark plate. One table theme (green felt), so there is no theme variety to check.
+- First 30 s: in a quick game an easy bot often (60%) calls LIAR on your opening bid. Run: first reveal 9.6 s after the table opened, "you won the call" (before: 13-20 s in audit 3).
+- `--dice-shots=<prefix>` saves screenshots at your turn, each verdict and the podium.
+

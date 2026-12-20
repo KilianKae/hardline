@@ -14,7 +14,8 @@ The sounds are bone dice in a leather cup over green felt: the rattle of the
 shake, the slam of the cup, the dice settling, a soft leather lift, the clack
 of a bid, a rising wooden tick for every counted die, stings for LIAR and
 SPOT ON, the verdicts, a die flung off the table and one dropped back in, a
-cup toppling when a player is out, and a fanfare for the last cup standing.
+cup toppling when a player is out, a fanfare for the last cup standing, a
+sting when you win a call and the room cheering when YOU win.
 """
 import os
 import random
@@ -36,7 +37,7 @@ LOUD = {
     "dice_rattle": -8.0, "dice_slam": -4.0, "dice_tumble": -10.0, "dice_lift": -12.0, "dice_bid": -8.0,
     "dice_pick": -16.0, "dice_turn": -9.0, "dice_tick": -7.0, "dice_liar": -2.0, "dice_spot": -3.0,
     "dice_holds": -5.0, "dice_caught": -5.0, "dice_lose": -6.0, "dice_gain": -7.0, "dice_out": -4.0,
-    "dice_win": -3.0, "dice_round": -6.0, "dice_emote": -12.0,
+    "dice_win": -3.0, "dice_round": -6.0, "dice_emote": -12.0, "dice_cheer": -4.0, "dice_callwin": -5.0,
 }
 
 
@@ -212,6 +213,30 @@ def dice_sfx():
     s["dice_round"] = fade_tail(reverb(rnd, 0.45, 0.4, 0.2, tail=0.0), 0.25)
     L = 0.18
     s["dice_emote"] = fade_tail(mix_shares((bell(hz(88), L, 0.06, 0.4), 0.6), (knock(1200.0, L, 0.01, 9441, 0.4), 0.4)), 0.05)
+    # YOU WIN: the room cheers under the fanfare (a crowd of claps that swells
+    # and thins out, a rising bell run, a held major chord).
+    L = 3.0
+    cheer = zeros(L)
+    rng = random.Random(9451)
+    for i in range(260):
+        t = rng.uniform(0.0, 2.4)
+        g = rng.uniform(0.3, 1.0) * min(1.0, t / 0.25 + 0.2) * (1.0 - t / 2.8)
+        place(cheer, nz(0.045, 9460 + i, "bp", rng.uniform(900.0, 2600.0), q=1.2, attack=0.0008, tau=0.012), t, g * 0.5)
+    place(cheer, lp4(nz(2.6, 9459, "bp", 1100.0, q=0.6, attack=0.25, tau=0.9, hold=0.6), 3200.0), 0.0, 0.18)
+    for k, m in enumerate((72, 76, 79, 84, 88)):
+        place(cheer, bell(hz(m), 0.9, 0.35, 0.9), 0.05 + k * 0.07, 0.42)
+    for m in (60, 64, 67, 72):
+        place(cheer, mul(ga.brass([hz(m)], 1.6, attack=0.03, tau=0.6, hold=0.3), env_ad(1.6, 0.02, 0.7)), 0.4, 0.3)
+    s["dice_cheer"] = fade_tail(reverb(cheer, 0.5, 0.35, 0.22, tail=0.0), 0.35)
+    # You won the call: a bright two-step up with a clack of dice.
+    L = 0.9
+    cw = zeros(L)
+    for k, chord in enumerate(((67, 72, 76), (72, 76, 79, 84))):
+        for m in chord:
+            place(cw, bell(hz(m + 12), 0.6 if k else 0.3, 0.3, 0.9), k * 0.11, 0.35)
+    place(cw, sting((60, 64, 67), 0.5, 2600.0, 9471), 0.11, 0.5)
+    place(cw, clatter(0.3, 9472, 6, 0.0, 0.12, 2000.0, 3600.0), 0.0, 0.4)
+    s["dice_callwin"] = fade_tail(reverb(cw, 0.4, 0.4, 0.18, tail=0.0), 0.15)
     for k in list(s):
         s[k] = master_to(s[k], SHOT_LUFS + LOUD[k])
     return s

@@ -1693,7 +1693,7 @@ Sounds and music come from `python3 tools/gen_dice_audio.py` (`assets/sfx/dice_*
 `assets/music/dice_loop.wav`, `assets/music/dice_menu_loop.wav`). The die meshes, pip atlas, felt,
 wood, leather and brass are generated at runtime in `dice_art.gd`.
 
-Tests (keep to ports 24830-24849):
+Tests (keep to ports 24800-24819):
 
 ```sh
 $GODOT --headless --path . -s res://tests/dice_rules_test.gd          # rules, timeline, 2-8 player bot matches, forged moves, privacy, skill, seat takeover, round-2 rules; exit 1 on failure
