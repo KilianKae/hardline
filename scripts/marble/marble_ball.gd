@@ -102,7 +102,7 @@ func _build() -> void:
 	_tag.fixed_size = true
 	_tag.pixel_size = 0.0018
 	_tag.font_size = 26
-	_tag.outline_size = 9
+	_tag.outline_size = 12
 	_tag.font = UiTheme.bold_font()
 	_tag.position = Vector3(0, 0.95, 0)
 	# Over every marble, not sorted in among them: other balls in a pack
@@ -146,8 +146,10 @@ func set_look(col: int, pat: int) -> void:
 	_mat.set_shader_parameter("base", color)
 	_mat.set_shader_parameter("pattern", pattern)
 	_tag.text = pname
-	_tag.modulate = color.lightened(0.35)
-	_tag.outline_modulate = Color(0, 0, 0, 0.75)
+	# A thick, near-opaque dark outline: pale tags faded on the pale
+	# lagoon and glacier skies (audit 4).
+	_tag.modulate = color.lightened(0.3)
+	_tag.outline_modulate = Color(0.02, 0.02, 0.05, 0.95)
 	if _ring != null:
 		var rm := _ring.mesh.surface_get_material(0) as StandardMaterial3D
 		rm.albedo_color = Color(color.lightened(0.4), 0.9)
@@ -209,6 +211,6 @@ func show_state(pos: Vector3, vel: Vector3, ghost: float, falling: bool, dt: flo
 	# Crowded tags go (see Marble._declutter_tags), quickly but not in a blink.
 	var want := 0.0 if crowded else (0.35 if falling else 0.9)
 	_tag.modulate.a = move_toward(_tag.modulate.a, want, dt * (10.0 if want < _tag.modulate.a else 4.0))
-	_tag.outline_modulate.a = 0.75 * _tag.modulate.a / 0.9
+	_tag.outline_modulate.a = 0.95 * _tag.modulate.a / 0.9
 	if _marker != null:
 		_marker.position.y = 1.0 + 0.08 * sin(_t * 6.0)

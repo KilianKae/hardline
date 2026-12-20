@@ -72,6 +72,15 @@ var _last_beep := -1
 ## at your first knock).
 var _went := false
 var _first_knock := false
+## Rivals going over the edge (made visible: a callout near you, the fall
+## cam out of view). Per id: where it was last on the ground, and whether
+## it is already over.
+var fall_cam: MarbleFallCam
+var _ground_at := {}
+var _over := {}
+var _fall_cam_id := -1
+## Within this of your marble a rival's fall is in view: a callout instead.
+const NEAR_FALL := 14.0
 ## This course's winner: [id, time] ([] until someone is home).
 var _winner: Array = []
 
@@ -97,6 +106,10 @@ func _ready() -> void:
 	hud.race = self
 	add_child(hud)
 	_build_views()
+	if not is_split():
+		fall_cam = MarbleFallCam.new().setup(get_viewport().world_3d)
+		hud.add_child(fall_cam)
+		hud.move_child(fall_cam, 1)
 	_check_geometry()
 	_music_i = randi() % MUSIC.size()
 	_play_music()
@@ -144,7 +157,20 @@ func _local_by_id(id: int) -> MarbleLocal:
 			return lv
 	return null
 
+## The rolling loops are this scene's own players, not Audio's pool: stop
+## them before a quit, so the mixer lets go of them while Audio waits
+## (a loop still playing at exit leaked its stream and playback).
+func _stop_roll() -> void:
+	for p: AudioStreamPlayer in _roll:
+		p.stop()
+		p.stream = null
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		_stop_roll()
+
 func _exit_tree() -> void:
+	_stop_roll()
 	_set_lan("")
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	Net.set_dispatch(false)
@@ -795,6 +821,7 @@ func _process(delta: float) -> void:
 		in_now[id] = true
 		b.show_state(shown[0], shown[1], shown[2], shown[3], delta)
 	_declutter_tags(in_now)
+	_watch_falls(delta)
 	for i in range(locals.size()):
 		var lv: MarbleLocal = locals[i]
 		var target := lv.id if in_now.has(lv.id) else _spectate(lv)
@@ -859,6 +886,70 @@ func _draw_state(id: int, delta: float) -> Array:
 		shown = shown.lerp(want, 1.0 - exp(-14.0 * delta))
 	rm.shown = shown
 	return [shown, st.vel, st.ghost, st.falling()]
+
+## Rivals that go over the edge: about 0.4 s after leaving it (2 m under
+## the line: a jump never dips that far), a callout if it's near your
+## marble, else the fall cam in the corner. Bots and other players alike.
+func _watch_falls(delta: float) -> void:
+	if course == null:
+		return
+	for id: int in balls:
+		var st := _state_of(id)
+		if st == null or is_local_id(id):
+			continue
+		var floor_y := course.floor_at(st.idx)
+		if st.grounded:
+			_ground_at[id] = st.pos
+		if st.pos.y > floor_y - 0.6:
+			_over.erase(id)
+			continue
+		if _over.has(id) or st.finished or phase != MarbleServer.Phase.RACING:
+			continue
+		# Over the side and under the deck (caught early, to see it go), or
+		# well under the line anywhere (a jump never dips 2 m).
+		var k := clampi(st.idx, 0, course.path.size() - 1)
+		var d := course.dirs[k]
+		var off := absf((st.pos - course.path[k]).dot(Vector3(-d.z, 0.0, d.x).normalized()))
+		var over_side := not st.grounded and off > course.widths[k] * 0.5 + 0.3 and st.pos.y < floor_y - 0.8
+		if not over_side and st.pos.y > floor_y - 2.0:
+			continue
+		_over[id] = true
+		_rival_fell(id, _ground_at.get(id, st.pos))
+	if fall_cam != null and fall_cam.showing() and phase != MarbleServer.Phase.RACING:
+		fall_cam.hide_now()
+	if fall_cam != null and fall_cam.showing():
+		var b: MarbleBall = balls.get(_fall_cam_id)
+		fall_cam.step(delta, b.position if b != null else Vector3.ZERO, b != null and b.visible)
+
+func _rival_fell(id: int, at: Vector3) -> void:
+	var who := display_name(id)
+	var col: Color = Player.COLORS[clampi(int(roster.get(id, {}).get("color", 0)), 0, 7)]
+	hud.feed("%s fell off" % who, col)
+	var near := false
+	for lv: MarbleLocal in locals:
+		var mine := _state_of(lv.id)
+		if mine != null and mine.pos.distance_to(at) < NEAR_FALL:
+			near = true
+			hud.big_for(lv, "%s FELL!" % who.to_upper(), col.lightened(0.3), 1.2, 0.6)
+	if not near and fall_cam != null:
+		fall_cam.show_fall(who, col, at)
+		_fall_cam_id = id
+	print("[marble] %s went over (%s) at %.1f s" % [who, "near you" if near else "fall cam", race_time])
+
+## The match so far, best first: [rank, name, colour, points, mine] (the
+## panel before a race: a grid order with "points now" read oddly).
+func match_rows() -> Array:
+	var ids: Array = places.keys() if not places.is_empty() else roster.keys()
+	ids = ids.filter(func(id: int) -> bool: return roster.has(id))
+	ids.sort_custom(func(a: int, b: int) -> bool:
+		var pa := int(roster[a].get("points", 0))
+		var pb := int(roster[b].get("points", 0))
+		return pa > pb if pa != pb else display_name(a) < display_name(b))
+	var rows: Array = []
+	for i in range(ids.size()):
+		var id: int = ids[i]
+		rows.append([i + 1, display_name(id), int(roster[id].color), int(roster[id].get("points", 0)), is_local_id(id)])
+	return rows
 
 ## A marble's name as this screen shows it: "YOU" for the one local
 ## player (couch races keep everyone's names). `fallback`: the name to use
@@ -1087,4 +1178,5 @@ func _quit_summary() -> void:
 		for row: Array in server.standings_now():
 			line.append("%s%s %d" % [row[1], "(bot)" if row[4] else "", row[3]])
 		print("[marble-standings] " + ", ".join(line))
+	_stop_roll()
 	Audio.quit_game()

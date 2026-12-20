@@ -237,7 +237,9 @@ class Pane extends Control:
 			var life := float(b[3])
 			if age > life:
 				continue
-			var a := clampf(minf(age * 6.0, (life - age) * 3.0), 0.0, 1.0)
+			# Up at full strength at once (audit 4: a plate's first frame
+			# was see-through), fading only on the way out.
+			var a := clampf((life - age) * 3.0, 0.0, 1.0)
 			var px := 44.0 * float(b[4]) if b.size() > 4 else 44.0
 			_big_text(str(b[0]), Vector2(sz.x * 0.5, y), px * (1.0 + maxf(0.0, 0.15 - age) * 2.0), b[1], a, true)
 			y += px + 22.0
@@ -299,7 +301,8 @@ class Overlay extends Control:
 			var box := Rect2(sz.x * 0.5 - lw * 0.5 - 18.0, sz.y * 0.5 - 20.0, lw + 36.0, 40.0)
 			draw_style_box(UiTheme.box(UiTheme.HUD_PANEL, UiTheme.HUD_EDGE, 10, 1), box)
 			draw_string(bold, Vector2(box.position.x + 18.0, sz.y * 0.5 + 6.0), line, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, UiTheme.TEXT)
-		if not hud._results.is_empty() and r.phase == MarbleServer.Phase.RESULTS:
+		var results_up: bool = not hud._results.is_empty() and r.phase == MarbleServer.Phase.RESULTS
+		if results_up:
 			_draw_results(sz)
 		elif not r.call("is_split"):
 			_draw_standings(Vector2(sz.x - 248.0, 116.0))
@@ -314,9 +317,12 @@ class Overlay extends Control:
 				if 26.0 * rows.size() + 32.0 > wr.size.y - 30.0:
 					top.y = wr.position.y + 8.0
 				_draw_standings(top)
-		_draw_feed(sz)
+		# Not over the results: the panel says it all, and at 1280x720 the
+		# feed ran into its corner.
+		if not results_up:
+			_draw_feed(sz)
 
-	## The event feed, bottom left: drawn last, over the results panel.
+	## The event feed, bottom left (not while the results show).
 	func _draw_feed(sz: Vector2) -> void:
 		var bold := UiTheme.bold_font()
 		var t := hud.now()
@@ -335,11 +341,19 @@ class Overlay extends Control:
 			draw_string(bold, Vector2(22, y), line, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color((f[1] as Color).lightened(0.2), a))
 			y -= 24.0
 
-	## The field in live order with match points (its panel's top left at `at`).
+	## The field in live order with the points each place earns now; before
+	## a race, the match so far (none before the first course).
 	func _draw_standings(at: Vector2) -> void:
-		var rows: Array = hud.race.call("live_rows")
+		var racing: bool = int(hud.race.phase) == MarbleServer.Phase.RACING
+		var rows: Array = hud.race.call("live_rows") if racing else hud.race.call("match_rows")
 		if rows.is_empty():
 			return
+		if not racing:
+			var any := false
+			for row: Array in rows:
+				any = any or int(row[3]) > 0
+			if not any:
+				return
 		var bold := UiTheme.bold_font()
 		var w := 230.0
 		var x := at.x
@@ -348,8 +362,8 @@ class Overlay extends Control:
 		draw_style_box(UiTheme.box(UiTheme.HUD_PANEL, UiTheme.HUD_EDGE, 10, 1), Rect2(x, y, w, h))
 		# Rows are in race order; the number on the right is what that
 		# place earns now (audit 3: match totals beside a race order read oddly).
-		draw_string(bold, Vector2(x + 12, y + 20), "THIS RACE", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, UiTheme.MUTED)
-		var head := "PTS NOW"
+		draw_string(bold, Vector2(x + 12, y + 20), "THIS RACE" if racing else "MATCH SO FAR", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, UiTheme.MUTED)
+		var head := "PTS NOW" if racing else "PTS"
 		var hw := bold.get_string_size(head, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
 		draw_string(bold, Vector2(x + w - 14 - hw, y + 20), head, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, UiTheme.MUTED)
 		y += 20.0
@@ -361,12 +375,12 @@ class Overlay extends Control:
 				draw_rect(Rect2(x + 4, y - 18, w - 8, 24), Color(1, 1, 1, 0.08))
 			draw_string(bold, Vector2(x + 12, y), str(row[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 15, UiTheme.MUTED)
 			draw_circle(Vector2(x + 40, y - 5), 7.0, col)
-			var name_col := UiTheme.TEXT if not bool(row[5]) else UiTheme.MUTED
+			var name_col := UiTheme.TEXT if row.size() < 6 or not bool(row[5]) else UiTheme.MUTED
 			draw_string(bold, Vector2(x + 54, y), str(row[1]), HORIZONTAL_ALIGNMENT_LEFT, 120, 15, name_col)
 			# What this place earns if the race ended now (it runs down
 			# with the order; the match totals are on the results).
 			var p_i := int(row[0]) - 1
-			var pts := "+%d" % (int(MarbleServer.POINTS[p_i]) if p_i < MarbleServer.POINTS.size() else 0)
+			var pts := "+%d" % (int(MarbleServer.POINTS[p_i]) if p_i < MarbleServer.POINTS.size() else 0) if racing else str(row[3])
 			var pw := bold.get_string_size(pts, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
 			draw_string(bold, Vector2(x + w - 14 - pw, y), pts, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, UiTheme.ACCENT_2)
 			y += 26.0

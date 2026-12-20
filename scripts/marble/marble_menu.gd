@@ -365,18 +365,15 @@ func _build_marble() -> Control:
 func _build_howto() -> Control:
 	var f := _page_frame("HOW TO PLAY", "")
 	var v: VBoxContainer = f[1]
+	# Five short lines (audit 4: nine dense bullets were a wall of text).
 	for line in [
-		"Push your marble with W A S D, the arrows or the left stick. You push, you don't steer: it keeps rolling, so lean against it early to slow down for planks and corners.",
-		"Slopes speed you up. Banked chutes pull you to the middle, but a fast marble can ride over the rim.",
-		"There are no rails. Roll off an edge and you respawn at the last checkpoint after a moment. A checkpoint arch stands just before every hard bit.",
-		"Every race is a new course (or pick the classic four under Tracks). The countdown names what's on it: planks, sweepers, pushers, tilted decks, ice, jumps and shortcuts.",
-		"Marbles knock each other with real momentum: hit a rival hard from the side and they go over the edge.",
-		"Sweeper arms and pusher blocks sweep right to the edges: slip by behind one or get shoved off. On a tilted deck, lean uphill. Ice is slick: pushing barely changes your line there.",
-		"Shortcut planks cut across a corner's void: shorter, no rails. Going round is always safe.",
-		"Each course pays 10-8-6-5-4-3-2-1 points by place (half if you don't finish). The most points after the last course wins the match.",
-		"Stuck? Hold R (pad Y) to respawn at your checkpoint. Esc pauses (the race goes on).",
+		"Roll with W A S D, the arrows or the left stick. You push, you don't steer: lean against the roll early to slow down.",
+		"No rails. Fall off and you're back at the last checkpoint in a second (or press R, pad Y).",
+		"Sweepers and red pushers sweep to the edges: slip by behind them. Lean uphill on tilted decks. Ice barely steers.",
+		"Shortcut planks cut a corner over the void: faster, riskier. Going round is always safe. Knock rivals off.",
+		"Points by place, 10-8-6-5-4-3-2-1. Most points after the last course wins.",
 	]:
-		var l := UiTheme.label("·  " + line, 16, UiTheme.TEXT)
+		var l := UiTheme.label("·  " + line, 18, UiTheme.TEXT)
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		v.add_child(l)
 	return f[0]
@@ -656,6 +653,11 @@ class Backdrop extends Control:
 			var p := Vector2(u * (sz.x + 200.0) - 100.0, sz.y * float(b[1]) + sin(u * 9.0 + float(b[0]) * 10.0) * 30.0 + u * 120.0)
 			var col: Color = Player.COLORS[int(b[3])]
 			var r := float(b[2])
-			draw_circle(p + Vector2(4, 6), r, Color(0, 0, 0, 0.12))
-			draw_circle(p, r, Color(col, 0.22))
-			draw_circle(p + Vector2(-r * 0.35, -r * 0.35), r * 0.25, Color(1, 1, 1, 0.16))
+			# Faded out behind the button column (audit 4: one rolled
+			# behind HOST A RACE).
+			var f := smoothstep(sz.x * 0.3, sz.x * 0.4, p.x)
+			if f <= 0.0:
+				continue
+			draw_circle(p + Vector2(4, 6), r, Color(0, 0, 0, 0.12 * f))
+			draw_circle(p, r, Color(col, 0.22 * f))
+			draw_circle(p + Vector2(-r * 0.35, -r * 0.35), r * 0.25, Color(1, 1, 1, 0.16 * f))
