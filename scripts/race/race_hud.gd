@@ -507,7 +507,7 @@ class HudCanvas extends Control:
 
 	func _draw_map_in(race: Node, box: Rect2) -> void:
 		var t: RaceTrack = race.track
-		_panel(box)
+		_panel(box, 0.97)   # nearly solid: bright name tags and cars showed through
 		var b := t.bounds.grow(-200.0)
 		var k := minf((box.size.x - 24) / b.size.x, (box.size.y - 24) / b.size.y)
 		var off := box.get_center() - b.get_center() * k

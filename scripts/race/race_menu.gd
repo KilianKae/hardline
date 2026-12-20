@@ -291,7 +291,7 @@ func _bots_picker() -> Stepper:
 # --- Pages -----------------------------------------------------------------------------
 
 func _build_home() -> Control:
-	var f := _page_frame("START YOUR ENGINES", "QUICK RACE joins a race on your network, or starts your own in seconds. Friends can drop in during the warm-up. Bots only race if you add them.")
+	var f := _page_frame("START YOUR ENGINES", "QUICK RACE joins a race on your network, or starts your own in seconds. Friends can drop in during the warm-up. With No bots picked, five bots race you (pick a number to change that; Custom Race can race nobody).")
 	var v: VBoxContainer = f[1]
 	v.add_child(_row("Bots", _bots_picker()))
 	var top := HBoxContainer.new()
@@ -873,6 +873,9 @@ func _host_quick() -> void:
 	Settings.race_track = TrackDefs.RANDOM if randf() < 0.25 else str(TrackDefs.ids().pick_random())
 	Settings.race_items = true
 	Settings.race_cup = false
+	# Nobody to race on an empty track: the first quick race is never one.
+	if Settings.race_bots <= 0:
+		Settings.race_bots = 5
 	if not _host_on_free_port():
 		_restore_setup()
 		_set_status("Could not host a race: the ports are busy.", UiTheme.ACCENT)

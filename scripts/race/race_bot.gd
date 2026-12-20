@@ -13,13 +13,16 @@ extends RefCounted
 ## the last fifth of the race. A bot that stops moving reverses out, and
 ## after 4 s asks to be put back on the road.
 
-const SKILL_SPEED := [0.8, 0.87, 0.985]
+const SKILL_SPEED := [0.74, 0.87, 0.985]
 const SKILL_LINE := [0.55, 0.8, 1.0]
 const SKILL_DRIFT := [false, true, true]
 ## How much a bot ahead of the best human eases off (share of top speed, at
 ## 3000 px ahead): easy and normal bots wait for you more than hard ones. A
-## bot behind catches up by at most 4.5 %. Both stop in the last 20 %.
-const RUBBER_AHEAD := [0.09, 0.07, 0.045]
+## bot behind catches up by at most 4.5 %. Both stop near the end.
+const RUBBER_AHEAD := [0.12, 0.07, 0.045]
+## Share of the race after which bots stop easing off: easy bots wait a
+## little longer, so a newcomer's late push can still pay.
+const RUBBER_RELEASE := [0.9, 0.8, 0.8]
 ## How hard the road must turn in the next ~0.8 s, as a share of the
 ## drift's yaw rate at this speed, before a bot drifts.
 const DRIFT_BEND := [9.0, 0.22, 0.18]
@@ -52,7 +55,7 @@ func top_mult() -> float:
 ## `leader_gap`: race distance of the best human minus this bot's
 ## (positive when the bot is behind); `progress` 0..1 of the race.
 func update_rubber(leader_gap: float, progress: float) -> void:
-	if progress > 0.8:
+	if progress > float(RUBBER_RELEASE[skill]):
 		rubber = move_toward(rubber, 1.0, 0.01)
 		return
 	var k := 0.045 if leader_gap > 0.0 else float(RUBBER_AHEAD[skill])

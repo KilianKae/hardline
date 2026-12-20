@@ -194,6 +194,10 @@ static func build(id: String) -> RaceTrack:
 ## A seeded random circuit: points on a wobbly ring, pushed in and out,
 ## checked by RaceTrack's validator; a few tries with derived seeds until
 ## one passes (the result depends only on the seed).
+## Generated circuits are a little wider than the hand-made ones (92):
+## nobody has learned them, so they forgive a late turn-in more.
+const GEN_HW := 104.0
+
 static func generate(seed: int, id: String) -> RaceTrack:
 	var themes := ["meadow", "desert", "snow", "night", "harbor", "volcano"]
 	for attempt in range(40):
@@ -243,7 +247,7 @@ static func generate(seed: int, id: String) -> RaceTrack:
 		# neighbours, instead of throwing the whole layout away.
 		var ok := false
 		for relax in range(14):
-			var tight: Array = RaceTrack.tightest({"points": pts})
+			var tight: Array = RaceTrack.tightest({"points": pts, "hw": GEN_HW})
 			if float(tight[0]) >= float(tight[3]) + 40.0:
 				ok = float(tight[2]) > 9000.0 and float(tight[2]) < 17000.0
 				break
@@ -276,11 +280,18 @@ static func generate(seed: int, id: String) -> RaceTrack:
 		elif rng.randf() < 0.5:
 			features.append({"kind": "oil" if rng.randf() < 0.5 else "mud", "at": 0.85, "len": 110, "d": rng.randf_range(-40, 40), "w": 70})
 		var def := {
-			"id": id, "name": display_name(id), "theme": theme, "laps": 3,
+			"id": id, "name": display_name(id), "theme": theme, "laps": 3, "hw": GEN_HW,
 			"points": pts, "features": features, "seed": seed,
 			"reverse": rng.randf() < 0.5,
 		}
 		var t := RaceTrack.from_def(def, false)
+		# A jump goes on the straightest stretch of its part of the lap (a car
+		# landing in a bend slides into the barrier).
+		for f: Dictionary in features:
+			if f.kind == "jump":
+				f.at = _straightest(t, 0.3, 0.6)
+				t._place_features(features)
+				t._validate()
 		# About a minute of racing, like the hand-made circuits.
 		t.laps = clampi(roundi(44000.0 / t.length), 3, 5)
 		if t.problems.is_empty() and t.length > 9000.0 and t.length < 17000.0:
@@ -291,3 +302,20 @@ static func generate(seed: int, id: String) -> RaceTrack:
 	d.id = id
 	d.name = display_name(id)
 	return RaceTrack.from_def(d)
+
+## The share of the lap between `from` and `to` whose road, from 300 px
+## before to 700 px after, turns least.
+static func _straightest(t: RaceTrack, from: float, to: float) -> float:
+	var step := t.length / t.count
+	var back := int(300.0 / step)
+	var ahead := int(700.0 / step)
+	var best := from
+	var best_turn := INF
+	for i in range(int(from * t.count), int(to * t.count), 2):
+		var turn := 0.0
+		for k in range(-back, ahead + 1, 2):
+			turn = maxf(turn, absf(t.curv[(i + k + t.count) % t.count]))
+		if turn < best_turn:
+			best_turn = turn
+			best = float(i) / t.count
+	return best
