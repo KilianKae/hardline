@@ -334,7 +334,7 @@ func _input_for(id: int, dt: float) -> Vector2:
 	var r := Input.get_action_strength("tilt_right_up") - Input.get_action_strength("tilt_right_down")
 	if Pad.using_pad:
 		return Vector2(l, r)
-	return Vector2(l, r) * TiltSim.key_drive
+	return TiltSim.keys_drive(Vector2(l, r))
 
 func _send_for(id: int, msg: Array, reliable := true) -> void:
 	if id == Net.local_id:

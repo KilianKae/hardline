@@ -370,3 +370,13 @@ func apply_authority(new_score: int, code_value: int, new_balls: int) -> void:
 ## full speed (sticks are proportional and can go to 1). Measured with the
 ## keyboard human model (docs/playtest/tiltline.md).
 static var key_drive := 1.0
+## ...and while the keys tilt the rod (one key, or the two opposed), this
+## much of that: a lift stays quick, a roll is easier to catch.
+static var key_tilt := 1.0
+
+## Motor drive from keyboard keys (l, r each -1, 0 or 1).
+static func keys_drive(keys: Vector2) -> Vector2:
+	var d := keys * key_drive
+	if not is_equal_approx(keys.x, keys.y):
+		d *= key_tilt
+	return d

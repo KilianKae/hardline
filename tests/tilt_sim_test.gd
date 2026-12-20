@@ -314,7 +314,7 @@ func _humans() -> void:
 			while t < 420.0 and not done:
 				var inp := hands.update(1.0 / 60.0)
 				if kind == TiltHuman.Kind.KEYS:
-					inp *= TiltSim.key_drive
+					inp = TiltSim.keys_drive(inp)
 				sim.step(1.0 / 60.0, inp.x, inp.y)
 				t += 1.0 / 60.0
 				for e: Array in sim.events:

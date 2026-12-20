@@ -899,8 +899,8 @@ copies no existing machine's art or layouts.
     holes in the way are taken out until that holds. The human models showed that 16 mm or less
     is where a person loses five balls or more on one star. The board must also land in its
     difficulty band (how many stars need a squeeze, `band_for()`). If it doesn't, the board is
-    rebuilt from the next attempt, up to four tries. A build takes about 30 ms, and the next
-    board is prefetched on a worker thread.
+    rebuilt from the next attempt, up to four tries. A build takes about 20 ms (worst 62 ms over
+    1200 boards), and the next board is prefetched on a worker thread.
   - **Classic** (BOARDS in SETUP, or `--tilt-classic`): the round-1 generator on one fixed seed,
     the same six boards every round, to learn and compare.
   - **Network:** the host sends `seed` and `gen` in the setup, and every peer builds the same
@@ -912,10 +912,10 @@ copies no existing machine's art or layouts.
   round ends when time runs out or everyone is out of balls. Then come the results and the next
   round on a new seed.
 - **Room:** your machine is in the middle with the other players' machines beside you, each in
-  its player's colour with their name on the marquee. Three camera views (C): standing at the
+  its player's colour with their name on the marquee. Your ball wears a ring in your colour. Three camera views (C): standing at the
   machine, close on the playfield, or the whole arcade. When you are out, in practice or on the
   results screen, Q/E walk over to watch another machine.
-- **Bots:** optional (0-7 in SETUP) and in three skills (about 25, 17 and 13 s a star on the
+- **Bots:** two by default so a solo player has rivals (0-7 in SETUP), in three skills (about 25, 17 and 13 s a star on the
   first board). A bot plans a path to the lit star around the holes and steers the rod with a
   feedback controller. Each one has its own temperament.
 - **Human models** (`TiltHuman`, for playtests): a person's hands on keys or on a pad. The model

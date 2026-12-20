@@ -108,7 +108,7 @@ func update(dt: float) -> Vector2:
 	# machine's key drive).
 	var drive := out
 	if kind == Kind.KEYS:
-		drive = out * TiltSim.key_drive
+		drive = TiltSim.keys_drive(out)
 		_last_drive = drive
 	_moves.append([_t, dt, drive.x, drive.y])
 	seen.step(dt, drive.x, drive.y)
