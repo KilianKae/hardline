@@ -150,6 +150,17 @@ func _burst(pos: Vector2, col: Color, big: bool) -> void:
 		_bits.append([pos, Vector2.from_angle(a) * randf_range(60.0, 220.0 if big else 150.0) + Vector2(0, -60), _t,
 			randf_range(0.6, 1.1), c, randf_range(2.5, 4.0), 260.0])
 
+## A good score of yours: rings out from the cup and a shower of confetti
+## (an ace gets three waves and twice the confetti).
+func cheer(pos: Vector2, col: Color, ace: bool) -> void:
+	for k in range(3 if ace else 2):
+		ring(pos, 14.0 + k * 10.0, 120.0 + k * 50.0, 0.7 + k * 0.15, Color("#ffd24a") if k % 2 == 0 else col, 5.0)
+	for i in range(90 if ace else 45):
+		var a := randf() * TAU
+		var c: Color = [col, Color("#ffd24a"), Color.WHITE, Color("#ff7aa8"), Color("#5fd3ff")][i % 5]
+		_bits.append([pos, Vector2.from_angle(a) * randf_range(120.0, 380.0 if ace else 280.0) + Vector2(0, -120), _t,
+			randf_range(0.9, 1.6), c, randf_range(3.0, 5.0), 300.0])
+
 # --- Static layer --------------------------------------------------------------------------
 
 class StaticLayer extends Node2D:
@@ -431,13 +442,20 @@ class LiveLayer extends Node2D:
 	var view: GolfView
 
 	## Where a "YOU" marker goes: straight up if that is clear of the other
-	## balls, else the side farthest from them.
-	static func _clear_side(p: Vector2, rows: Array, id: int) -> Vector2:
+	## balls, else the side farthest from them; never where the tag would
+	## leave `keep` (the play area: at the right wall it ran under the
+	## scoreboard, audit 3).
+	static func _clear_side(p: Vector2, rows: Array, id: int, keep := Rect2()) -> Vector2:
 		var best := Vector2(0, -1)
 		var best_d := -1.0
 		for dir: Vector2 in [Vector2(0, -1), Vector2(1, 0), Vector2(-1, 0), Vector2(0, 1),
-				Vector2(0.7071, -0.7071), Vector2(-0.7071, -0.7071)]:
+				Vector2(0.7071, -0.7071), Vector2(-0.7071, -0.7071), Vector2(0.7071, 0.7071), Vector2(-0.7071, 0.7071)]:
 			var at := p + dir * 30.0
+			if keep.has_area():
+				# The tag's middle (as _draw places it) with half the width of "YOU" (24) and of a line (12).
+				var tag := p + dir * 36.0 + Vector2(dir.x * 18.0 if absf(dir.x) > 0.5 else 0.0, -2.0)
+				if not keep.grow_individual(-24.0, -12.0, -24.0, -12.0).has_point(tag):
+					continue
 			var near := 1e9
 			for r: Array in rows:
 				if int(r[0]) != id and int(r[3]) != GolfPhysics.State.SUNK:
@@ -519,6 +537,11 @@ class LiveLayer extends Node2D:
 		# Names over resting balls.
 		var font := UiTheme.bold_font()
 		var labels: Array = []
+		var keep := Rect2()
+		if g.has_method("play_rect"):
+			var pr: Rect2 = g.play_rect()
+			var inv := v.transform.affine_inverse()
+			keep = Rect2(inv * pr.position, Vector2.ZERO).expand(inv * pr.end)
 		for r: Array in rows:
 			var id := int(r[0])
 			if not drawn.has(id):
@@ -530,7 +553,7 @@ class LiveLayer extends Node2D:
 				var bob := sin(v._t * 5.0) * 2.0
 				# Over the ball, or whichever side is clear: on a crowded tee a
 				# marker over the ball sat on the next one (first-time audit).
-				var up := _clear_side(p, rows, id)
+				var up := _clear_side(p, rows, id, keep)
 				var across := Vector2(-up.y, up.x)
 				var tip := p + up * (20.0 + bob)
 				draw_colored_polygon(PackedVector2Array([tip, tip + up * 10.0 - across * 7.0, tip + up * 10.0 + across * 7.0]), Color.WHITE)

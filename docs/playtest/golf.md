@@ -1,22 +1,73 @@
 # Puttline playtest log
 
-## Round 4 (partial: usage limit reached mid-round)
+## Round 4: from "works" to "fun" (audit 3, ROUND4.md)
 
-Done: themed set dressing (`scripts/golf/golf_decor.gd`, looks only, no hash change). Each theme
-now dresses the backdrop, the deck, the rails, the blocks and the felt: pier pilings under the deck,
-rope floats, rowboats, gulls and deck lamps; neon arcade cabinets, neon signs, glowing rails and a
-floor grid; dune saguaros, barrel cacti, palms, pots, rocks and a tiled deck; frost pines, snowmen,
-drifts, ice, snow on the rails and lanterns; ruins pillars on plinths, fallen columns, stone idols,
-ferns, lily pads and rubble, a flagstone deck with moss, stone rail joints, vines over the rails,
-torches, carved stone blocks and leaves on the felt. The ruins pool is lighter (#17402f).
-Screenshots: `test-output/r4_{pier,neon,dunes,frost,ruins}_1.png` (seeds 5, 1, 3, 2, 7).
+Commits 0b24f00 (set dressing) and the round 4 finish after it. Logs clean (no ERROR or SCRIPT
+ERROR in any run below); `golf_sim_test`, `golf_gen_test` and `proto_test` (1235 checks) pass.
 
-Still open from audit 3 / ROUND4.md: YOU for the local player in the feed, board, scorecard and
-podium; feed text contrast (light text, colour bar); PUTT! and the big callouts on solid plates;
-the hole's time on the clock during the intro instead of --:--; a bigger hole-in-one / birdie
-moment; YOU WIN / how close on the podium; the YOU tag kept inside the play area at a wall; more
-varied footprints and scales (needs a GolfGen VERSION bump); first-10-s check against easy bots;
-first course differs between launches (check with a log line).
+**Themes look like their names** (`scripts/golf/golf_decor.gd`, looks only: no physics, hole data
+or hash change; props are scattered from the hole id, so every machine shows the same ones).
+Each theme dresses the backdrop, the deck, the rails, the blocks and the felt:
+
+| Theme | Round the green | Deck, rails, blocks |
+|---|---|---|
+| Sunset Pier | pilings under the deck, rope floats, rowboats, gulls | planks, lamps on the corners, crates |
+| Neon Arcade | arcade cabinets, neon signs and stars, a moving floor grid | glowing tile grid, glowing rails, neon-edged blocks |
+| Dune Gardens | saguaros, barrel cacti, palms, pots, rocks, wind ripples | terracotta tiles, pots on the corners, adobe blocks |
+| Frost Hollow | snowy pines, snowmen, drifts, ice, falling snow | snowbank deck, snow lumps on the rails, lanterns, ice blocks |
+| Jungle Ruins | broken pillars on plinths, fallen columns, stone idols, ferns, lily pads, rubble, drifting leaves | mossy flagstones, stone rail joints, vines over the rails, torches, carved stone blocks, leaves on the felt |
+
+The ruins pool is lighter (#102a20 -> #17402f). The first pier buoys were red discs that read as a
+red ball, so they became long rope floats. Shots: `test-output/r4_{pier,neon,dunes,frost,ruins}_1.png`
+(seeds 5, 1, 3, 2, 7), `r4b_*` (ruins course), `r4_stairs_1.png`, `r4_ace_*.png` (neon bowl).
+
+**Audit 3 findings**
+- Footprints all L, Z or straight at one scale: GolfGen VERSION 3 adds a **staircase** (two or three
+  steps of short legs) and a **round bowl** (a stretched 24-sided green), narrow **alleys** (30% of
+  straights, 100-120 wide) and a wider dogleg range (120-230). The 540-layout test sees all 10 shapes;
+  98% pass the static checks (97% before). LAN: client `geo_ok 3 geo_bad 0` on v3 holes.
+- Blue "Fairway" text on the navy strip: feed lines are light text on a solid strip with the
+  player's colour as a bar at the left (shot: `r4_end_2.png`, `r4w_1.png`).
+- Generated name in the board and callouts: `golf.label_of()` says YOU for this machine's player in
+  the board, feed, shouts, scorecard and podium; couch seats keep real names (`r4b_1.png`).
+- YOU text lost at the wall: the marker now skips any side where the tag would leave the play area
+  (the scoreboard column is outside it), with two more diagonal sides to choose from.
+- "--:--" on the clock in the intro: it shows the hole's time, greyed, until PUTT! (`r4b_1.png`: 1:10).
+- An ace got the same small pill as a bogey: the callout's size goes with the score (ace 1.6x,
+  eagle 1.35x, birdie 1.15x, bogey 0.8x), a birdie or better adds rings, 45-90 confetti, a flash and
+  a shake, and a rival's birdie or better is shouted too (`r4_ace_1.png`). `tests/golf_moment_shot.tscn`
+  fires a moment on cue for screenshots.
+
+**The win moment.** The scorecard names who took the hole ("HOLE 3 TO YOU · 4" in gold, or "SHARED
+BY 2"). The podium says **YOU WIN!** in gold with confetti, a cheer and a flash, plus the margin ("won
+by 1 stroke"); if you lost it says your place and the gap ("YOU: 2ND · 1 stroke behind",
+`r4_end_3.png`; win: `r4w_3.png`).
+
+**Callouts you can read.** PUTT!, every big callout, the shout and the sub line sit on solid dark
+plates edged in their colour (0.92 opaque), text outlines are near-opaque, the intro card is 0.94.
+Checked on the brightest theme (dunes, LIPPED OUT! in `r4s_5.png`) and the darkest (neon, `r4_ace_1.png`).
+
+**First 30 s against easy bots.** New `[golf-moment]` line: the first thing that happens to your ball
+on hole 1 (knock, near miss, splash, bumper, pipe, jump, sink), timed from PUTT!. Quick play, 3 easy
+bots, casual human model, headless:
+
+| | launches | first moment after PUTT! | within 10 s |
+|---|---|---|---|
+| before | 6 | 4.0, 4.4, 6.2, 8.6, 9.3, 13.0 s (median 7.4) | 5/6 |
+| after | 8 | 0.8, 1.4, 1.8, 2.4, 3.3, 3.5, 4.2, 18.1 s (median 2.9) | 7/8 |
+
+The change: every bot tees off 0.4-1.3 s after PUTT! (`GolfBot.TEE_DELAY`); easy bots waited up to
+3 s. Aim and power noise are unchanged, so easy bots are no stronger. The 18 s case was a two-pad pipe
+hole where the player's ball went down the pipe alone. Add ~3.4 s from the game scene to PUTT!
+(1 s warm-up, 2.4 s intro).
+
+**Variety on first look.** New `[golf-first]` line per launch: 14 quick-play launches gave 14
+different seeds over all five themes (neon 4, pier 4, ruins 3, dunes 2, frost 1; e.g. `seed
+404763757, neon, hole 1 "Kickback"`; `seed 1070530715, ruins, hole 1 "Kickback"`).
+
+**Needs human hands.** Whether the dressing is too busy next to the balls in a real group (tunable:
+the scatter density, `0.62` in `GolfDecor.scatter`); whether all-at-once tee-offs feel chaotic
+(`GolfBot.TEE_DELAY`); the loudness of the ace/podium cheer.
 
 ## Round 3 (2026-12-21): newcomer defaults, the first seconds, robustness
 

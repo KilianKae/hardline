@@ -2064,15 +2064,23 @@ background, so a quick game tees off about 3 s after the click.
   knocked in before its first putt counts 1.
 - **The cup:** a slow ball near the centre drops. A fast one rattles round the rim and lips out.
   A holed ball plays a lip-in animation and a rattle-and-clunk sound, and a callout names the
-  score (ace, eagle, birdie, par, bogey, ...) and your finishing place on the hole.
+  score (ace, eagle, birdie, par, bogey, ...) and your finishing place on the hole. The better
+  the score, the bigger the moment: a birdie or better adds rings, confetti and a flash, and a
+  hole in one fills the screen. Callouts sit on solid dark plates. The board, feed, scorecard
+  and podium call you YOU (on the couch everyone keeps a real name). The scorecard says who took
+  the hole, and the podium says YOU WIN! (and by how much), or your place and how far behind.
 - **A new course every match** (the default). `GolfGen` lays each hole out from a seed. It picks
-  a route (straight, dogleg, zigzag, hairpin with an optional pipe shortcut, a split lane, an
-  open octagon, a diagonal, or two pads joined by pipes). It places set pieces in the free stretches:
+  a route (straight or a narrow alley, dogleg, zigzag, hairpin with an optional pipe shortcut,
+  a staircase, a split lane, an open octagon, a round bowl, a diagonal, or two pads joined by
+  pipes; generator version 3). It places set pieces in the free stretches:
   pinwheels, tide gates, slaloms, bumpers, islands, bunkers, ponds, a lagoon with a kicker and
   plank, humps, ramps and sidehills. Then it adds the tee mat and the cup, and names the hole after
   its main piece. The bends are kept clear, so two legs' pieces never pile up in one corner. Five
   themes (Sunset Pier, Neon Arcade, Dune Gardens, Frost Hollow, Jungle Ruins) set the palette and the
-  mix of pieces. A course aims for a spread of pars (9 holes: two 2s, five 3s, two 4s, never opening
+  mix of pieces, and dress the green (`GolfDecor`, looks only): pilings, rope floats and rowboats
+  on the pier; arcade cabinets, neon signs and glowing rails in the arcade; cacti, palms and pots
+  in the dunes; snowy pines, snowmen and snow on the rails in the hollow; broken pillars, fallen
+  columns, stone idols, ferns, vines, torches and a flagstone deck in the ruins. A course aims for a spread of pars (9 holes: two 2s, five 3s, two 4s, never opening
   on a 4).
 - **The judge** (`GolfJudge`) checks every laid-out hole before anyone plays it:
   - **Static checks:** the hole fits the frame, the tee spots are clear, the cup sits on open felt
@@ -2136,6 +2144,7 @@ $GODOT --headless --path . -s res://tests/golf_sim_test.gd -- --golf-report   # 
 $GODOT --headless --path . -s res://tests/golf_gen_test.gd                    # generator: determinism, client rebuild hash, par mix, 540 layouts, a judged course
 $GODOT --path . --resolution 1600x900 res://tests/golf_first_fun.tscn -- --golf-human=casual   # start-screen card -> first putt, timed ([golf-fun])
 $GODOT --headless --path . res://tests/golf_ladder_probe.tscn               # bot levels vs human models: strokes, quick-game win chances
+$GODOT --path . --resolution 1600x900 res://tests/golf_moment_shot.tscn -- --golf --host --golf-seed=1 --golf-warmup=0.5 --moment=ace --screenshot=test-output/ace.png --screenshot-times=7.3 --quit-after=9   # a big moment on cue (ace|eagle|birdie|par|bogey)
 $GODOT --headless --path . -- --golf --host --bot --golf-bots=3 --port=25131 --quit-after=95 &
 $GODOT --headless --path . -- --golf --join=127.0.0.1 --port=25131 --bot --quit-after=90
 $GODOT --path . --resolution 1600x900 -- --golf --host --bot --golf-bots=7 --golf-hole=8 --golf-warmup=0.5 --screenshot=test-output/golf.png --screenshot-times=6,9.5

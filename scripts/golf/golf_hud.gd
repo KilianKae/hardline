@@ -23,8 +23,11 @@ var _bold: Font
 var _t := 0.0
 ## [text, color, born]
 var _feed: Array = []
-## [text, color, born, life]
+## [text, color, born, life, size]
 var _bigs: Array = []
+var _flash_col := Color.WHITE
+var _flash_born := -10.0
+var _flash_k := 0.0
 var _sub := ""
 var _shout := ""
 var _shout_col := Color.WHITE
@@ -73,8 +76,8 @@ func banner(text: String, col: Color, secs := 5.0) -> void:
 	_banner_col = col
 	_banner_until = _t + secs
 
-func big(text: String, col: Color, life := 1.8) -> void:
-	_bigs.append([text, col, _t, life])
+func big(text: String, col: Color, life := 1.8, size := 1.0) -> void:
+	_bigs.append([text, col, _t, life, size])
 	if _bigs.size() > 2:
 		_bigs.pop_front()
 
@@ -83,6 +86,12 @@ func shout(text: String, col: Color) -> void:
 	_shout = text
 	_shout_col = col
 	_shout_born = _t
+
+## A quick wash of colour over the screen (an ace, a birdie).
+func flash(col: Color, k: float) -> void:
+	_flash_col = col
+	_flash_born = _t
+	_flash_k = k
 
 func sub_big(text: String, col: Color) -> void:
 	_sub = text
@@ -107,6 +116,9 @@ func show_results(rows: Array) -> void:
 	_results_born = _t
 	var mine := not rows.is_empty() and int(rows[0][0]) == Net.local_id
 	Audio.flat("golf_win" if mine else "golf_hole_over", -2.0)
+	if mine:
+		Audio.flat("golf_cheer", -2.0)
+		flash(GOLD, 0.6)
 
 # --- Pause menu --------------------------------------------------------------------------
 
@@ -181,6 +193,11 @@ func _process(delta: float) -> void:
 static func party_host() -> bool:
 	return Party.active() and Party.get_party().is_host()
 
+static func place(n: int) -> String:
+	if n % 100 in [11, 12, 13]:
+		return "%dTH" % n
+	return "%d%s" % [n, ["TH", "ST", "ND", "RD", "TH", "TH", "TH", "TH", "TH", "TH"][n % 10]]
+
 static func clock(t: float) -> String:
 	var s := maxi(0, ceili(t))
 	return "%d:%02d" % [s / 60, s % 60]
@@ -192,17 +209,28 @@ class HudCanvas extends Control:
 	func _text(t: String, at: Vector2, size_px: int, col: Color, heavy := false, align := HORIZONTAL_ALIGNMENT_LEFT, width := -1.0, outline := 6) -> void:
 		var f: Font = hud._heavy if heavy else hud._bold
 		if outline > 0:
-			draw_string_outline(f, at, t, align, width, size_px, outline, Color(0, 0, 0, 0.7 * col.a))
+			draw_string_outline(f, at, t, align, width, size_px, outline, Color(0, 0, 0, 0.85 * col.a))
 		draw_string(f, at, t, align, width, size_px, col)
 
 	func _panel(r: Rect2, alpha := 0.78, edge := Color(1, 1, 1, 0.09)) -> void:
 		draw_style_box(UiTheme.box(Color(0.04, 0.06, 0.08, alpha), edge, 10, 1, 0), r)
+
+	## Text on a solid dark plate, edged in its colour: readable on every theme.
+	func _plated(t: String, center_x: float, base_y: float, size_px: int, col: Color, a: float) -> void:
+		var w := hud._heavy.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px).x + size_px * 1.1
+		var hgt := size_px * 1.3
+		var r := Rect2(center_x - w * 0.5, base_y - size_px * 0.98, w, hgt)
+		draw_style_box(UiTheme.box(Color(0.04, 0.05, 0.08, 0.92 * a), Color(col, 0.85 * a), int(hgt * 0.5), 3, 0), r)
+		_text(t, Vector2(center_x - w * 0.5, base_y), size_px, Color(col, a), true, HORIZONTAL_ALIGNMENT_CENTER, w, maxi(4, size_px / 9))
 
 	func _draw() -> void:
 		var g: Node = hud.golf
 		if g == null or g.hole == null:
 			return
 		var sz := size
+		var fage: float = hud._t - hud._flash_born
+		if fage < 0.6:
+			draw_rect(Rect2(Vector2.ZERO, sz), Color(hud._flash_col, 0.28 * hud._flash_k * (1.0 - fage / 0.6)))
 		_draw_top(g, sz)
 		_draw_board(g, sz)
 		_draw_feed(g, sz)
@@ -224,8 +252,8 @@ class HudCanvas extends Control:
 				_draw_results(g, sz)
 		if g.phase == GolfServer.Phase.PLAY and hud._t - hud._go_born < 1.0:
 			var age: float = hud._t - hud._go_born
-			var a := clampf(1.0 - age, 0.0, 1.0)
-			_text("PUTT!", Vector2(0, sz.y * 0.42), int(64 * (1.0 + 0.3 * maxf(0.0, 1.0 - age / 0.2))), Color(GolfHud.GOLD, a), true, HORIZONTAL_ALIGNMENT_CENTER, sz.x - GolfHud.BOARD_W, 10)
+			var a := clampf((1.0 - age) / 0.3, 0.0, 1.0)
+			_plated("PUTT!", (sz.x - GolfHud.BOARD_W) * 0.5, sz.y * 0.42, int(56 * (1.0 + 0.3 * maxf(0.0, 1.0 - age / 0.2))), GolfHud.GOLD, a)
 
 	func _draw_top(g: Node, sz: Vector2) -> void:
 		var w := sz.x - GolfHud.BOARD_W - 30.0
@@ -246,8 +274,14 @@ class HudCanvas extends Control:
 			col = UiTheme.ACCENT if fmod(hud._t, 0.5) < 0.3 else UiTheme.TEXT
 		elif playing and g.hurried:
 			col = UiTheme.ACCENT_2
-		var t := GolfHud.clock(left) if playing or g.phase == GolfServer.Phase.WARMUP else "--:--"
-		_text(t, Vector2(r.end.x - 120, 44), 28, col, true, HORIZONTAL_ALIGNMENT_RIGHT, 106)
+		var t := ""
+		if playing or g.phase == GolfServer.Phase.WARMUP:
+			t = GolfHud.clock(left)
+		elif g.phase == GolfServer.Phase.INTRO:
+			t = GolfHud.clock(h.time_limit)  # the clock this hole gets, waiting to start
+			col = UiTheme.MUTED
+		if t != "":
+			_text(t, Vector2(r.end.x - 120, 44), 28, col, true, HORIZONTAL_ALIGNMENT_RIGHT, 106)
 		if playing and g.hurried:
 			_text("HURRY!", Vector2(r.end.x - 120, 72), 14, UiTheme.ACCENT_2, true, HORIZONTAL_ALIGNMENT_RIGHT, 106, 5)
 
@@ -289,7 +323,7 @@ class HudCanvas extends Control:
 			_text(str(place), Vector2(x + 10, y), 13, UiTheme.MUTED, false, HORIZONTAL_ALIGNMENT_CENTER, 16, 3)
 			draw_circle(Vector2(x + 38, y - 6), 8.0, col.darkened(0.3))
 			draw_circle(Vector2(x + 37, y - 7), 6.8, col)
-			var nm := str(info.name)
+			var nm: String = g.label_of(id)
 			_text(nm, Vector2(x + 52, y), 15, Color.WHITE if not bool(info.bot) else Color(1, 1, 1, 0.78), false, HORIZONTAL_ALIGNMENT_LEFT, 98, 4)
 			# This hole.
 			var st: int = state.get(id, -1)
@@ -334,9 +368,11 @@ class HudCanvas extends Control:
 			var age: float = hud._t - float(f[2])
 			var a := clampf((GolfHud.FEED_LIFE - age) / 1.0, 0.0, 1.0)
 			# On a dark strip: bright theme backdrops (the dunes) swallowed gold text.
-			var tw := minf(GolfHud.BOARD_W, hud._bold.get_string_size(str(f[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 16.0)
-			draw_style_box(UiTheme.box(Color(0.04, 0.06, 0.08, 0.72 * a), Color.TRANSPARENT, 6, 0, 0), Rect2(x, y - 16, tw, 22))
-			_text(str(f[0]), Vector2(x + 8, y), 14, Color(f[1], a), false, HORIZONTAL_ALIGNMENT_LEFT, GolfHud.BOARD_W - 16, 4)
+			# The player's colour as a bar, the text light: a blue name on the navy strip was hard to read.
+			var tw := minf(GolfHud.BOARD_W, hud._bold.get_string_size(str(f[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 22.0)
+			draw_style_box(UiTheme.box(Color(0.04, 0.06, 0.08, 0.9 * a), Color.TRANSPARENT, 6, 0, 0), Rect2(x, y - 16, tw, 22))
+			draw_rect(Rect2(x, y - 16, 5, 22), Color(f[1], a))
+			_text(str(f[0]), Vector2(x + 13, y), 14, Color((f[1] as Color).lerp(Color.WHITE, 0.6), a), false, HORIZONTAL_ALIGNMENT_LEFT, GolfHud.BOARD_W - 22, 4)
 			y += 25.0
 
 	## Bottom bar: power meter, the stroke, the controls.
@@ -392,22 +428,23 @@ class HudCanvas extends Control:
 			var a := clampf((life - age) / 0.4, 0.0, 1.0)
 			var pop := 1.0 + 0.45 * maxf(0.0, 1.0 - age / 0.16)
 			var col: Color = b[1]
-			_text(str(b[0]), Vector2(0, sz.y * 0.3 + stack * 62.0), int(50 * pop), Color(col, a), true, HORIZONTAL_ALIGNMENT_CENTER, cx, 10)
+			var k := float(b[4]) if b.size() > 4 else 1.0
+			_plated(str(b[0]), cx * 0.5, sz.y * 0.3 + stack * 70.0, int(46 * k * pop), col, a)
 			stack += 1
 		var shage: float = hud._t - hud._shout_born
 		if shage < 2.0:
 			var a := clampf((2.0 - shage) / 0.4, 0.0, 1.0) * clampf(shage / 0.15, 0.0, 1.0)
 			var sw := hud._heavy.get_string_size(hud._shout, HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x + 48.0
-			draw_style_box(UiTheme.box(Color(0.05, 0.06, 0.09, 0.8 * a), Color(hud._shout_col, 0.6 * a), 19, 2, 0), Rect2(cx * 0.5 - sw * 0.5, 76, sw, 40))
-			_text(hud._shout, Vector2(0, 104), 26, Color(hud._shout_col, a), true, HORIZONTAL_ALIGNMENT_CENTER, cx, 7)
+			draw_style_box(UiTheme.box(Color(0.05, 0.06, 0.09, 0.92 * a), Color(hud._shout_col, 0.8 * a), 19, 2, 0), Rect2(cx * 0.5 - sw * 0.5, 76, sw, 40))
+			_text(hud._shout, Vector2(0, 104), 26, Color(hud._shout_col.lerp(Color.WHITE, 0.45), a), true, HORIZONTAL_ALIGNMENT_CENTER, cx, 7)
 		var sage: float = hud._t - hud._sub_born
 		if sage < 2.4:
 			var a := clampf((2.4 - sage) / 0.4, 0.0, 1.0)
 			# On a dark pill: bare text vanished on bright felt.
-			var w := hud._sub.length() * 15.0 + 60.0
-			var pr := Rect2(cx * 0.5 - w * 0.5, sz.y * 0.3 + 16, w, 38)
-			draw_style_box(UiTheme.box(Color(0.05, 0.06, 0.09, 0.82 * a), Color(hud._sub_col, 0.7 * a), 19, 2, 0), pr)
-			_text(hud._sub, Vector2(0, sz.y * 0.3 + 44), 24, Color(hud._sub_col, a), true, HORIZONTAL_ALIGNMENT_CENTER, cx, 6)
+			var w := hud._heavy.get_string_size(hud._sub, HORIZONTAL_ALIGNMENT_LEFT, -1, 24).x + 48.0
+			var pr := Rect2(cx * 0.5 - w * 0.5, sz.y * 0.3 + 30, w, 38)
+			draw_style_box(UiTheme.box(Color(0.05, 0.06, 0.09, 0.92 * a), Color(hud._sub_col, 0.8 * a), 19, 2, 0), pr)
+			_text(hud._sub, Vector2(0, sz.y * 0.3 + 58), 24, Color(hud._sub_col, a), true, HORIZONTAL_ALIGNMENT_CENTER, cx, 6)
 
 	func _draw_warmup(g: Node, sz: Vector2) -> void:
 		var cx := (sz.x - GolfHud.BOARD_W) * 0.5
@@ -438,7 +475,7 @@ class HudCanvas extends Control:
 		# A long hint wraps to a second line (the card grows) rather than running off it.
 		var two := hud._bold.get_string_size(h.blurb, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x > 480.0
 		var r := Rect2(cx - 260 + slide, sz.y * 0.5 - 92, 520, 184 + (20 if two else 0))
-		_panel(Rect2(r.position, r.size), 0.88 * a, Color(GolfHud.ACCENT, 0.6 * a))
+		_panel(Rect2(r.position, r.size), 0.94 * a, Color(GolfHud.ACCENT, 0.6 * a))
 		_text("HOLE %d" % (g.hole_no + 1), Vector2(r.position.x, r.position.y + 58), 50, Color(GolfHud.GOLD, a), true, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 8)
 		_text(h.name.to_upper(), Vector2(r.position.x, r.position.y + 94), 24, Color(1, 1, 1, a), true, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 6)
 		_text("PAR %d   ·   %d STROKES MAX   ·   %d SECONDS" % [h.par, h.limit, int(h.time_limit)], Vector2(r.position.x, r.position.y + 126), 15, Color(UiTheme.ACCENT_2, a), false, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
@@ -457,10 +494,29 @@ class HudCanvas extends Control:
 		var ids: Array = g.roster.keys()
 		ids.sort_custom(func(x: int, y: int) -> bool: return g.to_par_of(x) < g.to_par_of(y) if g.to_par_of(x) != g.to_par_of(y) else x < y)
 		var tw := 200.0 + col_w * (n + 1) + 60.0
-		var r := Rect2((sz.x - GolfHud.BOARD_W - tw) * 0.5, 80, tw, 124 + ids.size() * 34.0)
+		var r := Rect2((sz.x - GolfHud.BOARD_W - tw) * 0.5, 80, tw, 156 + ids.size() * 34.0)
 		_panel(r, 0.9 * a)
 		_text("SCORECARD", Vector2(r.position.x + 20, r.position.y + 36), 22, Color(GolfHud.ACCENT, a), true)
 		_text(g.plan.title().to_upper(), Vector2(r.position.x + 200, r.position.y + 34), 14, Color(UiTheme.MUTED, a))
+		# Who took this hole, loud.
+		var best := 99
+		var who: Array = []
+		for id: int in ids:
+			var hs: PackedInt32Array = g.roster[id].scores
+			if g.hole_no < hs.size() and hs[g.hole_no] > 0:
+				if hs[g.hole_no] < best:
+					best = hs[g.hole_no]
+					who = [id]
+				elif hs[g.hole_no] == best:
+					who.append(id)
+		if not who.is_empty():
+			var won := "HOLE %d TO %s  ·  %d" % [g.hole_no + 1, g.label_of(who[0]).to_upper(), best]
+			if who.size() > 1:
+				won = "HOLE %d SHARED BY %d  ·  %d" % [g.hole_no + 1, who.size(), best]
+			if who.size() > 1 and who.has(Net.local_id) and g.couch.is_empty():
+				won = "HOLE %d SHARED: YOU AND %d MORE  ·  %d" % [g.hole_no + 1, who.size() - 1, best]
+			var mine_too: bool = who.has(Net.local_id)
+			_text(won, Vector2(r.position.x, r.end.y - 40), 20, Color(GolfHud.GOLD if mine_too else UiTheme.TEXT, a), true, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 5)
 		var hx := r.position.x + 200.0
 		var hy := r.position.y + 66.0
 		for i in range(n):
@@ -476,7 +532,7 @@ class HudCanvas extends Control:
 			if g.is_local(id):
 				draw_rect(Rect2(r.position.x + 8, y - 22, r.size.x - 16, 30), Color(col, 0.16 * a))
 			draw_circle(Vector2(r.position.x + 30, y - 6), 7.0, Color(col, a))
-			_text(str(info.name), Vector2(r.position.x + 46, y), 16, Color(1, 1, 1, a), false, HORIZONTAL_ALIGNMENT_LEFT, 150, 4)
+			_text(g.label_of(id), Vector2(r.position.x + 46, y), 16, Color(1, 1, 1, a), false, HORIZONTAL_ALIGNMENT_LEFT, 150, 4)
 			var sc: PackedInt32Array = info.scores
 			for i in range(mini(n, sc.size())):
 				if sc[i] <= 0:
@@ -506,9 +562,30 @@ class HudCanvas extends Control:
 		var champ: Array = rows[0]
 		var ccol: Color = Player.COLORS[clampi(int(champ[2]), 0, 7)]
 		var cx := sz.x * 0.5
-		_text("%s WINS" % str(champ[1]).to_upper(), Vector2(0, 92), 52, Color(ccol, a), true, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 10)
-		_text("%d strokes  ·  %s  ·  %s" % [int(champ[4]), GolfConfig.to_par_text(int(champ[5])), g.plan.title()],
-			Vector2(0, 124), 18, Color(UiTheme.TEXT, a), false, HORIZONTAL_ALIGNMENT_CENTER, sz.x)
+		var me_won: bool = int(champ[0]) == Net.local_id and g.couch.is_empty()
+		if me_won:
+			# Confetti over the whole podium.
+			for i in range(70):
+				var px := fmod(i * 137.5 + sin(hud._t + i) * 14.0, sz.x)
+				var py := fmod(i * 91.0 + age * (110.0 + (i % 5) * 35.0), sz.y + 40.0) - 20.0
+				var pc: Color = [GolfHud.GOLD, Color("#ff7aa8"), Color("#5fd3ff"), GolfHud.ACCENT, Color.WHITE][i % 5]
+				var d := Vector2.from_angle(hud._t * 3.0 + i) * 5.0
+				draw_line(Vector2(px, py) - d, Vector2(px, py) + d, Color(pc, a), 4.0)
+			var pulse := 1.0 + 0.04 * sin(hud._t * 5.0)
+			_text("YOU WIN!", Vector2(0, 98), int(68 * pulse), Color(GolfHud.GOLD, a), true, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 12)
+		else:
+			_text("%s WINS" % g.label_of(int(champ[0]), str(champ[1])).to_upper(), Vector2(0, 92), 52, Color(ccol, a), true, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 10)
+		var sub := "%d strokes  ·  %s  ·  %s" % [int(champ[4]), GolfConfig.to_par_text(int(champ[5])), g.plan.title()]
+		if me_won and rows.size() > 1:
+			var by := int(rows[1][4]) - int(champ[4])
+			sub = "%d strokes  ·  %s  ·  %s" % [int(champ[4]), "won by %d stroke%s" % [by, "" if by == 1 else "s"] if by > 0 else "won on the tie-break", g.plan.title()]
+		if not me_won and g.couch.is_empty():
+			# How close it was.
+			for i in range(1, rows.size()):
+				if int(rows[i][0]) == Net.local_id:
+					var behind := int(rows[i][4]) - int(champ[4])
+					sub = "YOU: %s  ·  %s" % [GolfHud.place(i + 1), "level on strokes" if behind <= 0 else "%d stroke%s behind" % [behind, "" if behind == 1 else "s"]]
+		_text(sub, Vector2(0, 128), 20 if sub.begins_with("YOU") else 18, Color(GolfHud.GOLD if sub.begins_with("YOU") else UiTheme.TEXT, a), sub.begins_with("YOU"), HORIZONTAL_ALIGNMENT_CENTER, sz.x, 5)
 		var again := "Rematch in %d" % ceili(g.phase_left)
 		if g.phase_left <= 0.0 and g.server != null and g.server.next_plan != null and not g.server.next_plan.ready(0):
 			again = "Laying out the next course ..."
@@ -541,7 +618,7 @@ class HudCanvas extends Control:
 				draw_circle(top, 16.0, Color(col.darkened(0.3), rise))
 				draw_circle(top - Vector2(1, 1), 14.0, Color(col, rise))
 				draw_circle(top - Vector2(5, 6), 5.0, Color(1, 1, 1, 0.7 * rise))
-				_text(str(row[1]), Vector2(x - 20, top.y - 26), 18, Color(1, 1, 1, rise), false, HORIZONTAL_ALIGNMENT_CENTER, bw + 40)
+				_text(g.label_of(int(row[0]), str(row[1])), Vector2(x - 20, top.y - 26), 18, Color(1, 1, 1, rise), false, HORIZONTAL_ALIGNMENT_CENTER, bw + 40)
 				_text("%d  (%s)" % [int(row[4]), GolfConfig.to_par_text(int(row[5]))], Vector2(x, base_y - hgt + 26), 16, Color(1, 1, 1, 0.85 * rise), true, HORIZONTAL_ALIGNMENT_CENTER, bw, 4)
 		var tx := cx - 260.0
 		var ty := base_y + 36.0
@@ -555,7 +632,7 @@ class HudCanvas extends Control:
 			if int(row[0]) == Net.local_id:
 				draw_rect(Rect2(tx - 10, y - 20, 560, 27), Color(col, 0.18))
 			draw_circle(Vector2(tx + 10, y - 7), 7.0, col)
-			_text("%d.  %s%s" % [i + 1, str(row[1]), "  (bot)" if bool(row[3]) else ""], Vector2(tx + 28, y), 16, Color.WHITE)
+			_text("%d.  %s%s" % [i + 1, g.label_of(int(row[0]), str(row[1])), "  (bot)" if bool(row[3]) else ""], Vector2(tx + 28, y), 16, Color.WHITE)
 			_text(str(row[4]), Vector2(tx + 300, y), 16, GolfHud.GOLD, true, HORIZONTAL_ALIGNMENT_CENTER, 90)
 			_text(GolfConfig.to_par_text(int(row[5])), Vector2(tx + 390, y), 16, _par_col(int(row[5])), false, HORIZONTAL_ALIGNMENT_CENTER, 70)
 			_text("%d/%d" % [int(row[6]), g.plan.count], Vector2(tx + 460, y), 16, UiTheme.TEXT, false, HORIZONTAL_ALIGNMENT_CENTER, 70)
