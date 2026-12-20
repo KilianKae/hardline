@@ -117,7 +117,7 @@ class Canvas extends Control:
 		var s := clampf(r.size.x / 520.0, 0.62, 1.3) * k
 		# Next piece.
 		var box := Rect2(r.end.x - 96.0 * s - 10.0, r.position.y + 40.0 * s, 96.0 * s, 84.0 * s)
-		_panel(box, 0.92)  # nearly opaque: the ribbon tucks behind it
+		_panel(box, 1.0)  # opaque: the ribbon tucks behind it
 		_text(box.position + Vector2(8, 18) * s, "NEXT", 13.0 * s, UiTheme.MUTED)
 		if t.on_beat() and t.running and not t.out and t.active == null:
 			_text(box.position + Vector2(8, 18 * s), "in %.1f s" % t.beat_left(), 13.0 * s, Color("#ffb86b"), null, HORIZONTAL_ALIGNMENT_RIGHT, box.size.x - 16)
@@ -144,14 +144,14 @@ class Canvas extends Control:
 			var curse := int(b.get("curse", -1))
 			var charge := int(b.get("charge", 0))
 			var mr := Rect2(r.position.x + 10.0, r.position.y + 40.0 * s, (40.0 + StackCurses.PIPS * 22.0 + 72.0) * s, 58.0 * s)
-			_panel(mr, 0.92)
+			_panel(mr, 1.0)
 			if curse >= 0:
 				var pulse := 0.6 + 0.4 * sin(hud.now() * 8.0)
 				var cc := StackCurses.color_of(curse)
 				draw_style_box(UiTheme.box(Color(cc, 0.12 * pulse), Color(cc, pulse), 8, 2, 0), mr)
 				_text(mr.position + Vector2(10, 22) * s, "HEX: " + StackCurses.name_of(curse), 17.0 * s, cc, UiTheme.display_font())
 				var target: int = g.hex_target(lv.id)
-				var key := "E" if lv.device == "keys_a" else ("ENTER" if lv.device == "keys_b" else ("Y" if lv.device.begins_with("pad") else "E / ENTER / Y"))
+				var key := StackLocal.hex_key(lv.device)
 				_text(mr.position + Vector2(10, 44) * s, ("%s → %s" % [key, g.name_of(target)]) if target >= 0 else "no target", 13.0 * s, Color.WHITE)
 			else:
 				_text(mr.position + Vector2(10, 20) * s, "HEX METER", 13.0 * s, UiTheme.MUTED)
@@ -222,7 +222,7 @@ class Canvas extends Control:
 		var fs := 140.0 * k
 		var frac: float = g.phase_left - floorf(g.phase_left)
 		_text(Vector2(main.position.x, main.position.y + main.size.y * 0.45), str(n) if n > 0 else "GO", fs * (0.8 + 0.4 * frac), UiTheme.ACCENT_2, UiTheme.display_font(), HORIZONTAL_ALIGNMENT_CENTER, main.size.x, 12)
-		var sub := "First to stand over the ribbon for 3 seconds wins" if g.mode() == "race" else "Every block that falls off costs a life. Last tower standing wins"
+		var sub := "First to stand over the ribbon for 3 seconds wins" if g.mode() == "race" else "Each collapse (blocks falling off together) costs a life. Last tower standing wins"
 		_text(Vector2(main.position.x, main.position.y + main.size.y * 0.45 + 50.0 * k), sub, 20.0 * k, Color.WHITE, null, HORIZONTAL_ALIGNMENT_CENTER, main.size.x)
 
 	func _feed(k: float) -> void:

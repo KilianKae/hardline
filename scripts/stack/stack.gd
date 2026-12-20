@@ -422,8 +422,13 @@ static func pane_rects(n_local: int, n_rivals: int, sz: Vector2) -> Array[Rect2]
 		var rows2 := int(ceil(float(n_rivals) / best_cols))
 		var w2 := (aw - g * (best_cols - 1)) / best_cols
 		var h2 := (sz.y - g * (rows2 - 1)) / rows2
+		# A short last row widens its panes to fill it (no black corner).
+		var last_n := n_rivals - (rows2 - 1) * best_cols
+		var w_last := (aw - g * (last_n - 1)) / last_n
 		for i in range(n_rivals):
-			out.append(Rect2(ax + (i % best_cols) * (w2 + g), (i / best_cols) * (h2 + g), w2, h2))
+			var row := i / best_cols
+			var w := w_last if row == rows2 - 1 else w2
+			out.append(Rect2(ax + (i % best_cols) * (w + g), row * (h2 + g), w, h2))
 	return out
 
 func _layout() -> void:
@@ -677,7 +682,7 @@ func _on_board(rows: Array) -> void:
 		var lv := local_by_id(id)
 		if lv != null and int(old.get("curse", -1)) < 0 and int(b.curse) >= 0:
 			Audio.flat("stack_charged", -6.0)
-			hud.big_for(lv, "HEX READY: %s" % StackCurses.name_of(int(b.curse)), StackCurses.color_of(int(b.curse)), 1.6)
+			hud.big_for(lv, "HEX READY: %s  ·  press %s" % [StackCurses.name_of(int(b.curse)), StackLocal.hex_key(lv.device)], StackCurses.color_of(int(b.curse)), 1.6)
 		var t := tower_of(id)
 		if t != null and mode() == "survival" and phase == StackServer.Phase.BUILD and int(b.flags) & StackServer.BF_OUT:
 			t.knock_out()

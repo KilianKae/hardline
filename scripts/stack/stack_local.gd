@@ -105,6 +105,16 @@ static func device_name(dev: String) -> String:
 		return "PAD %d" % (int(dev.substr(4)) + 1)
 	return {"keys_a": "KEYBOARD  W A S D", "keys_b": "KEYBOARD  ARROWS", "": "ANY"}.get(dev, dev)
 
+## The key (or button) that sends a hex on this device.
+static func hex_key(dev: String) -> String:
+	if dev == "keys_a":
+		return "E"
+	if dev == "keys_b":
+		return "ENTER"
+	if dev.begins_with("pad"):
+		return "Y"
+	return "E / ENTER / Y"
+
 static func device_help(dev: String) -> String:
 	if dev.begins_with("pad:"):
 		return "STICK/D-PAD move · A turn · X back · ↓ drop · Y hex"

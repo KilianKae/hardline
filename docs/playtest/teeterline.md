@@ -1,0 +1,139 @@
+# Teeterline playtest log
+
+Round 2 review of Teeterline (`scripts/stack/`), 2026-12-20. The goal: fun, makes sense, and
+playable by a person rather than only by bots.
+
+## How it was tested
+
+- **`tests/stack_feel_test.gd` (new): models of people.** They play through real key events
+  (`Input.parse_input_event`) at human timing.
+  - Three profiles. Novice: 0.42 s reaction, 0.55 s thinking, sloppy aim, no early release.
+    Casual: 0.30 s, 0.40 s. Expert: 0.20 s, 0.25 s.
+  - Taps last 60-160 ms. Long moves are held and let go a little early, the way people do.
+  - Each profile plays next to an easy, a normal and a hard bot, all with the same deal.
+  - Every lost block is classed as **own** (the block was never steady), **knocked** (a steady
+    block fell within 3 s of a drop) or **creep** (a steady block fell on its own).
+  - It also reports control quality: seconds from spawn to lined up, and overshoots per piece.
+- **A stability bench** (scratch, not kept): bots of every skill on 5-10 towers for 90 s, one
+  physics setting at a time.
+- **Windowed `--screenshot` runs at 1600×900:**
+  - race, survival, 8 players (1 + 7 bots), results, How to Play, the start-screen hub;
+  - collapses frozen frame by frame (seed 3017).
+- **Headless runs:**
+  - an 8-player host over 4 rounds, with a new `[stack-round]` line per round (blocks, losses,
+    hexes sent/got per player);
+  - a LAN host plus a joining client on 127.0.0.1;
+  - `tests/party_test.gd` with `--party-games=stack`: start screen → party → Teeterline →
+    leave → party view.
+- **Two first-time-player reads** of the screenshots: a subagent's, and the shared audit
+  (`docs/playtest/audit/teeterline.md`).
+
+## Findings and fixes
+
+1. **Most lost blocks were not the player's fault.** The normal bot lost 0.48 blocks per block
+   placed. Of those losses, 63 were knocked and 66 crept, against 38 that were its own: steady
+   towers fell apart by themselves.
+   - Cause: every tetromino was four square colliders. The seams caught on each other, and the
+     solver let tall stacks buzz apart.
+   - Fix 1: each piece is now one box per straight run of cells (`StackPieces.boxes`).
+   - Fix 2: 48 solver iterations, up from 24.
+   - Steady-block losses on the bench (10 towers each), before → after:
+
+     | Bot | Before | After |
+     |---|---|---|
+     | Normal | 60 | 40 |
+     | Hard | 74 | 43 |
+
+   - Feel test, expert players: 0.12 blocks lost per block, 1 creep in 12 races.
+   - Tried and dropped: mortar damping, contact bias, penetration and sleep changes (noisy or
+     worse).
+2. **Collapses were unreadable.** A tall tower falls over before you see why.
+   - Fix: a steady block that starts sliding or tipping glows red (`F_SLIP`), so you see the
+     weak spot before it goes.
+   - The survival callout now says why a life went: "−1 ♥ knocked loose" or "−1 ♥ slid off".
+     It shows only when the collapse actually cost one (one collapse = one life, on a 2.5 s
+     window).
+   - The in-game survival line now matches How to Play: "Each collapse (blocks falling off
+     together) costs a life".
+3. **Experts lost blocks to blind drops.** Their bad drops scored −15 to −19 on the bot's own
+   scale: edge spots, taken because they couldn't see where the piece would land.
+   - Fix: a faint landing ghost under your own falling piece.
+4. **Survival rewarded slow play.** Blocks came 0.4 s after the last one landed and sped up per
+   block placed, so a quick dropper built taller and died sooner. Casual players lived 73 s and
+   the easy bot 121 s: FAIL.
+   - Fix: survival now runs on **one shared beat**. Every tower gets a new block on the same beat,
+     which quickens from 3.0 s to 1.6 s over 150 s, and blocks fall to match it. Dropping fast
+     buys thinking time, not extra height.
+   - A bar under NEXT, with "in 1.2 s", shows when the next block comes.
+   - Bot taste: bots now weigh flatness more (`TASTE` [2.2, 0.9, 0.3]), because the old weights
+     lost to people on the beat.
+5. **Key repeat made people overshoot.** Casual players overshot their target on 0.54 of all
+   pieces.
+   - Fix: repeat delay 0.17 s → 0.20 s and repeat rate 0.065 s → 0.09 s.
+   - Casual overshoots dropped to 0.23 per piece. Experts were not slowed (0.97 s from spawn
+     to lined up).
+6. **Eight players means a hex every couple of seconds.** In the 8-player host each player sent
+   and got 2-7 hexes per round, about 3-4 a minute. The fun is in the chaos, but the feed was
+   unreadable.
+   - Fix: with more than 4 players the feed lists only hexes you sent or got. Rival panes still
+     flash when they are hit.
+   - Fix: feed lines sit on a dark strip (they were orange on an orange sunset).
+7. **Screen readability**, from the newcomer reads:
+   - The ribbon ran through the HEX METER and NEXT panels. They are now opaque.
+   - "HEX READY: RUSH" didn't say which key. It now says "· press E" (or ENTER or Y, per
+     device).
+   - The results screen didn't say why the round ended. It now does, e.g. "Keystone held the
+     ribbon for 3 s", "Time up: nobody held the ribbon, the tallest tower wins", "X is the last
+     tower standing".
+   - The HOLD banner read "HOLD 2.6", which could mean held or left. It is now "HOLD ON 2.6 s",
+     low in your own pane, clear of the ribbon and the callouts.
+   - With 3 rivals the 2×2 grid left a black corner. A short last row now stretches to fill it.
+   - The keyboard hint now names turn-back (Q / .).
+8. **Party.**
+   - QUICK GAME inside a party now hosts for the party, instead of looking for a LAN game to
+     join.
+   - Joining an address is refused in a party.
+   - Cancel no longer calls `Net.leave()` in a party.
+   - LEAVE GAME uses `Party.leave_label`.
+   - The back button reads ALL GAMES.
+9. **Start-screen card.** It is now its own picture (`stack_preview.gd`): blocks drop onto a stone
+   plinth under a sunset, the tower sways, the ribbon flashes when it's reached, and the last block
+   teeters and tumbles off.
+   - `game_preview.gd` got the same small `preview` hook as the Dice branch, line for line, so the
+     two merge cleanly.
+
+## Numbers after the fixes
+
+Feel test, 12 runs per profile and 18 per bot, `--fixed-fps 60 --frame-delay 0`:
+
+| | Race finished | Median finish | Survival median alive | Lost per block (race) | Overshoots per piece |
+|---|---|---|---|---|---|
+| Novice | 10/12 | 100.5 s | 60.6 s | 0.32 | 0.70 |
+| Casual | 12/12 | 66.3 s | 82.7 s | 0.12 | 0.28 |
+| Expert | 12/12 | 49.9 s | 96.0 s | 0.16 | 0.15 |
+| Easy bot | 18/18 | 84.5 s | 83.6 s | 0.16 | |
+| Normal bot | 18/18 | 56.2 s | 99.4 s | 0.14 | |
+| Hard bot | 18/18 | 47.6 s | 99.0 s | 0.13 | |
+
+The feel test passes: experts finish every race, and casual players (82.7 s) now outlast the easy
+bot (83.6 s) in survival, within its 0.8× bar.
+
+- Before the fixes, survival: casual 73 s vs easy bot 121 s (FAIL).
+- Before the fixes, race: novice 7/8 at 118 s, with 0.43 lost per block.
+- Party test (`--party-games=stack`): everyone in after 0.2 s, and everyone back in the party
+  view after leaving.
+
+## What still needs real hands
+
+- **Does the wobble feel fair to a person?** The red slip glow and the "knocked loose" callout
+  explain a collapse, but only a human can say whether a collapse feels earned.
+- **Novices against the normal bot.** A novice model needs about 100 s to reach the ribbon and
+  the normal bot about 58 s. A race ends 2.5 s after someone holds the ribbon, so a beginner
+  will lose race rounds to normal bots. Easy bots (87 s) are the fair choice for a first match.
+  Consider whether QUICK GAME should pick easy bots.
+- **Beat pace.** 3.0 s → 1.6 s over 150 s is tuned on models. People may want it gentler at the
+  start.
+- **Gamepad.** The pad was not tested beyond the help text: stick repeat and the turn buttons
+  need a real pad.
+- **Speed under load.** The shared audit saw fps 5 with about 90 Godot processes running. On a
+  quiet machine an 8-player host ran at about 145 fps headless.

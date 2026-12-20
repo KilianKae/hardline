@@ -8,10 +8,10 @@ extends Node2D
 ## The piece in play is not physical yet: it falls at a steady speed, steps
 ## left and right by half a cell and turns by quarter turns, and only where
 ## it fits. The moment it touches the tower (or the base) it is let go as a
-## rigid body and the next piece comes 0.4 s later. A dropped piece that
-## comes to rest flat with nothing knocked off is a clean placement (the
-## curse meter). A piece that falls past the base is lost: in survival it
-## costs a life.
+## rigid body and the next piece comes 0.4 s later (in survival, on the
+## shared beat). A dropped piece that comes to rest flat with nothing knocked
+## off is a clean placement (the curse meter). A piece that falls past the
+## base is lost: in survival each collapse (losses COLLAPSE apart) costs a life.
 ##
 ## Units outside this file are cells, y up from the top of the base;
 ## physics is in pixels (PX per cell), y down.
