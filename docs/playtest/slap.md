@@ -209,3 +209,16 @@ Brief: `docs/playtest/ROUND3.md`. No message layout changed and no new message i
 - YOU everywhere: podium, results table, feed ("You were cut", "you keep the pile"). A take you lost by a hair says "you: N ms behind" with a small `slap_near` tick.
 - Near miss caught (`slap_take_look.gd --near`, hard bots): "Otto takes 4 · in 0.49 s · you: 6 ms behind" reads on its pill under the JACK! callout. Reran `slap_sim_test` (all passed) and `slap_ladder_test` (passed) after the last edits.
 - No themes check: Slapline has one table look.
+
+## Round 5 (audit 4 follow-up)
+All windowed runs went through `tools/godot_quiet.sh`, at most 2 Godot processes at once.
+1. **"NEXT PILE WINS" was cut to "NEXT PILE WI".** The clock box now shrinks its big line until it fits. `tests/slap_final_look.gd` puts the host in the final slap; the line fits at 1280x720 (`test-output/slap_final_1280_a.png`).
+2. **The "+1" pop landed on NEXT, and hands covered the plates.** Seats now draw in two passes. Stacks and turn glows come first, then the pile, the hands and the sparks. Last come the plates, counts, key caps, NEXT tags and stamps (BEATEN, CUT). A slap never hides a name or a count. The other seats' NEXT tag moved under their plate (+30 px on a couch seat with a key cap), so their +N pop above the stack no longer lands on it. Shots: `test-output/slap_hands_1..3.png` (`slap_take_look.gd --hands`; a hand and the swept pile pass under "Juno 23"), and `r5/big_4.png` (1600x900: "+3" beside the top stack, NEXT under Ziggy's plate).
+3. **Exit leak.** After the merge (main's `Audio.release_all` on quit), a 430 s `--verbose` windowed run at 1600x900 played 3 games to the end, quit mid-play in game 4 (the same situation as the audit's leaking `slap_w.log`) and exited 0. The log has no "ObjectDB instances leaked" and no "resources still in use", only the engine's usual orphan StringName lines. No Slapline change was needed. The new look test quits through `tests/test_quit.gd`.
+- Also from audit 4:
+  - The results backdrop is near opaque (0.97), so the dimmed table no longer shows through the stats.
+  - The hub card's slap hand now comes from the bottom left and the callout sits top right, clear of the hub's EASY BOTS tag (`test-output/slap_hub_2.png`).
+- Kept as designed:
+  - The top seat's hand enters from off the top edge (every hand comes from beyond its seat).
+  - The big callout covers the pile for its beat (the proof cards are redrawn below it).
+- Tests: `slap_sim_test` all passed, `slap_first30_test` all passed.

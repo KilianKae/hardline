@@ -73,12 +73,13 @@ func _draw() -> void:
 		_card_at(tex, p, (i - 1) * 0.06, cw * (1.0 + 0.25 * sin(k * PI)), ch * (1.0 + 0.25 * sin(k * PI)))
 	if rt >= slap_at and sweep < 1.0:
 		var h := clampf((rt - slap_at) / 0.07, 0.0, 1.0)
-		var hp := (mid + Vector2(s.x * 0.18, s.y * 0.7)).lerp(mid + Vector2(cw * 1.05, ch * 0.3), h)
+		# From the bottom left: the hub's tag sits over the card's bottom right.
+		var hp := (mid + Vector2(-s.x * 0.18, s.y * 0.7)).lerp(mid + Vector2(-cw * 1.05, ch * 0.3), h)
 		var hs := ch * 0.95 * (1.2 - 0.2 * h)
 		var sz := Vector2(hs * 220.0 / 280.0, hs)
-		draw_set_transform(hp + Vector2(3, 4), -0.5, Vector2.ONE)
+		draw_set_transform(hp + Vector2(3, 4), 0.5, Vector2(-1, 1))
 		draw_texture_rect(_hand, Rect2(-sz * 0.5, sz), false, Color(0, 0, 0, 0.3))
-		draw_set_transform(hp, -0.5, Vector2.ONE)
+		draw_set_transform(hp, 0.5, Vector2(-1, 1))
 		draw_texture_rect(_hand, Rect2(-sz * 0.5, sz), false, rd[2])
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		if h >= 1.0:
@@ -88,7 +89,7 @@ func _draw() -> void:
 			var word := str(SlapRules.NAMES[int(rd[1])]) + "!"
 			var fs := int(s.y * 0.26 * pop)
 			var col: Color = SlapRules.COLORS[int(rd[1])]
-			var base := Vector2(-s.x * 0.12, s.y * 0.27 + fs * 0.36)
+			var base := Vector2(s.x * 0.12, s.y * 0.27 + fs * 0.36)
 			draw_string_outline(_font, base, word, HORIZONTAL_ALIGNMENT_CENTER, s.x, fs, 6, Color(0, 0, 0, 0.85))
 			draw_string(_font, base, word, HORIZONTAL_ALIGNMENT_CENTER, s.x, fs, col)
 	draw_rect(Rect2(0, s.y - 14, s.x, 14), Color(0, 0, 0, 0.18))

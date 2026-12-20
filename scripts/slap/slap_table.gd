@@ -402,6 +402,7 @@ func _draw() -> void:
 	var n: int = game.seats.size()
 	for s in range(n):
 		_draw_seat(s)
+	var plates_at := n
 	for e: Dictionary in pile:
 		if not e.has("hidden"):
 			_card(int(e.card), e.pos, float(e.rot), float(e.scale), 1.0 if int(e.card) >= 0 else 0.0, _pile_shade(e))
@@ -431,6 +432,8 @@ func _draw() -> void:
 	for s: Dictionary in sparks:
 		var k := float(s.t) / float(s.life)
 		draw_circle(s.pos, 4.0 * (1.0 - k) + 1.0, Color(s.color, 1.0 - k))
+	for s in range(plates_at):
+		_draw_plate(s)
 	for x: Dictionary in texts:
 		var k := float(x.t) / float(x.life)
 		var p: Vector2 = (x.pos as Vector2) + Vector2(0, -40.0 * k)
@@ -491,13 +494,6 @@ func _draw_seat(s: int) -> void:
 		var pulse := 0.5 + 0.5 * sin(_t * 9.0)
 		draw_circle(p, 64.0 + 4.0 * pulse, Color(col, 0.16 + 0.1 * pulse))
 		draw_arc(p, 64.0 + 4.0 * pulse, 0.0, TAU, 48, Color(col, 0.75), 3.0, true)
-		if int(game.flip) - int(game.deal_flip) < 12:
-			# Early in a game, say what the glow means. The home seat's goes
-			# beside the ring: above it sits the take line.
-			var at := p + (Vector2(-122, 5) if (p - CENTER).y > RY * 0.8 else Vector2(-40, -70))
-			var nr := Rect2(at + Vector2(10, -14), Vector2(60, 19))
-			draw_style_box(UiTheme.box(Color(0.03, 0.04, 0.06, 0.9), Color(col, 0.8), 5, 1, 0), nr)
-			draw_string(_bold, at, "NEXT", HORIZONTAL_ALIGNMENT_CENTER, 80, 13, col.lightened(0.3))
 	if fl != 0.0:
 		var fc := col if fl > 0.0 else UiTheme.ACCENT
 		draw_circle(p, 70.0, Color(fc, absf(fl) * 0.35))
@@ -508,6 +504,25 @@ func _draw_seat(s: int) -> void:
 		_card(-1, p + off, rot, STACK.x / CARD.x, 0.0, 0.55 if gone else 1.0)
 	if cnt <= 0.0 and not gone:
 		draw_style_box(_outline_box(col), Rect2(p - STACK * 0.5, STACK))
+
+## A seat's plate, count, key, NEXT tag and stamp: drawn over the hands, so a
+## slap never hides who is who or how many cards they hold.
+func _draw_plate(s: int) -> void:
+	var p := seat_pos(s)
+	var id: int = game.id_at(s)
+	var col: Color = game.color_of(id)
+	var gone: bool = s < game.out.size() and bool(game.out[s])
+	var cnt := float(shown[s]) if s < shown.size() else 0.0
+	if game.playing() and int(game.turn) == s and not gone and int(game.flip) - int(game.deal_flip) < 12:
+		# Early in a game, say what the glow means: beside the home seat's
+		# ring (the take line sits above it), under the others' plates (their
+		# +N pops come above the stack).
+		var home := (p - CENTER).y > RY * 0.8
+		var keyed: bool = game.local_by_id(id) != null  # a couch seat: its key cap is under the plate
+		var at := p + (Vector2(-122, 5) if home else Vector2(-40, 134 if keyed else 104))
+		var nr := Rect2(at + Vector2(10, -14), Vector2(60, 19))
+		draw_style_box(UiTheme.box(Color(0.03, 0.04, 0.06, 0.92), Color(col, 0.8), 5, 1, 0), nr)
+		draw_string(_bold, at, "NEXT", HORIZONTAL_ALIGNMENT_CENTER, 80, 13, col.lightened(0.3))
 	# Name plate under the stack, count big.
 	var name: String = game.name_of(id)
 	if game.is_local(id) and not game.is_split():

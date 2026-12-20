@@ -175,7 +175,12 @@ class HudCanvas extends Control:
 				big = "%d" % int(ceil(l))
 		draw_string(_bold, r.position + Vector2(14, 20), cap, HORIZONTAL_ALIGNMENT_LEFT, 200, 12, UiTheme.MUTED)
 		var by := 44.0 if quiet else 58.0
-		draw_string(_font, r.position + Vector2(14, by), big, HORIZONTAL_ALIGNMENT_LEFT, 200, (22 if quiet else 34) if big.length() <= 9 else 25, col if not quiet else UiTheme.MUTED.lightened(0.2))
+		# Shrink to fit the box ("NEXT PILE WINS" was cut to "NEXT PILE WI").
+		var fs := 22 if quiet else 34
+		var room := r.size.x - 28.0 - (100.0 if g.playing() and ph != SlapServer.Phase.FINAL else 0.0)
+		while fs > 14 and _font.get_string_size(big, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > room:
+			fs -= 1
+		draw_string(_font, r.position + Vector2(14, by), big, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col if not quiet else UiTheme.MUTED.lightened(0.2))
 		if g.playing() and ph != SlapServer.Phase.FINAL:
 			var pile := (g.up as Array).size() + int(g.down)
 			draw_string(_bold, r.position + Vector2(120, by), "PILE %d" % pile, HORIZONTAL_ALIGNMENT_RIGHT, 92, 16, UiTheme.ACCENT_2)
@@ -307,7 +312,8 @@ class HudCanvas extends Control:
 
 	func _podium(g: Node) -> void:
 		var k := clampf(hud._results_t / 0.35, 0.0, 1.0)
-		draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.02, 0.04, 0.9 * k))
+		# Nearly opaque: the table under it must not show through the stats.
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.02, 0.04, 0.97 * k))
 		var rows: Array = g.results
 		var cx := size.x * 0.5
 		var win_id := int(rows[0][0])
