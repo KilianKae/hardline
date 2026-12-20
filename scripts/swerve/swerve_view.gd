@@ -183,9 +183,34 @@ class Floor extends Node2D:
 		closed.append(_outline[0])
 		draw_polyline(closed, Color(wall, 0.18), 14.0, true)
 		draw_polyline(closed, Color(wall, 0.45), 6.0, true)
-		draw_polyline(closed, wall.lightened(0.35), 2.2, true)
+		# A near-white core and a tick-marked inner edge: a wall never reads
+		# as a trail of the same colour.
+		draw_polyline(closed, wall.lightened(0.75), 3.0, true)
+		_ticks(closed, wall)
 		for o: Array in a.obstacles:
-			_obstacle(o, wall, floor_col)
+			_obstacle(o, wall.lightened(0.45), floor_col)
+
+	## Short ticks along the inside of the wall, every 22 units.
+	func _ticks(closed: PackedVector2Array, wall: Color) -> void:
+		var inside := view.sim.arena.size * 0.5
+		var carry := 0.0
+		for i in range(closed.size() - 1):
+			var p0 := closed[i]
+			var p1 := closed[i + 1]
+			var seg := p1 - p0
+			var l := seg.length()
+			if l < 0.01:
+				continue
+			var d := seg / l
+			var n := d.orthogonal()
+			if n.dot(inside - p0) < 0.0:
+				n = -n
+			var at := carry
+			while at < l:
+				var q := p0 + d * at
+				draw_line(q + n * 4.0, q + n * 9.0, Color(wall.lightened(0.5), 0.55), 1.6)
+				at += 22.0
+			carry = at - l
 
 	func _obstacle(o: Array, wall: Color, floor_col: Color) -> void:
 		var c: Vector2 = o[1]

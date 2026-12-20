@@ -128,6 +128,30 @@ func humans() -> int:
 			n += 1
 	return n
 
+## Seconds since the last person in the round went out (-1: someone's
+## still steering, or it isn't the round). Past a beat the host runs the
+## rest of the round at double speed: nobody waits long on bots.
+var bots_only_for := -1.0
+
+func people_steering() -> bool:
+	if phase != Phase.PLAY or sim == null:
+		return true
+	for r: Rec in players.values():
+		if r.bot or not r.in_round:
+			continue
+		var h := sim.head(r.slot)
+		if h != null and h.alive:
+			return true
+	return false
+
+## Extra ticks this frame (0, or 1 while only bots are left).
+func fast_forward() -> int:
+	if people_steering() or humans() == 0:
+		bots_only_for = -1.0
+		return 0
+	bots_only_for = maxf(0.0, bots_only_for) + DT
+	return 1 if bots_only_for > 1.5 else 0
+
 ## People on other machines.
 func _remote_humans() -> int:
 	var n := 0

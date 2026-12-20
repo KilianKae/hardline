@@ -56,7 +56,7 @@ func blocks_input() -> bool:
 
 func feed(text: String, col: Color) -> void:
 	_feed.append([text, col, _t])
-	if _feed.size() > 5:
+	if _feed.size() > 3:
 		_feed.pop_front()
 
 func banner(text: String, col: Color, secs := 5.0) -> void:
@@ -138,6 +138,11 @@ func show_results(rows: Array) -> void:
 	_results_born = _t
 	_results_hidden = false
 	_round_born = -10.0
+	# The podium stands alone: no round plates left behind it.
+	_bigs.clear()
+	_pops.clear()
+	_feed.clear()
+	_banner = ""
 
 func hide_results() -> void:
 	_results_hidden = true
@@ -223,7 +228,7 @@ class Canvas extends Control:
 		draw_style_box(UiTheme.box(Color(0.03, 0.035, 0.06, alpha), edge, radius, 1, 0), r)
 
 	## A callout on a solid dark plate with a coloured edge and top stripe.
-	func _callout(t: String, cx: float, y: float, size_px: int, col: Color, a: float, sub := "", sub_col := UiTheme.TEXT) -> Rect2:
+	func _callout(t: String, cx: float, y: float, size_px: int, col: Color, a: float, sub := "", sub_col := UiTheme.TEXT, plate := 0.95) -> Rect2:
 		if a <= 0.01:
 			return Rect2()
 		var w := hud._heavy.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px).x
@@ -232,7 +237,7 @@ class Canvas extends Control:
 		w += 72.0
 		var h := size_px * 1.15 + 22.0 + (34.0 if sub != "" else 0.0)
 		var r := Rect2(cx - w * 0.5, y - size_px * 0.95 - 12.0, w, h)
-		_panel(r, 0.95 * a, Color(col, 0.9 * a))
+		_panel(r, plate * a, Color(col, 0.9 * a))
 		draw_rect(Rect2(r.position.x + 12, r.position.y, w - 24, 4), Color(col, a))
 		_text(t, Vector2(r.position.x, y), size_px, Color(col.lightened(0.15), a), true, HORIZONTAL_ALIGNMENT_CENTER, w, 8)
 		if sub != "":
@@ -251,7 +256,7 @@ class Canvas extends Control:
 		# Pops by the head (CLOSE!, THREADED IT!).
 		for p: Array in hud._pops:
 			var age := t - float(p[3])
-			var at: Vector2 = g.to_screen(p[0]) + Vector2(0, -26.0 - age * 30.0)
+			var at: Vector2 = g.to_screen(p[0]) + Vector2(0, -58.0 - age * 30.0)
 			var a := clampf(1.0 - age / 1.1, 0.0, 1.0)
 			var fs := 26 if bool(p[4]) else 20
 			var w := hud._heavy.get_string_size(str(p[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
@@ -271,7 +276,13 @@ class Canvas extends Control:
 			if g.watching():
 				sub = "you're watching this round"
 			# The middle of the arena: every start spot is out on the ring.
-			_callout(str(n), cx, sz.y * 0.5 + 10.0, 56, UiTheme.TEXT, 1.0, sub, UiTheme.MUTED)
+			# Just the number, on a small see-through plate, so whatever stands
+			# in the middle shows before GO; the hint goes in the bottom strip.
+			_callout(str(n), cx, sz.y * 0.5 + 10.0, 48, UiTheme.TEXT, 1.0, "", UiTheme.TEXT, 0.55)
+			if sub != "":
+				var sw := hud._bold.get_string_size(sub, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x + 40.0
+				_panel(Rect2(cx - sw * 0.5, sz.y - 70, sw, 40), 0.94, Color(1, 1, 1, 0.2))
+				_text(sub, Vector2(cx - sw * 0.5, sz.y - 43), 18, UiTheme.TEXT, false, HORIZONTAL_ALIGNMENT_CENTER, sw, 4)
 		var go_age := t - hud._go_born
 		if go_age < 0.8 and phase == SwerveServer.Phase.PLAY:
 			_callout("GO!", cx, sz.y * 0.5 + 10.0, 64, SwerveView.SELF_COL, clampf((0.8 - go_age) / 0.3, 0.0, 1.0))
@@ -293,6 +304,16 @@ class Canvas extends Control:
 			_panel(Rect2(cx - w * 0.5, 16, w, 42), 0.95, Color(1, 0.3, 0.3, 0.8))
 			draw_circle(Vector2(cx - w * 0.5 + 18, 37), 6.0, Color(1, 0.25, 0.25, pulse))
 			_text(label, Vector2(cx - w * 0.5 + 8, 46), 22, UiTheme.TEXT, true, HORIZONTAL_ALIGNMENT_CENTER, w, 5)
+		# Out, but the round goes on: say so, and how many are left.
+		if phase == SwerveServer.Phase.PLAY and not hud._replay and not g.local_slots().is_empty() and not g.lv0_alive() and g.view.sim != null:
+			var left_n: int = g.view.sim.alive_count()
+			var ff: bool = g.fast_forwarding()
+			var label := "YOU'RE OUT  ·  %d still going" % left_n if not g.is_couch() else "%d still going" % left_n
+			if ff:
+				label += "  ·  ONLY BOTS LEFT: FAST FORWARD ×2"
+			var w := hud._bold.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x + 40.0
+			_panel(Rect2(cx - w * 0.5, sz.y - 70, w, 40), 0.94, Color(SwerveHud.GOLD if ff else UiTheme.MUTED, 0.7))
+			_text(label, Vector2(cx - w * 0.5, sz.y - 43), 17, SwerveHud.GOLD if ff else UiTheme.TEXT, false, HORIZONTAL_ALIGNMENT_CENTER, w, 4)
 		# The round card.
 		if phase == SwerveServer.Phase.ROUND_END and hud._results.is_empty():
 			var age := t - hud._round_born
@@ -349,14 +370,21 @@ class Canvas extends Control:
 				top_score = sc
 			elif sc > second_score:
 				second_score = sc
-		var rule := "first to %d  ·  win by 2" % g.target
+		var rivals := maxi(1, ids.size() - 1)
+		var rule := "first to %d (%d × %d rivals) · by 2" % [g.target, int(g.target) / rivals, rivals] if rivals > 1 else "first to %d · win by 2" % g.target
 		var rule_col := UiTheme.MUTED
-		if top_score >= g.target:
+		if g.phase == SwerveServer.Phase.MATCH_END:
+			rule = "MATCH OVER"
+			rule_col = SwerveHud.GOLD
+		elif top_score >= g.target:
 			# Past the target: say what still decides it.
 			var sudden: int = int(g.target) + maxi(4, ids.size() - 1)
-			rule = "MATCH POINT  ·  2 ahead, or any lead at %d" % sudden
+			rule = "MATCH POINT · lead by 2 (or 1 at %d)" % sudden
 			rule_col = SwerveHud.GOLD
-		_text(rule, Vector2(x + 16, top + 52), 15 if top_score < g.target else 13, rule_col, top_score >= g.target, HORIZONTAL_ALIGNMENT_LEFT, w - 24, 3)
+		var rule_fs := 15
+		while rule_fs > 10 and hud._bold.get_string_size(rule, HORIZONTAL_ALIGNMENT_LEFT, -1, rule_fs).x > w - 30:
+			rule_fs -= 1
+		_text(rule, Vector2(x + 16, top + 52), rule_fs, rule_col, false, HORIZONTAL_ALIGNMENT_LEFT, -1, 3)
 		var y := top + 66.0
 		var sim: SwerveSim = g.view.sim
 		var leader := -1
@@ -381,9 +409,8 @@ class Canvas extends Control:
 				status = "" if alive or g.phase == SwerveServer.Phase.ROUND_END else "OUT"
 			elif not bool(info.in_round) and g.phase == SwerveServer.Phase.PLAY:
 				status = "WATCHING"
-			var nm: String = g.name_of(id)
-			if g.is_couch() and mine:
-				nm = "P%d %s" % [g._local_index(id) + 1, str(info.name)]
+			# Upper case: the display font's lower-case i reads as an l.
+			var nm: String = g.name_of(id).to_upper()
 			_text(nm, Vector2(r.position.x + 16, r.position.y + row_h * 0.5 + 2), 19 if mine else 17, col.lightened(0.45) if mine else UiTheme.TEXT, true, HORIZONTAL_ALIGNMENT_LEFT, w - 150, 3)
 			if status != "":
 				_text(status, Vector2(r.end.x - 150, r.position.y + row_h * 0.5 + 5), 11, SwerveView.RIVAL_COL if status == "OUT" else UiTheme.MUTED, true, HORIZONTAL_ALIGNMENT_RIGHT, 60, 2)
@@ -394,6 +421,15 @@ class Canvas extends Control:
 			_text(str(score), Vector2(r.end.x - 60, r.position.y + row_h * 0.5 + 9), 26, SwerveHud.GOLD if id == leader and score > 0 else UiTheme.TEXT, true, HORIZONTAL_ALIGNMENT_RIGHT, 50, 4)
 			var frac := clampf(float(score) / maxf(1.0, g.target), 0.0, 1.0)
 			draw_rect(Rect2(r.position.x + 16, r.end.y - 5, (r.size.x - 30) * frac, 3), Color(col, 0.9))
+			# Points this round so far (banked when it ends): one per rival
+			# out while this head is still going.
+			if g.phase == SwerveServer.Phase.PLAY and sim != null and slot >= 0 and slot < sim.heads.size():
+				var hd2 := sim.head(slot)
+				var gained := 0
+				if hd2 != null:
+					gained = (sim.heads.size() - sim.alive_count()) if hd2.alive else maxi(0, sim.heads.size() - hd2.place)
+				if gained > 0:
+					_text("+%d" % gained, Vector2(r.end.x - 110, r.position.y + row_h * 0.5 + 7), 16, Color(SwerveView.SELF_COL, 0.75), true, HORIZONTAL_ALIGNMENT_RIGHT, 40, 4)
 			# This round's points just in.
 			if g.phase == SwerveServer.Phase.ROUND_END:
 				for rr: Array in hud._round_rows:
@@ -456,7 +492,8 @@ class Canvas extends Control:
 		var cx := sz.x * 0.5
 		if you_won:
 			_confetti(sz, age)
-			_callout("YOU WIN THE MATCH!", cx, 120, 56, SwerveHud.GOLD, a, "first to %d with a 2-point lead" % g.target)
+			var lead := int((rows[0] as Array)[4]) - (int((rows[1] as Array)[4]) if rows.size() > 1 else 0)
+			_callout("YOU WIN THE MATCH!", cx, 120, 56, SwerveHud.GOLD, a, "%d points  ·  %d clear of the next" % [int((rows[0] as Array)[4]), lead])
 		else:
 			var nm: String = g.name_of(champ)
 			var sub := ""
@@ -492,7 +529,7 @@ class Canvas extends Control:
 				draw_rect(Rect2(cx - w * 0.5 + 10, y, w - 20, 40), Color(1, 1, 1, 0.08 * a))
 			_text(str(i + 1), Vector2(cx - w * 0.5 + 24, y + 29), 22, Color(SwerveHud.GOLD if i == 0 else UiTheme.TEXT, a), true, HORIZONTAL_ALIGNMENT_LEFT, -1, 3)
 			draw_rect(Rect2(cx - w * 0.5 + 50, y + 8, 6, 24), Color(col, a))
-			_text(g.name_of(id), Vector2(cx - w * 0.5 + 64, y + 28), 20, Color(UiTheme.TEXT, a), true, HORIZONTAL_ALIGNMENT_LEFT, 240, 3)
+			_text(g.name_of(id).to_upper(), Vector2(cx - w * 0.5 + 64, y + 28), 20, Color(UiTheme.TEXT, a), true, HORIZONTAL_ALIGNMENT_LEFT, 240, 3)
 			_text(str(int(row[5])), Vector2(cx + 60, y + 28), 20, Color(UiTheme.TEXT, a), false, HORIZONTAL_ALIGNMENT_LEFT, -1, 3)
 			_text(str(int(row[4])), Vector2(cx + w * 0.5 - 100, y + 28), 24, Color(SwerveHud.GOLD if i == 0 else UiTheme.TEXT, a), true, HORIZONTAL_ALIGNMENT_LEFT, -1, 3)
 		var hint := "ENTER: rematch now" if g.server != null else "the rematch starts by itself"

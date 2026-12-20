@@ -295,7 +295,7 @@ func _button(text: String, cb: Callable, min_w := 0.0, accent := false) -> Butto
 
 func _page_frame(title: String, subtitle: String) -> Array:
 	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", UiTheme.box(Color(0.02, 0.03, 0.06, 0.9), Color("#1d5a6e"), 14, 1, 24))
+	panel.add_theme_stylebox_override("panel", UiTheme.box(Color(0.02, 0.03, 0.06, 0.97), Color("#1d5a6e"), 14, 1, 24))
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 12)
 	panel.add_child(v)
@@ -359,8 +359,8 @@ func _build_home() -> Control:
 	_home_list = VBoxContainer.new()
 	_home_list.add_theme_constant_override("separation", 6)
 	v.add_child(_home_list)
-	var note := UiTheme.label("QUICK GAME joins one of these if it has room, otherwise it starts yours: you and 3 bots, %d points per rival (%s: win to step up)." % [
-		SwerveConfig.QUICK_TARGET, SkillLadder.label(SwerveConfig.LADDER_ID).to_lower()], 14, UiTheme.MUTED)
+	var note := UiTheme.label("QUICK GAME joins one of these if it has room, otherwise it starts yours: you and 3 bots, first to %d (%d per rival × 3), %s: win to step up." % [
+		SwerveConfig.QUICK_TARGET * 3, SwerveConfig.QUICK_TARGET, SkillLadder.label(SwerveConfig.LADDER_ID).to_lower()], 14, UiTheme.MUTED)
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(note)
 	return f[0]

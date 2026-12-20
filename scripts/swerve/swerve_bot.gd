@@ -27,7 +27,7 @@ const WANDER := [0.9, 0.35, 0.0]
 const CUT := [0.0, 0.25, 1.0]
 const ROOM := [0.25, 0.7, 1.0]
 ## How far ahead walls and obstacles are seen (trails only to HORIZON).
-const WALL_LOOK := [1.1, 1.1, 1.3]
+const WALL_LOOK := [1.1, 1.3, 1.6]
 ## Rivals' roads ahead count as trail (hard).
 const AWARE := [false, false, true]
 const STEPS_PER_S := 24.0

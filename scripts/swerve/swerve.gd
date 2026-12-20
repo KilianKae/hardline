@@ -161,6 +161,8 @@ func is_you(id: int) -> bool:
 func name_of(id: int) -> String:
 	if is_you(id):
 		return "YOU"
+	if is_couch() and is_local_id(id):
+		return "P%d" % (_local_index(id) + 1)
 	return str((roster.get(id, {}) as Dictionary).get("name", "?"))
 
 func slot_of(id: int) -> int:
@@ -208,6 +210,27 @@ func _physics_process(delta: float) -> void:
 	_steer()
 	if server != null:
 		server.tick_once()
+		for i in range(server.fast_forward()):
+			server.tick_once()
+
+## Only bots still going, and the host is running the round fast.
+func fast_forwarding() -> bool:
+	if phase != SwerveServer.Phase.PLAY:
+		return false
+	if server != null:
+		return server.bots_only_for > 1.5
+	# A client works it out from the roster: nobody but bots still going.
+	var sim := view.sim if view != null else null
+	if sim == null:
+		return false
+	for id: int in roster:
+		if bool((roster[id] as Dictionary).get("bot", false)):
+			continue
+		var slot := slot_of(id)
+		var h := sim.head(slot) if slot >= 0 else null
+		if h != null and h.alive:
+			return false
+	return true
 
 func _steer() -> void:
 	var playing := phase == SwerveServer.Phase.PLAY or phase == SwerveServer.Phase.COUNTDOWN
@@ -304,7 +327,18 @@ func _predict_step(v: float) -> void:
 	if flags & SwerveServer.F_WRAP != 0 and mirror.arena != null and not mirror.arena.inside(_pred_pos):
 		_pred_pos = mirror._wrap_point(_pred_pos, dir)
 
+## Near misses waiting to be called: [slot, pos, when].
+var _shaves: Array = []
+
+func _call_shaves() -> void:
+	while not _shaves.is_empty() and float((_shaves[0] as Array)[2]) <= _elapsed:
+		var sh: Array = _shaves.pop_front()
+		var nh: SwerveSim.Head = view.sim.head(int(sh[0])) if view != null and view.sim != null else null
+		if nh != null and nh.alive and phase == SwerveServer.Phase.PLAY:
+			hud.pop_at(nh.pos, "CLOSE SHAVE!", Color("#ffd24a"))
+
 func _process(delta: float) -> void:
+	_call_shaves()
 	if server != null and phase == SwerveServer.Phase.WARMUP:
 		target = server.planned_target()
 	if phase in [SwerveServer.Phase.WARMUP, SwerveServer.Phase.COUNTDOWN, SwerveServer.Phase.ROUND_END, SwerveServer.Phase.MATCH_END]:
@@ -674,9 +708,9 @@ func _on_event(kind: int, slot: int, arg: int, pos: Vector2, tk: int) -> void:
 			Audio.flat("sw_duel", -2.0)
 			_shot("duel", 0.4)
 		SwerveSim.Ev.NEAR:
-			var nh: SwerveSim.Head = view.sim.head(slot) if view != null and view.sim != null else null
-			if local_slots().has(slot) and not is_couch() and nh != null and nh.alive:
-				hud.pop_at(pos, "CLOSE SHAVE!", Color("#ffd24a"))
+			if local_slots().has(slot) and not is_couch():
+				# Said a beat later, and only if you lived through it.
+				_shaves.append([slot, pos, _elapsed + 0.45])
 				Audio.flat("sw_near", -8.0, 0.08)
 		SwerveSim.Ev.SQUEEZE:
 			if local_slots().has(slot):
@@ -750,7 +784,7 @@ func _on_orb(slot: int, kind: int, pos: Vector2) -> void:
 	view.pickup_fx(pos, col)
 	var mine := local_slots().has(slot)
 	var who := name_of(id_at(slot))
-	var nm: String = SwerveSim.ORB_NAMES[kind]
+	var nm: String = SwerveSim.ORB_SHORT[kind]
 	var for_ := int(SwerveSim.ORB_FOR[kind])
 	if mine:
 		hud.big(nm + "!", col, 1.2, "for you" if for_ == 0 else ("on everyone else" if for_ == 1 else ""))
