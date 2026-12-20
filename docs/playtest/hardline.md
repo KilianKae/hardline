@@ -176,10 +176,34 @@ under the vote timer. `tests/party_test.gd --party-games=shooter --party-clients
   processes): a bot filled the free seat and left again for the late joiner. The late joiner's
   `[mode-end]` matched the host's. 0 rejected, no errors.
 
+## Round 3b: teleport hops
+
+The parent's quiet-machine `net --jobs=4` ran 7/8 ok. gun-sim150 refused one shot: `origin 2105
+from the player (slack 539, state 0.02s old)`. That was not ping: the match was on Reactor, whose
+teleporter pairs are 2112 px apart. A shot fired just after a hop reached the host before the
+hop's state, so the host still had the player on the near pad.
+- Old-life shots were never the cause: the host drops a shot whose life isn't the current one
+  before any check.
+- The host's movement check already charges a hop only the walking at both ends
+  (`Traversal.host_check`). The origin check now does the same (`MatchServer.origin_anchor`):
+  an origin beside the far pad of a teleporter next to the player's last position counts, and
+  the wall check runs from that far pad. Throws use the same anchor.
+- Far-origin cheats stay refused: an origin out of reach both directly and through a pad is
+  refused. `arsenal_test --map=reactor` covers both: the hop shot is accepted (21/21), and a shot
+  from the far pad's side with no pad in reach is refused. Arena stays 19/19.
+
+`net --jobs=1`, run twice after the fix: no origin rejection in either pass.
+- Pass 1: 7/8 ok. ffa-sim150 failed during a 1 fps host stall (load 15, from other sessions):
+  shots expired after 2-4 s, plus sniper-charge rejections.
+- Pass 2: 7/8 ok. koth-sim250 refused one `sniper fired without a charge` at a steady 141 fps.
+  That is a new, real edge: the charge check reads the STATE flags (CHARGE_RECENT 0.5 s), and at
+  250 ms with ±60 ms jitter and 8 % loss the charging states can be lost or arrive after the
+  shot. Not fixed yet.
+
 ## Still to check
 
-- `net` (4 processes a run; not run in round 3 under the 2-process cap): expect rejected=0 at
-  sim250 now.
+- Sniper charge at high ping (above): count a charge seen in any state of the last
+  CHARGE_RECENT + jitter, or have the SHOT carry its charge time. Then `net` twice clean.
 - By hand: movement/aim/dash feel; whether the ladder's pace suits real newcomers (easy start,
   a win up, two losses down); overtime callout drama; the death card's "SO CLOSE"; the party
   hint on the results screen.
