@@ -31,6 +31,15 @@ const SKILL_LAG := [0.55, 0.28, 0.15, 0.75]
 ## How far ahead a bot reads the crumble's warning (share of the ring's warn
 ## time): a rookie notices a tile going late, like a newcomer.
 const SKILL_FLOOR := [0.8, 0.8, 0.8, 0.1]
+## The opening (round seconds, the countdown's 3 included): easy bots and
+## rookies come at someone at once and dash readily and a bit wild, so the
+## first seconds bring shoves, near misses and an early fall, and a newcomer
+## has something to dodge. They still aim badly and react late: beatable.
+const OPENING := 20.0
+const SKILL_OPEN := [true, false, false, true]
+const OPEN_PATIENCE := [0.3, 1.2]
+## ... and they follow a rival nearer the edge than they should.
+const OPEN_MARGIN := 0.6
 ## Brake from full speed takes about this many metres per (m/s)^2.
 const BRAKE := 1.0 / (2.0 * 21.0)
 
@@ -77,8 +86,10 @@ func think(me: SumoPhysics.SumoState, arena: SumoArena, rivals: Dictionary, t: f
 	_hold -= dt
 	_dodge_t -= dt
 	_flip = maxf(0.0, _flip - dt)
+	var opening := _opening(t)
 	if me.dash_cd > 0.0:
-		_patience = _rng.randf_range(SKILL_PATIENCE[skill][0], SKILL_PATIENCE[skill][1])
+		var pat: Array = OPEN_PATIENCE if opening else SKILL_PATIENCE[skill]
+		_patience = _rng.randf_range(pat[0], pat[1])
 	else:
 		_patience -= dt
 	if _think_in <= 0.0:
@@ -88,7 +99,7 @@ func think(me: SumoPhysics.SumoState, arena: SumoArena, rivals: Dictionary, t: f
 		_check_dodge(me, rivals)
 		if _rng.randf() < 0.3:
 			_wander = Vector2.from_angle(_rng.randf() * TAU) * 0.6
-	var margin: float = SKILL_MARGIN[skill]
+	var margin: float = SKILL_MARGIN[skill] * (OPEN_MARGIN if opening else 1.0)
 	var look: float = SKILL_LOOK[skill]
 	# The turntable's post owns the very middle: hold a ring round it.
 	var core := _core(arena, t)
@@ -175,10 +186,12 @@ func think(me: SumoPhysics.SumoState, arena: SumoArena, rivals: Dictionary, t: f
 		# Near the edge it is a finisher: no patience needed.
 		var room := arena.edge_distance(tp, (tp - p).normalized(), warn, 6.0)
 		var ready := _patience <= 0.0 or room < 3.0
-		if ready and me.dash_cd <= 0.0 and danger < 0.3 and dist < 3.4 and inside:
+		# In the opening a wild bot charges from where it is, not only from the inside.
+		var charge := inside or (opening and dist < 2.8)
+		if ready and me.dash_cd <= 0.0 and danger < (0.6 if opening else 0.3) and dist < 3.4 and charge:
 			var line := to_t.normalized()
 			var facing := line.dot(v.normalized()) if speed > 1.5 else 1.0
-			if line.dot(aim) > 0.95 and facing > 0.6:
+			if line.dot(aim) > (0.85 if opening else 0.95) and facing > 0.6:
 				var land := p + line * 3.0
 				if arena.floor_ok(land, warn) or arena.floor_ok(tp, warn):
 					buttons |= SumoPhysics.BTN_DASH
@@ -236,7 +249,7 @@ func _pick_target(me: SumoPhysics.SumoState, arena: SumoArena, rivals: Dictionar
 	for id: int in rivals:
 		if (rivals[id] as SumoPhysics.SumoState).alive():
 			alive += 1
-	var limit := reach + _idle * 1.5 if alive > 1 else INF
+	var limit := reach + _idle * 1.5 if alive > 1 and not _opening(t) else INF
 	for id: int in rivals:
 		var o: SumoPhysics.SumoState = rivals[id]
 		if not o.alive() or o.ghost > 0.0:
@@ -286,6 +299,9 @@ static func _core(arena: SumoArena, t: float) -> float:
 	if arena.post == null or not arena.table_alive(t):
 		return 0.0
 	return 1.6
+
+func _opening(t: float) -> bool:
+	return t < OPENING and bool(SKILL_OPEN[skill])
 
 func _hold_or_think() -> float:
 	return float(SKILL_THINK[skill])
