@@ -133,6 +133,8 @@ the HARDLINE card opens the shooter's menu (below), whose **◂ ALL GAMES** come
   pressing a card suggests it, X toggles ready. The host's press picks the game (press again, X or
   START to play); START is refused when the game seats fewer than the party (`players` upper
   bound). CHANGE SETUP opens the pick's own menu; its host button then starts it for the party.
+  While the host is in that menu, `Net.leave()` and `Net.join_*` are refused (the menu's Cancel,
+  JOIN, or Quick Play finding another game would end the party): END PARTY is on the start screen.
 - **Moving the party.** The host's machine runs one authority at a time. In the party view
   `Party` answers every HELLO with a WELCOME whose state has `game: "party"`. To start a game the
   host broadcasts `P_GO <game>` and calls `Net.regroup()`: every peer goes back to "awaiting
@@ -164,9 +166,12 @@ one line. `scripts/app/games.gd` documents the registry fields (`win`, `preview`
 optional) and the hook for new games.
 
 Tested headless: `tests/party_test.gd` runs a LAN party of a host and spawned client processes
-through every game (one started from its own menu, a late joiner who follows into a running game,
-a member leaving mid-game), and `tests/start_screen_test.gd` drives the start screen with arrow
-keys and Enter only. Real Steam invites need two Steam accounts and are untested here.
+through every game (one started from its own menu, or all of them with `--party-setup-all`, a late
+joiner who follows into a running game, a member leaving mid-game), and `tests/start_screen_test.gd`
+walks the start screen's focus graph with arrow keys and Enter only (every card and the party panel
+reachable). Real Steam invites need two Steam accounts and are untested here; under app 480 a
+friend who does not have the game running is started as Spacewar, so invites and "Join game" only
+reach players who already run Hardline until it has its own app id.
 
 ## Menus and Quick Play
 
@@ -629,8 +634,9 @@ $GODOT --path . -s res://tests/arsenal_showcase.gd -- --map=reactor --port=24753
   --screenshot=test-output/showcase.png --screenshot-times=5,7 --quit-after=13
 $GODOT --path . -s res://tests/arsenal_showcase.gd -- --perf --map=arena --port=24753 --bots=7 --bot
 # The party (tests keep to ports 25410-25459): a LAN host and spawned clients through every game
-# (--party-games=race,tilt --party-clients=3 --party-play=5 to narrow it), and the start screen
-# by keyboard only (exit code 1 on failure)
+# (--party-games=race,tilt --party-clients=3 --party-play=5 to narrow it, --party-setup-all to
+# start each from its own menu), and the start screen by keyboard only (exit code 1 on failure;
+# windowed with --start-shots=<prefix> it saves four screenshots of a pad walk)
 $GODOT --headless --path . -s res://tests/party_test.gd -- --port=25410 --discovery-port=25419
 $GODOT --headless --path . -s res://tests/start_screen_test.gd -- --port=25450 --discovery-port=25459
 # A party to look at: a windowed host with three headless members (or --party-role=demo-client

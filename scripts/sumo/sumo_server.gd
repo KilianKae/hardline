@@ -102,7 +102,7 @@ func _new_order() -> void:
 
 func _make_setup(spawn: Array) -> Dictionary:
 	return {"arena": arena_id, "seed": arena.arena_seed, "round": round, "need": need,
-		"spawn": PackedInt32Array(spawn), "crumble": arena.crumble}
+		"spawn": PackedInt64Array(spawn), "crumble": arena.crumble}
 
 # --- Roster ---------------------------------------------------------------------------
 

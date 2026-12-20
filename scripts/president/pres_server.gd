@@ -326,7 +326,7 @@ func setup() -> Dictionary:
 	var roster: Array = []
 	for r: Rec in players.values():
 		roster.append([r.id, r.name, r.color, r.bot, r.score, r.role, r.presidencies, r.seat])
-	return {"round": round_no, "rounds": rounds, "match": match_no, "seats": PackedInt32Array(seat_ids),
+	return {"round": round_no, "rounds": rounds, "match": match_no, "seats": PackedInt64Array(seat_ids),
 		"roster": roster, "turn_total": turn_total}
 
 func _send_setup() -> void:

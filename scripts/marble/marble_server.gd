@@ -112,7 +112,7 @@ static func now() -> float:
 	return Net.now()
 
 func _make_setup(grid: Array) -> Dictionary:
-	return {"course": course_id, "round": round, "rounds": rounds, "grid": PackedInt32Array(grid), "courses": PackedStringArray(match_ids)}
+	return {"course": course_id, "round": round, "rounds": rounds, "grid": PackedInt64Array(grid), "courses": PackedStringArray(match_ids)}
 
 # --- Roster ---------------------------------------------------------------------------
 
