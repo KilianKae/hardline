@@ -85,6 +85,8 @@ func tick(delta: float) -> void:
 	var down := _charge_down()
 	var cancel := _cancel_down()
 	if not ok:
+		if charging and golf.server != null:
+			golf.server.local_aim(id, aim, 0.0, false)  # others stop seeing a charging line
 		charging = false
 		power = 0.0
 		_held = down

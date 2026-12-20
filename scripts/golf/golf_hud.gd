@@ -155,7 +155,7 @@ func _process(delta: float) -> void:
 	_t += delta
 	_feed = _feed.filter(func(f: Array) -> bool: return _t - float(f[2]) < FEED_LIFE)
 	_bigs = _bigs.filter(func(b: Array) -> bool: return _t - float(b[2]) < float(b[3]))
-	Input.mouse_mode = Input.MOUSE_MODE_HIDDEN if Pad.using_pad and not _pause.visible else Input.MOUSE_MODE_VISIBLE
+	Input.mouse_mode = Input.MOUSE_MODE_HIDDEN if golf != null and golf.p1_pad() and not _pause.visible else Input.MOUSE_MODE_VISIBLE
 	_canvas.queue_redraw()
 
 static func clock(t: float) -> String:
@@ -246,8 +246,8 @@ class HudCanvas extends Control:
 		var r := Rect2(x, 10, GolfHud.BOARD_W, h)
 		_panel(r)
 		_text("SCORES", Vector2(x + 16, 34), 14, UiTheme.MUTED, true)
-		_text("HOLE", Vector2(x + 150, 34), 11, UiTheme.MUTED, false, HORIZONTAL_ALIGNMENT_CENTER, 40)
-		_text("TOTAL", Vector2(x + 192, 34), 11, UiTheme.MUTED, false, HORIZONTAL_ALIGNMENT_CENTER, 50)
+		_text("PUTTS", Vector2(x + 150, 34), 11, UiTheme.MUTED, false, HORIZONTAL_ALIGNMENT_CENTER, 40)
+		_text("VS PAR", Vector2(x + 192, 34), 11, UiTheme.MUTED, false, HORIZONTAL_ALIGNMENT_CENTER, 50)
 		var y := 66.0
 		var place := 0
 		var last_tp := -999
@@ -349,7 +349,7 @@ class HudCanvas extends Control:
 			for seat: GolfSeat in g.seats:
 				bits.append("P%d %s" % [seat.slot + 1, {"keys_b": "arrows", "keys_c": "I J K L"}.get(seat.device, "pad %d" % (seat.pad() + 1))])
 			help = "  ·  ".join(bits) + ":  hold to power, let go to putt"
-		elif Pad.using_pad:
+		elif g.p1_pad():
 			help = "Stick: aim  ·  hold A / RT: power, let go: putt  ·  B: cancel"
 		else:
 			help = "Mouse or A D: aim  ·  hold click / SPACE: power, let go: putt  ·  right click: cancel"
@@ -373,7 +373,11 @@ class HudCanvas extends Control:
 		var sage: float = hud._t - hud._sub_born
 		if sage < 2.4:
 			var a := clampf((2.4 - sage) / 0.4, 0.0, 1.0)
-			_text(hud._sub, Vector2(0, sz.y * 0.3 + 40), 20, Color(hud._sub_col, a), false, HORIZONTAL_ALIGNMENT_CENTER, cx, 6)
+			# On a dark pill: bare text vanished on bright felt.
+			var w := hud._sub.length() * 15.0 + 60.0
+			var pr := Rect2(cx * 0.5 - w * 0.5, sz.y * 0.3 + 16, w, 38)
+			draw_style_box(UiTheme.box(Color(0.05, 0.06, 0.09, 0.82 * a), Color(hud._sub_col, 0.7 * a), 19, 2, 0), pr)
+			_text(hud._sub, Vector2(0, sz.y * 0.3 + 44), 24, Color(hud._sub_col, a), true, HORIZONTAL_ALIGNMENT_CENTER, cx, 6)
 
 	func _draw_warmup(g: Node, sz: Vector2) -> void:
 		var cx := (sz.x - GolfHud.BOARD_W) * 0.5
@@ -383,13 +387,13 @@ class HudCanvas extends Control:
 		var holes: int = g.plan.count
 		var plan: GolfPlan = g.plan
 		var when := "tee off in %d" % ceili(g.phase_left)
-		if g.phase_left <= 0.0 and not plan.ready(0):
+		if g.phase_left <= 0.0 and not plan.ready(g.hole_no if g.server == null else g.server.hole_no):
 			when = "laying out hole 1 ..."
 		var what := "%s, a new course: %d holes" % [plan.title(), holes] if plan.is_generated() else "%d holes" % holes
 		_text("Practice putts  ·  %s, fewest strokes wins  ·  %s" % [what, when], Vector2(r.position.x - 40, r.position.y + 64), 15, UiTheme.TEXT, false, HORIZONTAL_ALIGNMENT_CENTER, r.size.x + 80)
 		var hint := "Friends on your network can join now."
 		if g.server != null:
-			hint = "%s: start now  ·  friends on your network can still join" % ("X" if Pad.using_pad else "ENTER")
+			hint = "%s: start now  ·  friends on your network can still join" % ("X" if g.p1_pad() else "ENTER")
 		_text(hint, Vector2(r.position.x, r.position.y + 86), 13, UiTheme.DASH, false, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 
 	func _draw_intro(g: Node, sz: Vector2) -> void:
@@ -468,8 +472,10 @@ class HudCanvas extends Control:
 		_text("%d strokes  ·  %s  ·  %s" % [int(champ[4]), GolfConfig.to_par_text(int(champ[5])), g.plan.title()],
 			Vector2(0, 124), 18, Color(UiTheme.TEXT, a), false, HORIZONTAL_ALIGNMENT_CENTER, sz.x)
 		var again := "Rematch in %d" % ceili(g.phase_left)
+		if g.phase_left <= 0.0 and g.server != null and g.server.next_plan != null and not g.server.next_plan.ready(0):
+			again = "Laying out the next course ..."
 		if g.server != null:
-			again += "  ·  %s: rematch now" % ("X" if Pad.using_pad else "ENTER")
+			again += "  ·  %s: rematch now" % ("X" if g.p1_pad() else "ENTER")
 		_text(again, Vector2(0, 150), 14, Color(UiTheme.MUTED, a), false, HORIZONTAL_ALIGNMENT_CENTER, sz.x)
 		var order := [1, 0, 2]
 		var heights := [110.0, 160.0, 80.0]

@@ -27,8 +27,8 @@ const PROBE := 24
 ## Bands (see the class comment).
 const MAX_PICKUP := 0.13
 const MAX_CASUAL_OVER := 2.4
-const MAX_PROBE_CASUAL := 0.22
-const MAX_PROBE_GOOD := 0.45
+const MAX_PROBE_CASUAL := 0.12
+const MAX_PROBE_GOOD := 0.3
 const MAX_GOOD := 4.6
 const MIN_GOOD := 1.6
 ## Tries per hole before settling for a near miss on par, then for anything playable.
@@ -104,10 +104,14 @@ static func check(h: GolfHole) -> String:
 	return ""
 
 ## Plays the hole: casual and good golfers, alone, RUNS each, and the ace probe.
-static func measure(h: GolfHole, field: GolfField, seed_v: int) -> Dictionary:
+## `stop` (optional) is asked between runs: leaving mid-judge must not hitch.
+## Returns {} when stopped.
+static func measure(h: GolfHole, field: GolfField, seed_v: int, stop: Callable = Callable()) -> Dictionary:
 	var out := {"casual": [], "good": [], "casual_out": 0, "aces": 0, "secs": []}
 	for model: Array in [CASUAL, GOOD]:
 		for r in range(RUNS):
+			if stop.is_valid() and bool(stop.call()):
+				return {}
 			var res := _play(h, field, model, seed_v * 13 + r * 101 + (7 if model == GOOD else 0))
 			(out.casual if model == CASUAL else out.good).append(res[0])
 			if model == CASUAL and not bool(res[1]):
@@ -230,7 +234,9 @@ static func plan_hole(course_seed: int, index: int, theme: String, want: int, ta
 			log.append("%d: %s" % [attempt, why])
 			continue
 		var field := GolfField.new(h)
-		var m := measure(h, field, GolfGen.hole_seed(course_seed, index, attempt))
+		var m := measure(h, field, GolfGen.hole_seed(course_seed, index, attempt), stop)
+		if m.is_empty():
+			break
 		var v := verdict(m, want, attempt)
 		if not bool(v.ok):
 			log.append("%d: %s" % [attempt, v.why])

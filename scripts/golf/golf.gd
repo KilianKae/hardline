@@ -135,6 +135,10 @@ func color_of(id: int) -> Color:
 func name_of(id: int) -> String:
 	return str((roster.get(id, {}) as Dictionary).get("name", "?"))
 
+## P1 is on a pad (on the couch the pads are the guests', so never).
+func p1_pad() -> bool:
+	return couch.is_empty() and Pad.using_pad
+
 func is_me(id: int) -> bool:
 	return id == Net.local_id
 
@@ -344,7 +348,11 @@ func _aim_input(delta: float) -> void:
 		if charging and (r.is_empty() or int(r[3]) != GolfPhysics.State.REST):
 			charging = false
 		power = 0.0 if not charging else power
+		if _shown_charging and not charging:
+			_send_aim(AIM_INTERVAL)  # others stop seeing a charging line
+		_shown_charging = charging
 		return
+	_shown_charging = charging
 	var ball: Vector2 = r[1]
 	if _hands != null:
 		pass  # the human model's keys are read below like anyone's
@@ -357,7 +365,7 @@ func _aim_input(delta: float) -> void:
 		if _last_mouse.x >= 0.0:
 			_mouse_aim = true
 		_last_mouse = mp
-	if _mouse_aim and not Pad.using_pad:
+	if _mouse_aim and not p1_pad():
 		var w := to_world(mp)
 		if w.distance_to(ball) > 4.0:
 			aim = (w - ball).angle()
@@ -394,7 +402,7 @@ func _aim_input(delta: float) -> void:
 func _on_ready_to_putt(r: Array) -> void:
 	charging = false
 	power = 0.0
-	if field != null and hole != null and (not _mouse_aim or Pad.using_pad or Settings.bot):
+	if field != null and hole != null and (not _mouse_aim or p1_pad() or Settings.bot):
 		var from: Vector2 = r[1]
 		var q := field.ahead_of(from, 140.0)
 		if q.distance_to(from) > 6.0:
@@ -463,6 +471,7 @@ func _autopilot(delta: float) -> void:
 		_send_aim(delta)
 
 var _mirror: GolfSim
+var _shown_charging := false
 var _hands: GolfHands
 ## Couch guests at this screen (host only), and the devices they hold.
 var seats: Array = []
@@ -584,6 +593,12 @@ func _on_setup(s: Dictionary) -> void:
 		plan = server.plan
 	elif s.has("plan"):
 		plan = GolfPlan.from_wire(s.plan)
+		if plan.is_generated() and plan.version != GolfGen.VERSION:
+			# A different generator would lay out different holes under the same seed.
+			print("[golf-geo] the host lays courses out with v%d, this build with v%d: leaving" % [plan.version, GolfGen.VERSION])
+			Net.leave()
+			_on_session_ended("The host runs a different Puttline version: update both to play together.")
+			return
 	practice = bool(s.get("practice", false))
 	match_no = int(s.get("match", match_no))
 	hurried = bool(s.get("hurried", false))

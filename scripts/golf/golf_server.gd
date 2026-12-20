@@ -473,6 +473,7 @@ func _new_match() -> void:
 		plan.stop()
 		plan = next_plan
 		next_plan = null
+		Lan.game_map = plan.title() + (" (quick)" if plan.quick else "")
 	hole_no = clampi(GolfConfig.start_hole, 0, plan.count - 1) if match_no == 1 else 0
 	for r: Rec in players.values():
 		r.scores.resize(plan.count)

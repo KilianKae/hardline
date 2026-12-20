@@ -252,9 +252,23 @@ func _bots_picker() -> Stepper:
 	_bots_steps.append(s)
 	return s
 
+var _best: Label
+
 func _sync_rules() -> void:
 	if _rules == null:
 		return
+	if _best != null:
+		var best_text := ""
+		if GolfConfig.course == "gen":
+			var bg := GolfConfig.best("gen_quick" if GolfConfig.quick else "gen")
+			if bg > 0:
+				best_text = "Your best on a new course: %s" % GolfConfig.to_par_text(bg - 1000)
+		else:
+			var best9 := GolfConfig.best(GolfConfig.course + ("_quick" if GolfConfig.quick else ""))
+			if best9 > 0:
+				best_text = "Your best round here: %d" % best9
+		_best.text = best_text
+		_best.visible = best_text != ""
 	var what := "A new course every match" if GolfConfig.course == "gen" else str(GolfCourses.course(GolfConfig.course).name)
 	_rules.text = "%s  ·  %s  ·  %s bots.  (CUSTOM GAME changes these.)" % [
 		what, "quick 3 holes" if GolfConfig.quick else "9 holes", SKILLS[clampi(GolfConfig.skill, 0, 2)].to_lower()]
@@ -284,15 +298,9 @@ func _build_home() -> Control:
 	_rules = UiTheme.label("", 14, UiTheme.MUTED)
 	_rules.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	who.add_child(_rules)
+	_best = UiTheme.label("", 14, Color("#ffd24a"))
+	who.add_child(_best)
 	_sync_rules()
-	if GolfConfig.course == "gen":
-		var bg := GolfConfig.best("gen_quick" if GolfConfig.quick else "gen")
-		if bg > 0:
-			who.add_child(UiTheme.label("Your best on a new course: %s" % GolfConfig.to_par_text(bg - 1000), 14, Color("#ffd24a")))
-	else:
-		var best9 := GolfConfig.best(GolfConfig.course + ("_quick" if GolfConfig.quick else ""))
-		if best9 > 0:
-			who.add_child(UiTheme.label("Your best round here: %d" % best9, 14, Color("#ffd24a")))
 	top.add_child(who)
 	v.add_child(top)
 	v.add_child(UiTheme.section("PUTTLINE GAMES ON YOUR NETWORK"))
@@ -318,7 +326,9 @@ func _build_custom() -> Control:
 	var v: VBoxContainer = f[1]
 	v.add_child(_row("Bots", _bots_picker()))
 	v.add_child(_row("Bot skill", _stepper(SKILLS, clampi(GolfConfig.skill, 0, 2), func(i: int) -> void: GolfConfig.skill = i)))
-	v.add_child(_row("Match", _stepper(["9 holes", "Quick: 3 holes"], 1 if GolfConfig.quick else 0, func(i: int) -> void: GolfConfig.quick = i == 1)))
+	v.add_child(_row("Match", _stepper(["9 holes", "Quick: 3 holes"], 1 if GolfConfig.quick else 0, func(i: int) -> void:
+		GolfConfig.quick = i == 1
+		_sync_rules())))
 	var choices := GolfConfig.course_choices()
 	var names: Array = []
 	var at := 0

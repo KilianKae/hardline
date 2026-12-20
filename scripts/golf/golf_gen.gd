@@ -18,7 +18,7 @@ extends RefCounted
 ## and reaches clients from the host.
 
 ## Bump when a change here makes a seed lay out a different hole.
-const VERSION := 1
+const VERSION := 2  # 2: corner squares kept clear of set pieces
 
 ## Where greens may go in the 1000 x 620 frame.
 const FX0 := 50.0
@@ -309,8 +309,15 @@ static func _mirror(g: Dictionary, legs: Array, fx: bool, fy: bool) -> Array:
 static func _set_legs(g: Dictionary, raw: Array) -> void:
 	var rng: RandomNumberGenerator = g.rng
 	raw = _mirror(g, raw, rng.randf() < 0.5, rng.randf() < 0.5)
-	for l: Array in raw:
+	for i in range(raw.size()):
+		var l: Array = raw[i]
 		var leg := Leg.new(l[0], l[1], float(l[2]))
+		# A bend's square belongs to both legs: no set piece there, so two
+		# legs' slopes or hazards never pile up in one corner.
+		if i > 0:
+			leg.take(-leg.hw() - 20.0, leg.hw() + 10.0)
+		if i < raw.size() - 1:
+			leg.take(leg.length - leg.hw() - 10.0, leg.length + leg.hw() + 20.0)
 		g.legs.append(leg)
 		g.green.append(leg.shape())
 

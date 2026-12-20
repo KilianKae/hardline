@@ -284,9 +284,13 @@ class StaticLayer extends Node2D:
 		draw_colored_polygon(mat, Color(0, 0, 0, 0.12))
 		draw_polyline(_closed(mat), Color(1, 1, 1, 0.18), 2.0, true)
 		for s: float in [-1.0, 1.0]:
+			# Tee markers: flat pegs along the tee line, never round like a ball.
 			var m: Vector2 = h.tee + h.tee_dir * 22.0 + side * 70.0 * s
-			draw_circle(m + Vector2(2, 3), 6.0, GolfView.SHADOW)
-			draw_circle(m, 6.0, Color("#ffd24a"))
+			var a0 := m - h.tee_dir * 9.0
+			var a1 := m + h.tee_dir * 9.0
+			draw_line(a0 + Vector2(2, 3), a1 + Vector2(2, 3), GolfView.SHADOW, 6.0)
+			draw_line(a0, a1, Color("#1c1f26"), 6.0)
+			draw_line(a0 + h.tee_dir * 1.5, a1 - h.tee_dir * 1.5, GolfView.RAIL, 3.0)
 		# Kickers.
 		for j: Array in h.jumps:
 			_kicker(j[0], j[1], j[2])
@@ -306,9 +310,13 @@ class StaticLayer extends Node2D:
 		for p: Array in h.posts:
 			draw_circle(p[0] + GolfView.SH, float(p[1]), GolfView.SHADOW)
 			# A rail post, not a ball: flat cap, a bolt in the middle, no shine.
-			draw_circle(p[0], float(p[1]), GolfView.RAIL_EDGE)
-			draw_circle(p[0], float(p[1]) * 0.78, GolfView.RAIL)
-			draw_circle(p[0], float(p[1]) * 0.3, GolfView.RAIL_EDGE)
+			var pr := float(p[1])
+			draw_circle(p[0], pr + 1.5, Color("#1c1f26"))
+			draw_circle(p[0], pr, GolfView.RAIL_EDGE)
+			draw_circle(p[0], pr * 0.74, GolfView.RAIL)
+			# A cross-head bolt: no ball has one.
+			draw_line(p[0] - Vector2(pr * 0.38, 0), p[0] + Vector2(pr * 0.38, 0), GolfView.RAIL_EDGE.darkened(0.3), 2.5)
+			draw_line(p[0] - Vector2(0, pr * 0.38), p[0] + Vector2(0, pr * 0.38), GolfView.RAIL_EDGE.darkened(0.3), 2.5)
 		for p: Array in h.bumpers:
 			var r := float(p[1])
 			draw_circle(p[0] + GolfView.SH, r, GolfView.SHADOW)

@@ -1726,8 +1726,8 @@ skipped inputs) and `[sumo-standings]`.
 A mini golf game for 1-8 players where nobody waits for a turn: everyone putts on the same hole at
 the same time, and the balls knock each other about. Open it from the **GAMES** hub (**PUTTLINE**).
 Its menu has quick game (joins a Puttline game on your network, or starts one with bots), custom
-game (bots 0-7, skill, 9 holes or a quick 3, LAN host or a Steam lobby), join and how to play.
-**◂ HARDLINE** goes back.
+game (bots 0-7, skill, 9 holes or a quick 3, the course, LAN host or a Steam lobby), couch game,
+join and how to play. **◂ ALL GAMES** goes back.
 
 - **Why 2D top-down:** all eight balls, every aim line and the cup are on screen at once, with no
   camera to fight and nothing hidden behind scenery. The mouse aims 1:1 on the green. Height is
@@ -1746,13 +1746,41 @@ game (bots 0-7, skill, 9 holes or a quick 3, LAN host or a Steam lobby), join an
 - **The cup:** a slow ball near the centre drops. A fast one rattles round the rim and lips out.
   A holed ball plays a lip-in animation and a rattle-and-clunk sound, and a callout names the
   score (ace, eagle, birdie, par, bogey, ...) and your finishing place on the hole.
-- **Sunset Pier**, 9 holes on a boardwalk over the bay. First Light (a warm-up), The Pinwheel
+- **A new course every match** (the default). `GolfGen` lays each hole out from a seed. It picks
+  a route (straight, dogleg, zigzag, hairpin with an optional pipe shortcut, a split lane, an
+  open octagon, a diagonal, or two pads joined by pipes). It places set pieces in the free stretches:
+  pinwheels, tide gates, slaloms, bumpers, islands, bunkers, ponds, a lagoon with a kicker and
+  plank, humps, ramps and sidehills. Then it adds the tee mat and the cup, and names the hole after
+  its main piece. The bends are kept clear, so two legs' pieces never pile up in one corner. Five
+  themes (Sunset Pier, Neon Arcade, Dune Gardens, Frost Hollow, Jungle Ruins) set the palette and the
+  mix of pieces. A course aims for a spread of pars (9 holes: two 2s, five 3s, two 4s, never opening
+  on a 4).
+- **The judge** (`GolfJudge`) checks every laid-out hole before anyone plays it:
+  - **Static checks:** the hole fits the frame, the tee spots are clear, the cup sits on open felt
+    away from sand, slopes and water, the tee is far enough from the cup, and pinwheels keep off
+    both. A route must reach the cup from every tee spot with water counted as a wall.
+  - **Test play:** casual and good human-model golfers (bots with a person's aim and power error)
+    play it four times each. An ace probe then putts the best line from the tee 24 times with each
+    kind of hands.
+  - **Rejects:** holes where casual players get stuck or picked up, ace-fests, tap-ins, holes too
+    hard for casual players, and holes whose measured par is off the course's plan. A rejected hole
+    is laid out again with the next attempt number.
+  - **Par** is the good players' mean, rounded, 2-4. The limit is par + 3, and the clock is
+    35 s + 10 s a par (+5 s with moving pieces).
+  - After 24 tries it falls back to a hand-made hole of that par. In 200 seeds it never had to.
+- **No hitch:** the host lays the course out on a worker thread. Everyone warms up on a **Practice
+  Green** meanwhile, and the next hole is ready long before the current one ends. The next match's
+  course is laid out during the podium.
+- **Sunset Pier (classic)**, the hand-made course, is under **CUSTOM GAME > Course**: 9 holes on a boardwalk over the bay. First Light (a warm-up), The Pinwheel
   (a 3-arm spinner), Sandbar (Z-shape with bunkers), Tide Gates (two sliding gates), Under the
   Pier (crossing pipes), Camelback (humps with water beyond), Lagoon Leap (a kicker over a
   lagoon, or the plank path), The Big Wheel (a loop: fast enough and it throws you up the hole)
   and The Lighthouse (spinner, ramp, sliding wall, bumpers). Quick play is Pinwheel, Under the
   Pier and Big Wheel. Holes are data in `scripts/golf/golf_courses.gd`.
-- **Match:** a warm-up on hole 1 where practice putts don't count and friends drop in. Then for
+- **Couch game:** 2-4 golfers at one screen, all on the same table, with no split screen. P1 has the mouse
+  and W A S D. The others take the arrow keys (↑ to putt), I J K L (I to putt) or a gamepad each
+  (`GolfSeat`). Friends on the network can still join, and bots fill the rest.
+- **Match:** a warm-up (on the practice green, or on hole 1 of the classic course) where practice putts don't count and friends drop in. Then for
   each hole an intro card, the hole itself, and a scorecard. A podium follows, with a rematch in
   15 s (Enter or pad X skips). Fewest strokes wins. Late joiners take over a bot's ball and card.
   A player who leaves is replaced by a bot that keeps their card. The menu keeps your best round
@@ -1772,6 +1800,11 @@ interpolated hole clock, so they match the balls. Messages 300-314 are in `scrip
 and PROTOCOL is unchanged. LAN beacons say `golf`, and a WELCOME with game `golf` routes a
 joining peer here.
 
+A generated course goes out in `G_SETUP` as a plan: seed, generator version, theme, wanted pars and,
+per ready hole, the attempt that passed, par, limit, clock, name and a geometry hash. Each client
+lays the hole out itself, checks the hash and logs `[golf-geo] ... matches the host` (or MISMATCH).
+A client whose generator version differs leaves with a message rather than playing different holes.
+
 Sounds and music come from `python3 tools/gen_golf_audio.py` (`assets/sfx/golf_*.wav`,
 `assets/music/golf_loop.wav`, `golf_menu_loop.wav`).
 
@@ -1780,6 +1813,7 @@ Tests (ports 25100-25149):
 ```sh
 $GODOT --headless --path . -s res://tests/golf_sim_test.gd                    # holes, physics, cup, water, knocks, pieces, proto, bot rounds; exit 1 on failure
 $GODOT --headless --path . -s res://tests/golf_sim_test.gd -- --golf-report   # per-hole bot strokes by skill only
+$GODOT --headless --path . -s res://tests/golf_gen_test.gd                    # generator: determinism, client rebuild hash, par mix, 540 layouts, a judged course
 $GODOT --headless --path . -- --golf --host --bot --golf-bots=3 --port=25131 --quit-after=95 &
 $GODOT --headless --path . -- --golf --join=127.0.0.1 --port=25131 --bot --quit-after=90
 $GODOT --path . --resolution 1600x900 -- --golf --host --bot --golf-bots=7 --golf-hole=8 --golf-warmup=0.5 --screenshot=test-output/golf.png --screenshot-times=6,9.5
@@ -1788,7 +1822,11 @@ $GODOT --path . --resolution 1600x900 -- --golf --menu-page=home|custom|join|how
 
 Golf switches: `--golf` (open Puttline), `--golf-bots=<0..7>` (automated runs have none unless
 asked), `--golf-skill=0|1|2`, `--golf-course=pier`, `--golf-quick` (3 holes),
-`--golf-hole=<1..9>` (start there), `--golf-warmup=<sec>`. Combine them with `--host`, `--join`,
+`--golf-hole=<1..9>` (start there), `--golf-warmup=<sec>`, `--golf-course=gen|pier` (the default
+is gen), `--golf-seed=<n>` (the first generated course), `--couch=keys_a,keys_b,keys_c,pad:0`.
+`--golf-human=casual|good` makes a human model play the local ball (and couch guests on keys)
+through real key presses at human reaction times; add `--golf-hands=mouse` to play by mouse. It prints
+`[golf-human]` with aim and power error at quit. Combine them with `--host`, `--join`,
 `--bot`, `--port` and `--screenshot` as for Hardline. `--quit-after` prints `[golf-summary]`
 (snapshots, events, putts sent, dropped) and `[golf-host-summary]` (holes, putts, sunk, aces,
 splashes, knocks, timeouts, rejected putts).
