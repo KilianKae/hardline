@@ -19,15 +19,23 @@ extends RefCounted
 
 const PATH := "user://dice.cfg"
 
-static var bots := 3
+static var bots := 5
 static var skill := 1
-static var start_dice := 5
+## Dice each at the start; 0 = auto (5, or 4 at a table of 7-8).
+static var start_dice := 0
 static var wild := false
 static var exact := true
 static var hotseat := 1
 static var warmup := -1.0
 static var speed := 1.0
 static var matches := 0
+## Tests: seconds the --bot autopilot sits on each move (a human's pace).
+static var think := 1.0
+## Tests: a human model plays the local seat with key presses (-1 = off).
+static var human := -1
+## Pass-the-pad: the names of players 2-6 at this screen (player 1 is the
+## profile name).
+static var guest_names := PackedStringArray(["", "", "", "", ""])
 static var _loaded := false
 static var _launch := false
 
@@ -40,9 +48,12 @@ static func ensure() -> void:
 		if cfg.load(PATH) == OK:
 			bots = clampi(int(cfg.get_value("dice", "bots", bots)), 0, 7)
 			skill = clampi(int(cfg.get_value("dice", "skill", skill)), 0, 2)
-			start_dice = clampi(int(cfg.get_value("dice", "start", start_dice)), 1, DiceRules.MAX_DICE)
+			start_dice = clampi(int(cfg.get_value("dice", "start2", start_dice)), 0, DiceRules.MAX_DICE)
 			wild = bool(cfg.get_value("dice", "wild", wild))
 			exact = bool(cfg.get_value("dice", "exact", exact))
+			var gn: Variant = cfg.get_value("dice", "guests", guest_names)
+			if gn is PackedStringArray and (gn as PackedStringArray).size() == 5:
+				guest_names = gn
 	for arg in OS.get_cmdline_user_args():
 		var key := arg.get_slice("=", 0)
 		var value := arg.substr(key.length() + 1)
@@ -50,7 +61,7 @@ static func ensure() -> void:
 			"--dice": _launch = true
 			"--dice-bots": bots = clampi(value.to_int(), 0, 7)
 			"--dice-skill": skill = clampi(value.to_int(), 0, 2)
-			"--dice-start": start_dice = clampi(value.to_int(), 1, DiceRules.MAX_DICE)
+			"--dice-start": start_dice = clampi(value.to_int(), 0, DiceRules.MAX_DICE)
 			"--dice-wild": wild = true
 			"--dice-no-wild": wild = false
 			"--dice-exact": exact = true
@@ -59,10 +70,24 @@ static func ensure() -> void:
 			"--dice-warmup": warmup = value.to_float()
 			"--dice-speed": speed = clampf(value.to_float(), 0.25, 20.0)
 			"--dice-matches": matches = maxi(0, value.to_int())
+			"--dice-think": think = clampf(value.to_float(), 0.2, 30.0)
+			"--dice-human": human = clampi(value.to_int(), 0, 2)
 
 static func wants_launch() -> bool:
 	ensure()
 	return _launch
+
+## The name of pass-the-pad player n (2-6): typed in the menu, else "Player n".
+static func guest_name(n: int) -> String:
+	var typed := guest_names[n - 2].strip_edges() if n >= 2 and n - 2 < guest_names.size() else ""
+	return typed if typed != "" else "Player %d" % n
+
+## Dice each for a table of n players: auto keeps a big table's match near
+## 12 minutes (about 22 s a round, one die lost a round).
+static func dice_for(n: int) -> int:
+	if start_dice > 0:
+		return start_dice
+	return 4 if n >= 7 else 5
 
 static func save() -> void:
 	if Settings.automated():
@@ -70,7 +95,8 @@ static func save() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("dice", "bots", bots)
 	cfg.set_value("dice", "skill", skill)
-	cfg.set_value("dice", "start", start_dice)
+	cfg.set_value("dice", "start2", start_dice)
 	cfg.set_value("dice", "wild", wild)
 	cfg.set_value("dice", "exact", exact)
+	cfg.set_value("dice", "guests", guest_names)
 	cfg.save(PATH)

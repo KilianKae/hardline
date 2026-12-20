@@ -36,6 +36,9 @@ var _demo_quit := 60.0
 var _demo_ready := true
 var _demo_back := 0.0
 var _demo_setup := 0.0
+## --party-setup-all: every game starts from its own menu (CHANGE SETUP),
+## not only the second one.
+var _setup_all := false
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -50,6 +53,7 @@ func _ready() -> void:
 			"--party-index": index = v.to_int()
 			"--party-clients": clients = maxi(1, v.to_int())
 			"--party-play": play = maxf(1.0, v.to_float())
+			"--party-setup-all": _setup_all = true
 			"--party-games":
 				games.clear()
 				for id in v.split(",", false):
@@ -67,6 +71,15 @@ func _ready() -> void:
 			"--party-demo-setup": _demo_setup = v.to_float()
 	if out_dir == "":
 		out_dir = OS.get_user_data_dir().path_join("party_test_%d" % OS.get_process_id())
+	# Own ports unless given (tests/start_screen_test.gd uses 25450-25459).
+	var all_args := " ".join(OS.get_cmdline_user_args())
+	if role in ["host", "demo-host"]:
+		if not all_args.contains("--port="):
+			Settings.port = 25410
+		if not all_args.contains("--discovery-port="):
+			Lan.listen(false)
+			Settings.discovery_port = 25419
+			Lan.listen(true)
 	if role == "client":
 		_client_run()
 	elif role == "demo-host":
@@ -152,12 +165,20 @@ func _host_run() -> void:
 		var g := games[i]
 		var scene := str(Games.by_id(g).get("scene", ""))
 		var started := Time.get_ticks_msec()
-		if i == menu_i:
+		var from_menu := i == menu_i or _setup_all
+		if from_menu:
+			# A stale last game (several menus never set it) must not win.
+			Settings.last_game = games[(i + 1) % games.size()]
 			party.open_setup(g)
 			if not await _until(func() -> bool: return _scene_path() == str(Games.by_id(g).menu), 20.0):
 				failures.append("%s: its menu did not open" % g)
 				break
 			await _wait(1.0)
+			# The menu's Cancel / JOIN / Quick Play must not end the party.
+			Net.leave()
+			if Net.join_lan("127.0.0.1", host_port + 7) == OK or not Net.is_host() or Net.members.size() != expected:
+				failures.append("%s: its menu's leave or join tore the party down" % g)
+				break
 			if Net.host_lan(Settings.port) != OK or Net.lan_port != host_port:
 				failures.append("%s: hosting from its menu did not reuse the party" % g)
 		else:
@@ -167,7 +188,7 @@ func _host_run() -> void:
 			failures.append("%s: %d of %d clients in the game (scene %s)" % [g, Net.members.size(), expected, _scene_path()])
 			break
 		var took := (Time.get_ticks_msec() - started) / 1000.0
-		notes.append("%s%s: everyone in after %.1fs" % [g, " (from its menu)" if i == menu_i else "", took])
+		notes.append("%s%s: everyone in after %.1fs" % [g, " (from its menu)" if from_menu else "", took])
 		if i == late_i:
 			_spawn(clients, "", "", true)
 			expected += 1

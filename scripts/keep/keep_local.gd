@@ -105,6 +105,11 @@ static func device_help(dev: String) -> String:
 		return "W A S D: slide your ward · hold SPACE: catch"
 	return "Arrow keys: slide your ward · hold ENTER: catch"
 
+## A screen-space direction as a move along `seat`'s track, with the view
+## turned by `rot` (keep.gd rot_for): the ward follows the key you press.
+static func track_move(dir: Vector2, rot: float, seat: int) -> float:
+	return clampf(dir.rotated(-rot).dot(KeepSim.chord(seat)) * 1.45, -1.0, 1.0)
+
 ## The catch button's name for hints.
 func catch_label() -> String:
 	if device == "":

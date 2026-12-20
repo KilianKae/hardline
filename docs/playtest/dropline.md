@@ -1,5 +1,167 @@
 # Dropline playtest log
 
+## Round 2 (2026-12-20): a fresh course every race
+
+Goal: a new, human-playable, fun course for every race, from a seeded generator, on by default,
+with the four hand-made courses kept as a "classic" pick.
+
+### What was built
+
+- **`scripts/marble/course_gen.gd`**: a seed becomes a course def in the same shape as the
+  classic ones (start + track pieces), built by the same `MarbleCourse` cursor. The id carries the
+  generator version and the seed (`g1.48213`), so the host sends only that string. Each attempt is
+  built and measured, and the first one inside 140-195 m wins (16 attempts at most; all 200 test
+  seeds fit). Generation takes 0.3-1.2 ms on an idle core (median 0.6 ms in the test; the worst
+  under this session's machine load was 4-65 ms).
+- **Six themes, each with a character**: its own palette, name words and hazard weights, plus
+  one "favourite" hazard that every course of the theme has. Meadow is gentle (narrows,
+  staircases), copper is machinery (sweepers, post forests), glacier has ice and jumps, dusk has
+  planks, canyon has jumps and staircases, lagoon has island hops and posts. Canyon and lagoon
+  have new palettes (`MarbleView.THEMES`). Consecutive seeds cycle the themes, so a match of 3 or 4
+  courses shows 3 or 4 different ones.
+- **Layout rules**: 3 or 4 hazards between easy connectors (ramps, banked chutes, staircases, a
+  zigzag), with corners in between. Headings only alternate between -Z and +X (the classic
+  staircase up the screen), so a course can never cross or hang over itself. Every hazard starts
+  with a **checkpoint on a wide flat**. Corners get 3.5 m of flat ground first, and staircases end
+  on 3 m of flat (to brake on).
+- **Hazards and their measured caps**: plank (2.8-3.2 m wide, at most 7 + 5 × (width - 2.8) m
+  long, up to 8.5 m), island hop (two 4-5.5 m planks 3.0-3.2 m wide, with a 4.8 m wide island
+  between), sweeper (a 10 × 10 m platform with an arm of 3.5 m spinning at 0.75-1.0 rad/s, so
+  the arm alone can't push you off, plus gentle funnels in and out), post forest (an 8 m
+  platform with lanes of 1.4 m or more), ice sheet, jump (kicker, 1.6-2.2 m gap, 1.0-1.4 m drop,
+  wide landing), narrows, staircase. At most two plank sections a course, never the same hazard
+  twice in a row.
+- **Readable at a glance**: the countdown shows the name and what's on it ("Two island hops and
+  a sweeper."), above the number so it stays clear of the marbles' tags. With 3-4 on split
+  screen it shows once, on a strip across the seam. How to Play and the menu say so.
+- **Classic pick**: the menu's new **Tracks** row (Fresh every race / Classic four, saved),
+  `--marble-tracks=fresh|classic`, and `--course=<classic id>` means a classic match. Personal
+  bests are kept for classic courses only. A new match brings new seeds.
+- **Network**: MB_SETUP's dictionary also carries `gen` (the version) and `geo`, the host's
+  geometry hash (`MarbleCourse.geometry_hash()`: boxes, sweepers, gates and the centre line,
+  rounded to the millimetre, md5). The client logs `geometry <mine>, host <theirs>: match`, and a
+  mismatch puts a warning in the feed. The message layout is unchanged (one dictionary), and so
+  is PROTOCOL.
+- **Small `MarbleCourse` additions** (defaults keep the classic courses identical): `posts(...,
+  inset := 0.12)`, `sweeper(..., arm := -1.0)`, `geometry_hash()`.
+
+### How it was validated
+
+`tests/marble_playtest.gd` grew a generated mode (`--gen=0..199`, a CSV, falls per *feature*),
+a plank sweep (`--plank-sweep`) and a second keyboard model:
+
+- **kid-mash**: holds a full push in one of 8 directions whenever it wants to steer at all, reacts
+  14 ticks late and rolls 25% too fast. This was round 1's "keys" model. A worst case.
+- **casual-tap**: taps the keys to steer (each press at least 100 ms), so on average it pushes as
+  hard as it means to; it reacts 11 ticks late and rolls 12% too fast. This is the "casual
+  keyboard player" the target is about. A first version of this model had a bug (it overshot and
+  pressed the opposite key); the numbers here are with the fix.
+- casual-stick and good-stick as in round 1, and fields of 8 normal bots (two seeds a course).
+
+**Plank sweep** (falls per run on the plank, 16 runs; rest = from a standing checkpoint start,
+fast = straight off a ramp):
+
+| width × length | 6 m | 7 m | 8 m | 9 m | 10 m | 13 m |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2.2 m, mash rest / fast | 11.2 / 5.9 | | 13.9 / 13.2 | | 16.8 / 13.2 | 17.9 / 14.3 |
+| 2.6 m, mash | 0.31 / 0.19 | | 6.0 / 6.0 | | 8.9 / 8.4 | 12.6 / 10.9 |
+| 2.8 m, mash | 0.06 / 0.12 | 0.06 / 0.12 | 0.19 / 1.12 | 0.81 / 5.81 | | |
+| 3.0 m, mash | 0.12 / 0.00 | 0.12 / 0.00 | 0.12 / 0.12 | 0.31 / 1.06 | 1.50 / 3.00 | 3.0 / 6.4 |
+| any width, tap or stick | 0-0.12 | | | | | 0.5 at 2.2 m fast |
+
+A masher's zigzag grows along a plank. Under 3 m wide it falls off once the plank passes about
+7-8 m. Hence the caps, which also bound Dusk-style long planks. A tapper or stick player hardly
+ever falls off a plank at all.
+
+**Fixes found by the generated runs** (60-seed samples, falls per run for casual-tap):
+
+| Step | casual-tap mean | courses ≤ 0.5 falls/run | worst feature |
+| --- | --- | --- | --- |
+| first generator, old tap model | 0.78 | 38/60 | sweeper 0.98, jump 0.62 |
+| tap model fixed, slower sweepers, short arm | 0.15 | 55/60 | sweeper 0.14, posts 0.10 |
+| wider post forests and sweeper platforms, flat before corners | 0.08 | 57/60 | steps filler 0.10, sweeper 0.07 |
+
+Then: gentler sweeper exits, a slower arm tip, flats after staircases, wider island hops.
+
+**200 seeds (0-199), 3 runs per model, two 8-bot fields each** (final generator):
+
+| Model | falls/run mean | median | p90 | worst course | courses ≤ 0.5 falls/run | courses with a DNF |
+| --- | --- | --- | --- | --- | --- | --- |
+| kid-mash | 0.83 | 0.33 | 2.00 | 11.7 | 104/200 | 2 |
+| **casual-tap** | **0.03** | 0.00 | 0.00 | 1.0 | **198/200** | 0 |
+| casual-stick | 0.03 | 0.00 | 0.00 | 0.67 | 196/200 | 0 |
+| good-stick | 0.00 | 0.00 | 0.00 | 0.33 | 200/200 | 0 |
+
+- **Bots**: on all 200 courses, both 8-bot fields finish inside the time limit; the last
+  finisher is at most 30% of the way into it, and bots fall 0.02 times a race.
+- **Falls per run on courses with the feature**, casual-tap / kid-mash: sweeper 0.04 / 0.07,
+  staircase filler 0.08 / 0.22, posts 0.01 / 0.50, ice 0.00 / 0.42, island hops 0.00 / 0.56,
+  plank 0.00 / 0.26, narrows 0.00 / 0.16, jump 0.00 / 0.06, everything else ≤ 0.02.
+- **By theme** (casual-tap falls/run, mean length): meadow 0.00 / 162 m, glacier 0.00 / 166 m,
+  lagoon 0.03 / 168 m, dusk 0.04 / 187 m, canyon 0.05 / 166 m, copper 0.07 / 168 m.
+- **Variety** over the 200: 33-34 courses per theme. Hazards: posts 134, plank 100, narrows
+  92, sweeper 85, jump 84, ice 81, staircase 50, island hops 41.
+- The worst course for the tapper (g1.130, a sweeper first thing after the start) costs one fall
+  a run.
+
+For comparison, the classic Dusk Spires under the old mash model: 11 falls a run and 7/12 DNF for
+casual keys.
+
+Bot fields finish well inside the limit because par comes from length and hazards (length / 5.2
++ 1-3 s a hazard), and the limit is 2.5 × par.
+
+**LAN**: a host with 5 bots (`--marble-courses=3`) and a client joining over `--net-sim=120,20,2`,
+both headless, twice. The final run covered 7 different generated courses over three matches
+(each new match drew new seeds). The client logged a geometry match on every one: 9 checks (the
+welcome and each setup), 0 mismatches. The hashes agreed on the host's log too. An earlier run
+under the previous generator matched on 6 of 6. Prediction is unchanged (average error 1.8 cm,
+worst correction 1.15 m, dropped 0).
+
+**Party**: `tests/party_test.gd --party-games=marble --party-clients=2` passes. Both clients
+follow the host into a fresh course, report a geometry match, one leaves mid-race, and everyone
+lands back in the party view. (Its "resources still in use at exit" lines also show with Tilt:
+they come from the party harness, not Dropline.)
+
+**Screenshots** (`test-output/gen/`, local): 10 generated courses (seeds 0-9: all six themes) at
+the countdown, 10 s and 17 s, a 3-player split screen on a lagoon course, and the menu.
+Things I checked: the countdown line is clear of the tags; copper's short sweeper arm is clear on
+its wide platform; the lagoon's coral posts stand out against the sand; canyon and dusk read
+well; checkpoint arches sit at every hazard.
+
+### First-time-player audit (docs/playtest/audit/dropline.md)
+
+- **Name tags mushed together on the start grid.** Before, a tag only faded (to 35%) when its
+  marble sat within 1.6 m behind a rival's, and the black outline didn't fade at all. Now tags
+  are laid out on the screen in order: your own marbles first, then tags already showing, then
+  by place. A tag that would overprint one already drawn, with a small gap round it, fades out,
+  outline and all. A hidden tag comes back only once it is clear by a margin, so a shuffling
+  pack doesn't blink. Screenshots: on the grid the leaders' names show cleanly instead of
+  "GlintShale…aw", and in a pack the front marble of each clump keeps its name.
+- **Standings in race order with match points.** The panel now has two column heads: THIS
+  RACE (the place numbers on the left) and MATCH PTS (the right-hand number). The
+  split-screen leader panel has them too.
+- **"Bots: None" in the menu shot.** Automated runs zero the bots so tests are reproducible,
+  and a menu screenshot was zeroed as well. Now a run that only screenshots the menus (no
+  --host, --join or --bot) keeps the player's default, "Fill the field". A real player always
+  starts on "Fill the field": nothing but their own pick saves anything else. "None" now reads
+  "None (race alone)", and the Quick Race text points at the Bots row.
+- Low contrast (OF 8, red feed lines on orange) and the short courses: not changed here.
+  Generated courses run 140-195 m (about 25-35 s) against Meadow's 18 s.
+
+### Still needs a human hand-test (round 2)
+
+- **Is a fresh course fun the first time?** The models say it's fair. Whether a first look at the
+  countdown line plus the arches is enough to read a new course at speed needs people.
+- **The masher's falls**: a player holding full pushes still falls about once a course (posts
+  0.5, island hops 0.3-1, ice 0.4 a run). A real kid on a keyboard may well play like that.
+  If they do, wider post forests or a further plank cap are the dials (`course_gen.gd`).
+- **Sweepers are tamer** (a shorter arm, slower). Check that they are still a thrill and not just
+  scenery.
+- **Variety over a long evening**: six themes and eight hazard kinds. Do courses start to feel
+  samey after ten races?
+
+## Round 1 (2026-12-19)
+
 Review of Dropline (`scripts/marble/`), 2026-12-19. What I tried, what I found, what I changed, and
 the evidence. `MarblePhysics` is unchanged (its API and behaviour); see "Shared code" at the end.
 
@@ -151,3 +313,13 @@ cheaper still (worst 5-8 ms) but made bots misjudge Copper's second sweeper (one
 - `MarbleServer.BUMP_LOUD` 4.0 to 2.5 (Dropline's own constant).
 - No shared files touched (`proto.gd`, `settings.gd`, `audio.gd`, `ui_theme.gd`). PROTOCOL
   unchanged.
+
+Round 2:
+
+- `MarblePhysics`: untouched again (API and behaviour).
+- `MarbleCourse` (Dropline's own, but Edgeline may read it): only additions with defaults that
+  keep current behaviour (`posts(..., inset := 0.12)`, `sweeper(..., arm := -1.0)`,
+  `geometry_hash()`). The four classic courses build the same as before.
+- `scripts/app/games.gd`: Dropline's own entry, blurb only ("on a new course every race").
+- MB_SETUP: its dictionary has two more keys (`gen`, `geo`). The message layout and PROTOCOL
+  are unchanged; an older client ignores them.

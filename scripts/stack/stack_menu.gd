@@ -685,6 +685,6 @@ func _go_to_game() -> void:
 	get_tree().change_scene_to_file.call_deferred(scene if scene != "" else ARENA)
 
 func _switch_to_shooter() -> void:
-	Settings.last_game = "shooter"
+	# "◂ ALL GAMES": the start screen, which focuses this game's card.
 	Settings.save()
-	get_tree().change_scene_to_file.call_deferred(SHOOTER_MENU)
+	get_tree().change_scene_to_file.call_deferred(Games.START)

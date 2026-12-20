@@ -352,7 +352,7 @@ func _draw_plates() -> void:
 		var r := Rect2(c - PLATE * 0.5, PLATE)
 		# The reveal's camera push must not shove a plate off the screen.
 		var vp := get_viewport_rect().size
-		r.position = r.position.clamp(Vector2(6, 6), vp - PLATE - Vector2(6, 6))
+		r.position = r.position.clamp(Vector2(14, 8), vp - PLATE - Vector2(14, 8))
 		var col: Color = s.color
 		var out := bool(s.out)
 		var on_turn: bool = int(game.turn) == id and game.phase == DiceServer.Phase.BID
@@ -372,7 +372,7 @@ func _draw_plates() -> void:
 		var nm := str(s.name) + ("  (you)" if is_viewer and not game.hotseat() else "")
 		_text(r.position + Vector2(14, 22), nm, 16, Color(1, 1, 1, 0.45) if out else Color.WHITE, _bold, HORIZONTAL_ALIGNMENT_LEFT, PLATE.x - 50)
 		if bool(s.bot):
-			_text(r.position + Vector2(PLATE.x - 38, 20), "BOT", 11, Color(1, 1, 1, 0.4))
+			_text(r.position + Vector2(PLATE.x - 38, 20), "BOT", 13, Color(1, 1, 1, 0.4))
 		if int(s.wins) > 0:
 			_text(r.position + Vector2(PLATE.x - 38, 46), "★%d" % int(s.wins), 13, GOLD)
 		if out:
@@ -403,7 +403,9 @@ func _draw_plates() -> void:
 		if last_bid.has(id) and rv.is_empty() and not out:
 			var h: Array = last_bid[id]
 			var top: bool = int(game.bidder) == id
-			var br := Rect2(Vector2(c.x - 40, r.position.y - 34), Vector2(80, 30))
+			# Above the plate, or below it when the plate sits at the top edge.
+			var by := r.position.y - 34 if r.position.y >= 44 else r.end.y + 4
+			var br := Rect2(Vector2(r.get_center().x - 40, by), Vector2(80, 30))
 			_panel(br, Color(0.97, 0.94, 0.86, 0.96) if top else Color(0.2, 0.18, 0.16, 0.85), Color(col, 1.0) if top else Color(0, 0, 0, 0), 8, 2 if top else 0)
 			_text(br.position + Vector2(10, 22), "%d ×" % int(h[1]), 18, DiceArt.PIP if top else Color(1, 1, 1, 0.6), _heavy)
 			DiceArt.draw_die(self, br.position + Vector2(60, 15), 20, int(h[2]), Color.WHITE, 1.0 if top else 0.6)
@@ -427,19 +429,33 @@ func _draw_bid_banner(vp: Vector2) -> void:
 	if game.bid_q <= 0:
 		if game.phase == DiceServer.Phase.BID and game.turn != 0:
 			var who := absi(game.turn)
-			_center_text(c + Vector2(0, -6), "NO BID YET", 16, Color(1, 1, 1, 0.45), _bold)
-			_center_text(c + Vector2(0, 22), "%s opens" % game.name_of(who), 22, Color(game.color_of(who), 0.95), _heavy, 3)
+			if game.my_turn() != 0:
+				# Never just "<your own generated name> opens": say it is you.
+				var pulse := 0.85 + 0.15 * sin(_t * 5.0)
+				var top := "YOUR TURN" if not game.hotseat() else "YOUR TURN, %s" % game.name_of(who).to_upper()
+				_center_text(c + Vector2(0, -2), top, 28, Color(GOLD, pulse), _heavy, 4)
+				_center_text(c + Vector2(0, 26), "open the bidding", 17, Color(1, 1, 1, 0.85), _bold, 3)
+			else:
+				_center_text(c + Vector2(0, -6), "NO BID YET", 16, Color(1, 1, 1, 0.45), _bold)
+				_center_text(c + Vector2(0, 22), "%s opens" % game.name_of(who), 22, Color(game.color_of(who), 0.95), _heavy, 3)
 		return
 	var pop := 1.0 + 0.25 * maxf(0.0, 1.0 - _bid_t * 4.0)
 	var col: Color = game.color_of(game.bidder)
-	var r := Rect2(c.x - 132, c.y - 62, 264, 112)
-	_panel(r, Color(0.03, 0.06, 0.04, 0.72), Color(col, 0.85), 14, 2)
-	_text(Vector2(c.x - 128, c.y + 12), str(game.bid_q), int(64 * pop), Color.WHITE, _heavy, HORIZONTAL_ALIGNMENT_RIGHT, 100, 2)
-	_text(Vector2(c.x - 18, c.y + 2), "×", 30, Color(1, 1, 1, 0.6), _heavy)
-	DiceArt.draw_die(self, Vector2(c.x + 54, c.y - 12), 58.0 * pop, game.bid_f, Color.WHITE)
-	_center_text(Vector2(c.x, c.y + 40), "%s's bid  ·  %d dice in play" % [game.name_of(game.bidder), game.total_dice()], 14, Color(1, 1, 1, 0.75), _bold)
-	if game.wild() and game.bid_f != 1:
-		_center_text(Vector2(c.x, c.y - 70), "1s are wild", 13, WILD, _bold, 3)
+	var wild_on: bool = game.wild() and game.bid_f != 1
+	var h := 160.0 if wild_on else 132.0
+	var r := Rect2(c.x - 150, c.y - 74, 300, h)
+	_panel(r, Color(0.03, 0.06, 0.04, 0.8), Color(col, 0.85), 14, 2)
+	_center_text(Vector2(c.x, r.position.y + 20), "%s BIDS" % game.name_of(game.bidder).to_upper(), 13, Color(col.lightened(0.3), 0.95), _bold)
+	_text(Vector2(c.x - 128, c.y + 10), str(game.bid_q), int(58 * pop), Color.WHITE, _heavy, HORIZONTAL_ALIGNMENT_RIGHT, 100, 2)
+	_text(Vector2(c.x - 18, c.y), "×", 28, Color(1, 1, 1, 0.6), _heavy)
+	DiceArt.draw_die(self, Vector2(c.x + 54, c.y - 12), 52.0 * pop, game.bid_f, Color.WHITE)
+	# What a bid means, every time: newcomers read it off the table.
+	_center_text(Vector2(c.x, c.y + 36), "at least %d %s under ALL the cups" % [game.bid_q, DiceRules.face_word(game.bid_f, game.bid_q != 1)], 14, Color(1, 1, 1, 0.9), _bold)
+	_center_text(Vector2(c.x, c.y + 54), "%d dice in play" % game.total_dice(), 13, Color(1, 1, 1, 0.55))
+	if wild_on:
+		var pill := Rect2(c.x - 92, c.y + 61, 184, 20)
+		_panel(pill, Color(WILD.darkened(0.6), 0.95), Color(WILD, 0.9), 8, 1)
+		_center_text(Vector2(c.x, c.y + 76), "1s WILD: every 1 counts as a %d" % game.bid_f, 13, WILD.lightened(0.4), _bold)
 	if vp.x < 0:
 		pass
 
@@ -447,7 +463,7 @@ func _draw_history(vp: Vector2) -> void:
 	var h: Array = game.history
 	var top := 44.0
 	var x := 18.0
-	_text(Vector2(x, top - 10), "THIS ROUND", 12, Color(1, 1, 1, 0.45))
+	_text(Vector2(x, top - 10), "THIS ROUND", 13, Color(1, 1, 1, 0.45))
 	if h.is_empty():
 		_text(Vector2(x, top + 14), "no bids yet", 14, Color(1, 1, 1, 0.3))
 		return
@@ -483,8 +499,8 @@ func _draw_dock(vp: Vector2) -> void:
 		var w := mine.size() * (sz + 10) + 140
 		var r := Rect2(cx - w * 0.5, dock_y - sz - 22, w, sz + 22)
 		_panel(r, Color(0.05, 0.04, 0.035, 0.85), Color(1, 1, 1, 0.1), 12, 1)
-		_text(r.position + Vector2(14, 26), "YOUR", 12, Color(1, 1, 1, 0.5))
-		_text(r.position + Vector2(14, 42), "DICE", 12, Color(1, 1, 1, 0.5))
+		_text(r.position + Vector2(14, 26), "YOUR", 13, Color(1, 1, 1, 0.5))
+		_text(r.position + Vector2(14, 42), "DICE", 13, Color(1, 1, 1, 0.5))
 		var held := 0
 		for i in range(mine.size()):
 			var m := face > 0 and DiceRules.matches(mine[i], face, game.wild())
@@ -494,7 +510,7 @@ func _draw_dock(vp: Vector2) -> void:
 			DiceArt.draw_die(self, r.position + Vector2(84 + i * (sz + 10), r.size.y * 0.5), sz, mine[i], Color.WHITE, 1.0, hl)
 		if face > 0:
 			_text(r.position + Vector2(r.size.x - 50, 30), "%d" % held, 24, GOLD, _heavy)
-			_text(r.position + Vector2(r.size.x - 54, 46), "of %ds" % face, 11, Color(1, 1, 1, 0.55))
+			_text(r.position + Vector2(r.size.x - 54, 46), "of %ds" % face, 13, Color(1, 1, 1, 0.55))
 		dock_y = r.position.y - 10
 	elif game.reveal.is_empty() and not game.seat_of(game.viewer).is_empty():
 		dock_y -= 66.0  # the viewer's own plate sits at the bottom
@@ -502,8 +518,13 @@ func _draw_dock(vp: Vector2) -> void:
 		_draw_picker(Vector2(cx, dock_y), vp)
 	elif game.phase == DiceServer.Phase.BID and game.turn != 0 and game.reveal.is_empty():
 		var who := absi(int(game.turn))
-		var msg := "%s is thinking…" % game.name_of(who) if not game.is_local(who) else "Bid sent…"
-		_center_text(Vector2(cx, dock_y - 6), msg, 18, Color(game.color_of(who), 0.95), _bold, 4)
+		# A local seat with no picker is a pass-the-pad player still behind the
+		# curtain (or the test autopilot): nothing has been sent yet.
+		var msg := "%s is thinking…" % game.name_of(who)
+		if game.is_local(who):
+			msg = "%s's turn: take the pad" % game.name_of(who) if game.hotseat() else ""
+		if msg != "":
+			_center_text(Vector2(cx, dock_y - 6), msg, 18, Color(game.color_of(who), 0.95), _bold, 4)
 
 func _draw_picker(bottom: Vector2, vp: Vector2) -> void:
 	var w := 600.0
@@ -511,7 +532,7 @@ func _draw_picker(bottom: Vector2, vp: Vector2) -> void:
 	var r := Rect2(bottom.x - w * 0.5, bottom.y - h, w, h)
 	var glow := 0.5 + 0.5 * sin(_t * 4.0)
 	_panel(r, Color(0.06, 0.05, 0.04, 0.94), Color(GOLD, 0.5 + 0.4 * glow), 14, 2)
-	_text(r.position + Vector2(16, 20), "YOUR BID", 12, GOLD)
+	_text(r.position + Vector2(16, 20), "YOUR BID", 13, GOLD)
 	var total: int = game.total_dice()
 	# Count: ▲ number ▼
 	var qc := r.position + Vector2(74, 56)
@@ -526,7 +547,7 @@ func _draw_picker(bottom: Vector2, vp: Vector2) -> void:
 	DiceArt.draw_die(self, fc, 56, game.pick_f, Color.WHITE)
 	var mine: PackedInt32Array = game.dice.get(game.my_turn(), PackedInt32Array())
 	var held := DiceRules.count_in(mine, game.pick_f, game.wild())
-	_text(Vector2(r.position.x + 16, r.end.y - 11), "you hold %d of them  ·  %d dice in play" % [held, total], 12, Color(1, 1, 1, 0.5), _bold, HORIZONTAL_ALIGNMENT_LEFT, 290)
+	_text(Vector2(r.position.x + 16, r.end.y - 11), "you hold %d of them  ·  %d dice in play" % [held, total], 13, Color(1, 1, 1, 0.5), _bold, HORIZONTAL_ALIGNMENT_LEFT, 290)
 	# Moves.
 	var bx := r.position.x + 310
 	var ok := DiceRules.is_raise(game.pick_q, game.pick_f, game.bid_q, game.bid_f, game.wild(), total)
@@ -541,6 +562,16 @@ func _draw_picker(bottom: Vector2, vp: Vector2) -> void:
 	# The clock.
 	var frac := clampf(float(game.turn_left) / maxf(1.0, float(game.turn_max)), 0.0, 1.0)
 	draw_rect(Rect2(r.position + Vector2(14, r.size.y - 4), Vector2((r.size.x - 28) * frac, 3)), GOLD if frac > 0.25 else RED)
+	_text(Vector2(r.position.x + 96, r.position.y + 20), "%ds left" % ceili(float(game.turn_left)), 13, GOLD if frac > 0.25 else RED, _bold)
+	# What the choices mean, right where they are made.
+	var hint := "Raise: more dice, or as many of a higher face.   LIAR: the last bid is too high."
+	if game.bid_q <= 0:
+		hint = "You open: how many of one face are under ALL the cups? Count yours, guess the rest."
+	elif bool(game.rules.get("exact", false)):
+		hint += "   SPOT ON: it is exact."
+	var hw := _bold.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+	_panel(Rect2(bottom.x - hw * 0.5 - 12, r.position.y - 30, hw + 24, 24), Color(0, 0, 0, 0.65), Color(1, 1, 1, 0.08), 8, 1)
+	_center_text(Vector2(bottom.x, r.position.y - 13), hint, 13, Color(1, 1, 1, 0.85), _bold)
 	if vp.x < 0:
 		pass
 
@@ -564,7 +595,7 @@ func _move_button(r: Rect2, label: String, keys: String, col: Color, enabled: bo
 	var kw := _bold.get_string_size(keys, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 10
 	var kr := Rect2(r.end.x - kw - 8, r.position.y + r.size.y * 0.5 - 9, kw, 18)
 	draw_style_box(UiTheme.box(Color(0, 0, 0, 0.35 * a), Color(1, 1, 1, 0.3 * a), 4, 1, 0), kr)
-	_text(Vector2(kr.position.x, kr.position.y + 13), keys, 11, Color(1, 1, 1, 0.8 * a), _bold, HORIZONTAL_ALIGNMENT_CENTER, kw)
+	_text(Vector2(kr.position.x, kr.position.y + 13), keys, 13, Color(1, 1, 1, 0.8 * a), _bold, HORIZONTAL_ALIGNMENT_CENTER, kw)
 	if enabled:
 		_hits.append([r, cb])
 
@@ -579,7 +610,11 @@ func _draw_reveal(vp: Vector2) -> void:
 		var a := clampf((1.0 - k) * 3.0, 0.0, 1.0)
 		_center_text(Vector2(cx, cy + 30), str(_splash[0]), int(96 * sc), Color(_splash[1], a), _heavy, 6)
 		if not rv.is_empty():
-			_center_text(Vector2(cx, cy + 74), "%s calls %s on %s" % [game.name_of(int(rv.caller)), "liar" if int(rv.kind) == DiceRules.Call.LIAR else "spot on", game.name_of(int(rv.bidder))], 20, Color(1, 1, 1, a), _bold, 4)
+			var who := "%s calls %s on %s's %s" % [game.name_of(int(rv.caller)), "LIAR" if int(rv.kind) == DiceRules.Call.LIAR else "SPOT ON",
+				game.name_of(int(rv.bidder)), DiceRules.bid_text(int(rv.q), int(rv.f))]
+			var tw := _bold.get_string_size(who, HORIZONTAL_ALIGNMENT_LEFT, -1, 19).x
+			_panel(Rect2(cx - tw * 0.5 - 14, cy + 54, tw + 28, 30), Color(0, 0, 0, 0.7 * a), Color(1, 1, 1, 0.1 * a), 8, 1)
+			_center_text(Vector2(cx, cy + 75), who, 19, Color(1, 1, 1, a), _bold, 3)
 	if rv.is_empty():
 		return
 	var t: float = game.view.reveal_time()
@@ -597,7 +632,7 @@ func _draw_reveal(vp: Vector2) -> void:
 		DiceArt.draw_die(self, Vector2(cx + 66, cy - 4), 40, f, Color.WHITE)
 		_center_text(Vector2(cx, cy + 50), "the bid: %s" % DiceRules.bid_text(q, f), 15, Color(1, 1, 1, 0.75))
 		if bool(rv.get("wild", false)) and f != 1:
-			_center_text(Vector2(cx, cy - 40), "1s count as %ds" % f, 12, WILD)
+			_center_text(Vector2(cx, cy - 40), "1s count as %ds" % f, 13, WILD)
 	else:
 		var k := clampf(_verdict_t * 4.0, 0.0, 1.0)
 		var sc := 1.0 + 0.15 * maxf(0.0, 1.0 - _verdict_t * 4.0)
@@ -606,29 +641,42 @@ func _draw_reveal(vp: Vector2) -> void:
 		var sub := ""
 		var vc := GREEN
 		var loser := game.name_of(int(rv.loser))
+		var caller := game.name_of(int(rv.caller))
+		var bidder := game.name_of(int(rv.bidder))
+		var n := int(rv.count)
+		var pays := "is OUT" if bool(rv.out) else "loses a die"
+		# Say who called what and why they pay: the loser never looks random.
 		if int(rv.kind) == DiceRules.Call.EXACT:
-			if int(rv.count) == q:
+			if n == q:
 				title = "SPOT ON!"
-				sub = "%s %s" % [loser, "wins a die back" if int(rv.change) > 0 else "was dead right"]
 				vc = WILD
+				if int(rv.change) > 0:
+					sub = "%s was dead right: wins a die back" % caller
+				else:
+					sub = "%s was dead right: %s %s" % [caller, bidder, "is OUT" if bool(rv.out) else "pays a die"]
 			else:
 				title = "NOT EXACTLY"
-				sub = "%s loses a die" % loser
 				vc = RED
+				sub = "%s called SPOT ON, off by %d: %s" % [caller, absi(n - q), pays]
 		elif good:
 			title = "THE BID HOLDS"
-			sub = "%s loses a die" % loser
+			sub = "%s called LIAR and was wrong: %s" % [caller, pays]
 		else:
 			title = "CAUGHT BLUFFING"
-			sub = "%s loses a die" % loser
 			vc = RED
-		if bool(rv.out):
-			sub = "%s is OUT" % loser
-		var vr := Rect2(cx - 190 * sc, cy - 62 * sc, 380 * sc, 128 * sc)
+			sub = "%s bid too high: %s" % [bidder, pays]
+		var line := "%d %s on the table, the bid was %d" % [n, DiceRules.face_word(f, n != 1), q]
+		if n > q:
+			line = "%d %s on the table: more than the %d bid" % [n, DiceRules.face_word(f, n != 1), q]
+		if n < q and int(rv.kind) == DiceRules.Call.LIAR:
+			line = "only %d %s on the table, the bid was %d" % [n, DiceRules.face_word(f, n != 1), q]
+		var tw := maxf(_bold.get_string_size(sub, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x, _bold.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x)
+		var vw := clampf(tw + 48.0, 340.0, 560.0)
+		var vr := Rect2(cx - vw * 0.5 * sc, cy - 62 * sc, vw * sc, 128 * sc)
 		_panel(vr, Color(vc.darkened(0.72), 0.94 * k), Color(vc, k), 14, 3)
 		_center_text(Vector2(cx, vr.position.y + 40 * sc), title, int(30 * sc), Color(vc.lightened(0.3), k), _heavy, 3)
-		_center_text(Vector2(cx, vr.position.y + 72 * sc), "%d %s on the table  ·  bid: %s" % [int(rv.count), DiceRules.face_word(f, int(rv.count) != 1), DiceRules.bid_text(q, f)], 14, Color(1, 1, 1, 0.8 * k), _bold)
-		_center_text(Vector2(cx, vr.position.y + 106 * sc), sub, 20, Color(game.color_of(int(rv.loser)).lightened(0.35), k), _heavy, 3)
+		_center_text(Vector2(cx, vr.position.y + 72 * sc), line, 15, Color(1, 1, 1, 0.85 * k), _bold)
+		_center_text(Vector2(cx, vr.position.y + 106 * sc), sub, 17, Color(game.color_of(int(rv.loser)).lightened(0.35), k), _bold, 3)
 	# Count numbers over the counted dice.
 	var order: Array = game.view.count_order()
 	for i in range(mini(_count_n, order.size())):
@@ -670,18 +718,24 @@ func _draw_phase(vp: Vector2) -> void:
 			var hint := "  ·  ENTER / A starts now" if game.server != null and n >= 2 else ""
 			_center_text(Vector2(cx, r.position.y + 96), "  ·  ".join(parts) + hint, 14, Color(1, 1, 1, 0.55))
 		DiceServer.Phase.ROLL:
-			if _round_t < 1.6:
-				var a := clampf(1.6 - _round_t, 0.0, 1.0)
+			# Pops in, holds through most of the shake, then fades (the shake is
+			# about 2.4 s at normal speed).
+			var rt := _round_t * float(game.rate())
+			if rt < 2.2:
+				var a := clampf(minf(rt / 0.12, (2.2 - rt) / 0.4), 0.0, 1.0)
+				var pop := 1.0 + 0.18 * clampf(1.0 - rt / 0.18, 0.0, 1.0)
 				var tc := game.view.camera.unproject_position(Vector3.ZERO)
-				_center_text(tc + Vector2(0, -8), "ROUND %d" % int(game.round_no), 18, Color(1, 1, 1, 0.6 * a), _bold, 3)
-				_center_text(tc + Vector2(0, 26), "SHAKE!", 34, Color(GOLD, a), _heavy, 4)
+				var half := Vector2(130, 44) * pop
+				_panel(Rect2(tc - half + Vector2(0, -6), half * 2.0), Color(0.03, 0.03, 0.04, 0.82 * a), Color(GOLD, 0.7 * a), 14, 2)
+				_center_text(tc + Vector2(0, -16), "ROUND %d" % int(game.round_no), 19, Color(1, 1, 1, 0.92 * a), _bold, 3)
+				_center_text(tc + Vector2(0, 22), "SHAKE!", int(38 * pop), Color(GOLD, a), _heavy, 5)
 	if float(game.speed) > 1.0 and game.phase != DiceServer.Phase.RESULTS:
-		_text(Vector2(vp.x - 300, vp.y - 14), "▶▶ playing on fast (no humans left with dice)", 12, Color(1, 1, 1, 0.5), _bold, HORIZONTAL_ALIGNMENT_RIGHT, 280)
+		_text(Vector2(vp.x - 300, vp.y - 14), "▶▶ playing on fast (no humans left with dice)", 13, Color(1, 1, 1, 0.5), _bold, HORIZONTAL_ALIGNMENT_RIGHT, 280)
 	if game.phase == DiceServer.Phase.BID and game.my_turn() == 0 and game.curtain_for() == 0 and game.is_local(int(game.turn)) == false:
 		pass
 	# Controls, small, bottom left.
 	var hint := "1-6 emotes  ·  ESC menu" if not Pad.using_pad else "LB / RB / BACK emotes  ·  START menu"
-	_text(Vector2(16, vp.y - 12), hint, 12, Color(1, 1, 1, 0.35))
+	_text(Vector2(16, vp.y - 12), hint, 13, Color(1, 1, 1, 0.35))
 
 func _draw_curtain(vp: Vector2, who: int) -> void:
 	draw_rect(Rect2(Vector2.ZERO, vp), Color(0.02, 0.015, 0.012, 0.96))
@@ -738,11 +792,15 @@ func _draw_results(vp: Vector2) -> void:
 		if hgt > 60:
 			_center_text(Vector2(x, r.position.y + 50), str(place), 44, Color(1, 1, 1, 0.9), _heavy)
 		_center_text(Vector2(x, r.position.y - 40), str(row[1]), 22, Color.WHITE, _heavy, 3)
-		var stats := "%d caught  ·  %d bids" % [int(row[6]), int(row[8])]
+		var calls := int(row[6])
+		var bids := int(row[8])
+		var stats := "%d right call%s  ·  %d bid%s" % [calls, "" if calls == 1 else "s", bids, "" if bids == 1 else "s"]
+		if int(row[7]) > 0:
+			stats += "  ·  caught bluffing %d×" % int(row[7])
 		_center_text(Vector2(x, r.position.y - 16), stats, 13, Color(1, 1, 1, 0.65))
 		if int(row[5]) > 0:
 			if hgt > 90:
-				_center_text(Vector2(x, r.position.y + 80), "★ %d" % int(row[5]), 18, GOLD)
+				_center_text(Vector2(x, r.position.y + 80), "★ %d match%s won" % [int(row[5]), "" if int(row[5]) == 1 else "es"], 15, GOLD)
 	var y := base + 34
 	var rest: Array = []
 	for row: Array in rows:
@@ -752,4 +810,4 @@ func _draw_results(vp: Vector2) -> void:
 		_center_text(Vector2(cx, y), "   ".join(rest), 15, Color(1, 1, 1, 0.6))
 	var left := ceili(float(game.phase_left))
 	var foot := ("ENTER / A: rematch now  ·  next match in %d" % left) if game.server != null else ("next match in %d  ·  ENTER / A hides this" % left)
-	_center_text(Vector2(cx, vp.y - 30), foot, 16, Color(GOLD, 0.6 + 0.4 * sin(_t * 3.0)))
+	_center_text(Vector2(cx, vp.y - 30), foot, 18, Color(GOLD, 0.8 + 0.2 * sin(_t * 3.0)), _bold, 3)
