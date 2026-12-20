@@ -330,3 +330,33 @@ LAN run details:
 - Dropped messages: 0.
 - Client err_avg 0.15-0.17, err_max 10-14 units.
 - Host: avg_round 18.7, 16 inputs skipped, 0 rejected.
+
+### Audit 5 (a fresh first-time player, quiet runs only): 7/10
+
+"It reads instantly, the first crash comes in 4-8 s, and wins and losses get loud, clear
+feedback." What held it back, and what was done in cycle 5:
+
+1. **Callouts covered live play while you were still alive** (plates in the top strip over
+   heads, and CRASHED with DUEL stacked over the duel). While you steer, callouts now go in the
+   empty column under the scoreboard, where "+1 RIVAL OUT" already sits, and never over the
+   arena. They shrink to fit the column. DUEL drops a CRASHED plate instead of stacking under
+   it. Screenshot: `test-output/shots/c6_2.png` ("RIFT MADE YOU FAT!" under the board).
+2. **Match-length wording disagreed.**
+   - The quick-game note says "first to 15".
+   - Custom lengths read "Short · to 15 for 4", "Normal · to 30 for 4" and "Long · to 45 for 4".
+   - Match point reads "2 clear wins · any lead at N".
+3. **ROUNDS WON looked wrong** (a champion with 0). That is real: a head can win the match on
+   points without being last alive in any round. The column is now called LAST ALIVE, and the
+   dimmed side scoreboard no longer repeats the table behind the podium.
+4. **The replay cropped the survivor.** The replay now zooms only as far as keeps both the
+   crash and the nearest survivor (within 520 units) in view, with a margin. Screenshot:
+   `c6g_replay.png`.
+5. **The YOU tag sat on your own trail.** It now sits beside your head on the upper side: off
+   the floor ahead and off the trail behind.
+6. **Not changed:**
+   - "Hard bots may be too hard" (the expert model lost a duel 1-6). Over 32 four-head rounds
+     an expert takes 16-19% from hard bots (a fair share is 25%), which is what hard should
+     feel like.
+   - Crowd pacing at `--swerve-target=2`: the auditor's own short target made those matches
+     short. The default plays to 50 with 8 heads.
+   - The couch "idle P2" is the test setup: P2 had no driver in those runs.
