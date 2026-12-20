@@ -9,7 +9,9 @@ extends RefCounted
 ##   --sumo                      open Edgeline (Games registry flag)
 ##   --sumo-wins=<3|5|7>         round wins that take the match
 ##   --sumo-bots=<-1..7>         host: bots (-1 fills every empty seat)
-##   --sumo-arena=<id>           the first arena (stone, garden, frost, lotus, turntable)
+##   --sumo-arena=<id>           the first arena (gen, or a classic: stone, garden, frost, lotus, turntable)
+##   --sumo-rings=<gen|classic>  generated rings every round (default) or the five classic ones
+##   --sumo-seed=<n>             host: the first generated ring's seed (the next ones follow on)
 ##   --sumo-pattern=<0..3>       marble pattern for this run
 ##   --sumo-warmup=<sec>         host: warm-up length (tests)
 
@@ -20,6 +22,13 @@ const FILL := -1
 static var wins := 5
 static var bots := FILL
 static var first_arena := ""
+## "gen": a freshly generated ring every round; "classic": the hand-made five.
+static var rings := "gen"
+## The first generated seed (-1: random).
+static var first_seed := -1
+## Tests: --sumo-human=keys|pad, a human model plays the local player by
+## sending real key or pad events (200 ms late, keys all-or-nothing).
+static var human := ""
 static var pattern := 0
 static var warmup := -1.0
 static var _loaded := false
@@ -34,6 +43,7 @@ static func ensure() -> void:
 		wins = _wins(int(cfg.get_value("match", "wins", wins)))
 		bots = clampi(int(cfg.get_value("match", "bots", bots)), -1, 7)
 		pattern = clampi(int(cfg.get_value("look", "pattern", pattern)), 0, MarbleConfig.PATTERNS.size() - 1)
+		rings = "classic" if str(cfg.get_value("match", "rings", rings)) == "classic" else "gen"
 	for arg in OS.get_cmdline_user_args():
 		var eq := arg.find("=")
 		var key := arg if eq < 0 else arg.substr(0, eq)
@@ -43,9 +53,14 @@ static func ensure() -> void:
 			"--sumo-bots":
 				bots = clampi(value.to_int(), -1, 7)
 				_args_bots = true
-			"--sumo-arena": first_arena = value
+			"--sumo-arena":
+				first_arena = value
+				rings = "classic"
+			"--sumo-rings": rings = "classic" if value == "classic" else "gen"
+			"--sumo-seed": first_seed = maxi(0, value.to_int())
 			"--sumo-pattern": pattern = clampi(value.to_int(), 0, MarbleConfig.PATTERNS.size() - 1)
 			"--sumo-warmup": warmup = maxf(0.5, value.to_float())
+			"--sumo-human": human = value if value in ["keys", "pad"] else "keys"
 	# Tests are reproducible: no bots unless asked for.
 	if Settings.automated() and not _args_bots:
 		bots = 0
@@ -61,6 +76,7 @@ static func save() -> void:
 	cfg.set_value("match", "wins", wins)
 	cfg.set_value("match", "bots", bots)
 	cfg.set_value("look", "pattern", pattern)
+	cfg.set_value("match", "rings", rings)
 	cfg.save(PATH)
 
 static func bots_text(n: int) -> String:

@@ -12,15 +12,18 @@ extends RefCounted
 ## Harder bots look further ahead, keep a wider margin from the edge, aim
 ## better, dash more readily and sidestep incoming dashes.
 
-const SKILL_SPEED := [6.2, 8.0, 9.4]
+const SKILL_SPEED := [5.4, 8.0, 9.4]
 const SKILL_MARGIN := [0.9, 1.5, 2.0]
 const SKILL_LOOK := [0.35, 0.5, 0.62]
 const SKILL_GAIN := [2.0, 2.6, 3.2]
 ## Seconds of patience after the dash is ready before it may be used again (min, max).
 const SKILL_PATIENCE := [[1.5, 4.0], [0.8, 2.6], [0.4, 1.6]]
 const SKILL_DODGE := [0.0, 0.4, 0.8]
-const SKILL_THINK := [0.32, 0.18, 0.09]
-const SKILL_AIM := [0.32, 0.16, 0.05]
+const SKILL_THINK := [0.4, 0.22, 0.1]
+const SKILL_AIM := [0.55, 0.2, 0.06]
+## How late a bot sees its rivals (s): a person's reaction time, so bots
+## can't answer a dash the instant it starts.
+const SKILL_LAG := [0.55, 0.28, 0.15]
 ## Brake from full speed takes about this many metres per (m/s)^2.
 const BRAKE := 1.0 / (2.0 * 21.0)
 
@@ -39,6 +42,13 @@ var _wander := Vector2.ZERO
 var reach := INF
 var _post := Vector2.ZERO
 var _idle := 0.0
+## id -> recent copies of that rival's state (oldest first).
+var _seen := {}
+var _blocked := 0.0
+var _flip := 0.0
+## Seconds of lag on rivals (-1: the skill's own). A test's human model,
+## which has its own reaction delay, sets 0.
+var lag := -1.0
 
 func _init(p_skill := 1, seed_value := 0) -> void:
 	skill = clampi(p_skill, 0, 2)
@@ -52,12 +62,14 @@ func _init(p_skill := 1, seed_value := 0) -> void:
 func think(me: SumoPhysics.SumoState, arena: SumoArena, rivals: Dictionary, t: float, dt: float) -> Array:
 	if not me.alive() or me.frozen:
 		return [Vector2.ZERO, 0]
+	rivals = _late(rivals, dt)
 	var p := Vector2(me.pos.x, me.pos.z)
 	var v := Vector2(me.vel.x, me.vel.z)
 	var speed := v.length()
 	_think_in -= dt
 	_hold -= dt
 	_dodge_t -= dt
+	_flip = maxf(0.0, _flip - dt)
 	if me.dash_cd > 0.0:
 		_patience = _rng.randf_range(SKILL_PATIENCE[skill][0], SKILL_PATIENCE[skill][1])
 	else:
@@ -73,7 +85,7 @@ func think(me: SumoPhysics.SumoState, arena: SumoArena, rivals: Dictionary, t: f
 	var look: float = SKILL_LOOK[skill]
 	# The turntable's post owns the very middle: hold a ring round it.
 	var core := _core(arena, t)
-	var home := Vector2.ZERO
+	var home := arena.home_for(p)
 	if core > 0.0:
 		home = (p.normalized() if p.length() > 0.1 else Vector2(1, 0)) * (core + 0.9)
 	var to_home := home - p
@@ -81,7 +93,7 @@ func think(me: SumoPhysics.SumoState, arena: SumoArena, rivals: Dictionary, t: f
 	# Danger: where we stop if we brake now, and where we'll be in a moment.
 	var stop_at := p + (v.normalized() * (speed * speed * BRAKE + margin * 0.5) if speed > 0.3 else Vector2.ZERO)
 	var soon := p + v * look
-	var warn := t + SumoArena.WARN * 0.8
+	var warn := t + arena.warn * 0.8
 	var here_ok := arena.floor_ok(p, warn)
 	var danger := 0.0
 	if not arena.floor_ok(stop_at, warn) or not arena.floor_ok(soon, warn):
@@ -104,16 +116,26 @@ func think(me: SumoPhysics.SumoState, arena: SumoArena, rivals: Dictionary, t: f
 		var tv := Vector2(target.vel.x, target.vel.z)
 		var lead := tp + tv * clampf(p.distance_to(tp) / 10.0, 0.05, 0.35)
 		var out_dir := tp.normalized() if tp.length() > 0.3 else Vector2.from_angle(target.pos.x + target.pos.z)
+		if arena.hole_r > 0.0 and tp.length() < arena.home_for(tp).length():
+			# On a ring round a hole, the hole is the nearer edge: shove them in.
+			out_dir = -out_dir
 		if core > 0.0 and tp.length() < core + 0.3:
 			# Hiding by the post: shove it straight off the hub.
 			out_dir = (tp - p).normalized()
 		# Get on the inside: behind them as seen from the edge, then charge.
 		var stage := tp - out_dir * 1.8
 		var to_t := lead - p
-		var inside := p.dot(out_dir) < tp.dot(out_dir) - 0.4
+		var inside := (p - tp).dot(out_dir) < -0.4
 		if inside and core > 0.0 and p.length() > core and tp.length() > core \
 				and Geometry2D.get_closest_point_to_segment(Vector2.ZERO, p, tp).length() < core * 0.8:
 			inside = false
+		# Two marbles chasing each other round the post (the table carries
+		# both): after a while, go round the other way to meet.
+		var blocked := core > 0.0 and Geometry2D.get_closest_point_to_segment(Vector2.ZERO, p, tp).length() < 0.9
+		_blocked = _blocked + dt if blocked else maxf(0.0, _blocked - dt)
+		if _blocked > 3.0:
+			_blocked = 0.0
+			_flip = 2.0
 		var aim: Vector2
 		if inside or p.distance_to(tp) < 1.6:
 			aim = to_t.normalized()
@@ -125,8 +147,20 @@ func think(me: SumoPhysics.SumoState, arena: SumoArena, rivals: Dictionary, t: f
 				stage = stage.normalized() * maxf(stage.length(), core + 0.8)
 			if side == 0.0:
 				side = 1.0
+			if _flip > 0.0:
+				side = -side
 			aim = (stage - p).normalized() + out_dir.orthogonal() * side * 0.35
 			aim = aim.normalized()
+		if blocked:
+			# The post is in the way: round it (and a little outward).
+			var r_dir := p.normalized() if p.length() > 0.1 else Vector2(1, 0)
+			# The short way round (the other way if that keeps failing).
+			var turn := signf(p.cross(tp))
+			if turn == 0.0:
+				turn = 1.0
+			if _flip > 0.0:
+				turn = -turn
+			aim = (r_dir.orthogonal() * turn + r_dir * 0.5).normalized()
 		aim = aim.rotated(_aim_err)
 		want = aim * float(SKILL_SPEED[skill])
 		# Dash: lined up, close, rival further out than us, and safe beyond.
@@ -143,7 +177,7 @@ func think(me: SumoPhysics.SumoState, arena: SumoArena, rivals: Dictionary, t: f
 					buttons |= SumoPhysics.BTN_DASH
 	else:
 		# No one to go for: drift to our spot near the middle.
-		var spot := _post * clampf(arena.safe_radius(t) / SumoArena.RING, 0.2, 1.0)
+		var spot := arena.home_for(p) + _post * clampf(arena.safe_radius(t) / arena.ring_r, 0.2, 1.0)
 		if core > 0.0:
 			spot = (spot if spot.length() > 0.1 else Vector2(1, 0)).normalized() * maxf(spot.length(), core + 1.0)
 		want = (spot - p).limit_length(3.0) * 1.6 + _wander * 2.0
@@ -248,3 +282,20 @@ static func _core(arena: SumoArena, t: float) -> float:
 
 func _hold_or_think() -> float:
 	return float(SKILL_THINK[skill])
+
+## The rivals as this bot sees them: SKILL_LAG seconds ago.
+func _late(rivals: Dictionary, dt: float) -> Dictionary:
+	var ticks := maxi(0, roundi((float(SKILL_LAG[skill]) if lag < 0.0 else lag) / maxf(dt, 1e-3)))
+	if ticks == 0:
+		return rivals
+	var out := {}
+	for id: int in rivals:
+		var q: Array = _seen.get(id, [])
+		var c := SumoPhysics.SumoState.new()
+		c.copy_from(rivals[id])
+		q.append(c)
+		while q.size() > ticks + 1:
+			q.pop_front()
+		_seen[id] = q
+		out[id] = q[0]
+	return out

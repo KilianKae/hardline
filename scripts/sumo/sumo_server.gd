@@ -80,6 +80,15 @@ var _snap_in := 0
 var _flow_in := 0.0
 var _bump_cool := {}
 var _rng := RandomNumberGenerator.new()
+var _next_seed := 0
+var _size := 1
+## How long the last ring took to build (ms).
+var gen_ms := 0.0
+var _task := -1
+var _pre: SumoArena
+var _pre_size := -1
+var _pre_id := ""
+var _pre_seed := 0
 var stats := {"rounds": 0, "matches": 0, "outs": 0, "kos": 0, "knocks": 0, "rams": 0, "dashes": 0, "inputs": 0, "starved": 0, "skipped": 0, "draws": 0, "round_time": 0.0}
 
 func _init(s: Node) -> void:
@@ -92,17 +101,69 @@ func _init(s: Node) -> void:
 		order.erase(SumoConfig.first_arena)
 		order.push_front(SumoConfig.first_arena)
 	arena_id = order[0]
-	arena = SumoArena.make(arena_id, _rng.randi() % 100000, false)
+	_next_seed = SumoConfig.first_seed if SumoConfig.first_seed >= 0 else _rng.randi() % 1000000
+	# The warm-up ring is a large one (friends drop in).
+	_make_arena(2, false)
 	setup = _make_setup([])
 	left = SumoConfig.warmup if SumoConfig.warmup > 0.0 else WARMUP_TIME
 
 func _new_order() -> void:
-	order = SumoArena.ids()
-	order.shuffle()
+	if SumoConfig.rings == "classic":
+		order = SumoArena.ids()
+		order.shuffle()
+	else:
+		order = [SumoArena.GEN]
+
+## Builds this round's ring: a generated one for this many marbles (a new
+## seed each time), or the classic one in turn. Logs how long it took.
+func _make_arena(size: int, crumble: bool) -> void:
+	var t0 := Time.get_ticks_usec()
+	var got: SumoArena = null
+	if _task >= 0:
+		# Built on a worker during the results (or the end of the warm-up).
+		WorkerThreadPool.wait_for_task_completion(_task)
+		_task = -1
+		if _pre != null and _pre_size == size and _pre_id == arena_id:
+			got = _pre
+		_pre = null
+	if got == null:
+		got = SumoArena.make(arena_id, _next_seed, crumble, size)
+		stats.gen_sync = int(stats.get("gen_sync", 0)) + 1
+	_next_seed = (_next_seed * 7 + 7919) % 1000003
+	got.set_crumble(crumble)
+	arena = got
+	_size = size
+	gen_ms = (Time.get_ticks_usec() - t0) / 1000.0
+	stats.gen_ms_max = maxf(float(stats.get("gen_ms_max", 0.0)), gen_ms)
+
+## Waits for a ring still being built (the scene is going).
+func shutdown() -> void:
+	if _task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_task)
+		_task = -1
+
+## Starts building the next round's ring on a worker thread.
+func _pregen(size: int) -> void:
+	if _task >= 0:
+		return
+	_pre = null
+	_pre_size = size
+	_pre_id = arena_id if phase == Phase.WARMUP else _next_id()
+	_pre_seed = _next_seed
+	_task = WorkerThreadPool.add_task(_build_pre)
+
+func _build_pre() -> void:
+	_pre = SumoArena.make(_pre_id, _pre_seed, true, _pre_size)
+
+## The ring id the next round uses.
+func _next_id() -> String:
+	var at := order.find(arena_id)
+	return order[(at + 1) % order.size()]
 
 func _make_setup(spawn: Array) -> Dictionary:
 	return {"arena": arena_id, "seed": arena.arena_seed, "round": round, "need": need,
-		"spawn": PackedInt64Array(spawn), "crumble": arena.crumble}
+		"spawn": PackedInt64Array(spawn), "crumble": arena.crumble, "size": _size, "gen": SumoGen.VERSION, "attempt": arena.gen_attempt,
+		"hash": arena.geometry_hash(), "name": arena.name}
 
 # --- Roster ---------------------------------------------------------------------------
 
@@ -195,6 +256,10 @@ func fill_bots() -> void:
 			humans += 1
 	var want := Net.MAX_PLAYERS - humans if SumoConfig.bots == SumoConfig.FILL else SumoConfig.bots
 	want = clampi(want, 0, maxi(0, Net.MAX_PLAYERS - humans))
+	# Alone with "no bots", a round would end the moment it starts: one bot
+	# stays until a friend is in.
+	if humans == 1:
+		want = maxi(want, 1)
 	while bots > want and _remove_bot(_last_bot()):
 		bots -= 1
 	while bots < want:
@@ -468,6 +533,8 @@ func _phases(dt: float) -> void:
 			if humans <= 1 and SumoConfig.warmup <= 0.0:
 				left = minf(left, WARMUP_SOLO + 0.5)
 			left -= dt
+			if left <= 2.0 and players.size() > 0:
+				_pregen(SumoGen.size_for(players.size()))
 			if left <= 0.0:
 				_start_round()
 		Phase.COUNTDOWN:
@@ -477,15 +544,17 @@ func _phases(dt: float) -> void:
 				_fight()
 		Phase.FIGHT:
 			round_time += dt
-			left = maxf(0.0, SumoArena.SHRINK_END - tick * P.DT)
-			if tick * P.DT > SumoArena.SHRINK_END + OVERTIME:
+			left = maxf(0.0, arena.end_time - tick * P.DT)
+			if tick * P.DT > arena.end_time + OVERTIME:
 				_end_round()
 		Phase.ROUND_END:
 			left -= dt
+			_pregen(SumoGen.size_for(players.size()))
 			if left <= 0.0:
 				_start_round()
 		Phase.MATCH_END:
 			left -= dt
+			_pregen(SumoGen.size_for(players.size()))
 			if left <= 0.0:
 				_new_match()
 
@@ -500,9 +569,9 @@ func _start_round() -> void:
 		if phase == Phase.ROUND_END:
 			var at := order.find(arena_id)
 			arena_id = order[(at + 1) % order.size()]
-	arena = SumoArena.make(arena_id, _rng.randi() % 100000, true)
-	scene.call("change_arena", arena)
 	var list: Array = players.values()
+	_make_arena(SumoGen.size_for(list.size()), true)
+	scene.call("change_arena", arena)
 	list.shuffle()
 	var spawn: Array = []
 	for i in range(list.size()):
@@ -525,7 +594,7 @@ func _start_round() -> void:
 	phase = Phase.COUNTDOWN
 	left = COUNTDOWN_TIME
 	_send_flow()
-	print("[sumo-host] round %d on %s (%d marbles, first to %d)" % [round, arena_id, started, need])
+	print("[sumo-host] round %d on %s \"%s\" seed %d (%d marbles, first to %d, built in %.0f ms, hash %s)" % [round, arena_id, arena.name, arena.arena_seed, started, need, gen_ms, arena.geometry_hash()])
 
 func _fight() -> void:
 	phase = Phase.FIGHT
@@ -621,6 +690,6 @@ func summary() -> String:
 	for r: Rec in players.values():
 		if not r.bot:
 			starved += r.starved
-	return "rounds %d matches %d draws %d avg_round %.1f outs %d kos %d dashes %d rams %d knocks %d inputs %d starved %d skipped %d" % [
+	return "rounds %d matches %d draws %d avg_round %.1f outs %d kos %d dashes %d rams %d knocks %d inputs %d starved %d skipped %d gen_ms_max %.0f" % [
 		stats.rounds, stats.matches, stats.draws, stats.round_time / maxf(1.0, stats.rounds), stats.outs, stats.kos,
-		stats.dashes, stats.rams, stats.knocks, stats.inputs, starved, stats.skipped]
+		stats.dashes, stats.rams, stats.knocks, stats.inputs, starved, stats.skipped, float(stats.get("gen_ms_max", 0.0))]

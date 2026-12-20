@@ -32,6 +32,7 @@ var _lan_list: VBoxContainer
 var _address_edit: LineEdit
 var _name_edit: LineEdit
 var _couch_step: Stepper
+var _rings_box: VBoxContainer
 var _couch_info: Label
 var _swatch: Swatch
 
@@ -49,7 +50,8 @@ func _ready() -> void:
 	Net.session_ended.connect(_on_session_ended)
 	Net.steam_lobby_ready.connect(func(_lobby: int) -> void: _set_status("Steam lobby open: invite friends from Steam.", UiTheme.ACCENT_2))
 	Lan.games_changed.connect(_sync_games)
-	if not Settings.auto_host and Settings.auto_join == "":
+	# In a party the party's own connection is the match: no other to find.
+	if not Settings.auto_host and Settings.auto_join == "" and not Party.active():
 		Lan.listen(true)
 	_sync_games()
 	if Settings.menu_notice != "":
@@ -135,7 +137,17 @@ func _build_left() -> Control:
 	gap.custom_minimum_size.y = 8
 	col.add_child(gap)
 	col.add_child(_nav_button("HOST A MATCH", "", _host))
-	col.add_child(_nav_button("HOST STEAM LOBBY", "", _host_steam))
+	var steam := _nav_button("HOST STEAM LOBBY", "", _host_steam)
+	if not Net.steam_available():
+		# Greyed out (as Tiltline does) rather than a button that can only fail.
+		steam.disabled = true
+		steam.focus_mode = Control.FOCUS_NONE
+		steam.tooltip_text = "Steam is not running"
+		var off := UiTheme.box(Color(1, 1, 1, 0.0), Color.TRANSPARENT, 4, 0, 6)
+		off.content_margin_left = 22
+		steam.add_theme_stylebox_override("disabled", off)
+		steam.add_theme_color_override("font_disabled_color", Color(UiTheme.MUTED, 0.45))
+	col.add_child(steam)
 	col.add_child(_nav_button("JOIN MATCH", "join"))
 	col.add_child(_nav_button("COUCH MATCH", "couch"))
 	col.add_child(_nav_button("YOUR MARBLE", "marble"))
@@ -237,10 +249,52 @@ func _stepper(opts: Array, current: int, on_change: Callable) -> Stepper:
 		SumoConfig.save())
 	return s
 
+## Classic rings and generated pieces in the menu: one clear hue each.
+const RING_COLORS := {"stone": Color("#ffcf6a"), "garden": Color("#6fdc5a"), "frost": Color("#7ff2ff"),
+	"lotus": Color("#ff8fb8"), "turntable": Color("#b48cff")}
+const PIECES := [
+	["Shapes", Color("#ffcf6a"), "round, clover, flower, hex or octagon, a ring round a hole, a round with bays bitten out"],
+	["Middle", Color("#b48cff"), "tilting plates, a turntable with bars, a long sweeping bar, or a big bumper"],
+	["Field", Color("#7ff2ff"), "ice (a band, the rim, spokes, patches) or a ring of bumpers"],
+	["Crumble", Color("#ff6a3c"), "from the edge in, petals first, a spiral, whole rings at once, or the middle at half time"],
+]
+
+## The rings list: the pieces a new ring is made of, or the classic five.
+func _sync_rings() -> void:
+	if _rings_box == null:
+		return
+	for c in _rings_box.get_children():
+		c.queue_free()
+	if SumoConfig.rings == "classic":
+		for id: String in SumoArena.ids():
+			var d: Dictionary = SumoArena.DEFS[id]
+			_rings_box.add_child(_ring_line(str(d.name), RING_COLORS[id], str(d.blurb)))
+	else:
+		_rings_box.add_child(UiTheme.label("Every round a fresh ring, fair for every start spot. Its name and what it holds show in the countdown.", 14, UiTheme.TEXT))
+		for pc: Array in PIECES:
+			_rings_box.add_child(_ring_line(str(pc[0]), pc[1], str(pc[2])))
+
+func _ring_line(title: String, col: Color, text: String) -> HBoxContainer:
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 14)
+	var dot := ColorRect.new()
+	dot.color = col
+	dot.custom_minimum_size = Vector2(14, 14)
+	dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(dot)
+	var n := UiTheme.bold(title, 17, UiTheme.TEXT)
+	n.custom_minimum_size.x = 170
+	h.add_child(n)
+	var b := UiTheme.label(text, 14, UiTheme.MUTED)
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	h.add_child(b)
+	return h
+
 # --- Pages ---------------------------------------------------------------------------------
 
 func _build_home() -> Control:
-	var f := _page_frame("STEP ONTO THE RING", "QUICK PLAY joins a sumo match on your network, or starts your own at once with bots in every empty seat. Knock rivals off the edge; the last marble on the ring takes the round. The edge crumbles in, so every round ends.")
+	var f := _page_frame("STEP ONTO THE RING", "QUICK PLAY joins a sumo match on your network, or starts your own at once with bots in every empty seat. Knock rivals off the edge; the last marble on the ring takes the round. The ring crumbles away, so every round ends, and every round is on a new ring.")
 	var v: VBoxContainer = f[1]
 	var bot_opts: Array = [SumoConfig.bots_text(-1)]
 	for n in range(8):
@@ -253,24 +307,15 @@ func _build_home() -> Control:
 	for w: int in SumoConfig.WINS:
 		wins_opts.append("First to %d" % w)
 	v.add_child(_row("Match", _stepper(wins_opts, SumoConfig.WINS.find(SumoConfig.wins), func(i: int) -> void: SumoConfig.wins = SumoConfig.WINS[i])))
+	var ring_opts := ["Fresh each round", "Classic five"]
+	v.add_child(_row("Rings", _stepper(ring_opts, 1 if SumoConfig.rings == "classic" else 0, func(i: int) -> void:
+		SumoConfig.rings = "classic" if i == 1 else "gen"
+		_sync_rings())))
 	v.add_child(UiTheme.section("THE RINGS"))
-	for id: String in SumoArena.ids():
-		var d: Dictionary = SumoArena.DEFS[id]
-		var h := HBoxContainer.new()
-		h.add_theme_constant_override("separation", 14)
-		var dot := ColorRect.new()
-		dot.color = SumoView.THEMES[id].accent
-		dot.custom_minimum_size = Vector2(14, 14)
-		dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		h.add_child(dot)
-		var n := UiTheme.bold(str(d.name), 17, UiTheme.TEXT)
-		n.custom_minimum_size.x = 170
-		h.add_child(n)
-		var b := UiTheme.label(str(d.blurb), 14, UiTheme.MUTED)
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		h.add_child(b)
-		v.add_child(h)
+	_rings_box = VBoxContainer.new()
+	_rings_box.add_theme_constant_override("separation", 4)
+	v.add_child(_rings_box)
+	_sync_rings()
 	var wins := SumoConfig.stat("matches")
 	var kos := SumoConfig.stat("kos")
 	if wins > 0 or kos > 0:
@@ -354,8 +399,9 @@ func _build_howto() -> Control:
 		"Bump rivals off the edge. The last marble on the ring wins the round; the first to %d round wins takes the match." % SumoConfig.wins,
 		"DASH (Space, Enter on the right keys, pad A) bursts you along your stick and makes you a ram for a moment: land it and the rival flies while you plough on. It recharges in about 3 seconds (the ring under your marble lights up when it's ready).",
 		"Lean into a knock (push towards whoever hits you) and you stand heavier; get hit side-on and you fly.",
-		"The edge crumbles in: tiles shake and glow red before they drop. By about 80 seconds nothing is left.",
-		"Rings: Stone Ring (plain), Bumper Garden (bumpers fling you), Frost Ring (a band of ice), Lotus Plates (the floor tilts into a bowl, then a dome), Turntable (the middle spins under a sweeping bar).",
+		"The ring crumbles: tiles shake and glow red before they drop, so watch the floor, not just your rivals. By about 90 seconds nothing is left.",
+		"Every round is on a new ring. Its name and what's on it show in the countdown: ice (you slide), bumpers (they fling you), tilting plates, a spinning middle with bars, a hole in the middle. Each start spot is as safe as the others.",
+		"Prefer the five hand-made rings? Set Rings to Classic five on the first page.",
 		"A knock that sends someone off within 3 seconds is your knockout. Esc pauses (the match goes on).",
 	]:
 		var l := UiTheme.label("·  " + line, 16, UiTheme.TEXT)
@@ -462,6 +508,9 @@ func _quick() -> void:
 		return
 	Settings.couch_devices = PackedStringArray()
 	_commit_name()
+	if Party.active():
+		_host()
+		return
 	if Lan.is_listening() and Lan.listen_age() < QUICK_WAIT and _best_open().is_empty():
 		_quick_pending = true
 		_set_busy("Looking for sumo matches on your network…")
@@ -498,6 +547,9 @@ func _start_couch() -> void:
 		_set_status("Could not start: the ports are busy.", UiTheme.ACCENT)
 
 func _join_direct() -> void:
+	if Party.active():
+		_set_status("You're in a party: leave it first to join another match.", UiTheme.ACCENT)
+		return
 	var text := _address_edit.text.strip_edges()
 	if text == "":
 		_set_status("Enter the host's address.", UiTheme.ACCENT)
@@ -512,6 +564,10 @@ func _join_direct() -> void:
 	_join_address(address, port, "Connecting to %s:%d…" % [address, port])
 
 func _join_address(address: String, port: int, text: String) -> void:
+	if Party.active():
+		# Joining another match would quietly end the party.
+		_set_status("You're in a party: leave it first to join another match.", UiTheme.ACCENT)
+		return
 	Settings.couch_devices = PackedStringArray()
 	_commit_name()
 	if Net.join_lan(address, port) != OK:
@@ -523,7 +579,7 @@ func _join_address(address: String, port: int, text: String) -> void:
 func _cancel_session() -> void:
 	_quick_pending = false
 	_quick_joining = false
-	if Net.active():
+	if Net.active() and not Party.active():
 		Net.leave()
 	_set_status("Cancelled", UiTheme.MUTED)
 

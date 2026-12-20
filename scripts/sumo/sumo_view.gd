@@ -34,6 +34,31 @@ const THEMES := {
 		"accent": Color("#ff3fa4"), "sky": Color("#1a0f33"), "horizon": Color("#ff7a59"), "deep": Color("#120a24"),
 		"sun": Color("#ffd2f0"), "sun_e": 1.1, "ambient": Color("#9a8fe0"), "rock": Color("#2a2338"),
 	},
+	"ember": {
+		"floor": Color("#5a4038"), "alt": Color("#4c352f"), "ice": Color("#9fd8ff"), "side": Color("#2a1a16"),
+		"accent": Color("#ff8a3c"), "sky": Color("#2a0c0c"), "horizon": Color("#ff6a2a"), "deep": Color("#1a0606"),
+		"sun": Color("#ffc59a"), "sun_e": 1.15, "ambient": Color("#e0a08a"), "rock": Color("#3a2420"),
+	},
+	"jade": {
+		"floor": Color("#7fc8b0"), "alt": Color("#6fb89f"), "ice": Color("#d4f6ff"), "side": Color("#335a52"),
+		"accent": Color("#9dff6a"), "sky": Color("#0f4a52"), "horizon": Color("#b8f0d0"), "deep": Color("#0a2e33"),
+		"sun": Color("#f0fff0"), "sun_e": 1.2, "ambient": Color("#c0e8e0"), "rock": Color("#2c4a46"),
+	},
+	"dune": {
+		"floor": Color("#e8c98a"), "alt": Color("#dbb877"), "ice": Color("#bfeaff"), "side": Color("#8a6a3e"),
+		"accent": Color("#4ad0ff"), "sky": Color("#4f8fd6"), "horizon": Color("#ffd9a0"), "deep": Color("#7a5a3a"),
+		"sun": Color("#fff2d0"), "sun_e": 1.35, "ambient": Color("#f0e0c8"), "rock": Color("#8a6a4a"),
+	},
+	"dusk": {
+		"floor": Color("#8a7ab8"), "alt": Color("#7b6aa8"), "ice": Color("#bff2ff"), "side": Color("#3a2f5a"),
+		"accent": Color("#ffc94a"), "sky": Color("#24183f"), "horizon": Color("#ff9a7a"), "deep": Color("#160f2a"),
+		"sun": Color("#ffe0c8"), "sun_e": 1.1, "ambient": Color("#b8a8e8"), "rock": Color("#2f2645"),
+	},
+	"coral": {
+		"floor": Color("#f6c2b0"), "alt": Color("#ecb29e"), "ice": Color("#c6f0ff"), "side": Color("#8a5a5a"),
+		"accent": Color("#2ad4c4"), "sky": Color("#2f7fb8"), "horizon": Color("#ffe8d0"), "deep": Color("#1f4a6e"),
+		"sun": Color("#fff4e8"), "sun_e": 1.25, "ambient": Color("#ffe0d8"), "rock": Color("#5a4a5a"),
+	},
 }
 const WARN_COL := Color("#ff4a1c")
 const WARN_STEPS := 5
@@ -44,7 +69,7 @@ var _tiles: Array[MeshInstance3D] = []
 var _bumpers: Array[MeshInstance3D] = []
 var _bump_pulse: Array[float] = []
 var _disc: MeshInstance3D
-var _arm: MeshInstance3D
+var _arms: Array[MeshInstance3D] = []
 var _post: MeshInstance3D
 var _rocks: Array = []
 var _sea: MeshInstance3D
@@ -55,8 +80,20 @@ var _t := 0.0
 
 func setup(a: SumoArena) -> SumoView:
 	arena = a
-	theme_d = THEMES.get(a.variant, THEMES.stone)
+	theme_d = theme_of(a)
 	return self
+
+## A ring's palette.
+static func theme_of(a: SumoArena) -> Dictionary:
+	return THEMES.get(a.theme, THEMES.get(a.variant, THEMES.stone))
+
+## Plate q's colour (n plates): the theme's own, or hues round its floor.
+func _plate_color(q: int) -> Color:
+	if theme_d.has("plates") and q < theme_d.plates.size():
+		return theme_d.plates[q]
+	var base := Color(theme_d.floor)
+	var c := Color.from_hsv(fposmod(base.h + 0.17 * q + 0.05, 1.0), clampf(base.s + 0.25, 0.3, 0.6), clampf(base.v + 0.05, 0.55, 0.95))
+	return c
 
 func _ready() -> void:
 	_build_environment()
@@ -68,6 +105,10 @@ func _ready() -> void:
 		mi.material_override = _tile_mat(tile)
 		add_child(mi)
 		_tiles.append(mi)
+	# Bumpers in the accent, unless that is as pale as the floor (lotus).
+	var bump_col := Color(theme_d.accent)
+	if absf(bump_col.get_luminance() - Color(theme_d.floor).get_luminance()) < 0.3:
+		bump_col = Color("#ff4f7b")
 	for b in arena.bumpers:
 		var mi := MeshInstance3D.new()
 		var cyl := CylinderMesh.new()
@@ -76,7 +117,7 @@ func _ready() -> void:
 		cyl.height = 0.9
 		cyl.radial_segments = 28
 		mi.mesh = cyl
-		mi.material_override = _glow_mat("bumper", Color(theme_d.accent), 0.35)
+		mi.material_override = _glow_mat("bumper", bump_col, 0.35)
 		var cap := MeshInstance3D.new()
 		var torus := TorusMesh.new()
 		torus.inner_radius = b.r * 0.55
@@ -88,11 +129,11 @@ func _ready() -> void:
 		add_child(mi)
 		_bumpers.append(mi)
 		_bump_pulse.append(0.0)
-	if arena.spin != 0.0:
+	if arena.table_r > 0.0:
 		_disc = MeshInstance3D.new()
 		var dm := CylinderMesh.new()
-		dm.top_radius = SumoArena.TABLE_R
-		dm.bottom_radius = SumoArena.TABLE_R
+		dm.top_radius = arena.table_r
+		dm.bottom_radius = arena.table_r
 		dm.height = MarbleCourse.THICK + 0.04
 		dm.radial_segments = 48
 		_disc.mesh = dm
@@ -101,12 +142,15 @@ func _ready() -> void:
 		m.roughness = 0.5
 		_disc.material_override = m
 		add_child(_disc)
-		_arm = MeshInstance3D.new()
+	for sw in arena.arms:
+		var mi := MeshInstance3D.new()
 		var am := BoxMesh.new()
-		am.size = arena.arm.half * 2.0
-		_arm.mesh = am
-		_arm.material_override = _glow_mat("arm", Color("#ffd23f"), 0.5)
-		add_child(_arm)
+		am.size = sw.half * 2.0
+		mi.mesh = am
+		mi.material_override = _glow_mat("arm", Color("#ffd23f"), 0.5)
+		add_child(mi)
+		_arms.append(mi)
+	if arena.post != null:
 		_post = MeshInstance3D.new()
 		var pm := CylinderMesh.new()
 		pm.top_radius = 0.42
@@ -151,16 +195,20 @@ func update_clock(t: float, dt: float) -> void:
 		var s := 1.0 + _bump_pulse[i] * 0.35
 		mi.position = Vector3(bp.pos.x, bp.y + 0.45, bp.pos.y)
 		mi.scale = Vector3(s, 1.0 + _bump_pulse[i] * 0.15, s)
-	if _disc != null:
-		var y := arena.arm.pivot.y - 0.36
-		_disc.visible = y > -40.0
-		_disc.position = Vector3(0, y - MarbleCourse.THICK * 0.5 + 0.02, 0)
-		_disc.rotation = Vector3(0, arena.table_angle(t), 0)
-		_arm.position = arena.arm.pivot
-		_arm.rotation = Vector3(0, arena.arm.angle(t), 0)
-		_arm.visible = _disc.visible
+	if _post != null:
+		var y := arena.post.center.y - 0.55
+		var on := y > -40.0
+		if _disc != null:
+			_disc.visible = on
+			_disc.position = Vector3(0, y - MarbleCourse.THICK * 0.5 + 0.02, 0)
+			_disc.rotation = Vector3(0, arena.table_angle(t), 0)
+		for k in range(_arms.size()):
+			var sw: MarbleCourse.Sweeper = arena.arms[k]
+			_arms[k].position = sw.pivot
+			_arms[k].rotation = Vector3(0, sw.angle(t), 0)
+			_arms[k].visible = on
 		_post.position = arena.post.center
-		_post.visible = _disc.visible
+		_post.visible = on
 	if _sea != null:
 		(_sea.material_override as StandardMaterial3D).uv1_offset = Vector3(_t * 0.004, _t * 0.002, 0)
 	for r: Array in _rocks:
@@ -184,8 +232,8 @@ func bumper_pos(i: int) -> Vector3:
 func _tile_color(tile: SumoArena.Tile) -> Color:
 	if tile.slick:
 		return theme_d.ice
-	if tile.plate >= 0 and theme_d.has("plates"):
-		var pc: Color = theme_d.plates[tile.plate]
+	if tile.plate >= 0:
+		var pc: Color = _plate_color(tile.plate)
 		return pc if posmod(tile.i + tile.j, 2) == 0 else pc.darkened(0.08)
 	return theme_d.floor if posmod(tile.i + tile.j, 2) == 0 else theme_d.alt
 
@@ -328,7 +376,7 @@ func _build_environment() -> void:
 
 func _build_rocks() -> void:
 	var rng := RandomNumberGenerator.new()
-	rng.seed = hash(arena.variant)
+	rng.seed = hash([arena.theme, arena.arena_seed])
 	var mat := _glow_mat("rock", Color(theme_d.rock), 0.0)
 	# A sea of cloud far below: soft generated noise in the theme's colours.
 	var sea := MeshInstance3D.new()
@@ -360,7 +408,7 @@ func _build_rocks() -> void:
 	# The ring's own rock under the middle, and stray ones far below.
 	var core := MeshInstance3D.new()
 	var cm := CylinderMesh.new()
-	cm.top_radius = 4.0
+	cm.top_radius = clampf(arena.ring_r * 0.35, 3.0, 4.6)
 	cm.bottom_radius = 0.4
 	cm.height = 9.0
 	cm.radial_segments = 9
@@ -368,7 +416,9 @@ func _build_rocks() -> void:
 	core.material_override = mat
 	core.position = Vector3(0, -7.5, 0)
 	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(core)
+	# (Not under a hole: it would read as floor.)
+	if arena.hole_r <= 0.0:
+		add_child(core)
 	for i in range(14):
 		var mi := MeshInstance3D.new()
 		var sm := SphereMesh.new()

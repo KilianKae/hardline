@@ -102,7 +102,7 @@ func _build_pause() -> void:
 	_pause_box.add_child(note)
 	_resume = UiTheme.button("RESUME", toggle_pause, 320)
 	_pause_box.add_child(_resume)
-	var leave := UiTheme.button("LEAVE MATCH", func() -> void: game.call("leave_match"), 320)
+	var leave := UiTheme.button(Party.leave_label("LEAVE MATCH"), func() -> void: game.call("leave_match"), 320)
 	_pause_box.add_child(leave)
 	_resume.theme = UiTheme.get_theme()
 	leave.theme = UiTheme.get_theme()
@@ -157,14 +157,14 @@ class Overlay extends Control:
 		var head := "WARM-UP" if phase == SumoServer.Phase.WARMUP else "ROUND %d" % round_i
 		_text(head, rect.position + Vector2(18, 34), 26, UiTheme.TEXT, true)
 		_text("FIRST TO %d" % need, rect.position + Vector2(18, 60), 14, UiTheme.MUTED)
-		_text(g.arena.name.to_upper(), rect.position + Vector2(0, 34), 18, Color(SumoView.THEMES.get(g.arena.variant, SumoView.THEMES.stone).accent), false, HORIZONTAL_ALIGNMENT_RIGHT, w - 18)
+		_text(g.arena.name.to_upper(), rect.position + Vector2(0, 34), 18, Color(SumoView.theme_of(g.arena).accent), false, HORIZONTAL_ALIGNMENT_RIGHT, w - 18)
 		if phase == SumoServer.Phase.FIGHT or phase == SumoServer.Phase.ROUND_END:
 			var alive := int(g.call("alive_count"))
 			var total: int = g.fighters.size()
 			_text("%d / %d ON THE RING" % [alive, total], rect.position + Vector2(0, 60), 14, UiTheme.TEXT, false, HORIZONTAL_ALIGNMENT_RIGHT, w - 18)
 			# The ring's clock: how much stone is left.
 			var clock: float = g.call("arena_clock")
-			var k := clampf(g.arena.safe_radius(clock) / SumoArena.RING, 0.0, 1.0)
+			var k := clampf(g.arena.standing_share(clock), 0.0, 1.0)
 			var bar := Rect2(rect.position.x + 14, rect.end.y - 10, w - 28, 5)
 			draw_rect(bar, Color(1, 1, 1, 0.12))
 			var col := UiTheme.ACCENT if k < 0.35 else (GOLD if k < 0.7 else Color("#5ee06a"))
@@ -181,9 +181,13 @@ class Overlay extends Control:
 		var w := 268.0
 		var x := sz.x - w - 16.0
 		var y := 14.0
-		var h := 28.0 * rows.size() + 14.0
+		var h := 28.0 * rows.size() + 30.0
 		draw_style_box(UiTheme.box(UiTheme.HUD_PANEL, UiTheme.HUD_EDGE, 10, 1), Rect2(x, y, w, h))
-		y += 26.0
+		# What the columns are: round wins (one pip each, out of what the
+		# match needs) and knockouts.
+		_text("ROUNDS", Vector2(x + 146, y + 15), 10, UiTheme.MUTED, false)
+		_text("KO", Vector2(x, y + 15), 10, Color(UiTheme.ACCENT, 0.8), false, HORIZONTAL_ALIGNMENT_RIGHT, w - 10)
+		y += 42.0
 		for row: Array in rows:
 			# [id, name, colour, wins, kos, out, local, bot]
 			var col: Color = Player.COLORS[clampi(int(row[2]), 0, 7)]
@@ -200,7 +204,7 @@ class Overlay extends Control:
 				if p < int(row[3]):
 					draw_circle(c, 5.0, GOLD)
 				else:
-					draw_arc(c, 4.5, 0, TAU, 12, Color(1, 1, 1, 0.3), 1.5)
+					draw_arc(c, 4.5, 0, TAU, 12, Color(1, 1, 1, 0.5), 1.5)
 			if int(row[4]) > 0:
 				_text("%d" % int(row[4]), Vector2(x, y), 13, Color(UiTheme.ACCENT, a), false, HORIZONTAL_ALIGNMENT_RIGHT, w - 10)
 			y += 28.0
@@ -236,7 +240,7 @@ class Overlay extends Control:
 			if n >= 1 and n <= 3:
 				var k := fmod(float(g.phase_left), 1.0)
 				_big_text(str(n), centre, 130.0 * (1.0 + k * 0.25), UiTheme.TEXT, 1.0)
-			_big_text(g.arena.name.to_upper(), centre + Vector2(0, 92), 30.0, Color(SumoView.THEMES.get(g.arena.variant, SumoView.THEMES.stone).accent), 0.95)
+			_big_text(g.arena.name.to_upper(), centre + Vector2(0, 92), 30.0, Color(SumoView.theme_of(g.arena).accent), 0.95)
 			_big_text(g.arena.blurb, centre + Vector2(0, 132), 18.0, UiTheme.TEXT, 0.85)
 		elif t - hud._go_at < GO_TIME and phase == SumoServer.Phase.FIGHT:
 			var k := (t - hud._go_at) / GO_TIME
