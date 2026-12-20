@@ -127,6 +127,38 @@ func seat_of(id: int) -> Dictionary:
 func who(id: int) -> String:
 	return "You" if is_local(id) and not hotseat() else name_of(id)
 
+## This match's knock-outs, for the podium's "how close": the round each
+## seat went out in, and the reveal that put you out.
+var _outs := {"match": 0, "rounds": {}, "mine": {}}
+func _note_out(id: int) -> void:
+	if int(_outs.match) != match_no:
+		_outs = {"match": match_no, "rounds": {}, "mine": {}}
+	_outs.rounds[id] = round_no
+	if is_local(id) and not hotseat():
+		_outs.mine = reveal.duplicate(true)
+
+## How your match ended, for the podium: {} if this screen saw no knock-out
+## of yours (you won, joined late, pass the pad). Else round (out in),
+## rounds (the match took), rv (the reveal that put you out), and for the
+## seat one place above you: above_id, above_round (0 if it won).
+func exit_info() -> Dictionary:
+	if int(_outs.match) != match_no or (_outs.mine as Dictionary).is_empty() or results.is_empty():
+		return {}
+	var mine_place := 0
+	var me := 0
+	for row: Array in results:
+		if is_local(int(row[0])):
+			mine_place = int(row[4])
+			me = int(row[0])
+	if mine_place < 2 or not (_outs.rounds as Dictionary).has(me):
+		return {}
+	var above := 0
+	for row: Array in results:
+		if int(row[4]) == mine_place - 1:
+			above = int(row[0])
+	return {"round": int(_outs.rounds[me]), "rounds": round_no, "rv": _outs.mine,
+		"above_id": above, "above_round": int((_outs.rounds as Dictionary).get(above, 0))}
+
 ## How a reveal went for the one person at this screen: 1 won the call, -1
 ## lost a die (or is out), 0 not in it (or pass the pad).
 func my_call_result(rv: Dictionary) -> int:
@@ -454,6 +486,8 @@ func _on_view_event(kind: String, data: Dictionary) -> void:
 					"you won the call" if mine > 0 else ("you lost a die" if mine < 0 else "not your call")])
 		"lose":
 			Audio.flat("dice_out" if bool(data.out) else "dice_lose", -3.0)
+			if bool(data.out):
+				_note_out(int(data.id))
 			hud.die_lost(int(data.id), bool(data.out))
 			_reveal_applied = true
 			var s := seat_of(int(data.id))
@@ -593,22 +627,23 @@ func _bot_move(id: int, brain: DiceBot) -> void:
 	if randf() < 0.07:
 		_send(id, [Proto.EMOTE, [1, 3, 4][randi() % 3] if str(d.kind) == "bid" else 0])
 
-## A quick game's first round: an easy bot right after your opening bid
-## often doubts it out loud (LIAR!), so the first reveal, about you, lands
-## within seconds. A sensible opening wins that call (the bot pays a die:
-## active, but beatable); a wild one teaches the rule by costing you one.
-## (A newcomer's opening is nearly always safe, so the bot calls whatever
-## the odds: gating on them made it fire one game in five.)
+## A quick game's first round: when your opening bid is a real stretch,
+## the easy bot right after you often doubts it out loud (LIAR!), so the
+## first reveal, about you, lands within seconds. A safe opening is never
+## called (audit 4: "LIAR on 1 one with 20 dice" made the bot a joke): the
+## bots raise it, and the round plays out.
 const JOLT_CHANCE := 0.75
+## The opening is called only when it holds less often than this (the odds
+## from the bot's own dice, without the easy bot's noise).
+const JOLT_DOUBT := 0.7
 func _opening_jolt(id: int, brain: DiceBot, mine: PackedInt32Array) -> bool:
 	if not DiceConfig.quick or match_no != 1 or round_no != 1 or history.size() != 1:
 		return false
 	if brain.skill != DiceBot.Skill.EASY or not is_local(int(history[0][0])) or bots.has(int(history[0][0])):
 		return false
-	var p := brain.estimate(id, mine, total_dice() - mine.size(), bid_q, bid_f, history, wild())
-	# Even on a safe opening: an easy bot calls wild, and here that is a gift.
-	var go := brain.rng.randf() < JOLT_CHANCE
-	print("[dice-jolt] your opening %s: the bot rates it %.2f, %s" % [DiceRules.bid_text(bid_q, bid_f), p, "calls LIAR" if go else "plays on"])
+	var p := brain.clean_p(id, mine, total_dice() - mine.size(), bid_q, bid_f, history, wild())
+	var go := p < JOLT_DOUBT and brain.rng.randf() < JOLT_CHANCE
+	print("[dice-jolt] your opening %s: holds %.2f from the bot's seat, %s" % [DiceRules.bid_text(bid_q, bid_f), p, "calls LIAR" if go else "plays on"])
 	return go
 
 ## Host bots react to a reveal: a gloat or a groan.

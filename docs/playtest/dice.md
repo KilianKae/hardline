@@ -247,3 +247,20 @@ Brief: `docs/playtest/ROUND3.md`. Main merged at a1086cb (PROTOCOL 16, unchanged
 - `dice_balance_test`: unchanged (newcomer/casual/sharp vs easy 28/41/58 % wins, vs normal 10/22/22 %, vs hard 1/1/9 %). Rules test 617 checks.
 - `--dice-shots=<prefix>` saves screenshots at your turn, each verdict and the podium.
 
+## Round 5 (audit 4, ROUND5.md)
+
+- **How close, on a loss** (audit-4 #1): the podium plate says when you went out and by how much, and which call cost you it. "YOU FINISHED 3RD / out in round 10 of 11 · Pike, in 2nd, lasted just one round more / lost it on your LIAR on Pike's one 2: there was 1" (`test-output/r5/l720_podium_1.png`); 4th at 1600x900: "Nell, in 3rd, lasted just one round more / lost it on your bid of two 3s: there was only 1" (`l900_podium_4.png`). 2nd: "one die from the win: Sal had 1 left". The client notes each knock-out round and the reveal that put you out (no protocol change); a late joiner falls back to the old line.
+- **One reveal plate, clear of the cups** (#2): the YOU stamp and the table's verdict are one plate. Your result is the headline ("YOU WIN THE CALL!" / "YOU LOSE A DIE"), the table's verdict its second line ("THE BID HOLDS · 3 fives on the table: exactly the 3 bid"). It is placed by a scan up the table's centre line from the bottom margin, avoiding every cup, die on the felt and seat plate: `s720_callwin_1.png` (6 seats), `e720_callwin_1.png` (8 seats), `s900_calllose_1.png`, `v900_calllose_2.png`.
+- **Easy bots stop calling sure bids** (#3): an easy bot never calls LIAR on a bid that holds at least 85% from its own seat (odds without its noise); it raises. The quick game's opening call only happens when your opening holds under 70%. `dice_balance_test -- --bot-stats`, 240 matches of a person model vs 4 easy bots:
+
+  | easy bot | LIAR calls | on bids holding ≥ 85 % | ≥ 95 % | newcomer / casual / sharp wins |
+  |---|---|---|---|---|
+  | before | 4410 | 1.6 % | 0.4 % | 28 / 41 / 58 % |
+  | after | 4392 | 0.0 % | 0.0 % | 24 / 40 / 52 % |
+
+  `dice_first_fun_test` ×5: first move 4.0-4.1 s, every opening safe (holds 0.81-0.99), none called, first reveal 11.7-21.6 s (audit 4: 14.1 s).
+- Also from audit 4: "no threes on the table" for a count of 0 (#3 there); the centre bid plate is solid, so the table ring no longer shows through it (#5).
+- Layout at 1280x720 and 1600x900: a plate under the bid history steps right of it (6+ seats at 720p, `l720_history_1.png`), and plates avoid the picker's full rules line (`e720_turn_2.png`). On the podium the ladder line moved from the top-right corner, where it clipped YOU WIN!, to the right below it (`f720_podium_2.png`, `v900_podium_2.png`).
+- Exit: a `--verbose` quiet run of 19 rounds to the podium (`v900.log`) and an 8-seat run (`e720.log`) show no "ObjectDB instances leaked" and no "resources still in use"; only the engine's 48 "Orphan StringName" lines.
+- Still for a human: whether the reveal plate in the bottom margin reads as the moment (it is lower than before), and whether the easy bots now feel too tame in the first minute.
+

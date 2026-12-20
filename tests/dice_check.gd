@@ -48,6 +48,10 @@ func _ready() -> void:
 		_balance()
 		preload("res://tests/test_quit.gd").now(get_tree(), 0)
 		return
+	if "--bot-stats" in OS.get_cmdline_user_args():
+		_bot_stats()
+		preload("res://tests/test_quit.gd").now(get_tree(), 0)
+		return
 	# A section a script error cuts short never counts itself done.
 	for section: Callable in [_rules, _timeline, _matches, _forged, _skill, _takeover, _round2, _steam_ids, _quick_ladder, _round4]:
 		var before := _sections
@@ -430,6 +434,44 @@ func _balance() -> void:
 			line += "  vs %s: place %.2f, wins %2.0f%%" % [["easy", "normal", "hard"][k], sum / maxf(1.0, places.size()), 100.0 * wins / maxf(1.0, places.size())]
 		print(line)
 
+## Easy bots' LIAR calls, old bot against new: how often they call a bid
+## that holds 85 % / 95 % of the time from their own seat (noise-free
+## odds), and whether the people models still beat them as often.
+func _bot_stats() -> void:
+	var games := 80
+	for sane: bool in [false, true]:
+		DiceBot.sane = sane
+		DiceBot.call_log.clear()
+		DiceBot.log_calls = true
+		var line := "[dice-bot-stats] %s easy bot:" % ("new" if sane else "old")
+		var wins_line := ""
+		for h in range(3):
+			var places: Array = []
+			for g in range(games):
+				var st := _play(5, [10 + h, 0, 0, 0, 0], false, true, 0, 20000 + h * 1000 + g)
+				places.append_array(st.get("places", []))
+			var wins := 0
+			var sum := 0.0
+			for p: int in places:
+				sum += p
+				wins += 1 if p == 1 else 0
+			wins_line += "  %s wins %2.0f%% (place %.2f)" % [["newcomer", "casual", "sharp"][h], 100.0 * wins / maxf(1.0, places.size()), sum / maxf(1.0, places.size())]
+		var n := 0
+		var sure85 := 0
+		var sure95 := 0
+		var held := 0.0
+		for c: Array in DiceBot.call_log:
+			if int(c[0]) != 0 or str(c[2]) != "liar":
+				continue
+			n += 1
+			sure85 += 1 if float(c[1]) >= 0.85 else 0
+			sure95 += 1 if float(c[1]) >= 0.95 else 0
+			held += float(c[1])
+		line += " %d LIAR calls, %.1f%% on bids that hold >= 85%%, %.1f%% on >= 95%%, called bids hold %.0f%% on average;" % [n, 100.0 * sure85 / maxf(1, n), 100.0 * sure95 / maxf(1, n), 100.0 * held / maxf(1, n)]
+		print(line + wins_line)
+	DiceBot.log_calls = false
+	DiceBot.sane = true
+
 ## Steam peer ids are 64-bit: one must survive seating, every message (sent
 ## through var_to_bytes), its own dice, a move, and the bot that takes over.
 func _steam_ids() -> void:
@@ -539,8 +581,20 @@ func _round4() -> void:
 	var rows := [[1, "Rosa", 0, true, 1, 1, 3, 0, 9, 1], [2, "Vic", 1, false, 2, 0, 2, 1, 8, 0], [3, "Mags", 2, true, 3, 0, 1, 2, 7, 0]]
 	_check(DiceHud.results_words(rows, 1)[0] == "YOU WIN!", "podium: you win")
 	var r2: Array = DiceHud.results_words(rows, 2)
-	_check(r2[0] == "ROSA WINS" and r2[1] == "SO CLOSE!  YOU FINISHED 2ND" and r2[2] == "Rosa won the final duel by a single die", "podium 2nd: %s" % [r2])
+	_check(r2[0] == "ROSA WINS" and r2[1] == "SO CLOSE!  YOU FINISHED 2ND" and r2[2] == "one die from the win: Rosa had 1 left", "podium 2nd: %s" % [r2])
 	var r3: Array = DiceHud.results_words(rows, 3)
 	_check(r3[1] == "YOU FINISHED 3RD" and r3[2] == "2 cups outlasted yours", "podium 3rd: %s" % [r3])
 	_check(str(DiceHud.results_words(rows, 0)[1]).contains("1 die left"), "podium, pass the pad")
+	# Round 5: how close, and the call that cost it.
+	var out_rv := {"q": 4, "f": 3, "count": 4, "kind": DiceRules.Call.LIAR, "caller": 3, "bidder": 1, "loser": 3, "change": -1, "out": true}
+	var ex3 := {"round": 5, "rounds": 14, "rv": out_rv, "above_id": 2, "above_round": 6}
+	var r5: Array = DiceHud.results_words(rows, 3, ex3, me_mags)
+	_check(r5[2] == "out in round 5 of 14  ·  Vic, in 2nd, lasted just one round more", "how close, 3rd: %s" % r5[2])
+	_check(r5[3] == "lost it on your LIAR on Rosa's four 3s: there were 4", "lost it, liar: %s" % r5[3])
+	out_rv.count = 1
+	out_rv.caller = 1
+	out_rv.bidder = 3
+	_check(DiceHud.lost_it_words(out_rv, me_mags) == "your bid of four 3s: there was only 1", "lost it, caught: %s" % DiceHud.lost_it_words(out_rv, me_mags))
+	out_rv.count = 0
+	_check(str(DiceHud.verdict_words(out_rv, plain)[1]) == "no threes on the table, the bid was 4", "no dice: %s" % DiceHud.verdict_words(out_rv, plain)[1])
 	_sections += 1
