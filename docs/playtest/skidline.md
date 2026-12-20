@@ -267,3 +267,22 @@ misses an oil slick on its line. With oil dodging switched off it fails (closest
   processes ran at once, so there were three people at once only through the couch guest.
 - **Party:** `tests/party_test.gd --party-games=race` passes, both the plain start and the start
   from Skidline's menu.
+
+## Audit 2 (folded into round 3)
+
+- **Home page cut off at 1600x900:** the record cards' text wraps and their names trim, so the
+  page fits the window (shot at 1600x900).
+- **"No bots" while five bots join:** the Quick Race page's picker says "Auto (5 bots)" for 0,
+  and the page text no longer has to explain it. Custom Race still says "No bots".
+- **Fresh levels:**
+  - Quick Race starts on a generated circuit 75 % of the time (`RaceMenu.QUICK_FRESH`, was 25 %).
+  - The track vote offers two hand-made circuits and two fresh generated ones ("Random #n",
+    "Fresh circuit, never raced"), each drawn by its real shape.
+- **GO! and other callouts covered your car:** they now sit at 27 % of the screen height (was
+  42 %), above the car and under the clock.
+- **The item caption was clipped and dark on sand:** the item box moved up 22 px, and the caption
+  is lightened and outlined.
+- The audit's "event feed floats" and "tag over the minimap" items were on main before the
+  round-3 fixes. The feed now has a backing strip, and the car seen at the minimap's corner was
+  outside the panel.
+- "1 laps" now reads "1 lap".

@@ -869,7 +869,10 @@ func _start_vote() -> void:
 	var ids: Array = TrackDefs.ids()
 	ids.erase(track_id)
 	ids.shuffle()
-	vote_options = PackedStringArray([ids[0], ids[1], ids[2], TrackDefs.RANDOM])
+	# Two hand-made circuits and two fresh generated ones (shown by shape).
+	var a := _rng.randi_range(1, 99999)
+	var b := (a + _rng.randi_range(1, 99998)) % 100000
+	vote_options = PackedStringArray([ids[0], ids[1], "random:%d" % a, "random:%d" % maxi(1, b)])
 	for r: Rec in players.values():
 		r.vote = -1
 		if r.bot:

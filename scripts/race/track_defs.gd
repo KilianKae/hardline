@@ -184,13 +184,17 @@ static func resolve(id: String) -> String:
 
 static var _last_generated: RaceTrack
 
+## The generator seed of a random:<n> or daily:<date> id.
+static func seed_of(id: String) -> int:
+	return int(id.substr(7)) if id.begins_with("random:") else hash(id) & 0x7fffffff
+
 ## Builds the track for a concrete id. Generated ones are kept for the next
 ## call (the host asks for the lap count, then the scene builds the track).
 static func build(id: String) -> RaceTrack:
 	if id.begins_with("random:") or id.begins_with("daily:"):
 		if _last_generated != null and _last_generated.id == id:
 			return _last_generated
-		_last_generated = generate(int(id.substr(7)) if id.begins_with("random:") else hash(id) & 0x7fffffff, id)
+		_last_generated = generate(seed_of(id), id)
 		return _last_generated
 	var d := find(id)
 	if d.is_empty():

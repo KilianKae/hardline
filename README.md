@@ -768,7 +768,7 @@ addons/godotsteam/   GodotSteam GDExtension (copied from ~/zombie-game)
 ## Skidline (top-down racing)
 
 A second game in the same project: an arcade top-down racer for up to 8 players, LAN/direct IP or
-Steam. **QUICK RACE** always races bots (five unless you pick a number), at the level the
+Steam. **QUICK RACE** always races bots ("Auto (5 bots)" unless you pick a number), at the level the
 SkillLadder gives it (`SkillLadder.quick_skill("race")`). The level shows on the button. Easy comes
 first, a win steps it up, two losses in a row step it down, and the bots already racing change level
 at once. Custom Race and Couch Race keep the bots and skill you pick (Custom Race can race
@@ -791,7 +791,8 @@ rubber banding, top-down cameras, netcode) is in `docs/research/racing_design.md
   you dead. Cars bump each other.
 - **6 circuits:** Greenhill Ring, Dune Run, Frostbite Pass, Neon Eight (a figure eight over a
   bridge), Harbor Loop and Magma Works, each with its own theme. Add **Random** (a seeded
-  generator, always on the track vote) and the **Daily Track**: a new circuit every day, the
+  generator: three quarters of quick races start on one, and two of the four track-vote options
+  are fresh generated circuits, shown by their shape) and the **Daily Track**: a new circuit every day, the
   same for everyone. Generated circuits come in three kinds (a wobbly ring, a ring with deep
   bays, a ring with hairpin peninsulas). Corners too tight for the barriers are eased rather than
   rejected, jumps go on a straight, and the road is a little wider than on the hand-made tracks.

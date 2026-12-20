@@ -163,7 +163,7 @@ func _laps_text() -> String:
 		return "best lap wins"
 	if race.mode == "knockout":
 		return "last car out every 15 s"
-	return "%d laps" % race.laps
+	return "1 lap" if race.laps == 1 else "%d laps" % race.laps
 
 func phase_changed(_old: int, now: int) -> void:
 	if now == RaceServer.Phase.WARMUP:
@@ -357,8 +357,13 @@ func thumb(id: String) -> PackedVector2Array:
 	var pts := PackedVector2Array()
 	if id != TrackDefs.RANDOM:
 		var d := TrackDefs.find(id)
+		var t: RaceTrack = null
 		if not d.is_empty():
-			var t := RaceTrack.from_def(d, false)
+			t = RaceTrack.from_def(d, false)
+		elif id.begins_with("random:") or id.begins_with("daily:"):
+			# A fresh circuit on the vote: build it (once) to show its shape.
+			t = TrackDefs.generate(TrackDefs.seed_of(id), id)
+		if t != null:
 			for i in range(0, t.count, 4):
 				pts.append(t.pts[i])
 	_vote_thumbs[id] = pts
@@ -590,7 +595,7 @@ class HudCanvas extends Control:
 	func _draw_item(me: RaceCar, sz: Vector2) -> void:
 		if not hud.race.setup.get("items", true):
 			return
-		var r := Rect2(24, sz.y - 124, 100, 100)
+		var r := Rect2(24, sz.y - 146, 100, 100)
 		_panel(r)
 		var c := r.get_center()
 		var rolling: bool = lv.roll_until > hud._t
@@ -606,7 +611,8 @@ class HudCanvas extends Control:
 				var name_col: Color = RaceItems.COLORS[kind]
 				if name_col.get_luminance() < 0.35:
 					name_col = Color("#d7dde8")   # the oil's own colour is near black
-				_text(RaceItems.NAMES[kind], Vector2(r.position.x, r.end.y + 18), 14, name_col, true, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 3)
+				# Light and outlined: it sits on whatever ground is below.
+				_text(RaceItems.NAMES[kind], Vector2(r.position.x - 20, r.end.y + 20), 15, name_col.lightened(0.4), true, HORIZONTAL_ALIGNMENT_CENTER, r.size.x + 40, 5)
 				if kind == RaceItems.TRIPLE:
 					_text("x%d" % me.item_count, r.position + Vector2(70, 26), 16, Color.WHITE, true)
 		else:
@@ -781,7 +787,8 @@ class HudCanvas extends Control:
 			_text("%s  SHIELD UP" % key, Vector2(0, c.y + 28), 16, Color(RaceItems.COLORS[RaceItems.SHIELD], flash), true, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 4)
 
 	func _draw_bigs(sz: Vector2) -> void:
-		var y := sz.y * 0.42
+		# Above your car (it sits mid-screen), under the clock.
+		var y := sz.y * 0.27
 		for e: Array in lv.bigs:
 			var age: float = hud._t - float(e[2])
 			var life: float = e[3]
@@ -902,7 +909,7 @@ class HudCanvas extends Control:
 				draw_polyline(pts, Color(1, 1, 1, 0.85), 4.0, true)
 			var d := TrackDefs.find(id)
 			_text(TrackDefs.display_name(id), Vector2(r.position.x, r.position.y + 180), 20, Color.WHITE, true, HORIZONTAL_ALIGNMENT_CENTER, cw)
-			var theme_label := str(TrackDefs.THEMES.get(str(d.get("theme", "")), {}).get("label", "Surprise circuit"))
+			var theme_label := str(TrackDefs.THEMES.get(str(d.get("theme", "")), {}).get("label", "Fresh circuit, never raced"))
 			var pb_t := RaceRecords.best_lap(id)
 			var pb_s := RaceHud.clock(pb_t) if pb_t > 0.0 or RaceRecords.legacy_lap(id) <= 0.0 else "old " + RaceHud.clock(RaceRecords.legacy_lap(id))
 			_text("%s  ·  PB %s" % [theme_label, pb_s] if not d.is_empty() else theme_label, Vector2(r.position.x, r.position.y + 204), 13, UiTheme.MUTED, false, HORIZONTAL_ALIGNMENT_CENTER, cw, 0)
