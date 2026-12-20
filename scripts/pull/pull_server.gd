@@ -14,7 +14,8 @@ extends RefCounted
 ## -> turns until it falls -> fall (everyone watches it go) -> results ->
 ## the next round, a new match after the last one. Whoever topples the
 ## tower (or runs out of time after touching a block; untouched is a pass,
-## once a round) loses the round: everyone else scores 1.
+## once a round) takes a topple (everyone else still gets a point, kept
+## for the results message). Fewest topples wins; clean pulls break ties.
 
 enum Phase { LOBBY, BUILD, TURN, FALL, RESULTS }
 
@@ -86,7 +87,7 @@ func _init(g: Node) -> void:
 	_rng.randomize()
 	PullConfig.ensure()
 	setup = {"seed": PullConfig.seed if PullConfig.seed >= 0 else _rng.randi() % 100000, "layers": PullConfig.layers,
-		"round": 1, "rounds": PullConfig.rounds, "match": 1, "turn_time": PullConfig.turn_time}
+		"round": 1, "rounds": PullConfig.round_count(), "match": 1, "turn_time": PullConfig.turn_time}
 	dims = PullTower.make_dims(int(setup.seed), int(setup.layers))
 	tower_state = PullTower.initial_state(dims)
 	left = _lobby_time()
@@ -315,8 +316,8 @@ func _fell(cause: int, block: int) -> void:
 		else:
 			r.points += 1
 	var who: Rec = players.get(current)
-	print("[pull-host] round %d: %s %s after %d turns" % [int(setup.round), who.name if who != null else "?",
-		"toppled the tower" if cause == CAUSE_FELL else "ran out of time", _turns_this_round])
+	print("[pull-host] round %d: %s %s after %d turns (%.0f s in)" % [int(setup.round), who.name if who != null else "?",
+		"toppled the tower" if cause == CAUSE_FELL else "ran out of time", _turns_this_round, Time.get_ticks_msec() / 1000.0])
 	Net.broadcast([Proto.P_FELL, turn_no, current, cause, block])
 	_send_flow()
 
@@ -447,12 +448,11 @@ func result_rows() -> Array:
 	for id in order:
 		if players.has(id):
 			rs.append(players[id])
+	# Fewest topples wins; clean pulls break a tie.
 	rs.sort_custom(func(a: Rec, b: Rec) -> bool:
-		if a.points != b.points:
-			return a.points > b.points
-		if a.pulls != b.pulls:
-			return a.pulls > b.pulls
-		return a.falls < b.falls)
+		if a.falls != b.falls:
+			return a.falls < b.falls
+		return a.pulls > b.pulls)
 	var rows: Array = []
 	for i in range(rs.size()):
 		var r: Rec = rs[i]
@@ -460,7 +460,7 @@ func result_rows() -> Array:
 		r.place = i + 1
 		if i > 0:
 			var p: Rec = rs[i - 1]
-			if p.points == r.points and p.pulls == r.pulls and p.falls == r.falls:
+			if p.pulls == r.pulls and p.falls == r.falls:
 				r.place = p.place
 		rows.append([r.id, r.name, r.color, r.points, r.pulls, r.falls, r.bot, r.place, r.id == last_loser])
 	return rows

@@ -78,7 +78,8 @@ func intent(turn: PullTurn, dt: float) -> Dictionary:
 func _select(turn: PullTurn, dt: float) -> Dictionary:
 	if _phase != "aim":
 		_phase = "aim"
-		_think = rng.randf_range(0.5, 1.3) * [0.8, 1.0, 1.15][skill] * brisk
+		# It sized the tower up while the last one settled: a short look, then go.
+		_think = rng.randf_range(0.2, 0.6) * [0.8, 1.0, 1.15][skill] * brisk
 		_target = _choose(turn)
 	_think -= dt
 	if _target < 0:
@@ -88,7 +89,8 @@ func _select(turn: PullTurn, dt: float) -> Dictionary:
 	# Walk the cursor there like a person would (it shows on every screen).
 	if turn.sel != _target:
 		if _nav_cool <= 0.0:
-			_nav_cool = rng.randf_range(0.09, 0.16) * lerpf(1.0, brisk, 0.5)
+			# A quick sweep to the block (still visible, no slow walk-in).
+			_nav_cool = rng.randf_range(0.035, 0.06)
 			var step := _step_toward(turn, _target)
 			if step == Vector2i.ZERO:
 				return {"pick": _target}
@@ -280,11 +282,11 @@ func _drag(turn: PullTurn) -> float:
 func _place(turn: PullTurn, dt: float) -> Dictionary:
 	if _phase != "place":
 		_phase = "place"
-		_think = rng.randf_range(0.5, 1.0) * brisk
+		_think = rng.randf_range(0.3, 0.7) * brisk
 		_placed_slot = _best_slot(turn)
 	_think -= dt
 	if turn.slot_i != _placed_slot and _nav_cool <= 0.0:
-		_nav_cool = 0.18
+		_nav_cool = 0.1
 		return {"slot": 1 if _placed_slot > turn.slot_i else -1}
 	if _think <= 0.0 and turn.slot_i == _placed_slot:
 		return {"drop": true}

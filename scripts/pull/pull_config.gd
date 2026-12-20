@@ -34,6 +34,12 @@ static var quick_level := 1
 ## Bots in a quick game (custom games keep their own count).
 const QUICK_BOTS := 3
 
+## Rounds in a quick game: a short match (custom games keep their own).
+const QUICK_ROUNDS := 2
+
+static func round_count() -> int:
+	return QUICK_ROUNDS if quick else rounds
+
 ## How many bots this session fills in.
 static func bot_count() -> int:
 	return QUICK_BOTS if quick else bots

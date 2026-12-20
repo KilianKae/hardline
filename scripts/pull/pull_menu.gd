@@ -370,7 +370,7 @@ func _build_home() -> Control:
 	return wrap
 
 func _build_custom() -> Control:
-	var f := _page_frame("CUSTOM GAME", "Everyone takes turns on one tower. Whoever topples it loses the round and everyone else scores a point; the most points after the last round wins.")
+	var f := _page_frame("CUSTOM GAME", "Everyone takes turns on one tower. Whoever topples it takes a topple; the fewest topples after the last round wins.")
 	var v: VBoxContainer = f[1]
 	var bots: Array = []
 	for n in range(8):

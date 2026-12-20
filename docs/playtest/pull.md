@@ -207,3 +207,49 @@ whether 35 s (one constant, `PullConfig.turn_time`; floor `PullTurn.TURN_MIN`) i
 - **Tests.** pull_input_test passed. pull_human_test: the person loses 4 of 18 (a fair share is
   4.5); keys 1, stick 2, mouse 1; 11-15 s a turn. Mixed bot table: 6 / 2 / 4 topples over
   12 rounds, no time-outs.
+
+## Round 5 (main 8f66145)
+
+Audit 4's top 3, and the round-5 asks.
+
+1. **The slow loop.**
+   - Bots size the tower up while the last one settles, then go. They take a 0.2-0.6 s look
+     instead of 0.5-1.3 s, and sweep the cursor at 0.035-0.06 s a step instead of a slow walk-in.
+     Placing is quicker too. The sim's bot turn by stage: select 1.2 → 0.6, place 0.7 → 0.4; with
+     pull 4.0, carry 0.7, lower 0.6 and settle 2.0 (unchanged: it guards the blame), 9.2 → 8.3 s.
+   - **A worn start** (`PullTower.WORN = 3`): every tower starts with the middle block gone from
+     three low layers, stacked as a new top layer. It is the same on every machine (picked from
+     the block sizes) and needs no protocol change. Taking edges instead was too harsh: the human
+     model lost 8 of 18. With middles it loses 5 of 18 (a fair share is 4.5).
+   - Towers fall sooner: the mixed bot table now lasts 10.6 pulls on average (was 12.3; topples
+     easy / normal / hard 5 / 7 / 0). Same-skill towers: 9.7 / 8.3 / 13.7.
+   - **Quick play is 2 rounds** (`PullConfig.QUICK_ROUNDS`). Custom games keep 1 / 3 / 5 / 7.
+   - Live, headless, 4 seats: about 7 s a turn after phase overhead. A 3-round match played 37
+     turns in 300 s, with the first topple 56 s in. Solo quick play: the first topple at 82 s
+     (10 turns), match over at 211 s, so about 3.5 minutes. Audit 4 measured about 8 s a turn and
+     95 s to the first topple, on 12 layers; a default match was 5-7 minutes.
+   - Not done: letting the next *person* aim during the settle. Their turn starts with a fresh
+     cursor. It would need a pre-aim that survives the turn hand-over.
+2. **One framing: topples.** The order panel shows a red ✕ per topple (– for none), and the
+   results have a TOPPLES column. The podium says "no topples · 4 pulls", the headlines say
+   "Level with Hazel on topples" and "1 topple more than Hazel", and the build banner says
+   "Topple it and that's one against you. Fewest topples wins." The ranking is fewest topples,
+   then clean pulls. The round headline is now "YOU KEPT IT UP" (no "+1"). Points still go out in
+   the results message for the layout's sake, but are not shown.
+3. **IT STANDS covered the tower and lingered.** Callouts are now left-anchored in the margin
+   under the order panel, on a plate sized to the words. They pop by 1.15 (was 1.35) and the
+   plate grows with the pop, because the pop had cut "IT STANDS" to "IT STAND" at 1280x720. A
+   callout goes within 0.15 s once the next player takes hold. Feed lines: at most 2 (the newest
+   replaces the oldest).
+4. **The results panel covered the scoreboard.** The order panel hides during results, since the
+   table has the standings.
+
+Checks:
+- Shots, through `tools/godot_quiet.sh`: 1600x900 (a 3-round game, 48 shots) and 1280x720 (two
+  2-round matches and a podium, 55 shots; plus 25 shots of early callouts). No cut text, no plate
+  over the tower, and the podium and results fit at both sizes.
+- Exit leaks: a windowed `--verbose` run on 10 layers played 3 rounds and into match 2, then quit.
+  No "ObjectDB instances leaked" and no "resources still in use".
+- pull_sim_test passed with the worn start. Its rule checks use a square tower
+  (`initial_state(d, 0)`), and new checks cover the worn start: one more layer, a full top, the
+  same every time. pull_input_test and pull_human_test passed.
