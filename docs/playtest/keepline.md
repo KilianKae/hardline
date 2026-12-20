@@ -423,3 +423,121 @@ is now past it).
 - The top and bottom plates now start past the outer brick ring's reach, not at a fixed +40 px.
 - In the screenshots they no longer touch the bricks. The left and right plates were already
   clear.
+
+# Round 4 (main ba033d4): audit 3 scored 6/10
+
+Screenshots are in `/private/tmp/claude-501/s/286317961315/scratchpad/`:
+- `r10/` (autopilot wins): 0:01 opening `s_2`, WARDS SHRINK plate `s_4`, YOU WIN ROUND 1! `s_9`,
+  YOU WIN THE MATCH! podium `s_12`;
+- `r11/s_1.png`: HOLD SPACE TO CATCH;
+- `r12/`: an idle player losing.
+
+## Sparks you can follow
+
+- Before: about 8 px dots, with trails of 10 frames (shorter the higher the fps).
+- Now:
+  - sparks are drawn 1.75× their hit size (`KeepView.SPARK_DRAW`; collisions are unchanged);
+  - a bright glow and a dark rim, so a spark shows against a ward of its own colour;
+  - a thick comet tail with a white core in the sender's colour, lasting 0.26 s (0.4 s for
+    a power shot, `TRAIL_TIME` / `TRAIL_POWER`) at any fps.
+- In the screenshots each of the 4-5 sparks reads at a glance.
+
+## Rounds of 45-70 s
+
+| | before | now |
+|---|---|---|
+| hot | 0:25 | 0:15 |
+| extra spark (2-3 keeps) | 0:30 | 0:20 |
+| shrink start | 0:55 | 0:30 |
+| shrink speed | 2 %/s, to 45 % | 3.2 %/s, to 40 % |
+| crumble | 1:35 | 1:15 |
+| speed ramp | 0.012 | 0.016 |
+
+- A first try (crumble at 1:05) gave 48-67 s rounds, but the clock decided up to 75 % of them.
+  Shrinking the wards faster and crumbling later lets play end the rounds.
+
+`keep_balance` (16 rounds each):
+
+| keeps | round mean easy / normal / hard | decided by the crumble |
+|---|---|---|
+| 2 | 53 / 46 / 61 s | 0 / 0 / 12 % |
+| 3 | 55 / 60 / 66 s | 0 / 12 / 18 % |
+| 4 | 52 / 60 / 63 s | 0 / 6 / 12 % |
+
+- Round 3 had 67-88 s rounds.
+- Skill still decides:
+  - hard vs 3 easy: 16/16;
+  - hard vs 3 normal: 6/16 (even odds 4);
+  - normal vs easy 1v1: 15/16.
+
+`keep_human_test` (8 rounds each):
+
+| | vs easy | vs normal | vs hard |
+|---|---|---|---|
+| novice keys | 7/8 | 2/8 | 2/8 |
+| casual keys | 6/8 | 5/8 | 3/8 |
+| expert keys | 8/8 | 5/8 | 4/8 |
+| casual pad | 8/8 | 5/8 | 0/8 |
+
+- Human rounds last 38-68 s.
+- Against 3 bots, a novice wins 5/8 vs easy and 3/8 vs normal.
+
+## YOU, and the win moment
+
+- Alone at the screen, the local player is "YOU" on the round banner, the score line, the
+  leader line ("YOU LEAD 1-0"), the podium, the table and the feed ("YOU broke Basalt's
+  keep", "YOUR keep fell"). Couch games keep real names.
+- Your round win:
+  - a gold full-width band "YOU WIN ROUND 1!" at 58 px, with a pop;
+  - a gold screen flash and three expanding rings;
+  - the round-win sound louder, with the match-win cheer on top, and a shake;
+  - the line "your keep stood with 13 bricks left".
+- Your match win: a gold flash, "YOU WIN THE MATCH!", "1ST · 1 round won", YOU in gold on
+  the top step, plus the cheer.
+- A loss says how close it was: "So close: you were the last keep to fall · Ember had 2 bricks
+  left", or "Your keep fell 1st of 4 · …". At the match end: "You came 2nd · one round off the
+  win".
+- The round-end screen, which the auditor never captured: `r10/s_9.png` (won) and `r12`
+  (lost).
+
+## Callouts you can read
+
+- Every centre and keep callout (SPARKS BURN HOT, WARDS SHRINK, THE KEEPS CRUMBLE, KEEP
+  BROKEN!, MEND, HOLD SPACE TO CATCH) now sits on a solid dark plate (92 %) edged in its
+  colour.
+- The round banner is a 90 % dark band with coloured edges (it was 45 % black).
+- Keepline has one theme (dark courtyard), so there is no bright theme to check.
+
+## The first 30 s against easy bots
+
+| time | what happens |
+|---|---|
+| ~1.2 s after GO | your opening spark arrives (first touch 6.4 s after the scene opens) |
+| 3 s | the first brick falls |
+| 0:06 | HOLD SPACE TO CATCH at your keep, if you haven't caught yet (`keep.gd` `CATCH_HINT_AT`) |
+| 0:15 | SPARKS BURN HOT |
+| 0:30 | WARDS SHRINK |
+| ~0:35 | first KO, in 4-keep rounds |
+
+- An idle seat against 3 easy bots wins 5/40 rounds (even odds 10), with a mean place of 3.0.
+  The easy bots are active: they break each other's keeps.
+
+## Audit-3 small items
+
+- QUICK GAME now has a "vs EASY BOTS" tag on the button (it follows the ladder).
+- The catch hint covers "an idle newcomer is breached with no hint about the catch".
+
+## Follow-up checks
+
+- **Lost round, on screen** (`r12/s_11.png`): "QUARTZ TAKES ROUND 1" on the solid band, then
+  "Your keep fell 2nd of 4 · Quartz had 1 brick left". "Fell 2nd" read like a 2nd place, so
+  the line now says "You placed 3rd of 4 · …". The match screen (`r12/s_14.png`) reads "You
+  came 2nd · one round off the win", with YOU on the podium and in the table.
+- **Casual pad vs a hard bot, 0/8:** not a regression, just a short sample. Over 24 rounds
+  (`keep_human_test --hard-only --rounds=24`, a new quick flag) casual pad wins 10/24 and
+  casual keys 6/24. The test is seeded, so the default 8 rounds always give the same 0/8.
+
+## Still needs a human hand
+
+- Whether 1.75× sparks and their tails feel right on a real TV. `SPARK_DRAW` is the knob.
+- Whether the YOU WIN flash is too much on repeat wins.

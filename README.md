@@ -1109,10 +1109,18 @@ the round, and a match is best of 3 or 5 rounds. It is reached from Hardline's m
   that flies through it gets **WIDE WARD** (55 % longer for 10 s) or **MEND** (4 bricks back).
 - **No stalling, decided by play:** a round opens with one spark per keep, each launched straight
   at its own keep 0.35 s apart, so everyone plays from the first second (the first brick falls at
-  3-12 s). With two or three keeps one more spark joins at 0:30. Sparks speed up all round (up to
-  1.85x). From 0:25 they **burn hot**: a spark that slips past a ward breaks through a brick (two
-  lost per miss); from 0:55 the wards shrink, and only from 1:35 do the keeps crumble a brick at
-  a time (a backstop: it settles 0-20 % of rounds). Rounds last 67-88 s.
+  3-12 s). With two or three keeps one more spark joins at 0:20. Sparks speed up all round (up to
+  1.85x). From 0:15 they **burn hot**: a spark that slips past a ward breaks through a brick (two
+  lost per miss); from 0:30 the wards shrink (3.2 % a second, down to 40 %), and only from 1:15
+  do the keeps crumble a brick at a time (a backstop: it settles 0-18 % of bot rounds). Rounds
+  last 46-66 s with bots, 38-68 s in the human test.
+- **Sparks** are drawn 1.75x their hit size, with a dark rim and a 0.26 s comet tail in the
+  colour of whoever sent them (`KeepView.SPARK_DRAW`, `TRAIL_TIME`), so they read on a TV.
+- **You:** alone at the screen you are "YOU" on the round banner, the podium, the table and
+  the feed. Your round win is a gold YOU WIN ROUND n! with a screen flash, rings and a cheer; a
+  loss says how close it was ("So close: you were the last keep to fall · Ember had 2 bricks
+  left"). In your first round, if you haven't caught by 0:06, HOLD SPACE TO CATCH shows at your
+  keep. Callouts sit on solid dark plates.
 - **Power-up orb:** its name and effect are written under it ("MEND · 4 bricks back: send a spark
   through it").
 - **Loop:** warm-up (wards already move, friends drop in, the host presses Enter to start), the

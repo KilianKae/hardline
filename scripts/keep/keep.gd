@@ -140,6 +140,26 @@ func seat_name(seat: int) -> String:
 	var info: Dictionary = roster.get(seat_ids[seat], {})
 	return str(info.get("name", ""))
 
+## "YOU" for the one local player (a couch keeps real names), else the name.
+func display_name(id: int) -> String:
+	if locals.size() == 1 and locals[0].id == id:
+		return "YOU"
+	return str(roster.get(id, {}).get("name", ""))
+
+## The solo local player's id, or 0 (none, or a couch).
+func solo_id() -> int:
+	return locals[0].id if locals.size() == 1 else 0
+
+## Where the solo player's keep fell this round: keeps still standing at
+## that moment (2: the last to fall), or 0.
+var my_fell_with := 0
+var _falls := 0
+## A newcomer who hasn't caught a spark by CATCH_HINT_AT in the first round
+## gets one big hint at their keep.
+var _caught_once := false
+var _catch_hinted := false
+const CATCH_HINT_AT := 6.0
+
 func local_seat(lv: KeepLocal) -> int:
 	var info: Dictionary = roster.get(lv.id, {})
 	return int(info.get("seat", -1))
@@ -367,6 +387,8 @@ func _on_flow(p: int, left: float) -> void:
 	match phase:
 		KeepServer.Phase.COUNTDOWN:
 			_crumbling = false
+			my_fell_with = 0
+			_falls = 0
 			hud.countdown(left)
 		KeepServer.Phase.PLAY:
 			hud.go()
@@ -376,7 +398,10 @@ func _on_flow(p: int, left: float) -> void:
 			var mine := false
 			for lv: KeepLocal in locals:
 				mine = mine or lv.id == last_winner
-			Audio.flat("keep_round_win" if mine or (not info.is_empty() and locals.size() > 1) else "keep_round_lose", -3.0)
+			Audio.flat("keep_round_win" if mine or (not info.is_empty() and locals.size() > 1) else "keep_round_lose", 0.0 if mine else -3.0)
+			if mine and locals.size() == 1:
+				Audio.flat("keep_match_win", -6.0)  # a louder cheer on top
+				_shake = maxf(_shake, 0.5)
 		KeepServer.Phase.WARMUP:
 			pass
 	hud.phase_changed(old, phase)
@@ -441,17 +466,25 @@ func _play_event(ev: Array) -> void:
 			Audio.flat("keep_heart", -1.0)
 			view.heart_broken(seat)
 			_shake = 1.0
-			var victim := seat_name(seat)
+			var solo := locals.size() == 1
+			var mine := solo and is_local_seat(seat)
+			if mine:
+				my_fell_with = view.active_count() - _falls
+			_falls += 1
+			var victim := "YOUR" if mine else seat_name(seat) + "'s"
 			if arg >= 0 and arg != seat:
-				hud.feed("%s broke %s's keep" % [seat_name(arg), victim], seat_color(arg))
+				var by := "YOU" if solo and is_local_seat(arg) else seat_name(arg)
+				hud.feed("%s broke %s keep" % [by, victim], seat_color(arg))
 			else:
-				hud.feed("%s's keep fell" % victim, seat_color(seat))
+				hud.feed("%s keep fell" % victim, seat_color(seat))
 			if is_local_seat(seat):
 				hud.big_at(seat, "KEEP FALLEN", UiTheme.ACCENT)
 			elif is_local_seat(arg):
 				hud.big_at(arg, "KEEP BROKEN!", UiTheme.ACCENT_2)
 		KeepSim.Ev.CATCH:
 			Audio.at("keep_catch", at, -3.0)
+			if is_local_seat(seat):
+				_caught_once = true
 		KeepSim.Ev.RELEASE:
 			Audio.at("keep_release", at, -2.0)
 			view.ring(pos, 8.0, 260.0, 0.3, seat_color(seat), 4.0)
@@ -503,6 +536,11 @@ func _process(delta: float) -> void:
 	_shake = maxf(0.0, _shake - delta * 2.5)
 	_rot = lerp_angle(_rot, _rot_target, minf(1.0, delta * 4.0))
 	_place_view()
+	if not _catch_hinted and not _caught_once and phase == KeepServer.Phase.PLAY and locals.size() == 1 and self.round == 1 and round_time > CATCH_HINT_AT:
+		_catch_hinted = true
+		var s := local_seat(locals[0])
+		if s >= 0 and view.alive(s):
+			hud.big_at(s, "HOLD %s TO CATCH" % ("A" if Pad.using_pad else "SPACE"), UiTheme.ACCENT_2, 3.5, 28)
 	if server != null:
 		var rows := server.view_rows()
 		view.seats = rows[0]

@@ -333,6 +333,13 @@ func _ready() -> void:
 	if "--oracle" in OS.get_cmdline_user_args():
 		models = [Model.new("oracle keys", 0.0, 0.0, 4, false, 0.4, 0.0)]
 		models[0].own_delay = 0.0
+	# --hard-only: just the casual models against a hard bot (a quick check of
+	# whether a good player can still beat one).
+	if "--hard-only" in OS.get_cmdline_user_args():
+		for m: Model in [models[1], models[3]]:
+			_duel(m, 2)
+		get_tree().quit(0)
+		return
 	var results := {}
 	for m: Model in models:
 		for skill in range(3):

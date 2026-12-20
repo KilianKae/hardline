@@ -35,7 +35,7 @@ const WARD_LEN := 112.0
 const WARD_SPEED := 2.7
 const BALL_R := 9.0
 const BASE_SPEED := 420.0
-const SPEED_RAMP := 0.012
+const SPEED_RAMP := 0.016
 const MAX_SPEED_MUL := 1.85
 ## A released (caught) spark leaves this much faster.
 const RELEASE_BOOST := 1.18
@@ -43,17 +43,17 @@ const RELEASE_BOOST := 1.18
 const DEFLECT := deg_to_rad(58.0)
 ## A round opens with one spark per keep, each flying at its own keep (busy
 ## from the first second). With two or three keeps one more joins here.
-const EXTRA_AT := 30.0
+const EXTRA_AT := 20.0
 ## Seconds between the opening sparks' launches.
 const OPENING_STAGGER := 0.35
 ## From here every spark burns hot: it breaks through one brick a pass
 ## (a miss costs two), so long rounds end on play, not on the clock.
-const HOT_AT := 25.0
-const CRUMBLE_AT := 95.0
+const HOT_AT := 15.0
+const CRUMBLE_AT := 75.0
 const CRUMBLE_EVERY := 1.1
-const SHRINK_AT := 55.0
-const SHRINK_RATE := 0.02
-const SHRINK_MIN := 0.45
+const SHRINK_AT := 30.0
+const SHRINK_RATE := 0.032
+const SHRINK_MIN := 0.4
 ## A round that somehow outlives this ends on bricks left.
 const HARD_CAP := 180.0
 const SPAWN_DELAY := 1.1

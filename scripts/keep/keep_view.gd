@@ -33,6 +33,13 @@ var _parts: Array = []
 ## Rings: [pos, radius, grow, life, max_life, color, width]
 var _rings: Array = []
 var _trails := {}
+## When each trail point was laid, so a trail is the same length at any fps.
+var _trail_t := {}
+## Sparks are drawn this much bigger than they collide, so they read on a TV.
+const SPARK_DRAW := 1.75
+## How far back a spark's trail reaches, in seconds (power shots: longer).
+const TRAIL_TIME := 0.26
+const TRAIL_POWER := 0.4
 ## Bricks just broken: [seat, bit, t] (a flash where they stood).
 var _flash: Array = []
 ## Hearts just knocked out: seat -> time.
@@ -59,19 +66,45 @@ func _process(delta: float) -> void:
 		var id := int(b[0])
 		seen[id] = true
 		var tr: PackedVector2Array = _trails.get(id, PackedVector2Array())
+		var tt: PackedFloat32Array = _trail_t.get(id, PackedFloat32Array())
 		if float(b[5]) > 0.0:
 			tr.clear()
+			tt.clear()
 		else:
 			tr.append(b[1])
-			while tr.size() > (18 if power_shot(b) else 10):
+			tt.append(_t)
+			var keep := TRAIL_POWER if power_shot(b) else TRAIL_TIME
+			while tt.size() > 2 and _t - tt[0] > keep:
 				tr.remove_at(0)
+				tt.remove_at(0)
 		_trails[id] = tr
+		_trail_t[id] = tt
 	for id: int in _trails.keys():
 		if not seen.has(id):
 			_trails.erase(id)
+			_trail_t.erase(id)
 	queue_redraw()
 
 ## The seat's keep still stands (from the latest snapshot).
+## Keeps playing this round, standing or fallen.
+func active_count() -> int:
+	var n := 0
+	for row: Array in seats:
+		if not row.is_empty() and int(row[2]) & KeepServer.S_ACTIVE != 0:
+			n += 1
+	return n
+
+## Bricks left in this seat's keep.
+func bricks_left(seat: int) -> int:
+	if seat < 0 or seat >= seats.size() or (seats[seat] as Array).is_empty():
+		return 0
+	var b := int(seats[seat][1])
+	var n := 0
+	while b != 0:
+		n += b & 1
+		b >>= 1
+	return n
+
 func alive(seat: int) -> bool:
 	return seat < seats.size() and not (seats[seat] as Array).is_empty() and int(seats[seat][2]) & KeepServer.S_ALIVE != 0
 
@@ -362,21 +395,29 @@ func _draw_balls() -> void:
 		var pierce := pierce_of(b)
 		var power := power_shot(b)
 		var tr: PackedVector2Array = _trails.get(int(b[0]), PackedVector2Array())
-		var tw := KeepSim.BALL_R * (2.4 if power else 1.6)
+		var R := KeepSim.BALL_R * SPARK_DRAW
+		# A thick comet tail in the colour of whoever sent it, with a white
+		# core, tapering to nothing.
+		var tw := R * (2.2 if power else 1.8)
+		var tc := col.lerp(HOT, 0.5) if pierce > 0 and not power else col
 		for k in range(tr.size() - 1):
 			var f := float(k + 1) / tr.size()
-			var tc := col.lerp(HOT, 0.5) if pierce > 0 and not power else col
-			draw_line(tr[k], tr[k + 1], Color(tc, (0.5 if power else 0.35) * f), tw * f, true)
+			draw_line(tr[k], tr[k + 1], Color(tc, 0.7 * f), tw * f, true)
+		for k in range(tr.size() - 1):
+			var f := float(k + 1) / tr.size()
+			draw_line(tr[k], tr[k + 1], Color(1, 1, 1, 0.55 * f * f), tw * 0.35 * f, true)
 		if pierce > 0:
 			# Burning: a flickering flame halo.
 			var fl := 0.5 + 0.5 * sin(_t * 31.0 + float(b[0]) * 1.7)
-			draw_circle(p, KeepSim.BALL_R * (2.6 + 0.5 * fl), Color(HOT, 0.16 + 0.1 * fl))
-		draw_circle(p, KeepSim.BALL_R * 2.2, Color(col, 0.18))
-		draw_circle(p, KeepSim.BALL_R * 1.3, Color(col, 0.45))
-		draw_circle(p, KeepSim.BALL_R * (1.15 if power else 1.0), SPARK if pierce == 0 else Color("#fff0c8"))
-		draw_circle(p, KeepSim.BALL_R * 0.5, Color.WHITE)
+			draw_circle(p, R * (2.3 + 0.4 * fl), Color(HOT, 0.2 + 0.12 * fl))
+		draw_circle(p, R * 2.1, Color(col, 0.22))
+		draw_circle(p, R * 1.35, Color(col, 0.75))
+		# A dark rim so a spark stands out against a ward of its own colour.
+		draw_circle(p, R * 1.0 + 2.0, Color(0, 0, 0, 0.55))
+		draw_circle(p, R * (1.1 if power else 1.0), SPARK if pierce == 0 else Color("#fff0c8"))
+		draw_circle(p, R * 0.5, Color.WHITE)
 		if power:
-			draw_arc(p, KeepSim.BALL_R * 1.9, _t * 14.0, _t * 14.0 + TAU * 0.7, 18, Color(col.lightened(0.5), 0.95), 2.5, true)
+			draw_arc(p, R * 1.75, _t * 14.0, _t * 14.0 + TAU * 0.7, 18, Color(col.lightened(0.5), 0.95), 3.0, true)
 		var held := int(b[3])
 		if held >= 0 and held < seats.size():
 			# The aim of a held spark.
