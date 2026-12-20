@@ -1,0 +1,623 @@
+class_name SwerveView
+extends Node2D
+## Draws a Swerveline round from a SwerveSim mirror, in arena units: the
+## floor (the theme's colour, a faint grid, a glowing wall and obstacles),
+## the trails (a soft additive glow under a bright core with round ends),
+## the heads, the orbs (a green ring helps whoever takes it, a red ring hurts
+## everyone else, white wipes the floor; each with an icon and a label on a
+## plate), sparks and shock rings. The scene sets `cutoff` during the
+## replay: only what was laid by then is drawn, and heads come from `ghosts`.
+
+const SELF_COL := Color("#5ef08a")
+const RIVAL_COL := Color("#ff4d5e")
+const ALL_COL := Color("#f4f6ff")
+const GRID := 40.0
+
+var sim: SwerveSim
+## slot -> Color, slot -> name, slots played at this machine.
+var colors := {}
+var names := {}
+var locals: Array = []
+## Draw heads at these positions instead (slot -> [pos, ang, alive]).
+var heads_override := {}
+## Replay: only trail laid up to this tick (-1: all).
+var cutoff := -1
+## Countdown: show the start markers (0..1 strength).
+var markers := 0.0
+## Slot -> where it crashed this round (its cross stays there).
+var crash_at := {}
+## Cut-offs being shown: [from (cutter head), to (crash), colour, born].
+var cut_links: Array = []
+var you_label := true
+## Couch: slot -> the keys or pad that steer it (under its countdown plate).
+var hints := {}
+var t := 0.0
+var _floor: Floor
+var _glow: Glow
+var _trails: Trails
+var _top: Top
+var _sparks: Array = []   # [pos, vel, life, max, color, width]
+var _rings: Array = []    # [pos, r0, r1, life, max, color, width]
+var _font: Font
+var _bold: Font
+## Live tips: slot -> PackedVector2Array from the last trail point to the head.
+var tips := {}
+
+func _ready() -> void:
+	_font = UiTheme.display_font()
+	_bold = UiTheme.bold_font()
+	_floor = Floor.new()
+	_floor.view = self
+	add_child(_floor)
+	_glow = Glow.new()
+	_glow.view = self
+	var mat := CanvasItemMaterial.new()
+	mat.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	_glow.material = mat
+	add_child(_glow)
+	_trails = Trails.new()
+	_trails.view = self
+	add_child(_trails)
+	_top = Top.new()
+	_top.view = self
+	add_child(_top)
+
+func set_sim(s: SwerveSim) -> void:
+	sim = s
+	_sparks.clear()
+	_rings.clear()
+	tips.clear()
+	crash_at.clear()
+	cut_links.clear()
+	_floor.rebuild()
+	trails_changed()
+
+func trails_changed() -> void:
+	if _trails != null:
+		_trails.queue_redraw()
+		_glow.queue_redraw()
+
+func color_of(slot: int) -> Color:
+	return colors.get(slot, Color("#c9d2e0"))
+
+func theme() -> Array:
+	return SwerveArena.THEMES[sim.arena.theme if sim != null and sim.arena != null else 0]
+
+func _process(delta: float) -> void:
+	t += delta
+	for s: Array in _sparks:
+		s[0] = (s[0] as Vector2) + (s[1] as Vector2) * delta
+		s[1] = (s[1] as Vector2) * pow(0.06, delta)
+		s[2] = float(s[2]) - delta
+	_sparks = _sparks.filter(func(s: Array) -> bool: return float(s[2]) > 0.0)
+	for r: Array in _rings:
+		r[3] = float(r[3]) - delta
+	_rings = _rings.filter(func(r: Array) -> bool: return float(r[3]) > 0.0)
+	cut_links = cut_links.filter(func(l: Array) -> bool: return t - float(l[3]) < CUT_SHOW)
+	_glow.queue_redraw()
+	_top.queue_redraw()
+	if cutoff >= 0 or not tips.is_empty():
+		_trails.queue_redraw()
+
+# --- Effects ---------------------------------------------------------------------------------
+
+func crash_fx(pos: Vector2, col: Color, big := 1.0) -> void:
+	for i in range(int(46 * big)):
+		var dir := Vector2.from_angle(randf() * TAU)
+		var sp := randf_range(60.0, 420.0) * big
+		var c := col.lerp(Color.WHITE, randf() * 0.6)
+		_sparks.append([pos, dir * sp, randf_range(0.3, 0.9), 0.9, c, randf_range(1.2, 3.0)])
+	_rings.append([pos, 6.0, 90.0 * big, 0.55, 0.55, col, 5.0])
+	_rings.append([pos, 2.0, 40.0 * big, 0.3, 0.3, Color.WHITE, 3.0])
+
+const CUT_SHOW := 2.2
+
+## A cut-off: a bright beam from the cutter's head to where the rival died,
+## so the whole table sees who did it.
+func cut_fx(from: Vector2, to: Vector2, col: Color) -> void:
+	cut_links.append([from, to, col, t])
+	_rings.append([to, 8.0, 120.0, 0.7, 0.7, col, 7.0])
+	_rings.append([from, 6.0, 60.0, 0.5, 0.5, Color.WHITE, 4.0])
+	for i in range(30):
+		var dir := Vector2.from_angle(randf() * TAU)
+		_sparks.append([to, dir * randf_range(80.0, 360.0), randf_range(0.4, 0.9), 0.9, col.lerp(Color.WHITE, 0.4), 2.4])
+
+func pickup_fx(pos: Vector2, col: Color) -> void:
+	_rings.append([pos, 10.0, 70.0, 0.45, 0.45, col, 4.0])
+	for i in range(18):
+		var dir := Vector2.from_angle(i * TAU / 18.0)
+		_sparks.append([pos, dir * 160.0, 0.4, 0.4, col, 2.0])
+
+func wipe_fx() -> void:
+	if sim == null:
+		return
+	var c := sim.arena.size * 0.5
+	_rings.append([c, 10.0, sim.arena.size.length() * 0.6, 0.8, 0.8, ALL_COL, 10.0])
+
+func spark_line(pos: Vector2, col: Color) -> void:
+	for i in range(8):
+		var dir := Vector2.from_angle(randf() * TAU)
+		_sparks.append([pos, dir * randf_range(40.0, 140.0), 0.35, 0.35, col, 1.5])
+
+static func orb_color(kind: int) -> Color:
+	match int(SwerveSim.ORB_FOR[kind]):
+		0: return SELF_COL
+		1: return RIVAL_COL
+	return ALL_COL
+
+# --- Layers ----------------------------------------------------------------------------------
+
+## The floor: rebuilt once per arena.
+class Floor extends Node2D:
+	var view: SwerveView
+	var _outline := PackedVector2Array()
+	var _lines: Array = []
+
+	func rebuild() -> void:
+		var a := view.sim.arena
+		_outline = a.outline(120)
+		_lines.clear()
+		var x := SwerveView.GRID
+		while x < a.size.x:
+			var span := _span(a, Vector2(x, 0), Vector2(0, 1), a.size.y)
+			if not span.is_empty():
+				_lines.append(span)
+			x += SwerveView.GRID
+		var y := SwerveView.GRID
+		while y < a.size.y:
+			var span := _span(a, Vector2(0, y), Vector2(1, 0), a.size.x)
+			if not span.is_empty():
+				_lines.append(span)
+			y += SwerveView.GRID
+		queue_redraw()
+
+	## The inside part of a line (shapes are convex: one piece).
+	static func _span(a: SwerveArena, from: Vector2, dir: Vector2, length: float) -> Array:
+		var first := -1.0
+		var last := -1.0
+		var s := 0.0
+		while s <= length:
+			if a.inside(from + dir * s):
+				if first < 0.0:
+					first = s
+				last = s
+			s += 4.0
+		if first < 0.0:
+			return []
+		return [from + dir * first, from + dir * last]
+
+	func _draw() -> void:
+		if view.sim == null:
+			return
+		var a := view.sim.arena
+		var th := view.theme()
+		var floor_col: Color = th[1]
+		var grid_col: Color = th[2]
+		var wall: Color = th[3]
+		draw_rect(Rect2(Vector2(-2000, -2000), a.size + Vector2(4000, 4000)), floor_col.darkened(0.55))
+		draw_colored_polygon(_outline, floor_col)
+		for l: Array in _lines:
+			draw_line(l[0], l[1], Color(grid_col, 0.55), 1.0)
+		var closed := _outline.duplicate()
+		closed.append(_outline[0])
+		draw_polyline(closed, Color(wall, 0.18), 14.0, true)
+		draw_polyline(closed, Color(wall, 0.45), 6.0, true)
+		# A near-white core and a tick-marked inner edge: a wall never reads
+		# as a trail of the same colour.
+		draw_polyline(closed, wall.lightened(0.75), 3.0, true)
+		_ticks(closed, wall)
+		for o: Array in a.obstacles:
+			_obstacle(o, wall.lightened(0.45), floor_col)
+
+	## Short ticks along the inside of the wall, every 22 units.
+	func _ticks(closed: PackedVector2Array, wall: Color) -> void:
+		var inside := view.sim.arena.size * 0.5
+		var carry := 0.0
+		for i in range(closed.size() - 1):
+			var p0 := closed[i]
+			var p1 := closed[i + 1]
+			var seg := p1 - p0
+			var l := seg.length()
+			if l < 0.01:
+				continue
+			var d := seg / l
+			var n := d.orthogonal()
+			if n.dot(inside - p0) < 0.0:
+				n = -n
+			var at := carry
+			while at < l:
+				var q := p0 + d * at
+				draw_line(q + n * 4.0, q + n * 9.0, Color(wall.lightened(0.5), 0.55), 1.6)
+				at += 22.0
+			carry = at - l
+
+	func _obstacle(o: Array, wall: Color, floor_col: Color) -> void:
+		var c: Vector2 = o[1]
+		if int(o[0]) == SwerveArena.Ob.DISC:
+			var r := float(o[2])
+			draw_circle(c, r + 6.0, Color(wall, 0.15))
+			draw_circle(c, r, floor_col.darkened(0.6))
+			draw_arc(c, r, 0.0, TAU, 48, wall.lightened(0.3), 2.5, true)
+			# Hatched solid, so a post never reads as an empty orb ring.
+			var k := -r + 6.0
+			while k < r:
+				var half := sqrt(maxf(0.0, r * r - k * k)) - 2.0
+				if half > 2.0:
+					var d := Vector2(1, -1).normalized()
+					var nrm := Vector2(1, 1).normalized()
+					draw_line(c + nrm * k - d * half, c + nrm * k + d * half, Color(wall, 0.4), 1.4)
+				k += 7.0
+		else:
+			var dir := Vector2.from_angle(float(o[4])) * float(o[2])
+			var w := float(o[3])
+			draw_line(c - dir, c + dir, Color(wall, 0.15), w * 2.0 + 12.0)
+			for e: Vector2 in [c - dir, c + dir]:
+				draw_circle(e, w + 6.0, Color(wall, 0.15))
+			draw_line(c - dir, c + dir, floor_col.darkened(0.6), w * 2.0)
+			for e: Vector2 in [c - dir, c + dir]:
+				draw_circle(e, w, floor_col.darkened(0.6))
+			var n := dir.normalized().orthogonal() * w
+			# Hatched like the posts.
+			var steps := int(dir.length() * 2.0 / 7.0)
+			for i in range(steps + 1):
+				var q := c - dir + dir * (2.0 * i / maxf(1.0, steps))
+				draw_line(q - n * 0.7 - dir.normalized() * w * 0.5, q + n * 0.7 + dir.normalized() * w * 0.5, Color(wall, 0.4), 1.4)
+			draw_line(c - dir + n, c + dir + n, wall.lightened(0.3), 2.2, true)
+			draw_line(c - dir - n, c + dir - n, wall.lightened(0.3), 2.2, true)
+			draw_arc(c + dir, w, dir.angle() - PI * 0.5, dir.angle() + PI * 0.5, 12, wall.lightened(0.3), 2.2, true)
+			draw_arc(c - dir, w, dir.angle() + PI * 0.5, dir.angle() + PI * 1.5, 12, wall.lightened(0.3), 2.2, true)
+
+## Additive: trail glow, head and orb halos, sparks and rings.
+class Glow extends Node2D:
+	var view: SwerveView
+
+	func _draw() -> void:
+		var sim := view.sim
+		if sim == null:
+			return
+		for s in sim.strokes:
+			var pts := view.visible_points(s)
+			if pts.size() < 2:
+				continue
+			var c := view.color_of(s.slot)
+			draw_polyline(pts, Color(c, 0.13), s.width * 3.6, true)
+			draw_polyline(pts, Color(c, 0.22), s.width * 2.0, true)
+		for slot: int in view.tips:
+			var tp: PackedVector2Array = view.tips[slot]
+			if tp.size() >= 2:
+				var c := view.color_of(slot)
+				var w := view.tip_width(slot)
+				draw_polyline(tp, Color(c, 0.13), w * 3.6, true)
+				draw_polyline(tp, Color(c, 0.22), w * 2.0, true)
+		for hp: Array in view.head_list():
+			if not bool(hp[3]):
+				continue
+			var c := view.color_of(int(hp[0]))
+			var pulse := 0.8 + 0.2 * sin(view.t * 9.0 + int(hp[0]))
+			draw_circle(hp[1], float(hp[4]) * 3.2, Color(c, 0.12 * pulse))
+			draw_circle(hp[1], float(hp[4]) * 1.8, Color(c, 0.25 * pulse))
+		for o in sim.orbs:
+			var c := SwerveView.orb_color(o.kind)
+			var pulse := 0.75 + 0.25 * sin(view.t * 5.0 + o.id)
+			draw_circle(o.pos, SwerveSim.ORB_R * 2.2, Color(c, 0.1 * pulse))
+			draw_circle(o.pos, SwerveSim.ORB_R * 1.4, Color(c, 0.18 * pulse))
+		for s: Array in view._sparks:
+			var k := float(s[2]) / float(s[3])
+			var p: Vector2 = s[0]
+			var v: Vector2 = s[1]
+			draw_line(p, p - v * 0.04, Color(s[4] as Color, k), float(s[5]))
+		for l: Array in view.cut_links:
+			var age := view.t - float(l[3])
+			var k := clampf(age / 0.25, 0.0, 1.0)
+			var fade := 1.0 - clampf((age - 1.2) / (CUT_SHOW - 1.2), 0.0, 1.0)
+			var a: Vector2 = l[0]
+			var b: Vector2 = a.lerp(l[1], k)
+			var c: Color = l[2]
+			draw_line(a, b, Color(c, 0.35 * fade), 14.0, true)
+			draw_line(a, b, Color(c.lerp(Color.WHITE, 0.5), 0.95 * fade), 3.5, true)
+			# Arrow head at the victim.
+			if k >= 1.0:
+				var d := (b - a).normalized()
+				draw_line(b, b - d.rotated(0.5) * 16.0, Color(c.lerp(Color.WHITE, 0.5), fade), 3.5, true)
+				draw_line(b, b - d.rotated(-0.5) * 16.0, Color(c.lerp(Color.WHITE, 0.5), fade), 3.5, true)
+		for r: Array in view._rings:
+			var k := 1.0 - float(r[3]) / float(r[4])
+			var rad := lerpf(float(r[1]), float(r[2]), 1.0 - pow(1.0 - k, 2.0))
+			draw_arc(r[0], rad, 0.0, TAU, 64, Color(r[5] as Color, (1.0 - k) * 0.9), float(r[6]) * (1.0 - k * 0.5), true)
+
+## The trails' bright cores (normal blend, round ends like the collision shape).
+class Trails extends Node2D:
+	var view: SwerveView
+
+	func _draw() -> void:
+		var sim := view.sim
+		if sim == null:
+			return
+		for s in sim.strokes:
+			var pts := view.visible_points(s)
+			if pts.is_empty():
+				continue
+			_core(pts, view.color_of(s.slot), s.width, true, s.closed or view.cutoff >= 0)
+		for slot: int in view.tips:
+			var tp: PackedVector2Array = view.tips[slot]
+			if tp.size() >= 2:
+				_core(tp, view.color_of(slot), view.tip_width(slot), false, false)
+
+	func _core(pts: PackedVector2Array, c: Color, w: float, cap_start: bool, cap_end: bool) -> void:
+		var core := c.lightened(0.12)
+		if pts.size() >= 2:
+			draw_polyline(pts, core, w, true)
+			draw_polyline(pts, Color(1, 1, 1, 0.45), maxf(0.8, w * 0.3), true)
+		if cap_start:
+			draw_circle(pts[0], w * 0.5, core)
+		if cap_end:
+			draw_circle(pts[pts.size() - 1], w * 0.5, core)
+
+## Heads, orbs, start markers.
+class Top extends Node2D:
+	var view: SwerveView
+
+	func _draw() -> void:
+		var sim := view.sim
+		if sim == null:
+			return
+		for o in sim.orbs:
+			_orb(o)
+		for hp: Array in view.head_list():
+			_head(hp)
+		if view.markers > 0.01:
+			for hp: Array in view.head_list():
+				_marker(hp)
+
+	func _orb(o: SwerveSim.OrbRec) -> void:
+		var c := SwerveView.orb_color(o.kind)
+		var age := (view.sim.tick - o.born) * SwerveSim.DT
+		var grow := clampf(age * 4.0, 0.0, 1.0) if age >= 0.0 else 1.0
+		var fade := clampf((SwerveSim.ORB_LIFE - age) / 2.0, 0.25, 1.0)
+		if SwerveSim.ORB_LIFE - age < 2.0 and int(view.t * 8.0) % 2 == 0:
+			fade *= 0.5
+		var r := SwerveSim.ORB_R * grow
+		# The shape says who it's for, whatever the players' colours: a round
+		# orb helps you, a spiked diamond hits everyone else, a hexagon wipes.
+		var forwho := int(SwerveSim.ORB_FOR[o.kind])
+		if forwho == 0:
+			draw_circle(o.pos, r, Color(0.02, 0.03, 0.06, 0.92 * fade))
+			draw_arc(o.pos, r, 0.0, TAU, 40, Color(c, fade), 2.6, true)
+			draw_arc(o.pos, r + 3.5, view.t * 2.0, view.t * 2.0 + PI * 1.2, 24, Color(c, 0.6 * fade), 1.4, true)
+			draw_arc(o.pos, r + 1.6, 0.0, TAU, 40, Color(1, 1, 1, 0.85 * fade), 1.5, true)
+		else:
+			var sides := 4 if forwho == 1 else 6
+			var spin := view.t * 0.8
+			var poly := PackedVector2Array()
+			for k in range(sides):
+				poly.append(o.pos + Vector2.from_angle(spin + k * TAU / sides) * r * (1.25 if forwho == 1 else 1.1))
+			draw_colored_polygon(poly, Color(0.02, 0.03, 0.06, 0.92 * fade))
+			var ring := poly.duplicate()
+			ring.append(poly[0])
+			draw_polyline(ring, Color(1, 1, 1, 0.85 * fade), 4.6, true)
+			draw_polyline(ring, Color(c, fade), 2.6, true)
+			if forwho == 1:
+				for k in range(sides):
+					var d := Vector2.from_angle(spin + k * TAU / sides)
+					draw_line(o.pos + d * r * 1.25, o.pos + d * (r * 1.25 + 5.0), Color(c, fade), 2.0, true)
+		SwerveView.icon(self, o.kind, o.pos, r * 0.62, Color(c.lightened(0.3), fade))
+		# Its label on a plate under it.
+		var label: String = SwerveSim.ORB_SHORT[o.kind]
+		var fs := 9
+		var w := view._bold.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		var plate := Rect2(o.pos + Vector2(-w * 0.5 - 3.0, r + 3.0), Vector2(w + 6.0, fs + 4.0))
+		draw_rect(plate, Color(0.02, 0.03, 0.06, 0.85 * fade))
+		draw_string(view._bold, plate.position + Vector2(3.0, fs + 0.5), label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(c, fade))
+
+	func _head(hp: Array) -> void:
+		var slot := int(hp[0])
+		var p: Vector2 = hp[1]
+		var ang := float(hp[2])
+		var alive := bool(hp[3])
+		var w := float(hp[4])
+		var flags := int(hp[5])
+		var c := view.color_of(slot)
+		if not alive:
+			# Where it crashed: a burnt cross (it stays there; a spirit moves on).
+			var cp: Vector2 = view.crash_at.get(slot, p)
+			var k := w * 1.3
+			draw_line(cp + Vector2(-k, -k), cp + Vector2(k, k), Color(c.darkened(0.2), 0.9), 2.0)
+			draw_line(cp + Vector2(-k, k), cp + Vector2(k, -k), Color(c.darkened(0.2), 0.9), 2.0)
+			if flags & SwerveServer.F_SPIRIT != 0:
+				_spirit(slot, p, ang, c)
+			return
+		var ghost := flags & SwerveServer.F_GHOST != 0
+		var mine := view.locals.has(slot)
+		# Your own head never fades: a ghost of yours flickers between bright and white.
+		var a := (0.45 + 0.25 * sin(view.t * 20.0) if not mine else 1.0) if ghost else 1.0
+		var r := maxf(3.2, w * 0.75)
+		if mine:
+			# Always findable: a white ring round your head and its tag above.
+			draw_arc(p, r + 7.0 + sin(view.t * 5.0), 0.0, TAU, 28, Color(1, 1, 1, 0.75), 1.6, true)
+			if view.you_label and view.markers < 0.01:
+				var label: String = str(view.names.get(slot, "YOU"))
+				var fs := 11
+				var lw := view._font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+				# Beside the head, on its upper side: off the floor ahead and off
+				# your own trail behind.
+				var side := Vector2.from_angle(ang).orthogonal()
+				if side.y > 0.0:
+					side = -side
+				var at := p + side * (r + 18.0) + Vector2(-lw * 0.5 - 4.0, -(fs + 5.0) * 0.5)
+				var plate := Rect2(at, Vector2(lw + 8.0, fs + 5.0))
+				draw_rect(plate, Color(0.02, 0.03, 0.06, 0.85))
+				draw_rect(plate, Color(c, 0.9), false, 1.2)
+				draw_string(view._font, at + Vector2(4.0, fs + 1.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, c.lightened(0.5))
+		if flags & SwerveServer.F_GAP != 0 or ghost:
+			draw_arc(p, r, 0.0, TAU, 20, Color(c.lightened(0.3) if not (mine and ghost) else Color.WHITE, a), 1.8 if not mine else 2.6, true)
+		else:
+			draw_circle(p, r, Color(c.lightened(0.4), a))
+			draw_circle(p, r * 0.5, Color(1, 1, 1, a))
+		var dir := Vector2.from_angle(ang)
+		# A small nose shows where it heads.
+		draw_line(p + dir * r, p + dir * (r + 4.0), Color(1, 1, 1, 0.8 * a), 1.6)
+		if flags & SwerveServer.F_WRAP != 0:
+			draw_arc(p, r + 5.0, view.t * 4.0, view.t * 4.0 + PI, 16, Color(SwerveView.SELF_COL, 0.8), 1.4, true)
+			draw_arc(p, r + 5.0, view.t * 4.0 + PI * 1.1, view.t * 4.0 + PI * 1.9, 12, Color(SwerveView.SELF_COL, 0.8), 1.4, true)
+		if flags & SwerveServer.F_REVERSE != 0:
+			var sw := view.t * -6.0
+			for k2 in range(3):
+				var q := p + Vector2.from_angle(sw + k2 * TAU / 3.0) * (r + 6.0)
+				draw_circle(q, 1.6, SwerveView.RIVAL_COL)
+
+	## A spirit: a pale flickering ring with a charge arc that fills towards
+	## its next wall (and pulses hot in the last BURST_WARN s), so the heads
+	## still going can see a wall coming.
+	func _spirit(slot: int, p: Vector2, ang: float, c: Color) -> void:
+		var hd := view.sim.head(slot)
+		var st := view.sim.burst_state(hd) if hd != null else 0.0
+		var mine := view.locals.has(slot)
+		var flick := 0.55 + 0.2 * sin(view.t * 9.0 + slot)
+		var r := 9.0
+		draw_circle(p, r, Color(c.lightened(0.6), 0.16))
+		draw_arc(p, r, 0.0, TAU, 24, Color(c.lightened(0.5), flick), 1.6, true)
+		var dir := Vector2.from_angle(ang)
+		draw_line(p + dir * r, p + dir * (r + 6.0), Color(1, 1, 1, flick), 1.6)
+		if st > 1.0:
+			# Laying its wall now.
+			draw_arc(p, r + 6.0, 0.0, TAU, 28, Color(c.lightened(0.3), 0.95), 3.0, true)
+		elif st > 0.0:
+			var warn := st > 1.0 - SwerveSim.BURST_WARN / SwerveSim.BURST_EVERY
+			var col := Color(1, 0.35, 0.3, 0.6 + 0.4 * sin(view.t * 24.0)) if warn else Color(c.lightened(0.4), 0.7)
+			draw_arc(p, r + 5.0, -PI * 0.5, -PI * 0.5 + TAU * st, 28, col, 2.4 if warn else 1.6, true)
+		if mine and view.you_label:
+			var label := "SPIRIT"
+			var fs := 11
+			var lw := view._font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+			var side := dir.orthogonal()
+			if side.y > 0.0:
+				side = -side
+			var at := p + side * (r + 18.0) + Vector2(-lw * 0.5 - 4.0, -(fs + 5.0) * 0.5)
+			draw_rect(Rect2(at, Vector2(lw + 8.0, fs + 5.0)), Color(0.02, 0.03, 0.06, 0.85))
+			draw_rect(Rect2(at, Vector2(lw + 8.0, fs + 5.0)), Color(c, 0.9), false, 1.2)
+			draw_string(view._font, at + Vector2(4.0, fs + 1.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, c.lightened(0.5))
+
+	## Countdown: where each head starts and which way it goes; yours says YOU.
+	func _marker(hp: Array) -> void:
+		var slot := int(hp[0])
+		var p: Vector2 = hp[1]
+		var dir := Vector2.from_angle(float(hp[2]))
+		var c := view.color_of(slot)
+		var k := view.markers
+		var mine := view.locals.has(slot)
+		var length := (70.0 if mine else 38.0) * k
+		var pulse := 0.5 + 0.5 * sin(view.t * 8.0)
+		var tip := p + dir * (16.0 + length)
+		var width := 4.0 if mine else 2.4
+		draw_line(p + dir * 10.0, tip, Color(c, 0.85 * k), width, true)
+		var side := dir.orthogonal() * (9.0 if mine else 6.0)
+		draw_colored_polygon(PackedVector2Array([tip + dir * (12.0 if mine else 8.0), tip + side, tip - side]), Color(c, k))
+		if mine:
+			draw_arc(p, 16.0 + pulse * 6.0, 0.0, TAU, 32, Color(c.lightened(0.4), 0.9 * k), 2.5, true)
+			if view.you_label:
+				var label: String = str(view.names.get(slot, "YOU"))
+				var fs := 22
+				var w := view._font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+				# Above the head, or below when the arrow points up.
+				var up := Vector2(0, -44.0) if dir.y > -0.5 else Vector2(0, 40.0)
+				var at := p + up
+				var plate := Rect2(at - Vector2(w * 0.5 + 10.0, fs * 0.5 + 6.0), Vector2(w + 20.0, fs + 12.0))
+				draw_rect(plate, Color(0.02, 0.03, 0.06, 0.92 * k))
+				draw_rect(plate, Color(c, k), false, 2.5)
+				draw_string_outline(view._font, plate.position + Vector2(10.0, fs + 2.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 5, Color(0, 0, 0, k))
+				draw_string(view._font, plate.position + Vector2(10.0, fs + 2.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(c.lightened(0.5), k))
+				var hint := str(view.hints.get(slot, ""))
+				if hint != "":
+					var hs := 16
+					var hw := view._font.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, hs).x
+					# On the far side of the label from the head.
+					var hp_at := plate.position + Vector2(plate.size.x * 0.5 - hw * 0.5 - 8.0, -hs - 14.0) if up.y < 0.0 \
+						else plate.position + Vector2(plate.size.x * 0.5 - hw * 0.5 - 8.0, plate.size.y + 4.0)
+					var hr := Rect2(hp_at, Vector2(hw + 16.0, hs + 10.0))
+					draw_rect(hr, Color(0.02, 0.03, 0.06, 0.92 * k))
+					draw_string(view._font, hr.position + Vector2(8.0, hs + 1.0), hint, HORIZONTAL_ALIGNMENT_LEFT, -1, hs, Color(1, 1, 1, 0.9 * k))
+
+## Heads to draw: [slot, pos, ang, alive, width, flags].
+func head_list() -> Array:
+	var out: Array = []
+	if sim == null:
+		return out
+	for h in sim.heads:
+		var flags := 0
+		if h.in_gap():
+			flags |= SwerveServer.F_GAP
+		if h.fx.has(SwerveSim.Orb.GHOST):
+			flags |= SwerveServer.F_GHOST
+		if h.fx.has(SwerveSim.Orb.WRAP):
+			flags |= SwerveServer.F_WRAP
+		if h.fx.has(SwerveSim.Orb.RIVAL_REVERSE):
+			flags |= SwerveServer.F_REVERSE
+		if h.spirit:
+			flags |= SwerveServer.F_SPIRIT
+		if heads_override.has(h.slot):
+			var o: Array = heads_override[h.slot]
+			out.append([h.slot, o[0], o[1], o[2], SwerveSim.width_of(h), int(o[3]) if o.size() > 3 else flags])
+		else:
+			out.append([h.slot, h.pos, h.ang, h.alive, SwerveSim.width_of(h), flags])
+	return out
+
+func tip_width(slot: int) -> float:
+	var h := sim.head(slot) if sim != null else null
+	return SwerveSim.width_of(h) if h != null else SwerveSim.WIDTH
+
+## A stroke's points up to `cutoff` (all of them outside the replay).
+func visible_points(s: SwerveSim.Stroke) -> PackedVector2Array:
+	if cutoff < 0 or s.ticks.is_empty() or s.ticks[s.ticks.size() - 1] <= cutoff:
+		return s.pts
+	if s.ticks[0] > cutoff:
+		return PackedVector2Array()
+	var lo := 0
+	var hi := s.ticks.size() - 1
+	while lo < hi:
+		var mid := (lo + hi + 1) / 2
+		if s.ticks[mid] <= cutoff:
+			lo = mid
+		else:
+			hi = mid - 1
+	return s.pts.slice(0, lo + 1)
+
+## An orb's icon, drawn with lines (also the HUD's effect chips).
+static func icon(ci: CanvasItem, kind: int, c: Vector2, r: float, col: Color) -> void:
+	var lw := maxf(1.4, r * 0.2)
+	match kind:
+		SwerveSim.Orb.BOOST, SwerveSim.Orb.RIVAL_FAST:
+			for k: float in [-0.45, 0.25]:
+				var x := c.x + k * r
+				ci.draw_polyline(PackedVector2Array([Vector2(x, c.y - r * 0.6), Vector2(x + r * 0.5, c.y), Vector2(x, c.y + r * 0.6)]), col, lw, true)
+		SwerveSim.Orb.SLOW:
+			ci.draw_polyline(PackedVector2Array([c + Vector2(-r * 0.6, -r * 0.7), c + Vector2(r * 0.6, -r * 0.7), c + Vector2(-r * 0.6, r * 0.7), c + Vector2(r * 0.6, r * 0.7), c + Vector2(-r * 0.6, -r * 0.7)]), col, lw, true)
+		SwerveSim.Orb.THIN:
+			ci.draw_line(c + Vector2(-r * 0.8, r * 0.5), c + Vector2(r * 0.8, -r * 0.5), col, maxf(1.0, lw * 0.5), true)
+		SwerveSim.Orb.RIVAL_FAT:
+			ci.draw_line(c + Vector2(-r * 0.6, r * 0.35), c + Vector2(r * 0.6, -r * 0.35), col, r * 0.75, true)
+		SwerveSim.Orb.GHOST:
+			var pts := PackedVector2Array()
+			for i in range(13):
+				pts.append(c + Vector2.from_angle(PI + i * PI / 12.0) * r * 0.62 + Vector2(0, -r * 0.1))
+			pts.append(c + Vector2(r * 0.62, r * 0.6))
+			pts.append(c + Vector2(r * 0.2, r * 0.35))
+			pts.append(c + Vector2(-r * 0.2, r * 0.6))
+			pts.append(c + Vector2(-r * 0.62, r * 0.35))
+			pts.append(pts[0])
+			ci.draw_polyline(pts, col, lw * 0.8, true)
+			ci.draw_circle(c + Vector2(-r * 0.22, -r * 0.15), r * 0.1, col)
+			ci.draw_circle(c + Vector2(r * 0.22, -r * 0.15), r * 0.1, col)
+		SwerveSim.Orb.WRAP:
+			ci.draw_rect(Rect2(c - Vector2(r, r) * 0.7, Vector2(r, r) * 1.4), col, false, lw * 0.7)
+			ci.draw_line(c + Vector2(-r * 1.0, 0), c + Vector2(r * 1.0, 0), col, lw * 0.7)
+			ci.draw_polyline(PackedVector2Array([c + Vector2(r * 0.65, -r * 0.3), c + Vector2(r, 0), c + Vector2(r * 0.65, r * 0.3)]), col, lw * 0.7)
+		SwerveSim.Orb.RIVAL_REVERSE:
+			ci.draw_line(c + Vector2(-r * 0.7, -r * 0.3), c + Vector2(r * 0.7, -r * 0.3), col, lw * 0.8)
+			ci.draw_polyline(PackedVector2Array([c + Vector2(r * 0.35, -r * 0.65), c + Vector2(r * 0.7, -r * 0.3), c + Vector2(r * 0.35, r * 0.05)]), col, lw * 0.8)
+			ci.draw_line(c + Vector2(-r * 0.7, r * 0.35), c + Vector2(r * 0.7, r * 0.35), col, lw * 0.8)
+			ci.draw_polyline(PackedVector2Array([c + Vector2(-r * 0.35, 0.0), c + Vector2(-r * 0.7, r * 0.35), c + Vector2(-r * 0.35, r * 0.7)]), col, lw * 0.8)
+		SwerveSim.Orb.WIPE:
+			for i in range(4):
+				var d := Vector2.from_angle(i * PI * 0.25 * 2.0 + PI * 0.25)
+				ci.draw_line(c - d * r * 0.75, c + d * r * 0.75, col, lw * 0.8)
+			ci.draw_circle(c, r * 0.22, col)

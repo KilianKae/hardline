@@ -73,6 +73,14 @@ func _honest() -> Array:
 		out.append([P.A_AIM, v, 47.5, 63.25, 2])
 		out.append([P.A_FIRE, v, 180.0, 100, 0])
 	out.append([P.A_LOOK, -1])
+	# Swerveline: the steering report (a numbered input with the last few
+	# turns again) and the colour wish.
+	for v: Variant in [0, 1, 2147483647, 4294967296]:
+		out.append([P.SW_INPUT, v, PackedFloat32Array([-1.0, 0.0, 0.45, 1.0])])
+	out.append([P.SW_INPUT, 3, PackedFloat32Array()])
+	out.append([P.SW_INPUT, 9, PackedFloat32Array([0.3333])])
+	out.append([P.SW_LOOK, -1])
+	out.append([P.SW_LOOK, 7])
 	out.append([P.BYE])
 	out.append([P.PING])
 	# Party: a member's suggestion and ready flag.
@@ -127,7 +135,8 @@ func _non_finite() -> void:
 	for m: Array in [[P.STATE, 1, 1, Vector2(NAN, 0), 0.0, 0, 1], [P.STATE, 1, 1, Vector2.ZERO, INF, 0, 1],
 			[P.SHOT, 1, 0, 1, Vector2.ZERO, PackedFloat32Array([NAN])],
 			[P.SHOT, 1, 2, 1, Vector2.ZERO, PackedFloat32Array([0.0, 0.1, -INF])],
-			[P.HIT, 1, 1, 0, 0, 1, Vector2(0, INF)], [P.THROW, 1, 1, Vector2.ZERO, Vector2(NAN, NAN)]]:
+			[P.HIT, 1, 1, 0, 0, 1, Vector2(0, INF)], [P.THROW, 1, 1, Vector2.ZERO, Vector2(NAN, NAN)],
+			[P.SW_INPUT, 1, PackedFloat32Array([0.0, NAN])], [P.SW_INPUT, 2, PackedFloat32Array([INF])]]:
 		checked += 1
 		var b := var_to_bytes(m)
 		if P.client_layout(b) and P.valid(P.decode(b)):
