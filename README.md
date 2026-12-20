@@ -2343,9 +2343,12 @@ becomes **START FOR THE PARTY**).
   opens in it (about 27 units): anyone can slip through.
 - **Points:** one for every rival who goes out before you (the last head standing gets one for
   each rival). Heads out on the same tick share a place and nobody scores off them; a head-on
-  meeting between the last two is a draw. First to the target (5, 10 or 15 per rival, so 30 for
-  four players at the standard length) with a 2-point lead wins the match; a podium follows,
-  then a rematch.
+  meeting between the last two is a draw. First to the target (5, 10 or 15 per rival for up to
+  three rivals and half that for each rival after, so 30 for four players and 50 for eight at
+  the standard length) with a 2-point lead wins the match. Once the leader is a full round's
+  points past the target (at least 4), any lead wins, so big fields don't chase a 2-point gap for
+  ever; the sidebar says MATCH POINT then. Every row's total counts up live during a round. A
+  podium follows, then a rematch after a countdown.
 - **Arenas:** a new one every round from 5 shapes (box, oval, stadium, hex, octagon), 8 obstacle
   layouts (pillars, posts, bars, a pinwheel) and 6 neon themes, sized for the number of heads.
   Start spots lie evenly along the curve that keeps the same distance from the wall, all heading
@@ -2353,17 +2356,21 @@ becomes **START FOR THE PARTY**).
   host redraws an arena until every spot has the same room round it, a similar straight run and
   similar open floor, and no head starts on another's line (`SwerveArena.fair`). Players get new
   spots each round.
-- **Orbs:** green ones help you: SPEED UP, SLOW DOWN (tight turns), THIN TRAIL, GHOST (through
+- **Orbs:** round green ones help you: SPEED UP, SLOW DOWN (tight turns), THIN TRAIL, GHOST (through
   trails, leaving none; it never ends inside a trail) and WRAP WALLS (out one side, in the
-  other). Red ones hit everyone else: RIVALS FAST, RIVALS FAT (thick trails) and RIVALS REVERSED
-  (their left is right). White WIPE clears every trail (never in a round's first 8 s). Each orb
-  carries an icon and its name on a plate.
+  other). Spiked red diamonds hit everyone else: RIVALS FAST, RIVALS FAT (thick trails) and RIVALS REVERSED
+  (their left is right). The white WIPE hexagon clears every trail (never in a round's first 8 s). Each
+  orb has a white rim, an icon and its name on a plate, and walls and obstacles are drawn
+  hatched with a near-white edge, so neither reads as a player's trail.
 - **Tension:** after 26 s the pace rises slowly, and when two are left (from three or more) a
   DUEL starts: the screen's edge pulses and the pace climbs faster until someone cracks. Close
-  shaves call CLOSE! and threading a gap calls THREADED IT!. The final crash of every round
+  shaves call CLOSE SHAVE! (a beat later, if you lived) and threading a gap calls THREADED IT!.
+  Once every person is out, the host runs the rest of the round at double speed (triple with 4
+  or more left), and a plate says so. The final crash of every round
   replays zoomed in and slowed down (Enter skips it on the host).
 - **You:** your head is called YOU everywhere. Before GO an arrow marks your start and heading
-  on a YOU plate. A crash, an orb taken against you, a point and the round's result are called
+  on a YOU plate, and during play a white ring and a small YOU tag stay on your head (couch
+  players are P1-P4, with their keys under the marker). A crash, an orb taken against you, a point and the round's result are called
   out on solid plates: YOU WIN THE ROUND! / YOU WIN THE MATCH! with confetti, or how close you
   came (your place and points, or how many points short). While you steer, callouts stay in a
   strip at the top, so they never cover the trails. The first arena theme is random per launch.
@@ -2375,6 +2382,9 @@ becomes **START FOR THE PARTY**).
   a cut across a rival's line well ahead of it. Easy bots look 0.55 s ahead, think 4 times a
   second and drift. Normal ones look 0.85 s ahead with two-step plans. Hard ones look 1.3 s
   ahead, think 12 times a second, and count the road just ahead of every rival as trail already.
+  Walls and obstacles are seen further (1.1 / 1.3 / 1.6 s), so bots lose to people rather than
+  to the arena, and a bot that has circled the same way lately straightens out when it safely
+  can.
 - **Couch:** 2-4 players on one machine: A / D, ← / →, J / L and keypad 4 / 6 (or , / .), and
   each pad (left stick, d-pad, LB / RB or LT / RT). Bots from CUSTOM GAME fill in; friends on
   the network can still join.
