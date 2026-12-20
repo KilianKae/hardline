@@ -13,11 +13,14 @@ const STONE := Color("#3a4252")
 const STONE_EDGE := Color("#596377")
 const SPARK := Color("#fff6d8")
 const ORB_COLORS := [Color("#3ae0d8"), Color("#5ee06a")]
+## Sparks that burn hot (break through a brick), and a breached heart.
+const HOT := Color("#ff9a3c")
+const BREACH := Color("#ff4a4a")
 
 var keep: Node
 ## seat rows [off, bricks, flags, ward_mul, aim, catch_cd]
 var seats: Array = []
-## ball rows [id, pos, vel, held_by, last, wait]
+## ball rows [id, pos, vel, held_by, last, wait, pierce]
 var balls: Array = []
 ## [kind, pos, left]
 var orb: Array = [-1, Vector2.ZERO, 0.0]
@@ -58,13 +61,26 @@ func _process(delta: float) -> void:
 			tr.clear()
 		else:
 			tr.append(b[1])
-			if tr.size() > 10:
+			while tr.size() > (18 if power_shot(b) else 10):
 				tr.remove_at(0)
 		_trails[id] = tr
 	for id: int in _trails.keys():
 		if not seen.has(id):
 			_trails.erase(id)
 	queue_redraw()
+
+## Bricks the spark in this row still breaks through.
+static func pierce_of(b: Array) -> int:
+	return int(b[6]) if b.size() > 6 else 0
+
+## A released spark still carrying its extra punch (more than every spark
+## gets once they burn hot).
+func power_shot(b: Array) -> bool:
+	return pierce_of(b) > (1 if round_time >= KeepSim.HOT_AT else 0)
+
+## Keepline's own colour (its GAMES hub card), for its menu and title.
+static func identity() -> Color:
+	return Color(str(Games.by_id("keep").get("color", "#ff5cf0")))
 
 func color_of(seat: int) -> Color:
 	return keep.call("seat_color", seat) if keep != null else Player.COLORS[seat]
@@ -150,7 +166,7 @@ func _draw() -> void:
 ## speeds up.
 func _draw_center() -> void:
 	var c := Vector2(KeepSim.SIZE, KeepSim.SIZE) * 0.5
-	var heat := clampf(round_time / KeepSim.CRUMBLE_AT, 0.0, 1.0)
+	var heat := clampf(round_time / KeepSim.HOT_AT, 0.0, 1.0)
 	var col := Color(1.0, 0.75 + 0.2 * (1.0 - heat), 0.4, 0.06 + 0.1 * heat)
 	draw_arc(c, 120.0, 0.0, TAU, 64, col, 3.0, true)
 	draw_arc(c, 60.0, 0.0, TAU, 48, col, 2.0, true)
@@ -211,13 +227,18 @@ func _draw_keep(i: int) -> void:
 				ring_i += 1
 			var sh := KeepSim.brick_shape(i, ring_i, j)
 			_sector(c, sh[0], sh[1], sh[2], sh[3], Color(1, 1, 1, 0.7 * a))
-	_draw_heart(i, col)
+	_draw_heart(i, col, KeepSim.breached(bricks))
 	_draw_ward(i, row, col)
 
-## A crystal heart: a slowly turning gem with a pulsing glow.
-func _draw_heart(i: int, col: Color) -> void:
+## A crystal heart: a slowly turning gem with a pulsing glow; a breached
+## one (open to a straight shot) flashes a red warning.
+func _draw_heart(i: int, col: Color, breached := false) -> void:
 	var h := KeepSim.heart_pos(i)
 	var pulse := 0.5 + 0.5 * sin(_t * 3.0 + i)
+	if breached:
+		var w := 0.5 + 0.5 * sin(_t * 11.0)
+		draw_circle(h, KeepSim.HEART_R + 22.0 + w * 6.0, Color(BREACH, 0.12 + 0.1 * w))
+		draw_arc(h, KeepSim.HEART_R + 12.0 + w * 4.0, 0.0, TAU, 40, Color(BREACH, 0.55 + 0.4 * w), 3.0, true)
 	draw_circle(h, KeepSim.HEART_R + 14.0 + pulse * 4.0, Color(col, 0.10))
 	draw_circle(h, KeepSim.HEART_R + 5.0, Color(col, 0.18))
 	var pts := PackedVector2Array()
@@ -322,14 +343,24 @@ func _draw_balls() -> void:
 			if fmod(_t, 0.24) < 0.14:
 				draw_circle(p, KeepSim.BALL_R * k, Color(SPARK, 0.8))
 			continue
+		var pierce := pierce_of(b)
+		var power := power_shot(b)
 		var tr: PackedVector2Array = _trails.get(int(b[0]), PackedVector2Array())
+		var tw := KeepSim.BALL_R * (2.4 if power else 1.6)
 		for k in range(tr.size() - 1):
 			var f := float(k + 1) / tr.size()
-			draw_line(tr[k], tr[k + 1], Color(col, 0.35 * f), KeepSim.BALL_R * 1.6 * f, true)
+			var tc := col.lerp(HOT, 0.5) if pierce > 0 and not power else col
+			draw_line(tr[k], tr[k + 1], Color(tc, (0.5 if power else 0.35) * f), tw * f, true)
+		if pierce > 0:
+			# Burning: a flickering flame halo.
+			var fl := 0.5 + 0.5 * sin(_t * 31.0 + float(b[0]) * 1.7)
+			draw_circle(p, KeepSim.BALL_R * (2.6 + 0.5 * fl), Color(HOT, 0.16 + 0.1 * fl))
 		draw_circle(p, KeepSim.BALL_R * 2.2, Color(col, 0.18))
 		draw_circle(p, KeepSim.BALL_R * 1.3, Color(col, 0.45))
-		draw_circle(p, KeepSim.BALL_R, SPARK)
+		draw_circle(p, KeepSim.BALL_R * (1.15 if power else 1.0), SPARK if pierce == 0 else Color("#fff0c8"))
 		draw_circle(p, KeepSim.BALL_R * 0.5, Color.WHITE)
+		if power:
+			draw_arc(p, KeepSim.BALL_R * 1.9, _t * 14.0, _t * 14.0 + TAU * 0.7, 18, Color(col.lightened(0.5), 0.95), 2.5, true)
 		var held := int(b[3])
 		if held >= 0 and held < seats.size():
 			# The aim of a held spark.

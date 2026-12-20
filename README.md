@@ -899,31 +899,38 @@ A third game in the same project, for 2-4 players over LAN/direct IP or Steam, w
 empty corners. Each player holds a **keep** in one corner of a square courtyard: a crystal
 **heart** behind three curved walls of bricks. In front of the walls the player slides a **ward**,
 a curved paddle, along a quarter-circle track. **Sparks** bounce around the courtyard. A spark
-that slips past a ward smashes a brick, and one that reaches a heart knocks that keep out. The
-fallen corner is then sealed with stone. The last keep standing takes the round, and a match is
-best of 3 or 5 rounds. It is reached from Hardline's main menu (**KEEPLINE**), and its menu has a
-way back. The game you played last opens next time.
+that slips past a ward smashes a brick and flies back out (a ward only blocks from the front), so
+the bricks are the keep's health; one that finds a path through all three walls to the heart
+knocks that keep out. The fallen corner is then sealed with stone. The last keep standing takes
+the round, and a match is best of 3 or 5 rounds. It is reached from Hardline's main menu
+(**KEEPLINE**), and its menu has a way back. The game you played last opens next time.
 
 - **Your keep is always at the bottom.** The courtyard is drawn as a diamond turned toward you,
   so your ward slides left and right. On the couch, the players at the side keeps use up and down.
 - **Aim with the ward:** a hit in the middle sends the spark straight back, and a hit near the
   ends sends it off at up to 58°. The ward's own movement adds a little spin.
-- **Catch and release:** hold CATCH as a spark arrives to grab it. The ward holds still while you
-  steer the aim. Let go, or wait 1.4 s, and the spark leaves 18 % faster. The catch needs 3 s to
-  recharge (CATCH READY on your name plate).
+- **Catch and release:** hold CATCH as a spark arrives to grab it (a press up to 0.15 s after the
+  bounce still counts). The ward holds still while you steer the aim. Let go, or wait 1.4 s, and
+  the spark leaves as a **power shot**: 18 % faster, and it breaks through the first brick it
+  meets. The catch needs 3 s to recharge (CATCH READY on your name plate).
+- **Who is hurt:** each name plate has a bar with one segment per brick left. A keep with a
+  straight path open to its heart is **breached**: its plate flashes BREACH and its heart pulses
+  red.
 - **Power-ups (optional):** an orb drifts in near the middle. The last ward to touch the spark
   that flies through it gets **WIDE WARD** (55 % longer for 10 s) or **MEND** (4 bricks back).
-- **No stalling:** sparks speed up all round (up to 1.85x). A second spark joins at 0:25 and a
-  third at 0:55. From 1:20 the keeps crumble a brick at a time, and from 1:35 the wards shrink.
-  Bot rounds last 55-120 s.
+- **No stalling, decided by play:** sparks speed up all round (up to 1.85x). A second spark joins
+  at 0:12 and a third at 0:28. From 0:35 they **burn hot**: a spark that slips past a ward breaks
+  through a brick (two lost per miss). With three or four keeps a fourth spark joins at 0:48;
+  from 1:05 the wards shrink, and only from 1:40 do the keeps crumble a brick at a time (a
+  backstop: it settles 6-20 % of normal-bot rounds). Normal-bot rounds last 70-90 s.
 - **Loop:** warm-up (wards already move, friends drop in, the host presses Enter to start), the
   3-2-1 countdown, the round, the winner's banner, then the next round. The match ends on a podium
   with rounds won, keeps broken and bricks smashed, and the next match starts by itself.
 - **Bots:** three skills. They read where each spark will cross their track (easy bots see one
   wall bounce ahead, hard ones four) and misjudge it by a set amount per spark (hard bots refine it
-  as it comes). Normal and hard bots angle the return at an opponent (hard: the weakest keep),
-  and they catch and aim too. Pick no bots, 1, 2 or "fill every keep" (alone you always get at
-  least one opponent).
+  as it comes). Normal and hard bots angle the return at an opponent (hard: a breached keep, else
+  the weakest; normal: a breached one half the time), and they catch and aim too. Pick no bots,
+  1, 2 or "fill every keep" (alone you always get at least one opponent).
 - **Players:** two face off from opposite corners, three or four share the courtyard. Someone who
   joins mid-match takes over a bot's keep at once, or gets a corner next round. A leaver's keep is
   played out by a bot.
@@ -950,6 +957,12 @@ fire · Esc pause. Pad: left stick or D-pad · hold A, RB or RT to catch · Star
   second: each ward, each keep's bricks as a bit mask, each spark, the orb.
 - Each player predicts their own ward: it slides at once and its position goes to the host 30
   times a second. The host caps each move at the ward's top speed (`rejected` counts the rest).
+- **Remote ward grace (favour the defender):** a remote player sees the sparks their round trip
+  plus 60 ms late, so their ward reports arrive after the spark has already passed. A spark that
+  misses a remote player's ward waits at the ward line for that player's lag (round trip + 77 ms,
+  at most 0.22 s); if a late report puts the ward over it, it bounces as a normal hit (`saves` in
+  the host summary). Without this, a player who follows the spark they see blocked 84 % instead
+  of 97 % at 180 ms; with it, 94 %. Local players and bots never wait.
 - Clients draw the sparks 60 ms in the past, between two snapshots, so bounces land exactly where
   they happened. Events (bounces, bricks, catches, knock-outs) carry their host time and play when
   the client's view reaches it.
@@ -960,7 +973,8 @@ fire · Esc pause. Pad: left stick or D-pad · hold A, RB or RT to catch · Star
 Tests:
 
 ```sh
-$GODOT --headless --path . -s res://tests/keep_sim_test.gd    # geometry, no tunnelling, catch, power-ups, 90 bot rounds; exit 1 on failure
+$GODOT --headless --path . -s res://tests/keep_sim_test.gd    # geometry, no tunnelling, one-way wards, catch (and late catch), pierce, breach, remote grace, power-ups, 90 bot rounds; exit 1 on failure
+$GODOT --headless --path . -s res://tests/keep_balance.gd -- --rounds=30   # balance report: round lengths, crumble share, power-ups, seat wins, lag
 $GODOT --headless --path . -- --keep --host --bot --port=24791 --quit-after=70 &
 $GODOT --headless --path . -- --keep --join=127.0.0.1 --bot --port=24791 --quit-after=60
 $GODOT --path . -- --keep --host --bot --couch=keys_a,keys_b,pad:0 --screenshot=test-output/k.png --screenshot-times=12
@@ -971,7 +985,8 @@ Keepline switches: `--keep` (open Keepline), `--keep-bots=<0..3>` (3 fills every
 `--keep-rounds=3|5`, `--powerups` / `--no-powerups`, plus `--couch`, `--bot`, `--bot-skill`,
 `--host`, `--join`, `--port` and `--screenshot` as above. `--quit-after` prints `[keep-summary]`
 (every peer: seat, round, snapshots, events, knock-outs seen, dropped) and `[keep-host-summary]`
-(matches, rounds, knock-outs, bricks, catches, power-ups, `rejected`, which should stay 0).
+(matches, rounds, knock-outs, bricks, catches, power-ups, `rejected`, which should stay 0, remote
+ward `saves` and each remote seat's grace).
 ## Pitline (tilt-maze duel)
 
 A third game in the project, in 3D: a wooden labyrinth board with two brass knobs and a steel ball,

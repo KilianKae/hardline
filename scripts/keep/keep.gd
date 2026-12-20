@@ -240,6 +240,7 @@ func _mirror_sim() -> KeepSim:
 		ball.held_by = int(b[3])
 		ball.last = int(b[4])
 		ball.wait = float(b[5])
+		ball.pierce = int(b[6]) if b.size() > 6 else 0
 		sim.balls.append(ball)
 	return sim
 
@@ -434,12 +435,21 @@ func _play_event(ev: Array) -> void:
 		KeepSim.Ev.RELEASE:
 			Audio.at("keep_release", at, -2.0)
 			view.ring(pos, 8.0, 260.0, 0.3, seat_color(seat), 4.0)
+			if is_local_seat(seat):
+				_shake = maxf(_shake, 0.2)  # your power shot kicks
 		KeepSim.Ev.LAUNCH:
 			Audio.flat("keep_launch", -7.0)
 			view.ring(pos, 10.0, 300.0, 0.4, KeepView.SPARK, 3.0)
 		KeepSim.Ev.MULTI:
 			Audio.flat("keep_multi", -3.0)
-			hud.big("%s SPARK!" % ["", "", "SECOND", "THIRD"][clampi(arg, 0, 3)], UiTheme.ACCENT_2)
+			hud.big("%s SPARK!" % ["", "", "SECOND", "THIRD", "FOURTH"][clampi(arg, 0, 4)], UiTheme.ACCENT_2)
+		KeepSim.Ev.HOT:
+			Audio.flat("keep_hot", -3.0)
+			hud.big("SPARKS BURN HOT", KeepView.HOT)
+			hud.feed("A miss now breaks through a brick", KeepView.HOT)
+		KeepSim.Ev.SHRINK:
+			Audio.flat("keep_rumble", -6.0)
+			hud.big("WARDS SHRINK", UiTheme.ACCENT)
 		KeepSim.Ev.ORB:
 			if arg >= 0:
 				Audio.flat("keep_orb", -8.0)

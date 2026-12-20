@@ -15,7 +15,8 @@ const QUICK_WAIT := 1.2
 const QUICK_JOIN_TIMEOUT := 5.0
 const PORT_TRIES := 10
 const SKILLS := ["Easy", "Normal", "Hard"]
-const ACCENT := Color("#ffb347")
+## Keepline's colour: its card in the GAMES hub (Games.LIST).
+var tint := KeepView.identity()
 
 var _nav := {}
 var _pages := {}
@@ -122,8 +123,8 @@ func _build_left() -> Control:
 	_play.add_theme_font_override("font", _heavy)
 	_play.add_theme_font_size_override("font_size", 36)
 	for st in ["normal", "hover", "pressed", "focus"]:
-		var bgc := ACCENT.darkened(0.45) if st == "normal" else (ACCENT.darkened(0.25) if st == "hover" else (ACCENT.darkened(0.6) if st == "pressed" else Color.TRANSPARENT))
-		var s := UiTheme.box(bgc, UiTheme.ACCENT_2 if st != "normal" else ACCENT, 10, 3 if st == "focus" else 0, 10)
+		var bgc := tint.darkened(0.45) if st == "normal" else (tint.darkened(0.25) if st == "hover" else (tint.darkened(0.6) if st == "pressed" else Color.TRANSPARENT))
+		var s := UiTheme.box(bgc, UiTheme.ACCENT_2 if st != "normal" else tint, 10, 3 if st == "focus" else 0, 10)
 		s.skew = Vector2(0.12, 0)
 		s.content_margin_left = 26
 		_play.add_theme_stylebox_override(st, s)
@@ -169,7 +170,7 @@ func _nav_button(text: String, key: String, action: Callable = Callable()) -> Bu
 	b.add_theme_font_override("font", _bold)
 	for st in ["normal", "hover", "pressed", "focus"]:
 		var s := UiTheme.box(Color(1, 1, 1, 0.0 if st == "normal" else 0.06), Color.TRANSPARENT, 4, 0, 6)
-		s.border_color = ACCENT if st != "normal" else Color.TRANSPARENT
+		s.border_color = tint if st != "normal" else Color.TRANSPARENT
 		s.border_width_left = 4
 		s.content_margin_left = 22
 		b.add_theme_stylebox_override(st, s)
@@ -192,8 +193,8 @@ func _button(text: String, cb: Callable, min_w := 0.0, accent := false) -> Butto
 	b.text = text
 	b.custom_minimum_size = Vector2(min_w, 44)
 	if accent:
-		b.add_theme_stylebox_override("normal", UiTheme.box(ACCENT.darkened(0.5), ACCENT, 8, 1, 10))
-		b.add_theme_stylebox_override("hover", UiTheme.box(ACCENT.darkened(0.3), UiTheme.ACCENT_2, 8, 2, 10))
+		b.add_theme_stylebox_override("normal", UiTheme.box(tint.darkened(0.5), tint, 8, 1, 10))
+		b.add_theme_stylebox_override("hover", UiTheme.box(tint.darkened(0.3), UiTheme.ACCENT_2, 8, 2, 10))
 	b.pressed.connect(func() -> void:
 		Audio.flat("ui_click", -6.0)
 		cb.call())
@@ -209,7 +210,7 @@ func _page_frame(title: String, subtitle: String) -> Array:
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 12)
 	var mark := ColorRect.new()
-	mark.color = ACCENT
+	mark.color = tint
 	mark.custom_minimum_size = Vector2(6, 30)
 	head.add_child(mark)
 	var t := UiTheme.label(title, 28, UiTheme.TEXT)
@@ -294,9 +295,10 @@ func _build_home() -> Control:
 	var tips := [
 		"Where the spark hits your ward picks where it flies: near the ends sends it off at a steep angle.",
 		"Hold CATCH (Space / A) as a spark arrives to grab it. Steer to aim, let go to fire a power shot.",
-		"A spark that slips past your ward smashes a brick. Three walls, then the heart.",
+		"A spark that slips past your ward smashes a brick and flies back out. Clear a path through all three walls to reach the heart.",
 		"The orb in the middle goes to the last ward that touched the spark flying through it: Wide Ward or Mend.",
-		"Rounds speed up: a second spark at 0:25, a third at 0:55, then the keeps crumble.",
+		"From 0:35 the sparks burn hot: every miss breaks through a brick. A plate that flashes BREACH has an open path to its heart.",
+		"A caught spark leaves as a power shot: faster, and it breaks through the first brick it meets.",
 	]
 	var tip := UiTheme.label("TIP  ·  " + str(tips[randi() % tips.size()]), 14, Color("#9aa3b3"))
 	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -456,15 +458,15 @@ func _build_howto() -> Control:
 	for r: Array in rows:
 		grid.add_child(UiTheme.label(r[0], 16, UiTheme.TEXT))
 		grid.add_child(UiTheme.label(r[1], 16, UiTheme.ACCENT_2))
-		grid.add_child(UiTheme.label(r[2], 16, ACCENT))
+		grid.add_child(UiTheme.label(r[2], 16, tint))
 	v.add_child(grid)
 	var notes := [
 		"YOUR KEEP is always at the bottom of the screen: a crystal HEART behind three walls of bricks. Your WARD slides along the curved track in front of them.",
-		"A SPARK that gets past your ward smashes a brick. One that reaches the heart knocks your keep out, and its corner is sealed with stone. Last keep standing takes the round.",
+		"A SPARK that gets past your ward smashes a brick and flies back out (wards only block from the front). One that reaches the heart knocks your keep out, and its corner is sealed with stone. Last keep standing takes the round. Your plate shows the bricks left, and flashes BREACH when a straight path to your heart is open.",
 		"AIM with the ward: the middle sends the spark straight back, the ends send it off at a steep angle.",
-		"CATCH: hold the catch button as a spark arrives. The ward holds still while you steer the aim; let go (or wait 1.4 s) for a faster shot. Then it needs 3 s to recharge.",
+		"CATCH: hold the catch button as a spark arrives (a press just after it bounces still counts). The ward holds still while you steer the aim; let go (or wait 1.4 s) for a power shot that is faster and breaks through a brick. Then it needs 3 s to recharge.",
 		"POWER-UPS: an orb drifts into the middle. The last ward to touch a spark that flies through it gets WIDE WARD or MEND.",
-		"No stalling: the sparks speed up, a second joins at 0:25 and a third at 0:55, from 1:20 the keeps crumble and from 1:35 the wards shrink.",
+		"No stalling: the sparks speed up, a second joins at 0:12 and a third at 0:28, from 0:35 they burn hot (a miss breaks through a brick), with three or four keeps a fourth joins at 0:48, from 1:05 the wards shrink and from 1:40 the keeps crumble.",
 	]
 	for n: String in notes:
 		var l := UiTheme.label("•  " + n, 14, UiTheme.MUTED)
@@ -686,7 +688,7 @@ func _process(delta: float) -> void:
 
 ## KEEPLINE: heavy letters over a castle-wall crenellation.
 class Logo extends Control:
-	const ACCENT := Color("#ffb347")
+	var tint := KeepView.identity()
 	var _t := 0.0
 	func _ready() -> void:
 		custom_minimum_size = Vector2(400, 130)
@@ -703,10 +705,10 @@ class Logo extends Control:
 			if x > 8.0 + 380.0 * grow:
 				break
 			var h := 14.0 if k % 2 == 0 else 6.0
-			draw_rect(Rect2(x, 96.0 - h, 26.0, h + 6.0), Color(1.0, 0.7, 0.28, 0.25))
-		draw_string(f, Vector2(10, 84), "KEEPLINE", HORIZONTAL_ALIGNMENT_LEFT, -1, 66, ACCENT.darkened(0.55))
+			draw_rect(Rect2(x, 96.0 - h, 26.0, h + 6.0), Color(tint, 0.25))
+		draw_string(f, Vector2(10, 84), "KEEPLINE", HORIZONTAL_ALIGNMENT_LEFT, -1, 66, tint.darkened(0.55))
 		draw_string(f, Vector2(6, 80), "KEEPLINE", HORIZONTAL_ALIGNMENT_LEFT, -1, 66, Color.WHITE)
-		draw_string(UiTheme.bold_font(), Vector2(10, 122), "FOUR KEEPS · ONE WARD EACH · LAST KEEP STANDING", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, ACCENT)
+		draw_string(UiTheme.bold_font(), Vector2(10, 122), "FOUR KEEPS · ONE WARD EACH · LAST KEEP STANDING", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, tint)
 
 ## The courtyard in miniature, sparks bouncing (decoration).
 class KeepPreview extends Control:

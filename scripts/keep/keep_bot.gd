@@ -121,15 +121,23 @@ func _plan(sim: KeepSim) -> void:
 		_err *= pow(REFINE[skill], REACT[skill])
 	_target = clampf(angle_difference(mid, best_a) - k * half * 0.9 + _err, -lim, lim)
 
-## A living opponent: the weakest keep for hard bots, any for the others.
+## A living opponent: for hard bots a breached keep (an open path to its
+## heart), else the one with the fewest bricks; normal bots go for a breach
+## half the time; otherwise any.
 func _pick_victim(sim: KeepSim) -> int:
 	var others: Array = []
+	var open: Array = []
 	for o: KeepSim.Seat in sim.seats:
 		if o.alive and o.index != seat:
 			others.append(o)
+			if KeepSim.breached(o.bricks):
+				open.append(o)
 	if others.is_empty():
 		return -1
 	if skill >= 2:
-		others.sort_custom(func(a: KeepSim.Seat, b: KeepSim.Seat) -> bool: return KeepSim._bits(a.bricks) < KeepSim._bits(b.bricks))
-		return (others[0] as KeepSim.Seat).index
+		var pool: Array = open if not open.is_empty() else others
+		pool.sort_custom(func(a: KeepSim.Seat, b: KeepSim.Seat) -> bool: return KeepSim._bits(a.bricks) < KeepSim._bits(b.bricks))
+		return (pool[0] as KeepSim.Seat).index
+	if skill == 1 and not open.is_empty() and rng.randf() < 0.5:
+		return (open[rng.randi() % open.size()] as KeepSim.Seat).index
 	return (others[rng.randi() % others.size()] as KeepSim.Seat).index

@@ -28,6 +28,10 @@ var _round_col := Color.WHITE
 var _round_born := -10.0
 var _results: Array = []
 var _results_born := 0.0
+## Per seat: bricks last frame, when one was last lost, breached last frame.
+var _bricks_seen := [-1, -1, -1, -1]
+var _hurt_at := [-10.0, -10.0, -10.0, -10.0]
+var _breached := [false, false, false, false]
 
 func _ready() -> void:
 	layer = 10
@@ -179,9 +183,37 @@ func toggle_pause() -> void:
 
 func _process(delta: float) -> void:
 	_t += delta
+	_watch_keeps()
 	_feed = _feed.filter(func(f: Array) -> bool: return _t - float(f[2]) < FEED_LIFE)
 	_bigs = _bigs.filter(func(b: Array) -> bool: return _t - float(b[2]) < float(b[3]))
 	_canvas.queue_redraw()
+
+## Notices bricks lost (the plate's bar flashes) and a keep that becomes
+## breached (a warning for its owner, news for everyone else).
+func _watch_keeps() -> void:
+	if keep == null or keep.view == null:
+		return
+	for seat in range(KeepSim.SEATS):
+		var row: Array = keep.view.seats[seat] if seat < keep.view.seats.size() else []
+		if row.is_empty():
+			continue
+		var bricks := int(row[1])
+		var alive := int(row[2]) & KeepServer.S_ALIVE != 0
+		if _bricks_seen[seat] >= 0 and KeepSim._bits(bricks) < KeepSim._bits(_bricks_seen[seat]):
+			_hurt_at[seat] = _t
+		_bricks_seen[seat] = bricks
+		var br: bool = alive and keep.phase == KeepServer.Phase.PLAY and KeepSim.breached(bricks)
+		if br and not _breached[seat]:
+			if keep.is_local_seat(seat):
+				big_at(seat, "BREACH!", KeepView.BREACH, 1.4)
+				Audio.flat("keep_breach", -4.0)
+			else:
+				feed("%s's keep is breached" % keep.seat_name(seat), keep.seat_color(seat))
+		_breached[seat] = br
+
+## Whether the plate of this seat shows BREACH.
+func breached(seat: int) -> bool:
+	return _breached[seat]
 
 static func clock(t: float) -> String:
 	var s := maxi(0, int(t))
@@ -224,19 +256,27 @@ class HudCanvas extends Control:
 	func _draw_clock(k: Node) -> void:
 		var r := Rect2(18, 18, 250, 104)
 		_panel(r)
-		_text("KEEPLINE", Vector2(34, 46), 18, UiTheme.ACCENT_2, true)
+		_text("KEEPLINE", Vector2(34, 46), 18, KeepView.identity().lightened(0.15), true)
 		var rnd: String = "WARM-UP" if k.phase == KeepServer.Phase.WARMUP else "ROUND %d  ·  BEST OF %d" % [maxi(1, k.round), k.best_of]
 		_text(rnd, Vector2(34, 70), 14, UiTheme.MUTED)
 		var t: float = k.round_time
 		_text(KeepHud.clock(t), Vector2(34, 104), 30, UiTheme.TEXT, true)
 		if k.phase == KeepServer.Phase.PLAY:
-			var next := _next_pace(t)
+			var next := _next_pace(k, t)
 			if next != "":
 				_text(next, Vector2(124, 100), 13, UiTheme.ACCENT_2, false, HORIZONTAL_ALIGNMENT_LEFT, 140)
 
-	func _next_pace(t: float) -> String:
+	func _next_pace(k: Node, t: float) -> String:
 		var steps := [[KeepSim.MULTI_AT[0], "2nd spark"], [KeepSim.MULTI_AT[1], "3rd spark"],
-			[KeepSim.CRUMBLE_AT, "keeps crumble"], [KeepSim.SHRINK_AT, "wards shrink"]]
+			[KeepSim.HOT_AT, "sparks burn hot"]]
+		var active := 0
+		for row: Array in k.view.seats:
+			if int(row[2]) & KeepServer.S_ACTIVE != 0:
+				active += 1
+		if active >= 3:
+			steps.append([KeepSim.MULTI_BIG_AT, "4th spark"])
+		steps.append([KeepSim.SHRINK_AT, "wards shrink"])
+		steps.append([KeepSim.CRUMBLE_AT, "keeps crumble"])
 		for s: Array in steps:
 			if t < float(s[0]):
 				return "%s in %d" % [s[1], ceili(float(s[0]) - t)]
@@ -258,7 +298,7 @@ class HudCanvas extends Control:
 			var row: Array = k.view.seats[seat] if seat < k.view.seats.size() else [0.0, 0, 0, 1.0, 0.0, 0.0]
 			var alive: bool = int(row[2]) & KeepServer.S_ALIVE != 0 or k.phase == KeepServer.Phase.WARMUP
 			var w := 200.0
-			var h := 62.0
+			var h := 76.0
 			# Beside the corner: left or right of it, never over the courtyard.
 			var pos := corner + out * 26.0
 			if absf(out.x) > 0.6:
@@ -289,10 +329,35 @@ class HudCanvas extends Control:
 					draw_arc(c, 7.0, 0.0, TAU, 16, Color.WHITE, 1.5, true)
 				else:
 					draw_arc(c, 7.0, 0.0, TAU, 16, Color(1, 1, 1, 0.35), 1.5, true)
+			var breach := alive and hud.breached(seat)
+			if breach:
+				# A breached keep's plate border flashes red.
+				var fl := 0.5 + 0.5 * sin(hud._t * 11.0)
+				draw_style_box(UiTheme.box(Color.TRANSPARENT, Color(KeepView.BREACH, 0.5 + 0.5 * fl), 8, 3, 0), r.grow(2.0))
 			if not alive:
 				_text("OUT", pos + Vector2(w - 50, 52), 14, UiTheme.ACCENT, true, HORIZONTAL_ALIGNMENT_RIGHT, 40.0, 4)
+			elif breach:
+				_text("BREACH", pos + Vector2(w - 110, 52), 13, KeepView.BREACH, true, HORIZONTAL_ALIGNMENT_RIGHT, 100.0, 4)
 			elif k.phase == KeepServer.Phase.PLAY and float(row[5]) <= 0.0 and k.is_local_seat(seat):
 				_text("CATCH READY", pos + Vector2(w - 110, 52), 11, UiTheme.DASH, false, HORIZONTAL_ALIGNMENT_RIGHT, 100.0, 4)
+			_draw_bricks(pos + Vector2(12, h - 14), w - 24.0, int(row[1]), alive, col, hud._t - float(hud._hurt_at[seat]), breach)
+
+	## The keep's health: one segment per brick (inner ring first), flashing
+	## white for a moment when one breaks.
+	func _draw_bricks(at: Vector2, width: float, bricks: int, alive: bool, col: Color, since_hurt: float, breach: bool) -> void:
+		var n := KeepSim.brick_count()
+		var gap := 2.0
+		var seg := (width - gap * (n - 1)) / n
+		var flash := clampf(1.0 - since_hurt / 0.4, 0.0, 1.0)
+		var left := KeepSim._bits(bricks)
+		for b in range(n):
+			var r := Rect2(at + Vector2(b * (seg + gap), 0), Vector2(seg, 6))
+			# Fill from the left: the bar shows how many stand, not which.
+			if alive and b < left:
+				var c := col.lightened(0.15) if not breach else col.lerp(KeepView.BREACH, 0.5)
+				draw_rect(r, c.lerp(Color.WHITE, flash * 0.7))
+			else:
+				draw_rect(r, Color(1, 1, 1, 0.08 + 0.3 * flash if alive else 0.05))
 
 	func _draw_feed(sz: Vector2) -> void:
 		var y := 150.0

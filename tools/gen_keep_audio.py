@@ -35,6 +35,7 @@ LOUD_KEEP = {
     "keep_heart": -1.0, "keep_catch": -7.0, "keep_release": -5.0, "keep_launch": -9.0,
     "keep_multi": -5.0, "keep_orb": -10.0, "keep_power": -6.0, "keep_rumble": -6.0,
     "keep_round_win": -4.0, "keep_round_lose": -6.0, "keep_match_win": -3.0,
+    "keep_hot": -5.0, "keep_breach": -6.0,
 }
 
 
@@ -136,6 +137,22 @@ def keep_sfx():
         (mul(nz(L, 881, "lp", 160.0, attack=0.25, tau=0.9), tremolo(L, 7.0, 0.5)), 0.5),
         (crackle(L, 882, 50, 0.1, 1.4, 400.0, 2200.0, 0.02, 0.5), 0.3),
         (thump(L, 70.0, 38.0, 0.05, 0.6), 0.2)), 0.25)
+
+    # Sparks burn hot: a rising fiery whoosh over a low brass growl.
+    L = 1.2
+    hot = zeros(L)
+    place(hot, brass((146.83, 220.0), 0.9, attack=0.15, tau=0.45, hold=0.3, bright=1400.0), 0.1, 0.7)
+    s["keep_hot"] = fade_tail(fit(reverb(mix_shares(
+        (nz(L, 891, "bp", curve(L, [(0.0, 300.0), (0.55, 3200.0), (L, 1800.0)]), 0.9, attack=0.4, tau=0.5), 0.45),
+        (crackle(L, 892, 40, 0.15, 1.0, 1200.0, 5000.0, 0.012, 0.6), 0.25),
+        (hot, 0.3)), 0.5, 0.4, 0.2, 0.25), L), 0.2)
+
+    # A keep is breached: two quick falling stone-bell warnings.
+    L = 0.7
+    br = zeros(L)
+    place(br, stone_bell(880.0, 0.3, 0.09), 0.0, 1.0)
+    place(br, stone_bell(659.25, 0.45, 0.12), 0.16, 1.0)
+    s["keep_breach"] = fade_tail(fit(echo(br, 0.12, 0.2, 0.2, tail=0.1), L), 0.1)
 
     def fanfare(notes, chord_t, chord, L, bright=3000.0):
         x = zeros(L)
