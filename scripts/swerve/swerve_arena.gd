@@ -37,9 +37,10 @@ const FAIR_TRIES := 40
 ## Every spot's measures within this fraction of the best one's.
 const FAIR_SPREAD := 0.16
 const SPAWN_RING := 0.56
-## Every start has at least this much straight floor ahead (over 2 s at the
-## start speed): time to see the arena and react after GO.
-const AHEAD_MIN := 200.0
+## Every start has at least this much straight floor ahead (about 1.6 s at
+## the start speed; headings aim for 200-300). Asking more measured worse
+## for people: the bots used the extra open floor better than they did.
+const AHEAD_MIN := 150.0
 const AHEAD_CAP := 300.0
 
 var shape := Shape.RECT
@@ -277,7 +278,7 @@ func _place_spawns(n: int, start: float, tilt: float, turn: float) -> void:
 		runs.append(row)
 	var firsts: Array = runs.map(func(r: Array) -> float: return float(r[0]))
 	firsts.sort()
-	var want := clampf(float(firsts[firsts.size() / 2]), 240.0, AHEAD_CAP)
+	var want := clampf(float(firsts[firsts.size() / 2]), 200.0, AHEAD_CAP)
 	for k in range(n):
 		var best := 0
 		var best_cost := 1e9
