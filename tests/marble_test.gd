@@ -16,6 +16,7 @@ var _verbose := false
 func _init() -> void:
 	_verbose = "--verbose" in OS.get_cmdline_user_args()
 	_courses()
+	_generated()
 	_rest_and_slopes()
 	_inertia_and_cap()
 	_fall_and_respawn()
@@ -50,6 +51,97 @@ func _courses() -> void:
 		for cp in range(c.gate_count() + 1):
 			for slot in [0, 3, 7]:
 				_check(_settles(c, c.respawn(cp, slot)), "%s respawn cp %d slot %d is on the course" % [id, cp, slot])
+
+## The course generator: 200 seeds build, fit the length band, put a
+## checkpoint before every hazard, keep planks inside the measured caps,
+## are quick to make and the same every time (geometry hash); a few are
+## checked in depth (grid, respawns, bots). GOLDEN pins one seed's
+## geometry: if it changes, bump CourseGen.VERSION (old clients would
+## otherwise build a different course from the same id) and update it.
+const GOLDEN_SEED := 4242
+const GOLDEN_HASH := "c5f67a438cdb"
+const HAZARD_PIECE := {"plank": "bridge", "hops": "bridge", "sweeper": "sweeper", "posts": "posts", "ice": "ice", "jump": "gap", "narrows": "funnel", "steps": "drop"}
+
+func _generated() -> void:
+	print("[marble-test] generated courses")
+	_check(CourseGen.parse(CourseGen.id_for(123)) == [CourseGen.VERSION, 123], "generated ids round-trip")
+	_check(not CourseGen.is_generated("meadow") and CourseDefs.has(CourseGen.id_for(7)), "classic and generated ids tell apart")
+	_check(not CourseDefs.has("g%d.5" % (CourseGen.VERSION + 1)), "a newer generator's id is not built as ours")
+	var worst_ms := 0.0
+	var times: Array = []
+	var themes := {}
+	var feats := {}
+	var bad := 0
+	for sd in range(200):
+		# The quickest of three (a busy machine can stall any one call).
+		var best_ms := INF
+		var d := {}
+		var c: MarbleCourse
+		for _try in range(3):
+			var t0 := Time.get_ticks_usec()
+			d = CourseGen.def(sd)
+			c = CourseDefs.make(d, CourseGen.id_for(sd))
+			best_ms = minf(best_ms, (Time.get_ticks_usec() - t0) / 1000.0)
+		worst_ms = maxf(worst_ms, best_ms)
+		times.append(best_ms)
+		var ok := c.problems.is_empty() and c.length() >= CourseGen.LENGTH[0] and c.length() <= CourseGen.LENGTH[1]
+		# Same seed, same course.
+		ok = ok and CourseDefs.make(CourseGen.def(sd)).geometry_hash() == c.geometry_hash()
+		themes[d.theme] = int(themes.get(d.theme, 0)) + 1
+		var pieces: Array = d.pieces
+		var tags: Array = d.tags
+		for h: String in d.features:
+			feats[h] = int(feats.get(h, 0)) + 1
+		# Every hazard block has a checkpoint before its hazard piece.
+		var i := 0
+		while i < pieces.size():
+			var tag := str(tags[i])
+			if HAZARD_PIECE.has(tag):
+				var cp_at := -1
+				var hz_at := -1
+				var j := i
+				while j < pieces.size() and str(tags[j]) == tag:
+					if str(pieces[j][0]) == "checkpoint" and cp_at < 0:
+						cp_at = j
+					if str(pieces[j][0]) == HAZARD_PIECE[tag] and hz_at < 0 and cp_at >= 0:
+						hz_at = j
+					j += 1
+				ok = ok and cp_at >= 0 and hz_at > cp_at
+				i = j
+			else:
+				i += 1
+		for p: Array in pieces:
+			if str(p[0]) == "bridge":
+				ok = ok and float(p[2]) >= CourseGen.PLANK_W[0] - 0.001 and float(p[1]) <= CourseGen.plank_max(float(p[2])) + 0.001
+		if not ok:
+			bad += 1
+			print("  bad seed %d: %s" % [sd, c.describe()])
+	_check(bad == 0, "200 generated courses build, fit %.0f-%.0f m, checkpoint every hazard, planks in caps (%d bad)" % [CourseGen.LENGTH[0], CourseGen.LENGTH[1], bad])
+	# Well inside the ~200 ms a hitch would take (it runs at the countdown);
+	# about 1 ms on an idle core, so the median says more than the worst.
+	times.sort()
+	_check(worst_ms < 200.0 and float(times[times.size() / 2]) < 10.0, "a course generates without a hitch (median %.1f ms, worst %.1f ms)" % [times[times.size() / 2], worst_ms])
+	_check(themes.size() == CourseGen.THEME_IDS.size(), "every theme comes up (%s)" % str(themes))
+	_check(feats.size() >= 8, "every hazard kind comes up (%s)" % str(feats))
+	var golden := CourseDefs.make(CourseGen.def(GOLDEN_SEED)).geometry_hash()
+	if GOLDEN_HASH == "":
+		print("  golden seed %d hash %s (set GOLDEN_HASH)" % [GOLDEN_SEED, golden])
+	else:
+		_check(golden == GOLDEN_HASH, "seed %d still builds the same course (hash %s, pinned %s): bump CourseGen.VERSION if it changed on purpose" % [GOLDEN_SEED, golden, GOLDEN_HASH])
+	print("  200 seeds: median %.1f ms, worst %.1f ms, themes %s, hazards %s" % [times[times.size() / 2], worst_ms, str(themes), str(feats)])
+	# A few in depth: the grid and every respawn stand, bots get round.
+	for sd in [0, 1, 2, 3, 4, 5]:
+		var id := CourseGen.id_for(sd)
+		var c := CourseDefs.build(id)
+		var stand := true
+		for slot in range(8):
+			stand = stand and _settles(c, c.grid(slot))
+		for cp in range(c.gate_count() + 1):
+			for slot in [0, 3, 7]:
+				stand = stand and _settles(c, c.respawn(cp, slot))
+		_check(stand, "%s: grid and respawns stand on the course" % id)
+		var field := _race(c, 1, 8, 5)
+		_check(field.finished == 8 and field.last < c.par * 2.5, "%s (%s): 8 normal bots finish inside the time limit (first %.1f, last %.1f of %.0f s, %d falls)" % [id, c.name, field.time, field.last, c.par * 2.5, field.falls])
 
 ## A marble dropped here comes to rest on the course (does not fall).
 func _settles(c: MarbleCourse, at: Vector3) -> bool:
@@ -343,6 +435,7 @@ func _race(c: MarbleCourse, skill: int, count: int, seed: int) -> Dictionary:
 	var first := 0.0
 	var falls := 0
 	var knocks := 0
+	var last := 0.0
 	var t := 0.0
 	var limit := c.par * 3.0
 	while t < limit and finished < count:
@@ -354,6 +447,7 @@ func _race(c: MarbleCourse, skill: int, count: int, seed: int) -> Dictionary:
 				falls += 1
 			if st.events & P.EV_FINISH:
 				finished += 1
+				last = t
 				if finished == 1:
 					first = t
 		knocks += P.knock_all(states).size()
@@ -361,4 +455,4 @@ func _race(c: MarbleCourse, skill: int, count: int, seed: int) -> Dictionary:
 	var progress := []
 	for st: P.MarbleState in states:
 		progress.append("%d/%d" % [st.idx, c.path.size()])
-	return {"finished": finished, "time": first if finished > 0 else -1.0, "falls": falls, "knocks": knocks, "progress": progress}
+	return {"finished": finished, "time": first if finished > 0 else -1.0, "last": last, "falls": falls, "knocks": knocks, "progress": progress}
