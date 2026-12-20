@@ -1054,14 +1054,23 @@ the round, and a match is best of 3 or 5 rounds. It is reached from Hardline's m
   and its heart pulses red.
 - **Power-ups (optional):** an orb drifts in near the middle. The last ward to touch the spark
   that flies through it gets **WIDE WARD** (55 % longer for 10 s) or **MEND** (4 bricks back).
-- **No stalling, decided by play:** sparks speed up all round (up to 1.85x). A second spark joins
-  at 0:05 (one spark alone is dull) and a third at 0:20. From 0:35 they **burn hot**: a spark that slips past a ward breaks
-  through a brick (two lost per miss). With three or four keeps a fourth spark joins at 0:40;
-  from 1:05 the wards shrink, and only from 1:40 do the keeps crumble a brick at a time (a
-  backstop: it settles 6-20 % of normal-bot rounds). Normal-bot rounds last 70-90 s.
+- **No stalling, decided by play:** a round opens with one spark per keep, each launched straight
+  at its own keep 0.35 s apart, so everyone plays from the first second (the first brick falls at
+  3-12 s). With two or three keeps one more spark joins at 0:30. Sparks speed up all round (up to
+  1.85x). From 0:25 they **burn hot**: a spark that slips past a ward breaks through a brick (two
+  lost per miss); from 0:55 the wards shrink, and only from 1:35 do the keeps crumble a brick at
+  a time (a backstop: it settles 0-20 % of rounds). Rounds last 67-88 s.
+- **Power-up orb:** its name and effect are written under it ("MEND · 4 bricks back: send a spark
+  through it").
 - **Loop:** warm-up (wards already move, friends drop in, the host presses Enter to start), the
   3-2-1 countdown, the round, the winner's banner, then the next round. The match ends on a podium
-  with rounds won, keeps broken and bricks smashed, and the next match starts by itself.
+  with rounds won, keeps broken and bricks smashed, and the next match starts by itself; the
+  host can press PLAY AGAIN at once, and the leave button there (BACK TO THE PARTY in a party)
+  takes everyone back. Alone with bots the warm-up is 1.2 s and the countdown 3 s.
+- **Quick game:** QUICK GAME against bots uses `SkillLadder` ("keep"): the first is against easy
+  bots, a won match steps the next one up, two lost in a row step it down. The level shows on the
+  menu; the round's first spark flies straight at you (`KeepSim.first_at`). Custom games, LAN
+  games with other people and parties keep the picked skill and never touch the ladder.
 - **Bots:** three skills. They read where each spark will cross their track (easy bots see one
   wall bounce ahead, hard ones four) and misjudge it by a set amount per spark (hard bots refine it
   as it comes). Normal and hard bots angle the return at an opponent (hard: a breached keep, else

@@ -46,6 +46,8 @@ var _couch_start: Button
 
 func _ready() -> void:
 	Settings.last_game = "keep"
+	# Only QUICK GAME's own hosting makes a ladder match.
+	KeepServer.quick = false
 	theme = UiTheme.get_theme()
 	_heavy = UiTheme.display_font()
 	_bold = UiTheme.bold_font()
@@ -283,8 +285,8 @@ func _build_home() -> Control:
 	who.add_child(_row("Bots", _bots_picker()))
 	var rules := UiTheme.label("", 14, UiTheme.MUTED)
 	rules.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	rules.text = "Best of %d rounds  ·  power-ups %s  ·  %s bots.  (CUSTOM GAME changes these.)" % [
-		Settings.keep_rounds, "on" if Settings.keep_powerups else "off", SKILLS[clampi(Settings.bot_skill, 0, 2)].to_lower()]
+	rules.text = "Best of %d rounds  ·  power-ups %s  ·  %s: win a match and they get tougher.  (CUSTOM GAME picks its own bots.)" % [
+		Settings.keep_rounds, "on" if Settings.keep_powerups else "off", SkillLadder.label("keep").to_lower()]
 	who.add_child(rules)
 	top.add_child(who)
 	v.add_child(top)
@@ -297,7 +299,7 @@ func _build_home() -> Control:
 		"Hold CATCH (Space / A) as a spark arrives to grab it. Steer to aim, let go to fire a power shot.",
 		"A spark that slips past your ward smashes a brick and flies back out. Clear a path through all three walls to reach the heart.",
 		"The orb in the middle goes to the last ward that touched the spark flying through it: Wide Ward or Mend.",
-		"From 0:35 the sparks burn hot: each one smashes straight through a brick. A plate that flashes BREACH is one hit from losing its heart.",
+		"Every keep gets a spark at once. From 0:25 the sparks burn hot: each one smashes straight through a brick. A plate that flashes BREACH is one hit from losing its heart.",
 		"A caught spark leaves as a power shot: faster, and it breaks through the first brick it meets.",
 	]
 	var tip := UiTheme.label("TIP  ·  " + str(tips[randi() % tips.size()]), 14, Color("#9aa3b3"))
@@ -602,7 +604,9 @@ func _quick_decide() -> void:
 
 func _host_quick() -> void:
 	_quick_joining = false
+	KeepServer.quick = not Party.active()
 	if not _host_on_free_port():
+		KeepServer.quick = false
 		_set_status("Could not host: the ports are busy.", UiTheme.ACCENT)
 
 func _host_custom_lan() -> void:

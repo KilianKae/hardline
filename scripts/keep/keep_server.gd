@@ -14,10 +14,16 @@ extends RefCounted
 
 enum Phase { WARMUP, COUNTDOWN, PLAY, ROUND_OVER, RESULTS }
 
+## This match is the menu's QUICK GAME (solo against bots, no party): its
+## bots come from SkillLadder, and the match result goes back to it.
+static var quick := false
+
 const WARMUP_TIME := 9.0
-const WARMUP_SOLO := 2.5
+const WARMUP_SOLO := 1.2
 const JOIN_EXTEND := 6.0
 const COUNTDOWN_TIME := 4.0
+## Alone with bots the 3-2-1 is shorter: nobody to wait for.
+const COUNTDOWN_SOLO := 3.0
 const ROUND_OVER_TIME := 3.5
 const RESULTS_TIME := 11.0
 const SNAP_INTERVAL := 1.0 / 40.0
@@ -280,7 +286,7 @@ func _take_seat(rec: Rec, seat: int) -> void:
 	rec.off = sim.seats[seat].off
 	rec.seq = -1
 	if rec.bot:
-		ai[seat] = KeepBot.new(seat, Settings.bot_skill, _rng.randi())
+		ai[seat] = KeepBot.new(seat, bot_skill(), _rng.randi())
 	else:
 		ai.erase(seat)
 
@@ -431,6 +437,11 @@ func _count(ev: Array) -> void:
 		KeepSim.Ev.CATCH: stats.catches += 1
 		KeepSim.Ev.POWER: stats.powers += 1
 
+## Host: the results screen's PLAY AGAIN: the next match now.
+func skip_results() -> void:
+	if phase == Phase.RESULTS:
+		left = 0.0
+
 ## Host: start now (warm-up skip from the host's keyboard or pad).
 func skip_warmup() -> void:
 	if phase == Phase.WARMUP:
@@ -464,12 +475,13 @@ func _start_round() -> void:
 		if seat_ids[i] != 0:
 			active.append(i)
 	sim.powerups = powerups
+	sim.first_at = _solo_seat() if quick else -1
 	sim.start_round(active)
 	sim.running = false
 	for seat: int in ai:
-		ai[seat] = KeepBot.new(seat, Settings.bot_skill, _rng.randi())
+		ai[seat] = KeepBot.new(seat, bot_skill(), _rng.randi())
 	phase = Phase.COUNTDOWN
-	left = COUNTDOWN_TIME
+	left = COUNTDOWN_SOLO if humans() <= 1 else COUNTDOWN_TIME
 	_send_setup()
 	_send_flow()
 	var lag := ""
@@ -522,7 +534,39 @@ func _results(champ: Rec) -> void:
 	left = RESULTS_TIME
 	match_no += 1
 	_send_flow()
+	_report_ladder(champ)
 	print("[keep-host] match won by %s (%s)" % [champ.name, ", ".join(rows.map(func(r: Array) -> String: return "%s %d" % [r[1], r[4]]))])
+
+## The seat of the one human, when there is exactly one (else -1).
+func _solo_seat() -> int:
+	var seat := -1
+	for r: Rec in players.values():
+		if not r.bot:
+			if seat >= 0:
+				return -1
+			seat = r.seat
+	return seat
+
+## Bots' skill: the ladder's level in a quick game, else the picked one.
+func bot_skill() -> int:
+	return SkillLadder.quick_skill("keep") if quick else clampi(Settings.bot_skill, 0, 2)
+
+## A quick game that stayed one local player against bots: tell the ladder
+## whether that player won (a LAN friend who joined makes it no ladder game).
+func _report_ladder(champ: Rec) -> void:
+	if not quick or Party.active():
+		return
+	var me: Rec = null
+	for r: Rec in players.values():
+		if r.bot:
+			continue
+		if not r.local or me != null:
+			return
+		me = r
+	if me == null:
+		return
+	SkillLadder.report("keep", champ == me)
+	print("[keep-host] quick game %s: next quick game on %s" % ["won" if champ == me else "lost", SkillLadder.label("keep").to_lower()])
 
 # --- Snapshot -------------------------------------------------------------------------
 

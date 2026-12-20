@@ -28,6 +28,11 @@ var _round_col := Color.WHITE
 var _round_born := -10.0
 var _results: Array = []
 var _results_born := 0.0
+## The results screen's buttons: PLAY AGAIN (host) and leave (in a party,
+## the host's BACK TO THE PARTY takes everyone back).
+var _results_bar: HBoxContainer
+const RESULTS_ARM := 1.5
+var _results_arm_at := -1.0
 ## Per seat: bricks last frame, when one was last lost, breached last frame.
 var _bricks_seen := [-1, -1, -1, -1]
 var _hurt_at := [-10.0, -10.0, -10.0, -10.0]
@@ -101,6 +106,8 @@ func round_over(winner_id: int) -> void:
 func phase_changed(_old: int, now: int) -> void:
 	if now == KeepServer.Phase.WARMUP:
 		_results.clear()
+	if now != KeepServer.Phase.RESULTS:
+		_hide_results_bar()
 
 func show_results(rows: Array) -> void:
 	_results = rows
@@ -111,6 +118,37 @@ func show_results(rows: Array) -> void:
 		for lv: KeepLocal in keep.locals:
 			mine = mine or int(rows[0][0]) == lv.id
 	Audio.flat("keep_match_win" if mine else "keep_round_lose", -2.0)
+	_show_results_bar()
+
+func _show_results_bar() -> void:
+	if _results_bar == null:
+		_results_bar = HBoxContainer.new()
+		_results_bar.theme = UiTheme.get_theme()
+		_results_bar.add_theme_constant_override("separation", 16)
+		add_child(_results_bar)
+	for c in _results_bar.get_children():
+		_results_bar.remove_child(c)
+		c.queue_free()
+	var first: Button = null
+	if keep.server != null:
+		first = _pause_button(_results_bar, "PLAY AGAIN", func() -> void: keep.server.skip_results())
+	var leave := _pause_button(_results_bar, Party.leave_label("LEAVE GAME"), func() -> void: keep.leave_game())
+	for b: Button in _results_bar.get_children():
+		b.custom_minimum_size = Vector2(250, 48)
+		# A catch press (SPACE / ENTER / A) still held from the last rally
+		# must not skip the podium: the buttons wake after a moment.
+		b.disabled = true
+	_results_arm_at = _t + RESULTS_ARM
+	_results_bar.visible = true
+	_results_bar.reset_size()
+	_results_bar.position = Vector2((_canvas.size.x - _results_bar.size.x) * 0.5, _canvas.size.y - 80.0)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if not Pad.using_pad else Input.MOUSE_MODE_HIDDEN
+	(first if first != null else leave).grab_focus()
+
+func _hide_results_bar() -> void:
+	if _results_bar != null and _results_bar.visible:
+		_results_bar.visible = false
+		Input.mouse_mode = Input.MOUSE_MODE_HIDDEN
 
 func _leader_line() -> String:
 	var best: Dictionary = {}
@@ -187,6 +225,11 @@ func toggle_pause() -> void:
 
 func _process(delta: float) -> void:
 	_t += delta
+	if _results_arm_at >= 0.0 and _t >= _results_arm_at:
+		_results_arm_at = -1.0
+		if _results_bar != null:
+			for b: Button in _results_bar.get_children():
+				b.disabled = false
 	_watch_keeps()
 	_feed = _feed.filter(func(f: Array) -> bool: return _t - float(f[2]) < FEED_LIFE)
 	_bigs = _bigs.filter(func(b: Array) -> bool: return _t - float(b[2]) < float(b[3]))
@@ -246,6 +289,7 @@ class HudCanvas extends Control:
 		var sz := size
 		_draw_clock(k)
 		_draw_plates(k, sz)
+		_draw_orb_label(k)
 		_draw_feed(sz)
 		_draw_controls(k, sz)
 		_draw_bigs(k, sz)
@@ -274,14 +318,13 @@ class HudCanvas extends Control:
 				_text(next, Vector2(124, 100), 13, UiTheme.ACCENT_2, false, HORIZONTAL_ALIGNMENT_LEFT, 140)
 
 	func _next_pace(k: Node, t: float) -> String:
-		var steps := [[KeepSim.MULTI_AT[0], "2nd spark"], [KeepSim.MULTI_AT[1], "3rd spark"],
-			[KeepSim.HOT_AT, "sparks burn hot"]]
+		var steps := [[KeepSim.HOT_AT, "sparks burn hot"]]
 		var active := 0
 		for row: Array in k.view.seats:
 			if int(row[2]) & KeepServer.S_ACTIVE != 0:
 				active += 1
-		if active >= 3:
-			steps.append([KeepSim.MULTI_BIG_AT, "4th spark"])
+		if active < KeepSim.SEATS:
+			steps.append([KeepSim.EXTRA_AT, "%s spark" % ["", "", "2nd", "3rd", "4th"][clampi(active + 1, 0, 4)]])
 		steps.append([KeepSim.SHRINK_AT, "wards shrink"])
 		steps.append([KeepSim.CRUMBLE_AT, "keeps crumble"])
 		for s: Array in steps:
@@ -290,6 +333,20 @@ class HudCanvas extends Control:
 		return "sudden death"
 
 	## A plate beside each keep: name, round wins, YOU / P2..., OUT.
+	## What the orb gives, under it: newcomers can't read the icon alone.
+	func _draw_orb_label(k: Node) -> void:
+		var orb: Array = k.view.orb
+		var kind := int(orb[0])
+		if kind < 0 or k.phase != KeepServer.Phase.PLAY:
+			return
+		if float(orb[2]) < 3.0 and fmod(hud._t, 0.3) < 0.12:
+			return
+		var col: Color = KeepView.ORB_COLORS[kind % KeepView.ORB_COLORS.size()]
+		var at: Vector2 = k.to_screen(orb[1])
+		_text(KeepSim.POWER_NAMES[kind % 2], at + Vector2(-100, 36), 15, col, true, HORIZONTAL_ALIGNMENT_CENTER, 200.0, 5)
+		var what := "a longer ward for %d s" % int(KeepSim.WIDE_TIME) if kind == KeepSim.Power.WIDE else "%d bricks back" % KeepSim.MEND_BRICKS
+		_text(what + ": send a spark through it", at + Vector2(-140, 52), 12, Color(1, 1, 1, 0.75), false, HORIZONTAL_ALIGNMENT_CENTER, 280.0, 4)
+
 	func _draw_plates(k: Node, sz: Vector2) -> void:
 		var center := sz * 0.5
 		for seat in range(KeepSim.SEATS):
@@ -312,8 +369,11 @@ class HudCanvas extends Control:
 				pos.x += 12.0 * signf(out.x) + (0.0 if out.x > 0 else -w)
 				pos.y -= h * 0.5
 			else:
-				pos.x += 40.0
-				pos.y += -h * 0.5 if out.y > 0 else -h * 0.5
+				# Top and bottom keeps: clear of the brick rows that run down
+				# the courtyard's edges from the tip.
+				var reach: float = (k.to_screen(KeepSim.corner(seat) + Vector2.from_angle(KeepSim.base_angle(seat)) * float(KeepSim.RINGS[2][1])) - corner).length()
+				pos.x += reach * 0.72 + 18.0
+				pos.y += -h * 0.5
 			pos.x = clampf(pos.x, 8.0, sz.x - w - 8.0)
 			pos.y = clampf(pos.y, 8.0, sz.y - h - 8.0)
 			var r := Rect2(pos, Vector2(w, h))
