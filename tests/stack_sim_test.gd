@@ -136,6 +136,10 @@ func _server_checks() -> void:
 	srv.setup.mode = "race"
 	srv.left = 100.0
 	var rival = srv.players[6]
+	# Every meter starts the round with OPENING_CHARGE pips.
+	var opening: int = S.get_script_constant_map()["OPENING_CHARGE"]
+	check(rival.charge == opening, "meters start the round at %d pips (%d)" % [opening, rival.charge])
+	rival.charge = 0
 	for n in range(6):
 		srv.handle(6, [Proto.S_PLACED, n])
 	srv.handle(6, [Proto.S_CLEAN, 0])

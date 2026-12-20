@@ -26,8 +26,8 @@ func _ready() -> void:
 func now() -> float:
 	return Time.get_ticks_msec() / 1000.0
 
-func big_for(lv: StackLocal, text: String, col: Color, life := 1.6) -> void:
-	lv.big(text, col, now(), life)
+func big_for(lv: StackLocal, text: String, col: Color, life := 1.6, small := false) -> void:
+	lv.big(text, col, now(), life, small)
 
 func feed(text: String, col: Color) -> void:
 	_feed.append([text, col, now()])
@@ -108,6 +108,21 @@ class Canvas extends Control:
 
 	func _panel(r: Rect2, a := 0.55) -> void:
 		draw_style_box(UiTheme.box(Color(0.04, 0.03, 0.08, a), Color(1, 1, 1, 0.08), 8, 1, 0), r)
+
+	## A line of text on its own solid dark plate, centred in [x, x + w] with
+	## its baseline at y, shrunk until it fits. Returns the size it used.
+	func _plated(x: float, w: float, y: float, s: String, fs: float, col: Color, font: Font = null, edge := Color(1, 1, 1, 0.1), a := 1.0) -> float:
+		var f := font if font != null else UiTheme.bold_font()
+		var tw := f.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, int(fs)).x
+		var room := w - 28.0
+		if tw > room and tw > 0.0:
+			fs = maxf(10.0, floorf(fs * room / tw))
+			tw = f.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, int(fs)).x
+		var pw := tw + 24.0
+		draw_style_box(UiTheme.box(Color(0.04, 0.03, 0.08, 0.92 * a), Color(edge, edge.a * a), 8, 1, 0),
+			Rect2(x + (w - pw) * 0.5, y - fs * 0.95, pw, fs * 1.3))
+		_text(Vector2(x, y), s, fs, Color(col, col.a * a), f, HORIZONTAL_ALIGNMENT_CENTER, w, 6)
+		return fs
 
 	## One local player's corner: next piece, hex meter, callouts.
 	func _pane(g: Node, lv: StackLocal, r: Rect2, k: float) -> void:
@@ -190,20 +205,30 @@ class Canvas extends Control:
 				continue
 			var a := clampf(1.0 - (age - float(bg[3]) + 0.4) / 0.4, 0.0, 1.0)
 			var pop := 1.0 + 0.25 * maxf(0.0, 1.0 - age * 6.0)
-			var fs := clampf(r.size.x * 0.055, 18.0, 34.0) * pop
-			# On a dark strip, in a lighter tint of the hex's colour: pale
-			# colours (FROST) were lost on the purple sky and the ribbon.
+			var fs := clampf(r.size.x * 0.055, 18.0, 34.0) * pop * (0.62 if bg.size() > 4 and bool(bg[4]) else 1.0)
+			# On a solid dark plate, in a lighter tint of the hex's colour (pale
+			# FROST was lost on the sky), shrunk to fit the pane.
 			var c: Color = Color(bg[1]).lerp(Color.WHITE, 0.3)
-			var cf := UiTheme.display_font()
-			var cw := minf(r.size.x - 8.0, cf.get_string_size(str(bg[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, int(fs)).x + 28.0)
-			draw_style_box(UiTheme.box(Color(0.04, 0.03, 0.08, 0.78 * a), Color(c, 0.5 * a), 8, 1, 0),
-				Rect2(r.position.x + (r.size.x - cw) * 0.5, y - fs * 0.95, cw, fs * 1.25))
-			_text(Vector2(r.position.x, y), str(bg[0]), fs, Color(c, a), cf, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 8)
-			y += fs * 1.4
-		# Warm-up help (also through the count: the practice tower runs on).
-		if g.phase == StackServer.Phase.WARMUP or g.phase == StackServer.Phase.COUNTDOWN:
-			var help := StackLocal.device_help(lv.device)
-			_text(Vector2(r.position.x, r.end.y - 62.0 * s), help, 14.0 * s, Color(1, 1, 1, 0.85), null, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+			var used := _plated(r.position.x, r.size.x, y, str(bg[0]), fs, c, UiTheme.display_font(), Color(c, 0.5), a)
+			y += maxf(used, 16.0) * 1.45
+		# The key list: only until this player has moved and turned, and never
+		# after the first round has started. Low on the pane, on a plate.
+		if (g.phase == StackServer.Phase.WARMUP or g.phase == StackServer.Phase.COUNTDOWN) and not lv.hint_done \
+				and not (lv.moves >= 2 and lv.turns >= 1):
+			_plated(r.position.x, r.size.x, r.end.y - (14.0 * s if g.is_split() else 58.0 * k), StackLocal.device_help(lv.device), 13.0 * s, Color(1, 1, 1, 0.9))
+		# Race: where you stand right now, by height (or by finish).
+		if g.phase == StackServer.Phase.BUILD and g.mode() == "race" and g.standings().size() > 1 and not t.practice:
+			var place: int = g.place_of(lv.id)
+			var n: int = g.standings().size()
+			var pc := StackArt.GOLD if place == 1 else Color.WHITE
+			# A tab under the hex meter, like the curse note under NEXT.
+			var ps := "%s of %d" % [StackView._ordinal(place), n]
+			var pf := UiTheme.display_font()
+			var pw := pf.get_string_size(ps, HORIZONTAL_ALIGNMENT_LEFT, -1, int(17.0 * s)).x + 20.0
+			var py := r.position.y + (102.0 if bool(g.setup.get("hexes", true)) else 40.0) * s
+			var pr := Rect2(r.position.x + 10.0, py, pw, 26.0 * s)
+			draw_style_box(UiTheme.box(Color(0.04, 0.03, 0.08, 1.0), Color(pc, 0.5), 8, 1, 0), pr)
+			_text(Vector2(pr.position.x, pr.position.y + 19.0 * s), ps, 17.0 * s, pc, pf, HORIZONTAL_ALIGNMENT_CENTER, pr.size.x)
 
 	func _top(g: Node, k: float) -> void:
 		var m: String = g.mode()
@@ -224,7 +249,7 @@ class Canvas extends Control:
 		var main: Rect2 = g.pane_rect(g.locals[0].id) if not g.is_split() else Rect2(Vector2.ZERO, size)
 		var x: float = main.position.x + (main.size.x - w) * 0.5
 		var r := Rect2(x, size.y - 40.0 * k, w, 32.0 * k)
-		_panel(r, 0.6)
+		_panel(r, 0.9)
 		_text(Vector2(r.position.x, r.position.y + 22.0 * k), line, 16.0 * k, Color.WHITE, null, HORIZONTAL_ALIGNMENT_CENTER, w)
 
 	func _centre(g: Node, k: float) -> void:
@@ -235,8 +260,13 @@ class Canvas extends Control:
 		var fs := 140.0 * k
 		var frac: float = g.phase_left - floorf(g.phase_left)
 		_text(Vector2(main.position.x, main.position.y + main.size.y * 0.45), str(n) if n > 0 else "GO", fs * (0.8 + 0.4 * frac), UiTheme.ACCENT_2, UiTheme.display_font(), HORIZONTAL_ALIGNMENT_CENTER, main.size.x, 12)
-		var sub := "First to stand over the ribbon for 3 seconds wins" if g.mode() == "race" else "A collapse (blocks falling off close together) costs a life. Last tower standing wins"
-		_text(Vector2(main.position.x, main.position.y + main.size.y * 0.45 + 50.0 * k), sub, 20.0 * k, Color.WHITE, null, HORIZONTAL_ALIGNMENT_CENTER, main.size.x)
+		# The round's rule, two short lines on plates, shrunk to fit the pane.
+		var lines := ["First to stand over the ribbon for 3 s wins", "Hexes from rivals can knock you down"] if g.mode() == "race" \
+			else ["Last tower standing wins: you have 3 lives", "A collapse (blocks falling off close together) costs one"]
+		var y := main.position.y + main.size.y * 0.45 + 56.0 * k
+		for i in range(lines.size()):
+			var used: float = _plated(main.position.x, main.size.x, y, lines[i], (22.0 if i == 0 else 17.0) * k, Color.WHITE if i == 0 else Color(1, 1, 1, 0.85))
+			y += used * 1.6
 
 	func _feed(k: float) -> void:
 		var y := size.y - 56.0 * k
@@ -246,26 +276,59 @@ class Canvas extends Control:
 			var a := clampf((FEED_LIFE - age) / 0.6, 0.0, 1.0)
 			# A dark strip under each line: the sunset behind is orange too.
 			var w := UiTheme.bold_font().get_string_size(str(f[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, int(15.0 * k)).x
-			draw_rect(Rect2(8, y - 16.0 * k, w + 12, 20.0 * k), Color(0.03, 0.02, 0.06, 0.6 * a))
+			draw_rect(Rect2(8, y - 16.0 * k, w + 12, 20.0 * k), Color(0.03, 0.02, 0.06, 0.9 * a))
 			_text(Vector2(14, y), str(f[0]), 15.0 * k, Color(Color(f[1]).lerp(Color.WHITE, 0.35), a))
 			y -= 20.0 * k
 
-	## One line under the title: how the round was won.
-	static func why_won(rows: Array, surv: bool) -> String:
+	## One line under the title: how the round was won. `who`: the winner as
+	## the screen names them ("YOU" for this machine's player).
+	static func why_won(rows: Array, surv: bool, who := "") -> String:
 		if rows.is_empty():
 			return ""
 		var top: Array = rows[0]
+		var w := who if who != "" else str(top[1])
+		var you := w == "YOU"
 		if surv:
 			var standing := 0
 			for r: Array in rows:
 				if bool(r[11]) and not bool(r[9]):
 					standing += 1
 			if standing <= 1:
-				return "%s is the last tower standing" % str(top[1])
+				return "%s %s the last tower standing" % [w, "are" if you else "is"]
 			return "Time up: %d towers still standing, most lives left wins (then height)" % standing
 		if bool(top[8]):
-			return "%s held the ribbon for %d s" % [str(top[1]), int(StackTower.HOLD)]
+			return "%s held the ribbon for %d s" % [w, int(StackTower.HOLD)]
 		return "Time up: nobody held the ribbon, the tallest tower wins"
+
+	## For a lone local player who didn't win: how close it was.
+	static func how_close(rows: Array, surv: bool, me: int, finish: float, wins_needed: int, match_over: bool) -> String:
+		var mine: Array = []
+		for r: Array in rows:
+			if int(r[0]) == me:
+				mine = r
+		if mine.is_empty() or rows.is_empty() or int(rows[0][0]) == me:
+			return ""
+		var place := StackView._ordinal(int(mine[3]))
+		var top: Array = rows[0]
+		var line := ""
+		if not bool(mine[11]):
+			line = "YOU sat this round out"
+		elif surv:
+			if not bool(mine[9]):
+				line = "YOU: %s, still standing with %d %s" % [place, int(mine[5]), "life" if int(mine[5]) == 1 else "lives"]
+			elif int(mine[3]) == 2:
+				line = "YOU: 2ND, the last tower to fall"
+			else:
+				line = "YOU: %s, %d %s outlasted you" % [place, int(mine[3]) - 1, "tower" if int(mine[3]) == 2 else "towers"]
+		elif bool(mine[8]):
+			line = "YOU: %s, over the ribbon too" % place
+		elif bool(top[8]):
+			line = "YOU: %s, %.1f m short of the ribbon" % [place, maxf(0.1, finish - float(mine[4]))]
+		else:
+			line = "YOU: %s, %.1f m below the winner" % [place, maxf(0.1, float(top[4]) - float(mine[4]))]
+		if match_over:
+			line += "  ·  %d of %d round wins" % [int(mine[7]), wins_needed]
+		return line
 
 	## The podium: the top three on stone steps, everyone else in a list.
 	func _results(g: Node, k: float) -> void:
@@ -273,11 +336,26 @@ class Canvas extends Control:
 		var a := clampf(age * 3.0, 0.0, 1.0)
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.03, 0.02, 0.06, 0.86 * a))
 		var cx := size.x * 0.5
-		var title := "MATCH WINNER" if g.match_over else "ROUND %d" % int(g.setup.get("round", 1))
-		_text(Vector2(0, 80.0 * k), title, 48.0 * k, UiTheme.ACCENT_2, UiTheme.display_font(), HORIZONTAL_ALIGNMENT_CENTER, size.x, 10)
 		var surv: bool = g.mode() == "survival"
 		var rows: Array = g.results
-		_text(Vector2(0, 116.0 * k), why_won(rows, surv), 18.0 * k, Color(1, 1, 1, 0.85 * a), null, HORIZONTAL_ALIGNMENT_CENTER, size.x)
+		var round_no := int(g.setup.get("round", 1))
+		var win_id := int(rows[0][0])
+		var winner: String = g.shown_name(win_id, str(rows[0][1]))
+		var you_won := winner == "YOU"
+		var title := ""
+		if you_won:
+			title = "YOU WIN THE MATCH!" if g.match_over else "YOU WIN ROUND %d!" % round_no
+		else:
+			title = ("%s WINS THE MATCH" if g.match_over else "%s WINS ROUND " + str(round_no)) % winner.to_upper()
+		if you_won:
+			_confetti(age, k)
+		var pulse := 1.0 + (0.12 * maxf(0.0, 1.0 - age * 2.5) if you_won else 0.0)
+		_text(Vector2(0, 84.0 * k), title, 52.0 * k * pulse, StackArt.GOLD if you_won else UiTheme.ACCENT_2, UiTheme.display_font(), HORIZONTAL_ALIGNMENT_CENTER, size.x, 12)
+		_text(Vector2(0, 120.0 * k), why_won(rows, surv, winner), 18.0 * k, Color(1, 1, 1, 0.85 * a), null, HORIZONTAL_ALIGNMENT_CENTER, size.x)
+		if g.locals.size() == 1:
+			var close := how_close(rows, surv, g.locals[0].id, g.finish_height(), int(g.setup.get("wins", 3)), g.match_over)
+			if close != "":
+				_plated(0, size.x, 156.0 * k, close, 22.0 * k, Color("#ffd9a8"), UiTheme.display_font(), Color(1, 0.85, 0.6, 0.4), a)
 		var step_h := [150.0, 105.0, 70.0]
 		var order := [1, 0, 2]
 		var sw := 190.0 * k
@@ -295,7 +373,7 @@ class Canvas extends Control:
 			StackArt.plinth(self, step.position, sw, 26.0 * k, h, col)
 			_text(Vector2(x, base_y - h + 44.0 * k), str(i + 1), 40.0 * k, Color.WHITE, UiTheme.display_font(), HORIZONTAL_ALIGNMENT_CENTER, sw, 8)
 			var name_y := base_y - h - 46.0 * k
-			_text(Vector2(x, name_y), str(row[1]), 22.0 * k, col.lightened(0.3), UiTheme.display_font(), HORIZONTAL_ALIGNMENT_CENTER, sw)
+			_text(Vector2(x, name_y), g.shown_name(int(row[0]), str(row[1])), 22.0 * k, col.lightened(0.3), UiTheme.display_font(), HORIZONTAL_ALIGNMENT_CENTER, sw)
 			var stat := ("♥".repeat(int(row[5])) + "  %.1f m" % float(row[4])) if surv else ("%.1f m" % float(row[4]))
 			if bool(row[8]):
 				stat = "RIBBON  " + stat
@@ -309,7 +387,7 @@ class Canvas extends Control:
 		for i in range(3, rows.size()):
 			var row: Array = rows[i]
 			var col: Color = Player.COLORS[clampi(int(row[2]), 0, 7)]
-			_text(Vector2(cx - 220.0 * k, y), "%d.  %s" % [i + 1, str(row[1])], 17.0 * k, col.lightened(0.2))
+			_text(Vector2(cx - 220.0 * k, y), "%d.  %s" % [i + 1, g.shown_name(int(row[0]), str(row[1]))], 17.0 * k, col.lightened(0.2))
 			_text(Vector2(cx + 40.0 * k, y), "%.1f m  ·  %d pieces  ·  %d wins" % [float(row[4]), int(row[6]), int(row[7])], 15.0 * k, UiTheme.MUTED)
 			y += 24.0 * k
 		var foot := "Next round in %d" % ceili(g.phase_left)
@@ -319,3 +397,24 @@ class Canvas extends Control:
 			if g.party_host_back():
 				foot = "Rematch in %d  ·  ENTER / A: rematch now  ·  ESC / B: back to the party" % ceili(g.phase_left)
 		_text(Vector2(0, size.y - 70.0 * k), foot, 17.0 * k, Color(1, 1, 1, 0.8), null, HORIZONTAL_ALIGNMENT_CENTER, size.x)
+
+	## Gold and colour flakes falling over the results when you won.
+	func _confetti(age: float, k: float) -> void:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 5
+		for i in range(90):
+			var x0 := rng.randf() * size.x
+			var speed := rng.randf_range(90.0, 220.0) * k
+			var delay := rng.randf_range(0.0, 1.2)
+			var t := age - delay
+			if t < 0.0:
+				continue
+			var y := -20.0 + t * speed
+			if y > size.y + 20.0:
+				continue
+			var x := x0 + sin(t * rng.randf_range(1.5, 3.5) + i) * 24.0 * k
+			var c: Color = [StackArt.GOLD, Color("#ff7a90"), Color("#7ae0ff"), Color("#b6ff7a"), Color.WHITE][i % 5]
+			var sz := rng.randf_range(5.0, 10.0) * k
+			draw_set_transform(Vector2(x, y), t * rng.randf_range(2.0, 6.0), Vector2.ONE)
+			draw_rect(Rect2(-sz * 0.5, -sz * 0.25, sz, sz * 0.5), Color(c, clampf(3.0 - t * 0.4, 0.0, 1.0)))
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)

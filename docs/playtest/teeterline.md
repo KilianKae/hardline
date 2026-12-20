@@ -235,3 +235,22 @@ Brief: `docs/playtest/ROUND3.md`. Main (a1086cb, PROTOCOL 16) merged in first.
   wins (How to Play and the README say so).
   - The models: easy bots finish in 84-98 s and novices in 90-118 s, so a slow table now ends a
     little sooner and is ranked by height.
+
+# Round 4 (audit 3, main ba033d4)
+
+Done (cut short by the usage limit):
+- The survival countdown rule is two short lines on solid plates, shrunk to fit the pane (it used to run off the left edge).
+- The key hint shows only until you have moved twice and turned once, never after round 1 starts, on a plate above the bottom bar.
+- Hexes are explained. The first time you hold each kind, a line says what sending it does. A hex you get names who sent it ("GUST FROM GABLE!"). The first one you get adds "Rivals earn hexes with clean drops, and so do you". A collapse within 12 s of a hex is blamed on it ("GUST HEX KNOCKED BLOCKS OFF", or "-1 ♥ the BLOAT hex did it"). Sending one shows "SENT X → NAME".
+- Something happens within 10 s: meters start each round at `OPENING_CHARGE` = 3 pips. Before: the first hex reached the player at 19-23 s. After: HEX READY at about 4 s, and bots' first hexes at 10-12 s (3 easy-bot seeds).
+- YOU: own pane, feed ("Gable hexed YOU: GUST"), podium and why-won line. Results title "YOU WIN ROUND n!" / "YOU WIN THE MATCH!" in gold with confetti and the win sound. A loss says how close: "YOU: 2ND, 1.4 m short of the ribbon", "the last tower to fall", round wins so far.
+- Race place tab under the hex meter ("1ST of 4").
+- Callouts, feed, bottom bar, FINISH label and HOLD banner all sit on solid dark plates.
+- Four skies (DUSK, DAWN, NOON, NIGHT), picked from the round's deal, so the first look differs between launches. The menu backdrop is random too.
+- Evidence: test-output/r4noon_1..9.png (NOON, the brightest sky).
+
+Not done:
+- A NIGHT screenshot pass, and a re-shot after the last layout fixes (place tab, hint position, smaller explaining lines, FINISH plate).
+- The "how close" line after a loss has not been seen on screen.
+- The feel and first-30 tests were not re-run.
+- Fast `--fixed-fps` headless quits report leaked AudioStreamWAV playbacks. Real-time runs are clean, and the leak comes from Audio (shared), not Teeterline.

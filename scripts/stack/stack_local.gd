@@ -29,6 +29,18 @@ var _repeat_in := 0.0
 var _prev := {}
 # HUD state.
 var bigs: Array = []
+## Key hint: shown until this player has moved twice and turned once, and
+## never after the first round has started.
+var moves := 0
+var turns := 0
+var hint_done := false
+## The last hex that hit this tower (for "why did it fall") and which hexes
+## this player has been told about, got and sent (explained once each).
+var hex_kind := -1
+var hex_t := -100.0
+var hex_blamed := true
+var told_got := false
+var told_kinds := {}
 var hex_flash := 0.0
 
 func _init(p_slot := 0, p_device := "") -> void:
@@ -124,7 +136,8 @@ static func device_help(dev: String) -> String:
 		return "← → move · ↑ turn · . back · ↓ drop · ENTER hex"
 	return "A D / ← → move · W / ↑ turn · Q / . back · S / ↓ drop · E / ENTER hex"
 
-func big(text: String, col: Color, t: float, life := 1.6) -> void:
-	bigs.append([text, col, t, life])
+## `small`: an explaining line, drawn at two thirds the size.
+func big(text: String, col: Color, t: float, life := 1.6, small := false) -> void:
+	bigs.append([text, col, t, life, small])
 	if bigs.size() > 3:
 		bigs.pop_front()
