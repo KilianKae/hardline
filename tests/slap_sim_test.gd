@@ -19,6 +19,7 @@ func _initialize() -> void:
 	_window()
 	_sudden_death()
 	_hidden_cards()
+	_left_alone()
 	var games := 12
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--games="):
@@ -349,6 +350,37 @@ func _sudden_death() -> void:
 	run(s, SlapServer.CUT_EVERY + 0.1)
 	check(s.out[low], "the lowest stack is cut")
 	check(int(last(Proto.SL_BURN)[4]) == SlapServer.Burn.CUT, "a cut burns that stack under the pile")
+	# Two left: the next timer starts the final slap instead of a cut.
+	for st: int in s._alive_seats():
+		for j in range(60):
+			(s.hands[st] as Array).append(card(1 + (j * 5 + st) % 13, j % 4))
+	run(s, SlapServer.CUT_EVERY + 0.1)
+	check(s.phase == SlapServer.Phase.FINAL, "two left: the final slap, not a cut")
+	check(s._alive_seats().size() == 2, "the final slap cuts nobody")
+	var slapper := -1
+	s.next_flip = t  # the test table holds flips until told
+	for i in range(600):
+		run(s, 1.0 / 60.0)
+		if s.flip_no > 0 and int(s.flip_hit.get(s.flip_no, 0)) != 0 and s.window_end < 0.0:
+			slapper = int(s.seats[s._alive_seats()[1]])
+			s.slap(slapper, s.flip_no, t)
+			break
+	check(slapper > 0, "a pattern came up in the final slap")
+	run(s, 0.6)
+	check(s.phase == SlapServer.Phase.RESULTS, "the final pile ends the game")
+	check(int(s.places[seat_of(s, slapper)]) == 1, "whoever takes the final pile wins")
+
+func _left_alone() -> void:
+	# The only other player leaves: the game ends, and no rematch of one.
+	var s := table(["local", "remote:0.05"])
+	var hands := {1: [card(2), card(3)], 2: [card(4), card(5)]}
+	start(s, hands)
+	s.remove_player(2)
+	check(s.phase == SlapServer.Phase.RESULTS, "the last opponent leaving ends the game")
+	check(int(s.places[seat_of(s, 1)]) == 1, "the one left wins")
+	run(s, SlapServer.RESULTS + 0.2)
+	check(s.phase == SlapServer.Phase.LOBBY, "alone after results: back to the lobby, no game of one")
+	check(s.full_state(1).has("results"), "a welcome carries the podium field")
 
 func _hidden_cards() -> void:
 	# Nothing a peer receives carries a face-down card's value.
@@ -372,15 +404,23 @@ func _bot_games(per_size: int) -> void:
 		var contested := 0
 		var flips := 0
 		var ended_by_cut := 0
+		var finals := 0
+		var final_time := 0.0
 		for g in range(per_size):
 			var kinds: Array = []
 			for i in range(n):
 				kinds.append("bot")
 			var s := table(kinds, {"skill": 3, "seed": 1000 + g * 37 + n})
 			var limit := 900.0
+			var final_from := -1.0
 			while s.stats.games < 1 and t < 100.0 + limit:
 				t += 1.0 / 30.0
 				s.tick(1.0 / 30.0)
+				if s.phase == SlapServer.Phase.FINAL and final_from < 0.0:
+					final_from = t
+			if final_from >= 0.0:
+				finals += 1
+				final_time += t - final_from
 			check(s.stats.games == 1, "%d bots: the game ended (%.0f s)" % [n, t - 100.0])
 			lengths.append(s.last_game_time)
 			longest = maxf(longest, s.last_game_time)
@@ -396,7 +436,7 @@ func _bot_games(per_size: int) -> void:
 		for x: float in lengths:
 			mean += x
 		mean /= lengths.size()
-		print("[slap-test] %d bots x%d: mean %.0f s, median %.0f s, range %.0f-%.0f s; per game %.0f flips, %.1f takes (%.0f%% contested), %.1f wrong, %.1f cuts; %d/%d reached a cut" % [
+		print("[slap-test] %d bots x%d: mean %.0f s, median %.0f s, range %.0f-%.0f s; per game %.0f flips, %.1f takes (%.0f%% contested), %.1f wrong, %.1f cuts; %d/%d reached a cut; %d final slaps, %.1f s long on average" % [
 			n, per_size, mean, lengths[lengths.size() / 2], lengths[0], longest, flips / float(per_size), takes / float(per_size),
-			100.0 * contested / maxf(1.0, takes), wrong / float(per_size), cuts / float(per_size), ended_by_cut, per_size])
+			100.0 * contested / maxf(1.0, takes), wrong / float(per_size), cuts / float(per_size), ended_by_cut, per_size, finals, final_time / maxf(1.0, finals)])
 		check(longest <= 6.5 * 60.0, "%d bots: a game ran %.0f s" % [n, longest])
