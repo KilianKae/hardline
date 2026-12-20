@@ -14,6 +14,8 @@ const KERB := {"meadow": Color("#e8443a"), "desert": Color("#d9a441"), "snow": C
 const CARS := [Color("#ff5a4a"), Color("#3ae0d8"), Color("#ffc93a"), Color("#b06cff")]
 ## Seconds a circuit stays before the next one (its pack does about two laps).
 const SHOW_TIME := 9.0
+## Height of the caption strip above the circuit.
+const CAPTION_H := 24.0
 
 var game := {}
 var color := Color.WHITE
@@ -25,7 +27,8 @@ var _next: RaceTrack
 var _task := -1
 var _seed := 0
 var _mutex := Mutex.new()
-var _daily := true
+var _daily := false
+var _next_daily := false
 var _track_count := 0
 var _font: Font
 
@@ -37,8 +40,9 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	clip_contents = true
 	_font = UiTheme.display_font()
-	# Today's daily circuit first (what the Daily Track button drives), then random ones.
-	_seed = hash(TrackDefs.daily_id()) & 0x7fffffff
+	# A fresh circuit first, different every launch; today's daily (what
+	# the Daily Track button drives) second; then more fresh ones.
+	_seed = 1 + randi() % 99999
 	_prefetch()
 
 func _exit_tree() -> void:
@@ -49,7 +53,8 @@ func _exit_tree() -> void:
 func _prefetch() -> void:
 	if _task >= 0:
 		return
-	var s := _seed
+	_next_daily = _track_count == 1
+	var s := (hash(TrackDefs.daily_id()) & 0x7fffffff) if _next_daily else _seed
 	_task = WorkerThreadPool.add_task(func() -> void:
 		var t := TrackDefs.generate(s, "random:%d" % s)
 		_mutex.lock()
@@ -74,11 +79,12 @@ func _process(delta: float) -> void:
 		_track = ready
 		_next = null
 		_mutex.unlock()
-		_daily = _shown < 0.0 or _track_count == 0
+		_daily = _next_daily
 		_track_count += 1
 		_shown = 0.0
 		_t = 0.0
-		_seed = (_seed * 1103515245 + 12345) & 0x7fffffff
+		if not _daily:
+			_seed = 1 + ((_seed * 1103515245 + 12345) & 0x7fffffff) % 99999
 		_prefetch()
 	queue_redraw()
 
@@ -91,8 +97,10 @@ func _draw() -> void:
 	var ground: Color = GROUND.get(t.theme, Color("#2e5a32"))
 	draw_rect(Rect2(Vector2.ZERO, s), ground)
 	var b := t.bounds.grow(-t.hw - t.runoff - 200.0)
-	var k := minf((s.x - 20.0) / b.size.x, (s.y - 14.0) / b.size.y)
-	var off := s * 0.5 - b.get_center() * k
+	# The caption has its own strip at the top: the circuit fits below it.
+	var top := CAPTION_H
+	var k := minf((s.x - 20.0) / b.size.x, (s.y - top - 12.0) / b.size.y)
+	var off := Vector2(s.x * 0.5, top + (s.y - top) * 0.5) - b.get_center() * k
 	var pts := PackedVector2Array()
 	for i in range(0, t.count, 3):
 		pts.append(t.pts[i] * k + off)
@@ -124,4 +132,7 @@ func _draw() -> void:
 		draw_rect(Rect2(-5.5, -3.5, 11, 7), CARS[i])
 		draw_rect(Rect2(1, -2.5, 3, 5), Color(0.1, 0.12, 0.16))
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	draw_string(_font, Vector2(10, 18), "TODAY'S DAILY TRACK" if _daily else "FRESH CIRCUIT", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.8))
+	var cap := "TODAY'S DAILY TRACK" if _daily else "FRESH CIRCUIT"
+	var cw := _font.get_string_size(cap, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+	draw_rect(Rect2(4, 4, cw + 14, CAPTION_H - 6), Color(0.02, 0.03, 0.05, 0.85))
+	draw_string(_font, Vector2(11, 18), cap, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.92))

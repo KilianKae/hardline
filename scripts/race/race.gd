@@ -61,6 +61,11 @@ var _ladder_done := false
 ## Time to first fun (logged once): scene open, lights out, first mini-turbo.
 var _opened_ms := 0
 var _go_logged := false
+## When the lights went out, and whether your first bump was logged.
+var _go_ms := 0
+var _bump_logged := false
+var _take_logged := false
+var _grid_place := 0
 var _first_turbo_logged := false
 var _soak_in := 60.0
 ## Paint jobs unlocked when the race opened (new ones are announced).
@@ -568,6 +573,12 @@ func _local_checks(delta: float) -> void:
 		if car == null or not car.visible or not racing_now() or car.finished:
 			continue
 		lv.lap_clock += delta
+		if lv.slot == 0 and not _take_logged and car.place > 0:
+			if _grid_place == 0:
+				_grid_place = car.place
+			elif car.place < _grid_place:
+				_take_logged = true
+				print("[race] timing: first place gained (%d -> %d) %.1f s after lights out" % [_grid_place, car.place, (Time.get_ticks_msec() - _go_ms) / 1000.0])
 		var against := track.tangent_at(car.tracker.s).dot(car.st.vel) < -60.0
 		lv.wrong_way = lv.wrong_way + delta if against else maxf(0.0, lv.wrong_way - delta * 2.0)
 		if lv.wrong_way > 1.0 and not lv.wrong_shown:
@@ -739,6 +750,7 @@ func _on_flow(p: int, left: float) -> void:
 			if not _go_logged:
 				_go_logged = true
 				print("[race] timing: lights out %.1f s after the scene opened" % ((Time.get_ticks_msec() - _opened_ms) / 1000.0))
+				_go_ms = Time.get_ticks_msec()
 			Audio.flat("race_beep_go", -2.0)
 			hud.go()
 			for lv: RaceLocal in locals:
@@ -829,12 +841,18 @@ func _on_finish(id: int, place: int, time: float, best: float) -> void:
 	car.finish_time = time
 	_finishes_seen += 1
 	fx.confetti(car.position)
-	hud.feed("%s finished %s" % [car.pname, RaceHud.ordinal(place)], car.color)
+	hud.feed("%s finished %s" % [hud.who(id, car.pname), RaceHud.ordinal(place)], car.color)
 	var lv := local_of(car)
 	if lv != null:
 		lv.finish = time
 		lv.place = place
-		Audio.flat("race_finish" if place <= 3 else "race_finish_lose", -2.0)
+		# 1st gets the long fanfare and cheer: the moment you win.
+		var sound := "race_win" if place == 1 and mode != "trial" else ("race_finish" if place <= 3 else "race_finish_lose")
+		Audio.flat(sound, -2.0)
+		if place == 1 and mode != "trial":
+			_trauma(car, 0.35)
+			fx.confetti(car.position + Vector2(60, 0))
+			fx.confetti(car.position - Vector2(60, 0))
 		hud.finished(lv, place, time)
 		if lv.slot == 0:
 			_ladder_result(place == 1)
@@ -895,7 +913,7 @@ func _on_spin(victim: int, by: int, kind: int) -> void:
 		_trauma(car, 0.8)
 	if who != null and who != car:
 		var what := "rocketed" if kind == RaceItems.SPIN_ROCKET else "oiled"
-		hud.feed("%s %s %s" % [who.pname, what, car.pname], who.color)
+		hud.feed("%s %s %s" % [hud.who(who.id, who.pname), what, hud.who(car.id, car.pname)], who.color)
 		var lv := local_of(who)
 		if lv != null:
 			hud.big_for(lv, "GOTCHA!", UiTheme.ACCENT_2)
@@ -915,7 +933,7 @@ func _on_out(id: int, value: int) -> void:
 	car.flags |= RaceCar.F_OUT
 	car.ghost_time = 9999.0
 	Audio.flat("race_knockout", -3.0)
-	hud.feed("%s is knocked out (%s)" % [car.pname, RaceHud.ordinal(value)], UiTheme.ACCENT)
+	hud.feed("%s %s knocked out (%s)" % [hud.who(id, car.pname), "are" if hud.who(id, car.pname) == "YOU" else "is", RaceHud.ordinal(value)], UiTheme.ACCENT)
 	var lv := local_of(car)
 	if lv != null:
 		hud.big_for(lv, "KNOCKED OUT", UiTheme.ACCENT)
@@ -951,10 +969,19 @@ func _ladder_result(won: bool) -> void:
 	var was := SkillLadder.quick_skill(LADDER_ID)
 	var now := SkillLadder.report(LADDER_ID, won)
 	print("[race] ladder: %s, level %d -> %d" % ["won" if won else "lost", was, now])
+	var next := SkillLadder.label(LADDER_ID)
+	if now > was:
+		hud.ladder_text = "You beat them: %s next race" % next
+	elif now < was:
+		hud.ladder_text = "Next race: %s" % next
+	elif won:
+		hud.ladder_text = "You beat %s, the toughest field" % next
+	else:
+		hud.ladder_text = "Next race: %s again. Win one to step up" % next
 	if now != was:
 		for b: RaceBot in bots.values():
 			b.skill = now
-		hud.feed("Next race: %s" % SkillLadder.label(LADDER_ID), UiTheme.ACCENT_2)
+		hud.feed("Next race: %s" % next, UiTheme.ACCENT_2)
 
 func leave_race() -> void:
 	if Party.leave_game():
@@ -1033,6 +1060,9 @@ func fx_wall(car: RaceCar, impact: float) -> void:
 
 func fx_bump(car: RaceCar, other: RaceCar, impact: float) -> void:
 	var mid := (car.position + other.position) * 0.5
+	if _go_ms > 0 and not _bump_logged and (car.local_slot == 0 or other.local_slot == 0):
+		_bump_logged = true
+		print("[race] timing: first bump %.1f s after lights out" % ((Time.get_ticks_msec() - _go_ms) / 1000.0))
 	Audio.at("race_bump", mid, clampf(-12.0 + impact / 40.0, -12.0, 0.0))
 	fx.burst(mid, 6, 200.0, 0.25, 2.5, Color(1, 1, 1, 0.9))
 	_trauma(car, clampf(impact / 800.0, 0.05, 0.4))

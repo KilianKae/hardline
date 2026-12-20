@@ -209,6 +209,12 @@ static func build(id: String) -> RaceTrack:
 ## Generated circuits are a little wider than the hand-made ones (92):
 ## nobody has learned them, so they forgive a late turn-in more.
 const GEN_HW := 104.0
+## Bump when generate() lays out a given seed differently: bests and ghosts
+## saved on random/daily ids then belong to another road (RaceRecords).
+const GEN_VERSION := 2
+
+static func generated(id: String) -> bool:
+	return id.begins_with("random:") or id.begins_with("daily:")
 
 static func generate(seed: int, id: String) -> RaceTrack:
 	var themes := ["meadow", "desert", "snow", "night", "harbor", "volcano"]
@@ -221,13 +227,17 @@ static func generate(seed: int, id: String) -> RaceTrack:
 		var c := Vector2(rx + 500.0, ry + 500.0)
 		var pts: Array = []
 		var phase := rng.randf() * TAU
-		# Three kinds of layout, so random circuits are not all potatoes:
+		# Four kinds of layout, so random circuits are not all potatoes:
 		# a wobbly ring; a ring with two or three deep bays (S-bends and
-		# kinks); a ring with a peninsula or two (hairpins at the tip).
-		var style := rng.randi() % 3
+		# kinks); a ring with a peninsula or two (hairpins at the tip); a
+		# lopsided figure eight over its own bridge.
+		var style := rng.randi() % 4
 		var ks: Array = []
 		var angs: Array = []
-		for i in range(n):
+		if style == 3:
+			n = rng.randi_range(14, 18)
+			pts = _wobbly_eight(rng, n)
+		for i in range(n if style != 3 else 0):
 			angs.append(phase + TAU * (float(i) + rng.randf_range(-0.25, 0.25)) / n)
 			match style:
 				0:
@@ -252,7 +262,7 @@ static func generate(seed: int, id: String) -> RaceTrack:
 				angs[(at + 1) % n] = lerpf(float(angs[(at + 1) % n]), float(angs[at]) + (TAU if at == n - 1 else 0.0), 0.3)
 				angs[(at - 1 + n) % n] = lerpf(float(angs[(at - 1 + n) % n]), float(angs[at]) - (TAU if at == 0 else 0.0), 0.3)
 				at = (at + n / 2) % n
-		for i in range(n):
+		for i in range(n if style != 3 else 0):
 			pts.append([c.x + cos(angs[i]) * rx * ks[i], c.y + sin(angs[i]) * ry * ks[i]])
 		# Ease corners tighter than the barriers allow (they would fold the
 		# inner wall) by pulling the nearest control points towards their
@@ -281,7 +291,10 @@ static func generate(seed: int, id: String) -> RaceTrack:
 			continue
 		var theme: String = themes[rng.randi() % themes.size()]
 		var features: Array = []
-		features.append({"kind": "items", "at": 0.2 + rng.randf() * 0.08, "count": 4})
+		# On an eight the road crosses itself near 1/4 and 3/4 of the lap:
+		# items and pads stay clear of both.
+		var item_at := 0.1 if style == 3 else 0.2
+		features.append({"kind": "items", "at": item_at + rng.randf() * 0.08, "count": 4})
 		features.append({"kind": "items", "at": 0.62 + rng.randf() * 0.08, "count": 4})
 		features.append({"kind": "boost", "at": 0.04, "len": 70, "d": 0, "w": 70})
 		features.append({"kind": "boost", "at": 0.45 + rng.randf() * 0.1, "len": 70, "d": rng.randf_range(-30, 30), "w": 70})
@@ -297,6 +310,13 @@ static func generate(seed: int, id: String) -> RaceTrack:
 			"reverse": rng.randf() < 0.5,
 		}
 		var t := RaceTrack.from_def(def, false)
+		if style == 3:
+			var cross := _crossing(t)
+			if cross < 0.0:
+				continue
+			features.append({"kind": "bridge", "at": cross / t.length, "len": 820})
+			t._place_features(features)
+			t._validate()
 		# A jump goes on the straightest stretch of its part of the lap (a car
 		# landing in a bend slides into the barrier).
 		for f: Dictionary in features:
@@ -314,6 +334,41 @@ static func generate(seed: int, id: String) -> RaceTrack:
 	d.id = id
 	d.name = display_name(id)
 	return RaceTrack.from_def(d)
+
+## Control points of a figure eight with uneven lobes, a tilt and a wobble.
+static func _wobbly_eight(rng: RandomNumberGenerator, n: int) -> Array:
+	var half_w := rng.randf_range(1450.0, 1850.0)
+	var half_h := rng.randf_range(600.0, 780.0)
+	var left := rng.randf_range(0.78, 1.0)    # one lobe smaller than the other
+	var tilt := rng.randf_range(-0.22, 0.22)
+	var c := Vector2(2300.0, 1500.0)
+	var out: Array = []
+	var phase := rng.randf_range(-0.12, 0.12)
+	for i in range(n):
+		var t := TAU * (float(i) + phase) / n
+		var den := 1.0 + sin(t) * sin(t)
+		var p := Vector2(cos(t) / den * half_w, sin(t) * cos(t) / den * half_h * 2.6)
+		if p.x < 0.0:
+			p *= left
+		p *= rng.randf_range(0.93, 1.07)
+		p = p.rotated(tilt) + c
+		out.append([p.x, p.y])
+	return out
+
+## Where a figure eight crosses itself (race distance), or -1.
+static func _crossing(t: RaceTrack) -> float:
+	var best := INF
+	var at := -1.0
+	var step := t.length / t.count
+	var far := int(2000.0 / step)
+	for i in range(0, t.count, 2):
+		for j in range(i + far, t.count - far + i, 2):
+			var jj := j % t.count
+			var dd := t.pts[i].distance_squared_to(t.pts[jj])
+			if dd < best:
+				best = dd
+				at = float(i) * step
+	return at if best < 80.0 * 80.0 else -1.0
 
 ## The share of the lap between `from` and `to` whose road, from 300 px
 ## before to 700 px after, turns least.

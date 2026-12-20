@@ -17,9 +17,13 @@ const SKILL_SPEED := [0.74, 0.87, 0.985]
 const SKILL_LINE := [0.55, 0.8, 1.0]
 const SKILL_DRIFT := [false, true, true]
 ## How much a bot ahead of the best human eases off (share of top speed, at
-## 3000 px ahead): easy and normal bots wait for you more than hard ones. A
-## bot behind catches up by at most 4.5 %. Both stop near the end.
+## 3000 px ahead): easy and normal bots wait for you more than hard ones.
+## Both stop near the end.
 const RUBBER_AHEAD := [0.12, 0.07, 0.045]
+## How much a bot behind the best human speeds up (at 3000 px behind): easy
+## bots are slow, so they need the most help to stay in the fight instead of
+## being lapped; they still fall back after RUBBER_RELEASE.
+const RUBBER_BEHIND := [0.2, 0.08, 0.045]
 ## Share of the race after which bots stop easing off: easy bots wait a
 ## little longer, so a newcomer's late push can still pay.
 const RUBBER_RELEASE := [0.9, 0.8, 0.8]
@@ -58,7 +62,7 @@ func update_rubber(leader_gap: float, progress: float) -> void:
 	if progress > float(RUBBER_RELEASE[skill]):
 		rubber = move_toward(rubber, 1.0, 0.01)
 		return
-	var k := 0.045 if leader_gap > 0.0 else float(RUBBER_AHEAD[skill])
+	var k := float(RUBBER_BEHIND[skill]) if leader_gap > 0.0 else float(RUBBER_AHEAD[skill])
 	var want := 1.0 + clampf(leader_gap / 3000.0, -1.0, 1.0) * k
 	rubber = move_toward(rubber, want, 0.004)
 
