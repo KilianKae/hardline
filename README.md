@@ -114,9 +114,10 @@ for every entry of `Games.LIST` (`scripts/app/games.gd`), Hardline first, each w
 vignette drawn from code (`scripts/ui/game_preview.gd`; a game without its own gets a generated one
 in its colour), what you do, how to win and the player count, beside the **PARTY** panel. The grid
 takes as many columns as fit and scrolls; mouse, keyboard and pad (arrows / stick, Enter / A,
-X ready or start, Y friends, Esc / B twice to quit or leave). The card opened last comes back
-focused. Alone, a card opens that game's own menu, whose "back" (to `main.tscn`) lands here again;
-the HARDLINE card opens the shooter's menu (below), whose **◂ ALL GAMES** comes back. Launch flags
+X ready or start, Y friends, Esc / B twice to quit or leave). Coming back from a game or its
+menu focuses that game's card (at launch, the card opened last). Alone, a card opens that game's
+own menu, whose **◂ ALL GAMES** comes back here; the HARDLINE card opens the shooter's menu
+(below), which has the same button. Launch flags
 (`--race`, `--tilt`, ...) and automated runs still open a game's menu or the shooter menu directly.
 
 **The party** (`scripts/net/party.gd`, a child node of the `Net` autoload: `Party.get_party()`):
