@@ -249,8 +249,27 @@ Done (cut short by the usage limit):
 - Four skies (DUSK, DAWN, NOON, NIGHT), picked from the round's deal, so the first look differs between launches. The menu backdrop is random too.
 - Evidence: test-output/r4noon_1..9.png (NOON, the brightest sky).
 
-Not done:
-- A NIGHT screenshot pass, and a re-shot after the last layout fixes (place tab, hint position, smaller explaining lines, FINISH plate).
-- The "how close" line after a loss has not been seen on screen.
-- The feel and first-30 tests were not re-run.
-- Fast `--fixed-fps` headless quits report leaked AudioStreamWAV playbacks. Real-time runs are clean, and the leak comes from Audio (shared), not Teeterline.
+## Round 4, finish (screenshots and tests)
+
+- Night (darkest) and noon (brightest) skies, fresh shots after the layout fixes:
+  - test-output/r4night_2.png: the survival countdown's two plates, which fit.
+  - r4night_4.png: "-1 ♥ slid off" on its plate.
+  - r4noon_1.png: the key hint above the bottom bar.
+  - r4noon_4.png and r4loss_2 (first run): the "1ST/4TH of 4" tab under the meter, and the FINISH plate on both skies.
+  - r4explain_3.png: "HEX READY: RUSH" with "RUSH drops a rival's next 3 pieces fast" under it, then "SENT RUSH → KEYSTONE".
+  - r4explain_8.png: "RUSH FROM KEYSTONE!" with "Rivals earn hexes with clean drops, and so do you".
+- Fixed after the shots: explaining lines overlapped the callout above them. Callouts now stack oldest first, each plate below the last, so the explanation sits under its headline. The first hex's headline stays up as long as its explanation (3.6 s).
+- Loss lines on screen:
+  - Survival, r4night_6.png: "PLINTH WINS ROUND 1" / "YOU: 3RD, 2 towers outlasted you".
+  - Match end, r4loss_2.png (second run): "PLINTH WINS THE MATCH" / "YOU: 3RD, 4.6 m short of the ribbon · 0 of 1 round wins".
+  - Win, from the earlier noon run: "YOU WIN ROUND 1!" with confetti.
+- Tests:
+  - `stack_sim_test`: all passed, including the new opening-charge check.
+  - `stack_first30`: 4.6 s to the first landing untouched (3.9 s in round 3, measured while a windowed run was going), 1.9 s with drop. Both pass.
+  - `stack_feel` race and survival: the same numbers as round 3. The feel test has no hexes, so the opening charge doesn't reach it.
+    - Race: novice 89.9 s, casual 69.9 s, easy bot 98.2 s.
+    - Survival alive: novice 85.6 s, casual 101.8 s, easy bot 117.6 s.
+  - The "Identifier not found: Audio" compile errors at the top of the feel test are an old first pass (SceneTree scripts compile before autoloads). The run itself is fine.
+- Hexes against hard bots: they send their first hexes 4 s into the build (wait 0.3-1.2 s), so a race opens with a burst of 3.
+- Finding, not fixed: **an idle player sometimes beats easy bots in a race.** With no input, each piece lands dead centre, and the narrow tower can reach the ribbon quickly. Over 6 idle-vs-3-easy rounds the idle player won 3: two windowed seed-8 rounds (33.5 s, 50.5 s) and 1 of 4 headless seeds. Easy bots build wide and low (median finish 98 s). This predates round 4. Possible knobs: easy bots' REACT/plan width, or a slight random sideways nudge for an idle spawn.
+- The fast-run audio leak is left to the parent session (shared Audio code).

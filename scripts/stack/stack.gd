@@ -782,7 +782,7 @@ func _on_cursed(from: int, to: int, kind: int) -> void:
 		lv.hex_kind = kind
 		lv.hex_t = hud.now()
 		lv.hex_blamed = false
-		hud.big_for(lv, "%s FROM %s!  %s" % [StackCurses.name_of(kind), name_of(from).to_upper(), StackCurses.BLURBS[kind]], StackCurses.color_of(kind), 2.6)
+		hud.big_for(lv, "%s FROM %s!  %s" % [StackCurses.name_of(kind), name_of(from).to_upper(), StackCurses.BLURBS[kind]], StackCurses.color_of(kind), 2.6 if lv.told_got else 3.6)
 		if not lv.told_got:
 			# The first hex a newcomer gets: where they come from.
 			lv.told_got = true

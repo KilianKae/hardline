@@ -196,21 +196,23 @@ class Canvas extends Control:
 			_text(Vector2(wr.position.x, wr.position.y + 16.0 * s), warn, 14.0 * s, Color("#ffc890"), wf, HORIZONTAL_ALIGNMENT_CENTER, wr.size.x)
 		# Callouts.
 		var now := hud.now()
-		var y := r.position.y + 150.0 * s + 30.0
 		for i in range(lv.bigs.size() - 1, -1, -1):
-			var bg: Array = lv.bigs[i]
-			var age := now - float(bg[2])
-			if age > float(bg[3]):
+			if now - float(lv.bigs[i][2]) > float(lv.bigs[i][3]):
 				lv.bigs.remove_at(i)
-				continue
+		# Oldest first, top down: an explaining line sits under the callout it
+		# explains. `top`: where the next plate may start.
+		var top := r.position.y + 150.0 * s
+		for bg: Array in lv.bigs:
+			var age := now - float(bg[2])
 			var a := clampf(1.0 - (age - float(bg[3]) + 0.4) / 0.4, 0.0, 1.0)
 			var pop := 1.0 + 0.25 * maxf(0.0, 1.0 - age * 6.0)
 			var fs := clampf(r.size.x * 0.055, 18.0, 34.0) * pop * (0.62 if bg.size() > 4 and bool(bg[4]) else 1.0)
 			# On a solid dark plate, in a lighter tint of the hex's colour (pale
 			# FROST was lost on the sky), shrunk to fit the pane.
 			var c: Color = Color(bg[1]).lerp(Color.WHITE, 0.3)
+			var y := top + fs * 0.95
 			var used := _plated(r.position.x, r.size.x, y, str(bg[0]), fs, c, UiTheme.display_font(), Color(c, 0.5), a)
-			y += maxf(used, 16.0) * 1.45
+			top = y + used * 0.35 + 6.0
 		# The key list: only until this player has moved and turned, and never
 		# after the first round has started. Low on the pane, on a plate.
 		if (g.phase == StackServer.Phase.WARMUP or g.phase == StackServer.Phase.COUNTDOWN) and not lv.hint_done \
