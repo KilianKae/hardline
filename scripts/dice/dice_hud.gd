@@ -35,6 +35,12 @@ var _heavy: Font
 var _bold: Font
 
 const PLATE := Vector2(176, 56)
+## How far a far-side plate moves out past the rim (a fraction of its height),
+## so it sits above its cup, not on it. Tune here.
+const PLATE_LIFT := 0.6
+## The dock (picker, your dice) from the last frame: near-side plates step
+## aside from it.
+var _dock_rect := Rect2()
 const GOLD := Color("#ffcf4a")
 const WILD := Color("#5ad2ff")
 const RED := Color("#ff5a4a")
@@ -122,6 +128,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		if _is_accept(event):
 			game.peek()
 			_handled()
+		return
+	if _results_open and Party.active() and ((key != null and key.pressed and not key.echo and key.physical_keycode == KEY_BACKSPACE) \
+			or (btn != null and btn.pressed and btn.button_index == JOY_BUTTON_B)):
+		game.leave_game()  # back to the party view (everyone, from the host)
+		_handled()
 		return
 	if _results_open or game.phase == DiceServer.Phase.WAIT:
 		if _is_accept(event):
@@ -214,7 +225,7 @@ func _pause_items() -> Array:
 	var items := ["RESUME"]
 	if game.server != null and game.phase == DiceServer.Phase.WAIT:
 		items.append("START NOW")
-	items.append("LEAVE TABLE")
+	items.append(Party.leave_label("LEAVE TABLE"))
 	return items
 
 func _pause_pick(i: int) -> void:
@@ -225,7 +236,7 @@ func _pause_pick(i: int) -> void:
 		"START NOW":
 			toggle_pause()
 			game.press_continue()
-		"LEAVE TABLE": game.leave_game()
+		_ when i == _pause_items().size() - 1: game.leave_game()
 
 # --- Frame -------------------------------------------------------------------------------
 
@@ -349,10 +360,23 @@ func _draw_plates() -> void:
 		var is_viewer: bool = id == game.viewer and game.is_local(id)
 		if is_viewer and not game.shown_dice().is_empty() and rv.is_empty():
 			continue
+		var vp := get_viewport_rect().size
+		var tc := _canvas(game.view.camera.unproject_position(Vector3.ZERO))
+		if c.y < tc.y - 20.0:
+			c.y -= PLATE.y * PLATE_LIFT * clampf((tc.y - c.y) / maxf(1.0, tc.y), 0.0, 1.0) * 1.4
 		var r := Rect2(c - PLATE * 0.5, PLATE)
 		# The reveal's camera push must not shove a plate off the screen.
-		var vp := get_viewport_rect().size
 		r.position = r.position.clamp(Vector2(14, 8), vp - PLATE - Vector2(14, 8))
+		# A near-side plate under the picker steps aside (at 8 seats the picker
+		# used to hide two names), or above it when there is no room.
+		if _dock_rect.size.x > 0.0 and r.intersects(_dock_rect.grow(6.0)):
+			if r.get_center().x < _dock_rect.get_center().x:
+				r.position.x = _dock_rect.position.x - PLATE.x - 12.0
+			else:
+				r.position.x = _dock_rect.end.x + 12.0
+			if r.position.x < 14.0 or r.end.x > vp.x - 14.0:
+				r.position.x = clampf(r.position.x, 14.0, vp.x - PLATE.x - 14.0)
+				r.position.y = _dock_rect.position.y - PLATE.y - 8.0
 		var col: Color = s.color
 		var out := bool(s.out)
 		var on_turn: bool = int(game.turn) == id and game.phase == DiceServer.Phase.BID
@@ -489,6 +513,7 @@ func _draw_feed(vp: Vector2) -> void:
 		y += 22.0
 
 func _draw_dock(vp: Vector2) -> void:
+	_dock_rect = Rect2()
 	var mine: PackedInt32Array = game.shown_dice()
 	var me: int = game.my_turn()
 	var cx := vp.x * 0.5
@@ -530,6 +555,7 @@ func _draw_picker(bottom: Vector2, vp: Vector2) -> void:
 	var w := 600.0
 	var h := 122.0
 	var r := Rect2(bottom.x - w * 0.5, bottom.y - h, w, h)
+	_dock_rect = r.grow_individual(0, 34, 0, 0)  # and the hint strip above it
 	var glow := 0.5 + 0.5 * sin(_t * 4.0)
 	_panel(r, Color(0.06, 0.05, 0.04, 0.94), Color(GOLD, 0.5 + 0.4 * glow), 14, 2)
 	_text(r.position + Vector2(16, 20), "YOUR BID", 13, GOLD)
@@ -810,4 +836,9 @@ func _draw_results(vp: Vector2) -> void:
 		_center_text(Vector2(cx, y), "   ".join(rest), 15, Color(1, 1, 1, 0.6))
 	var left := ceili(float(game.phase_left))
 	var foot := ("ENTER / A: rematch now  ·  next match in %d" % left) if game.server != null else ("next match in %d  ·  ENTER / A hides this" % left)
+	if Party.active():
+		# In a party the podium is where the host takes everyone back.
+		var pad := Pad.using_pad
+		var br := Rect2(cx - 160, vp.y - 108, 320, 42)
+		_move_button(br, Party.leave_label("LEAVE TABLE"), "B" if pad else "BKSP", UiTheme.ACCENT_2, true, func() -> void: game.leave_game())
 	_center_text(Vector2(cx, vp.y - 30), foot, 18, Color(GOLD, 0.8 + 0.2 * sin(_t * 3.0)), _bold, 3)

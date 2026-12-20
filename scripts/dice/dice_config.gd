@@ -21,6 +21,13 @@ const PATH := "user://dice.cfg"
 
 static var bots := 5
 static var skill := 1
+## This table came from QUICK GAME (not in a party): the bots play at the
+## SkillLadder level, and a finished match against bots moves the ladder.
+## Never saved.
+static var quick := false
+## When QUICK GAME was pressed (ticks ms; 0 = not from the menu): the game
+## logs how long until your first move and the first reveal.
+static var quick_pressed_ms := 0
 ## Dice each at the start; 0 = auto (5, or 4 at a table of 7-8).
 static var start_dice := 0
 static var wild := false
@@ -33,6 +40,8 @@ static var matches := 0
 static var think := 1.0
 ## Tests: a human model plays the local seat with key presses (-1 = off).
 static var human := -1
+## Tests: hold the podium this many real seconds (0 = the normal 14 s).
+static var podium := 0.0
 ## Pass-the-pad: the names of players 2-6 at this screen (player 1 is the
 ## profile name).
 static var guest_names := PackedStringArray(["", "", "", "", ""])
@@ -72,6 +81,8 @@ static func ensure() -> void:
 			"--dice-matches": matches = maxi(0, value.to_int())
 			"--dice-think": think = clampf(value.to_float(), 0.2, 30.0)
 			"--dice-human": human = clampi(value.to_int(), 0, 2)
+			"--dice-podium": podium = maxf(0.0, value.to_float())
+			"--dice-quick": quick = true  # tests: a QUICK GAME table (SkillLadder bots)
 
 static func wants_launch() -> bool:
 	ensure()
@@ -100,3 +111,8 @@ static func save() -> void:
 	cfg.set_value("dice", "exact", exact)
 	cfg.set_value("dice", "guests", guest_names)
 	cfg.save(PATH)
+
+## The bots' level for the table being set up: the ladder's in a quick game,
+## the chosen one otherwise.
+static func bot_skill() -> int:
+	return SkillLadder.quick_skill("dice") if quick else skill

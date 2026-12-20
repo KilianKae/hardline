@@ -49,7 +49,7 @@ func _ready() -> void:
 		get_tree().quit(0)
 		return
 	# A section a script error cuts short never counts itself done.
-	for section: Callable in [_rules, _timeline, _matches, _forged, _skill, _takeover, _round2, _steam_ids]:
+	for section: Callable in [_rules, _timeline, _matches, _forged, _skill, _takeover, _round2, _steam_ids, _quick_ladder]:
 		var before := _sections
 		section.call()
 		_check(_sections == before + 1, "section %s ran to the end" % section.get_method())
@@ -478,5 +478,29 @@ func _steam_ids() -> void:
 		if (srv.players[id] as DiceServer.Rec).dice == dice_before and id != BIG:
 			heir = id
 	_check(not srv.players.has(BIG) and heir != 0, "a bot sits down with the 64-bit player's dice")
+	DiceConfig.warmup = -1.0
+	_sections += 1
+
+## QUICK GAME tables: the bots play at the SkillLadder level (re-read at each
+## match), and you open the first round. Custom tables keep the chosen skill.
+func _quick_ladder() -> void:
+	SkillLadder.reset_for_tests()
+	DiceConfig.bots = 3
+	DiceConfig.skill = 2
+	DiceConfig.warmup = 0.0
+	DiceConfig.quick = true
+	var srv := DiceServer.new(null, 99, FakeNet.new())
+	srv.add_local(1, "Host")
+	while srv.phase != DiceServer.Phase.BID:
+		srv.tick(0.1)
+	_check(int(srv.rules.skill) == 0, "a first quick game has easy bots (custom skill was hard)")
+	_check(srv.starter == 1 and srv.turn == 1, "you open a quick game's first round")
+	SkillLadder.report("dice", true)
+	srv._start_match()
+	_check(int(srv.rules.skill) == 1, "after a win the next quick match has normal bots")
+	DiceConfig.quick = false
+	var custom := DiceServer.new(null, 98, FakeNet.new())
+	_check(int(custom.rules.skill) == 2, "a custom table keeps the chosen skill")
+	DiceConfig.skill = 1
 	DiceConfig.warmup = -1.0
 	_sections += 1

@@ -173,3 +173,54 @@ SPOT ON at full dice, other resolutions, a start-screen card, and the party flow
   whether players can find the name fields.
 - **Ultrawide:** a seat plate sits close to its cup. It is readable but tight.
 - **Steam lobby:** not tested this round, only LAN and party over loopback.
+
+## Round 3 (2026-12-20)
+
+Brief: `docs/playtest/ROUND3.md`. Main merged at a1086cb (PROTOCOL 16, unchanged by Bluffline).
+
+- **SkillLadder for QUICK GAME.**
+  - Bots start at `SkillLadder.quick_skill("dice")`, re-read at every match, so a rematch picks
+    up a new level.
+  - The level shows on the QUICK GAME button ("EASY BOTS") and in the rules line under it. The
+    podium feed says when it moves.
+  - `SkillLadder.report` runs once a match. Only a quick table counts, with only you against
+    bots: never a custom table, pass the pad, a table someone joined, or a party.
+  - Measured with the sharp human model over 4 matches: easy (won), normal (won), hard (5th),
+    hard (6th), then back to normal.
+  - Rules-test checks: easy first, a win steps up, a custom table keeps its skill.
+- **Ultrawide seat plates (round-2 leftover).**
+  - Far-side plates now sit above their cups instead of on them. The constant is
+    `DiceHud.PLATE_LIFT`.
+  - At 8 seats the bid picker hid the two near-side plates. They now step aside, or above the
+    picker when there is no room.
+  - Checked at 2560×1080 (`test-output/uw_2.png`) and 1280×720 (`test-output/w8_1.png`).
+- **The first 30 seconds.** `tests/dice_first_fun_test.gd` drives the real menus with key
+  presses: start screen, BLUFFLINE card, QUICK GAME, then the human model at the table.
+  - What I changed: a solo warm-up of 1 s (was 2 s), and you open a quick game's first round.
+    Before, a random seat opened, so your first move could wait behind up to 5 bot turns.
+  - Measured: the menu is up 0.1 s after the card. QUICK GAME is pressed at 0.9 s (a 0.8 s
+    reaction). **Your first move is offered 5.0 s after the card** (3.5 s after the table opens:
+    1 s warm-up, then the 2.4 s shake), in all 3 runs. The first reveal came at 10.9, 15.4 and
+    25.4 s, depending on how long the first round goes around the table.
+  - `[dice-first]` logs both moments in every game.
+- **Robustness.**
+  - **Solo, 10 real minutes**, human model on a quick table: 34 rounds, 0 ERROR lines, 0 leaks,
+    0 bad moves.
+  - **LAN**: host plus 3 bots. A joiner left mid-match after 49 s and a bot took their seat, dice
+    and all. A late joiner came in mid-match and took that bot's seat. All three logs show
+    0 ERROR lines and 0 leaks.
+  - Because of the two-process limit, the two joiners were never at the table together.
+- **Party return from the podium.**
+  - The podium now has BACK TO THE PARTY for the host (B / Backspace), and LEAVE THE PARTY for
+    members. The pause menu's last item uses the same label.
+  - `party_test` with the table held on the podium (`--dice-podium=600 --dice-start=1
+    --dice-speed=20`): the match ended, the host left from the podium, and the client came back
+    to the party view. It passed; see `test-output/party_podium_1.png`.
+- **Tests:** `dice_rules_test` 600 checks, all passed.
+
+### Still needs real hands
+
+- Whether the ladder's steps feel right: do people who win once at easy enjoy normal?
+- A couch session with 3-4 people: reading faces, the 40 s clock, the reveal's pace.
+- Pass the pad with a real controller.
+- A Steam lobby.
