@@ -68,7 +68,9 @@ func _ready() -> void:
 		var m := BoxMesh.new()
 		m.size = s.half * 2.0
 		bar.mesh = m
-		bar.material_override = _mat("sweeper", Color(theme.post).lerp(Color("#ff5a4a"), 0.55), 0.35)
+		# Hazard red on every theme: a pusher block in the canyon's post
+		# colour read as part of the track.
+		bar.material_override = _mat("sweeper", Color(theme.post).lerp(Color("#ff4a3a"), 0.85), 0.35)
 		add_child(bar)
 		bar.position = s.pivot
 		_bars.append(bar)

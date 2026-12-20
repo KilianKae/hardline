@@ -400,11 +400,12 @@ func pusher(length: float, w := -1.0, count := 2, omega := 1.9, phase := 0.0, de
 		var ph := phase + PI * k
 		sweepers.append(PushBlock.new(p, Vector3(hw, 0.4, depth * 0.5), right, amp, omega, ph, Basis(right, Vector3.UP, -_dir)))
 
-## A deck tilted sideways (`deg`, + the right side low), no rails: you
+## A deck tilted sideways (`deg`, + the right side low), no rails (not
+## "tilt": Edgeline's SumoArena, a MarbleCourse, has a member of that name): you
 ## roll towards the low edge unless you push against it. It sits a step
 ## below the piece before (the high edge level with it) and the piece
 ## after starts level with its low edge.
-func tilt(length: float, deg: float, w := -1.0) -> void:
+func tilt_deck(length: float, deg: float, w := -1.0) -> void:
 	if w > 0.0:
 		_w = w
 	var ang := deg_to_rad(deg)

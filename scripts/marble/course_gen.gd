@@ -4,7 +4,7 @@ extends RefCounted
 ## shape as CourseDefs.DEFS (a start and a list of track pieces), so a
 ## generated course is built, drawn, raced and checked exactly like a
 ## hand-made one. Same seed and VERSION, same course, on every peer: the
-## host only sends the id ("g2.48213"), each peer builds it.
+## host only sends the id ("g3.48213"), each peer builds it.
 ##
 ## A course is a theme (palette, names and character) and a run of
 ## sections. Every section is one feature (a hazard such as planks or a
@@ -39,7 +39,7 @@ const THEMES := {
 		"first": ["Clover", "Bramble", "Willow", "Honey", "Thistle", "Fern", "Daisy", "Hazel"],
 		"second": ["Steps", "Terraces", "Run", "Hollow", "Glen", "Meander", "Downs", "Rise"],
 		"hazards": [4, 4], "width": [6.0, 7.0], "drop": [2.0, 3.0], "risk": {"cut": 2, "leap": 1},
-		"pool": {"narrows": 3, "tilt": 2, "posts": 1, "plank": 1, "jump": 1, "steps": 1},
+		"pool": {"narrows": 3, "tilt": 2, "pusher": 2, "posts": 1, "plank": 1, "jump": 1, "steps": 1},
 		"easy": {"chute": 3, "ramp": 3, "funnel_s": 1},
 	},
 	"copper": {
@@ -53,14 +53,14 @@ const THEMES := {
 		"first": ["Glacier", "Frost", "Rime", "Polar", "Hoar", "Floe", "Snowcap", "Icefall"],
 		"second": ["Run", "Slide", "Shelf", "Pass", "Sheet", "Couloir", "Crest", "Drift"],
 		"hazards": [4, 5], "width": [6.0, 6.5], "drop": [2.5, 3.5], "risk": {"cut": 1, "leap": 2},
-		"pool": {"ice": 3, "tilt": 2, "jump": 2, "plank": 1, "posts": 1},
+		"pool": {"ice": 3, "tilt": 2, "jump": 2, "sweeper": 2, "plank": 1, "posts": 1},
 		"easy": {"chute": 3, "ramp": 2},
 	},
 	"dusk": {
 		"first": ["Dusk", "Twilight", "Gloam", "Violet", "Umbra", "Nightjar", "Vesper", "Shade"],
 		"second": ["Spires", "Towers", "Walk", "Heights", "Needles", "Ledges", "Reach", "Peaks"],
 		"hazards": [4, 5], "width": [5.5, 6.0], "drop": [2.5, 4.0], "risk": {"cut": 2, "leap": 1},
-		"pool": {"plank": 3, "hops": 1, "sweeper": 1, "pusher": 1, "tilt": 1, "ice": 1, "narrows": 1},
+		"pool": {"plank": 3, "hops": 1, "sweeper": 2, "pusher": 2, "tilt": 1, "ice": 1, "narrows": 1},
 		"easy": {"ramp": 3, "chute": 2, "zigzag": 1},
 	},
 	"canyon": {
@@ -119,12 +119,13 @@ const SWEEP_W := 8.0
 const SWEEP_ARM := 4.4
 const SWEEP_SPIN := [0.7, 0.95]
 const PUSH_LEN := [9.0, 11.0]
-const PUSH_OMEGA := [1.5, 1.9]
-const TILT_LEN := [10.0, 13.0]
-const TILT_DEG := [6.0, 9.0]
-const TILT_W := [5.0, 5.6]
+const PUSH_OMEGA := [2.2, 2.6]
+const PUSH_W := 5.0
+const TILT_LEN := [9.0, 12.0]
+const TILT_DEG := [12.0, 15.0]
+const TILT_W := [4.0, 4.6]
 const JUMP_GAP := [2.3, 2.9]
-const NARROW_W := [2.8, 3.3]
+const NARROW_W := [2.8, 3.2]
 
 static func id_for(seed: int) -> String:
 	return "%s%d.%d" % [PREFIX, VERSION, seed & 0x7fffffff]
@@ -292,7 +293,7 @@ static func _add(g: Dictionary, piece: Array) -> void:
 		"sweeper", "posts", "pusher":
 			if piece.size() > 2 and float(piece[2]) > 0.0:
 				g.w = float(piece[2])
-		"tilt":
+		"tilt_deck":
 			if piece.size() > 3 and float(piece[3]) > 0.0:
 				g.w = float(piece[3])
 
@@ -385,9 +386,8 @@ static func _hazard(g: Dictionary, kind: String) -> void:
 			_add(g, ["funnel", 5.0, bw])
 		"pusher":
 			_checkpoint(g, 3.0)
-			var pw := maxf(5.5, bw)
-			_add(g, ["funnel", 2.0, pw])
-			_add(g, ["pusher", _range(rng, PUSH_LEN), pw, 2, _range(rng, PUSH_OMEGA), rng.randf_range(0.0, TAU)])
+			_add(g, ["funnel", 2.0, PUSH_W])
+			_add(g, ["pusher", _range(rng, PUSH_LEN), PUSH_W, 3, _range(rng, PUSH_OMEGA), rng.randf_range(0.0, TAU)])
 			_add(g, ["flat", 2.0])
 			_add(g, ["funnel", 2.0, bw])
 		"tilt":
@@ -395,8 +395,11 @@ static func _hazard(g: Dictionary, kind: String) -> void:
 			var tw := _range(rng, TILT_W)
 			var deg := _range(rng, TILT_DEG) * (1.0 if rng.randf() < 0.5 else -1.0)
 			_add(g, ["funnel", 3.0, tw])
-			_add(g, ["tilt", _range(rng, TILT_LEN), deg])
-			_add(g, ["flat", 3.0, bw])
+			_add(g, ["tilt_deck", _range(rng, TILT_LEN), deg])
+			# A wide run-out: a masher came off the low side at the end and
+			# ran straight off a narrow flat after it, again and again.
+			_add(g, ["flat", 4.0, maxf(bw, 7.5)])
+			_add(g, ["funnel", 3.0, bw])
 		"posts":
 			_checkpoint(g, 3.0)
 			# Wider than the track, the outer posts in from the edges: a lane
@@ -415,7 +418,10 @@ static func _hazard(g: Dictionary, kind: String) -> void:
 			_add(g, ["kicker", 2.5, 0.5])
 			_add(g, ["gap", _range(rng, JUMP_GAP)])
 			_add(g, ["drop", rng.randf_range(1.0, 1.4)])
-			_add(g, ["flat", 6.0, maxf(6.0, bw)])
+			# A long, wide landing: a masher came down crooked and rolled
+			# off a 6 m pad again and again.
+			_add(g, ["flat", 7.5, maxf(7.5, bw)])
+			_add(g, ["funnel", 3.0, bw])
 		"narrows":
 			_checkpoint(g, 3.0)
 			var nw := _range(rng, NARROW_W)
