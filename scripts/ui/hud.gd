@@ -32,6 +32,10 @@ var _death_head: Label
 var _death_name: Label
 var _death_icon: TextureRect
 var _death_weapon: Label
+var _death_left: Label
+## The death card says SO CLOSE when the killer had this much health and
+## armor left, or less.
+const DEATH_CLOSE := 25
 var _death_bar: ProgressBar
 var _death_timer_label: Label
 var _death_timer := 0.0
@@ -276,6 +280,10 @@ func _build_death() -> void:
 	_death_weapon = UiTheme.bold("", 14, UiTheme.ACCENT_2)
 	weapon_row.add_child(_death_weapon)
 	v.add_child(weapon_row)
+	# How close it was: the killer's health and armor at the kill.
+	_death_left = UiTheme.bold("", 13, UiTheme.MUTED)
+	_death_left.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(_death_left)
 	var gap := Control.new()
 	gap.custom_minimum_size.y = 6
 	v.add_child(gap)
@@ -573,9 +581,26 @@ func show_death(killer: Player, weapon: int) -> void:
 		_death_head.text = "FRAGGED BY"
 		_death_name.text = killer.player_name.to_upper()
 		_death_name.add_theme_color_override("font_color", killer.color.lerp(Color.WHITE, 0.2))
+	_set_death_left(killer)
 	_death.reset_size()
 	_death.modulate.a = 0.0
 	_death.create_tween().tween_property(_death, "modulate:a", 1.0, 0.25).set_delay(0.15)
+
+## "23 HP left" under the weapon (with armor), "SO CLOSE" when the killer
+## was nearly done; hidden for a suicide or a killer out of sight.
+func _set_death_left(killer: Player) -> void:
+	var me: Player = arena.get("local_player")
+	_death_left.visible = killer != null and killer != me and killer.alive and not killer.host_hidden
+	if not _death_left.visible:
+		return
+	var text := "%d HP left" % killer.hp
+	if killer.armor > 0:
+		text += " + %d armor" % killer.armor
+	var close := killer.hp + killer.armor <= DEATH_CLOSE
+	if close:
+		text = "SO CLOSE · " + text
+	_death_left.text = text
+	_death_left.add_theme_color_override("font_color", UiTheme.ACCENT if close else UiTheme.MUTED)
 
 func hide_death() -> void:
 	_death.visible = false
