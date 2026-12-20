@@ -258,7 +258,8 @@ scales with the window (`canvas_items` stretch, `expand` aspect): 1.5x at 1920x1
   (red when low, flashing when empty) and the reserve, a reload bar, the seven weapon slots with
   their keys (ghosted until you carry the gun), the dash meter and your grenades. Gun icons are
   light silhouettes of the pickup sprites (`assets/shaders/hud_icon.gdshader`).
-- **Death card**: who fragged you (in their colour), with what, and a respawn bar.
+- **Death card**: who fragged you (in their colour), with what, how much health and armor they had
+  left ("SO CLOSE" in red at 25 or less), and a respawn bar.
 - **Scoreboard** (Tab): the mode, map and time left, players by score (by team in TDM), your row
   highlighted. **Pause** (Esc): resume, HOW TO PLAY, Steam invite, music/effects/shake sliders,
   leave. The match keeps running behind it.
