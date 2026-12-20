@@ -9,7 +9,10 @@ extends RefCounted
 ##   --golf                 open Puttline instead of Hardline
 ##   --golf-bots=<0..7>     bot golfers (automated runs default to 0)
 ##   --golf-skill=<0..2>    bot skill: easy, normal, hard
-##   --golf-course=<id>     course (pier)
+##   --golf-course=<id>     gen (a new course every match, the default) or pier (classic)
+##   --golf-human=casual|good   play through input events like a person (playtests; see GolfHands)
+##   --golf-hands=keys|mouse    which hands the human model uses
+##   --golf-seed=<n>        the first generated course's seed (tests; later matches roll their own)
 ##   --golf-quick           a quick three-hole match instead of nine
 ##   --golf-hole=<n>        start the match on hole n (1-based; tests)
 ##   --golf-warmup=<sec>    warm-up length (tests)
@@ -18,8 +21,15 @@ const PATH := "user://golf.cfg"
 
 static var bots := 3
 static var skill := 1
-static var course := "pier"
+static var course := "gen"
+static var seed := 0
+static var human := ""
+static var hands := "keys"
 static var quick := false
+## Couch: this screen's players' devices, P1 first (keys_a, then keys_b,
+## keys_c or pad:<n>). Set by the menu's COUCH page or --couch; the game
+## clears it on leaving, so a party launch never inherits one.
+static var couch := PackedStringArray()
 static var start_hole := 0
 static var warmup := -1.0
 static var _loaded := false
@@ -36,7 +46,7 @@ static func ensure() -> void:
 			bots = clampi(int(cfg.get_value("golf", "bots", bots)), 0, 7)
 			skill = clampi(int(cfg.get_value("golf", "skill", skill)), 0, 2)
 			quick = bool(cfg.get_value("golf", "quick", quick))
-			course = str(cfg.get_value("golf", "course", course))
+			course = str(cfg.get_value("golf", "course_pick", course))  # round 1 saved "course" (always pier)
 			if cfg.has_section("records"):
 				for k in cfg.get_section_keys("records"):
 					_records[k] = int(cfg.get_value("records", k))
@@ -50,11 +60,22 @@ static func ensure() -> void:
 			"--golf-bots": bots = clampi(value.to_int(), 0, 7)
 			"--golf-skill": skill = clampi(value.to_int(), 0, 2)
 			"--golf-course": course = value
+			"--golf-seed": seed = maxi(0, value.to_int())
+			"--golf-human": human = value if value != "" else "casual"
+			"--golf-hands": hands = value
 			"--golf-quick": quick = true
 			"--golf-hole": start_hole = maxi(0, value.to_int() - 1)
 			"--golf-warmup": warmup = value.to_float()
-	if not GolfCourses.has(course):
-		course = GolfCourses.ORDER[0]
+			"--couch": couch = value.split(",", false)
+	if course != "gen" and not GolfCourses.has(course):
+		course = "gen"
+
+## The courses the menu offers: [id, label].
+static func course_choices() -> Array:
+	var out: Array = [["gen", "New every match"]]
+	for cid: String in GolfCourses.ORDER:
+		out.append([cid, "Classic: " + str(GolfCourses.course(cid).name)])
+	return out
 
 static func wants_launch() -> bool:
 	ensure()
@@ -67,7 +88,7 @@ static func save() -> void:
 	cfg.set_value("golf", "bots", bots)
 	cfg.set_value("golf", "skill", skill)
 	cfg.set_value("golf", "quick", quick)
-	cfg.set_value("golf", "course", course)
+	cfg.set_value("golf", "course_pick", course)
 	for k: String in _records:
 		cfg.set_value("records", k, _records[k])
 	cfg.save(PATH)

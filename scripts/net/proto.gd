@@ -292,7 +292,7 @@ const G_LOOK := 302    # [color:int]  colour wish (-1 any), right after the welc
 ## rows: [id, pos:Vector2, z:float, state:int, strokes:int, aim:float, power:float, flags:int]
 const G_SNAP := 310    # [seq:int, time:float, hole_time:float, rows:Array]  30 Hz
 const G_FLOW := 311    # [phase:int, left:float, hurried:int]  GolfServer.Phase, its seconds left, clock cut
-const G_SETUP := 312   # [setup:Dictionary]  course, holes, hole no, roster with scorecards
+const G_SETUP := 312   # [setup:Dictionary]  plan (seed, generator version, hole entries), hole no, roster with scorecards
 ## GolfPhysics.Ev at host time `time` (clients play it when their view gets there).
 const G_EVENT := 313   # [kind:int, id:int, arg:int, pos:Vector2, time:float]
 const G_RESULTS := 314 # [rows:Array]  [id, name, color, bot, total, to_par, sunk] in final order

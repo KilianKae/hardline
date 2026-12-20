@@ -17,7 +17,8 @@ var h := 0
 var dist := PackedFloat32Array()
 var cost := PackedFloat32Array()
 
-func _init(hl: GolfHole) -> void:
+## `dry`: water is a wall (the hole judge checks there is a route round it).
+func _init(hl: GolfHole, dry := false) -> void:
 	hole = hl
 	var b := hl.bounds.grow(CELL)
 	origin = b.position
@@ -32,7 +33,7 @@ func _init(hl: GolfHole) -> void:
 			if hl.on_green(p) and _clear(p):
 				c = 1.0
 				if hl.in_water(p):
-					c = WATER_COST
+					c = 0.0 if dry else WATER_COST
 				elif hl.in_sand(p):
 					c = SAND_COST
 			cost[y * w + x] = c

@@ -4,11 +4,17 @@ extends RefCounted
 ## to 8 golfers (bots fill the seats the menu asked for), rolls every ball in
 ## a GolfSim (balls knock each other, so only the host simulates), takes
 ## putts as angle + power, keeps the scorecard and runs the match:
-## WARMUP (practice putts on the first hole, people join) -> INTRO (the
+## WARMUP (practice putts on the practice green, or on hole 1 of a classic
+## course; people join) -> INTRO (the
 ## hole's card, balls on the tee) -> PLAY (everyone putts at once, against
 ## the hole's clock; once more than half are down the clock drops to HURRY)
 ## -> HOLE_OVER (the scorecard) -> ... after the last hole RESULTS (the
 ## podium) -> the next match.
+##
+## The holes come from a GolfPlan: by default a course generated from a
+## fresh seed every match, laid out and judged in the background (the next
+## match's course during the podium). If a hole is not ready yet the warm-up
+## or the scorecard simply waits for it.
 ##
 ## Remote players send G_SHOT once their ball rests (stroke number dedupes
 ## a resend) and G_AIM while aiming so everyone sees their line. The host's
@@ -54,9 +60,10 @@ class Rec:
 var golf: Node
 var sim: GolfSim
 var field: GolfField
-var course_id := "pier"
-var quick := false
-var hole_ids: Array = []
+var plan: GolfPlan
+var next_plan: GolfPlan
+## Warm-up on the practice green (generated courses).
+var practice := false
 var hole_no := 0
 var players := {}
 var bots := {}  # id -> GolfBot
@@ -75,14 +82,35 @@ func _init(g: Node) -> void:
 	golf = g
 	_rng.randomize()
 	GolfConfig.ensure()
-	course_id = GolfConfig.course
-	quick = GolfConfig.quick
-	hole_ids = GolfCourses.hole_ids(course_id, quick)
-	hole_no = clampi(GolfConfig.start_hole, 0, hole_ids.size() - 1)
+	plan = _make_plan(GolfConfig.seed)
+	hole_no = clampi(GolfConfig.start_hole, 0, plan.count - 1)
+	plan.first = hole_no
+	plan.start()
 	if GolfConfig.warmup >= 0.0:
 		left = GolfConfig.warmup
-	_load_hole()
+	if plan.is_generated():
+		practice = true
+		_load(_practice_green())
+	else:
+		_load_hole()
 	sim.open = true
+
+func _make_plan(want_seed := 0) -> GolfPlan:
+	if GolfConfig.course != "gen" and GolfCourses.has(GolfConfig.course):
+		return GolfPlan.classic(GolfConfig.course, GolfConfig.quick)
+	var sd := want_seed if want_seed > 0 else (_rng.randi() & 0x3fffffff) + 1
+	return GolfPlan.generated(sd, GolfConfig.quick)
+
+static func _practice_green() -> GolfHole:
+	var h := GolfCourses.build("first_light")
+	h.name = "Practice Green"
+	return h
+
+## The host is closing: stop laying out courses.
+func close() -> void:
+	plan.stop()
+	if next_plan != null:
+		next_plan.stop()
 
 static func now() -> float:
 	return Net.now()
@@ -91,9 +119,12 @@ func hole() -> GolfHole:
 	return sim.hole
 
 func _load_hole() -> void:
+	practice = false
+	_load(plan.build(hole_no))
+
+func _load(h: GolfHole) -> void:
 	var ids: Array = sim.balls.keys() if sim != null else []
 	var old_slots: Dictionary = sim.slots.duplicate() if sim != null else {}
-	var h := GolfCourses.build(str(hole_ids[hole_no]))
 	sim = GolfSim.new(h)
 	field = GolfField.new(h)
 	# Same tee spots as before, so nobody hops around between holes.
@@ -119,6 +150,17 @@ func add_local(id: int, pname: String) -> void:
 	_join(id, pname, false, true, Settings.color_pref)
 	fill_bots()
 	_send_setup()
+
+## A couch guest at the host's screen (GolfSeat reads their device).
+func add_guest(pname: String) -> int:
+	if humans() >= MAX_PLAYERS:
+		return 0
+	var id := Net.free_bot_id()
+	Net.add_bot(id)
+	_join(id, pname, false, true, -1)
+	fill_bots()
+	_send_setup()
+	return id
 
 func humans() -> int:
 	var n := 0
@@ -157,7 +199,7 @@ func _join(id: int, pname: String, bot: bool, local: bool, color_pref: int, heir
 	rec.local = local
 	rec.color_pref = color_pref
 	rec.heard = now()
-	rec.scores.resize(hole_ids.size())
+	rec.scores.resize(plan.count)
 	rec.scores.fill(-1)
 	if heir != null:
 		rec.scores = heir.scores.duplicate()
@@ -171,7 +213,7 @@ func _join(id: int, pname: String, bot: bool, local: bool, color_pref: int, heir
 	else:
 		# Holes already played count as picked up.
 		for i in range(hole_no if phase != Phase.WARMUP else 0):
-			rec.scores[i] = GolfCourses.build(str(hole_ids[i])).limit + 1
+			rec.scores[i] = plan.limit(i) + 1
 		if phase == Phase.HOLE_OVER and hole_no < rec.scores.size():
 			rec.scores[hole_no] = sim.hole.limit + 1
 	players[id] = rec
@@ -323,6 +365,11 @@ func local_aim(id: int, angle: float, power: float, charging: bool) -> void:
 # --- Tick ----------------------------------------------------------------------------
 
 func tick(dt: float) -> void:
+	for line: String in plan.take_log():
+		print(line)
+	if next_plan != null:
+		for line: String in next_plan.take_log():
+			print(line)
 	_think_bots(dt)
 	sim.step(dt)
 	for ev: Array in sim.drain_events():
@@ -341,7 +388,10 @@ func tick(dt: float) -> void:
 				left = minf(left, WARMUP_SOLO if GolfConfig.warmup < 0.0 else GolfConfig.warmup)
 			left -= dt
 			if left <= 0.0:
-				_new_match()
+				if plan.ready(clampi(GolfConfig.start_hole, 0, plan.count - 1)):
+					_new_match()
+				else:
+					left = 0.0  # hole 1 is still being laid out
 		Phase.INTRO:
 			left -= dt
 			if left <= 0.0:
@@ -368,11 +418,13 @@ func tick(dt: float) -> void:
 		Phase.HOLE_OVER:
 			left -= dt
 			if left <= 0.0:
-				if hole_no + 1 >= hole_ids.size():
+				if hole_no + 1 >= plan.count:
 					_results()
-				else:
+				elif plan.ready(hole_no + 1):
 					hole_no += 1
 					_intro()
+				else:
+					left = 0.0  # the next hole is still being laid out
 		Phase.RESULTS:
 			left -= dt
 			if left <= 0.0:
@@ -414,9 +466,17 @@ func skip() -> void:
 		left = 0.0
 
 func _new_match() -> void:
-	hole_no = clampi(GolfConfig.start_hole, 0, hole_ids.size() - 1) if match_no == 1 else 0
+	if next_plan != null:
+		if not next_plan.ready(0):
+			left = 0.0  # the next course's first hole is still being laid out
+			return
+		plan.stop()
+		plan = next_plan
+		next_plan = null
+		Lan.game_map = plan.title() + (" (quick)" if plan.quick else "")
+	hole_no = clampi(GolfConfig.start_hole, 0, plan.count - 1) if match_no == 1 else 0
 	for r: Rec in players.values():
-		r.scores.resize(hole_ids.size())
+		r.scores.resize(plan.count)
 		r.scores.fill(-1)
 	fill_bots()
 	_intro()
@@ -429,7 +489,7 @@ func _intro() -> void:
 	hurried = false
 	_send_setup()
 	_send_flow()
-	print("[golf-host] hole %d/%d %s (par %d) match %d: %d balls" % [hole_no + 1, hole_ids.size(), sim.hole.name, sim.hole.par, match_no, sim.balls.size()])
+	print("[golf-host] hole %d/%d %s (par %d) match %d: %d balls" % [hole_no + 1, plan.count, sim.hole.name, sim.hole.par, match_no, sim.balls.size()])
 
 func _hole_over() -> void:
 	stats.holes += 1
@@ -458,7 +518,7 @@ func par_played(r: Rec) -> int:
 	var p := 0
 	for i in range(r.scores.size()):
 		if r.scores[i] > 0:
-			p += int(GolfCourses.HOLES[hole_ids[i]].par)
+			p += plan.par(i)
 	return p
 
 func ranking() -> Array:
@@ -472,7 +532,7 @@ func ranking() -> Array:
 func _sunk(r: Rec) -> int:
 	var n := 0
 	for i in range(r.scores.size()):
-		if r.scores[i] > 0 and r.scores[i] <= int(GolfCourses.HOLES[hole_ids[i]].limit):
+		if r.scores[i] > 0 and r.scores[i] <= plan.limit(i):
 			n += 1
 	return n
 
@@ -485,6 +545,9 @@ func _results() -> void:
 	phase = Phase.RESULTS
 	left = RESULTS_TIME
 	match_no += 1
+	# The next match's course, laid out while the podium is up.
+	next_plan = _make_plan()
+	next_plan.start()
 	_send_flow()
 	print("[golf-host] match won by %s (%s)" % [rows[0][1] if not rows.is_empty() else "nobody",
 		", ".join(rows.map(func(r: Array) -> String: return "%s %d" % [r[1], r[4]]))])
@@ -495,7 +558,7 @@ func setup() -> Dictionary:
 	var roster: Array = []
 	for r: Rec in players.values():
 		roster.append([r.id, r.name, r.color, r.bot, r.scores])
-	return {"course": course_id, "quick": quick, "holes": PackedStringArray(hole_ids), "hole": hole_no,
+	return {"plan": plan.to_wire(), "practice": practice, "hole": hole_no,
 		"match": match_no, "roster": roster, "hurried": hurried}
 
 func _send_setup() -> void:

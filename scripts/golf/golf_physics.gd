@@ -135,6 +135,11 @@ class Ball:
 
 ## Launch speed for a putt of `power` (0..1): the speed that rolls
 ## DIST_MIN + power * (DIST_MAX - DIST_MIN) on flat felt.
+## Built up front (static init): the course judge calls this from a worker
+## thread while bots call it here, so it must never be filled lazily.
+static func _static_init() -> void:
+	_build_table()
+
 static func shot_speed(power: float) -> float:
 	if _speed_table.is_empty():
 		_build_table()
