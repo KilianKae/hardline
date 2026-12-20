@@ -78,9 +78,9 @@ func feed(text: String, col: Color) -> void:
 	if _feed.size() > 5:
 		_feed.pop_front()
 
-func big_for(lv: MarbleLocal, text: String, col: Color, life := 1.6) -> void:
+func big_for(lv: MarbleLocal, text: String, col: Color, life := 1.6, scale := 1.0) -> void:
 	if lv != null:
-		lv.big(text, col, now(), life)
+		lv.big(text, col, now(), life, scale)
 
 func go() -> void:
 	_go_at = now()
@@ -215,10 +215,18 @@ class Pane extends Control:
 			# A quarter of a split screen has no room: the overlay shows it
 			# once, on the seam.
 			if sz.y >= 600.0:
+				# On one solid plate (audit 3: white outlined text on a pale
+				# sky was half-transparent and hard to read).
 				var top := maxf(110.0, centre.y - 120.0)
-				_big_text(course.name.to_upper(), Vector2(centre.x, top - 26.0), 26.0, UiTheme.TEXT, 0.9)
+				var name_t := course.name.to_upper()
+				var nw := font.get_string_size(name_t, HORIZONTAL_ALIGNMENT_LEFT, -1, 28).x
+				var bw2 := bold.get_string_size(course.blurb, HORIZONTAL_ALIGNMENT_LEFT, -1, 19).x if course.blurb != "" else 0.0
+				var pw := maxf(nw, bw2) + 44.0
+				var ph := 76.0 if course.blurb != "" else 50.0
+				draw_style_box(UiTheme.box(Color(UiTheme.HUD_PANEL, 0.96), UiTheme.HUD_EDGE, 12, 1), Rect2(centre.x - pw * 0.5, top - 54.0, pw, ph))
+				draw_string(font, Vector2(centre.x - nw * 0.5, top - 18.0), name_t, HORIZONTAL_ALIGNMENT_LEFT, -1, 28, UiTheme.ACCENT_2)
 				if course.blurb != "":
-					_big_text(course.blurb, Vector2(centre.x, top + 4.0), 18.0, UiTheme.TEXT, 0.9)
+					draw_string(bold, Vector2(centre.x - bw2 * 0.5, top + 10.0), course.blurb, HORIZONTAL_ALIGNMENT_LEFT, -1, 19, UiTheme.TEXT)
 		elif t - hud._go_at < GO_TIME:
 			var k := (t - hud._go_at) / GO_TIME
 			_big_text("GO!", centre, 110.0 * (1.0 + k * 0.4), Color("#5ee06a"), 1.0 - k)
@@ -230,8 +238,9 @@ class Pane extends Control:
 			if age > life:
 				continue
 			var a := clampf(minf(age * 6.0, (life - age) * 3.0), 0.0, 1.0)
-			_big_text(str(b[0]), Vector2(sz.x * 0.5, y), 44.0 * (1.0 + maxf(0.0, 0.15 - age) * 2.0), b[1], a)
-			y += 56.0
+			var px := 44.0 * float(b[4]) if b.size() > 4 else 44.0
+			_big_text(str(b[0]), Vector2(sz.x * 0.5, y), px * (1.0 + maxf(0.0, 0.15 - age) * 2.0), b[1], a, true)
+			y += px + 22.0
 		# Bottom: hints.
 		var hint := ""
 		if phase == MarbleServer.Phase.WARMUP:
@@ -250,12 +259,18 @@ class Pane extends Control:
 			draw_style_box(UiTheme.box(UiTheme.HUD_PANEL, UiTheme.HUD_EDGE, 8, 1), rect)
 			draw_string(bold, Vector2(rect.position.x + 14, rect.position.y + 23), hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, UiTheme.TEXT)
 
-	func _big_text(text: String, at: Vector2, px: float, col: Color, alpha: float) -> void:
+	## Big centred text: a thick dark outline, and with `plate` on a solid
+	## dark plate (callouts over the play field, readable on every theme).
+	func _big_text(text: String, at: Vector2, px: float, col: Color, alpha: float, plate := false) -> void:
 		var font := UiTheme.display_font()
 		var s := int(px)
 		var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, s).x
 		var p := at + Vector2(-w * 0.5, s * 0.35)
-		draw_string_outline(font, p, text, HORIZONTAL_ALIGNMENT_LEFT, -1, s, maxi(4, s / 9), Color(0, 0, 0, 0.65 * alpha))
+		if plate:
+			var pad := Vector2(s * 0.45, s * 0.2)
+			draw_style_box(UiTheme.box(Color(UiTheme.HUD_PANEL, 0.94 * alpha), Color(UiTheme.HUD_EDGE, alpha), 10, 1),
+				Rect2(at.x - w * 0.5 - pad.x, at.y - s * 0.5 - pad.y, w + pad.x * 2.0, s + pad.y * 2.0))
+		draw_string_outline(font, p, text, HORIZONTAL_ALIGNMENT_LEFT, -1, s, maxi(5, s / 7), Color(0, 0, 0, 0.92 * alpha))
 		draw_string(font, p, text, HORIZONTAL_ALIGNMENT_LEFT, -1, s, Color(col, alpha))
 
 ## Full screen: standings, feed, results.
@@ -331,10 +346,10 @@ class Overlay extends Control:
 		var y := at.y
 		var h := 26.0 * rows.size() + 12.0 + 20.0
 		draw_style_box(UiTheme.box(UiTheme.HUD_PANEL, UiTheme.HUD_EDGE, 10, 1), Rect2(x, y, w, h))
-		# Rows are in race order; the number on the right is the match so
-		# far, so the two columns say which is which.
+		# Rows are in race order; the number on the right is what that
+		# place earns now (audit 3: match totals beside a race order read oddly).
 		draw_string(bold, Vector2(x + 12, y + 20), "THIS RACE", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, UiTheme.MUTED)
-		var head := "MATCH PTS"
+		var head := "PTS NOW"
 		var hw := bold.get_string_size(head, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
 		draw_string(bold, Vector2(x + w - 14 - hw, y + 20), head, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, UiTheme.MUTED)
 		y += 20.0
@@ -348,7 +363,10 @@ class Overlay extends Control:
 			draw_circle(Vector2(x + 40, y - 5), 7.0, col)
 			var name_col := UiTheme.TEXT if not bool(row[5]) else UiTheme.MUTED
 			draw_string(bold, Vector2(x + 54, y), str(row[1]), HORIZONTAL_ALIGNMENT_LEFT, 120, 15, name_col)
-			var pts := str(row[3])
+			# What this place earns if the race ended now (it runs down
+			# with the order; the match totals are on the results).
+			var p_i := int(row[0]) - 1
+			var pts := "+%d" % (int(MarbleServer.POINTS[p_i]) if p_i < MarbleServer.POINTS.size() else 0)
 			var pw := bold.get_string_size(pts, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
 			draw_string(bold, Vector2(x + w - 14 - pw, y), pts, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, UiTheme.ACCENT_2)
 			y += 26.0
@@ -365,7 +383,9 @@ class Overlay extends Control:
 		var rounds := int(r.setup.get("rounds", 4))
 		var title := "FINAL STANDINGS" if hud._final else "COURSE %d / %d RESULTS" % [round_i, rounds]
 		draw_string(font, rect.position + Vector2(34, 58), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 36, UiTheme.TEXT)
-		draw_string(bold, rect.position + Vector2(36, 86), r.course.name.to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, UiTheme.MUTED)
+		var verdict: Array = r.call("verdict", hud._results, hud._standings, hud._final)
+		var vcol: Color = UiTheme.ACCENT_2 if bool(verdict[1]) else UiTheme.TEXT
+		draw_string(bold, rect.position + Vector2(36, 92), str(verdict[0]), HORIZONTAL_ALIGNMENT_LEFT, w - 70, 22, vcol)
 		var next := "New match in %d" % int(ceil(float(r.phase_left))) if hud._final else "Next course in %d" % int(ceil(float(r.phase_left)))
 		var nw := bold.get_string_size(next, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
 		draw_string(bold, rect.position + Vector2(w - 34 - nw, 58), next, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, UiTheme.ACCENT_2)
@@ -385,9 +405,12 @@ class Overlay extends Control:
 				draw_rect(Rect2(x - 10, y - 22, 500, 30), Color(1, 1, 1, 0.07))
 			draw_string(font, Vector2(x, y), str(row[4]), HORIZONTAL_ALIGNMENT_LEFT, -1, 22, UiTheme.ACCENT_2 if int(row[4]) == 1 else UiTheme.TEXT)
 			draw_circle(Vector2(x + cols[1] + 8, y - 7), 8.0, col)
-			draw_string(bold, Vector2(x + cols[1] + 24, y), str(row[1]) + (" (bot)" if bool(row[3]) else ""), HORIZONTAL_ALIGNMENT_LEFT, 220, 18, UiTheme.TEXT)
-			var tm := "DNF" if bool(row[6]) else MarbleHud.clock(float(row[5]))
-			draw_string(bold, Vector2(x + cols[2], y), tm, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, UiTheme.MUTED if bool(row[6]) else UiTheme.TEXT)
+			var who: String = r.call("display_name", int(row[0]), str(row[1]))
+			draw_string(bold, Vector2(x + cols[1] + 24, y), who + (" (bot)" if bool(row[3]) else ""), HORIZONTAL_ALIGNMENT_LEFT, 220, 18, UiTheme.TEXT)
+			# A bot still rolling at the end: its projected time (row[10]).
+			var proj := row.size() > 10 and bool(row[10])
+			var tm := "DNF" if bool(row[6]) else ("~" if proj else "") + MarbleHud.clock(float(row[5]))
+			draw_string(bold, Vector2(x + cols[2], y), tm, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, UiTheme.MUTED if bool(row[6]) or proj else UiTheme.TEXT)
 			draw_string(bold, Vector2(x + cols[3], y), "+%d" % int(row[7]), HORIZONTAL_ALIGNMENT_LEFT, -1, 18, UiTheme.ACCENT_2)
 			y += 34.0
 		# Right: the match.
@@ -402,12 +425,13 @@ class Overlay extends Control:
 			var lead := i == 1
 			var px := 26 if lead and hud._final else 18
 			draw_circle(Vector2(x + 8, y - 7), 8.0, col)
-			draw_string(bold if not (lead and hud._final) else font, Vector2(x + 26, y), str(row[1]), HORIZONTAL_ALIGNMENT_LEFT, 220, px, UiTheme.ACCENT_2 if lead else UiTheme.TEXT)
+			draw_string(bold if not (lead and hud._final) else font, Vector2(x + 26, y), str(r.call("display_name", int(row[0]), str(row[1]))), HORIZONTAL_ALIGNMENT_LEFT, 220, px, UiTheme.ACCENT_2 if lead else UiTheme.TEXT)
 			var pts := "%d" % int(row[3])
 			var pw := bold.get_string_size(pts, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x
 			draw_string(bold, Vector2(rect.end.x - 40 - pw, y), pts, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, UiTheme.ACCENT_2 if lead else UiTheme.TEXT)
 			y += 34.0 if not (lead and hud._final) else 42.0
 		if hud._final and not hud._standings.is_empty():
-			var winner := "%s WINS THE MATCH" % str(hud._standings[0][1]).to_upper()
+			var wname: String = r.call("display_name", int(hud._standings[0][0]), str(hud._standings[0][1]))
+			var winner := "YOU WIN THE MATCH!" if wname == "YOU" else "%s WINS THE MATCH" % wname.to_upper()
 			var ww := font.get_string_size(winner, HORIZONTAL_ALIGNMENT_LEFT, -1, 30).x
 			draw_string(font, Vector2(rect.position.x + (w - ww) * 0.5, rect.end.y - 92), winner, HORIZONTAL_ALIGNMENT_LEFT, -1, 30, UiTheme.ACCENT_2)

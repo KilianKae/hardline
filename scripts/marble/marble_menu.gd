@@ -369,9 +369,10 @@ func _build_howto() -> Control:
 		"Push your marble with W A S D, the arrows or the left stick. You push, you don't steer: it keeps rolling, so lean against it early to slow down for planks and corners.",
 		"Slopes speed you up. Banked chutes pull you to the middle, but a fast marble can ride over the rim.",
 		"There are no rails. Roll off an edge and you respawn at the last checkpoint after a moment. A checkpoint arch stands just before every hard bit.",
-		"Every race is a new course (or pick the classic four under Tracks). The countdown names what's on it: planks, sweepers, post forests, ice, jumps.",
+		"Every race is a new course (or pick the classic four under Tracks). The countdown names what's on it: planks, sweepers, pushers, tilted decks, ice, jumps and shortcuts.",
 		"Marbles knock each other with real momentum: hit a rival hard from the side and they go over the edge.",
-		"Sweeper arms turn on some platforms: wait for the gap or get shoved. Ice is slick: pushing barely changes your line there.",
+		"Sweeper arms and pusher blocks sweep right to the edges: slip by behind one or get shoved off. On a tilted deck, lean uphill. Ice is slick: pushing barely changes your line there.",
+		"Shortcut planks cut across a corner's void: shorter, no rails. Going round is always safe.",
 		"Each course pays 10-8-6-5-4-3-2-1 points by place (half if you don't finish). The most points after the last course wins the match.",
 		"Stuck? Hold R (pad Y) to respawn at your checkpoint. Esc pauses (the race goes on).",
 	]:

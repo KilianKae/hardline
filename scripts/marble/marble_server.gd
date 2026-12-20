@@ -29,8 +29,12 @@ const JOIN_EXTEND := 8.0
 const COUNTDOWN_TIME := 3.5
 ## After the winner: the rest get this long to come home.
 const FINISH_GRACE := 14.0
-## Bots get this long once every human is home.
+## Bots get this long once every human is home; any still rolling then
+## are given the time their pace so far projects (shown as "~0:31.4", full
+## points), not a DNF (audit 3: the results read as if every bot crashed).
 const BOT_GRACE := 5.0
+## The slowest pace a projection assumes (m/s).
+const PROJECT_MIN_SPEED := 4.0
 ## A course ends at the latest after its par times this.
 const TIME_LIMIT := 2.5
 const RESULTS_TIME := 8.0
@@ -65,6 +69,8 @@ class Rec:
 	var finished := false
 	var finish_time := 0.0
 	var finish_order := 0
+	## A bot's time and place projected at the end (it was still rolling).
+	var projected := false
 	var place := 0
 	var points := 0
 	var gained := 0
@@ -428,9 +434,11 @@ func _events(r: Rec) -> void:
 func _rank() -> void:
 	var list := racers()
 	list.sort_custom(func(a: Rec, b: Rec) -> bool:
-		if a.finished != b.finished:
-			return a.finished
-		if a.finished:
+		var fa := a.finished or a.projected
+		var fb := b.finished or b.projected
+		if fa != fb:
+			return fa
+		if fa:
 			return a.finish_order < b.finish_order
 		if a.st.cp != b.st.cp:
 			return a.st.cp > b.st.cp
@@ -520,6 +528,7 @@ func _start_countdown() -> void:
 		r.finished = false
 		r.finish_time = 0.0
 		r.finish_order = 0
+		r.projected = false
 		r.place = 0
 		r.gained = 0
 		r.falls = 0
@@ -569,16 +578,18 @@ func _check_end() -> void:
 func _end_course() -> void:
 	if phase != Phase.RACING:
 		return
+	_project_bots()
 	_rank()
 	var list := racers()
 	list.sort_custom(func(a: Rec, b: Rec) -> bool: return a.place < b.place)
 	var rows: Array = []
 	for r: Rec in list:
 		r.gained = POINTS[r.place - 1] if r.place - 1 < POINTS.size() else 0
-		if not r.finished:
+		if not r.finished and not r.projected:
 			r.gained = int(r.gained / 2.0)
 		r.points += r.gained
-		rows.append([r.id, r.name, r.color, r.bot, r.place, r.finish_time if r.finished else 0.0, not r.finished, r.gained, r.points, r.falls])
+		var timed := r.finished or r.projected
+		rows.append([r.id, r.name, r.color, r.bot, r.place, r.finish_time if timed else 0.0, not timed, r.gained, r.points, r.falls, r.projected])
 	var final := round >= rounds
 	var standings := _standings()
 	Net.broadcast([Proto.MB_RESULTS, rows, standings, final])
@@ -587,11 +598,28 @@ func _end_course() -> void:
 	_send_flow()
 	var line := []
 	for rw: Array in rows:
-		line.append("%d.%s%s %s +%d=%d" % [rw[4], rw[1], "(bot)" if rw[3] else "", "DNF" if rw[6] else "%.2f" % rw[5], rw[7], rw[8]])
+		line.append("%d.%s%s %s +%d=%d" % [rw[4], rw[1], "(bot)" if rw[3] else "", "DNF" if rw[6] else ("~%.2f" % rw[5] if rw[10] else "%.2f" % rw[5]), rw[7], rw[8]])
 	print("[marble-host] results %s (%d/%d): %s" % [course_id, round, rounds, ", ".join(line)])
 	if final:
 		stats.matches += 1
 		print("[marble-host] match winner: %s (%d points)" % [standings[0][1], standings[0][3]])
+
+## Bots still rolling at the end: the time their pace so far projects for
+## the rest of the course, in that order after everyone home.
+func _project_bots() -> void:
+	var order := _finishers
+	var rolling: Array = []
+	for r: Rec in racers():
+		if r.bot and not r.finished:
+			var done := course.dist[clampi(r.st.idx, 0, course.dist.size() - 1)]
+			var pace := maxf(PROJECT_MIN_SPEED, done / maxf(1.0, race_time))
+			r.finish_time = maxf(race_time + 0.1, race_time + (course.length() - done) / pace)
+			r.projected = true
+			rolling.append(r)
+	rolling.sort_custom(func(a: Rec, b: Rec) -> bool: return a.finish_time < b.finish_time)
+	for r: Rec in rolling:
+		order += 1
+		r.finish_order = order
 
 func _standings() -> Array:
 	var by: Array = players.values()

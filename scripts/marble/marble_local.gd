@@ -20,6 +20,8 @@ var finish := 0.0
 var finish_place := 0
 var best_new := false
 var bigs: Array = []
+## Teetering at an edge and saved (the "CLOSE ONE!" callout).
+var close := MarbleCloseCall.new()
 var _held := {}
 
 func _init(p_slot := 0, p_device := "") -> void:
@@ -27,6 +29,7 @@ func _init(p_slot := 0, p_device := "") -> void:
 	device = p_device
 
 func reset_course() -> void:
+	close = MarbleCloseCall.new()
 	cp = 0
 	finish = 0.0
 	finish_place = 0
@@ -94,7 +97,7 @@ static func device_help(dev: String) -> String:
 		return "arrows roll · , respawn"
 	return "WASD / arrows / stick roll · R respawn"
 
-func big(text: String, col: Color, t: float, life := 1.6) -> void:
-	bigs.append([text, col, t, life])
+func big(text: String, col: Color, t: float, life := 1.6, scale := 1.0) -> void:
+	bigs.append([text, col, t, life, scale])
 	if bigs.size() > 3:
 		bigs.pop_front()
