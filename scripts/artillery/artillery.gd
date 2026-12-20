@@ -223,6 +223,10 @@ func _update_camera(delta: float) -> void:
 			var fit := minf(vp.x / box.size.x, vp.y / box.size.y)
 			want_z = clampf(fit, z0, z0 * FOLLOW_ZOOM)
 			want = box.get_center()
+			if fit <= z0:
+				# A shot higher than the overview shows: keep the ground (and
+				# every cannon) in view; the shell comes back down into it.
+				want = Vector2(box.get_center().x, base.y)
 	elif _boom_hold > 0.0:
 		want_z = z0 * 1.3
 		want = _last_boom

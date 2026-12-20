@@ -264,7 +264,7 @@ class Canvas extends Control:
 		var w: float = g.wind
 		var cx := sz.x * 0.5
 		var r := Rect2(cx - 150, 14, 300, 60)
-		_panel(r)
+		_panel(r, 0.9)
 		_text("WIND", Vector2(r.position.x + 14, r.position.y + 24), 14, UiTheme.MUTED)
 		var strength := absf(w) / ArcSim.WIND_MAX
 		var col := Color("#9fe6ff").lerp(Color("#ff9a5a"), strength)
@@ -298,7 +298,7 @@ class Canvas extends Control:
 		var y := 14.0
 		var h := 24.0
 		var r := Rect2(x, y, 262, 34 + seats.size() * h)
-		_panel(r)
+		_panel(r, 0.9)
 		_text("ROUND %d  ·  FIRST TO %d" % [g.round, g.need], Vector2(x + 12, y + 22), 14, UiTheme.MUTED)
 		var yy := y + 30.0
 		for seat: int in seats:
@@ -355,8 +355,10 @@ class Canvas extends Control:
 		var w := 720.0
 		var r := Rect2(sz.x * 0.5 - w * 0.5, sz.y - 122, w, 92)
 		_panel(r, 0.8, Color(col, 0.6))
-		if since < 1.2:
-			_text("YOUR TURN" if not g.hotseat() else "%s'S TURN" % name.to_upper(), Vector2(0, r.position.y - 16), 26, col.lightened(0.3), true, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 8)
+		# The title stays all turn: big as the turn starts, then settled.
+		var pop := clampf(1.0 - since / 0.6, 0.0, 1.0)
+		var title := "YOUR TURN" if not g.hotseat() else "%s'S TURN" % name.to_upper()
+		_text(title, Vector2(0, r.position.y - 14), int(22 + 8 * pop), col.lightened(0.3), true, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 8)
 		var x := r.position.x + 20
 		var y := r.position.y
 		_text("ANGLE", Vector2(x, y + 26), 13, UiTheme.MUTED)

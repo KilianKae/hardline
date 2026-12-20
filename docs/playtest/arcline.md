@@ -76,6 +76,29 @@ Goal: fun, sensible and playable by a person; every round a fresh, fair map.
 Menu, start-screen card (4 moments), human-model matches (aim panel, LAST SHOT cross, pennant,
 streaks), the flood warning, SUDDEN DEATH and the rising water.
 
+### Audit 2 (main 5bad114)
+
+- **The camera leaves no cannon on screen:** fixed (above). And when a shot climbs higher than the
+  overview shows, the camera now stays on the ground instead of the sky, and the shell comes back
+  down into view.
+- **Clouds over the scoreboard:** clouds now start below the HUD band (17% of the sky height down,
+  was 8%), wind streaks start at 13%, and the scoreboard and wind panels are a little more opaque.
+- **YOUR TURN shows for only 1.2 s:** the title now stays above the aim panel all turn. It pops in
+  at 30 px and settles to 22 px.
+
+### Robustness
+
+- **10 minutes solo** (`--host --bot --arc-bots=3 --quit-after=600 --verbose`): 7 rounds,
+  118 shots, 137 blasts, 0 resyncs, 0 errors, no leak warnings at exit. The orphan StringName
+  lines are the engine's normal `--verbose` exit listing.
+- **3-player LAN** (a host with 2 hot-seat players plus a bot. Client A joins at 15 s and leaves at
+  75 s: a bot takes its cannon. Client B joins late at 85 s and takes a seat): 0 errors and
+  0 resyncs on all three processes, and no leak warnings.
+- **Party:** `party_test --party-games=artillery`, with and without `--party-setup-all`: passes.
+  On the results screen in a party, ESC / B goes back to the party view.
+- `artillery_sim_test`, `artillery_balance_test` (240 maps, 5 rerolls, 0 unfair) and `proto_test`
+  (1235 checks) pass.
+
 ### Still needs real hands
 
 - Whether 4 s aiming and a 25-45% hit rate feel right to people, and whether the key speed-up
