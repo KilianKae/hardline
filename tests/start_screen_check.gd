@@ -50,6 +50,123 @@ func _shots(hub: Node, prefix: String) -> void:
 	Lan.games.erase("shot-party")
 	Lan.games.erase("shot-game")
 
+## Every card's text inside the card: the blurb in at most three lines, no
+## word alone on its last line, the WIN line above the card's bottom edge.
+func _check_blurbs(hub: Node, cards: Dictionary) -> void:
+	var lines := {}
+	for g: Dictionary in Games.LIST:
+		var b: Button = cards[str(g.id)].button
+		var bottom := b.get_global_rect().end.y - 6.0
+		for n in b.find_children("*", "Label", true, false):
+			var l := n as Label
+			if not l.is_visible_in_tree():
+				continue
+			if l.text == str(g.blurb):
+				var c := l.get_line_count()
+				lines[c] = int(lines.get(c, 0)) + 1
+				if c > 3:
+					failures.append("%s blurb wraps to %d lines" % [g.id, c])
+				elif c > 1 and _last_line_words(l) == 1:
+					failures.append("%s blurb leaves one word on its last line" % g.id)
+			if l.get_global_rect().end.y > bottom + 0.5 and l.text.strip_edges() != "":
+				failures.append("%s: '%s' runs past the card's bottom" % [g.id, l.text.left(20)])
+	notes.append("blurb lines (lines: cards): %s" % str(lines))
+
+## Words on a wrapped label's last line (by re-wrapping its text at its width).
+func _last_line_words(l: Label) -> int:
+	var f := l.get_theme_font("font")
+	var fs := l.get_theme_font_size("font_size")
+	var words := l.text.split(" ", false)
+	var line := ""
+	var count := 0
+	for w in words:
+		var t := w if line == "" else line + " " + w
+		if f.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > l.size.x and line != "":
+			line = w
+			count = 1
+		else:
+			line = t
+			count += 1
+	return count
+
+func _key(code: Key, unicode := 0) -> void:
+	for down in [true, false]:
+		var e := InputEventKey.new()
+		e.keycode = code
+		e.physical_keycode = code
+		e.unicode = unicode if down else 0
+		e.pressed = down
+		Input.parse_input_event(e)
+		await get_tree().process_frame
+	await get_tree().process_frame
+
+## The name prompt: not shown in automated runs, N opens it, the pad path
+## (pick a ready name, PLAY AS) renames, typing from a button lands in the
+## box, Esc keeps the name, the cards get no input meanwhile.
+func _check_name(hub: Node, shots: String) -> void:
+	var p: NamePrompt = hub.get("_name_prompt")
+	var forced := OS.get_cmdline_user_args().has("--name-prompt")
+	if p == null:
+		failures.append("no name prompt")
+		return
+	if p.visible != forced:
+		failures.append("name prompt shown=%s at launch (automated, --name-prompt=%s)" % [p.visible, forced])
+	if forced and shots != "":
+		await _wait(0.4)
+		_shot(shots + "_name.png")
+	if p.visible:
+		await _press("ui_cancel")
+	var before := Settings.player_name
+	# N opens it as a rename; focus stays inside; Esc keeps the name.
+	Pad.using_pad = false
+	await _key(KEY_N, 0)
+	await _wait(0.2)
+	if not p.visible:
+		failures.append("N does not open the name prompt")
+	elif not p.edit.has_focus():
+		failures.append("keyboard rename: the text box is not focused")
+	await _press("ui_right")
+	await _press("ui_down")
+	if _focus() == null or not p.is_ancestor_of(_focus()):
+		failures.append("arrows leave the name prompt while it is open (focus: %s)" % _focus())
+	await _press("ui_cancel")
+	if p.visible or Settings.player_name != before:
+		failures.append("Esc: prompt visible=%s, name %s -> %s" % [p.visible, before, Settings.player_name])
+	if not (_focus() is Button) or p.is_ancestor_of(_focus()):
+		failures.append("Esc from the name prompt leaves no card focused")
+	# Pad: A on the first ready name, then A on PLAY AS.
+	Pad.using_pad = true
+	hub.call("_open_name", true)
+	await _wait(0.2)
+	if _focus() != p.pick_buttons[0]:
+		failures.append("pad: the first ready name is not focused (focus: %s)" % _focus())
+	var pick := p.pick_buttons[0].text
+	await _press("ui_accept")
+	if _focus() != p.play_button or not p.play_button.text.contains(pick.to_upper()):
+		failures.append("pad: after picking %s, focus %s, button '%s'" % [pick, _focus(), p.play_button.text])
+	await _press("ui_accept")
+	await _wait(0.1)
+	if p.visible or Settings.player_name != pick or str(hub.get("_name_edit").text) != pick:
+		failures.append("pad rename to %s: visible=%s, name=%s" % [pick, p.visible, Settings.player_name])
+	# Typing on a focused button goes into the box.
+	hub.call("_open_name", false)
+	await _wait(0.2)
+	p.edit.text = ""
+	p.pick_buttons[1].grab_focus()
+	await get_tree().process_frame
+	for ch in "Mia":
+		await _key(OS.find_keycode_from_string(ch.to_upper()), ch.unicode_at(0))
+	if p.edit.text != "Mia":
+		failures.append("typing from a button: box reads '%s'" % p.edit.text)
+	await _key(KEY_ENTER, 0)
+	await _wait(0.1)
+	if Settings.player_name != "Mia":
+		failures.append("typed rename: name is %s" % Settings.player_name)
+	Pad.using_pad = false
+	notes.append("name prompt: N, pad pick (%s), typed (Mia), Esc ok" % pick)
+	Settings.player_name = before
+	hub.get("_name_edit").text = before
+
 func _shot(path: String) -> void:
 	get_viewport().get_texture().get_image().save_png(path)
 	print("[start] screenshot %s (focus: %s)" % [path, _focus()])
@@ -72,14 +189,16 @@ func _run() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--start-shots="):
 			shots = arg.get_slice("=", 1)
-	if not (_focus() is Button):
+	if not (_focus() is Button) and not (OS.get_cmdline_user_args().has("--name-prompt") and _focus() is LineEdit):
 		failures.append("nothing focused at start")
-	if shots != "":
+	if shots != "" and not OS.get_cmdline_user_args().has("--name-prompt"):
 		await _shots(hub, shots)
 	var cards: Dictionary = hub.get("_cards")
 	for g: Dictionary in Games.LIST:
 		if not cards.has(str(g.id)):
 			failures.append("no card for %s" % g.id)
+	await _check_blurbs(hub, cards)
+	await _check_name(hub, shots)
 	# Every card reachable from the first one with arrows alone (a search
 	# over the focus graph: from each card, each of the four directions).
 	var buttons := {}
@@ -181,6 +300,5 @@ func _run() -> void:
 ## Quits once the music has let go of its stream (a quit while a loop plays
 ## leaves menu_loop.wav "still in use at exit", as Audio.quit_game explains).
 func _quit_clean(code: int) -> void:
-	Audio.stop_music(0.0)
-	await get_tree().create_timer(0.2, true, false, true).timeout
+	await Audio.release_all()
 	get_tree().quit(code)

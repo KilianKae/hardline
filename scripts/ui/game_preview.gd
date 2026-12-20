@@ -54,6 +54,24 @@ func _draw() -> void:
 	draw_rect(Rect2(0, size.y - 14, size.x, 14), Color(0, 0, 0, 0.18))
 	draw_rect(r, edge, false, 2.0)
 
+## A caption inside a card picture that the picture can't overdraw or cut:
+## on a dark plate, the font shrunk (down to 8 px) until `text` fits
+## `max_w`. `at` is the plate's top-left corner. Draw it last in `_draw()`.
+## Returns the plate's rect (to stack another caption under or over it).
+static func caption(ci: CanvasItem, text: String, at: Vector2, max_w: float, font_size := 12,
+		col := Color(1, 1, 1, 0.9), font: Font = null) -> Rect2:
+	var f := font if font != null else ThemeDB.fallback_font
+	var fs := font_size
+	var w := f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	while w > max_w - 8.0 and fs > 8:
+		fs -= 1
+		w = f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var h := f.get_height(fs)
+	var plate := Rect2(at, Vector2(minf(w, max_w - 8.0) + 8.0, h + 4.0))
+	ci.draw_rect(plate, Color(0, 0, 0, 0.62))
+	ci.draw_string(f, at + Vector2(4, 2 + f.get_ascent(fs)), text, HORIZONTAL_ALIGNMENT_LEFT, max_w - 8.0, fs, col)
+	return plate
+
 # --- Vignettes -----------------------------------------------------------------------
 
 func _shooter() -> void:

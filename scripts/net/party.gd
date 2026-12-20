@@ -180,6 +180,13 @@ func start(id: String) -> void:
 	var g := Games.by_id(id)
 	if not is_host() or g.is_empty():
 		return
+	if roster.size() > Games.max_players(id):
+		# The game would refuse the extra players, who would drop out of the
+		# party: stay in the party view (the START button checks this too).
+		notice = "%s seats %d: the party has %d." % [str(g.get("title", id)).capitalize(), Games.max_players(id), roster.size()]
+		print("[party] %s refused: it seats %d, the party has %d" % [id, Games.max_players(id), roster.size()])
+		changed.emit()
+		return
 	Settings.couch_devices = PackedStringArray()
 	Settings.last_game = id
 	Settings.save()

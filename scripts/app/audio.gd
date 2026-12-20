@@ -88,22 +88,33 @@ func _notification(what: int) -> void:
 		quit_game()
 
 ## Quits after the mixer let go of every stream (a quit in the same frame
-## as a playing loop leaks its playback).
-func quit_game() -> void:
+## as a playing loop leaks its playback). `code` is the exit code (tests).
+func quit_game(code := 0) -> void:
 	Settings.save()
 	if Net.active():
 		Net.leave()
+	await release_all()
+	get_tree().quit(code)
+
+## Stops every sound and waits until the mixer has let go of them. The wait
+## is wall-clock time: under `--fixed-fps 60 --frame-delay 0` a timer's
+## 0.12 s passes in a few real milliseconds, before the mixer thread has
+## mixed a buffer, and every playing stream showed up "still in use at exit".
+func release_all() -> void:
 	_quitting = true
-	_music.stop()
-	_music_out.stop()
+	for m: AudioStreamPlayer in [_music, _music_out]:
+		m.stop()
+	if _fade != null and _fade.is_valid():
+		_fade.kill()
 	for p in _pool_2d:
 		p.stop()
 	for p in _pool_flat:
 		p.stop()
-	await get_tree().process_frame
-	# A few mix buffers of real time, so stopped playbacks are released.
-	await get_tree().create_timer(0.12, true, false, true).timeout
-	get_tree().quit()
+	var until := Time.get_ticks_msec() + 120
+	while Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+		if Time.get_ticks_msec() < until:
+			OS.delay_msec(4)  # a fast fixed-fps run would spin otherwise
 
 func _exit_tree() -> void:
 	# Release streams still playing so nothing outlives the engine cleanup.

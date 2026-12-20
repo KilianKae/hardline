@@ -28,6 +28,9 @@ var _was_member := false
 var _suggest := ""
 var _leave_in := ""
 var _late := false
+## Games the party was too big for: refused, nobody moved (the clients'
+## timelines skip them).
+var _refused := {}
 var _readied_at := -1.0
 # Demo (screenshots): --party-role=demo-host / demo-client.
 var _demo_pick := ""
@@ -161,10 +164,23 @@ func _host_run() -> void:
 		return n == expected, 10.0):
 		failures.append("suggestions: not every client's P_PICK arrived")
 	notes.append("party of %d, all ready, %d suggestions" % [expected + 1, expected])
+	var bar_done := false
 	for i in range(games.size()):
 		var g := games[i]
 		var scene := str(Games.by_id(g).get("scene", ""))
 		var started := Time.get_ticks_msec()
+		if expected + 1 > Games.max_players(g) and i != last:
+			# Too many for this game: START is refused and everyone stays.
+			party.select(g)
+			party.start(g)
+			await _wait(1.5)
+			if _scene_path() != START or Net.members.size() != expected or not party.notice.contains("seats"):
+				failures.append("%s: a party of %d was not refused (scene %s, %d members, notice '%s')" % [
+					g, expected + 1, _scene_path(), Net.members.size(), party.notice])
+				break
+			_refused[g] = true
+			notes.append("%s refused for a party of %d (seats %d)" % [g, expected + 1, Games.max_players(g)])
+			continue
 		var from_menu := i == menu_i or _setup_all
 		if from_menu:
 			# A stale last game (several menus never set it) must not win.
@@ -205,8 +221,9 @@ func _host_run() -> void:
 			if not await _until(func() -> bool: return Net.members.size() == expected - 1, 20.0):
 				failures.append("%s: the leaving client is still in (%d)" % [g, Net.members.size()])
 			expected -= 1
-		if i == 3:
+		if i >= 3 and not bar_done:
 			# This game's results screen: the shared PartyExitBar, by Backspace.
+			bar_done = true
 			var bar := PartyExitBar.attach(get_tree().current_scene, func() -> bool: return true)
 			await _wait(0.3)
 			if not bar.visible:
@@ -262,6 +279,8 @@ func _check_clients(want: int, menu_i: int, late_i: int) -> void:
 		var from := late_i if late else 0
 		var leaver := str(d.leave_in) != ""
 		for k in range(from, games.size()):
+			if _refused.has(games[k]):
+				continue
 			want_seq.append([str(Games.by_id(games[k]).scene), games[k]])
 			want_seq.append([START, "party" if not (leaver and k == games.size() - 1) else ""])
 		var got := []
@@ -397,6 +416,5 @@ func _demo_tick() -> void:
 ## Quits once the music has let go of its stream (a quit while a loop plays
 ## leaves menu_loop.wav "still in use at exit", as Audio.quit_game explains).
 func _quit_clean(code: int) -> void:
-	Audio.stop_music(0.0)
-	await get_tree().create_timer(0.2, true, false, true).timeout
+	await Audio.release_all()
 	get_tree().quit(code)
