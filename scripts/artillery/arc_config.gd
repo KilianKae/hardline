@@ -13,6 +13,7 @@ extends RefCounted
 ##   --arc-hotseat=<2..8>   pass-the-pad: this many players share this machine
 ##   --arc-warmup=<s>       warm-up length (tests)
 ##   --arc-seed=<n>         first round's terrain seed (tests, screenshots)
+##   --arc-flood=<n>        turns per cannon before the flood (tests, screenshots)
 ##   --arc-boomshots=<path> save frames 0.05, 0.25 and 0.6 s after each blast
 ##                          (<path>_<n>.png; looking at impacts while tuning)
 ##   --arc-force-shell=<k>  bots fire this shell whenever they have one (looks)
@@ -56,6 +57,7 @@ static func ensure() -> void:
 			"--arc-seed": seed_v = value.to_int()
 			"--arc-boomshots": boomshots = value
 			"--arc-force-shell": ArcBot.force_shell = clampi(value.to_int(), 0, 3)
+			"--arc-flood": ArcSim.flood_override = clampi(value.to_int(), 1, 20)
 
 static func save() -> void:
 	if Settings.automated():

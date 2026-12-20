@@ -21,9 +21,9 @@ enum Hit { NONE, TERRAIN, CANNON, OUT, APEX, END }
 const SHELL_NAMES := ["SHELL", "SCATTER", "AUGER", "SKIPPER"]
 const SHELL_HELP := [
 	"Standard round. Unlimited.",
-	"Bursts into five bomblets at the top of its arc.",
-	"Bores through the ground and blows up deep: the dirt above caves in.",
-	"Skips off the ground up to three times before it goes off.",
+	"Five bomblets at the top of its arc. Forgiving.",
+	"Bores into the ground, blows up deep: it caves in.",
+	"Skips off the ground up to three times, then blows.",
 ]
 ## Rounds of each special shell per cannon per round (index by Shell).
 const AMMO := [-1, 2, 2, 2]
@@ -108,7 +108,12 @@ const FLOOD_AFTER := [7, 7, 7, 6, 5, 5, 4, 4, 4]
 
 ## Turns in a round before the flood starts, for n cannons.
 static func flood_turns(n: int) -> int:
+	if flood_override > 0:
+		return n * flood_override
 	return n * int(FLOOD_AFTER[clampi(n, 0, FLOOD_AFTER.size() - 1)])
+
+## Tests and screenshots (--arc-flood): turns per cannon before the flood.
+static var flood_override := 0
 
 var width := 1920.0
 var top := PackedFloat32Array()

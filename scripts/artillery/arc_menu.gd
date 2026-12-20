@@ -60,7 +60,7 @@ func _ready() -> void:
 	if Settings.menu_notice != "":
 		_set_status(Settings.menu_notice, UiTheme.ACCENT)
 		Settings.menu_notice = ""
-	_open_page("home")
+	_open_page(Settings.menu_page if Settings.menu_page in PAGES else "home")
 	_play.grab_focus.call_deferred()
 	if Settings.auto_host:
 		Settings.auto_host = false
@@ -102,8 +102,6 @@ func _build_backdrop() -> void:
 		_view.colors[i] = Player.COLORS[(i * 3 + 1) % 8]
 	_sky.set_style(st, randi())
 	_sky.world_w = 1920.0
-	var shade := ColorRect.new()
-	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var grad := Gradient.new()
 	grad.set_color(0, Color(0.03, 0.02, 0.04, 0.9))
 	grad.set_color(1, Color(0.03, 0.02, 0.04, 0.0))
@@ -430,7 +428,10 @@ func _build_howto() -> Control:
 		"The dotted line shows only the first moment of the flight. The wind gauge at the top (and the clouds) tell you how hard it pushes, and which way.",
 		"Shells: SHELL (unlimited), SCATTER bursts into five bomblets at the top of its arc, AUGER bores into the ground and blows up deep so the ground caves in, SKIPPER bounces up to three times. Q / E (LB / RB, or 1-4) pick one; the specials have 2 rounds each per round.",
 		"Craters are for keeps. Ground left hanging falls into the hole, and a cannon on it falls too: a long drop hurts.",
+		"A cross marks where your last shot went off: too short? More power. Too long? Less.",
 		"Each turn has a clock. When it runs out, the cannon fires as aimed.",
+		"No single shot takes more than 80 health, so a full-health cannon always survives one hit.",
+		"Sudden death: after a few laps of turns (you get a warning) the water starts rising, a little every turn. The lowest cannon goes under first, so keep high ground, or blast the ground out from under your rivals.",
 		"Last cannon standing takes the round. First to the round target takes the match.",
 	]:
 		var l := UiTheme.label("•  " + line, 16, UiTheme.TEXT)

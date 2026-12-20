@@ -226,7 +226,11 @@ class Canvas extends Control:
 			_text(str(b[0]), Vector2(0, by), int(42 * s), Color(b[1], a), true, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 10)
 			by += 62.0
 		if hud._banner != "" and t < hud._banner_until:
-			_text(hud._banner, Vector2(0, sz.y - 150), 20, hud._banner_col, false, HORIZONTAL_ALIGNMENT_CENTER, sz.x)
+			# On a dark plate: it sits over busy terrain.
+			var bw := hud._bold.get_string_size(hud._banner, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x + 48.0
+			var ba := clampf((hud._banner_until - t) * 2.0, 0.0, 1.0)
+			_panel(Rect2(sz.x * 0.5 - bw * 0.5, sz.y - 186, bw, 42), 0.82 * ba, Color(hud._banner_col, 0.7 * ba))
+			_text(hud._banner, Vector2(0, sz.y - 158), 20, Color(hud._banner_col.lightened(0.35), ba), false, HORIZONTAL_ALIGNMENT_CENTER, sz.x)
 		_cards(g, sz)
 
 	# Name plates over every cannon; the one on its turn gets a bouncing marker.
@@ -336,7 +340,9 @@ class Canvas extends Control:
 		if not g.my_turn():
 			var r := Rect2(sz.x * 0.5 - 200, sz.y - 70, 400, 50)
 			_panel(r)
-			_text("%s IS AIMING" % name.to_upper(), Vector2(r.position.x + 18, r.position.y + 33), 20, col.lightened(0.2), true)
+			# Your own seat after the shot is away (or the clock fired it).
+			var who := "YOUR SHOT IS AWAY" if g.is_local_seat(seat) and not g.hotseat() else "%s IS AIMING" % name.to_upper()
+			_text(who, Vector2(r.position.x + 18, r.position.y + 33), 20, col.lightened(0.2), true)
 			_text("%d" % ceili(left), Vector2(r.end.x - 70, r.position.y + 34), 24, UiTheme.TEXT, true, HORIZONTAL_ALIGNMENT_RIGHT, 52.0)
 			return
 		var c: ArcSim.Cannon = g.view.sim.cannon(seat)
@@ -347,7 +353,7 @@ class Canvas extends Control:
 		var elev := ang if ang <= 90.0 else 180.0 - ang
 		var face := "▶" if ang < 89.5 else ("◀" if ang > 90.5 else "▲")
 		var w := 720.0
-		var r := Rect2(sz.x * 0.5 - w * 0.5, sz.y - 108, w, 92)
+		var r := Rect2(sz.x * 0.5 - w * 0.5, sz.y - 122, w, 92)
 		_panel(r, 0.8, Color(col, 0.6))
 		if since < 1.2:
 			_text("YOUR TURN" if not g.hotseat() else "%s'S TURN" % name.to_upper(), Vector2(0, r.position.y - 16), 26, col.lightened(0.3), true, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 8)

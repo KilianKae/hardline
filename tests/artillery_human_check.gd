@@ -42,12 +42,6 @@ var _fire_target := -1
 var _hp_before := 0
 var _shot_no := 0
 var _results_pressed := false
-## Damage per shot by who fired (the human, the bots): the hp everyone else
-## lost between one turn's start and the next.
-var _dmg := {"human": [0, 0], "bot": [0, 0]}
-var _snap_turn := -1
-var _snap_shooter := ""
-var _snap_hp := {}
 
 var stats := {"shots": 0, "hits": 0, "rounds_won": 0, "rounds_lost": 0, "matches": 0, "match_wins": 0,
 	"timeouts": 0, "aim_time": 0.0, "presses": 0}
@@ -80,7 +74,6 @@ func _process(delta: float) -> void:
 		return
 	var dt := delta  # already scaled by Engine.time_scale: game seconds
 	_watch_flow()
-	_watch_damage()
 	if int(_g.phase) == ArcServer.Phase.RESULTS:
 		_release_all()
 		return
@@ -114,27 +107,6 @@ func _target() -> ArcSim.Cannon:
 		if c.seat != me.seat and c.alive and (best == null or absf(c.x - me.x) < absf(best.x - me.x)):
 			best = c
 	return best
-
-func _watch_damage() -> void:
-	if int(_g.phase) != ArcServer.Phase.AIM or int(_g.server.turn) == _snap_turn:
-		return
-	var hp := {}
-	for c in _g.server.sim.cannons:
-		hp[c.seat] = c.hp
-	if _snap_shooter != "" and _snap_hp.size() == hp.size():
-		var lost := 0
-		for seat: int in hp:
-			if seat != int(_snap_hp.get("by", -1)):
-				lost += int(_snap_hp.get(seat, 0)) - int(hp[seat])
-		_dmg[_snap_shooter][0] += lost
-		_dmg[_snap_shooter][1] += 1
-	_snap_turn = int(_g.server.turn)
-	_snap_hp = hp
-	_snap_hp["by"] = int(_g.server.active)
-	var rec: ArcServer.Rec = _g.server.rec_at(int(_g.server.active))
-	_snap_shooter = "bot" if rec != null and rec.bot else "human"
-	if int(_g.server.turn_in_round) <= 1:
-		_snap_shooter = ""  # a new round: no shot to count yet
 
 func _watch_flow() -> void:
 	var ph := int(_g.phase)
@@ -370,7 +342,5 @@ func _finish() -> void:
 		stats.aim_time / maxf(1.0, stats.shots), float(stats.presses) / maxf(1.0, stats.shots), stats.timeouts])
 	print("[arc-human] host: %s" % _g.server.summary())
 	print("[arc-human] table: %s" % str(_g.results))
-	print("[arc-human] damage a shot: human %.1f (%d shots), bot %.1f (%d shots)" % [
-		float(_dmg.human[0]) / maxf(1.0, _dmg.human[1]), _dmg.human[1], float(_dmg.bot[0]) / maxf(1.0, _dmg.bot[1]), _dmg.bot[1]])
 	Engine.time_scale = 1.0
 	get_tree().quit(0)

@@ -1795,28 +1795,37 @@ splashes, knocks, timeouts, rejected putts).
 ## Arcline (artillery duel)
 
 A turn-based artillery game for 2-8 cannons, solo against bots, hot-seat on one pad, or over
-LAN/direct IP. Open it from **GAMES → ARCLINE** (or `--artillery`). Its menu has a way back
-(**◂ HARDLINE**).
+LAN/direct IP. Open it from its card on the start screen (or `--artillery`). Its menu has a way
+back (**◂ ALL GAMES**, or **◂ BACK TO THE PARTY** in a party, where PLAY becomes **START FOR THE
+PARTY**).
 
 - **Turns:** on your turn you swing the barrel, set the power, pick a shell and fire before the
   20 s clock runs out. The wind (-10..10, shown as a gauge at the top) pushes every shell and
-  drifts between turns. A short preview shows the first 0.4 s of the arc, never the whole flight,
-  and a cross marks where your last shot went off.
+  drifts between turns. Wind streaks in the sky and a pennant on the cannon whose turn it is
+  show it too. A short preview shows the first 0.4 s of the arc, never the whole flight, and a
+  LAST SHOT cross marks where your previous shot went off.
 - **Terrain:** a heightfield in 2-unit columns over bedrock. Every blast cuts a circle out of it,
   and dirt left hanging caves in. A cannon whose ground goes slides down and takes fall damage.
   There are 4 styles, one per round: Ochre Downs (rolling), Red Mesa (terraced cliffs), Frost
-  Valley (a basin at night), Twin Peaks.
+  Valley (a basin at night), Twin Peaks. Every round gets a fresh map. The host rerolls one where a
+  cannon would start boxed in or two would start too close (`ArcSim.spawn_problem`). Each opening
+  aim faces the nearest rival at a clear angle.
 - **Shells:** SHELL (unlimited, big crater) plus 2 each per round of SCATTER (splits at the top of
   its arc into 5 bomblets), AUGER (bores into the ground, then blows from below and caves in what
-  is above) and SKIPPER (bounces up to 3 times before it blows).
+  is above) and SKIPPER (bounces up to 3 times before it blows). No single shot takes more than 80
+  health off one cannon (blasts and falls together), so a full-health cannon always survives one
+  hit.
 - **Rounds:** last cannon standing wins the round, and first to 3 round wins takes the match.
-  After 7 turns per cannon in a duel (fewer in a crowd, 4 for 6-8), a tide starts rising from the lowest cannon and goes up a little each
-  turn, sinking whoever it reaches, so no round stalls. A results podium follows, then a rematch
+  After 7 turns per cannon in a duel (fewer in a crowd, 4 for 6-8), sudden death begins: a tide
+  starts rising from the lowest cannon and goes up a little every turn, sinking whoever it
+  reaches, so no round stalls. A banner warns a lap of turns ahead and explains it when it starts. A results podium follows, then a rematch
   (Enter starts it at once on the host).
 - **Bots** fill seats (0-7, three skills). Each one searches angle and power on a copy of the sim,
-  wind, terrain and all, then tries every shell it has left and keeps whichever does the most
-  harm to rivals and the least to itself. Skill sets the aim noise, which shrinks as it keeps
-  shooting at the same target. A bot's barrel sweeps toward its answer while it "thinks".
+  wind, terrain and all. It then tries every shell it has left, scored over a near miss either
+  side, and keeps the one that does the most harm to rivals and the least to itself. Easy bots
+  instead pick a special on a whim. They aim like people: each turn they misread the wind a
+  little, and their aim error at a target is only partly corrected from shot to shot (more by
+  harder bots). A bot's barrel sweeps toward its answer while it "thinks".
 - **Hot-seat:** 2-8 players share the keyboard and pads. A PASS THE PAD card shows between turns.
   A friend who joins mid-round takes over a bot's cannon at once. A player who leaves is replaced
   by a bot.
@@ -1842,6 +1851,11 @@ Tests (keep to ports 24930-24949):
 
 ```sh
 $GODOT --headless --path . -s res://tests/artillery_sim_test.gd   # terrain cuts, falls, every shell on every style, replay = host, bot duels 2-8; exit 1 on failure
+# fair spawns over 240 maps, no opening-shot kills, each bot skill's hit rate by shot (about 3 min; --skill=<k> runs one)
+$GODOT --headless --path . -s res://tests/artillery_balance_test.gd -- --maps=240 --shot-maps=12 --duels=12
+# a human model plays through real key events (or a pad) at human reaction times against bots
+$GODOT --headless --path . -s res://tests/artillery_human_test.gd -- --port=24941 --arc-bots=1 --arc-skill=0 --arc-warmup=1 --human=keys --human-matches=2 --human-speed=5
+$GODOT --headless --path . -s res://tests/party_test.gd -- --party-games=artillery --party-clients=1 --port=24940 --discovery-port=24949
 $GODOT --headless --path . -- --artillery --host --bot --arc-bots=3 --port=24930 --quit-after=60
 $GODOT --headless --path . -- --artillery --host --bot --arc-bots=2 --arc-warmup=4 --port=24933 --quit-after=100 &
 $GODOT --headless --path . -- --artillery --join=127.0.0.1 --bot --port=24933 --net-sim=120,20,2 --quit-after=96
@@ -1849,10 +1863,12 @@ $GODOT --path . --resolution 1600x900 -- --artillery --host --bot --arc-bots=3 -
 $GODOT --path . --resolution 1600x900 -- --artillery --host --bot --arc-bots=1 --arc-wins=1 --port=24931 --arc-boomshots=test-output/k.png --quit-after=90
 ```
 
-Arcline switches: `--artillery` (open Arcline), `--arc-bots=<0..7>` (automated runs default to 1),
+Arcline switches: `--artillery` (open Arcline; add `--menu-page=home|custom|hotseat|join|howto`
+for one of its pages), `--arc-bots=<0..7>` (automated runs default to 1),
 `--arc-skill=<0..2>`, `--arc-wins=<1..5>`, `--arc-timer=<8..60>` (seconds per turn),
 `--arc-hotseat=<1..8>` (players passing this pad), `--arc-warmup=<sec>`, `--arc-seed=<n>` (first
-round's terrain), `--arc-force-shell=<0..3>` (bots use only that special when they can),
+round's terrain), `--arc-flood=<n>` (turns per cannon before the flood),
+`--arc-force-shell=<0..3>` (bots use only that special when they can),
 `--arc-boomshots=<path>` (saves frames 0.05, 0.25 and 0.6 s after every blast and at round end
 and results, for tuning impacts). Combine them with `--host`, `--join`, `--bot`, `--port`,
 `--name`, `--net-sim` and `--screenshot` as for Hardline. `--quit-after` prints `[arc-summary]`

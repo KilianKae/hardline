@@ -71,6 +71,8 @@ var _pending_turn: Array = []
 var _pending_wait := 0.0
 var _apex_played := {}
 var _direct_called := false
+## Turns seen this round (the flood warning).
+var _round_turns := 0
 var _marked := false
 var _trail_in := 0.0
 var _last_boom := Vector2.ZERO
@@ -519,6 +521,7 @@ func _on_round(info: Dictionary) -> void:
 	_finish_shot()
 	_pending_turn = []
 	_stats.rounds += 1
+	_round_turns = 0
 	round = int(info.get("round", round))
 	round_name = str(info.get("name", ""))
 	view.load_round(info)
@@ -550,7 +553,13 @@ func _apply_turn(msg: Array) -> void:
 	view.sim.tide = float(msg[7])
 	if old_tide >= ArcSim.NO_TIDE and view.sim.tide < ArcSim.NO_TIDE:
 		hud.big("SUDDEN DEATH", UiTheme.ACCENT, 2.2)
-		hud.banner("The flood is rising: low ground goes under first", UiTheme.ACCENT_2, 6.0)
+		hud.banner("The water rises every turn. Low cannons go under first: stay high, dig rivals down.", UiTheme.ACCENT_2, 7.0)
+	elif view.sim.tide >= ArcSim.NO_TIDE:
+		# One full lap of turns before the tide: say it's coming.
+		_round_turns += 1
+		var n := view.sim.cannons.size()
+		if n > 0 and _round_turns == ArcSim.flood_turns(n) - n + 1:
+			hud.banner("The flood comes after this lap of turns: the lowest cannon sinks first.", UiTheme.ACCENT_2, 6.0)
 		Audio.flat("arc_round", -4.0, 0.0, 0.8)
 	for c in view.sim.cannons:
 		if bool(was_alive.get(c.seat, false)) and not c.alive:
