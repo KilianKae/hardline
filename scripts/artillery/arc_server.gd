@@ -69,7 +69,7 @@ var _prev_local := -1
 var _aim_in := 0.0
 var _flow_in := 0.0
 var _rng := RandomNumberGenerator.new()
-var stats := {"rounds": 0, "matches": 0, "shots": 0, "kills": 0, "timeouts": 0, "rejected": 0, "falls": 0, "sunk": 0}
+var stats := {"rounds": 0, "matches": 0, "shots": 0, "kills": 0, "timeouts": 0, "rejected": 0, "falls": 0, "sunk": 0, "rerolls": 0}
 
 func _init(g: Node) -> void:
 	game = g
@@ -393,13 +393,20 @@ func _start_round() -> void:
 	style = (round - 1 + match_no) % 4
 	round_seed = ArcConfig.seed_v + round if ArcConfig.seed_v != 0 else _rng.randi()
 	var w := 1920.0 if list.size() <= 4 else 2560.0
-	sim = ArcSim.new()
-	sim.generate(round_seed, style, w)
 	var spots: Array = []
 	for i in range(list.size()):
 		spots.append(i)
 	spots.shuffle()
-	sim.place(spots)
+	# Reroll maps whose spawns would be unfair (boxed in, too close).
+	for attempt in range(ArcSim.FAIR_TRIES):
+		sim = ArcSim.new()
+		sim.generate(round_seed + attempt * 7919, style, w)
+		sim.place(spots)
+		var why := sim.spawn_problem()
+		if why == "":
+			break
+		stats.rerolls += 1
+		print("[arc-host] map %d rerolled: %s" % [attempt + 1, why])
 	sim.roll_wind(true)
 	# Turns go left to right, starting one further along each round.
 	_order = []
@@ -425,7 +432,7 @@ func _next_turn() -> void:
 	if sim.alive_count() <= 1:
 		_round_over()
 		return
-	if turn_in_round >= _order.size() * ArcSim.FLOOD_AFTER:
+	if turn_in_round >= ArcSim.flood_turns(_order.size()):
 		var sunk := sim.rise()
 		stats.sunk += sunk.size()
 		for s: int in sunk:
@@ -573,5 +580,5 @@ func tick(dt: float) -> void:
 				_new_match()
 
 func summary() -> String:
-	return "matches %d rounds %d shots %d kills %d falls %d sunk %d timeouts %d rejected %d players %d" % [
-		stats.matches, stats.rounds, stats.shots, stats.kills, stats.falls, stats.sunk, stats.timeouts, stats.rejected, players.size()]
+	return "matches %d rounds %d shots %d kills %d falls %d sunk %d rerolls %d timeouts %d rejected %d players %d" % [
+		stats.matches, stats.rounds, stats.shots, stats.kills, stats.falls, stats.sunk, stats.rerolls, stats.timeouts, stats.rejected, players.size()]

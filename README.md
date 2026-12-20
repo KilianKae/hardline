@@ -1726,7 +1726,7 @@ LAN/direct IP. Open it from **GAMES → ARCLINE** (or `--artillery`). Its menu h
   its arc into 5 bomblets), AUGER (bores into the ground, then blows from below and caves in what
   is above) and SKIPPER (bounces up to 3 times before it blows).
 - **Rounds:** last cannon standing wins the round, and first to 3 round wins takes the match.
-  After 4 turns per cannon, a tide starts rising from the lowest cannon and goes up a little each
+  After 7 turns per cannon in a duel (fewer in a crowd, 4 for 6-8), a tide starts rising from the lowest cannon and goes up a little each
   turn, sinking whoever it reaches, so no round stalls. A results podium follows, then a rematch
   (Enter starts it at once on the host).
 - **Bots** fill seats (0-7, three skills). Each one searches angle and power on a copy of the sim,

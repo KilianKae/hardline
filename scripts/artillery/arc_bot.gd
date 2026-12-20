@@ -7,8 +7,17 @@ extends RefCounted
 ## each time it fires at the same target: it zeroes in). While it thinks,
 ## the barrel sweeps toward the answer so the table can watch it aim.
 
-const NOISE_ANGLE := [5.5, 2.4, 0.9]
-const NOISE_POWER := [6.5, 3.0, 1.2]
+## Aim error like a person's, by skill (easy, normal, hard). The first shot
+## at a target is off by NOISE; each next shot at it keeps CORRECT of that
+## error (you correct from where the last one landed) plus fresh JITTER.
+## Every turn the bot also misreads the wind by WIND_ERR, so a wind change
+## costs it a little too.
+const NOISE_ANGLE := [6.5, 3.6, 1.5]
+const NOISE_POWER := [7.5, 4.0, 1.7]
+const CORRECT := [0.72, 0.62, 0.45]
+const JITTER_ANGLE := [1.8, 1.2, 0.6]
+const JITTER_POWER := [2.4, 1.4, 0.7]
+const WIND_ERR := [2.0, 1.1, 0.35]
 const THINK := [2.0, 1.5, 1.1]
 const BATCH := 36
 ## Look tuning (--arc-force-shell): fire this shell whenever there is one.
@@ -17,8 +26,8 @@ static var force_shell := -1
 var seat := 0
 var skill := 1
 var rng := RandomNumberGenerator.new()
-## Per target seat: shots fired at it (noise shrinks).
-var _zero := {}
+## Per target seat: the aim error [angle, power] of the last shot at it.
+var _err := {}
 
 var _sim: ArcSim
 var _me: ArcSim.Cannon
@@ -37,6 +46,11 @@ var angle := 45.0
 var power := 60.0
 var shell := 0
 var ready := false
+## Tests: aim at this seat (-1: choose), and fire without hand noise.
+var target_seat := -1
+var perfect := false
+## What the bot fired at last.
+var target := -1
 
 func _init(p_seat: int, p_skill: int, seed_v := 0) -> void:
 	seat = p_seat
@@ -49,6 +63,8 @@ func _init(p_seat: int, p_skill: int, seed_v := 0) -> void:
 ## A new turn on this state.
 func begin(sim: ArcSim) -> void:
 	_sim = sim.clone()
+	if not perfect:
+		_sim.wind = clampf(_sim.wind + rng.randfn(0.0, WIND_ERR[skill]), -ArcSim.WIND_MAX * 1.2, ArcSim.WIND_MAX * 1.2)
 	_me = _sim.cannon(seat)
 	ready = false
 	_done = false
@@ -75,6 +91,8 @@ func begin(sim: ArcSim) -> void:
 			_cands.append([ang, float(pw)])
 
 func _pick_target() -> ArcSim.Cannon:
+	if target_seat >= 0:
+		return _sim.cannon(target_seat)
 	var best: ArcSim.Cannon = null
 	var best_score := INF
 	for c in _sim.cannons:
@@ -153,6 +171,17 @@ func _finish() -> void:
 	# falls and all) and keep the one that does the most.
 	var options: Array = [[ArcSim.Shell.STANDARD, float(_best[0]), float(_best[1])]]
 	var ammo := _me.ammo
+	if skill == 0 and force_shell < 0 and not perfect:
+		# An easy bot doesn't plan its shells: now and then it just tries one.
+		var have: Array = []
+		for k in [ArcSim.Shell.CLUSTER, ArcSim.Shell.DIGGER, ArcSim.Shell.BOUNCER]:
+			if ammo[k] > 0:
+				have.append(k)
+		shell = ArcSim.Shell.STANDARD
+		if not have.is_empty() and rng.randf() < 0.3:
+			shell = int(have[rng.randi() % have.size()])
+		_add_noise()
+		return
 	if ammo[ArcSim.Shell.CLUSTER] > 0:
 		options.append([ArcSim.Shell.CLUSTER, float(_best[0]), float(_best[1])])
 	if ammo[ArcSim.Shell.DIGGER] > 0:
@@ -170,8 +199,13 @@ func _finish() -> void:
 			options.pop_front()
 	var pick: Array = options[0]
 	var pick_v := -INF
+	# Judge each shell over the misses this hand really makes (the answer
+	# and a near miss either side): a spread shell is forgiving.
+	var e: float = 0.0 if perfect else float(NOISE_POWER[skill]) * 0.6
 	for o: Array in options:
 		var v := _value(int(o[0]), float(o[1]), float(o[2]))
+		if e > 0.0 and v > -1000.0:
+			v = (v + _value(int(o[0]), float(o[1]), float(o[2]) + e) + _value(int(o[0]), float(o[1]), float(o[2]) - e)) / 3.0
 		if int(o[0]) == ArcSim.Shell.STANDARD:
 			v += 6.0  # specials are scarce: only for a clear gain
 		else:
@@ -186,11 +220,23 @@ func _finish() -> void:
 	shell = int(pick[0])
 	_best[0] = float(pick[1])
 	_best[1] = float(pick[2])
-	var shots := int(_zero.get(_target.seat, 0))
-	_zero[_target.seat] = shots + 1
-	var settle := 1.0 / (1.0 + shots * 0.45)
-	_best[0] = clampf(float(_best[0]) + rng.randfn(0.0, NOISE_ANGLE[skill] * settle), 0.0, 180.0)
-	_best[1] = clampf(float(_best[1]) + rng.randfn(0.0, NOISE_POWER[skill] * settle), 5.0, 100.0)
+	_add_noise()
+
+## Hand noise on the answer (see NOISE / CORRECT / JITTER).
+func _add_noise() -> void:
+	target = _target.seat
+	if perfect:
+		return
+	var e: Array
+	if _err.has(_target.seat):
+		var last: Array = _err[_target.seat]
+		e = [float(last[0]) * CORRECT[skill] + rng.randfn(0.0, JITTER_ANGLE[skill]),
+			float(last[1]) * CORRECT[skill] + rng.randfn(0.0, JITTER_POWER[skill])]
+	else:
+		e = [rng.randfn(0.0, NOISE_ANGLE[skill]), rng.randfn(0.0, NOISE_POWER[skill])]
+	_err[_target.seat] = e
+	_best[0] = clampf(float(_best[0]) + float(e[0]), 0.0, 180.0)
+	_best[1] = clampf(float(_best[1]) + float(e[1]), 5.0, 100.0)
 
 ## What a shot would do: damage to rivals and knock-outs, minus own harm.
 func _value(kind: int, ang: float, pw: float) -> float:

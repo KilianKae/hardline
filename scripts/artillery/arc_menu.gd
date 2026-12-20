@@ -206,7 +206,7 @@ func _build_left() -> Control:
 	gap.custom_minimum_size.y = 18
 	col.add_child(gap)
 	_play = Button.new()
-	_play.text = "PLAY"
+	_play.text = "START FOR THE PARTY" if Party.active() else "PLAY"
 	_play.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_play.custom_minimum_size = Vector2(0, 78)
 	_play.add_theme_font_override("font", _heavy)
@@ -229,7 +229,8 @@ func _build_left() -> Control:
 	col.add_child(gap2)
 	col.add_child(_nav_button("CUSTOM GAME", "custom"))
 	col.add_child(_nav_button("HOT-SEAT (PASS THE PAD)", "hotseat"))
-	col.add_child(_nav_button("JOIN GAME", "join"))
+	if not Party.active():  # a party already has its players
+		col.add_child(_nav_button("JOIN GAME", "join"))
 	col.add_child(_nav_button("HOW TO PLAY", "howto"))
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -243,7 +244,7 @@ func _build_left() -> Control:
 	_cancel.visible = false
 	status_row.add_child(_cancel)
 	col.add_child(status_row)
-	var back := _nav_button("◂  HARDLINE  (SHOOTER)", "", _switch_to_shooter)
+	var back := _nav_button("◂  BACK TO THE PARTY" if Party.active() else "◂  HARDLINE  (SHOOTER)", "", _switch_to_shooter)
 	back.add_theme_color_override("font_color", UiTheme.ACCENT)
 	col.add_child(back)
 	col.add_child(_nav_button("QUIT", "", func() -> void: Audio.quit_game()))
@@ -549,6 +550,10 @@ func _quick() -> void:
 	if _busy or _quick_pending:
 		return
 	_commit_name()
+	if Party.active():
+		# The party's host button: start Arcline for everyone in it.
+		_host(1)
+		return
 	if Lan.is_listening() and Lan.listen_age() < QUICK_WAIT and _best_open().is_empty():
 		_quick_pending = true
 		_set_busy("Looking for games on your network…")
@@ -594,7 +599,7 @@ func _join_address(address: String, port: int, text: String) -> void:
 func _cancel_session() -> void:
 	_quick_pending = false
 	_quick_joining = false
-	if Net.active():
+	if Net.active() and not Party.active():
 		Net.leave()
 	_set_status("Cancelled", UiTheme.MUTED)
 
@@ -626,6 +631,10 @@ func _go_to_game() -> void:
 	get_tree().change_scene_to_file.call_deferred(scene)
 
 func _switch_to_shooter() -> void:
+	if Party.active():
+		# Opened from the party view to change the setup: back to the party.
+		get_tree().change_scene_to_file.call_deferred(Party.START)
+		return
 	Settings.last_game = "shooter"
 	Settings.save()
 	get_tree().change_scene_to_file.call_deferred(SHOOTER_MENU)
