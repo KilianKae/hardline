@@ -5,14 +5,20 @@ extends Control
 ## toward where it came from, in the shooter's colour; a hidden shooter on
 ## screen gets a brief ping ring at the muzzle. Each mark fades over LIFE;
 ## repeated shots from the same spot refresh it instead of stacking.
+## Chevrons stop at the edge of the HUD's panels (`blockers`), along the
+## same direction, instead of drawing over the numbers.
 
 const LIFE := 1.3
 const MAX_MARKS := 10
 ## Edge inset (px) and the merge distance for repeated shots (world px).
 const INSET := 30.0
 const MERGE := 160.0
+## Room (px) kept between a chevron's centre and a HUD panel.
+const PANEL_GAP := 22.0
 
 var arena: Node
+## Returns the HUD panels' global rects (hud.gd panel_rects).
+var blockers: Callable
 var _marks: Array = []  # [world_pos, color, life, seen]
 
 func _ready() -> void:
@@ -62,6 +68,11 @@ func _draw() -> void:
 	if me != null and me.alive:
 		center = me.get_global_transform_with_canvas().origin
 	var inner := Rect2(Vector2.ZERO, size).grow(-INSET)
+	var blocks: Array[Rect2] = []
+	if blockers.is_valid():
+		for r: Rect2 in blockers.call():
+			if r.has_area():
+				blocks.append(Rect2(r.position - global_position, r.size).grow(PANEL_GAP))
 	for m: Array in _marks:
 		var world: Vector2 = m[0]
 		var color: Color = (m[1] as Color).lerp(Color.WHITE, 0.25)
@@ -73,14 +84,15 @@ func _draw() -> void:
 				_ping(p, color, life, a)
 			continue
 		var dir := (p - center).normalized()
-		var edge := _edge_point(center, dir, inner)
+		var edge := _edge_point(center, dir, inner, blocks)
 		var dist := 1.0
 		if me != null:
 			dist = clampf(1.0 - me.global_position.distance_to(world) / SoftFog.GUNFIRE_RANGE, 0.0, 1.0)
 		_chevron(edge, dir, color, a, 0.75 + 0.5 * dist, life)
 
-## Where the ray from `from` along `dir` leaves `r`.
-static func _edge_point(from: Vector2, dir: Vector2, r: Rect2) -> Vector2:
+## Where the ray from `from` along `dir` leaves `r`, or first meets one of
+## `blocks` (HUD panels) on the way.
+static func _edge_point(from: Vector2, dir: Vector2, r: Rect2, blocks: Array[Rect2] = []) -> Vector2:
 	var t := INF
 	if dir.x > 0.0001:
 		t = minf(t, (r.end.x - from.x) / dir.x)
@@ -92,7 +104,34 @@ static func _edge_point(from: Vector2, dir: Vector2, r: Rect2) -> Vector2:
 		t = minf(t, (r.position.y - from.y) / dir.y)
 	if not is_finite(t):
 		t = 0.0
+	for b: Rect2 in blocks:
+		if b.has_point(from):
+			continue
+		var hit := _ray_entry(from, dir, b)
+		if hit >= 0.0 and hit < t:
+			t = hit
 	return (from + dir * maxf(0.0, t)).clamp(r.position, r.end)
+
+## Distance along the ray to where it enters `b`, or -1 when it misses.
+static func _ray_entry(from: Vector2, dir: Vector2, b: Rect2) -> float:
+	var near := -INF
+	var far := INF
+	for axis in range(2):
+		var o := from[axis]
+		var d := dir[axis]
+		var lo := b.position[axis]
+		var hi := b.end[axis]
+		if absf(d) < 0.0001:
+			if o < lo or o > hi:
+				return -1.0
+			continue
+		var t1 := (lo - o) / d
+		var t2 := (hi - o) / d
+		near = maxf(near, minf(t1, t2))
+		far = minf(far, maxf(t1, t2))
+	if near > far or far < 0.0:
+		return -1.0
+	return maxf(near, 0.0)
 
 func _chevron(at: Vector2, dir: Vector2, color: Color, a: float, k: float, life: float) -> void:
 	var side := dir.orthogonal()

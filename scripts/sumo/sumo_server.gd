@@ -162,7 +162,7 @@ func _next_id() -> String:
 
 func _make_setup(spawn: Array) -> Dictionary:
 	return {"arena": arena_id, "seed": arena.arena_seed, "round": round, "need": need,
-		"spawn": PackedInt32Array(spawn), "crumble": arena.crumble, "size": _size, "gen": SumoGen.VERSION, "attempt": arena.gen_attempt,
+		"spawn": PackedInt64Array(spawn), "crumble": arena.crumble, "size": _size, "gen": SumoGen.VERSION, "attempt": arena.gen_attempt,
 		"hash": arena.geometry_hash(), "name": arena.name}
 
 # --- Roster ---------------------------------------------------------------------------

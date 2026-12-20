@@ -18,7 +18,7 @@ var server: PresServer
 var view: PresView
 ## id -> {name, color, bot, score, role, pres, seat}
 var roster := {}
-var seat_ids := PackedInt32Array()
+var seat_ids := PackedInt64Array()
 var my_seat := -1
 var phase := PresServer.Phase.WARMUP
 var phase_left := 0.0
@@ -435,7 +435,7 @@ func _on_setup(s: Dictionary) -> void:
 			"role": int(row[5]), "pres": int(row[6]), "seat": int(row[7])}
 		if not had.is_empty() and not had.has(id) and not bool(row[3]) and id != Net.local_id:
 			view.feed("%s sat down" % str(row[1]), Player.COLORS[clampi(int(row[2]), 0, 7)])
-	seat_ids = s.get("seats", PackedInt32Array())
+	seat_ids = s.get("seats", PackedInt64Array())
 	round_no = int(s.get("round", round_no))
 	rounds = int(s.get("rounds", rounds))
 	match_no = int(s.get("match", match_no))

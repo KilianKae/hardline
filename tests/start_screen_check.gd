@@ -23,42 +23,89 @@ func _press(action: String) -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 
+## Windowed: screenshots while a pad walks the grid (first card, two rows
+## down, the last card, then right into the PARTY panel).
+func _shots(hub: Node, prefix: String) -> void:
+	var cards: Dictionary = hub.get("_cards")
+	(cards[str(Games.LIST[0].id)].button as Button).grab_focus()
+	await _wait(1.0)
+	_shot(prefix + "_top.png")
+	for k in range(2):
+		await _press("ui_down")
+	await _wait(0.6)
+	_shot(prefix + "_mid.png")
+	(cards[str(Games.LIST[-1].id)].button as Button).grab_focus()
+	await _wait(0.8)
+	_shot(prefix + "_end.png")
+	for k in range(3):
+		await _press("ui_right")
+	await _wait(0.5)
+	_shot(prefix + "_panel.png")
+
+func _shot(path: String) -> void:
+	get_viewport().get_texture().get_image().save_png(path)
+	print("[start] screenshot %s (focus: %s)" % [path, _focus()])
+
 func _focus() -> Control:
 	return get_viewport().gui_get_focus_owner()
 
 func _run() -> void:
+	# Own ports unless given (beside tests/party_test.gd: 25410-25439).
+	var args := " ".join(OS.get_cmdline_user_args())
+	if not args.contains("--port="):
+		Settings.port = 25450
+	if not args.contains("--discovery-port="):
+		Lan.listen(false)
+		Settings.discovery_port = 25459
+		Lan.listen(true)
 	await _wait(0.6)
 	var hub := get_tree().current_scene
+	var shots := ""
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--start-shots="):
+			shots = arg.get_slice("=", 1)
+	if not (_focus() is Button):
+		failures.append("nothing focused at start")
+	if shots != "":
+		await _shots(hub, shots)
 	var cards: Dictionary = hub.get("_cards")
 	for g: Dictionary in Games.LIST:
 		if not cards.has(str(g.id)):
 			failures.append("no card for %s" % g.id)
-	if not (_focus() is Button):
-		failures.append("nothing focused at start")
-	# Snake through the grid from the first card: every card must take focus.
-	(cards[str(Games.LIST[0].id)].button as Button).grab_focus()
-	await get_tree().process_frame
-	var seen := {}
-	var panel_seen := false
+	# Every card reachable from the first one with arrows alone (a search
+	# over the focus graph: from each card, each of the four directions).
 	var buttons := {}
 	for id: String in cards:
 		buttons[cards[id].button] = id
-	for pass_dir: String in ["ui_right", "ui_down", "ui_left", "ui_down", "ui_right", "ui_down", "ui_left"]:
-		for k in range(6):
+	var seen := {}
+	var panel_seen := false
+	var queue: Array = [cards[str(Games.LIST[0].id)].button]
+	seen[buttons[queue[0]]] = true
+	while not queue.is_empty():
+		var from: Button = queue.pop_front()
+		for dir: String in ["ui_right", "ui_down", "ui_left", "ui_up"]:
+			from.grab_focus()
+			await get_tree().process_frame
+			await _press(dir)
 			var f := _focus()
-			if buttons.has(f):
+			if buttons.has(f) and not seen.has(buttons[f]):
 				seen[buttons[f]] = true
+				queue.append(f)
 			elif f != null and hub.get("_solo_box").is_ancestor_of(f):
 				panel_seen = true
-			await _press(pass_dir)
-	var f2 := _focus()
-	if buttons.has(f2):
-		seen[buttons[f2]] = true
 	for id: String in cards:
 		if not seen.has(id):
 			failures.append("card %s never focused by arrows" % id)
 	if not panel_seen:
 		failures.append("arrows never reach the PARTY panel")
+	# And back: from the panel, left lands on a card.
+	var first_panel := hub.call("_first_button", hub.get("_solo_box")) as Button
+	if first_panel != null:
+		first_panel.grab_focus()
+		await get_tree().process_frame
+		await _press("ui_left")
+		if not buttons.has(_focus()):
+			failures.append("left from the PARTY panel does not reach a card")
 	notes.append("%d/%d cards and the party panel reached by arrows" % [seen.size(), cards.size()])
 	# Party: start one, the panel switches.
 	var party := Party.get_party()
@@ -75,7 +122,9 @@ func _run() -> void:
 	party.leave()
 	await _wait(0.3)
 	# Alone: Enter opens the focused card's menu.
-	var target: Button = cards["race"].button if cards.has("race") else cards.values()[0].button
+	# The last card: far down, so coming back must scroll to it too.
+	var back_id := str(Games.LIST[-1].id)
+	var target: Button = cards[back_id].button
 	target.grab_focus()
 	await get_tree().process_frame
 	var want := str(Games.by_id(buttons[target]).menu)
@@ -86,15 +135,25 @@ func _run() -> void:
 		failures.append("Enter opened %s, not %s" % [now, want])
 	else:
 		notes.append("Enter opens %s" % want.get_file())
-	# A game menu's "back" goes to main.tscn: that lands on the start screen.
-	Settings.last_game = "shooter"
-	get_tree().change_scene_to_file("res://scenes/main.tscn")
+	# The menu's own "◂  ALL GAMES": the start screen, on that game's card.
+	var back_btn: Button = null
+	for n in get_tree().current_scene.find_children("*", "Button", true, false):
+		if (n as Button).text.contains("ALL GAMES"):
+			back_btn = n
+	if back_btn == null:
+		failures.append("%s has no ◂  ALL GAMES button" % want.get_file())
+	else:
+		back_btn.pressed.emit()
 	await _wait(1.0)
 	now = get_tree().current_scene.scene_file_path
+	var back_hub := get_tree().current_scene
+	var back_cards: Dictionary = back_hub.get("_cards") if now == Games.START else {}
 	if now != Games.START:
 		failures.append("back from a game menu landed on %s" % now)
+	elif not back_cards.has(back_id) or _focus() != back_cards[back_id].button:
+		failures.append("back from %s focused %s, not its card" % [back_id, _focus()])
 	else:
-		notes.append("back from a game menu: start screen")
+		notes.append("back from a game menu: start screen, on the %s card" % back_id)
 	# The HARDLINE card opens the shooter's own menu, which stays.
 	var hub2 := get_tree().current_scene
 	var shooter: Button = (hub2.get("_cards") as Dictionary)["shooter"].button
