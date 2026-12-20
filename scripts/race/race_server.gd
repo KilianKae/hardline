@@ -158,7 +158,7 @@ func _pick_cup(first: String, avoid := "") -> Array:
 func _make_setup(grid: Array) -> Dictionary:
 	return {
 		"track": track_id, "laps": laps, "mode": mode, "items": items_on,
-		"round": round, "rounds": rounds, "grid": PackedInt32Array(grid),
+		"round": round, "rounds": rounds, "grid": PackedInt64Array(grid),
 		"collisions": mode != "trial",
 		"shape": TrackDefs.build(track_id).shape() if track_id.contains(":") else 0,
 	}

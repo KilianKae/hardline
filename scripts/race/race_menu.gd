@@ -987,9 +987,9 @@ func _go_to_game() -> void:
 	get_tree().change_scene_to_file.call_deferred(RACE if game == "race" else ("res://scenes/tilt.tscn" if game == "tilt" else ARENA))
 
 func _switch_to_shooter() -> void:
-	Settings.last_game = "shooter"
+	# "◂ ALL GAMES": the start screen, which focuses this game's card.
 	Settings.save()
-	get_tree().change_scene_to_file.call_deferred(SHOOTER_MENU)
+	get_tree().change_scene_to_file.call_deferred(Games.START)
 
 func _process(delta: float) -> void:
 	_t += delta

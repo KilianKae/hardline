@@ -80,6 +80,37 @@ static func matches(up: Array, rules: int) -> int:
 		hit |= ROYALS
 	return hit
 
+## How many top cards make each pattern (the callout shows them as proof).
+const SPAN := {JACK: 1, PAIR: 2, SANDWICH: 3, TENS: 2, RUN: 3, ROYALS: 2}
+const RANK_WORD := ["", "ace", "2", "3", "4", "5", "6", "7", "8", "9", "10", "jack", "queen", "king"]
+
+## The top cards of `up` that make `rule` (oldest first).
+static func proof(up: Array, rule: int) -> Array:
+	var n := mini(int(SPAN.get(rule, 1)), up.size())
+	return up.slice(up.size() - n)
+
+## Why the top of `up` is no slap, in a few words, aimed at the near miss a
+## newcomer most likely saw ("a queen is not a jack").
+static func why_not(up: Array, rules: int) -> String:
+	var n := up.size()
+	if n == 0:
+		return "the pile was empty"
+	var r0 := rank(int(up[n - 1]))
+	var r1 := rank(int(up[n - 2])) if n >= 2 else -100
+	var r2 := rank(int(up[n - 3])) if n >= 3 else -200
+	var w0: String = RANK_WORD[r0]
+	if rules & JACK and (r0 == 12 or r0 == 13):
+		return "a %s is not a jack" % w0
+	if rules & PAIR and n >= 2 and absi(r0 - r1) <= 2:
+		return "%s on %s is not a pair" % [w0, RANK_WORD[r1]]
+	if rules & SANDWICH and n >= 3 and absi(r0 - r2) <= 1:
+		return "%s, %s, %s is not a sandwich" % [RANK_WORD[r2], RANK_WORD[r1], w0]
+	if rules & TENS and n >= 2 and r0 <= 10 and r1 <= 10 and absi(r0 + r1 - 10) <= 2:
+		return "%d + %d is %d, not 10" % [r1, r0, r1 + r0]
+	if n >= 2:
+		return "%s on %s: no pattern" % [w0, RANK_WORD[r1]]
+	return "a lone %s: no pattern" % w0
+
 ## The one rule the callout names for a set of matched bits (0: none).
 static func headline(bits: int) -> int:
 	for r: int in PRIORITY:

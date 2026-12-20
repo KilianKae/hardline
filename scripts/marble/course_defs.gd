@@ -1,8 +1,10 @@
 class_name CourseDefs
 extends RefCounted
 ## Dropline's courses as data: a start, then pieces in order (each starts
-## where the last ended; MarbleCourse's cursor methods by name). A match runs
-## them in the order of IDS (the first 3 or 4).
+## where the last ended; MarbleCourse's cursor methods by name). The four
+## hand-made "classic" courses are below; fresh courses come from CourseGen
+## (ids like "g1.48213": generator version and seed) and are built the same
+## way. A classic match runs IDS in order (the first 3 or 4).
 ##
 ## Pieces: [flat, len, w?] [bridge, len, w] [ice, len, w?] [ramp, len, drop, w?]
 ## [chute, len, drop, w?, bank?] [funnel, len, w_to] [turn, ±1 (right/left)]
@@ -69,23 +71,51 @@ const DEFS := {
 }
 
 static var _cache := {}
+static var _gen_defs := {}
 
 static func ids() -> Array:
 	return IDS.duplicate()
 
+## A hand-made course id, or a generated one this build can make.
 static func has(id: String) -> bool:
+	return DEFS.has(id) or CourseGen.can_build(id)
+
+static func is_classic(id: String) -> bool:
 	return DEFS.has(id)
 
+## The def of a course id (hand-made, or generated from its seed).
+static func def(id: String) -> Dictionary:
+	if DEFS.has(id):
+		return DEFS[id]
+	if _gen_defs.has(id):
+		return _gen_defs[id]
+	var p := CourseGen.parse(id)
+	if p.is_empty() or int(p[0]) != CourseGen.VERSION:
+		return DEFS[IDS[0]]
+	var d := CourseGen.def(int(p[1]))
+	_gen_defs[id] = d
+	return d
+
 static func display_name(id: String) -> String:
-	return str(DEFS.get(id, {}).get("name", id))
+	if not has(id):
+		return id
+	return str(def(id).get("name", id))
 
 ## The course (built once per id and kept: courses are read-only data).
+## Generated courses are kept for the last few ids only.
 static func build(id: String) -> MarbleCourse:
-	if not DEFS.has(id):
+	if not has(id):
 		id = IDS[0]
 	if _cache.has(id):
 		return _cache[id]
-	var d: Dictionary = DEFS[id]
+	var c := make(def(id), id)
+	if not DEFS.has(id):
+		_forget_old()
+	_cache[id] = c
+	return c
+
+## Builds a course from a def (no caching).
+static func make(d: Dictionary, id := "") -> MarbleCourse:
 	var c := MarbleCourse.new()
 	c.id = id
 	c.name = str(d.name)
@@ -97,9 +127,27 @@ static func build(id: String) -> MarbleCourse:
 	for piece: Array in d.pieces:
 		c.callv(str(piece[0]), piece.slice(1))
 	c.done()
-	_cache[id] = c
 	return c
 
-## The courses of a match of `count` (3 or 4).
-static func match_courses(count: int) -> Array:
-	return IDS.slice(0, clampi(count, 1, IDS.size()))
+static func _forget_old() -> void:
+	var gen: Array = []
+	for k: String in _cache:
+		if not DEFS.has(k):
+			gen.append(k)
+	while gen.size() >= 10:
+		var k: String = gen.pop_front()
+		_cache.erase(k)
+		_gen_defs.erase(k)
+
+## The courses of a match of `count` (3 or 4): the hand-made ones, or
+## (fresh) generated ones from consecutive seeds, each a different theme.
+static func match_courses(count: int, fresh := false, seed := -1) -> Array:
+	count = clampi(count, 1, IDS.size())
+	if not fresh:
+		return IDS.slice(0, count)
+	if seed < 0:
+		seed = CourseGen.random_seed()
+	var out: Array = []
+	for i in range(count):
+		out.append(CourseGen.id_for(seed + i))
+	return out

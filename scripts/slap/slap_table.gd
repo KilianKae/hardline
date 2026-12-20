@@ -1,5 +1,8 @@
 class_name SlapTable
 extends Node2D
+## A flipped card's face is drawn for the first time this frame (the human
+## model starts reacting at the next frame on screen).
+signal face_shown
 ## Slapline's table, drawn: felt under a lamp, every seat's face-down stack
 ## round an ellipse (this machine's player at the bottom), the pile in the
 ## middle with its last three cards fanned so pairs and sandwiches read at a
@@ -180,8 +183,10 @@ func flip_card(s: int, card: int, _k: int) -> void:
 ## A hand flies at the pile. result: -1 this machine's own (not judged yet),
 ## else SlapServer.Res.
 func slap_hand(s: int, result: int) -> void:
-	var to := CENTER + Vector2(_rng.randf_range(-46, 46), _rng.randf_range(-30, 30))
-	to += (seat_pos(s) - CENTER).normalized() * 18.0
+	# On the slapper's own side of the pile, so the card that triggered it
+	# stays visible in the middle.
+	var dir := (seat_pos(s) - CENTER).normalized()
+	var to := CENTER + dir * _rng.randf_range(58.0, 78.0) + dir.orthogonal() * _rng.randf_range(-30.0, 30.0)
 	var from := _hand_origin(s)
 	var rot := (to - from).angle() + PI * 0.5 + _rng.randf_range(-0.2, 0.2)
 	var id: int = game.id_at(s)
@@ -259,10 +264,13 @@ func knocked(s: int, reason: int) -> void:
 
 func seat_text(s: int, text: String, col: Color, size := 26.0) -> void:
 	var p := seat_pos(s) + Vector2(0, -64)
+	if (seat_pos(s) - CENTER).y > RY * 0.8:
+		# The home seat: beside its stack, clear of the callout over the pile.
+		p = seat_pos(s) + Vector2(190, -6)
 	# Stack over a fresh one at the same seat ("WRONG!" then "-1").
 	for x: Dictionary in texts:
 		if int(x.get("seat", -1)) == s and float(x.t) < 0.6:
-			p.y = minf(p.y, (x.pos as Vector2).y - 36.0)
+			p.y = minf(p.y, (x.pos as Vector2).y - 40.0)
 	texts.append({"pos": p, "text": text, "color": col, "t": 0.0, "life": 1.3, "size": size, "seat": s})
 
 func shake(amount: float) -> void:
@@ -293,6 +301,10 @@ func _process(delta: float) -> void:
 			f.delay = float(f.delay) - delta
 			keep.append(f)
 			continue
+		# The frame drawn after this one shows the face (its flip is half way).
+		if f.land != null and int(f.card) >= 0 and not f.has("seen") and float(f.t) / float(f.dur) >= 0.5:
+			f["seen"] = true
+			face_shown.emit()
 		f.t = float(f.t) + delta
 		if float(f.t) >= float(f.dur):
 			if f.land != null:
@@ -403,6 +415,7 @@ func _draw() -> void:
 			pos.y -= 26.0 * sin(p * PI)
 		var face := lerpf(float(f.face0), float(f.face1), p)
 		_card(int(f.card), pos, lerp_angle(float(f.rot0), float(f.rot1), e), sc, face, 1.0)
+
 	for h: Dictionary in hands:
 		_draw_hand(h)
 	for r: Dictionary in rings:
@@ -445,7 +458,7 @@ func _draw_felt() -> void:
 	draw_colored_polygon(inner, Color("#136052"))
 	draw_polyline(inner + PackedVector2Array([inner[0]]), Color(1, 0.85, 0.5, 0.18), 2.0, true)
 	draw_texture_rect(lamp, Rect2(CENTER - Vector2(480, 330), Vector2(960, 660)), false)
-	if int(game.phase) == SlapServer.Phase.SUDDEN:
+	if SlapServer.sudden(int(game.phase)):
 		# Sudden death: the felt's edge throbs red.
 		var beat := 0.5 + 0.5 * sin(_t * 6.0)
 		for i in range(4):
@@ -491,7 +504,7 @@ func _draw_seat(s: int) -> void:
 	var ctext := str(int(round(cnt)))
 	if gone:
 		ctext = _ord(int(game.places[s]))
-	draw_string(_font, plate.position + Vector2(w - 52, 25), ctext, HORIZONTAL_ALIGNMENT_RIGHT, 44, 22,
+	draw_string(_font, plate.position + Vector2(w - 62, 25), ctext, HORIZONTAL_ALIGNMENT_RIGHT, 54, 22 if not gone else 18,
 		UiTheme.MUTED if gone else (UiTheme.ACCENT if cnt <= 3.0 and game.playing() else col.lightened(0.3)))
 	# This machine's players: their slap key.
 	var lv: Variant = game.local_by_id(id)
@@ -505,10 +518,10 @@ func _draw_seat(s: int) -> void:
 		draw_string(_font, p + Vector2(-100, 8), "LAST CHANCE", HORIZONTAL_ALIGNMENT_CENTER, 200, 18, UiTheme.ACCENT_2)
 	if stamps.has(s):
 		draw_set_transform(p, -0.22, Vector2.ONE)
-		var label := "CUT" if int(stamps[s]) == SlapServer.Out.CUT else ("LEFT" if int(stamps[s]) == SlapServer.Out.LEFT else "OUT")
+		var label: String = {SlapServer.Out.CUT: "CUT", SlapServer.Out.LEFT: "LEFT", SlapServer.Out.BEATEN: "BEATEN"}.get(int(stamps[s]), "OUT")
 		var r := Rect2(Vector2(-58, -24), Vector2(116, 46))
 		draw_style_box(UiTheme.box(Color(0, 0, 0, 0.35), UiTheme.ACCENT, 6, 4, 0), r)
-		draw_string(_font, Vector2(-58, 13), label, HORIZONTAL_ALIGNMENT_CENTER, 116, 32, UiTheme.ACCENT)
+		draw_string(_font, Vector2(-58, 13 if label.length() <= 4 else 10), label, HORIZONTAL_ALIGNMENT_CENTER, 116, 32 if label.length() <= 4 else 24, UiTheme.ACCENT)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 func _outline_box(col: Color) -> StyleBoxFlat:
