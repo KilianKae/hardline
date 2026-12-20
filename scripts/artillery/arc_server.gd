@@ -15,9 +15,11 @@ extends RefCounted
 enum Phase { WARMUP, INTRO, AIM, FLIGHT, ROUND_OVER, RESULTS }
 
 const WARMUP_TIME := 8.0
-const WARMUP_SOLO := 2.0
+## Alone with bots there is nobody to wait for (friends can still drop in
+## mid-round: they take over a bot).
+const WARMUP_SOLO := 0.5
 const JOIN_EXTEND := 6.0
-const INTRO_TIME := 3.0
+const INTRO_TIME := 2.2
 ## After the last event of a shot, before the next turn.
 const AFTER_SHOT := 1.1
 const ROUND_OVER_TIME := 4.0
@@ -269,7 +271,7 @@ func _take_seat(rec: Rec, seat: int) -> void:
 	seat_ids[seat] = rec.id
 	rec.seq = -1
 	if rec.bot:
-		ai[seat] = ArcBot.new(seat, ArcConfig.skill, _rng.randi())
+		ai[seat] = ArcBot.new(seat, ArcConfig.bot_skill(), _rng.randi())
 	else:
 		ai.erase(seat)
 
@@ -415,6 +417,14 @@ func _start_round() -> void:
 	for c: ArcSim.Cannon in by_x:
 		_order.append(c.seat)
 	_first_seat = _order[(round - 1) % _order.size()]
+	if round == 1:
+		# A match opens with a bot's shot when there is one: the first blast
+		# comes sooner, and a newcomer watches one shot before taking theirs.
+		for seat: int in _order:
+			var r := rec_at(seat)
+			if r != null and r.bot:
+				_first_seat = seat
+				break
 	active = -1
 	turn_in_round = 0
 	_prev_local = -1
@@ -520,6 +530,10 @@ func _results(champ: Rec) -> void:
 	var rows: Array = []
 	for r: Rec in list:
 		rows.append([r.id, r.name, r.color, r.bot, r.wins, r.kills, r.damage])
+	# A quick game, you alone against bots: the ladder learns how you did.
+	if ArcConfig.quick and humans() == 1 and ArcConfig.hotseat <= 1 and not Party.active():
+		var level := SkillLadder.report("artillery", champ.local and not champ.bot)
+		print("[arc-host] quick match %s: next quick play has %s" % ["won" if champ.local else "lost", ["easy", "normal", "hard"][level]])
 	Net.broadcast([Proto.A_RESULTS, rows])
 	phase = Phase.RESULTS
 	left = RESULTS_TIME

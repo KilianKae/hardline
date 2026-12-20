@@ -76,6 +76,29 @@ Goal: fun, sensible and playable by a person; every round a fresh, fair map.
 Menu, start-screen card (4 moments), human-model matches (aim panel, LAST SHOT cross, pennant,
 streaks), the flood warning, SUDDEN DEATH and the rising water.
 
+### Audit 2 (main 5bad114)
+
+- **The camera leaves no cannon on screen:** fixed (above). And when a shot climbs higher than the
+  overview shows, the camera now stays on the ground instead of the sky, and the shell comes back
+  down into view.
+- **Clouds over the scoreboard:** clouds now start below the HUD band (17% of the sky height down,
+  was 8%), wind streaks start at 13%, and the scoreboard and wind panels are a little more opaque.
+- **YOUR TURN shows for only 1.2 s:** the title now stays above the aim panel all turn. It pops in
+  at 30 px and settles to 22 px.
+
+### Robustness
+
+- **10 minutes solo** (`--host --bot --arc-bots=3 --quit-after=600 --verbose`): 7 rounds,
+  118 shots, 137 blasts, 0 resyncs, 0 errors, no leak warnings at exit. The orphan StringName
+  lines are the engine's normal `--verbose` exit listing.
+- **3-player LAN** (a host with 2 hot-seat players plus a bot. Client A joins at 15 s and leaves at
+  75 s: a bot takes its cannon. Client B joins late at 85 s and takes a seat): 0 errors and
+  0 resyncs on all three processes, and no leak warnings.
+- **Party:** `party_test --party-games=artillery`, with and without `--party-setup-all`: passes.
+  On the results screen in a party, ESC / B goes back to the party view.
+- `artillery_sim_test`, `artillery_balance_test` (240 maps, 5 rerolls, 0 unfair) and `proto_test`
+  (1235 checks) pass.
+
 ### Still needs real hands
 
 - Whether 4 s aiming and a 25-45% hit rate feel right to people, and whether the key speed-up
@@ -85,3 +108,67 @@ streaks), the flood warning, SUDDEN DEATH and the rising water.
 - The camera follows the shell, so for a moment your own cannon can be off screen.
 - Hard bots win nearly everything against the model. That's fine for "hard", but there's no
   middle step between normal and hard.
+
+## Round 3 (2026-12-20): newcomer aim, quick play ladder, first 30 seconds
+
+### Aim keys for newcomers
+
+The human model got a second pair of hands, `--human-hands=new`: a newcomer who holds a key
+while watching the readout, lets go a reaction time (0.25 s) after it reaches the number, and
+taps (up to 6 times) to fix the last few steps. It uses no SHIFT. On the round-2 curve
+(`--human-old-aim`: no tap step, 22 → 85 °/s within 1 s), the same seeds against easy bots:
+
+| hands, curve | aim time a turn | presses | overshoots | hit rate | rounds |
+|---|---|---|---|---|---|
+| newcomer keys, old | 16.8 s (of 20) | 13.8 | 12.4 | 5% | 1-6 |
+| newcomer pad, old | 9.1 s | 8.6 | 4.9 | 29% | 6-2 |
+| newcomer keys, new | 5.3 s | 5.7 | 0.8 | 64% | 6-2 |
+| newcomer pad, new | 4.6 s | 4.8 | 0.5 | 50% | 6-1 |
+| experienced keys, new (vs normal) | 3.9 s | 2.6 | 0.4 | 39% | 4-4 |
+| experienced pad, new (vs normal) | 4.5 s | 3.0 | 0.4 | 30% | 3-5 |
+
+The new curve: a tap moves exactly one step, a hold only starts moving after 0.3 s, at 12 °/s
+(power 10/s), speeding up to 48 °/s (36/s) over 1.4 s. SHIFT / LT is a steady 7 °/s (6/s), with
+no tap jump: the first try added the jump with SHIFT too, and the experienced model's slow fine
+moves overshot 25 times a turn. **Tune it in one place**: `AIM_TAP`, `AIM_HOLD_DELAY`,
+`AIM_RAMP`, `AIM_ANGLE_RATE`, `AIM_POWER_RATE` and `AIM_FINE` at the top of `_steer` in
+`scripts/artillery/artillery.gd`.
+
+### Quick play
+
+`SkillLadder`: PLAY reads "PLAY · EASY BOTS" (the ladder's level). Only a quick game hosted here,
+you alone against bots (no hot-seat, no party), reports its result at the match's end.
+`ArcConfig.quick` is never saved. Custom, hot-seat, Steam and party games use the skill you pick.
+A `--quick-play --bot` run with 1-round matches went easy → normal → hard on two wins, and stayed
+on hard after a loss.
+
+### First 30 seconds (`[arc-time]` lines, seconds after PLAY)
+
+| | before | after |
+|---|---|---|
+| game scene opens (the LAN look for an open game) | 1.2 | 1.2 |
+| intro card | 3.3 | 1.75 |
+| first aim | 6.3 | 4.0 |
+| first blast | 8.7-11.4 (13-15 when you fire first) | 7.7 |
+
+The solo warm-up went from 2 s to 0.5 s (friends can still drop in and take a bot's cannon) and the
+intro from 3 s to 2.2 s. A match's first round now opens with a bot's shot, so the first blast
+comes sooner and a newcomer watches one shot before taking theirs. With opening the menu from the
+card and pressing PLAY (about 2 s for a person), the first blast comes about 10 s after the card.
+When a person clicks PLAY after reading the menu, the 1.2 s LAN look has usually already finished.
+
+### Camera
+
+While a shell flies, the camera frames the shell and the cannon that fired it together. It zooms
+in as far as both still fit, never past the old follow zoom and never out past the overview. You
+no longer lose your own cannon while watching your shot.
+
+### Party results
+
+On the results screen in a party, ESC / B takes everyone back to the party view (the hint says
+so). The pause menu's leave button reads BACK TO THE PARTY / LEAVE THE PARTY.
+
+### Still needs real hands
+
+- The aim curve's feel (the constants above), and whether newcomers find SHIFT at all.
+- There is still no level between normal and hard (optional; the ladder has 3 steps).

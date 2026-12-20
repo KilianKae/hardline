@@ -29,7 +29,24 @@ static var hotseat := 1
 static var warmup := -1.0
 static var seed_v := 0
 static var boomshots := ""
+## This match came from QUICK PLAY: bots use the SkillLadder level, and the
+## match's end is reported to it (never saved).
+static var quick := false
+## Time to first fun (ms, engine clock): the menu's PLAY press. 0: none yet.
+static var play_ms := 0
+static var _timed := {}
+
+## Prints `[arc-time] <what> <ms since PLAY>` once per run per `what`.
+static func mark(what: String) -> void:
+	if play_ms <= 0 or _timed.has(what):
+		return
+	_timed[what] = true
+	print("[arc-time] %s %.2f s after PLAY" % [what, (Time.get_ticks_msec() - play_ms) / 1000.0])
 static var _loaded := false
+
+## The bots' level for the match being set up.
+static func bot_skill() -> int:
+	return SkillLadder.quick_skill("artillery") if quick else skill
 
 static func ensure() -> void:
 	if _loaded:

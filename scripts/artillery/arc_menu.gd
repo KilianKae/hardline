@@ -204,7 +204,7 @@ func _build_left() -> Control:
 	gap.custom_minimum_size.y = 18
 	col.add_child(gap)
 	_play = Button.new()
-	_play.text = "START FOR THE PARTY" if Party.active() else "PLAY"
+	_play.text = "START FOR THE PARTY" if Party.active() else "PLAY  ·  " + SkillLadder.label("artillery")
 	_play.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_play.custom_minimum_size = Vector2(0, 78)
 	_play.add_theme_font_override("font", _heavy)
@@ -347,7 +347,7 @@ func _build_home() -> Control:
 	_home_list = VBoxContainer.new()
 	_home_list.add_theme_constant_override("separation", 6)
 	v.add_child(_home_list)
-	var note := UiTheme.label("PLAY joins one of these if it has room, otherwise it starts yours with %s." % bots_text(ArcConfig.bots).to_lower(), 14, UiTheme.MUTED)
+	var note := UiTheme.label("PLAY joins one of these if it has room, otherwise it starts yours with %s (%s: win to step up)." % [bots_text(ArcConfig.bots).to_lower(), SkillLadder.label("artillery").to_lower()], 14, UiTheme.MUTED)
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(note)
 	var wrap := VBoxContainer.new()
@@ -424,7 +424,7 @@ func _build_howto() -> Control:
 	var f := _page_frame("HOW TO PLAY", "")
 	var v: VBoxContainer = f[1]
 	for line: String in [
-		"On your turn: A / D (or ← →, the left stick) swing the barrel, W / S (↑ ↓) set the power. Hold SHIFT (pad: LT) for fine steps. SPACE / ENTER / A fires.",
+		"On your turn: A / D (or ← →, the left stick) swing the barrel, W / S (↑ ↓) set the power. A tap moves one step, holding keeps it moving and speeds up. Hold SHIFT (pad: LT) to move slowly. SPACE / ENTER / A fires.",
 		"The dotted line shows only the first moment of the flight. The wind gauge at the top (and the clouds) tell you how hard it pushes, and which way.",
 		"Shells: SHELL (unlimited), SCATTER bursts into five bomblets at the top of its arc, AUGER bores into the ground and blows up deep so the ground caves in, SKIPPER bounces up to three times. Q / E (LB / RB, or 1-4) pick one; the specials have 2 rounds each per round.",
 		"Craters are for keeps. Ground left hanging falls into the hole, and a cannon on it falls too: a long drop hurts.",
@@ -524,9 +524,10 @@ func _host_on_free_port() -> bool:
 	return false
 
 ## Hosts a LAN game on a free port (`seats` players pass the pad here).
-func _host(seats := 1) -> void:
+func _host(seats := 1, quick := false) -> void:
 	_commit_name()
 	ArcConfig.hotseat = seats
+	ArcConfig.quick = quick and not Party.active()
 	if not _host_on_free_port():
 		ArcConfig.hotseat = 1
 		_set_status("Could not host: the ports are busy.", UiTheme.ACCENT)
@@ -542,6 +543,7 @@ func _host_custom() -> void:
 func _host_steam() -> void:
 	_commit_name()
 	ArcConfig.hotseat = 1
+	ArcConfig.quick = false
 	if Net.host_steam() != OK:
 		_set_status("Steam is not available (is Steam running?)", UiTheme.ACCENT)
 		return
@@ -550,6 +552,7 @@ func _host_steam() -> void:
 func _quick() -> void:
 	if _busy or _quick_pending:
 		return
+	ArcConfig.play_ms = Time.get_ticks_msec()
 	_commit_name()
 	if Party.active():
 		# The party's host button: start Arcline for everyone in it.
@@ -573,7 +576,7 @@ func _quick_decide() -> void:
 
 func _host_quick() -> void:
 	_quick_joining = false
-	_host(1)
+	_host(1, true)
 
 func _join_direct() -> void:
 	var text := _address_edit.text.strip_edges()
@@ -625,6 +628,7 @@ func _on_session_ended(reason: String) -> void:
 ## Hosting or welcomed: the welcome says which game the host plays.
 func _go_to_game() -> void:
 	set_process(false)
+	ArcConfig.mark("game scene opens")
 	var game := str(Net.welcome_state.get("game", "artillery")) if Net.is_client() else "artillery"
 	var scene := GAME if game == "artillery" else Games.scene_for(game)
 	if scene == "":

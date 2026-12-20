@@ -39,7 +39,7 @@ func set_style(style: int, seed_v: int) -> void:
 		_ranges.append(h)
 	_clouds.clear()
 	for i in range(7):
-		_clouds.append([rng.randf(), rng.randf_range(0.08, 0.42), rng.randf_range(0.6, 1.4), rng.randf_range(0.7, 1.3)])
+		_clouds.append([rng.randf(), rng.randf_range(0.17, 0.42), rng.randf_range(0.6, 1.4), rng.randf_range(0.7, 1.3)])  # below the HUD band
 	_stars.clear()
 	for i in range(140):
 		_stars.append([rng.randf(), rng.randf() * 0.7, rng.randf_range(0.6, 1.8), rng.randf() * TAU])
@@ -53,7 +53,7 @@ func _process(delta: float) -> void:
 		var rng := RandomNumberGenerator.new()
 		rng.seed = 77
 		for i in range(24):
-			_streaks.append([rng.randf(), rng.randf_range(0.06, 0.55), rng.randf_range(40.0, 110.0), rng.randf_range(0.7, 1.4)])
+			_streaks.append([rng.randf(), rng.randf_range(0.13, 0.55), rng.randf_range(40.0, 110.0), rng.randf_range(0.7, 1.4)])
 	for st: Array in _streaks:
 		st[0] = fposmod(float(st[0]) + wind * 0.022 * float(st[3]) * delta, 1.2)
 	queue_redraw()

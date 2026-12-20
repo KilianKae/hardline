@@ -2150,6 +2150,10 @@ PARTY**).
   starts rising from the lowest cannon and goes up a little every turn, sinking whoever it
   reaches, so no round stalls. A banner warns a lap of turns ahead and explains it when it starts. A results podium follows, then a rematch
   (Enter starts it at once on the host).
+- **Quick play** (PLAY) starts against EASY bots and follows the shared `SkillLadder`: win a
+  match and the next quick game steps up a level, lose two in a row and it steps down. The button
+  shows the level. Custom games keep the skill you pick. A quick game opens with a bot's shot, so
+  the first blast comes about 8 s after PLAY.
 - **Bots** fill seats (0-7, three skills). Each one searches angle and power on a copy of the sim,
   wind, terrain and all. It then tries every shell it has left, scored over a near miss either
   side, and keeps the one that does the most harm to rivals and the least to itself. Easy bots
@@ -2161,7 +2165,8 @@ PARTY**).
   by a bot.
 
 **Controls:** A/D or ←/→ swing the barrel · W/S or ↑/↓ power (a pad uses the left stick or
-d-pad, plus the right stick for power) · Shift or LT for fine steps ·
+d-pad, plus the right stick for power). A tap moves one step; a hold keeps moving after 0.3 s and
+speeds up gently (`AIM_*` in `artillery.gd`) · Shift or LT moves slowly ·
 Q/E, Tab, LB/RB, Y or 1-4 change shell · Space, Enter or pad A fire · Esc pause.
 
 **Netcode:** the host is authoritative over turns and terrain. Clients only send aim (A_AIM,
