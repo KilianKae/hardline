@@ -32,7 +32,7 @@ const RUBBER_BEHIND := [0.0, 0.0, 0.045]
 ## pass you on it. Hard bots race as before.
 const CATCH_GAP := 480.0
 const CATCH_SPAN := 1440.0
-const CATCH_BOOST := [0.45, 0.32, 0.0]
+const CATCH_BOOST := [0.5, 0.32, 0.0]
 ## Share of the race after which bots stop easing off: easy bots wait a
 ## little longer, so a newcomer's late push can still pay.
 const RUBBER_RELEASE := [0.9, 0.8, 0.8]
@@ -57,8 +57,8 @@ var _t := 0.0
 ## Catch-up multiplier last applied (for tests).
 var rubber := 1.0
 ## 0..1: how far into CATCH_SPAN this bot is behind (easy and normal only).
-## A bot well behind also drives tidier: closer to the racing line, and
-## drifting the big bends for the mini-turbo, like a normal bot.
+## A bot well behind also drives tidier: on the racing line, corners at the
+## grip limit, and (easy) drifting the big bends for the mini-turbo.
 var catch_help := 0.0
 
 func _init(c: RaceCar, bot_skill: int) -> void:
@@ -115,7 +115,7 @@ func think(dt: float, race: Node, others: Array) -> CarPhysics.CarInput:
 	# (Short enough that the chord to it does not cut the apex onto the grass.)
 	var look := 70.0 + 0.26 * maxf(v, 0.0)
 	var ti := track.index_at(tr.s + look)
-	var follow: float = lerpf(SKILL_LINE[skill], SKILL_LINE[1], catch_help) if skill == 0 else SKILL_LINE[skill]
+	var follow: float = lerpf(SKILL_LINE[skill], 1.0, catch_help) if skill < 2 else SKILL_LINE[skill]
 	var lateral: float = track.line[ti] * follow + lane * (1.0 - follow * 0.5)
 	# Make room: a slower car ahead in our path pushes the aim aside.
 	var f := car.forward()
@@ -155,7 +155,7 @@ func think(dt: float, race: Node, others: Array) -> CarPhysics.CarInput:
 		want = minf(want, track.line_speed[(tr.idx + k) % track.count])
 	# Easy and normal catch-up is for the straights: corners stay at the
 	# grip limit at most.
-	want *= (top_mult() if skill == 2 else minf(top_mult(), 1.0) * 0.97)
+	want *= (top_mult() if skill == 2 else minf(top_mult(), 1.0) * lerpf(0.97, 1.0, catch_help))
 	if st.surface == CarPhysics.Surface.ICE:
 		want *= 0.85
 	if v > want * 1.04:
