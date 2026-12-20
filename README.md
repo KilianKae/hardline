@@ -939,15 +939,21 @@ copies no existing machine's art or layouts.
 - **Scoring:** star *n* pays *n* × 100 × the board number, plus its bonus, which starts at
   400 + 100 · *n* and counts down 25 a second (never below 100) while the ball is on the rod.
   Clearing all ten stars pays 3000 and an extra ball (at most 5), then a harder board follows. A
-  wrong hole costs one of your 3 balls. Keys drive the motors at full speed (a slower or ramped
-  key drive measured worse with the keyboard model); sticks are proportional.
+  wrong hole costs one of your 3 balls. Sticks are proportional. Keys are on/off, so a key's first
+  0.1 s drives its motor at half speed (a tap nudges, a hold drives), and with no key held the
+  rod eases itself level (`TiltSim.keys_drive()`: `key_fine`, `key_fine_t`, `key_level`).
 - **Boards:** `TiltBoard` builds every layout from (seed, board number, generator) in integer
   millimetres. Targets are 32 mm holes, plain ones 34, 38 or 42 mm.
   - **Fresh boards** (generator 2, the default): a new seed every round. Each of the six boards
-    of a game has its own layout style in its own enamel colour: SCATTER, LANES (columns with
-    gates), SHELVES (sloping rows with staggered doors), MOATS (stars ringed by holes with one
-    opening), CHEVRONS (slanted lines from the walls) or CLUSTERS. Each also has its own star
-    pattern (ZIGZAG, WANDER or SIDES). Board 1 is never MOATS or CLUSTERS.
+    of a game has its own layout style, and its own name and painted playfield art
+    (`TiltBoard.NAMES`, `TiltCabinet.THEMES`, drawn by `tilt_board.gdshader`): SCATTER is
+    STARFIELD, LANES (columns with gates) RACEWAY, SHELVES (sloping rows with staggered doors)
+    TERRACES, MOATS (stars ringed by holes with one opening) LAGOON, CHEVRONS (slanted lines
+    from the walls) HERRINGBONE, CLUSTERS ARCHIPELAGO. Each board of a game also has its own
+    route shape for the ten stars: ZIGZAG, WANDER, SIDES, SNAKE (rows of three, across and
+    back), TOWER (a narrow climb up the middle) or U-TURN (up one side, down the other; never
+    board 1). Board 1 is never MOATS or CLUSTERS. The name is called out when a board starts
+    and stays in the HUD panel. `tests/tilt_board_sheet.tscn` renders 12 boards side by side.
   - **Checks:** a grid search makes sure every star has a route on which the ball's centre keeps
     `room_mm()` clear of every other rim: 26 mm on board 1, falling to 16 mm on board 6. Plain
     holes in the way are taken out until that holds. The human models showed that 16 mm or less
@@ -969,7 +975,9 @@ copies no existing machine's art or layouts.
   its player's colour with their name on the marquee. Your ball wears a ring in your colour. Three camera views (C): standing at the
   machine, close on the playfield, or the whole arcade. When you are out, in practice or on the
   results screen, Q/E walk over to watch another machine.
-- **Bots:** two by default so a solo player has rivals (0-7 in SETUP), in three skills (about 25, 17 and 13 s a star on the
+- **Bots:** two by default so a solo player has rivals (0-7 in SETUP). QUICK PLAY's own
+  arcade starts them on easy and adapts after each round you play alone with them
+  (`SkillLadder`); other arcades use the SETUP skill. Three skills (about 25, 17 and 13 s a star on the
   first board). A bot plans a path to the lit star around the holes and steers the rod with a
   feedback controller. Each one has its own temperament.
 - **Human models** (`TiltHuman`, for playtests): a person's hands on keys or on a pad. The model
@@ -1003,6 +1011,7 @@ Tests (keep to ports 24880-24899):
 
 ```sh
 $GODOT --headless --path . -s res://tests/tilt_sim_test.gd                   # boards, generator, physics, bots, human models; exit 1 on failure
+$GODOT --path . --resolution 1280x860 res://tests/tilt_board_sheet.tscn          # windowed: 12 boards side by side -> test-output/tilt_boards.png
 $GODOT --headless --path . -- --tilt --host --bot --tilt-bots=3 --port=24880 --quit-after=40
 $GODOT --headless --path . -- --tilt --host --bot --tilt-bots=2 --port=24881 --quit-after=34 &
 $GODOT --headless --path . -- --tilt --join=127.0.0.1 --port=24881 --bot --net-sim=120,20,2 --quit-after=30

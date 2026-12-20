@@ -8,7 +8,9 @@ extends Node3D
 
 const MENU := "res://scenes/tilt_menu.tscn"
 const STATE_INTERVAL := 1.0 / 30.0
-const SPACING := 0.8
+## Machines stand this far apart: the neighbours sit just outside your own
+## view (they were half cut off under the HUD), and the arcade view shows the row.
+const SPACING := 1.5
 const MUSIC := "tilt_loop"
 
 enum Cam { PLAYER, CLOSE, ARCADE }
@@ -51,7 +53,10 @@ var _inputs := {}        # id -> Vector2 (last stick inputs, for drawing)
 var _sunk := 0
 var _missed := 0
 
+var _ready_t := 0.0
+
 func _ready() -> void:
+	_ready_t = Time.get_ticks_msec() / 1000.0
 	Settings.last_game = "tilt"
 	if not Net.active():
 		Net.host_lan(Settings.port)
@@ -93,6 +98,7 @@ func _ready() -> void:
 	print("[tilt] %s, seed %d" % ["hosting" if Net.is_host() else "joined", seed])
 
 func _exit_tree() -> void:
+	TiltServer.quick = false
 	for p: AudioStreamPlayer in [_motor, _roll]:
 		if p != null:
 			p.stop()
@@ -235,10 +241,12 @@ func _add_player(id: int, info: Dictionary) -> void:
 		var in_round := bool(info.get("in_round", false)) and phase != TiltServer.Phase.WARMUP
 		sim.reset(seed if in_round else practice_seed, not in_round, gen)
 		machines[id] = sim
+		if id == Net.local_id:
+			_name_board(0.8)
 		if id == Net.local_id and _human_kind != "":
 			human = TiltHuman.new(sim, TiltHuman.Kind.PAD if _human_kind == "pad" else TiltHuman.Kind.KEYS, id + seed)
 		elif id != Net.local_id or Settings.bot:
-			bots[id] = TiltBot.new(sim, Settings.tilt_bot_skill if id != Net.local_id else 2, id * 31 + seed)
+			bots[id] = TiltBot.new(sim, TiltServer.bot_skill() if id != Net.local_id else 2, id * 31 + seed)
 		cab.set_board(sim.board)
 	else:
 		var code := int(info.get("code", 17))
@@ -324,6 +332,24 @@ func _physics_process(delta: float) -> void:
 	if server != null:
 		server.tick(delta)
 
+## The first 30 seconds (ROUND3): seconds since launch to the first lift of
+## the ball (5 cm up the board) and the first star sunk, printed once.
+var _fun_t: Array[float] = []
+
+func _time_to_fun(sim: TiltSim) -> void:
+	var now := Time.get_ticks_msec() / 1000.0
+	if _fun_t.is_empty() and sim.ball == TiltSim.Ball.ON_BAR and sim.ball_pos().y > 0.1:
+		_fun_t.append(now)
+		print("[tilt-time] scene ready %.1f s, first lift %.1f s after launch" % [_ready_t, now])
+	for e: Array in sim.events:
+		if str(e[0]) == "target" and _fun_t.size() == 1:
+			_fun_t.append(now)
+			print("[tilt-time] first star %.1f s after launch" % now)
+
+## Keyboard: how long each side's key has been held, and last frame's keys.
+var _key_held := Vector2.ZERO
+var _key_was := Vector2.ZERO
+
 func _input_for(id: int, dt: float) -> Vector2:
 	var b: TiltBot = bots.get(id)
 	if b != null:
@@ -334,7 +360,14 @@ func _input_for(id: int, dt: float) -> Vector2:
 	var r := Input.get_action_strength("tilt_right_up") - Input.get_action_strength("tilt_right_down")
 	if Pad.using_pad:
 		return Vector2(l, r)
-	return TiltSim.keys_drive(Vector2(l, r))
+	var keys := Vector2(signf(l), signf(r))
+	_key_held.x = _key_held.x + dt if keys.x != 0.0 and keys.x == _key_was.x else 0.0
+	_key_held.y = _key_held.y + dt if keys.y != 0.0 and keys.y == _key_was.y else 0.0
+	_key_was = keys
+	var sim: TiltSim = machines.get(id)
+	if sim == null:
+		return TiltSim.keys_drive(keys, _key_held)
+	return TiltSim.keys_drive(keys, _key_held, sim.left - sim.right, sim.vs if sim.ball == TiltSim.Ball.ON_BAR else 0.0)
 
 func _send_for(id: int, msg: Array, reliable := true) -> void:
 	if id == Net.local_id:
@@ -343,6 +376,8 @@ func _send_for(id: int, msg: Array, reliable := true) -> void:
 		Net.send_from(id, msg, reliable)
 
 func _handle_events(id: int, sim: TiltSim) -> void:
+	if id == Net.local_id and _fun_t.size() < 2:
+		_time_to_fun(sim)
 	if sim.events.is_empty():
 		return
 	var mine := id == Net.local_id
@@ -378,7 +413,7 @@ func _handle_events(id: int, sim: TiltSim) -> void:
 				if heard:
 					Audio.flat("tilt_clear", -1.0)
 				if mine:
-					var nb := "board %d: %s" % [int(e[1]), sim.board.style_name()]
+					var nb := "next: board %d, %s" % [int(e[1]), sim.board.board_name()]
 					hud.callout("BOARD CLEAR!", "+%s  ·  extra ball  ·  %s" % [TiltHud.thousands(TiltSim.CLEAR_BONUS), nb] if not sim.practice else nb, TiltHud.GOLD, 3.0)
 				(cabinets[id] as TiltCabinet).set_board(sim.board)
 			"over":
@@ -470,9 +505,11 @@ func _update_camera(delta: float) -> void:
 			pos = f + n * 0.62 + Vector3(0, 0.06, 0) + breathe
 			fov = 46.0
 		Cam.ARCADE:
-			look = origin + Vector3(0.0, 1.35, -0.1)
-			pos = origin + Vector3(-1.1, 1.85, 2.4) + breathe
-			fov = 52.0
+			# Back from the row and a little to the side: your machine in the
+			# middle, the neighbours (SPACING apart) whole on either side.
+			look = origin + Vector3(0.0, 1.3, -0.1)
+			pos = origin + Vector3(-0.45, 1.9, 3.4) + breathe
+			fov = 50.0
 	if not _cam_ready:
 		_cam_pos = pos
 		_cam_look = look
@@ -550,7 +587,9 @@ func _on_message(from: int, msg: Array) -> void:
 		Proto.T_FLOW: _on_flow(int(msg[1]), float(msg[2]))
 		Proto.T_SETUP: _on_setup(msg[1])
 		Proto.T_SCORE: _on_score(msg)
-		Proto.T_RESULTS: hud.show_results(msg[1])
+		Proto.T_RESULTS:
+			hud.show_results(msg[1])
+			_ladder(msg[1])
 
 func _on_welcome(state: Dictionary) -> void:
 	setup = state.get("setup", setup)
@@ -643,6 +682,21 @@ func _on_setup(s: Dictionary) -> void:
 	Audio.flat("tilt_coin", -3.0)
 	hud.big("ROUND %d" % int(s.get("round", 1)), TiltHud.GOLD)
 	hud.rebuild()
+	_name_board(1.3)
+
+## The board's name in the middle of the screen, after `delay` seconds.
+func _name_board(delay := 0.0) -> void:
+	var sim := local_sim()
+	if sim == null:
+		return
+	var b := sim.board
+	var sub := "board %d  ·  %s stars%s" % [b.number, TiltBoard.PATTERNS[b.pattern].to_lower() if b.gen >= 2 else "classic", "  ·  practice" if sim.practice else ""]
+	if delay <= 0.0:
+		hud.callout(b.board_name(), sub, TiltHud.GOLD, 2.6)
+		return
+	get_tree().create_timer(delay).timeout.connect(func() -> void:
+		if is_inside_tree() and local_sim() == sim:
+			hud.callout(b.board_name(), sub, TiltHud.GOLD, 2.6))
 
 func _on_score(msg: Array) -> void:
 	var id := int(msg[1])
@@ -684,6 +738,27 @@ func leave() -> void:
 	Net.leave()
 	Settings.menu_notice = ""
 	get_tree().change_scene_to_file.call_deferred(MENU)
+
+## QUICK PLAY alone against bots: the round's result moves SkillLadder, and
+## the bots play the next round at the new level. Never with other people
+## in the arcade or in a party.
+func _ladder(rows: Array) -> void:
+	if not TiltServer.quick or not Net.is_host() or Party.active() or rows.size() < 2:
+		return
+	for row: Array in rows:
+		var id := int(row[0])
+		if id != Net.local_id and not Net.is_bot(id):
+			return
+	var won := int(rows[0][0]) == Net.local_id
+	var level := SkillLadder.report("tilt", won)
+	for b: TiltBot in bots.values():
+		if b != human_bot():
+			b.skill = level
+	print("[tilt] quick play %s: next round on %s" % ["won" if won else "lost", SkillLadder.label("tilt")])
+
+## The bot that plays the local machine (--bot test runs), or null.
+func human_bot() -> TiltBot:
+	return bots.get(Net.local_id)
 
 ## Rows for the HUD: best score first.
 func standings() -> Array:

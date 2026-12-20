@@ -374,9 +374,36 @@ static var key_drive := 1.0
 ## much of that: a lift stays quick, a roll is easier to catch.
 static var key_tilt := 1.0
 
-## Motor drive from keyboard keys (l, r each -1, 0 or 1).
-static func keys_drive(keys: Vector2) -> Vector2:
+## A key's first key_fine_t seconds drive its motor at key_fine of that: a
+## tap nudges, a hold drives. An 80 ms tap at full speed moved an end 10 mm,
+## a 1.2° step: keys couldn't set the gentle slopes a stick does, and the
+## keyboard model lost its balls rolling sideways into the next hole.
+static var key_fine := 0.5
+static var key_fine_t := 0.1
+## With no key held, the rod eases itself level at up to this much of full
+## motor speed per end (0 = off): letting go stops the roll instead of
+## leaving the rod tilted. Keyboard only; sticks hold any slope they like.
+## Both measured with the keyboard model (docs/playtest/tiltline.md, R3-1).
+static var key_level := 0.1
+## ...and not quite level: tilted against the ball's roll by this many metres
+## of end difference per m/s (at most 1 cm), so letting go also brakes it.
+static var key_brake := 0.0
+
+## Motor drive from keyboard keys (l, r each -1, 0 or 1), `held` how long
+## each key has been down (s), `diff` the rod's left end minus its right (m),
+## `roll` the ball's speed along the rod (m/s, + toward the right).
+static func keys_drive(keys: Vector2, held := Vector2(9.0, 9.0), diff := 0.0, roll := 0.0) -> Vector2:
 	var d := keys * key_drive
 	if not is_equal_approx(keys.x, keys.y):
 		d *= key_tilt
+	if held.x < key_fine_t:
+		d.x *= key_fine
+	if held.y < key_fine_t:
+		d.y *= key_fine
+	if keys == Vector2.ZERO and key_level > 0.0:
+		# Rolling right wants the right end up (diff < 0) to brake it.
+		var aim := clampf(-roll * key_brake, -0.01, 0.01)
+		var off := diff - aim
+		var k := clampf(absf(off) / 0.02, 0.0, 1.0) * key_level * signf(off)
+		d = Vector2(-k, k)
 	return d

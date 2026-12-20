@@ -1,5 +1,5 @@
 shader_type spatial;
-// Tiltline playfield: glossy navy enamel with a faint star field, the
+// Tiltline playfield: glossy enamel painted in the board style's art, the
 // board's constellation (gold lines from star to star, bright up to the lit
 // target), brass hole rims and an LED ring round every numbered target.
 // The holes themselves are cut out (discard), so the hole tubes and the
@@ -19,6 +19,10 @@ uniform vec3 done_color : source_color = vec3(0.35, 0.95, 0.75);
 uniform vec3 enamel_lo : source_color = vec3(0.012, 0.022, 0.06);
 uniform vec3 enamel_hi : source_color = vec3(0.025, 0.05, 0.13);
 uniform float board_tint = 0.0;
+// TiltBoard style: 0 STARFIELD, 1 RACEWAY, 2 TERRACES, 3 LAGOON,
+// 4 HERRINGBONE, 5 ARCHIPELAGO; `art` is its paint colour.
+uniform int theme = 0;
+uniform vec3 art : source_color = vec3(0.9, 0.9, 1.0);
 
 float hash(vec2 p) {
 	p = fract(p * vec2(123.34, 456.21));
@@ -63,16 +67,55 @@ void fragment() {
 	}
 	float kind = imin >= 0 ? holes[imin].z : 0.0;
 
-	// Enamel: a vertical gradient, slow nebula clouds, tiny stars.
+	// Enamel: a vertical gradient in the style's colours, then the style's
+	// own painted art, so every board style reads as its own machine.
 	vec2 q = p / size;
 	vec3 col = mix(enamel_lo, enamel_hi, q.y);
-	float neb = vnoise(p * 9.0) * 0.6 + vnoise(p * 23.0) * 0.4;
-	col += vec3(0.045, 0.01, 0.07) * smoothstep(0.55, 0.95, neb) * (0.6 + board_tint);
-	col += vec3(0.0, 0.02, 0.03) * smoothstep(0.5, 0.9, vnoise(p * 6.0 + 7.0));
-	vec2 sc = floor(p * 900.0);
-	float st = hash(sc);
-	float star = step(0.9965, st) * (0.5 + 0.5 * hash(sc + 3.1));
-	col += vec3(0.9, 0.92, 1.0) * star * 0.55;
+	if (theme == 1) {
+		// RACEWAY: painted lanes up the board, pinstripes, a chequered finish.
+		float lane = fract(p.x / 0.092);
+		col = mix(col, enamel_hi * 1.5, step(0.5, lane) * 0.35);
+		float pin = 1.0 - smoothstep(0.0, 0.004, abs(lane - 0.5) * 0.092);
+		col = mix(col, art, pin * 0.55);
+		vec2 ch = floor(p / 0.02);
+		float chk = mod(ch.x + ch.y, 2.0) * step(0.9, q.y);
+		col = mix(col, art, chk * 0.5);
+	} else if (theme == 2) {
+		// TERRACES: warm planks across the board, with grain.
+		float y = p.y + p.x * 0.06;
+		float plank = fract(y / 0.06);
+		float grain = vnoise(vec2(p.x * 22.0, y * 260.0)) * 0.5 + vnoise(vec2(p.x * 6.0, y * 90.0)) * 0.5;
+		col *= 0.85 + 0.3 * grain;
+		col *= mix(1.0, 0.55, 1.0 - smoothstep(0.0, 0.05, plank));
+		col += art * 0.06 * step(0.5, fract(floor(y / 0.06) * 0.5));
+	} else if (theme == 3) {
+		// LAGOON: deep water with bright caustic lines.
+		float c1 = abs(vnoise(p * 28.0 + vec2(0.0, TIME * 0.05)) - 0.5);
+		float c2 = abs(vnoise(p * 41.0 - vec2(TIME * 0.04, 0.0)) - 0.5);
+		float caustic = pow(1.0 - smoothstep(0.0, 0.08, min(c1, c2)), 2.0);
+		col += art * caustic * 0.15;
+	} else if (theme == 4) {
+		// HERRINGBONE: chevron stripes pointing up the board.
+		float v = (p.y - abs(p.x - size.x * 0.5) * 0.9) / 0.05;
+		float band = step(0.5, fract(v));
+		col = mix(col, enamel_hi * 1.6, band * 0.4);
+		col = mix(col, art, (1.0 - smoothstep(0.0, 0.03, abs(fract(v) - 0.5))) * 0.45);
+	} else if (theme == 5) {
+		// ARCHIPELAGO: a sea chart, contour lines round low islands.
+		float h = vnoise(p * 7.0) * 0.65 + vnoise(p * 17.0) * 0.35;
+		col = mix(col, art * 0.2, smoothstep(0.56, 0.6, h));
+		float iso = 1.0 - smoothstep(0.86, 0.96, abs(fract(h * 9.0) - 0.5) * 2.0);
+		col = mix(col, art * 0.7, iso * 0.4);
+	} else {
+		// STARFIELD: slow nebula clouds and tiny stars.
+		float neb = vnoise(p * 9.0) * 0.6 + vnoise(p * 23.0) * 0.4;
+		col += vec3(0.045, 0.01, 0.07) * smoothstep(0.55, 0.95, neb) * (0.6 + board_tint);
+		col += vec3(0.0, 0.02, 0.03) * smoothstep(0.5, 0.9, vnoise(p * 6.0 + 7.0));
+		vec2 sc = floor(p * 900.0);
+		float st = hash(sc);
+		float star = step(0.9965, st) * (0.5 + 0.5 * hash(sc + 3.1));
+		col += vec3(0.9, 0.92, 1.0) * star * 0.55;
+	}
 
 	// The constellation: target k to k+1.
 	float line = 1e9;

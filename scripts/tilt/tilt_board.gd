@@ -57,7 +57,14 @@ const VGRID := 6
 ## and play as walls, with doors and gates that keep the full route room.
 const WALL_MM := 10
 const STYLES := ["SCATTER", "LANES", "SHELVES", "MOATS", "CHEVRONS", "CLUSTERS"]
-const PATTERNS := ["ZIGZAG", "WANDER", "SIDES"]
+## How the ten stars are laid out (each board of a game has its own):
+## ZIGZAG wide swings, WANDER a random walk, SIDES along the walls, SNAKE
+## rows of three across and back, TOWER a narrow climb up the middle,
+## U-TURN up the left half and back down the right.
+const PATTERNS := ["ZIGZAG", "WANDER", "SIDES", "SNAKE", "TOWER", "U-TURN"]
+## What the player sees: one name per style, painted to match
+## (TiltCabinet.THEMES). Classic boards are CLASSIC.
+const NAMES := ["STARFIELD", "RACEWAY", "TERRACES", "LAGOON", "HERRINGBONE", "ARCHIPELAGO"]
 
 var seed := 0
 var number := 1
@@ -157,6 +164,10 @@ static func _store(key: String, b: TiltBoard) -> void:
 
 func target_pos(k: int) -> Vector2:
 	return holes[clampi(k, 1, TARGETS) - 1]
+
+## The board's name for players ("RACEWAY"), CLASSIC for generator 1.
+func board_name() -> String:
+	return NAMES[style] if gen >= 2 else "CLASSIC"
 
 func style_name() -> String:
 	return STYLES[style]
@@ -280,10 +291,8 @@ func _generate_v2() -> void:
 	for attempt in range(4):
 		var rng := RandomNumberGenerator.new()
 		rng.seed = absi(seed) * 7919 + n * 104729 + attempt * 15485863 + 29
-		if attempt == 0:
-			pattern = (absi(seed) + n * 2) % PATTERNS.size()
-		else:
-			pattern = rng.randi_range(0, PATTERNS.size() - 1)
+		# The route shape is part of the board's look: the same on every try.
+		pattern = _pattern_order()[(n - 1) % PATTERNS.size()]
 		var pts: Array[Vector2i] = []
 		var rads: Array[int] = []
 		_targets_v2(rng, pts, rads, d)
@@ -306,6 +315,10 @@ func _generate_v2() -> void:
 				_chevrons(rng, pts, rads, edge, big)
 				_scatter(rng, pts, rads, edge + 16, big, pts.size() - TARGETS + want / 3)
 			5:
+				# Islands leave open water round every star: from board 4
+				# on, a few stars get a moat first and the islands fill round.
+				for _m in range(0 if d < 3 else d - 1):
+					_moat(rng, pts, rads, rng.randi_range(0, TARGETS - 1), _size(rng, big), d, maxi(edge - 12, 18))
 				_clusters(rng, pts, rads, edge, big, d)
 				_scatter(rng, pts, rads, edge + 26, big, pts.size() - TARGETS + want / 6)
 			_:
@@ -335,7 +348,52 @@ func _generate_v2() -> void:
 			attempts = attempt + 1
 		if miss == 0:
 			break
+	# Too few squeezes (LANES and CLUSTERS get theirs from walls and
+	# detours): close in on open stars, a hole at a time, on the best try.
+	if tight < band.x and count_reached(best_pts, best_rads, room_mm(n), VGRID) == TARGETS:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = absi(seed) * 6007 + n * 911 + 3
+		tight = _tighten(rng, best_pts, best_rads, n, band.x, tight)
 	_store_layout(best_pts, best_rads)
+
+## Adds plain holes beside stars that are still reached with room to spare
+## (at tight_mm), keeping each one that makes another star a squeeze and
+## leaves every star reachable at room_mm. Returns the new tight count.
+static func _tighten(rng: RandomNumberGenerator, pts: Array[Vector2i], rads: Array[int], n: int, need: int, t: int) -> int:
+	var room := room_mm(n)
+	var d := _d(n)
+	var open := scan(pts, rads, tight_mm(n), VGRID).open as PackedInt32Array
+	for _try in range(14):
+		if t >= need or pts.size() >= MAX_HOLES - 8 or open.is_empty():
+			break
+		var k := open[rng.randi_range(0, open.size() - 1)]
+		var before := pts.size()
+		_moat(rng, pts, rads, k, PLAIN_R_MM[rng.randi_range(0, 1)], d, maxi(edge_mm(n) - 12, 18))
+		var res := scan(pts, rads, tight_mm(n), VGRID)
+		var nt := TARGETS - int(res.reached)
+		if pts.size() > before and nt > t and count_reached(pts, rads, room, VGRID) == TARGETS:
+			t = nt
+			open = res.open as PackedInt32Array
+		else:
+			pts.resize(before)
+			rads.resize(before)
+	return t
+
+## The six route shapes in a seeded order, board 1 never U-TURN (it asks
+## you to bring the ball back down, not a first lesson).
+func _pattern_order() -> Array[int]:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = absi(seed) * 48611 + 17
+	var order: Array[int] = [0, 1, 2, 3, 4, 5]
+	for i in range(order.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var tmp := order[i]
+		order[i] = order[j]
+		order[j] = tmp
+	if order[0] == 5:
+		order[0] = order[1]
+		order[1] = 5
+	return order
 
 ## The six styles in a seeded order: every game shows them in another order,
 ## board 1 never one of the two busiest (MOATS, CLUSTERS).
@@ -379,6 +437,27 @@ func _targets_v2(rng: RandomNumberGenerator, pts: Array[Vector2i], rads: Array[i
 		var x := 230
 		for _try in range(80):
 			match pattern:
+				3:
+					# SNAKE: rows of three, left to right, then back.
+					var row := (k - 1) / 3
+					var col := (k - 1) % 3
+					if row % 2 == 1:
+						col = 2 - col
+					if k == TARGETS:
+						col = 1
+					x = 85 + col * 145 + rng.randi_range(-22, 22)
+					y = 180 + row * 238 + rng.randi_range(-14, 14)
+				4:
+					# TOWER: a narrow climb up the middle.
+					x = (182 if k % 2 == 1 else 278) + rng.randi_range(-14, 14)
+				5:
+					# U-TURN: up the left half, over the top, down the right.
+					if k <= 5:
+						x = rng.randi_range(55, 150)
+						y = 175 + (k - 1) * 160 + rng.randi_range(-12, 12)
+					else:
+						x = rng.randi_range(310, 405)
+						y = 860 - (k - 6) * 160 + rng.randi_range(-12, 12)
 				1:
 					var step := rng.randi_range(60, 110 + 12 * d)
 					x = prev_x + (step if rng.randi_range(0, 1) == 1 else -step)
@@ -413,7 +492,7 @@ static func _size(rng: RandomNumberGenerator, big: int) -> int:
 	var roll := rng.randi_range(0, 99)
 	return PLAIN_R_MM[2] if roll < big else (PLAIN_R_MM[1] if roll < big + 30 else PLAIN_R_MM[0])
 
-func _add(pts: Array[Vector2i], rads: Array[int], p: Vector2i, r: int, edge: int, near_target := -1) -> bool:
+static func _add(pts: Array[Vector2i], rads: Array[int], p: Vector2i, r: int, edge: int, near_target := -1) -> bool:
 	if pts.size() >= MAX_HOLES or not _fits(pts, rads, p, r, edge, near_target):
 		return false
 	pts.append(p)
@@ -506,17 +585,20 @@ func _moats(rng: RandomNumberGenerator, pts: Array[Vector2i], rads: Array[int], 
 	for k in range(TARGETS):
 		if rng.randi_range(0, 99) >= 70 + 6 * d:
 			continue
-		var c := pts[k]
-		var r := _size(rng, big)
-		var ring := TARGET_R_MM + r + 22 + rng.randi_range(0, 6)
-		var gap := deg_to_rad(float(rng.randi_range(75, 100)))
-		var open := deg_to_rad(float(-90 + rng.randi_range(-35 - 10 * d, 35 + 10 * d)))
-		var step := float(2 * r + WALL_MM + 1) / float(ring)
-		var a := open + gap * 0.5
-		while a < open + TAU - gap * 0.5:
-			var p := c + Vector2i(roundi(cos(a) * ring), roundi(sin(a) * ring))
-			_add(pts, rads, p, r, WALL_MM, near)
-			a += step
+		_moat(rng, pts, rads, k, _size(rng, big), d, near)
+
+## A ring of holes round star k with one opening, mostly downward.
+static func _moat(rng: RandomNumberGenerator, pts: Array[Vector2i], rads: Array[int], k: int, r: int, d: int, near: int) -> void:
+	var c := pts[k]
+	var ring := TARGET_R_MM + r + 22 + rng.randi_range(0, 6)
+	var gap := deg_to_rad(float(rng.randi_range(75, 100)))
+	var open := deg_to_rad(float(-90 + rng.randi_range(-35 - 10 * d, 35 + 10 * d)))
+	var step := float(2 * r + WALL_MM + 1) / float(ring)
+	var a := open + gap * 0.5
+	while a < open + TAU - gap * 0.5:
+		var p := c + Vector2i(roundi(cos(a) * ring), roundi(sin(a) * ring))
+		_add(pts, rads, p, r, WALL_MM, near)
+		a += step
 
 ## CHEVRONS: slanted lines of holes from the side walls, in a herringbone:
 ## each one is a ramp the ball must get round at its open end.
@@ -617,6 +699,7 @@ static func scan(pts: Array[Vector2i], rads: Array[int], extra := -CLEAR_IN, g :
 	var seen := _flood(blocked, cols, rows, start)
 	var reached := 0
 	var bad := -1
+	var open := PackedInt32Array()
 	for k in range(mini(TARGETS, pts.size())):
 		var t := pts[k]
 		var near := rads[k] + extra + g * 2
@@ -638,10 +721,11 @@ static func scan(pts: Array[Vector2i], rads: Array[int], extra := -CLEAR_IN, g :
 				break
 		if ok:
 			reached += 1
+			open.append(k)
 		elif bad < 0:
 			bad = k
 	if bad < 0:
-		return {"reached": reached, "bad": -1, "closest": Vector2i.ZERO}
+		return {"reached": reached, "bad": -1, "closest": Vector2i.ZERO, "open": open}
 	var best := START_MM
 	var best_d := 1 << 30
 	var tb := pts[bad]
@@ -653,7 +737,7 @@ static func scan(pts: Array[Vector2i], rads: Array[int], extra := -CLEAR_IN, g :
 		if d < best_d:
 			best_d = d
 			best = mm
-	return {"reached": reached, "bad": bad, "closest": best}
+	return {"reached": reached, "bad": bad, "closest": best, "open": open}
 
 static func reach_all(pts: Array[Vector2i], rads: Array[int], extra := -CLEAR_IN) -> Dictionary:
 	return scan(pts, rads, extra)

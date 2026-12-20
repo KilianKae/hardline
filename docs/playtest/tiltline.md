@@ -356,3 +356,224 @@ Each round has a new seed, so each round has new boards.
   - the cabinet shows "1079" while the HUD shows "1,079";
   - BONUS stays on the cabinet after the round.
 - `apply_authority` never revives a ball that is OVER (no path reaches it today; low).
+
+# Round 3: keyboard hands, the band, quick play
+
+Brief (`docs/playtest/ROUND3.md`):
+- fix the round-2 leftovers (keyboard play about 3× harder than pad; 20% of boards 4-6 under
+  their band);
+- SkillLadder for QUICK PLAY;
+- the first 30 seconds;
+- robustness.
+
+## R3-1. Why the keyboard lost balls, and what changed
+
+**Diagnosis.** A probe recorded the state at every wrong hole (keyboard model, seeds 50-53,
+boards 1/3/5, 300 s each):
+
+- 127 balls lost. 104 went while the keys were **tilting a rod that was not lifting**, and 23
+  with no key held. None went during a lift.
+- 101 rolled in **from the side**, and 83 at under 5 cm/s. The ball crept sideways into the
+  next hole.
+- The median rod slope at a loss was **1.73°** on keys against **1.09°** on the pad.
+- The cause: even the shortest real tap (80 ms) at full motor speed moves an end about 10 mm, a
+  step of about 1.2°. Keys cannot set the gentle slopes a stick does.
+
+Two controls show what matters:
+- with 30 ms taps, losses drop from 1.27 to 0.67 a star (people can't tap that fast);
+- with a 0.12 s reaction, 0.63 (people can't react that fast either).
+
+**Variants tried** (keyboard model, seeds 50-57, boards 1/3/5, 300 s each):
+
+| keys | lost / star | boards cleared | s / star |
+|---|---|---|---|
+| as round 2 | 1.16 | 6 of 24 | 35 |
+| fine tap 50% for 0.1 s | 0.93 | 8 | 34 |
+| fine tap 65% for 0.1 s | 0.98 | 11 | 30 |
+| **fine tap 50% for 0.1 s + level when let go (0.1)** | **0.87** | **16** | **29** |
+| same, level 0.25 | 0.89 | 13 | 29 |
+| same + key drive 0.8 | 1.59 | 6 | 37 |
+| fine tap for 0.12 s + level 0.15 | 1.18 | 7 | 32 |
+| level 0.1 + brake the roll on release | 0.94 | 11 | 29 |
+| *pad model, same boards* | *0.49* | *19* | *25* |
+
+Also tried on 4 seeds:
+- a 40% fine tap for 0.15 s: 2.01 a star (it slows deliberate holds, then the planner overshoots);
+- levelling alone: 1.40.
+
+Neighbouring settings swing by about ±0.2, so that is the noise.
+
+**Changed** (`TiltSim.keys_drive()`, keyboard only, one set of constants):
+- `key_fine = 0.5`, `key_fine_t = 0.1`: a key's first 0.1 s drives its motor at half speed. A
+  tap nudges about 5 mm; a hold drives at full speed.
+- `key_level = 0.1`: with no key held, the rod eases itself level, at up to 10% motor speed per
+  end. Letting go stops the push instead of leaving the rod tilted.
+- `key_brake = 0` and `key_tilt = 1.0`: braking the roll on release, and slower tilting, gave
+  no gain. Both are kept as knobs for the hand test.
+
+The game and the keyboard model both turn keys into drive through this one function.
+
+**Result** on fresh seeds 60-63, boards 1-6, 400 s each:
+
+| | keys before | keys now | pad |
+|---|---|---|---|
+| lost / star | 1.07 | 0.99 | 0.37 |
+| boards cleared | 14 of 24 | 18 of 24 | 24 of 24 |
+
+In the test suite the keyboard model clears two first boards losing 4 balls instead of 11, in
+405 s instead of 545 s.
+
+The gap is smaller, not closed. What is left is reaction time with on/off keys while a key is
+held, and only real hands can say how much of that a person really has.
+
+**For the hand test:**
+- `key_fine`, `key_fine_t` and `key_level` (all in `tilt_sim.gd`) are the keyboard feel. Try
+  0.4-0.7, 0.08-0.12 and 0-0.2.
+- If levelling feels like the machine fighting you, set `key_level = 0`.
+
+## R3-2. Boards 4-6 under their band
+
+Of the 123 under-band boards (of 600) in round 2, 83 were CLUSTERS: islands of holes in open
+water, so every star had a wide approach. A star only counts as a squeeze when every way to its
+rim is narrow: a ring with one door, as MOATS builds.
+
+- `_moat()` is now one function. CLUSTERS on board 4 and later lays `d - 1` moats (2, 3, 4)
+  before the islands, which fill in around them.
+- A board still under its band after its attempts gets `_tighten()`: up to 14 tries at a moat
+  round a still-open star. A try is kept only if it adds a squeeze and every star keeps its
+  route at `room_mm`.
+- Tried and dropped: single holes placed at random beside stars (worst build 1.8 s, under half
+  the effect), and clusters hugging stars (no effect).
+
+200 seeds, 1200 boards:
+
+| board | 4 | 5 | 6 |
+|---|---|---|---|
+| under band, round 2 | 49 | 40 | 34 |
+| under band, now | 7 | 10 | 12 |
+
+- 29 of 600 boards are under their band (**4.8%**, from 20.5%). None is over its band, and no
+  star is unreachable at its board's room.
+- Still 1200 distinct hashes, every style 200 times, both builds equal.
+- Builds take **17.6 ms average, 104 ms worst** (one run under heavy load from other sessions
+  showed 1.3 s once; boards are prefetched either way).
+- The test now allows at most 10% outside the band over 180 boards: 5 are.
+
+## R3-3. Quick play on SkillLadder
+
+- QUICK PLAY's own arcade sets `TiltServer.quick`. Its bots start at
+  `SkillLadder.quick_skill("tilt")` (0 Easy, 1 Normal, 2 Hard, the SETUP names). The menu shows
+  "vs EASY BOTS" under the button (hidden with no AI players).
+- When the round's results come in, `SkillLadder.report("tilt", won)` is called once on the
+  host, and the bots play the next round at the new level. It is called only for a QUICK PLAY
+  arcade whose only other players are bots, and never in a party. "Won" means first place.
+- HOST A LAN ARCADE, Steam, and a party game keep the SETUP skill. The flag clears when the game
+  scene closes.
+
+## R3-4. The first 30 seconds
+
+Timed windowed with `--quick-play` and the human models, timestamps printed by the game
+(`[tilt-time]`):
+
+- Start-screen card → Tiltline menu: one scene change, with QUICK PLAY focused (Enter / A).
+- QUICK PLAY pressed → the machine on screen: **1.2 s** (3.2 s on a cold first run). Of that,
+  1.2 s is the LAN look-around when the menu has only just opened; a person who reads the menu
+  first doesn't wait for it.
+- The ball is on the rod and the keys work at once. Practice runs while the arcade warms up.
+- First lift of the ball (5 cm up): pad model 2.5 s after the machine appears, keys model
+  4.7 s.
+- First star sunk: pad model 7.1 s, keys model 17.4 s after the machine appears.
+
+From the card to the ball moving is about 3-4 s for a person who clicks straight through, and
+about 10 s to the first star. There was no dead time to cut.
+
+## R3-5. Robustness
+
+- **10 minutes solo with bots** (headless QUICK PLAY, `--bot`, 2 AI, 1-minute rounds):
+  - 8 rounds, 119 stars, 1 miss;
+  - `rejected=0 fixes=0 clamped=0`;
+  - no ERROR, SCRIPT ERROR or leak lines.
+  - The ladder moved Easy → Normal → Hard → (lost) Hard → (lost) Normal → (won) Hard, as
+    designed.
+  - A second QUICK PLAY started during the run found that arcade on LAN and joined it, as quick
+    play should. The ladder then stopped reporting, because another person was present.
+- **3-player LAN with a leaver and a late joiner** (at most 2 Godot processes):
+  - host + 2 AI;
+  - joiner A at 120 ms, 20 ms jitter and 2% loss, leaving at 64 s;
+  - joiner B at 80 ms and 1% loss, joining in round 3 after A left.
+  - Results: three rounds, each on a new seed. Every joiner printed the same `[tilt-geo]` hashes
+    as the host for its round (`d1c3aa01` and `b16be043`). The summary was
+    `rejected=0 fixes=0 clamped=0`, with no errors in any log.
+- **Party** (`tests/party_test.gd --party-games=tilt --party-clients=1`): passed. Everyone was
+  in Tiltline 0.2 s after the start, and the host's leave brought both back to the party view.
+  - The results card now has a **BACK TO THE PARTY** button for a party host
+    (`Party.leave_label`). A pad gets focus on it. Members follow their host, so they have no
+    button there.
+  - The pause menu's leave button uses the same party-aware label.
+  - `results_r3.jpg`: the results card with its leave button (outside a party).
+  - Both party processes print `2 ObjectDB instances were leaked` at exit. `--verbose` names
+    the start screen's music (`res://assets/music/menu_loop.wav`, an `AudioStreamPlaybackWAV`),
+    not Tiltline. This is a follow-up for the start screen or audio owner.
+
+## R3-6. Audit 2: every board looked the same
+
+Audit 2 (main 5bad114) ranked Tiltline 12th of 13. To a newcomer every fresh board was the
+same: a zigzag of ten rings on navy. The styles differed in the data but not to the eye.
+
+- **Each style is now its own machine.** `tilt_board.gdshader` takes a `theme` and an `art`
+  colour and paints each style's playfield: STARFIELD (SCATTER, navy and stars), RACEWAY (LANES,
+  teal lanes with pinstripes and a chequered finish), TERRACES (SHELVES, wooden planks),
+  LAGOON (MOATS, water with moving caustics), HERRINGBONE (CHEVRONS, wine chevrons pointing
+  up) and ARCHIPELAGO (CLUSTERS, a sea chart with contour lines). The colours are in
+  `TiltCabinet.THEMES`. The menu card picture uses the same colours. Classic boards stay
+  STARFIELD.
+- **Each board of a game has its own route shape.** There are three new star patterns:
+  SNAKE (rows of three, across and back), TOWER (a narrow climb up the middle) and U-TURN (up
+  the left half, down the right). There are now six patterns, dealt out in a seeded order so a
+  game's six boards use all six. The pattern no longer changes between rebuild attempts.
+  Board 1 is never U-TURN. This changes the generator-2 layouts; the classic hashes are the same.
+- **The name is shown.** A callout names the board (RACEWAY, "board 1 · snake stars") when you
+  walk up, at each round start and after each clear. The clear callout says "next: board 4,
+  LAGOON". The HUD panel reads "RACEWAY · STAR 3 / 10" and "ROUND 1 · BOARD 1".
+- **The PRACTICE banner** now fits between the two corner panels at 16 px over two lines
+  (500 px wide, word-wrapped). It no longer runs under STANDINGS.
+- **The side cabinets** were half cut off under the HUD panels. `SPACING` went from 0.8 to
+  1.5 m, so the player and close views show only your own machine. The arcade view moved back
+  (3.4 m, fov 50) and shows three whole machines.
+- **Menu copy:** the setup frame said "AI players only play if you add them", which contradicts
+  the default of 2. It now says "Two AI players join unless you set none". The Boards stepper
+  reads "Fresh each round" / "Classic boards", which no longer get cut off.
+
+Contact sheet: 12 boards, seeds 301 and 302, boards 1-6, drawn by the game's own shader
+(`tests/tilt_board_sheet.tscn`):
+
+![12 boards](tiltline/boards_r3.jpg)
+
+Numbers after the change:
+
+| check | result |
+|---|---|
+| 200 seeds × 6 boards | 1200 distinct hashes, 0 unreachable, 0 over band, 27 under (b4 6, b5 8, b6 13; 4.5%) |
+| build | 17.2 ms average, worst 101 ms |
+| keys model, seeds 60-63, boards 1-6, 400 s | 0.93 lost a star, 20 / 24 cleared |
+| pad model, same | 0.26 lost a star, 23 / 24 cleared |
+| lost a star by route (keys and pad) | ZIGZAG 0.97, WANDER 0.60, SNAKE 0.59, SIDES 0.57, TOWER 0.49, U-TURN 0.35 |
+| tilt_sim_test | OK: 180 boards, 3 outside their band; keys 7 misses in 436 s, pad 1 in 366 s |
+
+ZIGZAG is still the hardest shape. U-TURN is the easiest by the model, because the second half
+rolls downhill; a person may find it the hardest.
+
+## Not fixed / for a human (round 3)
+
+- **Keyboard feel** is still the main question: in the model, keys now lose 0.9-1.0 balls a
+  star against the pad's 0.4-0.5. The knobs are `key_fine`, `key_fine_t` and `key_level` in
+  `tilt_sim.gd`; whether auto-levelling feels helpful or like the machine fighting back needs
+  hands.
+- 4.8% of boards 4-6 still come out under their band, all on the easy side.
+- **Whether the six looks read as six machines** to a newcomer, and whether LAGOON's moving
+  caustics distract from the holes, needs eyes. The strengths are the `art` colours in
+  `TiltCabinet.THEMES` and the mix factors in each `theme` branch of `tilt_board.gdshader`.
+- The arcade view now shows three whole machines out of four or more; with 6+ players the
+  far ends are off screen (Q / E still visit them).
+- The open items from round 2's list (the arcade view's size, the attract cabinet, "1079" vs
+  "1,079", BONUS after the round) are unchanged.

@@ -6,7 +6,6 @@ extends Control
 ## child it reads `hot` from its parent. Boards build on a worker thread
 ## (TiltBoard.prefetch), so opening the start screen never waits on one.
 
-const ENAMEL := [Color("#0c1a40"), Color("#0a3a40"), Color("#2a1650"), Color("#0e3a24"), Color("#4a1426"), Color("#262c3a")]
 const LIT := Color(1.0, 0.78, 0.3)
 const DONE := Color(0.35, 0.95, 0.75)
 
@@ -117,7 +116,7 @@ func _draw() -> void:
 	var sc := minf(s.x / TiltSim.W, s.y / _view_h)
 	var ox := maxf(0.0, s.x - TiltSim.W * sc - 12.0)
 	var to_px := func(p: Vector2) -> Vector2: return Vector2(ox + p.x * sc, s.y - (p.y - _view_y) * sc)
-	var base: Color = ENAMEL[_board.style]
+	var base: Color = (TiltCabinet.THEMES[_board.style][1] as Color).lerp(TiltCabinet.THEMES[_board.style][2], 0.12)
 	# The cabinet round the playfield, then the enamel.
 	draw_rect(Rect2(Vector2.ZERO, s), Color("#17120e"))
 	draw_rect(Rect2(ox - 4, 0, 4, s.y), color.darkened(0.3))
@@ -159,7 +158,7 @@ func _draw() -> void:
 	# Style name, bottom right, as on the machine.
 	var font := ThemeDB.fallback_font
 	if ox > 50.0:
-		draw_string(font, Vector2(8, s.y - 10), _board.style_name(), HORIZONTAL_ALIGNMENT_LEFT, ox - 14, 12, Color(color, 0.85))
+		draw_string(font, Vector2(8, s.y - 10), _board.board_name(), HORIZONTAL_ALIGNMENT_LEFT, ox - 14, 12, Color(color, 0.85))
 		draw_string(font, Vector2(8, s.y - 26), "BOARD %d" % _board.number, HORIZONTAL_ALIGNMENT_LEFT, ox - 14, 10, Color(1, 1, 1, 0.5))
 		draw_string(font, Vector2(8, 18), "STAR %d" % mini(_star, 10), HORIZONTAL_ALIGNMENT_LEFT, ox - 14, 11, Color(LIT, 0.9))
 	draw_rect(Rect2(Vector2.ZERO, s), Color(0, 0, 0, 0.35), false, 2.0)
