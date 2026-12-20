@@ -168,15 +168,15 @@ func event(kind: int, seat: int, cards: Array, arg: int) -> void:
 			_callouts.clear()
 			var you: bool = seat == game.my_seat
 			callout("YOU'RE DETHRONED!" if you else "%s IS DETHRONED!" % nm.to_upper(),
-				"someone else went out first: %s down to SCUM" % ("your cards go, you fall" if you else "the President's cards go, they fall"), PresArt.ROLE_COLORS[4], 3.0, 44)
+				"someone else went out first: down to SCUM", PresArt.ROLE_COLORS[4], 3.0, 44)
 			_bubbles[seat] = ["DETHRONED", _t]
 			feed("%s dethroned: drops %s" % ["You're" if you else nm + " is", PresCards.list_text(cards) if cards.size() <= 4 else "%d cards" % cards.size()], col)
 			Audio.flat("pres_slam", -1.0)
 			Audio.flat("pres_wahwah", -2.0)
 			_shake = 1.0
 			for i in range(cards.size()):
-				_fly([cards[i]], true, seat_pos(seat), pile_center() + Vector2(_rng.randf_range(-160, 160), _rng.randf_range(-50, 60)),
-					0.45, i * 0.05, 0.4, 0.55, Vector2.ZERO, 1.4, _rng.randf_range(-1.2, 1.2))
+				var spill := seat_pos(seat).lerp(center(), 0.3) + Vector2(_rng.randf_range(-70, 70), _rng.randf_range(-30, 40))
+				_fly([cards[i]], true, seat_pos(seat), spill, 0.45, i * 0.05, 0.3, 0.4, Vector2.ZERO, 1.2, _rng.randf_range(-1.2, 1.2))
 		PresRound.Ev.LAST:
 			if _fallen >= 0:
 				# The dethroned President is the Scum; the last one holding cards is not.
@@ -978,8 +978,8 @@ func _draw_callouts() -> void:
 		var sz := int(float(c[5]) * pop)
 		# Keep it between the top seats' name plates.
 		var tw := _heavy.get_string_size(str(c[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x
-		if tw > 600.0:
-			sz = int(sz * 600.0 / tw)
+		if tw > 450.0:
+			sz = int(sz * 450.0 / tw)
 		_text(str(c[0]), Vector2(0, y), sz, Color(c[2], a), true, HORIZONTAL_ALIGNMENT_CENTER, size.x, 7)
 		if str(c[1]) != "":
 			_text(str(c[1]), Vector2(0, y + 28), 17, Color(1, 1, 1, a * 0.85), false, HORIZONTAL_ALIGNMENT_CENTER, size.x, 4)

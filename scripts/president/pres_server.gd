@@ -386,6 +386,7 @@ func _flush_round_events() -> void:
 				_hold = maxf(_hold, OUT_PAUSE / PresConfig.speed)
 			PresRound.Ev.DETHRONE:
 				stats.dethroned += 1
+				print("[pres-host] seat %d dethroned in round %d at %.1fs" % [int(e[1]), round_no, Time.get_ticks_msec() / 1000.0])
 				_hold = maxf(_hold, DETHRONE_PAUSE / PresConfig.speed)
 				var fallen := rec_at(int(e[1]))
 				if fallen != null:

@@ -1524,7 +1524,8 @@ takes and wrong slaps per player).
 ## Crownline (climbing card game)
 
 A card game for 3-8 at one table, in the traditional "President" family (public-domain rules,
-original deck art). Bots fill the empty seats. Open it from the GAMES hub or with `--president`.
+original deck art). Bots fill the empty seats. Open it from the start screen (its card shows a
+trick climbing between a President and a Scum) or with `--president`; it plays in a party too.
 
 - **Rules:** a 52-card deck is dealt out; twos are high (3 low, then up to A, then 2). The leader
   plays a single, pair, triple or four of a kind. Each next player beats it with the same number of
@@ -1533,13 +1534,23 @@ original deck art). Bots fill the empty seats. Open it from the GAMES hub or wit
   Vice-Scum, Scum. Before each later round the Scum hands their best 2 cards to the President, who
   hands back any 2; the Vices swap 1. The Scum leads. A match is 5 rounds (3 or 7 in CUSTOM GAME);
   ranks score 4/3/2/1/0 (Citizens 2).
+- **Dethroned** (on by default; CUSTOM GAME or `--pres-classic` turns it off): if anyone but the
+  reigning President goes out first, the President drops their cards at once and finishes last.
+  It keeps the Scum from staying Scum: over 300 bot matches at 5 seats the Scum stays Scum 16% of
+  the time instead of 30%, and the lead changes hands 1.27 times a match instead of 0.75.
 - **Pace:** a turn timer (25/15/8 s), an automatic pass when you can't beat the pile, and bots that
-  think for half a second. A 5-seat round takes about a minute.
+  think for half a second. A 5-seat round takes about 1½ minutes with a human at the table; between
+  rounds the round-end table (skippable once every human is ready), the deal and the swap take
+  about 19 s (it was 23 s).
+- **Reading the table:** under the pile, "beat it: a pair higher than 9" and a rank ladder
+  (3 … A 2) light every rank that beats the top card, with a green dot on the ones you can play.
+  The log lists plays, passes and every swapped card.
 - **Controls:** ←/→ (A/D, D-pad) move between ranks, ↑/↓ change how many to lead, Enter/Space/pad A
   plays, P/X/Backspace/pad X passes, Tab/E/RB jumps to the next legal play (Q/LB back). The mouse
   works too: click a rank to pick it, click again to play, wheel or right-click for the count.
   Legal plays lift, the rest dim, and the cheapest sensible play is pre-picked when your turn
-  comes. While swapping, click or Enter picks cards and G (pad Y) gives them. 1-6 taunt.
+  comes. While swapping, your lowest cards are pre-picked: Enter (pad A) gives them; ←/→ and
+  Enter change a pick, G / Y give. Cards you just received glow blue. 1-6 taunt.
 - **Bots:** easy, normal and hard. Normal bots keep sets whole, dump low cards early and hold aces
   and twos. Hard bots also track which ranks are gone, know when a play can't be beaten, and look
   ahead with Monte Carlo play-outs once their hand is small. Over 300 four-seat matches hard beats
@@ -1548,7 +1559,7 @@ original deck art). Bots fill the empty seats. Open it from the GAMES hub or wit
   and a public table state: counts, the pile, ranks, the timer. Moves carry the move number, so
   stale or forged plays are refused and the client is resynced. A leaver's seat goes to a bot, and
   a joiner mid-match takes a bot's seat. Messages 260-276 are in `scripts/net/proto.gd` (PROTOCOL
-  14). A WELCOME with game `president` routes a joining peer here, and LAN beacons say `president`.
+  15). A WELCOME with game `president` routes a joining peer here, and LAN beacons say `president`.
 
 Sounds and music come from `python3 tools/gen_president_audio.py` (`assets/sfx/pres_*.wav`,
 `assets/music/pres_loop.wav`, `pres_menu_loop.wav`).
@@ -1558,6 +1569,7 @@ Tests (keep to ports 24820-24829):
 ```sh
 $GODOT --headless --path . -s res://tests/president_rules_test.gd   # rules, swaps, bot matches for 3-8 seats, skill ladder, messages; exit 1 on failure
 $GODOT --headless --path . -s res://tests/president_ladder.gd -- --matches=150 --seats=4   # bot skill table
+$GODOT --headless --path . -s res://tests/president_human.gd -- --pres-seats=5 --pres-skill=1 [--pad] --port=24824 --discovery-port=24827   # a human model plays a whole match through key / pad events
 $GODOT --headless --path . -- --president --host --bot --pres-speed=8 --quit-after=60
 $GODOT --headless --path . -- --president --host --port=24820 --discovery-port=24829 --bot --quit-after=45 &
 $GODOT --headless --path . -- --president --join=127.0.0.1 --port=24820 --discovery-port=24829 --bot --name=Joiner --quit-after=40
@@ -1566,10 +1578,11 @@ $GODOT --path . --resolution 1600x900 -- --president --host --bot --pres-seed=1 
 
 Crownline switches: `--president`, `--pres-seats=<3..8>`, `--pres-skill=<0..2>`,
 `--pres-rounds=<1..9>`, `--pres-pace=<0..2>` (25/15/8 s turns), `--pres-warmup=<s>`,
-`--pres-speed=<x>` (speeds up every timer, for tests), `--pres-seed=<n>` (same deal and bots; seed 1
-makes you President in round 1). With `--bot` a hard bot plays your seat through the same messages.
+`--pres-speed=<x>` (speeds up every timer, for tests), `--pres-seed=<n>` (same deal and bots),
+`--pres-classic` (no dethroning). With `--bot` a hard bot plays your seat through the same messages.
 `--quit-after` prints `[pres-summary]` (hands, tables, plays, gifts, dropped) and
-`[pres-host-summary]` (rounds, tricks, timeouts, swaps, `rejected`, which should stay 0).
+`[pres-host-summary]` (rounds, tricks, timeouts, swaps, dethroned, `rejected`, which should stay 0).
+The round-2 playtest log is `docs/playtest/president.md`.
 ## Edgeline (sumo marbles)
 
 Sumo with marbles for 2-8 players: everyone rolls on a round ring of tiles floating over a sea of
