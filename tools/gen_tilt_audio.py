@@ -30,6 +30,7 @@ LOUD_TILT = {
     "tilt_motor_loop": -14.0, "tilt_roll_loop": -12.0,
     "tilt_clack": -9.0, "tilt_drop": -6.0, "tilt_star": -5.0, "tilt_miss": -6.0,
     "tilt_clear": -3.0, "tilt_over": -5.0, "tilt_feed": -10.0, "tilt_coin": -6.0,
+    "tilt_jolt": -4.0, "tilt_win": -2.0,
 }
 gr.LOUD_RACE.update(LOUD_TILT)
 
@@ -145,6 +146,31 @@ def tilt_sfx():
     for k, m in enumerate((84, 91)):
         place(cn, mul(osc(hz(m), 0.12, shape="square"), env_ad(0.12, 0.002, 0.08)), 0.3 + 0.12 * k, 0.35)
     s["tilt_coin"] = fit(cn, L)
+
+    # A rival's star bumps your cabinet: a solenoid slams (a heavy knock in the
+    # wooden case), the steel rattles, a relay buzzes.
+    L = 0.7
+    j = zeros(L)
+    place(j, thump(0.4, 150.0, 45.0, 0.003, 0.09), 0.0, 1.6)
+    place(j, nz(0.08, 971, "bp", 700.0, 1.2, tau=0.02), 0.0, 0.7)
+    for k in range(6):
+        place(j, bell(2400.0 + 520.0 * k, 0.1, 0.02, 0.7), 0.012 + 0.021 * k, 0.5 - 0.06 * k)
+    zap = mul(lp4(osc(120.0, 0.25, shape="square"), 1800.0), env_pts(0.25, [(0.0, 0.0), (0.01, 1.0), (0.2, 0.6), (0.25, 0.0)]))
+    place(j, zap, 0.05, 0.35)
+    s["tilt_jolt"] = fade_tail(j, 0.1)
+
+    # YOU WIN: the replay knocker twice, then a bright rising fanfare and bells.
+    L = 3.2
+    w = zeros(L)
+    for k in range(2):
+        place(w, thump(0.3, 160.0, 60.0, 0.003, 0.08), 0.13 * k, 1.2)
+    for k, m in enumerate((67, 72, 76, 79)):
+        place(w, brass((hz(m), hz(m + 12)), 0.22, attack=0.01, tau=0.12, hold=0.1, bright=3200.0), 0.3 + 0.13 * k, 0.7)
+    place(w, brass((hz(60), hz(64), hz(67), hz(72), hz(76)), 1.9, attack=0.04, tau=1.0, hold=0.8, bright=3400.0), 0.86, 1.0)
+    for k, m in enumerate((84, 88, 91, 96)):
+        place(w, bell(hz(m), 1.3, 0.5, 1.0), 0.86 + 0.09 * k, 0.5)
+    place(w, crackle(2.0, 981, 50, 0.4, 2.0, 4500.0, 9500.0, 0.008), 0.8, 0.18)
+    s["tilt_win"] = fit(reverb(w, 0.6, 0.35, 0.3, tail=0.5), L)
 
     for k in list(s):
         s[k] = master_to(s[k], SHOT_LUFS + LOUD_TILT[k])

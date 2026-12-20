@@ -350,6 +350,20 @@ func _sunk() -> void:
 	ball = Ball.RETURNING
 	return_t = 0.0
 
+## A rival's star bumps this cabinet (TiltServer's JOLT): the ball is kicked
+## along the rod at this speed (m/s), `dir` -1 left or +1 right. Measured
+## with the human models so keys and pad lose about the same share more
+## (docs/playtest/tiltline.md, R4-1).
+static var jolt_speed := 0.06
+
+## Kick the ball along the rod (only while it is on the rod).
+func jolt(dir: float) -> bool:
+	if ball != Ball.ON_BAR:
+		return false
+	vs += signf(dir) * jolt_speed
+	_event(["jolted", signf(dir)])
+	return true
+
 func _event(e: Array) -> void:
 	if events.size() < 64:
 		events.append(e)

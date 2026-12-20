@@ -1006,7 +1006,9 @@ copies no existing machine's art or layouts.
     from the walls) HERRINGBONE, CLUSTERS ARCHIPELAGO. Each board of a game also has its own
     route shape for the ten stars: ZIGZAG, WANDER, SIDES, SNAKE (rows of three, across and
     back), TOWER (a narrow climb up the middle) or U-TURN (up one side, down the other; never
-    board 1). Board 1 is never MOATS or CLUSTERS. The name is called out when a board starts
+    board 1). Board 1 is never MOATS or CLUSTERS; it is any of the other four, each as likely
+    (`TiltBoard.first_style()`), and the host picks a seed whose board 1 differs from the last
+    game's. The name is called out when a board starts
     and stays in the HUD panel. `tests/tilt_board_sheet.tscn` renders 12 boards side by side.
   - **Checks:** a grid search makes sure every star has a route on which the ball's centre keeps
     `room_mm()` clear of every other rim: 26 mm on board 1, falling to 16 mm on board 6. Plain
@@ -1025,9 +1027,19 @@ copies no existing machine's art or layouts.
   starts after 30 s), a 4-second countdown, then a timed round of 2, 3, 5 or 8 minutes. The
   round ends when time runs out or everyone is out of balls. Then come the results and the next
   round on a new seed.
+- **Rivals (players against each other):** every star you sink **jolts** the machine of the
+  player just ahead of you in the standings (the leader's star jolts the one just behind), and a
+  board clear jolts everyone. A jolt kicks the ball along the rod at `TiltSim.jolt_speed`
+  (0.06 m/s); the machine shakes, its rails flash red and a solenoid knocks. Each machine can be
+  jolted at most once every 6 s (`TiltServer.JOLT_COOLDOWN`). The human models put the cost of a
+  jolt at about one lost ball in 12, the same for keys and pad. The two players ahead of you
+  and the two behind are drawn live beside your machine (`TiltRivals`), and the one your stars
+  jolt is marked. Banners say when you pass someone or are passed, and the results call you YOU
+  (YOU WIN!, or your place and the gap to the player above).
 - **Room:** your machine is in the middle with the other players' machines beside you, each in
   its player's colour with their name on the marquee. Your ball wears a ring in your colour. Three camera views (C): standing at the
-  machine, close on the playfield, or the whole arcade. When you are out, in practice or on the
+  machine (the playfield fills the screen's height), close on the playfield, or the whole arcade.
+  The key hints step aside after 20 s of play. When you are out, in practice or on the
   results screen, Q/E walk over to watch another machine.
 - **Bots:** two by default so a solo player has rivals (0-7 in SETUP). QUICK PLAY's own
   arcade starts them on easy and adapts after each round you play alone with them
@@ -1053,13 +1065,15 @@ drives the left motor and the right stick the right motor · Y camera · A start
 - A rod that moves faster than its motors allow is counted as `rejected`. Snapshots go out
   20 times a second.
 - Messages 100-114 are in `scripts/net/proto.gd` (PROTOCOL 16). The setup dictionary (T_SETUP,
-  WELCOME) carries `gen` next to `seed`; no message layout changed. A peer that gets no `gen`
+  WELCOME) carries `gen` next to `seed`; no message layout changed. A jolt is a T_SCORE with
+  event 5 (`EV_JOLT`), and its points field is the sender's id, negative for a kick to the left. A peer that gets no `gen`
   builds generator 1. A WELCOME with game `tilt`
   routes a joining peer to the Tiltline scene. LAN beacons say `tilt` with the round number, and
   Quick Play joins the best open Tiltline arcade.
 
 Sound and music are synthesized by `python3 tools/gen_tilt_audio.py` (motor whine, ball roll,
-clacks, drops, star chime, miss, clear, game over, ball feed, coin; two music loops).
+clacks, drops, star chime, miss, clear, game over, ball feed, coin, jolt, win; two music loops).
+`--tilt-no-jolts` turns jolts off and `--tilt-jolt=0.06` sets their speed (for measuring).
 
 Tests (keep to ports 24880-24889):
 

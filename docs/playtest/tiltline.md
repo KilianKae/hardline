@@ -577,3 +577,116 @@ rolls downhill; a person may find it the hardest.
   far ends are off screen (Q / E still visit them).
 - The open items from round 2's list (the arcade view's size, the attract cabinet, "1079" vs
   "1,079", BONUS after the round) are unchanged.
+
+# Round 4 (audit 3: "a solo-skill arcade toy with no interaction", 5/10)
+
+## R4-1. Players against each other: jolts
+
+Audit 3 put Tiltline last for group fun: everyone plays their own machine, and the only link
+between players is the standings panel. Round 4 adds a link that fits an electromechanical
+cabinet: a star you sink **jolts** a rival's machine.
+
+- **Who:** your star jolts the player just ahead of you in the standings, and the leader's star
+  jolts the one just behind. A board clear jolts everyone still playing. Each machine can be
+  jolted at most once every 6 s (`TiltServer.JOLT_COOLDOWN`). So a chasing player can bump the
+  leader, and the leader can bump back the one closing in.
+- **What:** the ball is kicked along the rod at `TiltSim.jolt_speed` (0.06 m/s) in a random
+  direction. You have to catch it before it rolls into a hole. On every peer the jolted machine's
+  playfield shakes and its side rails flash red. The jolted player hears a solenoid knock
+  (`tilt_jolt`), sees **JOLTED!** with who did it, and the camera shakes. The sender sees
+  "YOU jolted Vega" in the feed.
+- **Network:** the host decides who is jolted and sends a T_SCORE with event 5 (`EV_JOLT`). The
+  points field carries the sender's id, negative for a kick to the left. There is no new message
+  and no PROTOCOL change. Only the peer that owns the machine kicks its ball. The host's checks
+  are unchanged: they cover the rod and the claims, not the ball.
+- **Seeing your rivals:** the two players just ahead of you are drawn live on the left of your
+  machine and the two just behind on the right (`TiltRivals`). Each shows its board in its
+  style's colours, the lit star, the rod and the ball, with place, name and score. The one your
+  stars jolt is tagged YOUR STARS JOLT. A machine flashes red when jolted, and gold when it
+  jolted you. This also fills the black space beside the playfield.
+- **Passing:** "YOU PASSED VEGA: now 2nd", "YOU TAKE THE LEAD!" and "VEGA PASSED YOU: now 3rd"
+  banners appear as stars change the order. A "CLOSE ONE!" toast shows when your ball dips deep
+  into a wrong hole's rim and rolls out again.
+
+**Fair for keys?** The human models were jolted at random with one jolt about every 10 s
+(seeds 50-57, boards 1/3/5, 300 s each):
+
+| jolt speed | keys lost/star | pad lost/star |
+|---|---|---|
+| none | 1.14 | 0.52 |
+| 0.06 m/s (chosen) | 1.36 (+0.22) | 0.71 (+0.19) |
+| 0.08 m/s | 1.53 (+0.39) | 0.86 (+0.34) |
+
+A jolt at 0.06 m/s costs a ball about 8% of the time, for keys and pad alike. In the real game
+a player is jolted about every 10-15 s (the rule and the cooldown keep it down). The bots catch
+almost every jolt: a 10-minute QUICK PLAY run had 94 jolts and 2 misses in 122 stars.
+
+**EASY bots, the first 10 s** (3 EASY bots, the keys model at your machine, 3-minute rounds,
+seeds 411 and 412): the first jolt on your machine came 7.1 s and 10.4 s into the round. There
+were 25 and 20 jolts per round. With jolts off on the same seeds, the keys model scored 2140 and
+722; with them on it scored 1617 and 422. That is two runs of a weak model, so the gap may be
+noise. A person will see the jolt and can react sooner.
+
+![Jolted on STARFIELD, the darkest style](tiltline/r4_jolted_starfield.jpg)
+
+## R4-2. Board 1 shows every starting style
+
+Audit 3's 24-seed probe opened on TERRACES or STARFIELD three times in four. The style order
+was seeded straight from small seeds, so neighbouring seeds started their shuffles alike. Board
+1's style is now drawn from a scrambled seed (`TiltBoard._mix`), each of the four allowed styles
+as likely: 111 / 91 / 101 / 97 over 400 seeds. The host also picks a seed whose board 1 differs
+from the last game's (`last_first_style` in `user://tilt_boards.cfg`). This changes the gen-2
+layouts again; the classic boards are unchanged.
+
+## R4-3. The screen
+
+- **The playfield fills the screen's height.** It was a narrow column on black, 360 of 1600 px.
+  The standing view's field of view went from 47 to 37 (`PLAYER_FOV`), and the camera barely
+  follows the ball. The board is now about 450 px wide and 880 px tall at 1600×900. The rival
+  boards use the sides.
+- **The footer key hint** no longer sits over SCORE / BONUS late in the round. The camera no
+  longer rises with the ball, and the hint steps aside after 20 s of play in every view (it
+  used to do that only in the close view). It sits on a dark plate.
+- **Callouts you can read:** the centre callout, banner, toast, feed lines and hint each sit
+  on a dark plate. Checked on TERRACES (the brightest) and STARFIELD (the darkest).
+- **YOU and the win moment:** the standings and results call you YOU. The results card says
+  **YOU WIN!** with "3,958 ahead of Deneb" and a new fanfare (`tilt_win`). If you lost it says
+  **YOU: 2ND** with "4,640 behind Rigel", plus "so close!" under 600 points.
+- **The card caption** on the start screen shrinks to fit (ARCHIPELAGO, HERRINGBONE). It was
+  cut off as "RACEWA".
+
+| | |
+|---|---|
+| ![Practice on TERRACES](tiltline/r4_practice_terraces.jpg) | ![Play on TERRACES](tiltline/r4_play_terraces.jpg) |
+| ![YOU WIN](tiltline/r4_you_win.jpg) | ![YOU: 2ND](tiltline/r4_second.jpg) |
+
+Two players (one rival, on the left): `tiltline/r4_two_players.jpg`.
+
+## R4-4. Robustness
+
+- `tilt_sim_test`: OK. A new check covers the jolt and the spread of board-1 styles. The
+  bonus-drain check now holds the ball at the bottom of the rod, because the new seed-3 board
+  put it over a hole.
+- **10 minutes solo** (headless QUICK PLAY, `--bot`, 2 AI, 1-minute rounds): 8 rounds,
+  122 stars, 2 misses, 94 jolts. The summary was `rejected=0 fixes=0 clamped=0`, with no ERROR,
+  SCRIPT ERROR or leak lines. The ladder went Easy → Normal → Hard → Hard → Normal → Hard →
+  Hard → Normal.
+- **LAN with a leaver and a late joiner** (at most 2 Godot processes): host + 2 AI. Joiner A
+  had 120 ms, 20 ms jitter and 2% loss, and left at 64 s. Joiner B had 80 ms and 1% loss, and
+  joined in round 3. Each joiner's `[tilt-geo]` hashes matched the host's for its round
+  (`c71fd80e`, `1b38edfa`). There were 42 jolts: 10 to the joiners and 9 from them. The summary
+  was `rejected=0 fixes=0 clamped=0`, with no errors.
+- **Party** (`party_test --party-games=tilt --party-clients=1`): passed. Everyone was in after
+  0.2 s, and the host's leave brought both back to the party view.
+
+## Not fixed / for a human (round 4)
+
+- **Does a jolt feel fair, and does it make people shout?** The knobs are `TiltSim.jolt_speed`
+  (0.06 m/s), `TiltServer.JOLT_COOLDOWN` (6 s) and the rule in `TiltServer._jolt_from`.
+  Directions are random. A warning before the kick, or a kick away from the nearest hole, would
+  make it gentler.
+- The keys model still loses about twice as many balls as the pad model. Jolts add the same
+  absolute amount to both, so keyboard players lose relatively less from them.
+- The rival boards are small (about 210 × 430 px). With 3 or more rivals on each side, only the
+  nearest two show.
+- With 6 or more players, the arcade view still leaves the far machines off screen.

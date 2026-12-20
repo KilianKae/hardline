@@ -22,6 +22,8 @@ uniform float board_tint = 0.0;
 // TiltBoard style: 0 STARFIELD, 1 RACEWAY, 2 TERRACES, 3 LAGOON,
 // 4 HERRINGBONE, 5 ARCHIPELAGO; `art` is its paint colour.
 uniform int theme = 0;
+// A rival's star just bumped this machine (1 fading to 0): the edges flash red.
+uniform float jolt = 0.0;
 uniform vec3 art : source_color = vec3(0.9, 0.9, 1.0);
 
 float hash(vec2 p) {
@@ -177,6 +179,11 @@ void fragment() {
 	rough = mix(rough, 0.32, rim);
 	// A darker worn ring just inside each rim, like real wear from the ball.
 	col *= mix(1.0, 0.75, (1.0 - smoothstep(hole_r + 0.0024, hole_r + 0.006, d)) * (1.0 - rim));
+	// A jolt: red light floods in from the side rails.
+	if (jolt > 0.0) {
+		float edge = 1.0 - smoothstep(0.0, 0.09, min(p.x, size.x - p.x));
+		emit += vec3(1.0, 0.18, 0.08) * jolt * (edge * 2.2 + 0.25) * (1.0 - rim);
+	}
 	// Orange peel in the enamel.
 	float peel = vnoise(p * 1800.0);
 	ALBEDO = col;

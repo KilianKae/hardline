@@ -21,7 +21,9 @@ var _bonus: Label
 var _bonus_fill: ColorRect
 var _bonus_back: ColorRect
 var _list: VBoxContainer
-var _callout: VBoxContainer
+var _callout: PanelContainer
+var _rivals: TiltRivals
+var _results_title: Label
 var _call_title: Label
 var _call_sub: Label
 var _call_t := 0.0
@@ -42,6 +44,22 @@ var _results_why: Label
 var _pause: PanelContainer
 var _board_big := false
 var _root: Control
+
+## A dark plate under text that sits over the playfield (readable on every
+## board style, the brightest TERRACES and ARCHIPELAGO included).
+static func plate(pad := 8) -> StyleBoxFlat:
+	var s := UiTheme.box(Color(0.02, 0.022, 0.035, 0.9), Color(1, 1, 1, 0.12), 8, 1, pad)
+	return s
+
+## "1st", "2nd", "3rd", "4th" ...
+static func ordinal(n: int) -> String:
+	var suf := "th"
+	if n % 100 < 11 or n % 100 > 13:
+		match n % 10:
+			1: suf = "st"
+			2: suf = "nd"
+			3: suf = "rd"
+	return "%d%s" % [n, suf]
 
 static func thousands(n: int) -> String:
 	var s := str(absi(n))
@@ -112,21 +130,27 @@ func _ready() -> void:
 	_list = VBoxContainer.new()
 	_list.add_theme_constant_override("separation", 2)
 	tr.add_child(_list)
-	# Centre callouts and the big countdown.
-	_callout = VBoxContainer.new()
+	# The other machines, live, beside yours (under the callouts).
+	_rivals = TiltRivals.new(scene)
+	_root.add_child(_rivals)
+	_root.move_child(_rivals, 0)
+	# Centre callouts (on a dark plate) and the big countdown.
+	_callout = PanelContainer.new()
+	_callout.add_theme_stylebox_override("panel", plate(14))
 	_callout.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_callout.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_callout.offset_top = 120
-	_callout.offset_left = -400
-	_callout.offset_right = 400
-	_callout.alignment = BoxContainer.ALIGNMENT_CENTER
 	_callout.modulate.a = 0.0
 	_root.add_child(_callout)
+	var cv := VBoxContainer.new()
+	cv.alignment = BoxContainer.ALIGNMENT_CENTER
+	_callout.add_child(cv)
 	_call_title = UiTheme.display("", 54, GOLD, 8)
 	_call_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_callout.add_child(_call_title)
+	cv.add_child(_call_title)
 	_call_sub = UiTheme.bold("", 22, UiTheme.TEXT, 6)
 	_call_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_callout.add_child(_call_sub)
+	cv.add_child(_call_sub)
 	_big = UiTheme.display("", 140, GOLD, 12)
 	_big.set_anchors_preset(Control.PRESET_CENTER)
 	_big.offset_left = -400
@@ -138,14 +162,16 @@ func _ready() -> void:
 	_big.modulate.a = 0.0
 	_root.add_child(_big)
 	_toast = UiTheme.bold("", 18, UiTheme.TEXT, 5)
+	_toast.add_theme_stylebox_override("normal", plate(6))
 	_toast.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_toast.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_toast.offset_top = -110
-	_toast.offset_left = -300
-	_toast.offset_right = 300
+	_toast.offset_bottom = -76
 	_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_toast.modulate.a = 0.0
 	_root.add_child(_toast)
 	_banner = UiTheme.bold("", 16, UiTheme.ACCENT_2, 5)
+	_banner.add_theme_stylebox_override("normal", plate(6))
 	_banner.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	# Between the two corner panels at any width: it wraps, never runs under them.
 	_banner.offset_top = 26
@@ -160,16 +186,17 @@ func _ready() -> void:
 	_feed.anchor_top = 1.0
 	_feed.anchor_bottom = 1.0
 	_feed.offset_left = 24
-	_feed.offset_top = -200
-	_feed.offset_bottom = -60
+	_feed.offset_top = -170
+	_feed.offset_bottom = -52
 	_feed.offset_right = 520
 	_feed.alignment = BoxContainer.ALIGNMENT_END
 	_root.add_child(_feed)
-	_hints = UiTheme.label("", 14, Color(1, 1, 1, 0.6), 4)
+	_hints = UiTheme.label("", 14, Color(1, 1, 1, 0.75), 4)
+	_hints.add_theme_stylebox_override("normal", plate(5))
 	_hints.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_hints.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_hints.offset_top = -40
-	_hints.offset_left = -500
-	_hints.offset_right = 500
+	_hints.offset_bottom = -12
 	_hints.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_root.add_child(_hints)
 	_build_results()
@@ -198,10 +225,10 @@ func _process(delta: float) -> void:
 	_big.modulate.a = clampf(_big_t * 2.0, 0.0, 1.0)
 	_toast.modulate.a = clampf(_toast_t * 2.0, 0.0, 1.0)
 	_banner.modulate.a = clampf(_banner_t, 0.0, 1.0)
-	# The close view puts the machine's display where the hints sit: once
-	# the round has run a while, the hints step aside there.
+	# The keys are learnt in practice and the first seconds of a round: after
+	# 20 s of play the hints step aside (they sat over the machine's display).
 	_play_t = _play_t + delta if scene.phase == TiltServer.Phase.PLAYING else 0.0
-	var hide_hints: bool = scene.cam_mode == 1 and _play_t > 20.0
+	var hide_hints: bool = _play_t > 20.0 and not _pause.visible
 	_hints.modulate.a = move_toward(_hints.modulate.a, 0.0 if hide_hints else 1.0, delta * 2.0)
 	_sync_mine()
 	var p: int = scene.phase
@@ -292,6 +319,8 @@ func banner(text: String, col: Color) -> void:
 
 func feed(text: String, col: Color) -> void:
 	var l := UiTheme.bold(text, 15, col, 4)
+	l.add_theme_stylebox_override("normal", plate(4))
+	l.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_feed.add_child(l)
 	while _feed.get_child_count() > 5:
 		_feed.get_child(0).queue_free()
@@ -320,7 +349,7 @@ func rebuild() -> void:
 		dot.color = r.color
 		dot.custom_minimum_size = Vector2(8, 18)
 		row.add_child(dot)
-		var name := UiTheme.bold(str(r.name) + (" (bot)" if r.bot else ""), 15, UiTheme.TEXT if int(r.id) != Net.local_id else GOLD)
+		var name := UiTheme.bold(scene.name_of(int(r.id)) + (" (bot)" if r.bot else ""), 15, UiTheme.TEXT if int(r.id) != Net.local_id else GOLD)
 		name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		name.clip_text = true
 		name.custom_minimum_size.x = 100
@@ -343,6 +372,15 @@ func rebuild() -> void:
 		if rank > (8 if _board_big else 5):
 			break
 
+func board_big() -> bool:
+	return _board_big
+
+## A rival's star jolted `id`: flash its live board (gold: it jolted you).
+func rivals_flash(id: int, from: int) -> void:
+	_rivals.flash(id, UiTheme.ACCENT)
+	if id == Net.local_id:
+		_rivals.flash(from, GOLD)
+
 func show_board(on: bool) -> void:
 	_board_big = on
 	rebuild()
@@ -362,9 +400,9 @@ func _build_results() -> void:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 10)
 	_results.add_child(v)
-	var t := UiTheme.display("ROUND OVER", 40, GOLD)
-	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(t)
+	_results_title = UiTheme.display("ROUND OVER", 44, GOLD, 6)
+	_results_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(_results_title)
 	_results_why = UiTheme.label("", 16, UiTheme.MUTED)
 	_results_why.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(_results_why)
@@ -388,7 +426,27 @@ static func stars_sunk(code: int) -> int:
 func show_results(rows: Array) -> void:
 	for c in _results_rows.get_children():
 		c.queue_free()
-	_results_why.text = "Time's up" if scene.round_left <= 1.0 else "Every ball is gone" 
+	var why := "Time's up" if scene.round_left <= 1.0 else "Every ball is gone"
+	# The win moment: YOU WIN, or how close it was.
+	var mine := -1
+	for i in range(rows.size()):
+		if int(rows[i][0]) == Net.local_id:
+			mine = i
+	_results_title.text = "ROUND OVER"
+	_results_title.add_theme_color_override("font_color", GOLD)
+	_results_why.text = why
+	if mine == 0 and rows.size() > 1:
+		var lead := int(rows[0][2]) - int(rows[1][2])
+		_results_title.text = "YOU WIN!"
+		_results_why.text = "%s  ·  %s ahead of %s" % [why, thousands(lead), str(rows[1][1])]
+		Audio.flat("tilt_win", 0.0)
+	elif mine > 0:
+		var gap := int(rows[mine - 1][2]) - int(rows[mine][2])
+		_results_title.text = "YOU: %s" % ordinal(mine + 1).to_upper()
+		_results_title.add_theme_color_override("font_color", UiTheme.TEXT)
+		_results_why.text = "%s  ·  %s behind %s%s" % [why, thousands(gap), str(rows[mine - 1][1]),
+			"  ·  so close!" if gap < 600 else ""]
+		Audio.flat("tilt_over", -4.0)
 	var place := 1
 	for row: Array in rows:
 		var h := HBoxContainer.new()
@@ -401,7 +459,7 @@ func show_results(rows: Array) -> void:
 		dot.custom_minimum_size = Vector2(10, 26)
 		h.add_child(dot)
 		var who: Dictionary = scene.roster.get(int(row[0]), {})
-		var nm := UiTheme.bold(str(row[1]) + (" (bot)" if bool(who.get("bot", false)) else ""), 22, GOLD if int(row[0]) == Net.local_id else UiTheme.TEXT)
+		var nm := UiTheme.bold(("YOU" if int(row[0]) == Net.local_id else str(row[1])) + (" (bot)" if bool(who.get("bot", false)) else ""), 22, GOLD if int(row[0]) == Net.local_id else UiTheme.TEXT)
 		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		h.add_child(nm)
 		var code := int(row[3])

@@ -11,6 +11,8 @@ const STATE_INTERVAL := 1.0 / 30.0
 ## Machines stand this far apart: the neighbours sit just outside your own
 ## view (they were half cut off under the HUD), and the arcade view shows the row.
 const SPACING := 1.5
+## The standing view's field of view: the playfield fills the screen's height.
+const PLAYER_FOV := 37.0
 const MUSIC := "tilt_loop"
 
 enum Cam { PLAYER, CLOSE, ARCADE }
@@ -22,6 +24,8 @@ var camera: Camera3D
 var cabinets := {}       # id -> TiltCabinet
 var machines := {}       # id -> TiltSim (owned: this peer's own, the host's bots)
 var bots := {}           # id -> TiltBot
+## --tilt-no-jolts: rivals' stars don't bump your machine (measuring);
+## --tilt-jolt=0.06: the kick's speed in m/s (TiltSim.jolt_speed).
 ## --tilt-human=keys|pad: a model of a person plays this peer's machine
 ## through real key presses or stick motion (TiltHuman), for playtests.
 var human: TiltHuman
@@ -54,6 +58,13 @@ var _sunk := 0
 var _missed := 0
 
 var _ready_t := 0.0
+## Camera shake left from a jolt on the watched machine (0..1).
+var _shake := 0.0
+## Near misses on your own machine: the rim it dipped into, and when the
+## last "CLOSE ONE" was shown.
+var _near_hole := -1
+var _near_depth := 0.0
+var _near_at := -9.0
 
 func _ready() -> void:
 	_ready_t = Time.get_ticks_msec() / 1000.0
@@ -64,6 +75,10 @@ func _ready() -> void:
 	for a: String in OS.get_cmdline_user_args():
 		if a.begins_with("--tilt-human="):
 			_human_kind = a.get_slice("=", 1)
+		if a == "--tilt-no-jolts":
+			TiltServer.jolts = false
+		if a.begins_with("--tilt-jolt="):
+			TiltSim.jolt_speed = a.get_slice("=", 1).to_float()
 	var welcome: Dictionary = Net.welcome_state if Net.is_client() else {}
 	if Net.is_host():
 		server = TiltServer.new(self)
@@ -346,6 +361,26 @@ func _time_to_fun(sim: TiltSim) -> void:
 			_fun_t.append(now)
 			print("[tilt-time] first star %.1f s after launch" % now)
 
+## The ball dipped deep into a wrong hole's rim and rolled out again:
+## "CLOSE ONE!" (at most every 4 s).
+func _near_miss(sim: TiltSim) -> void:
+	if sim.ball != TiltSim.Ball.ON_BAR:
+		_near_hole = -1
+		return
+	var h := sim.rim_hole
+	if h >= 0 and sim.board.kinds[h] != sim.target:
+		if h != _near_hole:
+			_near_hole = h
+			_near_depth = 0.0
+		_near_depth = maxf(_near_depth, sim.rim_depth)
+	elif _near_hole >= 0:
+		var now := _elapsed
+		if _near_depth > 0.45 and now - _near_at > 4.0 and phase == TiltServer.Phase.PLAYING:
+			_near_at = now
+			hud.toast("CLOSE ONE!")
+			Audio.flat("tilt_clack", -10.0, 0.0, 0.7)
+		_near_hole = -1
+
 ## Keyboard: how long each side's key has been held, and last frame's keys.
 var _key_held := Vector2.ZERO
 var _key_was := Vector2.ZERO
@@ -378,18 +413,21 @@ func _send_for(id: int, msg: Array, reliable := true) -> void:
 func _handle_events(id: int, sim: TiltSim) -> void:
 	if id == Net.local_id and _fun_t.size() < 2:
 		_time_to_fun(sim)
+	if id == Net.local_id:
+		_near_miss(sim)
 	if sim.events.is_empty():
 		return
 	var mine := id == Net.local_id
 	var heard := id == watch_id
 	for e: Array in sim.events:
 		match str(e[0]):
+			"drop":
+				_near_hole = -1
+				if heard:
+					Audio.flat("tilt_drop", -3.0, 0.04)
 			"wall":
 				if heard:
 					Audio.flat("tilt_clack", linear_to_db(clampf(float(e[1]) * 4.0, 0.15, 1.0)) - 4.0, 0.06)
-			"drop":
-				if heard:
-					Audio.flat("tilt_drop", -3.0, 0.04)
 			"target":
 				_sunk += 1
 				if not sim.practice and phase == TiltServer.Phase.PLAYING:
@@ -486,12 +524,19 @@ func _update_camera(delta: float) -> void:
 	var look: Vector3
 	var fov := 50.0
 	var breathe := Vector3(sin(_elapsed * 0.53) * 0.004, sin(_elapsed * 0.81) * 0.003, 0.0)
+	_shake = maxf(0.0, _shake - delta * 2.5)
+	if _shake > 0.0:
+		var s := _shake * _shake * 0.012
+		breathe += Vector3(sin(_elapsed * 71.0) * s, sin(_elapsed * 53.0) * s * 0.7, 0.0)
 	match cam_mode:
 		Cam.PLAYER:
-			var fy := lerpf(0.4, clampf(by, 0.0, TiltSim.H), 0.22)
+			# The whole playfield fills the screen's height (audit 3: it was a
+			# narrow column on black); it barely follows the ball, so the board
+			# stays put under the HUD. The live rival boards use the sides.
+			var fy := lerpf(TiltSim.H * 0.47, clampf(by, 0.0, TiltSim.H), 0.06)
 			look = cab.world_point(Vector2(TiltSim.W * 0.5, fy))
-			pos = origin + Vector3(0.0, 1.64, 1.32) + breathe
-			fov = 47.0
+			pos = origin + Vector3(0.0, 1.62, 1.32) + breathe
+			fov = PLAYER_FOV
 		Cam.CLOSE:
 			var bx := sim.ball_pos().x if sim != null else (cab._goal_ball.x if cab._goal_ball != Vector2.ZERO else TiltSim.W * 0.5)
 			# Lean toward the lit star, so you see where the ball is going
@@ -704,6 +749,10 @@ func _on_score(msg: Array) -> void:
 	var code := int(msg[3])
 	var balls := int(msg[4])
 	var ev := int(msg[5])
+	if ev == TiltServer.EV_JOLT:
+		_on_jolt(id, int(msg[6]))
+		return
+	var before_rank := _rank_of(Net.local_id)
 	var info: Dictionary = roster.get(id, {})
 	if not info.is_empty():
 		info.score = score
@@ -722,7 +771,64 @@ func _on_score(msg: Array) -> void:
 				hud.feed("%s cleared a board!" % who, TiltHud.GOLD)
 			TiltServer.EV_OVER:
 				hud.feed("%s is out of balls (%s)" % [who, TiltHud.thousands(score)], UiTheme.MUTED)
+	if phase == TiltServer.Phase.PLAYING and (ev == TiltServer.EV_TARGET or ev == TiltServer.EV_CLEAR) and roster.size() > 1:
+		_overtakes(id, before_rank)
 	hud.rebuild()
+
+## "Name", or "YOU" for the player at this screen.
+func name_of(id: int) -> String:
+	if id == Net.local_id:
+		return "YOU"
+	return str((roster.get(id, {}) as Dictionary).get("name", "?"))
+
+## Place in the standings (1 = first), 0 if not there.
+func _rank_of(id: int) -> int:
+	var i := 1
+	for r: Dictionary in standings():
+		if int(r.id) == id:
+			return i
+		i += 1
+	return 0
+
+## Someone's star changed the order: tell the player at this screen when
+## they passed someone, or were passed.
+func _overtakes(id: int, before: int) -> void:
+	var now := _rank_of(Net.local_id)
+	if before == 0 or now == before:
+		return
+	var rows := standings()
+	if id == Net.local_id and now < before:
+		var passed := name_of(int(rows[now].id)) if now < rows.size() else "?"
+		if now == 1:
+			hud.banner("YOU TAKE THE LEAD! (past %s)" % passed, TiltHud.GOLD)
+		else:
+			hud.banner("YOU PASSED %s: now %s" % [passed.to_upper(), TiltHud.ordinal(now)], TiltHud.GOLD)
+	elif id != Net.local_id and now > before:
+		var by := name_of(id)
+		hud.banner("%s PASSED YOU: now %s" % [by.to_upper(), TiltHud.ordinal(now)], UiTheme.ACCENT)
+
+## A rival's star bumped cabinet `id` (TiltServer._jolt_from): every peer
+## shakes it; the peer that owns it kicks the ball.
+func _on_jolt(id: int, from_signed: int) -> void:
+	var from := absi(from_signed)
+	var dir := 1.0 if from_signed > 0 else -1.0
+	var cab: TiltCabinet = cabinets.get(id)
+	if cab != null:
+		cab.jolt(dir)
+	var sim: TiltSim = machines.get(id)
+	if sim != null and phase == TiltServer.Phase.PLAYING:
+		sim.jolt(dir)
+	if id == watch_id:
+		_shake = 1.0
+	if id == Net.local_id:
+		Audio.flat("tilt_jolt", 0.0, 0.05)
+		hud.callout("JOLTED!", "%s's star bumped your machine" % name_of(from), UiTheme.ACCENT, 1.4)
+	elif from == Net.local_id:
+		Audio.flat("tilt_jolt", -9.0, 0.05)
+		hud.feed("YOU jolted %s" % name_of(id), TiltHud.GOLD)
+	else:
+		hud.feed("%s jolted %s" % [name_of(from), name_of(id)], UiTheme.MUTED)
+	hud.rivals_flash(id, from)
 
 func _on_peer_gone(id: int) -> void:
 	if server != null:
