@@ -340,6 +340,7 @@ func reset_car(car: RaceCar) -> void:
 	var s := car.tracker.s - 40.0
 	car.place_at(track.at(s, 0.0), track.angle_at(s), s)
 	car.ghost_time = RESET_GHOST
+	car.stats.resets += 1
 	_reset_pending[car.id] = true
 	if local_of(car) != null:
 		Audio.flat("race_wrong_way", -14.0, 0.0, 1.6)
@@ -376,6 +377,7 @@ func _physics_process(delta: float) -> void:
 			var g: Array = track.grid(_grid_slot(car.id))
 			car.st.pos = g[0]
 			car.st.rot = g[1]
+			car.st.vel = Vector2.ZERO
 			car.position = g[0]
 	_state_in -= delta
 	if _state_in <= 0.0:
@@ -501,6 +503,7 @@ func hazard_hit(car: RaceCar, kind: int) -> void:
 		Audio.at("race_shield_pop", car.position, -2.0)
 		return
 	CarPhysics.spin_out(car.st, kind == RaceItems.SPIN_ROCKET)
+	car.stats.spins += 1
 	Audio.at("race_spin", car.position, -3.0)
 	_trauma(car, 0.5)
 
@@ -1045,6 +1048,11 @@ func _quit_summary() -> void:
 	for car: RaceCar in standings():
 		places.append("%d.%s%s lap%d d%.0f v%.0f" % [car.place, car.pname, "(bot)" if car.bot else "", car.lap, car.dist, car.st.vel.length()])
 	print("[race-places] " + ", ".join(places))
+	# Driving stats of the cars this peer simulates (bots and its own).
+	var rows: Array = []
+	for car: RaceCar in owned_cars():
+		rows.append("%s walls %d resets %d offroad %.1fs spins %d" % [car.pname, car.stats.walls, car.stats.resets, car.stats.offroad, car.stats.spins])
+	print("[race-driving] " + ", ".join(rows))
 	Audio.quit_game()
 
 ## The translucent best-lap car in Time Trial.

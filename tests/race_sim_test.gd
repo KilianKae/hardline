@@ -1,0 +1,239 @@
+extends SceneTree
+## Skidline's driving and bots, headless (no scene, no network):
+##   $GODOT --headless --path . -s res://tests/race_sim_test.gd [-- --verbose]
+## Checks that boosts stop at the boost top speed and higher mini-turbo
+## tiers pay more, spin-outs end on the heading they were travelling, every
+## bot skill laps every circuit (hard bots stay on the road and off the
+## walls, normal and hard ones drift for mini-turbos, a harder bot is
+## faster), bots steer round an oil slick on their line, and the medal
+## reference lap runs. Exit code 1 on any failure.
+
+const DT := 1.0 / 60.0
+const TRACKS := ["greenhill", "dunes", "frostbite", "neon", "harbor", "magma", "random:1", "random:42", "daily:2026-12-19"]
+
+var _fails := 0
+var _verbose := false
+# Loaded at run time: these scripts use autoloads (Audio, Settings), which
+# a -s script cannot see while it compiles.
+var _car_s: GDScript
+var _bot_s: GDScript
+var _records_s: GDScript
+var _items_s: GDScript
+
+func _initialize() -> void:
+	_verbose = "--verbose" in OS.get_cmdline_user_args()
+	_car_s = load("res://scripts/race/car.gd")
+	_bot_s = load("res://scripts/race/race_bot.gd")
+	_records_s = load("res://scripts/race/race_records.gd")
+	_items_s = load("res://scripts/race/race_items.gd")
+	for sc: GDScript in [_car_s, _bot_s, _records_s, _items_s]:
+		if sc == null or not sc.can_instantiate():
+			print("[race-sim-test] FAIL: %s does not compile" % (sc.resource_path if sc != null else "a race script"))
+			quit(1)
+			return
+	_boost()
+	_mini_turbos()
+	_spin_outs()
+	_bot_laps()
+	_oil_dodge()
+	_reference_lap()
+	print("[race-sim-test] %s (%d failures)" % ["PASS" if _fails == 0 else "FAIL", _fails])
+	quit(1 if _fails > 0 else 0)
+
+func _check(ok: bool, what: String) -> void:
+	if not ok:
+		_fails += 1
+		print("  FAIL ", what)
+	elif _verbose:
+		print("  ok   ", what)
+
+# --- Car physics ---------------------------------------------------------------------
+
+func _boost() -> void:
+	var cap := CarPhysics.MAX_SPEED * CarPhysics.BOOST_SPEED
+	var c := CarPhysics.CarState.new()
+	c.vel = Vector2(590, 0)
+	c.boost = 1.4
+	var inp := CarPhysics.CarInput.new()
+	inp.throttle = 1.0
+	var peak := 0.0
+	for _k in range(240):
+		CarPhysics.step(c, inp, DT)
+		peak = maxf(peak, c.vel.length())
+	_check(peak <= cap * 1.001, "a boost stops at the boost top speed (peak %.0f, cap %.0f)" % [peak, cap])
+	_check(peak >= cap * 0.98, "a boost reaches the boost top speed (peak %.0f)" % peak)
+	_check(c.vel.length() < CarPhysics.MAX_SPEED, "the boost fades back under top speed")
+
+## Distance gained over 3 s by each mini-turbo tier, from cruising speed.
+func _mini_turbos() -> void:
+	var gains: Array[float] = []
+	var base := _run_boost(0.0)
+	for b: float in CarPhysics.DRIFT_BOOSTS:
+		gains.append(_run_boost(b) - base)
+	_check(gains[0] > 150.0, "a blue mini-turbo is worth having (+%.0f px)" % gains[0])
+	_check(gains[1] > gains[0] * 1.25 and gains[2] > gains[1] * 1.25, "each spark tier pays clearly more (%s)" % str(gains))
+
+func _run_boost(secs: float) -> float:
+	var c := CarPhysics.CarState.new()
+	c.vel = Vector2(560, 0)
+	c.boost = secs
+	var inp := CarPhysics.CarInput.new()
+	inp.throttle = 1.0
+	for _k in range(180):
+		CarPhysics.step(c, inp, DT)
+	return c.pos.x
+
+func _spin_outs() -> void:
+	for hard: bool in [false, true]:
+		# Sliding: the nose 0.4 rad off the way the car is travelling.
+		var c := CarPhysics.CarState.new()
+		c.rot = 0.4
+		c.vel = Vector2(560, 0)
+		CarPhysics.spin_out(c, hard)
+		var inp := CarPhysics.CarInput.new()
+		var turned := 0.0
+		var last := c.rot
+		var guard := 0
+		while c.spin > 0.0 and guard < 300:
+			CarPhysics.step(c, inp, DT)
+			turned += absf(wrapf(c.rot - last, -PI, PI))
+			last = c.rot
+			guard += 1
+		var what := "rocket" if hard else "oil"
+		_check(absf(wrapf(c.rot, -PI, PI)) < 0.05, "a %s spin ends facing the way it travelled (%.2f rad off)" % [what, c.rot])
+		_check(turned > TAU * 0.9, "a %s spin goes all the way round (%.1f turns)" % [what, turned / TAU])
+
+# --- Bots ----------------------------------------------------------------------------
+
+## One bot's flying lap alone on `track`: time, seconds off the road, hard
+## wall hits and mini-turbos fired.
+func _bot_lap(track: RaceTrack, skill: int, race: Node) -> Dictionary:
+	var car: Node2D = _car_s.new()
+	car.race = race
+	var g: Array = track.grid(0)
+	car.st.pos = g[0]
+	car.st.rot = g[1]
+	car.tracker = RaceTrack.Tracker.new(track, float(g[2]))
+	var bot: Object = _bot_s.new(car, skill)
+	bot.lane = 0.0
+	bot._phase = 0.0
+	var out := {"lap": 0.0, "off": 0.0, "walls": 0, "turbos": 0, "car": car}
+	var t := 0.0
+	var lap_start := -1.0
+	for _step in range(60 * 150):
+		var inp: CarPhysics.CarInput = bot.think(DT, race, [])
+		var before: int = car.tracker.crossings
+		car.simulate(DT, inp, [], bot.top_mult())
+		t += DT
+		if car.tracker.crossings > before:
+			if car.tracker.crossings == 2:
+				lap_start = t
+			elif car.tracker.crossings == 3:
+				out.lap = t - lap_start
+				break
+		if lap_start < 0.0:
+			continue
+		if car.st.drift_boost_fired > 0:
+			out.turbos += 1
+		if car.st.wall_hit > 250.0:
+			out.walls += 1
+		car.st.wall_hit = 0.0
+		if car.st.surface == CarPhysics.Surface.OFFROAD or car.st.surface == CarPhysics.Surface.MUD:
+			out.off += DT
+	car.free()
+	out.erase("car")
+	return out
+
+func _bot_laps() -> void:
+	var totals := [0.0, 0.0, 0.0]
+	var turbos := [0, 0, 0]
+	for id: String in TRACKS:
+		var track := TrackDefs.build(id)
+		var race := TestRace.new()
+		race.track = track
+		for skill in range(3):
+			var r := _bot_lap(track, skill, race)
+			if _verbose:
+				print("    %s skill %d: lap %.2f off %.1fs walls %d turbos %d" % [id, skill, r.lap, r.off, r.walls, r.turbos])
+			_check(r.lap > 0.0, "%s: a skill %d bot finishes a flying lap" % [id, skill])
+			totals[skill] += float(r.lap)
+			turbos[skill] += int(r.turbos)
+			if skill == 2:
+				_check(r.off < 1.2, "%s: the hard bot stays on the road (%.1f s off)" % [id, r.off])
+				_check(r.walls <= 1, "%s: the hard bot keeps off the walls (%d hits)" % [id, r.walls])
+		race.free()
+	_check(totals[0] > totals[1] and totals[1] > totals[2], "harder bots are faster (laps %.1f / %.1f / %.1f s)" % totals)
+	_check(turbos[0] == 0, "easy bots do not drift")
+	_check(turbos[1] >= TRACKS.size() and turbos[2] >= TRACKS.size(), "normal and hard bots fire mini-turbos (%d, %d)" % [turbos[1], turbos[2]])
+
+## An oil slick right where a hard bot would drive: it steers round it.
+func _oil_dodge() -> void:
+	var track := TrackDefs.build("greenhill")
+	var race := TestRace.new()
+	race.track = track
+	var mark := track.length * 0.28
+	# Where the bot goes without the slick.
+	var spot := _drive_until(race, mark, Vector2.INF)
+	var items: Node2D = _items_s.new()
+	if items == null:
+		_check(false, "race_items.gd loads")
+		return
+	var sd := track.project(spot, track.nearest(spot, -1))
+	items.oils[1] = {"pos": spot, "owner": 99, "born": 0.0, "rot": 0.0, "s": sd.x, "d": sd.y}
+	race.items = items
+	var closest := _drive_until(race, mark + 300.0, spot)
+	var hit_at: float = float(_items_s.OIL_RADIUS) + 14.0
+	_check(closest.x > hit_at, "a hard bot steers round an oil slick on its line (closest %.0f px, hit under %.0f)" % [closest.x, hit_at])
+	items.free()
+	race.free()
+
+## Drives a hard bot from the grid to race distance `s_end`. With `oil` not
+## INF, returns Vector2(closest approach to it, 0); else where the car was
+## when it passed s_end.
+func _drive_until(race: Node, s_end: float, oil: Vector2) -> Vector2:
+	var track: RaceTrack = race.track
+	var car: Node2D = _car_s.new()
+	car.race = race
+	var g: Array = track.grid(0)
+	car.st.pos = g[0]
+	car.st.rot = g[1]
+	car.tracker = RaceTrack.Tracker.new(track, float(g[2]))
+	var bot: Object = _bot_s.new(car, 2)
+	bot.lane = 0.0
+	bot._phase = 0.0
+	var closest := INF
+	var at := Vector2.ZERO
+	for _step in range(60 * 30):
+		var inp: CarPhysics.CarInput = bot.think(DT, race, [])
+		car.simulate(DT, inp, [], bot.top_mult())
+		if oil != Vector2.INF:
+			closest = minf(closest, car.st.pos.distance_to(oil))
+		if car.tracker.crossings >= 1 and car.tracker.s >= s_end:
+			at = car.st.pos
+			break
+	car.free()
+	return Vector2(closest, 0.0) if oil != Vector2.INF else at
+
+func _reference_lap() -> void:
+	var track := TrackDefs.build("harbor")
+	var ref: float = _records_s.reference_lap(track)
+	_check(ref > 10.0 and absf(ref - track.length / 420.0) > 0.01, "the medal reference lap runs (%.2f s)" % ref)
+
+## Stand-in race for bots driving alone (no effects, no network).
+class TestRace extends Node:
+	var track: RaceTrack
+	var items: Node2D
+	func fx_boost(_c: Variant) -> void: pass
+	func fx_jump(_c: Variant) -> void: pass
+	func fx_slip(_c: Variant) -> void: pass
+	func fx_miniturbo(_c: Variant, _l: int) -> void: pass
+	func fx_drift_level(_c: Variant, _l: int) -> void: pass
+	func fx_land(_c: Variant) -> void: pass
+	func fx_wall(_c: Variant, _s: float) -> void: pass
+	func fx_bump(_c: Variant, _o: Variant, _s: float) -> void: pass
+	func reset_car(c: Variant) -> void:
+		var s: float = c.tracker.s
+		c.st.pos = track.at(s, 0.0)
+		c.st.rot = track.angle_at(s)
+		c.st.vel = Vector2.ZERO
+		c.stuck = 0.0

@@ -118,7 +118,9 @@ func on_box(box: int, ready: bool) -> void:
 func on_fx(kind: int, fid: int, owner: int, pos: Vector2, rot: float, target: int) -> void:
 	match kind:
 		FX_OIL:
-			oils[fid] = {"pos": pos, "owner": owner, "born": _t, "rot": rot}
+			# Track coordinates too, so bots can steer round it.
+			var sd := race.track.project(pos, race.track.nearest(pos, -1)) as Vector2
+			oils[fid] = {"pos": pos, "owner": owner, "born": _t, "rot": rot, "s": sd.x, "d": sd.y}
 			Audio.at("race_oil_drop", pos, -4.0)
 		FX_ROCKET:
 			rockets[fid] = {"s": pos.x, "d": pos.y, "owner": owner, "target": target, "born": _t, "pos": race.track.at(pos.x, pos.y)}

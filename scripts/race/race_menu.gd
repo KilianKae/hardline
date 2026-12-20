@@ -470,8 +470,16 @@ func _build_trial() -> Control:
 		card.add_child(pv)
 		var col := VBoxContainer.new()
 		col.add_child(UiTheme.label(TrackDefs.display_name(id), 17, UiTheme.TEXT))
-		col.add_child(UiTheme.label("Best lap %s" % RaceHud.clock(RaceRecords.best_lap(id)), 13, UiTheme.MUTED))
-		col.add_child(_button("DRIVE", _start_trial.bind(id), 110, true))
+		var lap := RaceRecords.best_lap(id)
+		var medal := RaceRecords.cached_medal(id, lap)
+		var best := UiTheme.label("Best lap %s" % RaceHud.clock(lap), 13, UiTheme.MUTED)
+		if medal >= 0:
+			best.text += "  ·  %s" % RaceRecords.MEDALS[medal]
+			best.add_theme_color_override("font_color", RaceRecords.MEDAL_COLORS[medal])
+		col.add_child(best)
+		var drive := _button("DRIVE", _start_trial.bind(id), 140, true)
+		drive.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		col.add_child(drive)
 		card.add_child(col)
 		grid.add_child(card)
 	v.add_child(grid)
