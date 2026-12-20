@@ -195,7 +195,7 @@ func show_results(rows: Array, standings: Array) -> void:
 	_results = rows
 	_standings = standings
 
-func show_votes(options: PackedStringArray, flat: PackedInt32Array) -> void:
+func show_votes(options: PackedStringArray, flat: PackedInt64Array) -> void:
 	_vote_options = options
 	_votes.clear()
 	for i in range(0, flat.size() - 1, 2):

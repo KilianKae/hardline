@@ -881,7 +881,7 @@ func _on_vote(from: int, option: int) -> void:
 	_send_votes()
 
 func _send_votes() -> void:
-	var flat := PackedInt32Array()
+	var flat := PackedInt64Array()
 	for r: Rec in players.values():
 		if r.vote >= 0:
 			flat.append(r.id)
