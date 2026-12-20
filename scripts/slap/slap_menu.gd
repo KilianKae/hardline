@@ -439,20 +439,52 @@ func _build_join() -> Control:
 	return f[0]
 
 func _build_howto() -> Control:
-	var f := _page_frame("HOW TO PLAY", "")
+	var f := _page_frame("HOW TO PLAY", "Cards flip onto the pile, one from each stack in turn. Watch the top of the pile:")
 	var v: VBoxContainer = f[1]
+	# The patterns, as cards: what to slap, then look-alikes that are not.
+	var flow := HFlowContainer.new()
+	flow.add_theme_constant_override("h_separation", 12)
+	flow.add_theme_constant_override("v_separation", 10)
+	for rule: int in [SlapRules.JACK, SlapRules.PAIR, SlapRules.SANDWICH]:
+		flow.add_child(_example(SlapHud.RULE_EXAMPLES[rule], SlapRules.NAMES[rule] + "!", SlapRules.HELP[rule], SlapRules.COLORS[rule]))
+	flow.add_child(_example([24], "NOT A JACK", "a queen is no slap", UiTheme.MUTED))
+	flow.add_child(_example([6, 20], "NOT A PAIR", "7 then 8 is close, not a pair", UiTheme.MUTED))
+	v.add_child(flow)
 	for line: String in [
-		"Everyone gets an equal face-down stack (a double deck). In turn, each stack's top card flips onto the pile in the middle, faster and faster.",
-		"SLAP (Space, Enter, a click or a pad's A) when the pile shows a pattern. Classic rules: a JACK on top, a PAIR (same rank twice in a row), a SANDWICH (same rank with one card between). Wild rules add TENS, RUNS and ROYALS. The table shows the active rules.",
-		"First valid slap takes the whole pile under their stack. Slap on nothing and one of your cards goes under the pile.",
-		"Out of cards? You can still slap your way back in, until someone else takes a pile. Last player holding cards wins.",
-		"After the round timer, SUDDEN DEATH: wrong slaps cost two cards, and every 20 seconds the smallest stack is cut.",
-		"Online, the host judges every slap by reaction time on its own clock, minus your connection's lag, so the fastest hand wins, not the closest computer.",
+		"SLAP with Space, Enter, a click or a pad's A. The first good slap takes the whole pile. A wrong slap puts a card of yours under the pile.",
+		"Out of cards? You can still slap your way back in until someone else takes a pile. The last player holding cards wins.",
+		"When the clock runs out, SUDDEN DEATH: faster cards, wrong slaps cost two, the smallest stack is cut every 20 s. With two left, the FINAL SLAP: the next pile wins it all.",
+		"Wild rules add TENS (top two make 10), RUNS (three in a row) and ROYALS (king and queen). The table always lists the rules in play.",
+		"Online, the host judges slaps by reaction time with your lag taken out, so the fastest hand wins, not the nearest computer.",
 	]:
-		var l := UiTheme.label("•  " + line, 16, UiTheme.TEXT)
+		var l := UiTheme.label("•  " + line, 15, UiTheme.TEXT)
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		v.add_child(l)
 	return f[0]
+
+## A pattern example for HOW TO PLAY: the cards, a name and a line.
+func _example(cards: Array, title: String, help: String, col: Color) -> Control:
+	var box := PanelContainer.new()
+	box.add_theme_stylebox_override("panel", UiTheme.box(Color(0, 0, 0, 0.35), Color(col, 0.6), 10, 1, 10))
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 6)
+	box.add_child(h)
+	for c: int in cards:
+		var tr := TextureRect.new()
+		tr.texture = load("res://assets/slap/card_%d.svg" % c)
+		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		tr.custom_minimum_size = Vector2(40, 56)
+		h.add_child(tr)
+	var t := VBoxContainer.new()
+	t.alignment = BoxContainer.ALIGNMENT_CENTER
+	var a := UiTheme.label(title, 18, col)
+	a.add_theme_font_override("font", _heavy)
+	t.add_child(a)
+	var b := UiTheme.label(help, 13, UiTheme.MUTED)
+	t.add_child(b)
+	h.add_child(t)
+	return box
 
 func _open_page(key: String, focus := false) -> void:
 	_page = key if _pages.has(key) else "home"
@@ -533,6 +565,8 @@ func _commit_name() -> void:
 	Settings.save()
 
 func _host_on_free_port() -> bool:
+	if Party.active():
+		return Net.host_lan(Settings.port) == OK  # the party's own session runs it
 	var base := Settings.port
 	for i in range(PORT_TRIES):
 		var port := base + i
@@ -552,6 +586,7 @@ func _host(couch: PackedStringArray) -> void:
 		_set_status("Could not host: the ports are busy.", UiTheme.ACCENT)
 
 func _host_custom() -> void:
+	SlapConfig.open = true
 	var port := _port_edit.text.strip_edges().to_int()
 	if port <= 0 or port > 65535:
 		_set_status("Pick a LAN port between 1 and 65535.", UiTheme.ACCENT)
@@ -560,6 +595,7 @@ func _host_custom() -> void:
 	_host(PackedStringArray())
 
 func _host_steam() -> void:
+	SlapConfig.open = true
 	_commit_name()
 	SlapConfig.couch = PackedStringArray()
 	if Net.host_steam() != OK:
@@ -571,6 +607,10 @@ func _quick() -> void:
 	if _busy or _quick_pending:
 		return
 	_commit_name()
+	if Party.active():
+		# In a party, PLAY starts Slapline for the party (never join elsewhere).
+		_host_quick()
+		return
 	if Lan.is_listening() and Lan.listen_age() < QUICK_WAIT and _best_open().is_empty():
 		_quick_pending = true
 		_set_busy("Looking for games on your network…")
@@ -606,6 +646,9 @@ func _join_direct() -> void:
 	_join_address(address, port, "Connecting to %s:%d…" % [address, port])
 
 func _join_address(address: String, port: int, text: String) -> void:
+	if Party.active():
+		_set_status("You are in a party: leave it first to join another table.", UiTheme.ACCENT)
+		return
 	SlapConfig.couch = PackedStringArray()
 	_commit_name()
 	if Net.join_lan(address, port) != OK:
@@ -617,7 +660,7 @@ func _join_address(address: String, port: int, text: String) -> void:
 func _cancel_session() -> void:
 	_quick_pending = false
 	_quick_joining = false
-	if Net.active():
+	if Net.active() and not Party.active():
 		Net.leave()
 	_set_status("Cancelled", UiTheme.MUTED)
 

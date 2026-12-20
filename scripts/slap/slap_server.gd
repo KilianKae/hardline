@@ -23,16 +23,19 @@ extends RefCounted
 ##
 ## Flow: lobby (people drop in) -> deal -> play (round timer, the flips speed
 ## up) -> sudden death (the lowest stack is cut every CUT_EVERY s, penalties
-## double) -> results podium -> the next deal (rematch, same table).
+## double) -> once two are left, the cut is replaced by the final slap (the
+## next pile taken wins the game, so a slap always decides it) -> results
+## podium -> the next deal (rematch, same table).
 
-enum Phase { LOBBY, DEAL, PLAY, SUDDEN, RESULTS }
+## FINAL is last only to keep the older values: it comes after SUDDEN.
+enum Phase { LOBBY, DEAL, PLAY, SUDDEN, RESULTS, FINAL }
 ## SL_SLAPPED results.
 enum Res { IN, LATE, WRONG }
 ## SL_BURN reasons: a wrong slap's penalty, a sudden-death cut, a player who left.
 enum Burn { WRONG, CUT, LEFT }
 ## SL_OUT reasons: out of cards when someone else took a pile; a wrong slap
-## with no card to pay; cut in sudden death; left the game.
-enum Out { EMPTY, BROKE, CUT, LEFT }
+## with no card to pay; cut in sudden death; left the game; lost the final slap.
+enum Out { EMPTY, BROKE, CUT, LEFT, BEATEN }
 
 const LOBBY := 9.0
 const LOBBY_SOLO := 2.0
@@ -56,6 +59,13 @@ const SLACK := 0.03
 ## Host-side players see a flip one physics frame after it (the loopback).
 const LOCAL_DELAY := 1.0 / 60.0
 const LOCAL_COMP := 0.05
+## When a bot "sees" a flip: when a player could first read it on screen.
+## Measured with the human model (--slap-human, real key events at 60 fps):
+## from the host's flip to the key event is 141 ms plus the reaction (the
+## card's flight shows its face half way through, then a frame each to draw,
+## display and read the key); less LOCAL_DELAY that is 124 ms. Without this
+## an equal-skill human took 0 of 95 piles from three bots.
+const BOT_SEE := 0.125
 const MAX_SEATS := 8
 
 class Rec:
@@ -129,7 +139,9 @@ var accept: Callable = func(_id: int) -> void: pass
 var refuse: Callable = func(_id: int, _why: String) -> void: pass
 var clean_name: Callable = func(n: String) -> String: return n.strip_edges().left(16)
 # Counters for tests and the --quit-after summary.
-var stats := {"flips": 0, "takes": 0, "wrong": 0, "late": 0, "cuts": 0, "games": 0, "contested": 0, "kept": 0}
+## The last podium (a peer joining during RESULTS gets it in its welcome).
+var last_results: Array = []
+var stats := {"flips": 0, "takes": 0, "wrong": 0, "late": 0, "cuts": 0, "games": 0, "contested": 0, "kept": 0, "finals": 0}
 var game_started_at := 0.0
 var last_game_time := 0.0
 
@@ -142,7 +154,9 @@ func _init(p_host := 1, cfg := {}) -> void:
 	bot_target = int(cfg.get("bots", 0))
 	lobby_override = float(cfg.get("lobby", -1.0))
 	setup = {"rules": rules, "minutes": float(cfg.get("minutes", 3)), "match": 0, "seats": [], "counts": [], "decks": 1}
-	left = _lobby_time(true)
+	# A table hosted for others (LAN, Steam) waits for them; solo and quick
+	# play deal at once.
+	left = _lobby_time(not bool(cfg.get("open", false)))
 
 ## Wires the server to the `Net` session (host side).
 func use_net(net: Node, settings: Node) -> void:
@@ -242,7 +256,7 @@ func full_state(id: int) -> Dictionary:
 	for r: Rec in players.values():
 		roster.append([r.id, r.name, r.color, r.bot, r.wins, r.seat])
 	return {"game": "slap", "setup": setup, "phase": phase, "left": left, "roster": roster, "you": id,
-		"table": table_state()}
+		"table": table_state(), "results": last_results if phase == Phase.RESULTS else []}
 
 ## What every peer may know about the table: no hidden card is in it.
 func table_state() -> Dictionary:
@@ -374,7 +388,7 @@ func _wrong(rec: Rec, flip: int) -> void:
 	rec.wrong_total += 1
 	stats.wrong += 1
 	bcast.call([Proto.SL_SLAPPED, s, flip, Res.WRONG, 0])
-	var owe := PENALTY_SUDDEN if phase == Phase.SUDDEN else PENALTY
+	var owe := PENALTY_SUDDEN if sudden(phase) else PENALTY
 	var paid := 0
 	while paid < owe and not hands[s].is_empty():
 		pile_down.append(hands[s].pop_front())
@@ -388,7 +402,11 @@ func _wrong(rec: Rec, flip: int) -> void:
 # --- Flow ----------------------------------------------------------------------------
 
 func _running() -> bool:
-	return phase == Phase.DEAL or phase == Phase.PLAY or phase == Phase.SUDDEN
+	return phase == Phase.DEAL or phase == Phase.PLAY or sudden(phase)
+
+## Sudden death or the final slap: fast flips, double penalties.
+static func sudden(ph: int) -> bool:
+	return ph == Phase.SUDDEN or ph == Phase.FINAL
 
 func tick(dt: float) -> void:
 	left -= dt
@@ -407,7 +425,7 @@ func tick(dt: float) -> void:
 				next_flip = now() + FIRST_FLIP
 				game_started_at = now()
 				_send_flow()
-		Phase.PLAY, Phase.SUDDEN:
+		Phase.PLAY, Phase.SUDDEN, Phase.FINAL:
 			play_t += dt
 			_play_tick()
 			if phase == Phase.PLAY and left <= 0.0:
@@ -415,13 +433,28 @@ func tick(dt: float) -> void:
 				left = CUT_EVERY
 				_send_flow()
 			elif phase == Phase.SUDDEN and left <= 0.0:
-				left = CUT_EVERY
-				_cut()
-				if phase == Phase.SUDDEN:
+				if _alive_seats().size() <= 2:
+					# Cutting one of two would end the game with no slap.
+					phase = Phase.FINAL
+					left = 0.0
+					stats.finals += 1
 					_send_flow()
+				else:
+					left = CUT_EVERY
+					_cut()
+					if phase == Phase.SUDDEN:
+						_send_flow()
+			elif phase == Phase.FINAL:
+				left = 0.0
 		Phase.RESULTS:
 			if left <= 0.0:
-				_deal()
+				if players.size() >= 2:
+					_deal()
+				else:
+					# Everyone else left: wait in the lobby, no game of one.
+					phase = Phase.LOBBY
+					left = 1.0
+					_send_flow()
 
 func _play_tick() -> void:
 	var t := now()
@@ -434,7 +467,7 @@ func _play_tick() -> void:
 		due.sort_custom(func(a: Array, b: Array) -> bool: return float(a[0]) < float(b[0]))
 		for b: Array in due:
 			slap(int(b[1]), int(b[2]), float(b[0]))
-			if not (phase == Phase.PLAY or phase == Phase.SUDDEN):
+			if not (phase == Phase.PLAY or sudden(phase)):
 				return
 	if window_end >= 0.0:
 		if t >= window_end:
@@ -444,7 +477,7 @@ func _play_tick() -> void:
 		_flip()
 
 func tempo() -> float:
-	if phase == Phase.SUDDEN:
+	if sudden(phase):
 		return TEMPO_SUDDEN
 	return lerpf(TEMPO_START, TEMPO_END, clampf(play_t / maxf(1.0, round_time), 0.0, 1.0))
 
@@ -482,21 +515,27 @@ func _flip() -> void:
 	bcast.call([Proto.SL_FLIP, flip_no, s, card, t, hands[s].size()])
 	turn = (s + 1) % seats.size()
 	next_flip = t + tempo()
-	var sudden := phase == Phase.SUDDEN
+	var hot := sudden(phase)
 	for r: Rec in players.values():
 		if r.bot and r.seat >= 0 and not out[r.seat]:
-			var d := r.brain.react(pile_up, rules, sudden)
+			var d := r.brain.react(pile_up, rules, hot)
 			if d >= 0.0:
-				bot_slaps.append([t + d, r.id, flip_no])
+				bot_slaps.append([t + BOT_SEE + d, r.id, flip_no])
 
 func _decide() -> void:
 	window_end = -1.0
-	var best: Array = []
-	var second := INF
+	# Each player's best claim (one may have slapped two flips of this pile).
+	var mine := {}
 	for c: Array in claims:
 		var r: Rec = players.get(int(c[2]))
 		if r == null or r.seat < 0 or out[r.seat]:
 			continue
+		var had: Array = mine.get(r.id, [])
+		if had.is_empty() or float(c[0]) < float(had[0]) or (float(c[0]) == float(had[0]) and float(c[1]) < float(had[1])):
+			mine[r.id] = c
+	var best: Array = []
+	var second := INF
+	for c: Array in mine.values():
 		if best.is_empty() or float(c[0]) < float(best[0]) or (float(c[0]) == float(best[0]) and float(c[1]) < float(best[1])):
 			if not best.is_empty():
 				second = minf(second, float(best[0]))
@@ -542,8 +581,8 @@ func _award(s: int, rule: int, ms: int, margin: int) -> void:
 	bot_slaps.clear()
 	bcast.call([Proto.SL_TAKE, s, flip_no, rule, (hands[s] as Array).size(), ms, margin, n])
 	for o in range(seats.size()):
-		if o != s and not out[o] and (hands[o] as Array).is_empty():
-			_knock(o, Out.EMPTY)
+		if o != s and not out[o] and (phase == Phase.FINAL and rule != 0 or (hands[o] as Array).is_empty()):
+			_knock(o, Out.BEATEN if phase == Phase.FINAL and rule != 0 else Out.EMPTY)
 	turn = s
 	next_flip = now() + TAKE_PAUSE
 	_check_end()
@@ -669,6 +708,7 @@ func _finish() -> void:
 		var avg := int(round(r.react_sum / r.react_n * 1000.0)) if r.react_n > 0 else 0
 		rows.append([r.id, r.name, r.color, int(places[s]), (hands[s] as Array).size(), r.takes, r.wrong, r.best_ms, avg, r.wins, r.bot, s])
 	rows.sort_custom(func(a: Array, b: Array) -> bool: return int(a[3]) < int(b[3]))
+	last_results = rows
 	bcast.call([Proto.SL_RESULTS, rows])
 	_send_flow()
 	var w: String = str(rows[0][1]) if not rows.is_empty() else "nobody"
