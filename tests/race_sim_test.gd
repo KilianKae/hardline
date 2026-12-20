@@ -6,7 +6,9 @@ extends SceneTree
 ## bot skill laps every circuit (hard bots stay on the road and off the
 ## walls, normal and hard ones drift for mini-turbos, a harder bot is
 ## faster), bots steer round an oil slick on their line, and the medal
-## reference lap runs. Exit code 1 on any failure.
+## reference lap runs. Exit code 1 on any failure, and on any SCRIPT ERROR
+## logged while it runs (a runtime error stops only the function it is in,
+## so the checks alone would miss it).
 
 const DT := 1.0 / 60.0
 const TRACKS := ["greenhill", "dunes", "frostbite", "neon", "harbor", "magma", "random:1", "random:42", "daily:2026-12-19"]
@@ -20,7 +22,26 @@ var _bot_s: GDScript
 var _records_s: GDScript
 var _items_s: GDScript
 
+## Counts script errors logged on any thread.
+class ErrorCatch extends Logger:
+	var count := 0
+	var first := ""
+	var _lock := Mutex.new()
+	func _log_error(function: String, file: String, line: int, code: String, rationale: String, _editor_notify: bool, error_type: int, _backtraces: Array[ScriptBacktrace]) -> void:
+		if error_type != ERROR_TYPE_SCRIPT:
+			return
+		_lock.lock()
+		count += 1
+		if first == "":
+			first = "%s (%s:%d in %s)" % [rationale if rationale != "" else code, file, line, function]
+		_lock.unlock()
+	func _log_message(_message: String, _error: bool) -> void:
+		pass
+
+var _errors := ErrorCatch.new()
+
 func _initialize() -> void:
+	OS.add_logger(_errors)
 	_verbose = "--verbose" in OS.get_cmdline_user_args()
 	_car_s = load("res://scripts/race/car.gd")
 	_bot_s = load("res://scripts/race/race_bot.gd")
@@ -38,6 +59,10 @@ func _initialize() -> void:
 	_oil_dodge()
 	_reference_lap()
 	_legacy_records()
+	if _errors.count > 0:
+		_fails += 1
+		print("[race-sim-test] FAIL: %d SCRIPT ERRORs logged, the first: %s" % [_errors.count, _errors.first])
+	OS.remove_logger(_errors)
 	print("[race-sim-test] %s (%d failures)" % ["PASS" if _fails == 0 else "FAIL", _fails])
 	quit(1 if _fails > 0 else 0)
 

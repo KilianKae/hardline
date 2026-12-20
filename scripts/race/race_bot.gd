@@ -183,7 +183,8 @@ func think(dt: float, race: Node, others: Array) -> CarPhysics.CarInput:
 ## so the start is a scrap, not a procession. Pushes only (bumps never
 ## wreck a car), and over once the field spreads out.
 func _elbows(race: Node, others: Array, lateral: float) -> float:
-	if float(race.race_time) > ELBOWS_TIME or not race.racing_now():
+	# Stand-in races (reference laps, tests) have no clock and no rivals.
+	if not ("race_time" in race) or float(race.race_time) > ELBOWS_TIME or not race.racing_now():
 		return lateral
 	var tr := car.tracker
 	var len: float = race.track.length
