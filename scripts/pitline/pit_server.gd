@@ -109,7 +109,16 @@ static var head_start: PitPicker
 ## The menu: start looking for a first board (tier 0, a random seed).
 static func start_head_start() -> void:
 	stop_head_start()
-	head_start = PitPicker.new(PitMazes.tier_for(1, 1), randi_range(1, 999999))
+	head_start = PitPicker.new(PitMazes.tier_for(1, 1), _first_seed(randi_range(1, 999999)), PitConfig.last_first())
+
+## A first seed whose wood is not the last launch's (the wood follows the
+## seed; the layout is checked by the search).
+static func _first_seed(seed: int) -> int:
+	var avoid := str(PitConfig.last_first().get("theme", ""))
+	var s := seed
+	while PitGen.THEMES[posmod(s, PitGen.THEMES.size())] == avoid:
+		s += 1
+	return s
 
 ## The menu closed without starting a game: stop looking.
 static func stop_head_start() -> void:
@@ -143,9 +152,9 @@ func _init(g: Node) -> void:
 		# The first board is built now (the game is loading anyway) and
 		# judged during the warm-up; if it is out of its band, the
 		# countdown starts on the best of a few more.
-		var seed := PitConfig.seed if PitConfig.seed >= 0 else _rng.randi_range(1, 999999)
+		var seed := PitConfig.seed if PitConfig.seed >= 0 else _first_seed(_rng.randi_range(1, 999999))
 		maze = PitMazes.get_maze(PitMazes.fresh_id(tier_for(1), seed))
-		_picker = PitPicker.new(tier_for(1), seed)
+		_picker = PitPicker.new(tier_for(1), seed, PitConfig.last_first() if PitConfig.seed < 0 else null)
 	else:
 		maze = PitMazes.get_maze(PitConfig.maze)
 	_stamp()
@@ -466,6 +475,8 @@ func _start_countdown() -> void:
 	_gone.clear()
 	_grace = false
 	_people_done = false
+	if int(setup.get("round", 1)) == 1 and int(setup.get("match", 1)) == 1:
+		PitConfig.remember_first(maze)
 	for r: Rec in players.values():
 		r.in_round = true
 		r.cp = 0
