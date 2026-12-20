@@ -657,6 +657,15 @@ kill events seen, friendly-fire DAMAGE seen and seconds an owner held the wrong 
 should stay 0) and a `[mode-end]` line at each match end (compare peers); the host adds
 `[mode-host]` (blocked friendly fire, spawns picked, spawns in an enemy's sight).
 
+**Quiet test runs.** Someone may be using this Mac while tests run. Launch every windowed
+Godot run through `tools/godot_quiet.sh` (same arguments as the Godot binary). It mutes the run,
+and since macOS Godot brings itself to the front when its window opens, it hands the front
+straight back to the app that had it, so the test window stays behind. Screenshots still render.
+Runners that take `$GODOT` (`qa_run.py`, `stack_tests.sh`) use it with
+`GODOT=tools/godot_quiet.sh`. Automated runs also mute themselves in `Settings`
+(`GODOT_TEST_SOUND=1` to hear one). Take windowed runs only for screenshots you will look at, and
+use `--headless` for everything else.
+
 **Test ports.** Several sessions run tests on one machine, so every test keeps to its own block:
 `--port=` (the game port) and `--discovery-port=` (LAN discovery) both from it, the discovery port
 at the block's top. A test left on the real defaults (game 24690, discovery 24689) is found by

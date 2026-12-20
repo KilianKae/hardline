@@ -390,6 +390,10 @@ func _parse_args() -> void:
 	# its own over the player's (Audio.quit_game and the pause menu save).
 	_launched_automated = automated() or _automated_launch()
 	SkillLadder.persist = not _launched_automated
+	if _launched_automated and OS.get_environment("GODOT_TEST_SOUND") != "1":
+		# Test runs stay silent even without tools/godot_quiet.sh: someone may be
+		# watching a video on this machine. GODOT_TEST_SOUND=1 to hear one.
+		AudioServer.set_bus_mute(0, true)
 	if automated():
 		# Tests are reproducible: no hints, no bots unless asked for.
 		show_hints = hints_given
