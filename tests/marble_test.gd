@@ -348,7 +348,7 @@ func _race(c: MarbleCourse, skill: int, count: int, seed: int) -> Dictionary:
 	while t < limit and finished < count:
 		for i in range(count):
 			var st: P.MarbleState = states[i]
-			var push: Vector2 = (bots[i] as MarbleBot).think(st, c, states, DT)
+			var push: Vector2 = (bots[i] as MarbleBot).think(st, c, states, DT, t)
 			P.step(st, push, DT, c, t)
 			if st.events & P.EV_FALL:
 				falls += 1

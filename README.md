@@ -1083,19 +1083,23 @@ time.
   narrow planks, drops and jumps over gaps. None of the edges have rails. Meadow Steps is the easy
   warm-up. Copper Works has spinning sweeper arms and a forest of posts. On Glacier Run's ice,
   pushing barely steers. Dusk Spires has planks over the void, a sweeper and ice at the end. Each
-  course has 3 checkpoint arches and a chequered finish.
+  course has 3 or 4 checkpoint arches, placed just before the planks and sweepers, and a
+  chequered finish.
 - **Falling:** roll off an edge and you respawn at your last checkpoint about a second later. You
   blink for a moment after a respawn and can't be knocked.
 - **Knocks:** marbles collide with real momentum transfer, so a fast marble sends a slow one
-  flying and a head-on hit stops both. Sweeper arms shove you with their own speed.
+  flying and a head-on hit stops both. A knock from 2.5 m/s up clicks, throws sparks and a shock
+  ring, and flashes both marbles. Sweeper arms shove you with their own speed.
 - **Match:** 3 or 4 courses, a warm-up where friends drop in, a 3-2-1 countdown, a 14 s grace
   timer after the winner, then results. Points (10-8-6-5-4-3-2-1, half for a DNF) carry across the
   courses, and the grid for each course is reversed by points. The menu keeps your best time on
   each course and your match wins (`user://dropline_records.cfg`).
 - **Bots** fill every empty seat by default, or pick 0-7, at three skills. They read the course
-  ahead, slow down for planks, ice and bends, carry speed into jumps, steer round posts and
-  shoulder rivals.
-- **Couch race:** 2-4 players on split screen (left keys, right keys, a gamepad each).
+  ahead, slow down for planks, ice and bends, carry speed into jumps, steer round posts, time
+  their run past the sweeper arms (they play each choice ahead with the physics) and shoulder
+  rivals.
+- **Couch race:** 2-4 players on split screen (left keys, right keys, a gamepad each). With
+  three, the fourth quarter follows the leader and shows the standings.
   **YOUR MARBLE** picks a colour and a pattern (swirl, stripes, spots, glass).
 
 **Controls:** WASD / arrows / left stick roll · R (pad Y) respawn now · Esc pause.
@@ -1107,7 +1111,9 @@ repeats the last 4), and the host steps every marble at a fixed 60 Hz in `Marble
 `RefCounted` sim with no nodes. It sends 30 snapshots a second, each carrying the last input it
 used for you. Your client predicts your own marble from your inputs. On each snapshot it rewinds
 to the host's state, replays the inputs the host hasn't used yet, and smooths what's left of the
-correction into the drawing. Other marbles are dead-reckoned to the present moment. Couch guests
+correction into the drawing. Other marbles are dead-reckoned to the present moment. When your
+predicted marble knocks one of them, the client kicks it right away (and sparks the knock) until a
+snapshot that includes the knock arrives, so a rival you hit flies at once. Couch guests
 are host-owned ids, like Skidline's. Messages 140-158 are in `scripts/net/proto.gd` (PROTOCOL 14).
 A WELCOME with game `marble` routes a joining peer to the marble scene, and LAN beacons say
 `marble` so each menu lists only its own games.
@@ -1119,6 +1125,7 @@ Tests (keep to ports 24880-24889):
 
 ```sh
 $GODOT --headless --path . -s res://tests/marble_test.gd                     # courses, physics, knocks, prediction, bot races; exit 1 on failure
+$GODOT --headless --path . -s res://tests/marble_playtest.gd                 # human-model playtest: falls per piece, times, bot-field stalls (-- --course=dusk --runs=20)
 $GODOT --headless --path . -- --marble --host --bot --marble-bots=7 --port=24880 --quit-after=60
 $GODOT --headless --path . -- --marble --host --bot --marble-bots=5 --port=24881 --quit-after=60 &
 $GODOT --headless --path . -- --marble --join=127.0.0.1 --bot --port=24881 --net-sim=120,20,2 --quit-after=54

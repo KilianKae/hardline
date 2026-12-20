@@ -17,13 +17,25 @@ var _rng := RandomNumberGenerator.new()
 var _wobble := 0.0
 var _wobble_t := 0.0
 var _bully := 0.0
+## Unsticking: seconds stalled, and a short back-off when wedged (against
+## a post, or a rival trying to pass the same post the other way).
+var _stuck_t := 0.0
+var _unstick := 0.0
+var _unstick_dir := Vector2.ZERO
+## Waiting on purpose (a sweeper arm): not stuck.
+var _waiting := false
+## The post being passed and on which side (kept, so a post dead ahead
+## doesn't flip the choice every tick and pin the marble behind it).
+var _pass := [-1, 0.0]
 
 func _init(p_skill := 1, seed := 0) -> void:
 	skill = clampi(p_skill, 0, 2)
 	_rng.seed = seed if seed != 0 else randi()
 
-## The push for this step (world xz, length <= 1).
-func think(st: MarblePhysics.MarbleState, course: MarbleCourse, others: Array, dt: float) -> Vector2:
+## The push for this step (world xz, length <= 1). `t` is the course
+## clock (the sweepers turn by it): given, the bot times its run past the
+## sweeper arms; left out (-1), it rolls on regardless.
+func think(st: MarblePhysics.MarbleState, course: MarbleCourse, others: Array, dt: float, t := -1.0) -> Vector2:
 	if st.falling() or st.frozen or st.finished:
 		return Vector2.ZERO
 	_wobble_t -= dt
@@ -35,10 +47,20 @@ func think(st: MarblePhysics.MarbleState, course: MarbleCourse, others: Array, d
 	var pos := st.pos
 	var hv := Vector2(st.vel.x, st.vel.z)
 	var speed := hv.length()
-	# Where to aim: a point ahead on the line, further when fast.
-	var look := 2.2 + speed * 0.28 + skill * 0.4
-	var j := _ahead(course, i, look)
-	var target := course.path[j]
+	if _unstick > 0.0:
+		_unstick -= dt
+		return _unstick_dir
+	if st.grounded and speed < 0.4 and not _waiting:
+		_stuck_t += dt
+		if _stuck_t > 0.7:
+			_stuck_t = 0.0
+			_unstick = _rng.randf_range(0.35, 0.6)
+			var f := Vector2(course.dirs[i].x, course.dirs[i].z)
+			var side := 1.0 if _rng.randf() < 0.5 else -1.0
+			_unstick_dir = (-f * 0.5 + Vector2(-f.y, f.x) * side).normalized()
+			return _unstick_dir
+	else:
+		_stuck_t = 0.0
 	var vmax: float = SKILL_SPEED[skill]
 	# What is coming within a short braking distance.
 	var scan := 3.0 + speed * 0.9
@@ -63,19 +85,15 @@ func think(st: MarblePhysics.MarbleState, course: MarbleCourse, others: Array, d
 	if bend > 0.6:
 		vmax = minf(vmax, lerpf(vmax, 5.0 + skill * 0.6, clampf((bend - 0.6) / 1.0, 0.0, 1.0)))
 	vmax = maxf(vmax, need_speed)
-	var to := Vector2(target.x - pos.x, target.z - pos.z)
-	if to.length() < 0.01:
-		to = Vector2(course.dirs[i].x, course.dirs[i].z)
-	var dir := to.normalized()
-	# Stay near the middle: the line's sideways offset pulls back in.
-	var here := course.path[i]
-	var fwd := Vector2(course.dirs[i].x, course.dirs[i].z)
-	var right := Vector2(-fwd.y, fwd.x)
-	var lateral := Vector2(pos.x - here.x, pos.z - here.z).dot(right)
-	var half_w := course.widths[i] * 0.5
-	var edge := clampf(absf(lateral) / maxf(0.5, half_w - 0.5), 0.0, 1.5)
-	dir = (dir - right * signf(lateral) * edge * edge * 0.6 + right * _wobble * 0.3).normalized()
-	dir = _avoid(course, pos, dir, right, lateral, half_w)
+	var line := _line(course, pos, speed, i, _wobble, _pass)
+	var dir: Vector2 = line[0]
+	var fwd: Vector2 = line[1]
+	var half_w: float = line[2]
+	var edge: float = line[3]
+	_waiting = false
+	if t >= 0.0 and not course.sweepers.is_empty():
+		vmax = _sweep_speed(course, st, vmax, t, dt)
+		_waiting = vmax < 0.5
 	var want := dir * vmax
 	# Shoulder a rival alongside (harder bots, wide ground only).
 	_bully = maxf(0.0, _bully - dt)
@@ -92,13 +110,110 @@ func think(st: MarblePhysics.MarbleState, course: MarbleCourse, others: Array, d
 		push = push.normalized()
 	return push
 
+## Where to roll: towards a point ahead on the line (further when fast),
+## pulled back in from the edges, round the posts. `passing` is the post being
+## passed and its side ([index, side], updated). Returns [dir, the line's
+## heading, its half width, how near the edge (0 middle .. 1.5)].
+func _line(course: MarbleCourse, pos: Vector3, speed: float, i: int, wobble: float, passing: Array) -> Array:
+	var look := 2.2 + speed * 0.28 + skill * 0.4
+	var target := course.path[_ahead(course, i, look)]
+	var to := Vector2(target.x - pos.x, target.z - pos.z)
+	if to.length() < 0.01:
+		to = Vector2(course.dirs[i].x, course.dirs[i].z)
+	var dir := to.normalized()
+	# Stay near the middle: the line's sideways offset pulls back in.
+	var here := course.path[i]
+	var fwd := Vector2(course.dirs[i].x, course.dirs[i].z)
+	var right := Vector2(-fwd.y, fwd.x)
+	var lateral := Vector2(pos.x - here.x, pos.z - here.z).dot(right)
+	var half_w := course.widths[i] * 0.5
+	var edge := clampf(absf(lateral) / maxf(0.5, half_w - 0.5), 0.0, 1.5)
+	dir = (dir - right * signf(lateral) * edge * edge * 0.6 + right * wobble * 0.3).normalized()
+	dir = _avoid(course, pos, dir, lateral, passing)
+	return [dir, fwd, half_w, edge]
+
+## Sweeper arms: the speed to roll at past them. A bar that spans the
+## platform crosses your line somewhere whatever you do, and when it meets
+## you on its leading side it bulldozes you off, so the bot plays it out:
+## a few times a second it runs MarblePhysics ahead on a copy of its marble:
+## rolling on and a dash, and if both go over the edge, a crawl and (before
+## the arms' reach) a stop, keeping the one that gets furthest. Easy bots look
+## less far ahead and so misjudge more often.
+const SWEEP_LOOK := [0.8, 1.3, 1.7]
+const SWEEP_EVERY := 0.1
+var _plan_v := -1.0
+var _plan_in := 0.0
+
+func _sweep_speed(course: MarbleCourse, st: MarblePhysics.MarbleState, vmax: float, t: float, dt: float) -> float:
+	var near := false
+	var outside := true
+	for sw: MarbleCourse.Sweeper in course.sweepers:
+		var d := Vector2(sw.pivot.x - st.pos.x, sw.pivot.z - st.pos.z).length()
+		if d < sw.half.x + 8.0 and absf(sw.pivot.y - st.pos.y) < 2.5:
+			near = true
+			if d < sw.half.x + MarblePhysics.RADIUS + 0.8:
+				outside = false
+	if not near:
+		_plan_v = -1.0
+		_plan_in = _rng.randf_range(0.0, SWEEP_EVERY)
+		return vmax
+	_plan_in -= dt
+	if _plan_in > 0.0 and _plan_v >= 0.0:
+		return minf(_plan_v, vmax * 1.3) if _plan_v > 0.0 else 0.0
+	# Bots replan at staggered moments: a pack arriving together would
+	# otherwise all play their plans out in the same tick.
+	_plan_in = SWEEP_EVERY * _rng.randf_range(0.6, 1.4)
+	var horizon: float = SWEEP_LOOK[skill]
+	# Rolling on and a dash are always played out (rolling on wins ties
+	# within a metre: no dithering at the bar); a crawl and a stop only
+	# when both of those go over the edge.
+	var best := vmax
+	var best_score := _rollout(course, st, vmax, t, horizon) + 1.0
+	var dash := minf(vmax * 1.3, 12.0)
+	var ds := _rollout(course, st, dash, t, horizon)
+	if ds > best_score:
+		best_score = ds
+		best = dash
+	if best_score < -900.0:
+		var plans := [3.5]
+		if outside:
+			plans.append(0.0)
+		for v: float in plans:
+			var score := _rollout(course, st, v, t, horizon)
+			if score > best_score:
+				best_score = score
+				best = v
+	_plan_v = best
+	return best
+
+## How far along the course a marble gets in `horizon` seconds rolling at
+## `v` down the line (a fall scores far below any progress, later is better).
+func _rollout(course: MarbleCourse, st: MarblePhysics.MarbleState, v: float, t: float, horizon: float) -> float:
+	var sim := st.copy()
+	var step := MarblePhysics.DT * 2.0
+	var tau := 0.0
+	var gain := float(SKILL_GAIN[skill]) / maxf(4.0, v)
+	var passing := _pass.duplicate()
+	while tau < horizon:
+		var hv := Vector2(sim.vel.x, sim.vel.z)
+		var line := _line(course, sim.pos, hv.length(), sim.idx, 0.0, passing)
+		var push := ((line[0] as Vector2) * v - hv) * gain
+		MarblePhysics.step(sim, push.limit_length(1.0), step, course, t + tau)
+		tau += step
+		# Gone over the edge (well before the physics calls it a fall).
+		if sim.falling() or sim.pos.y < course.floor_at(sim.idx) - 0.8:
+			return -1000.0 + tau * 10.0
+	return course.dist[sim.idx]
+
 ## Bends `dir` round posts on the way: the nearest one ahead within the
 ## marble's lane pushes it to whichever side has more room.
-func _avoid(course: MarbleCourse, pos: Vector3, dir: Vector2, right: Vector2, lateral: float, half_w: float) -> Vector2:
+func _avoid(course: MarbleCourse, pos: Vector3, dir: Vector2, lateral: float, passing: Array) -> Vector2:
 	var p := Vector2(pos.x, pos.z)
 	var best := INF
 	var steer := 0.0
-	for ob: Array in course.obstacles:
+	var chosen := -1
+	for oi in range(course.obstacles.size()):
+		var ob: Array = course.obstacles[oi]
 		var rel: Vector2 = (ob[0] as Vector2) - p
 		var along := rel.dot(dir)
 		if along < 0.2 or along > 5.5 or along > best:
@@ -108,9 +223,16 @@ func _avoid(course: MarbleCourse, pos: Vector3, dir: Vector2, right: Vector2, la
 		if absf(side) > clear:
 			continue
 		best = along
-		# Pass on the side away from the post, or towards the middle when dead ahead.
+		chosen = oi
+		# Pass on the side away from the post, or towards the middle when
+		# dead ahead; once picked, the side sticks until this post is passed.
 		var away := -signf(side) if absf(side) > 0.15 else -signf(lateral if absf(lateral) > 0.1 else 1.0)
+		if oi == int(passing[0]) and float(passing[1]) != 0.0:
+			away = float(passing[1])
 		steer = away * (clear - absf(side)) / clear * clampf(2.2 - along * 0.3, 0.6, 2.0)
+	if chosen != int(passing[0]):
+		passing[0] = chosen
+		passing[1] = signf(steer)
 	if steer == 0.0:
 		return dir
 	return (dir + Vector2(-dir.y, dir.x) * steer).normalized()

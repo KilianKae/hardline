@@ -127,6 +127,9 @@ class Pane extends Control:
 		var t := hud.now()
 		var phase: int = r.phase
 		var course: MarbleCourse = r.course
+		# The results table covers the middle: nothing of the pane under it.
+		if phase == MarbleServer.Phase.RESULTS and not hud._results.is_empty():
+			return
 		# Top left: course and clock.
 		var panel := Rect2(18, 16, 300, 96)
 		draw_style_box(UiTheme.box(UiTheme.HUD_PANEL, UiTheme.HUD_EDGE, 10, 1), panel)
@@ -139,9 +142,10 @@ class Pane extends Control:
 		draw_string(font, Vector2(32, 100), MarbleHud.clock(shown_time), HORIZONTAL_ALIGNMENT_LEFT, -1, 24, UiTheme.ACCENT_2 if lv.finish > 0.0 else UiTheme.TEXT)
 		# Checkpoint pips and the flag.
 		var gates := course.gate_count()
-		var x0 := 190.0
+		var gap := minf(26.0, 104.0 / maxf(1.0, gates))
+		var x0 := 302.0 - gates * gap
 		for i in range(gates + 1):
-			var c := Vector2(x0 + i * 26.0, 92)
+			var c := Vector2(x0 + i * gap, 92)
 			var done := i < lv.cp or (i == gates and lv.finish > 0.0)
 			if i == gates:
 				draw_rect(Rect2(c - Vector2(8, 8), Vector2(16, 16)), Color.WHITE if done else Color(1, 1, 1, 0.25), done)
@@ -161,7 +165,8 @@ class Pane extends Control:
 			var w2 := bold.get_string_size(of, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
 			draw_string(bold, Vector2(sz.x - 34 - w2, 92), of, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, UiTheme.MUTED)
 		# Countdown and GO.
-		var centre := Vector2(sz.x * 0.5, sz.y * 0.34)
+		# Above the marble (it sits mid-screen), never on it.
+		var centre := Vector2(sz.x * 0.5, sz.y * 0.28)
 		if phase == MarbleServer.Phase.COUNTDOWN:
 			var n := int(ceil(float(r.phase_left)))
 			if n <= 3 and n >= 1:
@@ -173,8 +178,8 @@ class Pane extends Control:
 		elif t - hud._go_at < GO_TIME:
 			var k := (t - hud._go_at) / GO_TIME
 			_big_text("GO!", centre, 110.0 * (1.0 + k * 0.4), Color("#5ee06a"), 1.0 - k)
-		# Callouts.
-		var y := sz.y * 0.48
+		# Callouts: in the upper third, clear of your own marble.
+		var y := maxf(150.0, sz.y * 0.22)
 		for b: Array in lv.bigs:
 			var age := t - float(b[2])
 			var life := float(b[3])
@@ -240,17 +245,28 @@ class Overlay extends Control:
 		if not hud._results.is_empty() and r.phase == MarbleServer.Phase.RESULTS:
 			_draw_results(sz)
 		elif not r.call("is_split"):
-			_draw_standings(sz)
+			_draw_standings(Vector2(sz.x - 248.0, 116.0))
+		else:
+			# Three on split screen: the leader's quarter carries the standings.
+			var wr: Rect2 = r.call("watch_rect")
+			if wr.size.x > 0.0:
+				var rows: Array = r.call("live_rows")
+				var top := wr.position + Vector2(wr.size.x - 248.0, 16.0)
+				draw_string_outline(bold, wr.position + Vector2(22, 38), "LEADER", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, 4, Color(0, 0, 0, 0.6))
+				draw_string(bold, wr.position + Vector2(22, 38), "LEADER", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, UiTheme.ACCENT_2)
+				if 26.0 * rows.size() + 12.0 > wr.size.y - 30.0:
+					top.y = wr.position.y + 8.0
+				_draw_standings(top)
 
-	## The field in live order with match points (right edge).
-	func _draw_standings(sz: Vector2) -> void:
+	## The field in live order with match points (its panel's top left at `at`).
+	func _draw_standings(at: Vector2) -> void:
 		var rows: Array = hud.race.call("live_rows")
 		if rows.is_empty():
 			return
 		var bold := UiTheme.bold_font()
 		var w := 230.0
-		var x := sz.x - w - 18.0
-		var y := 116.0
+		var x := at.x
+		var y := at.y
 		var h := 26.0 * rows.size() + 12.0
 		draw_style_box(UiTheme.box(UiTheme.HUD_PANEL, UiTheme.HUD_EDGE, 10, 1), Rect2(x, y, w, h))
 		y += 24.0
