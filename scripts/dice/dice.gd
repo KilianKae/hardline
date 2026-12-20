@@ -122,6 +122,23 @@ func seat_of(id: int) -> Dictionary:
 			return s
 	return {}
 
+## "You" for the one person at this screen, else the seat's name (pass the
+## pad keeps every name: the couch needs them).
+func who(id: int) -> String:
+	return "You" if is_local(id) and not hotseat() else name_of(id)
+
+## How a reveal went for the one person at this screen: 1 won the call, -1
+## lost a die (or is out), 0 not in it (or pass the pad).
+func my_call_result(rv: Dictionary) -> int:
+	if hotseat() or rv.is_empty():
+		return 0
+	var lost := is_local(int(rv.loser)) and int(rv.change) < 0
+	if lost:
+		return -1
+	if is_local(int(rv.caller)) or is_local(int(rv.bidder)) or (is_local(int(rv.loser)) and int(rv.change) > 0):
+		return 1
+	return 0
+
 func name_of(id: int) -> String:
 	var s := seat_of(id)
 	if not s.is_empty():
@@ -257,11 +274,17 @@ func _on_message(from: int, msg: Array) -> void:
 			if not results.is_empty():
 				var win := int(results[0][0])
 				Audio.flat("dice_win" if is_local(win) else "dice_round", -3.0)
+				if is_local(win) and results.size() > 1:
+					Audio.flat("dice_cheer", -2.0)
+				moment_shot("podium", 0.35)
+				moment_shot("podium", 2.2)
 		Proto.D_NOTE:
 			match int(msg[1]):
-				DiceServer.NOTE_TIMEOUT: hud.feed("%s ran out of time" % str(msg[3]), UiTheme.MUTED)
+				DiceServer.NOTE_TIMEOUT: hud.feed("%s ran out of time" % ("You" if who(int(msg[2])) == "You" else str(msg[3])), UiTheme.MUTED)
 				DiceServer.NOTE_REROLL: hud.feed("%s left the table: everyone rolls again" % str(msg[3]), UiTheme.ACCENT)
-				DiceServer.NOTE_TAKEOVER: hud.feed("%s takes %s's seat" % [name_of(int(msg[2])), str(msg[3])], UiTheme.ACCENT_2)
+				DiceServer.NOTE_TAKEOVER:
+					var me := who(int(msg[2])) == "You"
+					hud.feed("%s %s %s's seat" % [who(int(msg[2])), "take" if me else "takes", str(msg[3])], UiTheme.ACCENT_2)
 				DiceServer.NOTE_BOT_SEAT: hud.feed("%s left: %s plays on with their dice" % [str(msg[3]), name_of(int(msg[2]))], UiTheme.ACCENT)
 		Proto.EMOTED:
 			hud.emote(int(msg[1]), clampi(int(msg[2]), 0, EMOTES.size() - 1))
@@ -338,6 +361,7 @@ func _on_turn(rnd: int, id: int, left: float) -> void:
 	turn_max = left
 	if my_turn() != 0:
 		_first_moment("your first move")
+		moment_shot("turn", 0.8)
 	view.set_thinking(id)
 	if hotseat():
 		# The pad goes round: hide the dice, turn to whoever is next here.
@@ -419,6 +443,15 @@ func _on_view_event(kind: String, data: Dictionary) -> void:
 				Audio.flat("dice_gain" if int(data.change) > 0 or int(data.count) == int(data.q) else "dice_lose", -2.0)
 			else:
 				Audio.flat("dice_holds" if holds else "dice_caught", -2.0)
+			if my_call_result(data) > 0:
+				Audio.flat("dice_callwin", -1.0)
+			var mine_r := my_call_result(data)
+			moment_shot("verdict" if mine_r == 0 else ("callwin" if mine_r > 0 else "calllose"), 0.7)
+			if not _firsts.has("first verdict"):
+				_firsts["first verdict"] = true
+				var mine := my_call_result(data)
+				print("[dice-first] first verdict at %.1f s after the table opened: %s" % [(Time.get_ticks_msec() - _scene_ms) / 1000.0,
+					"you won the call" if mine > 0 else ("you lost a die" if mine < 0 else "not your call")])
 		"lose":
 			Audio.flat("dice_out" if bool(data.out) else "dice_lose", -3.0)
 			hud.die_lost(int(data.id), bool(data.out))
@@ -550,6 +583,8 @@ func _sync_bots() -> void:
 func _bot_move(id: int, brain: DiceBot) -> void:
 	var mine: PackedInt32Array = dice.get(id, PackedInt32Array())
 	var d := brain.decide(id, mine, total_dice(), bid_q, bid_f, history, wild(), bool(rules.get("exact", false)))
+	if _opening_jolt(id, brain, mine):
+		d = {"kind": "liar"}
 	match str(d.kind):
 		"bid": _send(id, [Proto.D_BID, round_no, int(d.q), int(d.f)])
 		"liar": _send(id, [Proto.D_CALL, round_no, DiceRules.Call.LIAR])
@@ -557,6 +592,24 @@ func _bot_move(id: int, brain: DiceBot) -> void:
 	# Now and then a bot talks.
 	if randf() < 0.07:
 		_send(id, [Proto.EMOTE, [1, 3, 4][randi() % 3] if str(d.kind) == "bid" else 0])
+
+## A quick game's first round: an easy bot right after your opening bid
+## often doubts it out loud (LIAR!), so the first reveal, about you, lands
+## within seconds. A sensible opening wins that call (the bot pays a die:
+## active, but beatable); a wild one teaches the rule by costing you one.
+## (A newcomer's opening is nearly always safe, so the bot calls whatever
+## the odds: gating on them made it fire one game in five.)
+const JOLT_CHANCE := 0.75
+func _opening_jolt(id: int, brain: DiceBot, mine: PackedInt32Array) -> bool:
+	if not DiceConfig.quick or match_no != 1 or round_no != 1 or history.size() != 1:
+		return false
+	if brain.skill != DiceBot.Skill.EASY or not is_local(int(history[0][0])) or bots.has(int(history[0][0])):
+		return false
+	var p := brain.estimate(id, mine, total_dice() - mine.size(), bid_q, bid_f, history, wild())
+	# Even on a safe opening: an easy bot calls wild, and here that is a gift.
+	var go := brain.rng.randf() < JOLT_CHANCE
+	print("[dice-jolt] your opening %s: the bot rates it %.2f, %s" % [DiceRules.bid_text(bid_q, bid_f), p, "calls LIAR" if go else "plays on"])
+	return go
 
 ## Host bots react to a reveal: a gloat or a groan.
 func _bot_banter(rv: Dictionary) -> void:
@@ -689,6 +742,22 @@ func _report_ladder() -> void:
 ## this scene opening.
 var _firsts := {}
 var _scene_ms := Time.get_ticks_msec()
+## Tests (--dice-shots): a screenshot `delay` real seconds after a moment.
+var _shot_n := {}
+func moment_shot(tag: String, delay: float) -> void:
+	if DiceConfig.shots == "" or DisplayServer.get_name() == "headless":
+		return
+	var n := int(_shot_n.get(tag, 0)) + 1
+	_shot_n[tag] = n
+	if n > 4:
+		return
+	await get_tree().create_timer(delay, true, false, true).timeout
+	if not is_inside_tree():
+		return
+	var path := "%s_%s_%d.png" % [DiceConfig.shots, tag, n]
+	get_viewport().get_texture().get_image().save_png(path)
+	print("[dice-shot] %s" % path)
+
 func _first_moment(what: String) -> void:
 	if _firsts.has(what):
 		return

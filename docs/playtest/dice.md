@@ -234,3 +234,16 @@ Brief: `docs/playtest/ROUND3.md`. Main merged at a1086cb (PROTOCOL 16, unchanged
 - A couch session with 3-4 people: reading faces, the 40 s clock, the reveal's pace.
 - Pass the pad with a real controller.
 - A Steam lobby.
+
+## Round 4 (audit 3, ROUND4.md)
+
+- Reveal: "exactly the 3 bid" when the count equals the bid; "You"/"your" in the call and verdict lines.
+- A loud stamp above the verdict when it was your call: YOU WIN THE CALL! (sting `dice_callwin`) or YOU LOSE A DIE / YOU'RE OUT.
+- Podium: YOU WIN! on a gold plate with confetti and a room cheer (`dice_cheer`); a loss says how close (2nd: "SO CLOSE", the final duel's margin; 3rd+: cups outlasted). "YOU" on the podium, plates and history (pass the pad keeps names).
+- History die faces 19 → 32 px, rows stop above the left plates; YOUR DICE tray shows "N left".
+- Every callout (feed, hints, "is thinking", fast-forward) on a solid dark plate. One table theme (green felt), so there is no theme variety to check.
+- First 30 s: in a quick game the easy bot after you calls LIAR on your opening bid 75% of the time, whatever the odds (a newcomer's opening is nearly always safe, so a cut-off at 0.92 fired only 1 game in 5). `dice_first_fun_test` × 6: your first move 4.0-4.1 s after QUICK GAME every time; first reveal 10.4-11.0 s when the bot calls (5 of 6), 22.6 s when it doesn't (before: 10-25 s, audit 3 13-20 s). `[dice-jolt]` logs each decision.
+- Checked on screen (1280×720, `--dice-shots`): YOU WIN! podium with confetti (heads-up vs an easy bot, `--dice-human=2`), SO CLOSE! 2ND "won the final duel by a single die", YOU FINISHED 3RD "2 cups outlasted yours", call stamps both ways. The podium's banner is solid from its first frame, and the stats sit on two short lines so they no longer run into the next block. At 4 seats with 5 bids the history shows 4 rows, stopping above the left plate (`[dice-hud] history shows 4 of 5 bids`), and that plate's bid bubble moves below it.
+- `dice_balance_test`: unchanged (newcomer/casual/sharp vs easy 28/41/58 % wins, vs normal 10/22/22 %, vs hard 1/1/9 %). Rules test 617 checks.
+- `--dice-shots=<prefix>` saves screenshots at your turn, each verdict and the podium.
+

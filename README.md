@@ -1723,12 +1723,13 @@ Sounds and music come from `python3 tools/gen_dice_audio.py` (`assets/sfx/dice_*
 `assets/music/dice_loop.wav`, `assets/music/dice_menu_loop.wav`). The die meshes, pip atlas, felt,
 wood, leather and brass are generated at runtime in `dice_art.gd`.
 
-Tests (keep to ports 24830-24849):
+Tests (keep to ports 24800-24819):
 
 ```sh
 $GODOT --headless --path . -s res://tests/dice_rules_test.gd          # rules, timeline, 2-8 player bot matches, forged moves, privacy, skill, seat takeover, round-2 rules; exit 1 on failure
 $GODOT --headless --path . -s res://tests/dice_balance_test.gd -- --balance   # a model of a person vs easy/normal/hard bots, 80 matches each: average place, win rate
 $GODOT --path . -s res://tests/dice_first_fun_test.gd -- --dice-human=1 --discovery-port=24819 --port=24808   # start screen > card > QUICK GAME > first move / reveal, timed
+$GODOT --path . --resolution 1280x720 -- --dice --host --port=24811 --discovery-port=24812 --dice-human=2 --dice-skill=0 --dice-start=2 --dice-bots=1 --dice-shots=test-output/d --dice-podium=3 --quit-after=110   # screenshots at your turn, each verdict and the podium
 $GODOT --headless --path . -- --dice --host --port=24802 --dice-human=1 --dice-bots=4 --dice-skill=1 --dice-speed=8 --dice-matches=4 --quit-after=420
 $GODOT --headless --path . -- --dice --host --bot --port=24803 --dice-bots=7 --dice-speed=8 --dice-think=6 --dice-matches=2 --quit-after=400
 $GODOT --headless --path . -- --dice --host --bot --port=24800 --dice-bots=3 --dice-speed=6 --quit-after=60
