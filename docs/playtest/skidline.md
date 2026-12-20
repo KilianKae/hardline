@@ -87,3 +87,122 @@ misses an oil slick on its line. With oil dodging switched off it fails (closest
 - Couch play on real devices (several pads), and Steam lobbies.
 - Records set before this change were driven with the 2.4x boost: the existing best lap on Dune
   Run (0:19.93) may now be very hard to beat. Records were not wiped.
+
+# Round 2: deep playtest
+
+## How it was played
+
+- **A model human on real input** (`tests/race_human.gd`, run by `tests/race_human_test.gd`). It
+  drives the real race scene through `Input.parse_input_event` key and joypad events. Each
+  level (novice, casual, good) has its own reaction time (0.30, 0.24 and 0.19 s), a delayed and
+  partly predicted view of the car, and pure-pursuit aiming. On keys it steers with duty-cycled
+  holds; on a pad it has a thumb rate. It drifts at the turn-in and lets go when the road
+  straightens or the edge comes up. It shields on a rocket warning after its reaction time, and
+  resets when stuck. Each run reports laps, drifts, turbos per level, failed drifts, off-road
+  time, wall hits, spins and the full finishing order with times. More than a hundred races
+  were run across the 6 circuits, generated seeds and daily tracks, on keys and pad, against
+  easy, normal and hard bots.
+- Windowed screenshots (1600x900) of the grid, pack racing, Frostbite, Time Trial, rockets
+  forced at the player, and the Time Trial menu with real records.
+- Subagents: a first-time player (menus, HUD and readability), a bug hunter (Time Trial,
+  resets, Knockout, lossy network, party), and offline balance numbers (corner needs, bot turbos,
+  200-seed generator sweeps).
+- LAN host and join on a generated track. The party flow from the start screen
+  (`tests/party_test.gd --party-games=race`), both the plain start and the start from Skidline's
+  own menu.
+
+## Found and changed
+
+1. **Drifting felt wrong at human timing.** Every drift by the good model failed (24 of 24 ran
+   to the edge). The cause was the physics: the hands-off drift arc was 2-3x what the corners
+   need, and full-in was tighter still. Now hands-off is 0.32, full-in 0.75 and full-out 0.08 of
+   the drift yaw, and the lean follows the stick with a short lag. Holding the drift in charges
+   the sparks slightly faster.
+2. **Keyboard drivers weaved wall to wall.** A full-lock tap at speed overshoots. A held
+   steering key now starts at half lock at speed and tightens over 0.45 s. Casual keyboard and
+   pad models now finish within a few tenths of each other (before, the keyboard driver was last
+   with 10.5 s off-road while the pad driver won).
+3. **Bots barely mini-turboed.** Neon gave 0 turbos, the sim test 10 and 9. The drift aim now
+   uses the new drift arc, a too-early abort was removed, and normal and hard bots drift sooner.
+   The sim test now gives 18 and 22, Neon gives normal 2 and hard 4. Bot speeds moved too:
+   normal 0.87, and easy 0.74 with more catch-up. Against seven easy bots, the novice model now
+   places 1st-8th depending on the track (it was last on every twisty track) and casual players
+   win. Against normal bots, places spread 1-8.
+4. **Bugs (bug hunter, all fixed):**
+   - A Time Trial restart from the line made the next lap count from the restart, and 161
+     states were rejected; now 0 are.
+   - A reset lost on a lossy link froze the car (150 of 150 rejected; the reset flag is now
+     resent for 0.25 s).
+   - Knockout with one car never ended (it now finishes at the track's laps).
+   - Track votes packed player ids into 32 bits (Steam ids are 64-bit). R_VOTES now carries a
+     PackedInt64Array (proto type only, no PROTOCOL change).
+5. **Name tags overlapping, under other cars, and through the minimap.** Tags are now laid out
+   together on one layer above every car, bridge and tree: an overlapping tag moves up a row,
+   up to three rows, then fades. Your own car gets a chevron instead of a tag. The minimap panel
+   is nearly solid.
+6. **The countdown banner covered the grid.** The start lights and track title now sit on the
+   half of the screen the field isn't on (the cars ahead lie along your heading).
+7. **Snow trees looked like flowers.** They are firs from above now: three rings of short
+   needle points and snow on the upper left.
+8. **Rocket warning.** With rockets forced at the player: the pointer and "ROCKET!" read at a
+   glance. The beep now quickens less (0.13-0.45 s apart) and is 2 dB quieter. A hit says
+   "ROCKETED BY <name>".
+9. **Readability (first-time player):**
+   - The drift charge is a 3-segment meter with "DRIFT TURBO / DRIFTING / LET GO: TURBO n".
+   - The clock says RACE or LAP.
+   - Time Trial shows "LAP n / TIME TRIAL" instead of "1ST / 1".
+   - Knockout says "LAST PLACE OUT IN n".
+   - The oil item caption is readable, and the panels are solid.
+   - A new best race time is announced at the finish.
+   - The couch join line lost its stray comma.
+   - Quick Race no longer starts an empty track (No bots means five bots there; Custom Race can
+     still race nobody).
+10. **Old records (the 0:19.93 Dune Run lap was set with the old boost).** Records now carry a
+    physics version. Older bests become legacy: "Old best 0:19.93 (old handling)" shows on the
+    cards, the HUD and the daily line until a new best beats it, while the current-physics best
+    starts afresh. Old ghosts are not replayed, and earned medals and paints are kept. The
+    migration is tested in race_sim_test.
+11. **Generated tracks.** Random and daily circuits already existed (Random is always one of the
+    four vote options). They were "potatoes": 0.2-3.7 s to build because most attempts failed on
+    one tight corner, and one seed in 200 shipped with an overlap. Now:
+    - Tight corners are eased instead of rejected.
+    - There are three layout styles (rings, bays, peninsulas) with 2-6 real corners a lap
+      (the hand-made tracks have 0-10).
+    - Jumps go on the straightest stretch (landing in a bend put the hard bot into the
+      barrier), and the road is 104 wide instead of 92.
+    - Laps follow length (3-5).
+    - If no attempt passes, a known-good layout is used.
+    - The host sends a layout number and a client warns if its own build differs.
+    Over 200 seeds: no problems, every lap clean for the hard bot (under 1.5 s off-road, at most
+    one wall touch), median build 61 ms and the slowest 352 ms. The casual model wins against
+    easy bots on all tested seeds; the novice model finishes every time.
+
+## Numbers
+
+| | before | after |
+|---|---|---|
+| good-model drifts that turbo | 0 / 24 | most; fails are now edge exits |
+| bot turbos per lap, sim test | 10 / 9 | 18 / 22 |
+| novice vs 7 easy, twisty tracks | 8th of 8 | 1st-8th |
+| generated build, median | ~600 ms | 61 ms |
+| generated seeds with a hard-bot wall problem | 2 / 200 | 0 / 200 |
+| lossy reset rejected | 150 / 150 | 0 / 150 |
+
+## Seen, not changed
+
+- The event feed floats mid-right without a backing (readable on every theme we shot).
+- Harbor is still hard for the novice model against easy bots (7th-8th): it is the twistiest
+  hand-made circuit.
+- Invalid daily ids (`daily:banana`) still build a circuit (hashing the text), which is harmless.
+- The bot sometimes aborts a drift on daily:2026-12-19 (the aim point there turns the other way).
+- The back button label is being changed by the start-screen session (Skidline's already says
+  ALL GAMES).
+
+## Still needs a human (round 2)
+
+- The drift feel on a real keyboard and pad at the new arcs (0.32 / 0.75 / 0.08). The model
+  says it works, but only hands can say it's fun.
+- The rocket beep's volume and pace on real speakers.
+- A real newcomer against easy bots on Harbor and Frostbite.
+- Couch play with several pads, and LAN or Steam play between two machines on a generated track
+  (the layout check logs `[race] track shape differs from host` if a build ever differs).
