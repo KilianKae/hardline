@@ -35,6 +35,11 @@ var _knob := Vector2.ZERO
 var bigs: Array = []
 var cp_flash := 0.0
 var fall_flash := 0.0
+## The last jolt on this board: when (HUD clock) and whose checkpoint did it.
+var jolt_at := -10.0
+var jolt_by := ""
+## When this player last won something (HUD clock): the gold burst.
+var cheer_at := -10.0
 var finish_text := ""
 var new_best := false
 ## Race place (1 = in front) as the HUD shows it, and the place it is

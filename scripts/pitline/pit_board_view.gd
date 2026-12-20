@@ -19,6 +19,11 @@ const INK_PX := 4000.0  # pixels per metre (4 per mm)
 const ENAMEL := Color("#9e2b25")
 const CREAM := Color("#f3e6c8")
 const NEXT_COL := Color("#2ad4ff")
+## Your own ball's marker: a white ring (no player colour is white, so it
+## is never a rival's), a gold arrow and a gold "YOU" (UiTheme.ACCENT_2;
+## this script stays free of the UI).
+const ME_COL := Color("#ffc93a")
+const ME_RING := Color("#ffffff")
 
 static var _wall_meshes := {}
 static var _ink := {}
@@ -36,6 +41,13 @@ var _next_ring: MeshInstance3D
 var _ghosts := {}  # id -> MeshInstance3D
 ## Size of the rivals' name tags (pitline.gd grows them on split screen).
 var tag_scale := 1.0
+## Text over your own ball ("YOU"; a couch pane shows the player's name),
+## set before build. Empty: no marker (the menu's board).
+var me_tag := ""
+var _me: Node3D  # the ring, arrow and tag that follow your ball
+var _me_ring: MeshInstance3D
+var _me_arrow: MeshInstance3D
+var _me_label: Label3D
 var _spin := Basis.IDENTITY
 var _rng := RandomNumberGenerator.new()
 var _t := 0.0
@@ -103,6 +115,9 @@ func build(m: PitMaze, ball_color: Color) -> void:
 	_next_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_next_ring.visible = false
 	board.add_child(_next_ring)
+	_me = null
+	if me_tag != "":
+		_build_me()
 	var probe := ReflectionProbe.new()
 	probe.size = Vector3(PitMaze.W + 0.3, 0.3, PitMaze.H + 0.3)
 	probe.origin_offset = Vector3(0, 0.05, 0)
@@ -114,6 +129,66 @@ func build(m: PitMaze, ball_color: Color) -> void:
 	add_child(probe)
 
 # --- Building ----------------------------------------------------------------
+
+## Which ball is yours, at a glance on a busy start: a thick white ring on
+## the floor round it, a gold arrow over it and "YOU" above that. The
+## rivals' balls have thin rings in their colours and their names.
+func _build_me() -> void:
+	_me = Node3D.new()
+	_me.name = "Me"
+	board.add_child(_me)
+	var glow := StandardMaterial3D.new()
+	glow.albedo_color = ME_COL
+	glow.emission_enabled = true
+	glow.emission = ME_COL
+	glow.emission_energy_multiplier = 2.0
+	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_me_ring = MeshInstance3D.new()
+	var tor := TorusMesh.new()
+	tor.inner_radius = PitSim.BALL_R * 1.35
+	tor.outer_radius = PitSim.BALL_R * 2.0
+	tor.rings = 40
+	tor.ring_segments = 8
+	_me_ring.mesh = tor
+	var rm := glow.duplicate() as StandardMaterial3D
+	rm.albedo_color = ME_RING
+	rm.emission = ME_RING
+	rm.emission_energy_multiplier = 1.4
+	_me_ring.material_override = rm
+	_me_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_me.add_child(_me_ring)
+	_me_arrow = MeshInstance3D.new()
+	var cone := CylinderMesh.new()
+	cone.top_radius = PitSim.BALL_R * 0.75
+	cone.bottom_radius = 0.0
+	cone.height = PitSim.BALL_R * 1.3
+	cone.radial_segments = 16
+	cone.rings = 1
+	_me_arrow.mesh = cone
+	var am := glow.duplicate() as StandardMaterial3D
+	am.no_depth_test = true
+	am.render_priority = 9
+	_me_arrow.material_override = am
+	_me_arrow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_me.add_child(_me_arrow)
+	_me_label = Label3D.new()
+	_me_label.name = "Tag"
+	_me_label.text = me_tag.left(12)
+	var bold := FontVariation.new()
+	bold.base_font = ThemeDB.fallback_font
+	bold.variation_embolden = 0.9
+	_me_label.font = bold
+	_me_label.font_size = 48
+	_me_label.outline_size = 18
+	_me_label.pixel_size = 0.00019 * tag_scale
+	_me_label.modulate = ME_COL
+	_me_label.outline_modulate = Color(0, 0, 0, 0.9)
+	_me_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_me_label.no_depth_test = true
+	_me_label.render_priority = 11
+	_me_label.alpha_cut = Label3D.ALPHA_CUT_OPAQUE_PREPASS
+	_me_label.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_me.add_child(_me_label)
 
 func _build_box() -> void:
 	_box = Node3D.new()
@@ -325,6 +400,14 @@ func sync(sim: PitSim, delta: float, rivals: Array) -> void:
 			_spin = Basis(axis, v.length() / PitSim.BALL_R * delta) * _spin
 			_spin = _spin.orthonormalized()
 		ball.basis = _spin
+		if _me != null:
+			_me.visible = not away and sim.state != PitSim.State.SINK and sim.state != PitSim.State.DONE
+			_me.position = Vector3(sim.pos.x, 0.0, sim.pos.y)
+			var bob := 0.5 + 0.5 * sin(_t * 6.0)
+			var q := 1.0 + 0.1 * bob
+			_me_ring.position = Vector3(0.0, 0.0005, 0.0)
+			_me_ring.scale = Vector3(q, 0.22, q)
+			_me_arrow.position = Vector3(0.0, sim.y + PitSim.BALL_R * (2.1 + 0.4 * bob), -TAG_BACK * 0.5 * tag_scale)
 		_next_ring.visible = sim.state != PitSim.State.DONE
 		if _next_ring.visible:
 			var cup := sim.cp >= maze.checkpoints.size()
@@ -389,6 +472,13 @@ func _spread_tags() -> void:
 		if not joined:
 			leaders.append([g, tag, 0])
 	var placed: Array[Vector3] = []
+	# Yours first: the rivals' tags make room for it.
+	if _me != null and _me.visible:
+		var mp := ball.position + Vector3(0.0, TAG_UP + PitSim.BALL_R * 2.6, -TAG_BACK * tag_scale)
+		_me_label.position = mp - _me.position
+		# It floats higher than a rival's tag: keep two lines clear.
+		placed.append(ball.position + Vector3(0.0, TAG_UP, -TAG_BACK * tag_scale))
+		placed.append(ball.position + Vector3(0.0, TAG_UP, -TAG_BACK * tag_scale - TAG_H * tag_scale))
 	for l: Array in leaders:
 		var g: MeshInstance3D = l[0]
 		var tag: Label3D = l[1]
@@ -396,11 +486,15 @@ func _spread_tags() -> void:
 		tag.text = who if int(l[2]) == 0 else "%s +%d" % [who, int(l[2])]
 		tag.visible = true
 		var p := g.position + Vector3(0.0, TAG_UP, -TAG_BACK * tag_scale)
+		# A pack on top of your ball (the start): its tag goes under the
+		# ball, so "YOU" stays clear above it.
+		if _me != null and _me.visible and absf(g.position.x - ball.position.x) < PACK * tag_scale and absf(g.position.z - ball.position.z) < PACK * tag_scale:
+			p = ball.position + Vector3(0.0, TAG_UP * 0.4, (PitSim.BALL_R * 2.4 + TAG_H) * tag_scale)
 		for _pass in range(placed.size()):
 			var moved := false
 			for q: Vector3 in placed:
 				if absf(p.x - q.x) < TAG_W * tag_scale and absf(p.z - q.z) < TAG_H * tag_scale:
-					p.z = q.z - TAG_H * tag_scale * 1.05
+					p.z = q.z + TAG_H * tag_scale * 1.05 if p.z > ball.position.z and _me != null else q.z - TAG_H * tag_scale * 1.05
 					moved = true
 			if not moved:
 				break
