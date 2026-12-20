@@ -28,6 +28,7 @@ var _content: Control
 var _backdrop: ColorRect
 var _title: Label
 var _timer: Label
+var _party_hint: Label
 var _podium: PodiumFx
 var _ranking: VBoxContainer
 var _cards: HBoxContainer
@@ -168,6 +169,11 @@ func _build(winner: int) -> void:
 	_timer.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_timer.size = Vector2(300, 26)
 	_timer.position = Vector2(W - 310, 18)
+	# In a party: the way back (the pause menu's leave button, Party.leave_game).
+	_party_hint = _label("", 14, UiTheme.MUTED, 4)
+	_party_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_party_hint.size = Vector2(300, 22)
+	_party_hint.position = Vector2(W - 310, 44)
 	_build_podium(rows)
 	_build_ranking(rows, me)
 	_build_cards(rows, me)
@@ -507,6 +513,8 @@ func _process(_delta: float) -> void:
 		_timer.text = "MAP VOTE IN %d" % ceili(float(loop.get("phase_left")))
 	elif _timer != null:
 		_timer.text = ""
+	if _party_hint != null:
+		_party_hint.text = "%s · %s" % ["START" if Pad.using_pad else "ESC", Party.leave_label("")] if Party.active() else ""
 
 ## The podium sprite and a confetti burst over the winner.
 class PodiumFx extends Control:

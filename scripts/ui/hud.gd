@@ -379,7 +379,7 @@ func _build_pause() -> void:
 	var gap2 := Control.new()
 	gap2.custom_minimum_size.y = 2
 	v.add_child(gap2)
-	v.add_child(_pause_button("LEAVE MATCH", func() -> void:
+	v.add_child(_pause_button(Party.leave_label("LEAVE MATCH"), func() -> void:
 		Settings.save()
 		arena.call("leave_match")))
 	_root.add_child(_pause)
