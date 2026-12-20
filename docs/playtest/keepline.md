@@ -285,3 +285,76 @@ Balance after the change (`keep_balance.gd -- --rounds=20`):
 - Two sparks in play at 0:07.
 - The new How to Play fits the panel.
 - The card shows the new blurb.
+
+# Round 3 (main a1086cb, PROTOCOL 16)
+
+## Adaptive quick play (SkillLadder)
+
+- QUICK GAME (solo hosting, not in a party) sets `KeepServer.quick`.
+  - The bots then use `SkillLadder.quick_skill("keep")`, read at every round start, so a new
+    level applies from the next match.
+  - At the match's end `_report_ladder` calls `SkillLadder.report("keep", won)` once. It only
+    does this when the only human is the local player.
+- Custom games, joins, parties and couch games keep `Settings.bot_skill`; the menu's `_ready`
+  clears the flag.
+- The home page names the level: "easy bots: win a match and they get tougher".
+- Measured with `--keep-quick --keep-best-of=1` (new test flags): match won → "next quick game
+  on normal bots", won again → "on hard bots". Over 10 minutes with 4 keeps, a won match stepped
+  up and one loss held the level.
+
+## Time to the first fun (the first touch of your ward)
+
+The path is:
+
+1. Click the card.
+2. Keepline's menu opens with QUICK GAME focused.
+3. Press QUICK GAME. It searches the LAN for up to 1.2 s, then hosts.
+4. Warm-up.
+5. 3-2-1 countdown.
+6. The first spark launches and reaches a ward.
+
+| | warm-up | countdown | first spark | scene → first touch | card → first touch |
+|---|---|---|---|---|---|
+| before | 2.5 s | 4 s | at a random keep | 8.7-14.2 s | ~12-18 s |
+| now | 1.2 s | 3 s (solo) | straight at you (quick game) | **6.4 s** in every run | **~9-10 s** |
+
+- The "scene → first touch" column is the new `[keep] first touch` log line, over 3 runs with a
+  random target and 3 runs aimed at you. "Before" adds back the old 1.3 s of warm-up and 1 s of
+  countdown.
+- The card → menu step (~0.5 s), the press itself (~1 s) and the LAN wait (1.2 s) are timed by
+  hand from the code, not measured.
+
+## Leftovers from round 2
+
+- **Wards shrinking was hard to see.**
+  - Now a faint ghost outline of the full ward shows how much is gone.
+  - The wards also flash white for `KeepView.SHRINK_FLASH` (2.5 s) when the shrink starts.
+  - Seen at 1:11 in a screenshot.
+- **Catch grace feel** needs real hands. It is one constant: `KeepSim.CATCH_GRACE` (0.15 s).
+- **Results screen in a party.**
+  - New PLAY AGAIN button (host), plus the `Party.leave_label` leave button: BACK TO THE PARTY
+    for the host, LEAVE THE PARTY for a member.
+  - Both stay disabled for `KeepHud.RESULTS_ARM` (1.5 s), so a catch press held from the last
+    rally doesn't skip the podium.
+  - The leave button calls `keep.leave_game()`, the same hook `party_test` covers.
+
+## Robustness
+
+- **10 min solo, 4 keeps, quick:** 2 matches, 5 rounds, 17 KOs, 215 bricks, 115 catches.
+  - It logged `Lambda capture at index 0 was freed` twice. The cause was my results-button
+    timers on buttons the next results screen had freed.
+  - Fixed by arming the buttons from `_process` and using `remove_child` before `queue_free`.
+  - Re-run, 2 results screens back to back: clean.
+- **3-player LAN** (host with a couch guest, plus a client):
+  - The client left at 40 s and a bot took its keep. A late client joined and got a keep.
+  - No ERROR, SCRIPT ERROR or leak lines on any of the 3 logs.
+  - Kept to 2 Godot processes at a time.
+- **Tests:** `keep_human_test` passes (novice and casual keys 6/6 against easy bots), and so
+  does `keep_sim_test`.
+
+## Still needs a human hand
+
+- Catch grace feel (`KeepSim.CATCH_GRACE`).
+- The results buttons clicked with a mouse and a pad, in a real party.
+- Whether a 1.2 s solo warm-up is too short to find your keep on the very first game. The pace
+  line and the YOU plate help; `KeepServer.WARMUP_SOLO` is the knob.

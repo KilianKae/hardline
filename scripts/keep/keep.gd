@@ -53,13 +53,28 @@ var _snaps_seen := 0
 var _events_seen := 0
 var _crumbling := false
 var _kos_seen := 0
+## When the scene opened, and whether the local ward has touched a spark yet
+## (the "[keep] first touch" line: time to the first fun).
+var _opened_at := 0
+var _touched := false
 
 func _ready() -> void:
 	Settings.last_game = "keep"
+	_opened_at = Time.get_ticks_msec()
+	# Test runs: --keep-quick plays as QUICK GAME (ladder bots, the first
+	# spark at you); --keep-best-of=1 makes a one-round match (results soon).
+	var best_of_arg := 0
+	for arg in OS.get_cmdline_user_args():
+		if arg == "--keep-quick":
+			KeepServer.quick = true
+		elif arg.begins_with("--keep-best-of="):
+			best_of_arg = arg.get_slice("=", 1).to_int()
 	if not Net.active():
 		Net.host_lan(Settings.port)
 	if Net.is_host():
 		server = KeepServer.new(self)
+		if best_of_arg > 0:
+			server.best_of = best_of_arg
 		Lan.game_tag = "keep"
 		Lan.game_map = "best of %d" % server.best_of
 	_make_locals()
@@ -399,6 +414,9 @@ func _play_event(ev: Array) -> void:
 	var arg := int(ev[3])
 	var pos: Vector2 = ev[4]
 	var at := to_screen(pos)
+	if not _touched and kind in [KeepSim.Ev.WARD, KeepSim.Ev.CATCH] and is_local_seat(seat):
+		_touched = true
+		print("[keep] first touch %.1f s after the scene opened" % ((Time.get_ticks_msec() - _opened_at) / 1000.0))
 	match kind:
 		KeepSim.Ev.WALL:
 			Audio.at("keep_wall", at, -10.0, 0.1)

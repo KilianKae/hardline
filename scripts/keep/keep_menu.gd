@@ -46,6 +46,8 @@ var _couch_start: Button
 
 func _ready() -> void:
 	Settings.last_game = "keep"
+	# Only QUICK GAME's own hosting makes a ladder match.
+	KeepServer.quick = false
 	theme = UiTheme.get_theme()
 	_heavy = UiTheme.display_font()
 	_bold = UiTheme.bold_font()
@@ -283,8 +285,8 @@ func _build_home() -> Control:
 	who.add_child(_row("Bots", _bots_picker()))
 	var rules := UiTheme.label("", 14, UiTheme.MUTED)
 	rules.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	rules.text = "Best of %d rounds  ·  power-ups %s  ·  %s bots.  (CUSTOM GAME changes these.)" % [
-		Settings.keep_rounds, "on" if Settings.keep_powerups else "off", SKILLS[clampi(Settings.bot_skill, 0, 2)].to_lower()]
+	rules.text = "Best of %d rounds  ·  power-ups %s  ·  %s: win a match and they get tougher.  (CUSTOM GAME picks its own bots.)" % [
+		Settings.keep_rounds, "on" if Settings.keep_powerups else "off", SkillLadder.label("keep").to_lower()]
 	who.add_child(rules)
 	top.add_child(who)
 	v.add_child(top)
@@ -602,7 +604,9 @@ func _quick_decide() -> void:
 
 func _host_quick() -> void:
 	_quick_joining = false
+	KeepServer.quick = not Party.active()
 	if not _host_on_free_port():
+		KeepServer.quick = false
 		_set_status("Could not host: the ports are busy.", UiTheme.ACCENT)
 
 func _host_custom_lan() -> void:

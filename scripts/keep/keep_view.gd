@@ -16,6 +16,8 @@ const ORB_COLORS := [Color("#3ae0d8"), Color("#5ee06a")]
 ## Sparks that burn hot (break through a brick), and a breached heart.
 const HOT := Color("#ff9a3c")
 const BREACH := Color("#ff4a4a")
+## Seconds the wards flash when they start to shrink.
+const SHRINK_FLASH := 2.5
 
 var keep: Node
 ## seat rows [off, bricks, flags, ward_mul, aim, catch_cd]
@@ -280,6 +282,16 @@ func _draw_ward(i: int, row: Array, col: Color) -> void:
 		draw_circle(p, 4.5, Color.WHITE if ready else Color(1, 1, 1, 0.25))
 	if flags & KeepServer.S_WIDE != 0:
 		_sector_outline(c, r0 - 5.0, r1 + 5.0, a - half - 0.02, a + half + 0.02, Color(ORB_COLORS[0], 0.5 + 0.4 * sin(_t * 10.0)), 2.0)
+	if round_time >= KeepSim.SHRINK_AT:
+		# Shrinking wards: a faint ghost of the full ward shows how much is
+		# gone, and the ward itself flashes as the shrink starts.
+		var full := KeepSim.WARD_LEN * 0.5 / KeepSim.WARD_R
+		if full > half + 0.01:
+			_sector_outline(c, r0, r1, a - full, a + full, Color(col.lightened(0.2), 0.5), 2.0)
+		var since := round_time - KeepSim.SHRINK_AT
+		if since < SHRINK_FLASH:
+			var pulse := 0.5 + 0.5 * cos(since * TAU * 2.0)
+			_sector_outline(c, r0 - 4.0, r1 + 4.0, a - half - 0.02, a + half + 0.02, Color(1, 1, 1, 0.85 * pulse * (1.0 - since / SHRINK_FLASH)), 3.0)
 
 ## A fallen (or empty) keep: a grey stone arc across the corner.
 func _draw_sealed(i: int, was_active: bool) -> void:

@@ -1017,7 +1017,13 @@ the round, and a match is best of 3 or 5 rounds. It is reached from Hardline's m
   backstop: it settles 6-20 % of normal-bot rounds). Normal-bot rounds last 70-90 s.
 - **Loop:** warm-up (wards already move, friends drop in, the host presses Enter to start), the
   3-2-1 countdown, the round, the winner's banner, then the next round. The match ends on a podium
-  with rounds won, keeps broken and bricks smashed, and the next match starts by itself.
+  with rounds won, keeps broken and bricks smashed, and the next match starts by itself; the
+  host can press PLAY AGAIN at once, and the leave button there (BACK TO THE PARTY in a party)
+  takes everyone back. Alone with bots the warm-up is 1.2 s and the countdown 3 s.
+- **Quick game:** QUICK GAME against bots uses `SkillLadder` ("keep"): the first is against easy
+  bots, a won match steps the next one up, two lost in a row step it down. The level shows on the
+  menu; the round's first spark flies straight at you (`KeepSim.first_at`). Custom games, LAN
+  games with other people and parties keep the picked skill and never touch the ladder.
 - **Bots:** three skills. They read where each spark will cross their track (easy bots see one
   wall bounce ahead, hard ones four) and misjudge it by a set amount per spark (hard bots refine it
   as it comes). Normal and hard bots angle the return at an opponent (hard: a breached keep, else

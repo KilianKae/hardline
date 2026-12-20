@@ -284,9 +284,16 @@ static func in_sector(c: Vector2, r0: float, r1: float, a0: float, a1: float, p:
 
 # --- Round ------------------------------------------------------------------------
 
+## The round's first spark flies at this seat's keep (-1: any keep). The
+## host sets it to the solo player in a quick game, so the action starts
+## at you.
+var first_at := -1
+var _launches := 0
+
 ## A fresh round: full keeps for the active seats, wards in the middle.
 func start_round(active: Array) -> void:
 	time = 0.0
+	_launches = 0
 	running = true
 	over = false
 	winner = -1
@@ -335,10 +342,14 @@ func _launch(b: Ball) -> void:
 		if s.alive:
 			targets.append(s.index)
 	var aim := Vector2(1, 0)
+	var first := _launches == 0 and first_at in targets
+	_launches += 1
 	if not targets.is_empty():
-		var t: int = targets[rng.randi() % targets.size()]
+		var t: int = first_at if first else targets[rng.randi() % targets.size()]
 		aim = (heart_pos(t) - b.pos).normalized()
-	aim = aim.rotated(rng.randf_range(-0.42, 0.42))
+	# The first spark at the solo player comes nearly straight, at the
+	# ward's middle: an easy first touch.
+	aim = aim.rotated(rng.randf_range(-0.12, 0.12) if first else rng.randf_range(-0.42, 0.42))
 	b.vel = aim * speed()
 	b.last = -1
 	b.pierce = 1 if hot() else 0

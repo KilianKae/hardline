@@ -28,6 +28,11 @@ var _round_col := Color.WHITE
 var _round_born := -10.0
 var _results: Array = []
 var _results_born := 0.0
+## The results screen's buttons: PLAY AGAIN (host) and leave (in a party,
+## the host's BACK TO THE PARTY takes everyone back).
+var _results_bar: HBoxContainer
+const RESULTS_ARM := 1.5
+var _results_arm_at := -1.0
 ## Per seat: bricks last frame, when one was last lost, breached last frame.
 var _bricks_seen := [-1, -1, -1, -1]
 var _hurt_at := [-10.0, -10.0, -10.0, -10.0]
@@ -101,6 +106,8 @@ func round_over(winner_id: int) -> void:
 func phase_changed(_old: int, now: int) -> void:
 	if now == KeepServer.Phase.WARMUP:
 		_results.clear()
+	if now != KeepServer.Phase.RESULTS:
+		_hide_results_bar()
 
 func show_results(rows: Array) -> void:
 	_results = rows
@@ -111,6 +118,37 @@ func show_results(rows: Array) -> void:
 		for lv: KeepLocal in keep.locals:
 			mine = mine or int(rows[0][0]) == lv.id
 	Audio.flat("keep_match_win" if mine else "keep_round_lose", -2.0)
+	_show_results_bar()
+
+func _show_results_bar() -> void:
+	if _results_bar == null:
+		_results_bar = HBoxContainer.new()
+		_results_bar.theme = UiTheme.get_theme()
+		_results_bar.add_theme_constant_override("separation", 16)
+		add_child(_results_bar)
+	for c in _results_bar.get_children():
+		_results_bar.remove_child(c)
+		c.queue_free()
+	var first: Button = null
+	if keep.server != null:
+		first = _pause_button(_results_bar, "PLAY AGAIN", func() -> void: keep.server.skip_results())
+	var leave := _pause_button(_results_bar, Party.leave_label("LEAVE GAME"), func() -> void: keep.leave_game())
+	for b: Button in _results_bar.get_children():
+		b.custom_minimum_size = Vector2(250, 48)
+		# A catch press (SPACE / ENTER / A) still held from the last rally
+		# must not skip the podium: the buttons wake after a moment.
+		b.disabled = true
+	_results_arm_at = _t + RESULTS_ARM
+	_results_bar.visible = true
+	_results_bar.reset_size()
+	_results_bar.position = Vector2((_canvas.size.x - _results_bar.size.x) * 0.5, _canvas.size.y - 80.0)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if not Pad.using_pad else Input.MOUSE_MODE_HIDDEN
+	(first if first != null else leave).grab_focus()
+
+func _hide_results_bar() -> void:
+	if _results_bar != null and _results_bar.visible:
+		_results_bar.visible = false
+		Input.mouse_mode = Input.MOUSE_MODE_HIDDEN
 
 func _leader_line() -> String:
 	var best: Dictionary = {}
@@ -187,6 +225,11 @@ func toggle_pause() -> void:
 
 func _process(delta: float) -> void:
 	_t += delta
+	if _results_arm_at >= 0.0 and _t >= _results_arm_at:
+		_results_arm_at = -1.0
+		if _results_bar != null:
+			for b: Button in _results_bar.get_children():
+				b.disabled = false
 	_watch_keeps()
 	_feed = _feed.filter(func(f: Array) -> bool: return _t - float(f[2]) < FEED_LIFE)
 	_bigs = _bigs.filter(func(b: Array) -> bool: return _t - float(b[2]) < float(b[3]))
