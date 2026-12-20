@@ -12,6 +12,8 @@ extends Node2D
 const MENU := "res://scenes/race_menu.tscn"
 const STATE_INTERVAL := 1.0 / 30.0
 const RESET_GHOST := 1.5
+## How long a reset keeps its flag on the state messages (s).
+const RESET_RESEND := 0.25
 const MUSIC := ["race_loop_a", "race_loop_b"]
 
 var track: RaceTrack
@@ -341,7 +343,7 @@ func reset_car(car: RaceCar) -> void:
 	car.place_at(track.at(s, 0.0), track.angle_at(s), s)
 	car.ghost_time = RESET_GHOST
 	car.stats.resets += 1
-	_reset_pending[car.id] = true
+	_reset_pending[car.id] = RESET_RESEND
 	if local_of(car) != null:
 		Audio.flat("race_wrong_way", -14.0, 0.0, 1.6)
 
@@ -385,7 +387,12 @@ func _physics_process(delta: float) -> void:
 		_seq += 1
 		for car: RaceCar in owned_cars():
 			send_for(car, car.state_msg(_seq, _reset_pending.has(car.id)), false)
-		_reset_pending.clear()
+		# The reset flag rides on every state message for a moment: the
+		# messages are unreliable, and the host refuses the jump without it.
+		for id: int in _reset_pending.keys():
+			_reset_pending[id] = float(_reset_pending[id]) - STATE_INTERVAL
+			if float(_reset_pending[id]) <= 0.0:
+				_reset_pending.erase(id)
 	if server != null:
 		_update_rubber_bands()
 		server.tick(delta)
@@ -578,7 +585,7 @@ func restart_trial() -> void:
 	var g: Array = track.grid(0)
 	local_car.place_at(g[0], g[1], g[2])
 	local_car.ghost_time = 0.3
-	_reset_pending[local_car.id] = true
+	_reset_pending[local_car.id] = RESET_RESEND
 	locals[0].lap_clock = 0.0
 	_rec.clear()
 

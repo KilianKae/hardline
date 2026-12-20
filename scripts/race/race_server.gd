@@ -60,6 +60,7 @@ class Rec:
 	var lap_start := 0.0
 	var best_lap := 0.0
 	var laps_done := 0
+	var restarted := false   # Time Trial restart: the next crossing starts a lap
 	var item := -1
 	var item_count := 0
 	var shield_until := 0.0
@@ -359,12 +360,19 @@ func _on_state(from: int, msg: Array) -> void:
 	var ok := true
 	if phase == Phase.RACING and rec.seq >= 0 and not rec.finished and not rec.out:
 		if flags & RaceCar.F_RESET != 0:
-			# Back on the road, at or behind where it was.
+			# Back on the road, at or behind where it was; in Time Trial also
+			# back to the start (RESTART LAP).
 			var i := track.nearest(pos, rec.tracker.idx)
 			var p := track.project(pos, i)
 			var back := track.ds(p.x, rec.tracker.s)
-			ok = absf(p.y) < track.hw and back >= -80.0 and back < 900.0
-			if ok:
+			var g: Array = track.grid(0)
+			var restart := mode == "trial" and pos.distance_to(g[0]) < 60.0 and moved > 200.0
+			ok = restart or (absf(p.y) < track.hw and back >= -80.0 and back < 900.0)
+			if restart:
+				rec.tracker.reset_to(float(g[2]), 0.0)
+				rec.tracker.crossings = rec.laps_done
+				rec.restarted = true
+			elif ok:
 				rec.tracker.idx = i
 				rec.tracker.s = p.x
 				rec.tracker.d = p.y
@@ -398,6 +406,12 @@ func _on_state(from: int, msg: Array) -> void:
 		_crossed(rec)
 
 func _crossed(rec: Rec) -> void:
+	if rec.restarted:
+		# A restarted Time Trial lap starts here, clean.
+		rec.restarted = false
+		rec.lap_start = race_time
+		rec.tracker.crossings = rec.laps_done + 1
+		return
 	var c := rec.tracker.crossings
 	if c < 2:
 		return  # the first crossing starts lap 1 (the clock started at GO)
@@ -416,6 +430,8 @@ func _crossed(rec: Rec) -> void:
 	Net.broadcast([Proto.R_LAP, rec.id, c, lap_time, rec.best_lap])
 	if laps > 0 and rec.laps_done >= laps:
 		_finish(rec)
+	elif mode == "knockout" and _cars_in_race() == 1 and rec.laps_done >= race.track.laps:
+		_finish(rec)   # nobody to knock out: a race of the track's laps
 
 func _finish(rec: Rec) -> void:
 	rec.finished = true
@@ -779,7 +795,8 @@ func _check_race_end() -> void:
 	if total == 0:
 		return
 	if mode == "knockout":
-		if running <= 1:
+		# Alone, there is nobody to knock out: it ends at the finish.
+		if running <= (1 if total > 1 else 0):
 			_end_race()
 	elif mode == "race":
 		# Everyone home, or every human home and the bots well behind.
@@ -787,6 +804,13 @@ func _check_race_end() -> void:
 			_end_race()
 		elif humans_running == 0 and _first_finish >= 0.0 and race_time - _first_finish > 8.0:
 			_end_race()
+
+func _cars_in_race() -> int:
+	var n := 0
+	for r: Rec in players.values():
+		if r.in_race:
+			n += 1
+	return n
 
 func _end_race() -> void:
 	if phase != Phase.RACING:
