@@ -37,8 +37,10 @@ const LADDER_ID := "sumo"
 ## QUICK PLAY per SkillLadder level (EASY, NORMAL, HARD): [SumoBot skill,
 ## bots]. Gentler than the custom levels on purpose: a newcomer starts
 ## against two rookies on a 3-marble ring (round 3: a casual player model
-## won 1 round in 60 against 7 easy bots).
-const QUICK_LADDER := [[SumoBot.ROOKIE, 2], [0, 3], [1, 5]]
+## won 1 round in 60 against 7 easy bots; round 4 kept rung 1 to two easy
+## bots, where a casual model won 14% of rounds against three, and the top
+## rung to three normal bots: a good model won 8% against four).
+const QUICK_LADDER := [[SumoBot.ROOKIE, 2], [0, 2], [1, 3]]
 
 ## Quick play is a short match (first to QUICK_WINS): a newcomer sees a
 ## result sooner, and the underdog's odds are better than over a long one.

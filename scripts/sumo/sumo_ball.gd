@@ -35,7 +35,7 @@ func setup_sumo(p_id: int, p_name: String, col: int, pat: int, slot: int, couch:
 	# (about 22 px tall at 720 p, smaller than round 2's 27).
 	_tag.font_size = 17
 	_tag.pixel_size = 0.00112
-	_tag.outline_size = 7
+	_tag.outline_size = 10
 	_tag.position.y = 1.05 if _marker == null else 1.4
 	if _marker != null:
 		_marker.font_size = 24
@@ -141,10 +141,10 @@ func place_labels(cam: Camera3D) -> void:
 	if _num != null:
 		_num.position = up * (top + screen * 0.03)
 
-## Name tag opacity (full in the warm-up and between rounds, faint mid-fight).
+## Name tag opacity (full in the warm-up and between rounds, gone mid-fight).
 func tag_alpha(a: float) -> void:
 	_tag.modulate.a = a
-	_tag.outline_modulate.a = 0.75 * a
+	_tag.outline_modulate = Color(0.02, 0.025, 0.04, a)
 
 ## Draws the marble: MarbleBall's roll, plus the dash ring and ram streak.
 func show_sumo(pos: Vector3, vel: Vector3, ghost: float, falling: bool, dash_cd: float, ram: float, dt: float) -> void:

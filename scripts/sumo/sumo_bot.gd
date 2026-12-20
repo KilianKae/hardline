@@ -24,22 +24,26 @@ const SKILL_GAIN := [2.0, 2.6, 3.2, 1.7]
 const SKILL_PATIENCE := [[1.5, 4.0], [0.8, 2.6], [0.4, 1.6], [2.5, 5.0]]
 const SKILL_DODGE := [0.0, 0.4, 0.8, 0.0]
 const SKILL_THINK := [0.4, 0.22, 0.1, 0.5]
-const SKILL_AIM := [0.55, 0.2, 0.06, 0.7]
+const SKILL_AIM := [0.62, 0.2, 0.06, 0.7]
 ## How late a bot sees its rivals (s): a person's reaction time, so bots
 ## can't answer a dash the instant it starts.
-const SKILL_LAG := [0.55, 0.28, 0.15, 0.75]
+const SKILL_LAG := [0.65, 0.28, 0.15, 0.75]
 ## How far ahead a bot reads the crumble's warning (share of the ring's warn
 ## time): a rookie notices a tile going late, like a newcomer.
-const SKILL_FLOOR := [0.8, 0.8, 0.8, 0.1]
+const SKILL_FLOOR := [0.5, 0.65, 0.8, 0.1]
 ## The opening (round seconds, the countdown's 3 included): easy bots and
 ## rookies come at someone at once and dash readily and a bit wild, so the
 ## first seconds bring shoves, near misses and an early fall, and a newcomer
 ## has something to dodge. They still aim badly and react late: beatable.
 const OPENING := 20.0
-const SKILL_OPEN := [true, false, false, true]
+const SKILL_OPEN := [true, true, false, true]
 const OPEN_PATIENCE := [0.3, 1.2]
 ## ... and they follow a rival nearer the edge than they should.
 const OPEN_MARGIN := 0.6
+## Target choice: how much less tempting a rival someone else is charging
+## is, and how much more tempting a rival busy charging someone else is.
+const CHASED := 3.0
+const CHASER := 1.5
 ## Brake from full speed takes about this many metres per (m/s)^2.
 const BRAKE := 1.0 / (2.0 * 21.0)
 
@@ -188,12 +192,14 @@ func think(me: SumoPhysics.SumoState, arena: SumoArena, rivals: Dictionary, t: f
 		var ready := _patience <= 0.0 or room < 3.0
 		# In the opening a wild bot charges from where it is, not only from the inside.
 		var charge := inside or (opening and dist < 2.8)
-		if ready and me.dash_cd <= 0.0 and danger < (0.6 if opening else 0.3) and dist < 3.4 and charge:
+		if ready and me.dash_cd <= 0.0 and danger < (0.85 if opening else 0.3) and dist < 3.4 and charge:
 			var line := to_t.normalized()
 			var facing := line.dot(v.normalized()) if speed > 1.5 else 1.0
 			if line.dot(aim) > (0.85 if opening else 0.95) and facing > 0.6:
 				var land := p + line * 3.0
-				if arena.floor_ok(land, warn) or arena.floor_ok(tp, warn):
+				# (A wild opener doesn't look where it lands: a missed dash can
+				# carry it off, a near miss for whoever it went for.)
+				if opening or arena.floor_ok(land, warn) or arena.floor_ok(tp, warn):
 					buttons |= SumoPhysics.BTN_DASH
 	else:
 		# No one to go for: drift to our spot near the middle.
@@ -259,12 +265,24 @@ func _pick_target(me: SumoPhysics.SumoState, arena: SumoArena, rivals: Dictionar
 		if d > limit:
 			continue
 		# A rival already in a scrum is less tempting (spreads the fights out).
+		# ... and so is one someone else is already charging (they go for the
+		# busy chaser instead: bots shove each other, not only you).
 		var crowd := 0
+		var chased := 0
 		for id2: int in rivals:
 			var o2: SumoPhysics.SumoState = rivals[id2]
-			if id2 != id and o2.alive() and Vector2(o2.pos.x - op.x, o2.pos.z - op.y).length() < 2.6:
+			if id2 == id or not o2.alive():
+				continue
+			var rel := op - Vector2(o2.pos.x, o2.pos.z)
+			if rel.length() < 2.6:
 				crowd += 1
-		var score := d - (op.length() / ring) * 4.0 + crowd * 2.8 + _rng.randf() * 2.0
+			var v2 := Vector2(o2.vel.x, o2.vel.z)
+			if rel.length() < 7.0 and v2.length() > 2.0 and v2.normalized().dot(rel.normalized()) > 0.8:
+				chased += 1
+		var score := d - (op.length() / ring) * 4.0 + crowd * 2.8 + chased * CHASED + _rng.randf() * 2.0
+		if chased == 0 and id2_chasing(o, op, p):
+			# This rival is charging someone else: its back is turned.
+			score -= CHASER
 		if op.length() < core + 0.5:
 			score += 4.0
 		if score < best_score:
@@ -273,6 +291,13 @@ func _pick_target(me: SumoPhysics.SumoState, arena: SumoArena, rivals: Dictionar
 	target_id = best
 	_idle = 0.0 if best >= 0 else _idle + _hold_or_think()
 	_hold = _rng.randf_range(1.2, 2.6)
+
+## Whether rival `o` (at op) is rolling hard at someone other than us (at p).
+static func id2_chasing(o: SumoPhysics.SumoState, op: Vector2, p: Vector2) -> bool:
+	var v := Vector2(o.vel.x, o.vel.z)
+	if v.length() < 2.0:
+		return false
+	return v.normalized().dot((p - op).normalized()) < 0.5
 
 ## A rival dashing at us: step aside (harder bots, sometimes).
 func _check_dodge(me: SumoPhysics.SumoState, rivals: Dictionary) -> void:

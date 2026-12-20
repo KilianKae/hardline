@@ -146,7 +146,8 @@ static func crumble_share(cr: Dictionary, t: SumoArena.Tile, ring_r: float, max_
 			var w := 0.5 + 0.5 * cos(k * (a - ph))
 			return erode - 0.34 * w * clampf(t.dist / 3.0, 0.0, 1.0)
 		"spiral":
-			return 0.72 * erode + 0.28 * fposmod(k * (a - ph) / TAU, 1.0) * clampf(t.dist / 3.0, 0.0, 1.0)
+			# (The rim goes all round first; the sweep shows further in.)
+			return 0.8 * erode + 0.2 * fposmod(k * (a - ph) / TAU, 1.0) * clampf(t.dist / 3.0, 0.0, 1.0) * clampf(erode * 3.0, 0.0, 1.0)
 		"steps":
 			var m := int(cr.get("m", 4))
 			return floorf(erode * m * 0.999) / (m - 1) if m > 1 else erode

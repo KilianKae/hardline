@@ -170,11 +170,13 @@ func _entrants(config: String) -> Array:
 		"rung0-kid":
 			return [["human", "kid-keys"]] + _n_bots(2, SumoBot.ROOKIE)
 		"rung1-casual":
-			return [["human", "casual-keys"]] + _n_bots(3, 0)
+			return [["human", "casual-keys"]] + _n_bots(2, 0)
 		"rung1-good":
-			return [["human", "good-pad"]] + _n_bots(3, 0)
+			return [["human", "good-pad"]] + _n_bots(2, 0)
+		"rung2-casual":
+			return [["human", "casual-keys"]] + _n_bots(3, 1)
 		"rung2-good":
-			return [["human", "good-pad"]] + _n_bots(5, 1)
+			return [["human", "good-pad"]] + _n_bots(3, 1)
 		"duel-pad":
 			return [["human", "good-pad"], ["bot", 1]]
 		"full":

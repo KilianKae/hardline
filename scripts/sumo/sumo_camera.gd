@@ -8,8 +8,10 @@ extends Camera3D
 
 const PITCH := -62.0
 const FOV := 34.0
-const MARGIN := 0.8
+const MARGIN := 0.45
 const MAX_SHAKE := 0.5
+## World metres of the view's height kept for the HUD's top and bottom bars.
+const HUD_ROOM := 0.75
 
 var trauma := 0.0
 var _focus := Vector3.ZERO
@@ -62,9 +64,11 @@ func frame(ring: float, points: Array, delta: float) -> void:
 	# Seen from above at PITCH, depth shrinks by sin(pitch) on screen.
 	# Perspective draws the near half bigger, and the HUD's bars sit on the
 	# top and bottom of the screen: leave room for both.
-	var need := maxf(half.y * sin(deg_to_rad(-PITCH)) * 1.1 + 1.4, half.x / aspect)
+	# (Round 4: tighter, so the marbles read bigger; the ring's far edge
+	# may tuck under the top panel's corners, never its middle.)
+	var need := maxf(half.y * sin(deg_to_rad(-PITCH)) * 1.06 + HUD_ROOM, half.x / aspect)
 	var reach := need / tan(deg_to_rad(FOV * 0.5))
-	var want := Vector3(centre.x, 0.0, centre.y + half.y * 0.06)
+	var want := Vector3(centre.x, 0.0, centre.y - half.y * 0.02)
 	if _snap:
 		_snap = false
 		_focus = want

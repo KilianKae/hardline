@@ -38,6 +38,8 @@ var paused := false
 ## Ids in this round (snapshot rows), and who is out.
 var fighters := {}
 var outs := {}
+## When and in what place this machine's player went out this round (how_close).
+var _my_out_at := {}
 var last_winner := -1
 
 # Client prediction of this machine's marble.
@@ -560,6 +562,41 @@ func color_of(id: int) -> Color:
 func name_of(id: int) -> String:
 	return str(roster.get(id, {}).get("name", "?"))
 
+## The name the screen shows: YOU for the one player on this machine (a
+## couch game keeps everyone's real names). `fallback` for ids that have
+## left the roster (the podium).
+func shown_name(id: int, fallback := "") -> String:
+	if not is_couch() and not locals.is_empty() and (locals[0] as SumoLocal).id == id:
+		return "YOU"
+	return name_of(id) if roster.has(id) or fallback == "" else fallback
+
+## After a round you lost: how close it was ("" if you weren't in it).
+func how_close() -> String:
+	if is_couch() or locals.is_empty():
+		return ""
+	var lv: SumoLocal = locals[0]
+	if not _my_out_at.has("t") or not fighters.has(lv.id):
+		return ""
+	var gap := maxf(0.0, round_time - float(_my_out_at.t))
+	var place := int(_my_out_at.place)
+	if place == 2:
+		return "SO CLOSE: YOU WERE 2ND, out %.1f s before the end" % gap
+	return "YOU: %s, out %.1f s before the end" % [RaceHud.ordinal(place).to_upper(), gap]
+
+## After a match you lost: your round wins against the champion's.
+func match_close(rows: Array) -> String:
+	if is_couch() or locals.is_empty():
+		return ""
+	var me := (locals[0] as SumoLocal).id
+	for i in range(rows.size()):
+		var row: Array = rows[i]
+		if int(row[0]) == me:
+			var need := int(setup.get("need", 5))
+			if int(row[4]) == need - 1:
+				return "SO CLOSE: YOU had %d of %d rounds, one short" % [int(row[4]), need]
+			return "YOU: %s, %d of %d rounds" % [RaceHud.ordinal(i + 1).to_upper(), int(row[4]), need]
+	return ""
+
 func _on_welcome(state: Dictionary) -> void:
 	setup = state.get("setup", setup)
 	for row: Array in state.get("roster", []):
@@ -679,6 +716,7 @@ func _on_setup(s: Dictionary) -> void:
 	if server == null:
 		change_arena(_arena_from(s, bool(s.get("crumble", true))))
 	outs.clear()
+	_my_out_at = {}
 	last_winner = -1
 	for lv: SumoLocal in locals:
 		lv.out = false
@@ -712,15 +750,17 @@ func _on_out(id: int, by: int, place: int) -> void:
 	if by >= 0:
 		if roster.has(by):
 			roster[by].kos = int(roster[by].get("kos", 0)) + 1
-		hud.feed("%s  ▸  %s" % [name_of(by), name_of(id)], color_of(by), col)
+		hud.feed("%s  ▸  %s" % [shown_name(by), shown_name(id)], color_of(by), col)
 	else:
-		hud.feed("%s fell" % name_of(id), col)
+		hud.feed("%s fell" % shown_name(id), col)
 	var lv := _local_by_id(id)
 	if balls.has(id):
 		_sound_at("sumo_out", (balls[id] as SumoBall).position, -3.0)
 	if lv != null:
 		lv.out = true
 		lv.place = place
+		if lv.slot == 0:
+			_my_out_at = {"t": round_time, "place": place}
 		Audio.flat("marble_fall", -4.0, 0.05)
 		hud.big_for(lv, "OUT!  %s" % RaceHud.ordinal(place).to_upper(), UiTheme.ACCENT, 1.8)
 		camera.add_trauma(0.3)
@@ -740,7 +780,14 @@ func _on_round(winner: int, standings: Array, over: bool) -> void:
 			roster[id].kos = int(st[5])
 	hud.round_over(winner, over)
 	var lv := _local_by_id(winner)
-	Audio.flat("sumo_win" if lv != null else "sumo_round", -2.0)
+	if lv != null:
+		# The win moment: a fanfare (the match's is bigger) and a jolt.
+		Audio.flat("sumo_champ" if over else "sumo_win", 0.0 if over else -1.0)
+		camera.add_trauma(0.35)
+	elif not is_couch() and not locals.is_empty() and fighters.has((locals[0] as SumoLocal).id) and winner >= 0:
+		Audio.flat("sumo_lose", -3.0)
+	else:
+		Audio.flat("sumo_round", -2.0)
 	if lv != null and lv.slot == 0:
 		SumoConfig.add_stat("rounds")
 		if over:
@@ -788,10 +835,11 @@ func _process(delta: float) -> void:
 		_snap_tick = server.tick
 	var clock := arena_clock()
 	view.update_clock(clock, delta)
-	# Once the shoving starts only your own name stays (faint): the colours
-	# and the board say who is who, and eight names in a scrum are a blur.
+	# Once the shoving starts the names go (your arrow stays): the colours
+	# and the board say who is who, eight names in a scrum are a blur, and
+	# no half-faded text sits over the play (round 4).
 	var fighting := phase == SumoServer.Phase.FIGHT and round_time > SumoServer.COUNTDOWN_TIME + 2.5
-	var want_tags := 0.0 if fighting else 0.95
+	var want_tags := 0.0 if fighting else 1.0
 	_tag_alpha = lerpf(_tag_alpha, want_tags, 1.0 - exp(-3.0 * delta))
 	_offset *= exp(-10.0 * delta)
 	var points: Array = []
@@ -804,7 +852,7 @@ func _process(delta: float) -> void:
 		b.show_sumo(shown[0], shown[1], shown[2], shown[3], shown[4], shown[5], delta)
 		b.place_labels(camera)
 		var mine := _local_by_id(id) != null
-		var a := maxf(_tag_alpha, 0.55) if mine else _tag_alpha
+		var a := _tag_alpha
 		b.tag_alpha(0.0 if shown[3] or (b.crowded and not mine) else a)
 		if not shown[3]:
 			points.append(shown[0])
@@ -862,7 +910,7 @@ func board() -> Array:
 		var info: Dictionary = roster[id]
 		var st := state_of(id)
 		var gone := outs.has(id) or (st != null and st.out) or not fighters.has(id)
-		rows.append([id, str(info.name), int(info.color), int(info.get("wins", 0)), int(info.get("kos", 0)), gone, is_local_id(id), bool(info.bot)])
+		rows.append([id, shown_name(id), int(info.color), int(info.get("wins", 0)), int(info.get("kos", 0)), gone, is_local_id(id), bool(info.bot)])
 	rows.sort_custom(func(a: Array, b: Array) -> bool:
 		if a[3] != b[3]:
 			return a[3] > b[3]
