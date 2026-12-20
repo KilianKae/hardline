@@ -125,6 +125,7 @@ func _mini(rows: Array, i: int, r: Rect2, font: Font, is_target: bool) -> void:
 	if is_target:
 		var tag := "YOUR STARS JOLT"
 		var tw := font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
-		var tr := Rect2(r.position.x + (r.size.x - tw) * 0.5 - 6.0, r.end.y + 6.0, tw + 12.0, 20.0)
+		# On the board's top edge: below it sits the footer hint (round 4).
+		var tr := Rect2(r.position.x + (r.size.x - tw) * 0.5 - 6.0, r.position.y + 4.0, tw + 12.0, 20.0)
 		draw_rect(tr, Color(0.55, 0.1, 0.06, 0.95))
 		draw_string(font, Vector2(tr.position.x + 6.0, tr.position.y + 15.0), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1.0, 0.85, 0.7))

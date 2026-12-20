@@ -28,6 +28,7 @@ func _init() -> void:
 	_rims()
 	_motors()
 	_bonus()
+	_jolts()
 	_curve()
 	_bots()
 	_generator()
@@ -172,6 +173,27 @@ func _motors() -> void:
 		_fail("a 60 ms tap moved the rod end %.1f mm (want 6-12)" % moved)
 	print("[tilt-test] motors: a 60 ms tap moves an end %.1f mm" % moved)
 
+## A rival's jolt kicks a ball on the rod at jolt_speed and nothing else;
+## board 1's style is spread over its four (audit 3: 3 in 4 were two styles).
+func _jolts() -> void:
+	var sim := TiltSim.new(3)
+	sim.reset(3)
+	sim.left = TiltSim.BAR_MIN
+	sim.right = TiltSim.BAR_MIN
+	sim.vs = 0.0
+	if not sim.jolt(1.0) or absf(sim.vs - TiltSim.jolt_speed) > 1e-6:
+		_fail("a jolt on the rod did not kick the ball at %.2f m/s" % TiltSim.jolt_speed)
+	sim.ball = TiltSim.Ball.RETURNING
+	if sim.jolt(-1.0):
+		_fail("a jolt kicked a ball that was being returned")
+	var count := [0, 0, 0, 0, 0, 0]
+	for sd in range(1, 241):
+		count[TiltBoard.first_style(sd)] += 1
+	for st: int in TiltBoard.FIRST_STYLES:
+		if count[st] < 40 or count[st] > 80:
+			_fail("board 1 was style %d on %d of 240 seeds (want 40-80)" % [st, count[st]])
+	print("[tilt-test] jolts: a %.2f m/s kick on the rod; board 1 styles over 240 seeds %s" % [TiltSim.jolt_speed, str(count)])
+
 func _bonus() -> void:
 	var sim := TiltSim.new(3)
 	sim.reset(3)
@@ -184,7 +206,13 @@ func _bonus() -> void:
 		sim._tick(TiltSim.STEP, 0.0, 0.0)
 	if sim.bonus != b0:
 		_fail("the bonus drained while the ball was being returned")
+	# On the rod at the bottom, below every hole (wherever this seed's board
+	# puts them), so the ball can't drop in during the second.
 	sim.ball = TiltSim.Ball.ON_BAR
+	sim.left = TiltSim.BAR_MIN
+	sim.right = TiltSim.BAR_MIN
+	sim.u = TiltSim.W * 0.5
+	sim.vs = 0.0
 	for i in range(240):
 		sim._tick(TiltSim.STEP, 0.0, 0.0)
 	if absf((b0 - sim.bonus) - TiltSim.BONUS_DRAIN) > 1.0:
