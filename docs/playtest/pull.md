@@ -176,3 +176,20 @@ whether 35 s (one constant, `PullConfig.turn_time`; floor `PullTurn.TURN_MIN`) i
   you lose; an untouched turn is a pass, once a round. The same wording is in the README and in
   the server's comment.
 - The How to Play camera point (the tower behind the title) was fixed in round 3 (`frame_x`).
+
+## Round 4 (main ba033d4), partly done
+
+- **Pace.** Sim bot turn by stage, before → after: select 1.2 → 1.1, pull 4.2 → 3.9, carry 0.9 → 0.7,
+  lower 0.6 → 0.5, settle 2.0 → 1.5 (9.6 → 8.4 s). The changes: `PullTurn.SETTLE` 1.5, `CARRY_TIME` 0.7,
+  `LOWER_SPEED` 3.0, and `PullBot.brisk_for(seats)` (0.76 at four seats). A headless 4-seat game
+  played 19 turns in 150 s, one round included (about 6.9 s a turn; audit 3 measured about 8.5 s).
+  Same-skill towers: 10.3 / 9.3 / 15.7 pulls. Mixed table: 7 / 2 / 3 topples.
+- **YOU.** The order panel, results, podium and feeds call the local player YOU, highlighted
+  (pass-the-pad keeps names).
+- **Win and loss moment.** The round panel leads with YOU SURVIVED +1 or YOU TOPPLED IT, then how
+  close you are ("1 point behind Birch"). The podium leads with YOU WIN! (with sound and a camera
+  kick), YOU SHARE 1ST!, or "2ND PLACE" with the gap.
+- **Readable callouts.** Big callouts sit on a solid dark plate with a thick outline. IT STANDS is
+  brighter and stays up for 1.6 s. Feed lines sit on plates at 17 pt.
+- **One framing.** How to Play ends "Fewest topples wins", like the card.
+- Not yet checked in screenshots: the results and podium headlines, and the plates.

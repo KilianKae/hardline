@@ -16,8 +16,13 @@ const NAMES := ["Birch", "Alder", "Rowan", "Hazel", "Aspen", "Larch", "Cedar", "
 
 var skill := 1
 ## 1 at a small table; less at a big one, so the others wait less (think
-## times, cursor and placing shrink, the pull itself doesn't).
+## times, cursor and placing shrink; the pull speeds up by half as much).
 var brisk := 1.0
+
+## How brisk bots are at a table of `seats` (1 heads-up, 0.76 at four, 0.5
+## from six seats): the waiting is what makes a turn game feel long.
+static func brisk_for(seats: int) -> float:
+	return clampf(1.0 - 0.12 * float(seats - 2), 0.5, 1.0)
 var rng := RandomNumberGenerator.new()
 var _plan: Array = []
 var _target := -1
@@ -231,8 +236,10 @@ func _pull(turn: PullTurn, dt: float) -> Dictionary:
 		# Ease off when it fights back (easy bots only a little).
 		speed *= lerpf(1.0, [0.75, 0.5, 0.5][skill], clampf(strain, 0.0, 1.0))
 		# Sliding free with nothing coming along: just pull it.
-		if strain < 0.15 and drag < 0.03 and s > 1.0:
-			speed = maxf(speed, 0.9)
+		if strain < 0.15 and drag < 0.03 and s > 0.8:
+			speed = 1.0
+	# A brisk table pulls a little quicker too (x1.14 at four seats).
+	speed /= lerpf(1.0, brisk, 0.5)
 	speed = lerpf(speed, 1.0, _hurry(turn) * 0.7)
 	# An unsteady hand (worse at lower skill).
 	var shake: float = [0.35, 0.18, 0.07][skill]

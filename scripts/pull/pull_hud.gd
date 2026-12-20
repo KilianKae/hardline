@@ -106,6 +106,12 @@ class Canvas extends Control:
 		draw_string_outline(f, p, text, align, w, int(sz), maxi(2, int(sz * 0.14)), Color(0, 0, 0, 0.6))
 		draw_string(f, p, text, align, w, int(sz), col)
 
+	## Text with a thick, solid outline (callouts over the play field).
+	func _loud(p: Vector2, text: String, sz: float, col: Color, w: float, a := 1.0) -> void:
+		var f := UiTheme.display_font()
+		draw_string_outline(f, p, text, HORIZONTAL_ALIGNMENT_CENTER, w, int(sz), maxi(4, int(sz * 0.2)), Color(0.03, 0.02, 0.01, a))
+		draw_string(f, p, text, HORIZONTAL_ALIGNMENT_CENTER, w, int(sz), Color(col, a))
+
 	func _panel(r: Rect2, a := 0.72) -> void:
 		draw_style_box(UiTheme.box(Color(0.06, 0.045, 0.035, a), Color(1, 0.85, 0.6, 0.12), int(10), 1, 0), r)
 
@@ -140,12 +146,12 @@ class Canvas extends Control:
 				_text(Vector2(x + 10 * k, ty), "▸", 16 * k, col)
 			draw_circle(Vector2(x + 30 * k, ty - 6 * k), 6 * k, col)
 			var name := str(row[1])
-			_text(Vector2(x + 44 * k, ty), name, 16 * k, Color.WHITE if on else UiTheme.TEXT, null, HORIZONTAL_ALIGNMENT_LEFT, (105 if bool(row[5]) else 150) * k)
+			_text(Vector2(x + 44 * k, ty), name, 16 * k, Color.WHITE if on else (UiTheme.ACCENT_2 if bool(row[5]) else UiTheme.TEXT), null, HORIZONTAL_ALIGNMENT_LEFT, 120 * k)
 			# Who's up next, and how many turns until yours.
 			var dist := posmod(ri - cur_i, rows.size()) if cur_i >= 0 and turning else -1
 			var tag := ""
-			if bool(row[5]):
-				tag = "YOU" if dist <= 0 else ("YOU · NEXT" if dist == 1 else "YOU · in %d" % dist)
+			if bool(row[5]) and dist > 1:
+				tag = "in %d" % dist
 			elif dist == 1:
 				tag = "NEXT"
 			if tag != "":
@@ -346,9 +352,16 @@ class Canvas extends Control:
 			var bx := 24 * k
 			var bw := 560 * k
 			var by := size.y * 0.5
-			_text(Vector2(bx, by), str(b[0]), 64 * k * pop, Color(col, a), UiTheme.display_font(), HORIZONTAL_ALIGNMENT_CENTER, bw)
-			if str(b[4]) != "":
-				_text(Vector2(bx, by + 40 * k), str(b[4]), 22 * k, Color(UiTheme.TEXT, a), null, HORIZONTAL_ALIGNMENT_CENTER, bw)
+			# A solid dark plate under it: the forest behind is dark and busy.
+			var sub := str(b[4])
+			var tw := UiTheme.display_font().get_string_size(str(b[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, int(64 * k)).x
+			if sub != "":
+				tw = maxf(tw, UiTheme.bold_font().get_string_size(sub, HORIZONTAL_ALIGNMENT_LEFT, -1, int(20 * k)).x)
+			var pw := minf(bw, tw + 56 * k)
+			_panel(Rect2(bx + (bw - pw) * 0.5, by - 66 * k, pw, (96.0 if sub == "" else 126.0) * k), 0.9 * a)
+			_loud(Vector2(bx, by), str(b[0]), 64 * k * pop, col, bw, a)
+			if sub != "":
+				_text(Vector2(bx, by + 38 * k), sub, 20 * k, Color(UiTheme.TEXT, a), null, HORIZONTAL_ALIGNMENT_CENTER, bw)
 		hud._bigs = keep
 
 	func _feed(k: float) -> void:
@@ -360,8 +373,10 @@ class Canvas extends Control:
 			if age > 5.0:
 				continue
 			var a := clampf((5.0 - age) * 2.0, 0.0, 1.0)
-			_text(Vector2(24 * k, y), str(f[0]), 15 * k, Color(f[1], a))
-			y -= 22 * k
+			var fw := UiTheme.bold_font().get_string_size(str(f[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, int(17 * k)).x
+			_panel(Rect2(16 * k, y - 22 * k, fw + 20 * k, 30 * k), 0.8 * a)
+			_text(Vector2(26 * k, y), str(f[0]), 17 * k, Color(f[1], a))
+			y -= 34 * k
 
 	## The round table, or the podium after the last round.
 	func _results(g: Node, k: float) -> void:
@@ -376,16 +391,15 @@ class Canvas extends Control:
 		if final:
 			_podium(g, rows, k, a)
 			return
-		var hh := (138 + 34 * rows.size()) * k
-		_panel(Rect2(size.x * 0.5 - w * 0.5, top, w, hh), 0.86 * a)
-		var loser := ""
-		for row: Array in rows:
-			if bool(row[8]):
-				loser = str(row[1])
+		var hh := (178 + 34 * rows.size()) * k
+		_panel(Rect2(size.x * 0.5 - w * 0.5, top, w, hh), 0.92 * a)
 		var setup: Dictionary = g.get("setup")
-		_text(Vector2(size.x * 0.5 - w * 0.5, top + 46 * k), "ROUND %d OF %d" % [int(setup.get("round", 1)), int(setup.get("rounds", 3))], 30 * k, Color(PullHud.WOOD, a), UiTheme.display_font(), HORIZONTAL_ALIGNMENT_CENTER, w)
-		_text(Vector2(size.x * 0.5 - w * 0.5, top + 76 * k), "%s toppled it: everyone else scores" % loser if loser != "" else "", 16 * k, Color(UiTheme.MUTED, a), null, HORIZONTAL_ALIGNMENT_CENTER, w)
-		var y := top + 112 * k
+		var head: Array = g.call("result_headline")
+		var pop := 1.0 + 0.25 * maxf(0.0, 1.0 - age * 4.0)
+		_text(Vector2(size.x * 0.5 - w * 0.5, top + 30 * k), "ROUND %d OF %d" % [int(setup.get("round", 1)), int(setup.get("rounds", 3))], 15 * k, Color(PullHud.WOOD, a), null, HORIZONTAL_ALIGNMENT_CENTER, w)
+		_loud(Vector2(size.x * 0.5 - w * 0.5, top + 78 * k), str(head[0]), 44 * k * pop, head[1], w, a)
+		_text(Vector2(size.x * 0.5 - w * 0.5, top + 110 * k), str(head[2]), 17 * k, Color(UiTheme.TEXT, a), null, HORIZONTAL_ALIGNMENT_CENTER, w)
+		var y := top + 152 * k
 		_text(Vector2(size.x * 0.5 + 80 * k, y - 4 * k), "POINTS", 12 * k, Color(UiTheme.MUTED, a), null, HORIZONTAL_ALIGNMENT_CENTER, 80 * k)
 		_text(Vector2(size.x * 0.5 + 170 * k, y - 4 * k), "PULLS", 12 * k, Color(UiTheme.MUTED, a), null, HORIZONTAL_ALIGNMENT_CENTER, 80 * k)
 		y += 22 * k
@@ -393,7 +407,10 @@ class Canvas extends Control:
 			var col: Color = Player.COLORS[clampi(int(row[2]), 0, 7)]
 			draw_circle(Vector2(size.x * 0.5 - w * 0.5 + 46 * k, y - 6 * k), 7 * k, Color(col, a))
 			_text(Vector2(size.x * 0.5 - w * 0.5 + 20 * k, y), "%d" % int(row[7]), 16 * k, Color(UiTheme.MUTED, a))
-			_text(Vector2(size.x * 0.5 - w * 0.5 + 62 * k, y), str(row[1]), 18 * k, Color(UiTheme.ACCENT if bool(row[8]) else UiTheme.TEXT, a))
+			var me := bool(g.call("shown_name", int(row[0]), "") == "YOU")
+			if me:
+				draw_rect(Rect2(size.x * 0.5 - w * 0.5 + 12 * k, y - 24 * k, w - 24 * k, 32 * k), Color(UiTheme.ACCENT_2, 0.14 * a))
+			_text(Vector2(size.x * 0.5 - w * 0.5 + 62 * k, y), str(g.call("shown_name", int(row[0]), str(row[1]))) + ("   toppled it" if bool(row[8]) else ""), 18 * k, Color(UiTheme.ACCENT if bool(row[8]) else (UiTheme.ACCENT_2 if me else UiTheme.TEXT), a))
 			_text(Vector2(size.x * 0.5 + 80 * k, y), "%d" % int(row[3]), 20 * k, Color(PullHud.PINE, a), UiTheme.display_font(), HORIZONTAL_ALIGNMENT_CENTER, 80 * k)
 			_text(Vector2(size.x * 0.5 + 170 * k, y), "%d" % int(row[4]), 18 * k, Color(UiTheme.TEXT, a), null, HORIZONTAL_ALIGNMENT_CENTER, 80 * k)
 			y += 34 * k
@@ -402,8 +419,13 @@ class Canvas extends Control:
 	func _podium(g: Node, rows: Array, k: float, a: float) -> void:
 		var cx := size.x * 0.5
 		var base := size.y * 0.68
-		_panel(Rect2(cx - 380 * k, size.y * 0.1, 760 * k, size.y * 0.82), 0.82 * a)
-		_text(Vector2(cx - 380 * k, size.y * 0.1 + 54 * k), "MATCH OVER", 40 * k, Color(PullHud.WOOD, a), UiTheme.display_font(), HORIZONTAL_ALIGNMENT_CENTER, 760 * k)
+		_panel(Rect2(cx - 380 * k, size.y * 0.1, 760 * k, size.y * 0.82), 0.92 * a)
+		var head: Array = g.call("result_headline")
+		var age := PullHud.now() - hud.results_at
+		var pop := 1.0 + 0.35 * maxf(0.0, 1.0 - age * 3.0)
+		_text(Vector2(cx - 380 * k, size.y * 0.1 + 30 * k), "MATCH OVER", 15 * k, Color(PullHud.WOOD, a), null, HORIZONTAL_ALIGNMENT_CENTER, 760 * k)
+		_loud(Vector2(cx - 380 * k, size.y * 0.1 + 88 * k), str(head[0]), 58 * k * pop, head[1], 760 * k, a)
+		_text(Vector2(cx - 380 * k, size.y * 0.1 + 122 * k), str(head[2]), 18 * k, Color(UiTheme.TEXT, a), null, HORIZONTAL_ALIGNMENT_CENTER, 760 * k)
 		var spots := [[0, 0.0, 190.0], [1, -220.0, 150.0], [2, 220.0, 110.0]]
 		# rows are in final order; places may tie.
 		for s: Array in spots:
@@ -417,11 +439,11 @@ class Canvas extends Control:
 			draw_rect(Rect2(x - 80 * k, base - hh, 160 * k, hh), Color(col.darkened(0.35), a))
 			draw_rect(Rect2(x - 80 * k, base - hh, 160 * k, 6 * k), Color(col, a))
 			_text(Vector2(x - 80 * k, base - hh + 44 * k), "%d" % int(row[7]), 34 * k, Color(1, 1, 1, a), UiTheme.display_font(), HORIZONTAL_ALIGNMENT_CENTER, 160 * k)
-			_text(Vector2(x - 120 * k, base - hh - 40 * k), str(row[1]), 22 * k, Color(col.lightened(0.3), a), null, HORIZONTAL_ALIGNMENT_CENTER, 240 * k)
+			_text(Vector2(x - 120 * k, base - hh - 40 * k), str(g.call("shown_name", int(row[0]), str(row[1]))), 22 * k, Color(col.lightened(0.3), a), null, HORIZONTAL_ALIGNMENT_CENTER, 240 * k)
 			_text(Vector2(x - 120 * k, base - hh - 16 * k), "%d pts · %d pulls" % [int(row[3]), int(row[4])], 14 * k, Color(UiTheme.TEXT, a), null, HORIZONTAL_ALIGNMENT_CENTER, 240 * k)
 		var y := base + 34 * k
 		for i in range(3, rows.size()):
 			var row: Array = rows[i]
-			_text(Vector2(cx - 300 * k, y), "%d.  %s   %d pts" % [int(row[7]), str(row[1]), int(row[3])], 16 * k, Color(UiTheme.MUTED, a), null, HORIZONTAL_ALIGNMENT_CENTER, 600 * k)
+			_text(Vector2(cx - 300 * k, y), "%d.  %s   %d pts" % [int(row[7]), str(g.call("shown_name", int(row[0]), str(row[1]))), int(row[3])], 16 * k, Color(UiTheme.MUTED, a), null, HORIZONTAL_ALIGNMENT_CENTER, 600 * k)
 			y += 22 * k
 		_text(Vector2(cx - 380 * k, size.y * 0.92 - 18 * k), _final_footer(g), 14 * k, Color(UiTheme.MUTED, a), null, HORIZONTAL_ALIGNMENT_CENTER, 760 * k)
