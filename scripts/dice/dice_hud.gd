@@ -45,6 +45,9 @@ const PLATE_LIFT := 0.6
 var _dock_rect := Rect2()
 ## This frame's seat plates: the bid history stops above any in its column.
 var _plate_rects: Array = []
+var _trim_logged := false
+## The bid history's rect from the last frame: bid bubbles keep off it.
+var _hist_rect := Rect2()
 const GOLD := Color("#ffcf4a")
 const WILD := Color("#5ad2ff")
 const RED := Color("#ff5a4a")
@@ -485,6 +488,8 @@ func _draw_plates() -> void:
 			# Above the plate, or below it when the plate sits at the top edge.
 			var by := r.position.y - 34 if r.position.y >= 44 else r.end.y + 4
 			var br := Rect2(Vector2(r.get_center().x - 40, by), Vector2(80, 30))
+			if br.intersects(_hist_rect.grow(4.0)):
+				br.position.y = r.end.y + 4
 			_panel(br, Color(0.97, 0.94, 0.86, 0.96) if top else Color(0.2, 0.18, 0.16, 0.85), Color(col, 1.0) if top else Color(0, 0, 0, 0), 8, 2 if top else 0)
 			_text(br.position + Vector2(10, 22), "%d ×" % int(h[1]), 18, DiceArt.PIP if top else Color(1, 1, 1, 0.6), _heavy)
 			DiceArt.draw_die(self, br.position + Vector2(60, 15), 20, int(h[2]), Color.WHITE, 1.0 if top else 0.6)
@@ -546,6 +551,7 @@ func _draw_history(vp: Vector2) -> void:
 	_panel(Rect2(x - 6, top - 30, hw + 16, 24), Color(0.03, 0.025, 0.02, 0.9), Color(1, 1, 1, 0.08), 6, 1)
 	_text(Vector2(x + 2, top - 12), "THIS ROUND", 14, Color(1, 1, 1, 0.8))
 	if h.is_empty():
+		_hist_rect = Rect2(x - 6, top - 30, 140, 62)
 		_panel(Rect2(x - 6, top + 2, 140, 30), Color(0.03, 0.025, 0.02, 0.85), Color(0, 0, 0, 0), 6, 0)
 		_text(Vector2(x + 4, top + 23), "no bids yet", 15, Color(1, 1, 1, 0.7))
 		return
@@ -556,6 +562,11 @@ func _draw_history(vp: Vector2) -> void:
 			limit = minf(limit, pr.position.y - 6.0)
 	var rows := clampi(floori((limit - top + 4.0) / 44.0), 2, 5)
 	var shown := h.slice(maxi(0, h.size() - rows))
+	_hist_rect = Rect2(x - 6, top - 30, 236, 30 + shown.size() * 44.0)
+	if h.size() > rows and not _trim_logged and DiceConfig.shots != "":
+		_trim_logged = true
+		print("[dice-hud] history shows %d of %d bids: stops above a plate at y %d" % [rows, h.size(), int(limit)])
+		game.moment_shot("history", 0.1)
 	for i in range(shown.size()):
 		var row: Array = shown[i]
 		var y := top + i * 44.0
@@ -954,9 +965,13 @@ func _draw_results(vp: Vector2) -> void:
 		# YOU WIN: the loudest thing in the game.
 		var pop := 1.0 + 0.5 * clampf(1.0 - _results_t * 3.0, 0.0, 1.0) + 0.03 * sin(_t * 5.0)
 		var gw := 520.0 * pop
-		_panel(Rect2(cx - gw * 0.5, 26, gw, 104 * pop), Color(GOLD.darkened(0.78), 0.96 * k), Color(GOLD, k), 18, 4)
-		_center_text(Vector2(cx, 26 + 84 * pop), str(words[0]), int(84 * pop), Color(GOLD.lightened(0.2), k), _heavy, 6)
-		_center_text(Vector2(cx, 26 + 104 * pop + 30), str(words[1]), 19, Color(1, 1, 1, 0.9 * k), _bold, 3)
+		# Solid from the first frame: the pop is the animation, not a fade.
+		_panel(Rect2(cx - gw * 0.5, 26, gw, 104 * pop), Color(GOLD.darkened(0.8), 1.0), GOLD, 18, 4)
+		_center_text(Vector2(cx, 26 + 84 * pop), str(words[0]), int(84 * pop), GOLD.lightened(0.25), _heavy, 6)
+		var sub := str(words[1])
+		var sw := _bold.get_string_size(sub, HORIZONTAL_ALIGNMENT_LEFT, -1, 19).x + 32.0
+		_panel(Rect2(cx - sw * 0.5, 26 + 104 * pop + 8, sw, 32), Color(0.03, 0.025, 0.02, 0.95), Color(GOLD, 0.4), 8, 1)
+		_center_text(Vector2(cx, 26 + 104 * pop + 31), sub, 19, Color.WHITE, _bold)
 	else:
 		_center_text(Vector2(cx, 96), str(words[0]), 58, Color(wcol.lightened(0.2), k), _heavy, 5)
 		if mine >= 2:
@@ -986,13 +1001,15 @@ func _draw_results(vp: Vector2) -> void:
 		if hgt > 60:
 			_center_text(Vector2(x, r.position.y + 50), str(place), 44, Color(1, 1, 1, 0.9), _heavy)
 		var you := _is_you(int(row[0])) and rows.size() > 1
-		_center_text(Vector2(x, r.position.y - 40), "YOU" if you else str(row[1]), 26 if you else 22, GOLD if you else Color.WHITE, _heavy, 3)
 		var calls := int(row[6])
 		var bids := int(row[8])
 		var stats := "%d right call%s  ·  %d bid%s" % [calls, "" if calls == 1 else "s", bids, "" if bids == 1 else "s"]
+		# Two short lines, never wider than the block (they ran into the next one).
+		var lift := 18.0 if int(row[7]) > 0 else 0.0
+		_center_text(Vector2(x, r.position.y - 40 - lift), "YOU" if you else str(row[1]), 26 if you else 22, GOLD if you else Color.WHITE, _heavy, 3)
+		_center_text(Vector2(x, r.position.y - 16 - lift), stats, 13, Color(1, 1, 1, 0.75))
 		if int(row[7]) > 0:
-			stats += "  ·  caught bluffing %d×" % int(row[7])
-		_center_text(Vector2(x, r.position.y - 16), stats, 13, Color(1, 1, 1, 0.65))
+			_center_text(Vector2(x, r.position.y - 16), "caught bluffing %d×" % int(row[7]), 13, Color(RED.lightened(0.3), 0.85))
 		if int(row[5]) > 0:
 			if hgt > 90:
 				_center_text(Vector2(x, r.position.y + 80), "★ %d match%s won" % [int(row[5]), "" if int(row[5]) == 1 else "es"], 15, GOLD)

@@ -597,14 +597,19 @@ func _bot_move(id: int, brain: DiceBot) -> void:
 ## often doubts it out loud (LIAR!), so the first reveal, about you, lands
 ## within seconds. A sensible opening wins that call (the bot pays a die:
 ## active, but beatable); a wild one teaches the rule by costing you one.
-const JOLT_CHANCE := 0.6
+## (A newcomer's opening is nearly always safe, so the bot calls whatever
+## the odds: gating on them made it fire one game in five.)
+const JOLT_CHANCE := 0.75
 func _opening_jolt(id: int, brain: DiceBot, mine: PackedInt32Array) -> bool:
 	if not DiceConfig.quick or match_no != 1 or round_no != 1 or history.size() != 1:
 		return false
 	if brain.skill != DiceBot.Skill.EASY or not is_local(int(history[0][0])) or bots.has(int(history[0][0])):
 		return false
 	var p := brain.estimate(id, mine, total_dice() - mine.size(), bid_q, bid_f, history, wild())
-	return p < 0.92 and brain.rng.randf() < JOLT_CHANCE
+	# Even on a safe opening: an easy bot calls wild, and here that is a gift.
+	var go := brain.rng.randf() < JOLT_CHANCE
+	print("[dice-jolt] your opening %s: the bot rates it %.2f, %s" % [DiceRules.bid_text(bid_q, bid_f), p, "calls LIAR" if go else "plays on"])
+	return go
 
 ## Host bots react to a reveal: a gloat or a groan.
 func _bot_banter(rv: Dictionary) -> void:
