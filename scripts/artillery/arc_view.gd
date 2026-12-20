@@ -526,6 +526,11 @@ class UnitLayer extends Node2D:
 		draw_arc(p, r, 0, TAU, 32, Color(c, 0.65 * a), 2.5)
 		var f := ThemeDB.fallback_font
 		var at := p + Vector2(-60, -r - 10)
+		# On (or by) a cannon the label goes below, clear of its name tag.
+		for cn: ArcSim.Cannon in view.sim.cannons:
+			if cn.alive and absf(cn.x - p.x) < 70.0 and absf(view.cannon_y(cn.seat, view.play_clock()) - p.y) < 90.0:
+				at = p + Vector2(-60, r + 22)
+				break
 		draw_string_outline(f, at, "LAST SHOT", HORIZONTAL_ALIGNMENT_CENTER, 120, 17, 6, Color(0, 0, 0, 0.75 * a))
 		draw_string(f, at, "LAST SHOT", HORIZONTAL_ALIGNMENT_CENTER, 120, 17, c)
 

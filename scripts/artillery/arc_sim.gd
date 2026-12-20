@@ -145,8 +145,10 @@ func generate(seed_v: int, style: int, w: float) -> void:
 		var x := (i + 0.5) * COL
 		var u := x / w
 		var y := base
+		# Twin Peaks keeps its rolling ground low, so both peaks stand out.
+		var roll := 0.45 if style % 4 == 3 else 1.0
 		for wv: Array in waves:
-			y += sin(x * float(wv[0]) + float(wv[1])) * float(wv[2])
+			y += sin(x * float(wv[0]) + float(wv[1])) * float(wv[2]) * roll
 		match style % 4:
 			1:  # mesas: flat tops, sloped steps between them
 				var step := 64.0
