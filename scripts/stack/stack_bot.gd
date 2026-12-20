@@ -11,12 +11,29 @@ extends RefCounted
 ## Skill sets its reaction time, how often it picks a worse spot and how
 ## much it soft-drops.
 
-const REACT := [0.2, 0.11, 0.06]
+## Seconds between a bot's looks, per skill (survival), and in a race: there
+## easy bots look every 0.4 s, like a newcomer, so they are sometimes late
+## lining a piece up. With that and narrower building they finish a race at
+## the novice model's pace (stack_feel --profiles=idle,novice). In survival
+## 0.4 s left them dying before a tower nobody touched, so it stays 0.2 there.
+## (Static vars so the feel test can try others.)
+static var react := [0.2, 0.11, 0.06]
+static var race_react := [0.4, 0.11, 0.06]
 const SLIP := [0.3, 0.12, 0.03]
 ## A bot's taste: a little noise on every spot's score, so two bots dealt the
 ## same pieces do not build the same tower.
-const TASTE := [2.2, 0.9, 0.3]
+static var taste := [2.2, 0.9, 0.3]
 const DROP_ABOVE := [99.0, 3.2, 2.4]
+## Race only, per skill: how much a spot's height counts against it (1: build
+## low and wide) and a cost per cell for every cell out past NARROW_FROM of
+## the centre. Easy bots build narrower (with `react` below, at a newcomer's
+## pace), so a tower nobody touches can't outclimb them, and the novice beats
+## them more often. Weighting height less too (0.7-0.85) made them too quick
+## for the novice (89-94 s, about 2 races in 10).
+## (Static vars, not consts, so the feel test can try other values.)
+static var race_top_w := [1.0, 1.0, 1.0]
+static var race_narrow := [0.25, 0.0, 0.0]
+const NARROW_FROM := 1.5
 const CURSE_WAIT := [Vector2(2.0, 6.0), Vector2(0.8, 3.0), Vector2(0.3, 1.2)]
 const NAMES := ["Mortar", "Plinth", "Corbel", "Lintel", "Keystone", "Buttress", "Gable", "Cornice"]
 const SAMPLE := 0.25
@@ -43,6 +60,9 @@ func _init(p_tower: StackTower, p_skill := 1, p_seed := 7) -> void:
 	skill = clampi(p_skill, 0, 2)
 	_rng.seed = p_seed
 
+func _react() -> float:
+	return race_react[skill] if tower.mode == "race" else react[skill]
+
 static func bot_name(i: int) -> String:
 	return NAMES[posmod(i, NAMES.size())]
 
@@ -57,7 +77,7 @@ func drive(dt: float) -> void:
 		_plan_n = a.n
 		_turns_done = 0
 		_plan()
-		_think = _rng.randf_range(0.5, 1.0) * REACT[skill]
+		_think = _rng.randf_range(0.5, 1.0) * _react()
 		_replan = 1.0
 	# Something fell since the plan: look again once the tower has calmed.
 	if tower.falls != _plan_falls and _replan > 0.4:
@@ -78,7 +98,7 @@ func drive(dt: float) -> void:
 		return
 	if _think > 0.0:
 		return
-	_think = REACT[skill] * _rng.randf_range(0.6, 1.3)
+	_think = _react() * _rng.randf_range(0.6, 1.3)
 	if _turns_done < _target_turns:
 		tower.in_turn = 1
 		_turns_done += 1
@@ -132,9 +152,10 @@ func _plan(keep_turns := false) -> void:
 		var ang := base_angle - r * PI * 0.5
 		var x := -6.0
 		while x <= 6.001:
-			var sc := score(a.kind, a.flags, x, ang, surf, mass)
+			var race := tower.mode == "race"
+			var sc := score(a.kind, a.flags, x, ang, surf, mass, race_top_w[skill] if race else 1.0, race_narrow[skill] if race else 0.0)
 			if sc[0] > -INF:
-				cands.append([float(sc[0]) + _rng.randf_range(-1.0, 1.0) * TASTE[skill], x, r, sc[1]])
+				cands.append([float(sc[0]) + _rng.randf_range(-1.0, 1.0) * taste[skill], x, r, sc[1]])
 			x += StackTower.STEP
 	if cands.is_empty():
 		_target_x = 0.0
@@ -193,7 +214,7 @@ static func _surface_under(surf: PackedFloat32Array, x0: float, x1: float) -> fl
 
 ## [score, landing bottom y] for the piece at x turned to `ang`, dropped onto
 ## the surface (score -INF where it would rest on nothing).
-static func score(kind: int, flags: int, x: float, ang: float, surf: PackedFloat32Array, mass := Vector2.ZERO) -> Array:
+static func score(kind: int, flags: int, x: float, ang: float, surf: PackedFloat32Array, mass := Vector2.ZERO, top_w := 1.0, narrow := 0.0) -> Array:
 	var s := StackPieces.scale_for(flags)
 	var h := 0.5 * s
 	var cells := StackPieces.world_cells(kind, Vector2(x, 0.0), ang, flags)
@@ -268,7 +289,10 @@ static func score(kind: int, flags: int, x: float, ang: float, surf: PackedFloat
 	var tall := (top - bottom) - (hi_x - lo_x)
 	if tall > 0.0:
 		sc -= tall * 0.9
-	sc -= top * 1.0
+	sc -= top * top_w
+	if narrow > 0.0:
+		for c in cells:
+			sc -= maxf(0.0, absf(c.x) - NARROW_FROM) * narrow
 	sc -= gaps * 2.2
 	sc -= overhang * 2.6
 	sc += supported * 0.9

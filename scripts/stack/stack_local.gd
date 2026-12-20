@@ -21,7 +21,6 @@ var slot := 0
 var device := ""
 var id := 0
 var tower: StackTower
-var view: StackView
 ## Drives this tower itself (--bot runs).
 var autopilot: StackBot
 var _held := 0

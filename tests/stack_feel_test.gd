@@ -14,7 +14,8 @@ extends SceneTree
 ## tower. Taps last 70-150 ms, so a slow tap can repeat by accident.
 ##
 ## Profiles: novice (0.42 s looks, rough judgement, never drops), casual
-## (0.30 s), expert (0.20 s). Options: --mode=race|survival, --runs=<n> (pairs
+## (0.30 s), expert (0.20 s), idle (never touches a key: must almost never
+## beat the easy bot dealt the same blocks). Options: --mode=race|survival, --runs=<n> (pairs
 ## of players per profile), --limit=<s>, --seed=<n>, --profiles=novice,casual,
 ## --log (every piece). Prints one line per run and a `[stack-feel]` summary
 ## per profile and bot skill; exit code 1 when an expert can't reach the ribbon
@@ -27,7 +28,12 @@ const PROFILES := {
 	"novice": {"react": 0.42, "think": 0.55, "noise": 3.0, "anticip": 0, "drop": 0.0, "tap": Vector2(0.08, 0.16)},
 	"casual": {"react": 0.30, "think": 0.40, "noise": 1.8, "anticip": 1, "drop": 3.5, "tap": Vector2(0.07, 0.13)},
 	"expert": {"react": 0.20, "think": 0.25, "noise": 0.9, "anticip": 1, "drop": 2.5, "tap": Vector2(0.06, 0.11)},
+	"idle": {"idle": true, "react": 1.0, "think": 1.0, "noise": 0.0, "anticip": 0, "drop": 0.0, "tap": Vector2(0.1, 0.1)},
 }
+## Most of the runs an idle player may beat the easy bot in. Head to head with
+## one easy bot it lands near 0.08 (3-5 of 40, the physics is chaotic); in real
+## games against three easy bots idle won 2 rounds of 34.
+const IDLE_WIN_MAX := 0.15
 const KEYS := {
 	"keys_a": {"left": KEY_A, "right": KEY_D, "turn": KEY_W, "back": KEY_Q, "drop": KEY_S},
 	"keys_b": {"left": KEY_LEFT, "right": KEY_RIGHT, "turn": KEY_UP, "back": KEY_PERIOD, "drop": KEY_DOWN},
@@ -91,6 +97,8 @@ class Human:
 
 	func update(dt: float) -> void:
 		t += dt
+		if bool(p.get("idle", false)):
+			return
 		for k: String in releases.keys():
 			if t >= float(releases[k]):
 				_key(k, false)
@@ -184,6 +192,9 @@ class Human:
 		if log:
 			print("  %s n%d kind %d -> x %.1f ang %.2f" % [who, a.n, a.kind, target_x, target_ang])
 
+var _quitting := false
+## Script and engine errors during the run fail the test.
+var _watch = preload("res://tests/stack_error_watch.gd").new()
 var world: SubViewport
 var mode := "race"
 var runs := 4
@@ -200,8 +211,10 @@ var _results := {}  # label -> Array of [finished, time, height, placed, falls, 
 var _failures := 0
 var _why := {}  # label -> {own, knock, creep}
 var _control := {}  # profile -> [align seconds, pieces aligned, reversals]
+var _vs := {}  # profile -> [runs won against the easy bot, runs]
 
 func _initialize() -> void:
+	OS.add_logger(_watch)
 	for a in OS.get_cmdline_user_args():
 		var v := a.get_slice("=", 1)
 		match a.get_slice("=", 0):
@@ -211,6 +224,15 @@ func _initialize() -> void:
 			"--seed": seed0 = v.to_int()
 			"--profiles": profiles = Array(v.split(","))
 			"--log": do_log = true
+			# Tuning: the easy bot's race weights (StackBot.race_top_w / race_narrow).
+			"--easy-top": StackBot.race_top_w[0] = v.to_float()
+			"--easy-narrow": StackBot.race_narrow[0] = v.to_float()
+			"--easy-taste": StackBot.taste[0] = v.to_float()
+			"--easy-react": StackBot.race_react[0] = v.to_float()
+			"--nudge":  # half-cell steps a spawn may be nudged, e.g. 1,2,3
+				StackTower.spawn_nudge = []
+				for n in v.split(","):
+					StackTower.spawn_nudge.append(n.to_int())
 	if mode == "survival" and limit == 150.0:
 		limit = 180.0
 	for prof in profiles:
@@ -263,6 +285,8 @@ func _next_run() -> void:
 		slot += 1
 
 func _tick() -> void:
+	if _quitting:
+		return
 	if _humans.is_empty():
 		return
 	var dt := 1.0 / 60.0
@@ -294,6 +318,16 @@ func _tick() -> void:
 			var cs2: Array = cs + [0, 0, 0, 0] if cs.size() == 3 else cs
 			_control[h.who.get_slice("/", 0)] = [cs2[0] + h.align_sum, cs2[1] + h.aligned, cs2[2] + h.reversals,
 				cs2[3] + h.seen[0], cs2[4] + h.in_time[0], cs2[5] + h.seen[1], cs2[6] + h.in_time[1]]
+		# Head to head with the easy bot dealt the same blocks: in a race the
+		# first to the ribbon, in survival the last one standing.
+		var easy: StackTower = (_bots[0] as StackBot).tower
+		var et := float(easy.get_meta("done_t", _t))
+		for h: Human in _humans:
+			var label := h.who.get_slice("/", 0)
+			var ht := float(h.tower.get_meta("done_t", _t))
+			var won := (h.tower.finished and (not easy.finished or ht < et)) if mode == "race" else ht > et
+			var v: Array = _vs.get(label, [0, 0])
+			_vs[label] = [int(v[0]) + (1 if won else 0), int(v[1]) + 1]
 		for i in range(_bots.size()):
 			_record("bot%d" % i, (_bots[i] as StackBot).tower, 0)
 		_next_run()
@@ -344,7 +378,7 @@ func _record(label: String, tw: StackTower, taps: int) -> void:
 		print("[feel] %-7s %s at %5.1f s  %4.1f m  %2d placed  %2d lost  %d lives" % [label, "OUT   " if tw.lives <= 0 else "stands", done_t, tw.height, tw.placed, tw.falls, tw.lives])
 
 func _report() -> void:
-	var labels := ["novice", "casual", "expert", "bot0", "bot1", "bot2"]
+	var labels := ["idle", "novice", "casual", "expert", "bot0", "bot1", "bot2"]
 	var names := {"bot0": "easy bot", "bot1": "normal bot", "bot2": "hard bot"}
 	var medians := {}
 	for label: String in labels:
@@ -375,6 +409,13 @@ func _report() -> void:
 		if mode == "race" and label == "expert" and fin * 2 < rows.size():
 			_failures += 1
 			print("[stack-feel] FAIL: an expert can't reach the ribbon")
+	for label: String in ["idle", "novice", "casual", "expert"]:
+		if _vs.has(label):
+			var v: Array = _vs[label]
+			print("[stack-feel] %s %-7s beats the easy bot (same blocks) in %d/%d runs" % [mode, label, int(v[0]), int(v[1])])
+			if label == "idle" and float(v[0]) > IDLE_WIN_MAX * float(v[1]):
+				_failures += 1
+				print("[stack-feel] FAIL: doing nothing beats easy bots too often")
 	for label: String in ["novice", "casual", "expert"]:
 		if _control.has(label):
 			var cs: Array = _control[label]
@@ -383,4 +424,17 @@ func _report() -> void:
 	if mode == "survival" and medians.has("casual") and medians.has("bot0") and medians.casual < medians.bot0 * 0.8:
 		_failures += 1
 		print("[stack-feel] FAIL: casual players fall well before easy bots")
-	preload("res://tests/test_quit.gd").now(self, 1 if _failures > 0 else 0)
+	_quit(1 if _failures > 0 else 0)
+
+
+## Lets the mixer release every stream first (a fast fixed-fps run leaks
+## playbacks otherwise), then quits.
+func _quit(code := 0) -> void:
+	_quitting = true
+	var a := root.get_node_or_null("Audio")
+	if a != null:
+		await a.release_all()
+	OS.remove_logger(_watch)
+	if _watch.report("[stack-feel]"):
+		code = 1
+	quit(code)

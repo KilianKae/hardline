@@ -2,6 +2,9 @@ extends SceneTree
 ## Teeterline's towers and look without the network: bots build side by
 ## side, screenshots at the given times.
 ##   $GODOT --path . -s res://tests/stack_look.gd -- --n=3 --mode=race --shot=test-output/stack_look.png --times=20,40
+var _quitting := false
+## Script and engine errors during the run fail the test.
+var _watch = preload("res://tests/stack_error_watch.gd").new()
 var vp: SubViewport
 var towers: Array = []
 var bots: Array = []
@@ -14,6 +17,7 @@ var speed := 1
 var seed := 1234
 
 func _initialize() -> void:
+	OS.add_logger(_watch)
 	var n := 3
 	seed = 1234
 	var mode := "race"
@@ -53,6 +57,8 @@ func _initialize() -> void:
 	process_frame.connect(_frame)
 
 func _tick() -> void:
+	if _quitting:
+		return
 	var dt := 1.0 / Engine.physics_ticks_per_second
 	t += dt
 	for i in range(towers.size()):
@@ -74,6 +80,8 @@ func _tick() -> void:
 		tw.events.clear()
 
 func _frame() -> void:
+	if _quitting:
+		return
 	var sz := root.get_visible_rect().size
 	var w := sz.x / views.size()
 	for i in range(views.size()):
@@ -97,4 +105,17 @@ func _frame() -> void:
 			print("  T%d height %.2f placed %d falls %d" % [i, tw.height, tw.placed, tw.falls])
 		taken += 1
 		if taken >= shots.size():
-			preload("res://tests/test_quit.gd").now(self)
+			_quit()
+
+
+## Lets the mixer release every stream first (a fast fixed-fps run leaks
+## playbacks otherwise), then quits.
+func _quit(code := 0) -> void:
+	_quitting = true
+	var a := root.get_node_or_null("Audio")
+	if a != null:
+		await a.release_all()
+	OS.remove_logger(_watch)
+	if _watch.report("[stack-look]"):
+		code = 1
+	quit(code)

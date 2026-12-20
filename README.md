@@ -580,10 +580,12 @@ the shooter's colour (`scripts/ui/gunfire_indicator.gd`).
 - **Projectiles** (`projectiles.gd`, host rules in `arsenal_server.gd`): at fire time the owner sends
   SHOT `[life, weapon, shot id, origin, pellet angles]` (ids count up per player, never reused). The
   host checks life, weapon, pellet count and spread, origin (near the player: 120 px plus the movement
-  budget the next STATE could still use, since at high ping a shot can overtake a dash's states; not
+  budget the next STATE could still use, since at high ping a shot can overtake a dash's states, or
+  the same from beside the far pad of a teleporter next to the player, charged like a hop; not
   through a wall),
   a per-weapon rate bucket (bursts included), the magazine and, for the sniper, a charge it saw in
-  the STATE flags; it records the shot (time, origin, angles, unused pellets, damage multiplier)
+  the STATE flags (timed by the STATEs' sequence numbers, so late or out-of-order states at high
+  ping don't shorten it); it records the shot (time, origin, angles, unused pellets, damage multiplier)
   and relays SHOT_FX so every peer draws the bullets. The owner steps its bullets every physics
   frame against walls, crates and the players it renders (teammates excluded) and reports each
   hit: HIT `[life, shot, pellet, kind (player/prop), target, position]`. The host accepts it only
@@ -657,6 +659,15 @@ kill events seen, friendly-fire DAMAGE seen and seconds an owner held the wrong 
 should stay 0) and a `[mode-end]` line at each match end (compare peers); the host adds
 `[mode-host]` (blocked friendly fire, spawns picked, spawns in an enemy's sight).
 
+**Quiet test runs.** Someone may be using this Mac while tests run. Launch every windowed
+Godot run through `tools/godot_quiet.sh` (same arguments as the Godot binary). It mutes the run,
+and since macOS Godot brings itself to the front when its window opens, it hands the front
+straight back to the app that had it, so the test window stays behind. Screenshots still render.
+Runners that take `$GODOT` (`qa_run.py`, `stack_tests.sh`) use it with
+`GODOT=tools/godot_quiet.sh`. Automated runs also mute themselves in `Settings`
+(`GODOT_TEST_SOUND=1` to hear one). Take windowed runs only for screenshots you will look at, and
+use `--headless` for everything else.
+
 **Test ports.** Several sessions run tests on one machine, so every test keeps to its own block:
 `--port=` (the game port) and `--discovery-port=` (LAN discovery) both from it, the discovery port
 at the block's top. A test left on the real defaults (game 24690, discovery 24689) is found by
@@ -714,7 +725,9 @@ $GODOT --headless --path . -s res://tests/traversal_test.gd -- --map=chasm --por
 ```sh
 # forged SHOT/HIT messages (wrong or reused pellet, off the line, too early, expired, behind a wall,
 # target not there, sniper without charge, stale life, far origin) must be refused, hits on a spawn
-# shield or during dash i-frames turned away, honest hits land (exit code 1 on failure)
+# shield or during dash i-frames turned away, honest hits land (exit code 1 on failure);
+# --map=reactor adds a shot fired just after a teleport hop (accepted) and one from the far pad's
+# side with no pad in reach (refused)
 $GODOT --headless --path . -s res://tests/arsenal_test.gd -- --map=arena --port=24752 --bots=1
 # windowed: power-ups, auras, rockets and the HUD for screenshots; --perf: 8 players with SMGs only
 $GODOT --path . -s res://tests/arsenal_showcase.gd -- --map=reactor --port=24753 --bots=5 --bot \
@@ -1484,7 +1497,14 @@ HOST LAN GAME / HOST STEAM LOBBY), COUCH PARTY, JOIN GAME, HOW TO PLAY, your rec
   They favour low, flat, well-supported placements and keep the whole tower's centre of mass over
   the plinth. A shape cast checks the best spots, so no block snags on a neighbour's edge.
   Each bot has a little scoring noise of its own, so towers dealt the same blocks still differ.
-  In race, hard bots finish in about 40-55 s, normal in 50-75 s and easy in 70-90 s.
+  In a race, easy bots build narrower (`race_narrow`) and look every 0.4 s like a newcomer
+  (`race_react`; 0.2 s in survival). Hard bots finish in about 50 s, normal in about 65 s and
+  easy in 90-100 s, close to the novice model's 100-114 s.
+- **Race spawns are nudged:** each piece appears 0.5-1.5 cells off centre, left or right
+  (`StackTower.spawn_nudge`), the same for everyone dealt the same blocks. A player who never
+  touches a key no longer stacks a column that beats easy bots. Head to head with one easy bot
+  dealt the same blocks, an idle player won 7 of 80 races (before: 6 of 16), and the novice
+  model 24 of 80 (before: 4 of 16). Against three easy bots with hexes, idle won 2 rounds of 34.
 - **Couch party:** 2-4 builders in a split screen, each with a big pane, next-piece box and hex
   meter. Rivals show as small panes on the right.
 - **Flow:** a warm-up (3 s alone, 12 s when others can join) with a practice tower that keeps
@@ -1512,11 +1532,19 @@ the warm-up, and Enter skips the results.
 - Messages 180-199 are in `scripts/net/proto.gd` (PROTOCOL 17).
 
 Tests (keep to ports 24960-24979). Add `--fixed-fps 60 --frame-delay 0` to the headless runs
-to simulate as fast as the machine can (30 s of play in about 1.5 s, and deterministic):
+to simulate as fast as the machine can (30 s of play in about 1.5 s, and deterministic).
+`tests/stack_tests.sh [--quick]` runs the sim, feel (race and survival) and first-30 tests one
+after another. It fails on a non-zero exit or any SCRIPT ERROR, compile error or leak in the
+output. Each test also fails itself when a script or engine error is logged while it runs
+(`tests/stack_error_watch.gd`, a `Logger`), and releases audio before quitting. In a `-s` run
+the test script compiles before the autoloads exist, so the scripts these tests load
+(`StackTower`, `StackBot`, `StackLocal`, `StackView`, ...) never name an autoload, or a class
+that names one: `StackView` loads `UiTheme` (which names `Audio`) by path at run time.
 
 ```sh
+tests/stack_tests.sh --quick
 $GODOT --headless --path . -s res://tests/stack_sim_test.gd    # geometry, deal, host checks, landing, loss, clean, hexes, bot races and survival; exit 1 on failure
-$GODOT --headless --fixed-fps 60 --frame-delay 0 --path . -s res://tests/stack_feel_test.gd -- --mode=race --runs=6   # model people (novice/casual/expert) on real key events next to the 3 bots; --mode=survival, --profiles=, --log; exit 1 if experts can't finish or casuals die well before easy bots
+$GODOT --headless --fixed-fps 60 --frame-delay 0 --path . -s res://tests/stack_feel_test.gd -- --mode=race --runs=6   # model people (novice/casual/expert) on real key events next to the 3 bots; --mode=survival, --profiles=, --log; exit 1 if experts can't finish, casuals die well before easy bots, or an idle player (--profiles=idle) beats easy bots in more than 15% of runs
 $GODOT --headless --path . -s res://tests/stack_first30_test.gd -- --drop   # start-screen card → menu → PLAY → first block landing, real time; exit 1 over 15 s (leave out --drop to let the block fall alone)
 $GODOT --headless --path . -- --stack --host --bot --stack-bots=5 --stack-warmup=2 --port=24961 --quit-after=75
 $GODOT --headless --path . -- --stack --host --bot --port=24960 --stack-bots=2 --stack-warmup=6 --quit-after=80 &
