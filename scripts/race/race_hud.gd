@@ -31,6 +31,8 @@ var _standings: Array = []
 var _vote_options := PackedStringArray()
 var _votes := {}
 var _my_vote := -1
+var _leave_btn: Button
+var _pause_leave: Button
 var _vote_thumbs := {}
 var _show_board := false
 
@@ -62,6 +64,18 @@ func _ready() -> void:
 	_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_canvas)
 	_build_pause()
+	# On the results and vote screens: the way out (in a party, the host's
+	# way back to the party view for everyone).
+	_leave_btn = Button.new()
+	_leave_btn.custom_minimum_size = Vector2(300, 44)
+	_leave_btn.focus_mode = Control.FOCUS_NONE
+	_leave_btn.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_leave_btn.position = Vector2(-150, -64)
+	_leave_btn.visible = false
+	_leave_btn.pressed.connect(func() -> void:
+		Audio.flat("ui_click", -6.0)
+		race.leave_race())
+	add_child(_leave_btn)
 
 func blocks_input() -> bool:
 	return _pause.visible
@@ -149,7 +163,7 @@ func _laps_text() -> String:
 		return "best lap wins"
 	if race.mode == "knockout":
 		return "last car out every 15 s"
-	return "%d laps" % race.laps
+	return "1 lap" if race.laps == 1 else "%d laps" % race.laps
 
 func phase_changed(_old: int, now: int) -> void:
 	if now == RaceServer.Phase.WARMUP:
@@ -251,7 +265,7 @@ func _build_pause() -> void:
 	gas.button_pressed = Settings.auto_gas
 	gas.toggled.connect(func(on: bool) -> void: Settings.auto_gas = on)
 	v.add_child(gas)
-	_pause_button(v, "LEAVE RACE", func() -> void: race.leave_race())
+	_pause_leave = _pause_button(v, "LEAVE RACE", func() -> void: race.leave_race())
 
 func _pause_button(parent: Control, text: String, cb: Callable) -> Button:
 	var b := Button.new()
@@ -268,6 +282,7 @@ func toggle_pause() -> void:
 	race.paused = _pause.visible
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if _pause.visible and not Pad.using_pad else Input.MOUSE_MODE_HIDDEN
 	if _pause.visible:
+		_pause_leave.text = Party.leave_label("LEAVE RACE")
 		_pause_trial.visible = race.mode == "trial"
 		_pause.reset_size()
 		_pause.position = (_canvas.size - _pause.size) * 0.5
@@ -311,6 +326,11 @@ func rocket_on(lv: RaceLocal) -> Variant:
 
 func _process(delta: float) -> void:
 	_t += delta
+	var after: bool = race.phase == RaceServer.Phase.RESULTS or race.phase == RaceServer.Phase.VOTE
+	_leave_btn.visible = after and not _pause.visible
+	if _leave_btn.visible:
+		_leave_btn.text = Party.leave_label("LEAVE RACE") + "   (Esc: menu)"
+		_leave_btn.position = Vector2((_canvas.size.x - _leave_btn.size.x) * 0.5, _canvas.size.y - 64.0)
 	for lv: RaceLocal in race.locals:
 		# Incoming rocket: a quickening beep (time to fire a shield).
 		var rk: Variant = rocket_on(lv)
@@ -337,8 +357,13 @@ func thumb(id: String) -> PackedVector2Array:
 	var pts := PackedVector2Array()
 	if id != TrackDefs.RANDOM:
 		var d := TrackDefs.find(id)
+		var t: RaceTrack = null
 		if not d.is_empty():
-			var t := RaceTrack.from_def(d, false)
+			t = RaceTrack.from_def(d, false)
+		elif id.begins_with("random:") or id.begins_with("daily:"):
+			# A fresh circuit on the vote: build it (once) to show its shape.
+			t = TrackDefs.generate(TrackDefs.seed_of(id), id)
+		if t != null:
 			for i in range(0, t.count, 4):
 				pts.append(t.pts[i])
 	_vote_thumbs[id] = pts
@@ -570,7 +595,7 @@ class HudCanvas extends Control:
 	func _draw_item(me: RaceCar, sz: Vector2) -> void:
 		if not hud.race.setup.get("items", true):
 			return
-		var r := Rect2(24, sz.y - 124, 100, 100)
+		var r := Rect2(24, sz.y - 146, 100, 100)
 		_panel(r)
 		var c := r.get_center()
 		var rolling: bool = lv.roll_until > hud._t
@@ -586,7 +611,8 @@ class HudCanvas extends Control:
 				var name_col: Color = RaceItems.COLORS[kind]
 				if name_col.get_luminance() < 0.35:
 					name_col = Color("#d7dde8")   # the oil's own colour is near black
-				_text(RaceItems.NAMES[kind], Vector2(r.position.x, r.end.y + 18), 14, name_col, true, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 3)
+				# Light and outlined: it sits on whatever ground is below.
+				_text(RaceItems.NAMES[kind], Vector2(r.position.x - 20, r.end.y + 20), 15, name_col.lightened(0.4), true, HORIZONTAL_ALIGNMENT_CENTER, r.size.x + 40, 5)
 				if kind == RaceItems.TRIPLE:
 					_text("x%d" % me.item_count, r.position + Vector2(70, 26), 16, Color.WHITE, true)
 		else:
@@ -690,7 +716,10 @@ class HudCanvas extends Control:
 			if age > 6.0:
 				continue
 			var a := clampf((6.0 - age) / 1.0, 0.0, 1.0)
-			_text(str(e[0]), Vector2(0, y), 15, Color(e[1], a), false, HORIZONTAL_ALIGNMENT_RIGHT, sz.x - 24, 4)
+			# A strip behind each line, so it reads on any ground.
+			var tw: float = hud._bold.get_string_size(str(e[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+			draw_style_box(UiTheme.box(Color(0.05, 0.06, 0.085, 0.7 * a), Color.TRANSPARENT, 6, 0, 0), Rect2(sz.x - 24 - tw - 10, y - 16, tw + 20, 21))
+			_text(str(e[0]), Vector2(0, y), 15, Color(e[1].lightened(0.15), a), false, HORIZONTAL_ALIGNMENT_RIGHT, sz.x - 24, 3)
 			y += 22
 
 	func _draw_warmup(race: Node, sz: Vector2) -> void:
@@ -758,7 +787,8 @@ class HudCanvas extends Control:
 			_text("%s  SHIELD UP" % key, Vector2(0, c.y + 28), 16, Color(RaceItems.COLORS[RaceItems.SHIELD], flash), true, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 4)
 
 	func _draw_bigs(sz: Vector2) -> void:
-		var y := sz.y * 0.42
+		# Above your car (it sits mid-screen), under the clock.
+		var y := sz.y * 0.27
 		for e: Array in lv.bigs:
 			var age: float = hud._t - float(e[2])
 			var life: float = e[3]
@@ -879,7 +909,7 @@ class HudCanvas extends Control:
 				draw_polyline(pts, Color(1, 1, 1, 0.85), 4.0, true)
 			var d := TrackDefs.find(id)
 			_text(TrackDefs.display_name(id), Vector2(r.position.x, r.position.y + 180), 20, Color.WHITE, true, HORIZONTAL_ALIGNMENT_CENTER, cw)
-			var theme_label := str(TrackDefs.THEMES.get(str(d.get("theme", "")), {}).get("label", "Surprise circuit"))
+			var theme_label := str(TrackDefs.THEMES.get(str(d.get("theme", "")), {}).get("label", "Fresh circuit, never raced"))
 			var pb_t := RaceRecords.best_lap(id)
 			var pb_s := RaceHud.clock(pb_t) if pb_t > 0.0 or RaceRecords.legacy_lap(id) <= 0.0 else "old " + RaceHud.clock(RaceRecords.legacy_lap(id))
 			_text("%s  ·  PB %s" % [theme_label, pb_s] if not d.is_empty() else theme_label, Vector2(r.position.x, r.position.y + 204), 13, UiTheme.MUTED, false, HORIZONTAL_ALIGNMENT_CENTER, cw, 0)

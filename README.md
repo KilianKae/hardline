@@ -791,9 +791,13 @@ addons/godotsteam/   GodotSteam GDExtension (copied from ~/zombie-game)
 ## Skidline (top-down racing)
 
 A second game in the same project: an arcade top-down racer for up to 8 players, LAN/direct IP or
-Steam. Bots are optional: there are none unless you pick a number (0-7) on the Quick Race, Custom
-Race or Couch Race page. It is reached from Hardline's main menu
-(**SKIDLINE RACING**), and the race menu has a way back (**◂ HARDLINE**). The game you played last
+Steam. **QUICK RACE** always races bots ("Auto (5 bots)" unless you pick a number), at the level the
+SkillLadder gives it (`SkillLadder.quick_skill("race")`). The level shows on the button. Easy comes
+first, a win steps it up, two losses in a row step it down, and the bots already racing change level
+at once. Custom Race and Couch Race keep the bots and skill you pick (Custom Race can race
+nobody); LAN, couch, Time Trial and party races never move the ladder. It is reached from the
+start screen, whose card shows a real generated circuit (today's daily, then fresh ones) with a
+pack racing round it. The race menu has a way back (**◂ ALL GAMES**). The game you played last
 opens next time. The design research (Micro Machines, Mario Kart, Circuit Superstars, Trackmania,
 rubber banding, top-down cameras, netcode) is in `docs/research/racing_design.md`.
 
@@ -810,7 +814,8 @@ rubber banding, top-down cameras, netcode) is in `docs/research/racing_design.md
   you dead. Cars bump each other.
 - **6 circuits:** Greenhill Ring, Dune Run, Frostbite Pass, Neon Eight (a figure eight over a
   bridge), Harbor Loop and Magma Works, each with its own theme. Add **Random** (a seeded
-  generator, always on the track vote) and the **Daily Track**: a new circuit every day, the
+  generator: three quarters of quick races start on one, and two of the four track-vote options
+  are fresh generated circuits, shown by their shape) and the **Daily Track**: a new circuit every day, the
   same for everyone. Generated circuits come in three kinds (a wobbly ring, a ring with deep
   bays, a ring with hairpin peninsulas). Corners too tight for the barriers are eased rather than
   rejected, jumps go on a straight, and the road is a little wider than on the hand-made tracks.
@@ -823,9 +828,12 @@ rubber banding, top-down cameras, netcode) is in `docs/research/racing_design.md
   and marks the car in the drop zone), Time Trial (no
   collisions, a ghost of your best lap, AUTHOR / GOLD / SILVER / BRONZE medals measured against the
   hard bot's simulated lap, shown on each Time Trial card). Any race can be a 4-race **Cup** with points 10-8-6-5-4-3-2-1.
-- **Loop:** warm-up (friends drop in and drive straight away, the host can press Enter to start),
+- **Loop:** warm-up (friends drop in and drive straight away, the host can press Enter to start;
+  a solo quick race warms up for 3.5 s, so lights out is about 7.6 s after the race opens),
   4-second start lights, the race, a 20 s grace timer after the winner, results, a track vote, the
   next race with a reversed grid.
+  The results and vote screens have a leave button: **BACK TO THE PARTY** for a party host (everyone
+  goes back to the party view), **LEAVE THE PARTY** for a member, **LEAVE RACE** otherwise.
 - **Bots:** three skills. They steer onto a racing line computed from the track (pure pursuit);
   normal and hard bots drift the corners that need it and hold the drift for a mini-turbo, and all
   steer round oil slicks (easy bots miss some). They use items and recover when stuck. A light,
@@ -895,7 +903,11 @@ $GODOT --path . --resolution 1600x900 -- --race --menu-page=home|custom|trial|co
 Race switches: `--race` (open Skidline), `--race-mode=race|knockout|trial`,
 `--track=<id>|random|daily|random:<n>|daily:<yyyy-mm-dd>`, `--laps=<n>`, `--race-bots=<0..7>`,
 `--items` / `--no-items`, `--cup`, `--body=<0..3>`, `--paint=<0..7>`, `--auto-gas`,
-`--couch=<dev>,<dev>[,…]` (a split-screen race; devices `keys_a`, `keys_b`, `pad:<n>`).
+`--couch=<dev>,<dev>[,…]` (a split-screen race; devices `keys_a`, `keys_b`, `pad:<n>`),
+`--race-ladder` (race as a quick race on the SkillLadder; automated runs never save it, and each
+report prints `[race] ladder: won, level 0 -> 1`). Automated runs print `[race-soak]` once a minute
+(nodes, objects, orphans, memory) and `[race] timing:` lines (scene opened, lights out, first
+mini-turbo).
 With `--couch`, every guest prints a `[race-guest]` line too. Combine them with `--host`,
 `--join`, `--bot`, `--port`, `--bot-skill`, `--net-sim` and `--screenshot` as for Hardline.
 `--quit-after` prints `[race-summary]` (every peer: snapshots, laps, finishes, place, best lap,

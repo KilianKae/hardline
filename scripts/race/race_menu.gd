@@ -12,6 +12,8 @@ const SHOOTER_MENU := "res://scenes/main.tscn"
 const Stepper = preload("res://scripts/ui/stepper.gd")
 const PAGES := ["home", "custom", "trial", "couch", "join", "garage", "howto"]
 const QUICK_WAIT := 1.2
+## Share of quick races on a fresh generated circuit.
+const QUICK_FRESH := 0.75
 const QUICK_JOIN_TIMEOUT := 5.0
 const PORT_TRIES := 10
 const SKILLS := ["Easy", "Normal", "Hard"]
@@ -159,6 +161,14 @@ func _build_left() -> Control:
 	_play.pressed.connect(func() -> void:
 		Audio.flat("ui_click", -4.0)
 		_quick_race())
+	# The quick race's bot level, on the button (SkillLadder).
+	var lvl := UiTheme.label(SkillLadder.label("race") + "  ▸", 16, Color.WHITE)
+	lvl.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
+	lvl.position = Vector2(-150, -11)
+	lvl.size = Vector2(130, 22)
+	lvl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	lvl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_play.add_child(lvl)
 	col.add_child(_play)
 	_nav.home = _play
 	var gap := Control.new()
@@ -271,10 +281,11 @@ static func bots_text(n: int) -> String:
 
 ## A "Bots" picker: No bots, 1 bot … 7 bots. Saved at once and mirrored on
 ## every page's picker.
-func _bots_picker() -> Stepper:
+func _bots_picker(quick := false) -> Stepper:
 	var opts: Array = []
 	for n in range(8):
-		opts.append(bots_text(n))
+		# A quick race always has bots: its 0 says what happens.
+		opts.append("Auto (5 bots)" if quick and n == 0 else bots_text(n))
 	var s := Stepper.new()
 	s.setup(opts, clampi(Settings.race_bots, 0, 7), 230.0)
 	s.changed.connect(func(i: int) -> void:
@@ -291,9 +302,9 @@ func _bots_picker() -> Stepper:
 # --- Pages -----------------------------------------------------------------------------
 
 func _build_home() -> Control:
-	var f := _page_frame("START YOUR ENGINES", "QUICK RACE joins a race on your network, or starts your own in seconds. Friends can drop in during the warm-up. With No bots picked, five bots race you (pick a number to change that; Custom Race can race nobody).")
+	var f := _page_frame("START YOUR ENGINES", "QUICK RACE joins a race on your network, or starts your own in seconds, usually on a fresh circuit. Friends can drop in during the warm-up.")
 	var v: VBoxContainer = f[1]
-	v.add_child(_row("Bots", _bots_picker()))
+	v.add_child(_row("Bots", _bots_picker(true)))
 	var top := HBoxContainer.new()
 	top.add_theme_constant_override("separation", 20)
 	var car := CarPreview.new()
@@ -352,11 +363,17 @@ func _record_card(id: String) -> Control:
 	card.add_child(pv)
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 0)
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var nm := UiTheme.label(TrackDefs.display_name(id), 16, UiTheme.TEXT)
 	nm.add_theme_font_override("font", _bold)
+	nm.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	nm.clip_text = true
 	col.add_child(nm)
 	var medal := RaceRecords.medal(id)
+	# Wraps rather than widening the page past the window.
 	var info := UiTheme.label(RaceRecords.lap_line(id), 13, UiTheme.MUTED)
+	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	info.custom_minimum_size.x = 120
 	col.add_child(info)
 	var w := RaceRecords.wins(id)
 	var extra := []
@@ -810,6 +827,7 @@ func _commit_name() -> void:
 	Settings.save()
 
 func _begin_setup() -> void:
+	RaceServer.ladder = false
 	var saved := {}
 	for k: String in Settings.RACE_SETUP_KEYS:
 		saved[k] = Settings.get(k)
@@ -870,12 +888,15 @@ func _host_quick() -> void:
 	_quick_joining = false
 	_begin_setup()
 	Settings.race_mode = "race"
-	Settings.race_track = TrackDefs.RANDOM if randf() < 0.25 else str(TrackDefs.ids().pick_random())
+	# Mostly a fresh generated circuit; now and then a hand-made one.
+	Settings.race_track = TrackDefs.RANDOM if randf() < QUICK_FRESH else str(TrackDefs.ids().pick_random())
 	Settings.race_items = true
 	Settings.race_cup = false
 	# Nobody to race on an empty track: the first quick race is never one.
 	if Settings.race_bots <= 0:
 		Settings.race_bots = 5
+	# Their level follows the SkillLadder (easy first, a win steps it up).
+	RaceServer.ladder = true
 	if not _host_on_free_port():
 		_restore_setup()
 		_set_status("Could not host a race: the ports are busy.", UiTheme.ACCENT)

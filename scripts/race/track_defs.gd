@@ -170,11 +170,23 @@ static func resolve(id: String) -> String:
 		return "random:%d" % (randi() % 100000)
 	if id == DAILY:
 		return daily_id()
-	if id.begins_with("random:") or id.begins_with("daily:") or not find(id).is_empty():
+	if id.begins_with("daily:"):
+		# Only real dates (daily:yyyy-mm-dd); anything else is today's.
+		var d := id.substr(6).split("-")
+		var ok := d.size() == 3 and d[0].length() == 4 and d[0].is_valid_int() and d[1].is_valid_int() and d[2].is_valid_int() \
+			and d[1].to_int() >= 1 and d[1].to_int() <= 12 and d[2].to_int() >= 1 and d[2].to_int() <= 31
+		return id if ok else daily_id()
+	if id.begins_with("random:"):
+		return id if id.substr(7).is_valid_int() else "random:%d" % (randi() % 100000)
+	if not find(id).is_empty():
 		return id
 	return "greenhill"
 
 static var _last_generated: RaceTrack
+
+## The generator seed of a random:<n> or daily:<date> id.
+static func seed_of(id: String) -> int:
+	return int(id.substr(7)) if id.begins_with("random:") else hash(id) & 0x7fffffff
 
 ## Builds the track for a concrete id. Generated ones are kept for the next
 ## call (the host asks for the lap count, then the scene builds the track).
@@ -182,7 +194,7 @@ static func build(id: String) -> RaceTrack:
 	if id.begins_with("random:") or id.begins_with("daily:"):
 		if _last_generated != null and _last_generated.id == id:
 			return _last_generated
-		_last_generated = generate(int(id.substr(7)) if id.begins_with("random:") else hash(id) & 0x7fffffff, id)
+		_last_generated = generate(seed_of(id), id)
 		return _last_generated
 	var d := find(id)
 	if d.is_empty():

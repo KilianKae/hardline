@@ -56,6 +56,13 @@ var _ghost := PackedVector3Array()
 var _ghost_car: GhostCar
 var _elapsed := 0.0
 var _finishes_seen := 0
+const LADDER_ID := "race"
+var _ladder_done := false
+## Time to first fun (logged once): scene open, lights out, first mini-turbo.
+var _opened_ms := 0
+var _go_logged := false
+var _first_turbo_logged := false
+var _soak_in := 60.0
 ## Paint jobs unlocked when the race opened (new ones are announced).
 var _paints_had: Array[int] = []
 ## Split screen: [container, subviewport, hud canvas, hud scale] per pane.
@@ -64,9 +71,15 @@ var _snaps := 0
 var _music_i := 0
 
 func _ready() -> void:
+	_opened_ms = Time.get_ticks_msec()
+	print("[race] timing: scene opened %.1f s after launch" % (_opened_ms / 1000.0))
 	Settings.last_game = "race"
 	if not Net.active():
 		Net.host_lan(Settings.port)
+	# Tests: race this session as a quick race on the ladder (never saved in
+	# automated runs).
+	if "--race-ladder" in OS.get_cmdline_user_args():
+		RaceServer.ladder = true
 	var welcome: Dictionary = Net.welcome_state if Net.is_client() else {}
 	if Net.is_host():
 		server = RaceServer.new(self)
@@ -288,7 +301,7 @@ func _make_car(id: int) -> RaceCar:
 	if car.is_local:
 		local_car = car
 	if car.owned and Net.is_host() and Net.is_bot(id) and lv == null:
-		bots[id] = RaceBot.new(car, Settings.bot_skill)
+		bots[id] = RaceBot.new(car, bot_skill())
 	# Warm-up: owned cars drive at once from a free grid box. A host bot
 	# that fills a seat mid-race waits for the next start like a human.
 	var grid: PackedInt64Array = setup.get("grid", PackedInt64Array())
@@ -723,6 +736,9 @@ func _on_flow(p: int, left: float) -> void:
 		RaceServer.Phase.COUNTDOWN:
 			hud.hide_screens()
 		RaceServer.Phase.RACING:
+			if not _go_logged:
+				_go_logged = true
+				print("[race] timing: lights out %.1f s after the scene opened" % ((Time.get_ticks_msec() - _opened_ms) / 1000.0))
 			Audio.flat("race_beep_go", -2.0)
 			hud.go()
 			for lv: RaceLocal in locals:
@@ -731,7 +747,9 @@ func _on_flow(p: int, left: float) -> void:
 			for car: RaceCar in owned_cars():
 				car.ghost_time = 2.5 if collisions else 9999.0
 		RaceServer.Phase.RESULTS:
-			pass
+			# The race ended before P1 crossed the line: a loss.
+			if not locals.is_empty() and locals[0].car != null and not locals[0].car.finished:
+				_ladder_result(false)
 		RaceServer.Phase.VOTE:
 			pass
 	hud.phase_changed(old, phase)
@@ -739,6 +757,7 @@ func _on_flow(p: int, left: float) -> void:
 ## A new race: the track (maybe a new one), the rules, the grid.
 func _on_setup(s: Dictionary) -> void:
 	setup = s
+	_ladder_done = false
 	_apply_setup_rules(s)
 	change_track(str(s.get("track", track_id)))
 	items.reset_track()
@@ -818,6 +837,7 @@ func _on_finish(id: int, place: int, time: float, best: float) -> void:
 		Audio.flat("race_finish" if place <= 3 else "race_finish_lose", -2.0)
 		hud.finished(lv, place, time)
 		if lv.slot == 0:
+			_ladder_result(place == 1)
 			var old := RaceRecords.best_race(track_id)
 			if old > 0.0 and time < old:
 				lv.finished_text += "  ·  NEW BEST RACE, %.2f s faster" % (old - time)
@@ -908,6 +928,34 @@ func _on_session_ended(reason: String) -> void:
 	Settings.menu_notice = reason
 	get_tree().change_scene_to_file.call_deferred(MENU)
 
+## The level new bots drive at: the quick-race ladder's, else the picked one.
+func bot_skill() -> int:
+	return SkillLadder.quick_skill(LADDER_ID) if ladder_on() else Settings.bot_skill
+
+## A solo quick race against bots, hosted here, outside any party: the only
+## races that move the SkillLadder.
+func ladder_on() -> bool:
+	if not RaceServer.ladder or not Net.is_host() or Party.active() or mode != "race":
+		return false
+	for id: int in roster:
+		if not bool(roster[id].get("bot", false)) and id != Net.local_id:
+			return false
+	return true
+
+## Once per race, for P1: a win steps the next quick race up, two losses in
+## a row step it down. The bots already racing take the new level at once.
+func _ladder_result(won: bool) -> void:
+	if _ladder_done or not ladder_on():
+		return
+	_ladder_done = true
+	var was := SkillLadder.quick_skill(LADDER_ID)
+	var now := SkillLadder.report(LADDER_ID, won)
+	print("[race] ladder: %s, level %d -> %d" % ["won" if won else "lost", was, now])
+	if now != was:
+		for b: RaceBot in bots.values():
+			b.skill = now
+		hud.feed("Next race: %s" % SkillLadder.label(LADDER_ID), UiTheme.ACCENT_2)
+
 func leave_race() -> void:
 	if Party.leave_game():
 		return
@@ -966,6 +1014,9 @@ func fx_slip(car: RaceCar) -> void:
 		Audio.flat("race_slipstream", -6.0)
 
 func fx_miniturbo(car: RaceCar, level: int) -> void:
+	if car.local_slot == 0 and not _first_turbo_logged:
+		_first_turbo_logged = true
+		print("[race] timing: first mini-turbo %.1f s after the scene opened (%s)" % [(Time.get_ticks_msec() - _opened_ms) / 1000.0, RaceServer.Phase.keys()[phase]])
 	Audio.at("race_miniturbo", car.position, -2.0 if car.local_slot >= 0 else -8.0)
 	var c: Color = [Color("#4ad8ff"), Color("#ffa02a"), Color("#d05cff")][clampi(level - 1, 0, 2)]
 	fx.burst(car.position - car.forward() * 20.0, 10 + level * 4, 260.0, 0.35, 3.5, c, 1.2, car.st.rot + PI)
@@ -1034,6 +1085,15 @@ func _layout_tags() -> void:
 
 func _process(delta: float) -> void:
 	_layout_tags()
+	# Automated runs: a line a minute to spot leaks (nodes, objects, memory).
+	if Settings.automated():
+		_soak_in -= delta
+		if _soak_in <= 0.0:
+			_soak_in = 60.0
+			print("[race-soak] t %d s  nodes %d  objects %d  orphans %d  mem %.1f MB  track %s" % [
+				int((Time.get_ticks_msec() - _opened_ms) / 1000.0), Performance.get_monitor(Performance.OBJECT_NODE_COUNT),
+				Performance.get_monitor(Performance.OBJECT_COUNT), Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT),
+				Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0, track_id])
 	if phase in [RaceServer.Phase.WARMUP, RaceServer.Phase.COUNTDOWN, RaceServer.Phase.RESULTS, RaceServer.Phase.VOTE]:
 		phase_left = maxf(0.0, phase_left - delta)
 	elif phase == RaceServer.Phase.RACING and (mode == "trial" or phase_left > 0.0):

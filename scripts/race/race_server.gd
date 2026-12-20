@@ -16,6 +16,10 @@ enum Phase { WARMUP, COUNTDOWN, RACING, RESULTS, VOTE }
 const MODES := ["race", "knockout", "trial"]
 const MODE_NAMES := {"race": "Race", "knockout": "Knockout", "trial": "Time Trial"}
 const POINTS := [10, 8, 6, 5, 4, 3, 2, 1]
+## This session is a solo QUICK RACE against bots: their level follows
+## SkillLadder (set by the menu, never in custom races, LAN or parties).
+static var ladder := false
+
 const WARMUP_TIME := 10.0
 const WARMUP_SOLO := 3.0
 const JOIN_EXTEND := 8.0
@@ -634,7 +638,9 @@ func tick(dt: float) -> void:
 				if not r.bot:
 					humans += 1
 			if humans <= 1:
-				left = minf(left, WARMUP_SOLO + 0.5) if Settings.automated() or mode == "trial" else left
+				# Alone: a short warm-up (a quick race is about racing). A
+				# friend who joins stretches it again (JOIN_EXTEND).
+				left = minf(left, WARMUP_SOLO + 0.5) if Settings.automated() or mode == "trial" or ladder else left
 			left -= dt
 			if left <= 0.0:
 				_start_countdown()
@@ -863,7 +869,10 @@ func _start_vote() -> void:
 	var ids: Array = TrackDefs.ids()
 	ids.erase(track_id)
 	ids.shuffle()
-	vote_options = PackedStringArray([ids[0], ids[1], ids[2], TrackDefs.RANDOM])
+	# Two hand-made circuits and two fresh generated ones (shown by shape).
+	var a := _rng.randi_range(1, 99999)
+	var b := (a + _rng.randi_range(1, 99998)) % 100000
+	vote_options = PackedStringArray([ids[0], ids[1], "random:%d" % a, "random:%d" % maxi(1, b)])
 	for r: Rec in players.values():
 		r.vote = -1
 		if r.bot:
