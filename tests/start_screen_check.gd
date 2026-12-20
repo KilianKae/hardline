@@ -70,7 +70,48 @@ func _check_blurbs(hub: Node, cards: Dictionary) -> void:
 					failures.append("%s blurb leaves one word on its last line" % g.id)
 			if l.get_global_rect().end.y > bottom + 0.5 and l.text.strip_edges() != "":
 				failures.append("%s: '%s' runs past the card's bottom" % [g.id, l.text.left(20)])
+			if l.clip_text and l.text.strip_edges() != "":
+				var tw := l.get_theme_font("font").get_string_size(l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, l.get_theme_font_size("font_size")).x
+				if tw > l.size.x + 0.5:
+					failures.append("%s: '%s' is cut (%d px in %d)" % [g.id, l.text, tw, l.size.x])
+		# The chips sit under the picture, not on it (they covered what a game drew there).
+		var pic: Control = cards[str(g.id)].preview
+		for k: String in ["bots", "tag", "wants"]:
+			var chip: Control = cards[str(g.id)][k]
+			if chip.is_visible_in_tree() and chip.get_global_rect().intersects(pic.get_global_rect()):
+				failures.append("%s: the %s chip covers the picture" % [g.id, k])
 	notes.append("blurb lines (lines: cards): %s" % str(lines))
+
+## The PARTY panel: alone it ends where its content does (no empty band),
+## and with the join list full it still leaves the key hints on screen.
+func _check_panel(hub: Node) -> void:
+	var panel: Control = hub.get("_panel")
+	var hints: Label = hub.get("_hints")
+	var screen := get_viewport().get_visible_rect().size.y
+	for crowd in [0, 6]:
+		for i in range(crowd):
+			Lan.games["fit-%d" % i] = {"name": "Host%d" % i, "mode": "party" if i < 4 else "ffa", "map": "Skidline",
+				"players": 2, "max": 8, "address": "192.168.1.%d" % (40 + i), "port": 24600 + i,
+				"protocol": Proto.PROTOCOL, "seen": Net.now() + 600.0}
+		hub.call("_sync_join")
+		await _wait(0.3)
+		var last := 0.0
+		for n in panel.find_children("*", "Control", true, false):
+			var c := n as Control
+			if c.is_visible_in_tree() and not (c is Container):
+				last = maxf(last, c.get_global_rect().end.y)
+		var band := panel.get_global_rect().end.y - last
+		if band > 30.0:
+			failures.append("party panel (%d nearby): %d px empty at its bottom" % [crowd, band])
+		if hints.get_global_rect().end.y > screen + 0.5:
+			failures.append("party panel (%d nearby): the key hints run off the screen (%d > %d)" % [crowd, hints.get_global_rect().end.y, screen])
+		if panel.get_global_rect().end.y > hints.get_global_rect().position.y:
+			failures.append("party panel (%d nearby) runs into the key hints" % crowd)
+		notes.append("panel %d nearby: %d px tall, how-to %s" % [crowd, panel.size.y,
+			"shown" if (hub.get("_how_box") as Control).visible else "hidden"])
+		for i in range(crowd):
+			Lan.games.erase("fit-%d" % i)
+	hub.call("_sync_join")
 
 ## Words on a wrapped label's last line (by re-wrapping its text at its width).
 func _last_line_words(l: Label) -> int:
@@ -183,6 +224,9 @@ func _run() -> void:
 		Lan.listen(false)
 		Settings.discovery_port = 25459
 		Lan.listen(true)
+	# Headless windows open 1280x1280: lay out as on a 16:9 screen.
+	if DisplayServer.get_name() == "headless":
+		get_tree().root.size = Vector2i(1280, 720)
 	await _wait(0.6)
 	var hub := get_tree().current_scene
 	var shots := ""
@@ -198,6 +242,7 @@ func _run() -> void:
 		if not cards.has(str(g.id)):
 			failures.append("no card for %s" % g.id)
 	await _check_blurbs(hub, cards)
+	await _check_panel(hub)
 	await _check_name(hub, shots)
 	# Every card reachable from the first one with arrows alone (a search
 	# over the focus graph: from each card, each of the four directions).
@@ -246,6 +291,14 @@ func _run() -> void:
 		failures.append("Enter on a card did not pick it in a party")
 	else:
 		notes.append("party pick by Enter: %s" % party.pick)
+		var pc: Dictionary = cards[party.pick]
+		if not (pc.tag as Control).is_visible_in_tree():
+			failures.append("the picked card shows no YOUR PICK chip")
+		elif (pc.tag as Control).get_global_rect().intersects((pc.preview as Control).get_global_rect()):
+			failures.append("the YOUR PICK chip covers the picture")
+		if shots != "":
+			await _wait(0.4)
+			_shot(shots + "_party.png")
 	party.leave()
 	await _wait(0.3)
 	# Alone: Enter opens the focused card's menu.

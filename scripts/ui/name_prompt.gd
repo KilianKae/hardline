@@ -26,6 +26,7 @@ const SteamTransport = preload("res://scripts/net/transport_steam.gd")
 var edit: LineEdit
 var play_button: Button
 var skip_button: Button
+var shuffle_button: Button
 var pick_buttons: Array[Button] = []
 var _title: Label
 var _sub: Label
@@ -92,9 +93,15 @@ func _ready() -> void:
 			play_button.grab_focus())
 		row.add_child(b)
 		pick_buttons.append(b)
-	var shuffle := UiTheme.button("↻", _shuffle, 52)
-	shuffle.tooltip_text = "Other names"
-	row.add_child(shuffle)
+	# Drawn, not the font's ↻ (about 14 px in this font: it read as a smudge).
+	shuffle_button = UiTheme.button("", _shuffle, 64)
+	shuffle_button.tooltip_text = "Other names"
+	var icon := ShuffleIcon.new()
+	icon.button = shuffle_button
+	icon.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	shuffle_button.add_child(icon)
+	row.add_child(shuffle_button)
 
 	var acts := HBoxContainer.new()
 	acts.add_theme_constant_override("separation", 12)
@@ -189,3 +196,26 @@ func _input(event: InputEvent) -> void:
 		if edit.text.length() < edit.max_length:
 			edit.insert_text_at_caret(char(k.unicode))
 		_sync_play()
+
+## The "other names" button's circular arrow, in the button's text colour.
+class ShuffleIcon extends Control:
+	var button: Button
+
+	func _ready() -> void:
+		for sig: Signal in [button.mouse_entered, button.mouse_exited, button.focus_entered, button.focus_exited]:
+			sig.connect(queue_redraw)
+
+	func _draw() -> void:
+		var col := button.get_theme_color("font_hover_color" if button.is_hovered() or button.has_focus() else "font_color")
+		var c := size * 0.5
+		var r := minf(size.x, size.y) * 0.27
+		var w := maxf(3.0, r * 0.26)
+		# Most of a circle, open at the top right, with the head on its end.
+		var a0 := -PI * 0.28
+		var a1 := a0 + PI * 1.62
+		draw_arc(c, r, a0, a1, 32, col, w, true)
+		var tip := c + Vector2(cos(a1), sin(a1)) * r
+		var along := Vector2(-sin(a1), cos(a1))  # the way the arc runs at its end
+		var out := Vector2(cos(a1), sin(a1))
+		var h := w * 2.2
+		draw_colored_polygon(PackedVector2Array([tip + along * h, tip - out * h * 0.9, tip + out * h * 0.9]), col)

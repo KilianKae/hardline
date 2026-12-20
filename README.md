@@ -133,8 +133,12 @@ every game's menu, results and party list use it. Automated runs never show the 
 
 Card pictures: a caption drawn inside a picture goes through `GamePreview.caption()`, which puts
 it on a dark plate and shrinks the font until it fits, so the picture can't overdraw or cut it.
-Card blurbs fit in two lines (the start-screen test fails otherwise, or when card text runs past
-the card's edge).
+The whole picture is the game's: the card's chips (EASY BOTS alone; HOST PICK, YOU SUGGESTED
+and who wants it in a party) sit in a strip under it, and only the focused card's ▶ PLAY sits on
+it (top right). Card blurbs fit in two lines, and a long title steps its font down beside its
+players chip (the start-screen test fails on a cut title, a chip on the picture, or card text
+past the card's edge). The PARTY panel ends where its content does; when nearby games fill it,
+HOW A PARTY WORKS gives way so the key hints stay on screen.
 
 **The party** (`scripts/net/party.gd`, a child node of the `Net` autoload: `Party.get_party()`):
 

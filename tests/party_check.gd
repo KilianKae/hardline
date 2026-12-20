@@ -28,6 +28,8 @@ var _was_member := false
 var _suggest := ""
 var _leave_in := ""
 var _late := false
+## --party-late-join=0: no late joiner (host + clients only: one process fewer).
+var _late_join := true
 ## Games the party was too big for: refused, nobody moved (the clients'
 ## timelines skip them).
 var _refused := {}
@@ -66,6 +68,7 @@ func _ready() -> void:
 			"--party-suggest": _suggest = v
 			"--party-leave-in": _leave_in = v
 			"--party-late": _late = v == "1"
+			"--party-late-join": _late_join = v != "0"
 			"--party-pick": _demo_pick = v
 			"--party-demo-start": _demo_start = v.to_float()
 			"--party-demo-quit": _demo_quit = v.to_float()
@@ -141,7 +144,7 @@ func _host_run() -> void:
 	host_port = Net.lan_port
 	print("[party-test] hosting on %d; %d clients, games %s" % [host_port, clients, ",".join(games)])
 	var menu_i := 1 if games.size() > 2 else -1
-	var late_i := 2 if games.size() > 3 else -1
+	var late_i := 2 if games.size() > 3 and _late_join else -1
 	var last := games.size() - 1
 	for i in range(clients):
 		_spawn(i, games[(i + 2) % games.size()], games[last] if i == 0 and clients > 1 else "", false)
