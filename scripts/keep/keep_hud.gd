@@ -26,6 +26,9 @@ var _banner_until := 0.0
 var _round_text := ""
 var _round_col := Color.WHITE
 var _round_born := -10.0
+var _round_sub := ""
+## The solo player took this round / match: the big gold moment.
+var _round_mine := false
 var _results: Array = []
 var _results_born := 0.0
 ## The results screen's buttons: PLAY AGAIN (host) and leave (in a party,
@@ -96,12 +99,27 @@ func go() -> void:
 func round_over(winner_id: int) -> void:
 	var info: Dictionary = keep.roster.get(winner_id, {})
 	_round_born = _t
+	_round_sub = ""
+	var me: int = keep.solo_id()
+	_round_mine = me != 0 and winner_id == me
 	if info.is_empty():
 		_round_text = "NO KEEP STANDS"
 		_round_col = UiTheme.MUTED
+	elif _round_mine:
+		_round_text = "YOU WIN ROUND %d!" % keep.round
+		_round_col = GOLD
+		var left: int = keep.view.bricks_left(int(info.seat))
+		_round_sub = "your keep stood with %d brick%s left" % [left, "" if left == 1 else "s"]
 	else:
 		_round_text = "%s TAKES ROUND %d" % [str(info.name).to_upper(), keep.round]
 		_round_col = Player.COLORS[clampi(int(info.color), 0, 7)]
+		if me != 0 and keep.my_fell_with > 0:
+			var left: int = keep.view.bricks_left(int(info.seat))
+			var close := "%s had %d brick%s left" % [str(info.name), left, "" if left == 1 else "s"]
+			if keep.my_fell_with == 2:
+				_round_sub = "So close: you were the last keep to fall  ·  " + close
+			else:
+				_round_sub = "Your keep fell %s of %d  ·  %s" % [["", "", "2nd", "3rd", "4th"][clampi(keep.view.active_count() - keep.my_fell_with + 1, 0, 4)], keep.view.active_count(), close]
 
 func phase_changed(_old: int, now: int) -> void:
 	if now == KeepServer.Phase.WARMUP:
@@ -117,7 +135,9 @@ func show_results(rows: Array) -> void:
 	if not rows.is_empty():
 		for lv: KeepLocal in keep.locals:
 			mine = mine or int(rows[0][0]) == lv.id
-	Audio.flat("keep_match_win" if mine else "keep_round_lose", -2.0)
+	Audio.flat("keep_match_win" if mine else "keep_round_lose", 0.0 if mine else -2.0)
+	if mine:
+		Audio.flat("keep_round_win", -3.0)
 	_show_results_bar()
 
 func _show_results_bar() -> void:
@@ -152,13 +172,16 @@ func _hide_results_bar() -> void:
 
 func _leader_line() -> String:
 	var best: Dictionary = {}
+	var best_id := 0
 	for id: int in keep.roster:
 		var r: Dictionary = keep.roster[id]
 		if best.is_empty() or int(r.wins) > int(best.wins):
 			best = r
+			best_id = id
 	if best.is_empty() or int(best.wins) == 0:
 		return ""
-	return "%s LEADS %d-%d" % [str(best.name).to_upper(), int(best.wins), _second_wins(best)]
+	var nm: String = keep.display_name(best_id)
+	return "%s %s %d-%d" % [nm.to_upper(), "LEAD" if nm == "YOU" else "LEADS", int(best.wins), _second_wins(best)]
 
 func _second_wins(top: Dictionary) -> int:
 	var w := 0
@@ -278,6 +301,18 @@ class HudCanvas extends Control:
 		if outline > 0:
 			draw_string_outline(f, at, t, align, width, size_px, outline, Color(0, 0, 0, 0.7 * col.a))
 		draw_string(f, at, t, align, width, size_px, col)
+
+	## A solid dark plate behind a callout whose baseline sits at `at`
+	## (centred on at.x), edged in its colour, so it reads over any spark,
+	## ward or brick (and a sub line under it).
+	func _plate_for(t: String, at: Vector2, size_px: int, heavy: bool, col: Color, a: float, sub := "") -> void:
+		var f: Font = hud._heavy if heavy else hud._bold
+		var w := f.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px).x
+		var h := float(size_px)
+		if sub != "":
+			w = maxf(w, hud._bold.get_string_size(sub, HORIZONTAL_ALIGNMENT_LEFT, -1, 19).x)
+		var r := Rect2(at.x - w * 0.5 - 22.0, at.y - h * 0.95, w + 44.0, h * 1.3 + (32.0 if sub != "" else 0.0))
+		draw_style_box(UiTheme.box(Color(0.03, 0.035, 0.05, 0.92 * a), Color(col, 0.75 * a), 10, 2, 0), r)
 
 	func _panel(r: Rect2, alpha := 0.74) -> void:
 		draw_style_box(UiTheme.box(Color(0.05, 0.06, 0.085, alpha), Color(1, 1, 1, 0.09), 10, 1, 0), r)
@@ -467,13 +502,16 @@ class HudCanvas extends Control:
 			if seat >= 0:
 				var at: Vector2 = k.to_screen(KeepSim.heart_pos(seat)).lerp(sz * 0.5, 0.35)
 				var px: int = int(b[6]) if b.size() > 6 else 30
+				_plate_for(str(b[0]), at, int(px * pop), true, col, a)
 				_text(str(b[0]), at + Vector2(-300, 0), int(px * pop), Color(col, a), true, HORIZONTAL_ALIGNMENT_CENTER, 600.0, 8)
 			else:
 				var y := sz.y * 0.34 + stack * 54.0
+				var sub := str(b[5]) if b.size() > 5 else ""
+				_plate_for(str(b[0]), Vector2(sz.x * 0.5, y), int(44 * pop), true, col, a, sub)
 				_text(str(b[0]), Vector2(0, y), int(44 * pop), Color(col, a), true, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 10)
 				stack += 1
-				if b.size() > 5 and str(b[5]) != "":
-					_text(str(b[5]), Vector2(0, y + 32.0), 19, Color(1, 1, 1, 0.9 * a), false, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 6)
+				if sub != "":
+					_text(sub, Vector2(0, y + 32.0), 19, Color(1, 1, 1, a), false, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 6)
 					stack += 1
 
 	func _draw_warmup(k: Node, sz: Vector2) -> void:
@@ -495,16 +533,31 @@ class HudCanvas extends Control:
 		if age > 10.0:
 			return
 		var a := clampf(age / 0.25, 0.0, 1.0)
-		var pop := 1.0 + 0.35 * maxf(0.0, 1.0 - age / 0.2)
+		var big: bool = hud._round_mine
+		var pop := 1.0 + (0.6 if big else 0.35) * maxf(0.0, 1.0 - age / 0.25)
 		var y := sz.y * 0.42
-		draw_rect(Rect2(0, y - 60, sz.x, 110), Color(0, 0, 0, 0.45 * a))
-		_text(hud._round_text, Vector2(0, y), int(46 * pop), Color(hud._round_col, a), true, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 10)
+		if big:
+			# Your win: a gold flash over the whole screen, then rings.
+			draw_rect(Rect2(Vector2.ZERO, sz), Color(KeepHud.GOLD, 0.35 * maxf(0.0, 1.0 - age / 0.5)))
+			for q in range(3):
+				var ra := age - q * 0.18
+				if ra > 0.0 and ra < 1.2:
+					draw_arc(Vector2(sz.x * 0.5, y - 16), 60.0 + ra * 700.0, 0.0, TAU, 96, Color(KeepHud.GOLD, 0.6 * (1.0 - ra / 1.2)), 6.0, true)
+		var band_h := 150.0 if hud._round_sub != "" else 118.0
+		draw_rect(Rect2(0, y - 66, sz.x, band_h), Color(0.02, 0.025, 0.04, 0.9 * a))
+		draw_rect(Rect2(0, y - 66, sz.x, 3), Color(hud._round_col, a))
+		draw_rect(Rect2(0, y - 66 + band_h - 3, sz.x, 3), Color(hud._round_col, a))
+		_text(hud._round_text, Vector2(0, y), int((58 if big else 46) * pop), Color(hud._round_col, a), true, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 10)
 		var parts: Array = []
 		for id: int in k.roster:
 			var r: Dictionary = k.roster[id]
 			if int(r.seat) >= 0 or int(r.wins) > 0:
-				parts.append("%s %d" % [str(r.name), int(r.wins)])
-		_text("  ·  ".join(parts) + "   (first to %d)" % k.need, Vector2(0, y + 36), 16, Color(1, 1, 1, 0.8 * a), false, HORIZONTAL_ALIGNMENT_CENTER, sz.x)
+				parts.append("%s %d" % [k.display_name(id), int(r.wins)])
+		var ly := y + 36
+		if hud._round_sub != "":
+			_text(hud._round_sub, Vector2(0, ly), 19, Color(1, 1, 1, a), false, HORIZONTAL_ALIGNMENT_CENTER, sz.x)
+			ly += 30
+		_text("  ·  ".join(parts) + "   (first to %d)" % k.need, Vector2(0, ly), 16, Color(1, 1, 1, 0.8 * a), false, HORIZONTAL_ALIGNMENT_CENTER, sz.x)
 
 	## The match podium: champion in the middle, then the table.
 	func _draw_results(k: Node, sz: Vector2) -> void:
@@ -516,8 +569,22 @@ class HudCanvas extends Control:
 		draw_rect(Rect2(Vector2.ZERO, sz), Color(0.02, 0.025, 0.04, 0.82 * a))
 		var champ: Array = rows[0]
 		var ccol: Color = Player.COLORS[clampi(int(champ[2]), 0, 7)]
-		_text("%s WINS THE MATCH" % str(champ[1]).to_upper(), Vector2(0, 96), 48, Color(ccol, a), true, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 10)
-		_text("Next match in %d" % ceili(k.phase_left), Vector2(0, 130), 16, Color(UiTheme.MUTED, a), false, HORIZONTAL_ALIGNMENT_CENTER, sz.x)
+		var me: int = k.solo_id()
+		var won: bool = me != 0 and int(champ[0]) == me
+		if won:
+			draw_rect(Rect2(Vector2.ZERO, sz), Color(KeepHud.GOLD, 0.3 * maxf(0.0, 1.0 - age / 0.6)))
+			var pop := 1.0 + 0.5 * maxf(0.0, 1.0 - age / 0.3)
+			_text("YOU WIN THE MATCH!", Vector2(0, 96), int(56 * pop), Color(KeepHud.GOLD, a), true, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 10)
+			_text("1ST  ·  %d round%s won  ·  next match in %d" % [int(champ[4]), "" if int(champ[4]) == 1 else "s", ceili(k.phase_left)], Vector2(0, 132), 18, Color(UiTheme.TEXT, a), false, HORIZONTAL_ALIGNMENT_CENTER, sz.x)
+		else:
+			_text("%s WINS THE MATCH" % str(champ[1]).to_upper(), Vector2(0, 96), 48, Color(ccol, a), true, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 10)
+			var line := "Next match in %d" % ceili(k.phase_left)
+			for i in range(rows.size()):
+				if me != 0 and int(rows[i][0]) == me:
+					var off: int = int(champ[4]) - int(rows[i][4])
+					line = "You came %s  ·  %s  ·  next match in %d" % [["1st", "2nd", "3rd", "4th"][clampi(i, 0, 3)],
+						("one round off the win" if off == 1 else "%d rounds off the win" % off), ceili(k.phase_left)]
+			_text(line, Vector2(0, 132), 18, Color(UiTheme.TEXT, a), false, HORIZONTAL_ALIGNMENT_CENTER, sz.x)
 		# Podium: 2nd, 1st, 3rd.
 		var order := [1, 0, 2]
 		var heights := [110.0, 160.0, 80.0]
@@ -544,7 +611,8 @@ class HudCanvas extends Control:
 				draw_colored_polygon(pts, Color(col.lightened(0.2), rise))
 				if idx == 0:
 					draw_circle(top, 34.0 + 3.0 * sin(hud._t * 4.0), Color(KeepHud.GOLD, 0.18 * rise))
-				_text(str(row[1]), Vector2(x - 20, top.y - 32), 18, Color(1, 1, 1, rise), false, HORIZONTAL_ALIGNMENT_CENTER, bw + 40)
+				var you: bool = k.solo_id() != 0 and int(row[0]) == k.solo_id()
+				_text("YOU" if you else str(row[1]), Vector2(x - 20, top.y - 32), 22 if you else 18, Color(KeepHud.GOLD if you else Color.WHITE, rise), you, HORIZONTAL_ALIGNMENT_CENTER, bw + 40)
 		# Table.
 		var tx := sz.x * 0.5 - 300
 		var ty := base_y + 40.0
@@ -562,7 +630,8 @@ class HudCanvas extends Control:
 			if mine:
 				draw_rect(Rect2(tx - 10, y - 21, 620, 28), Color(col, 0.18))
 			draw_circle(Vector2(tx + 10, y - 7), 7.0, col)
-			_text("%d.  %s%s" % [i + 1, str(row[1]), "  (bot)" if bool(row[3]) else ""], Vector2(tx + 28, y), 17, Color.WHITE)
+			var nm: String = "YOU" if k.solo_id() != 0 and int(row[0]) == k.solo_id() else str(row[1])
+			_text("%d.  %s%s" % [i + 1, nm, "  (bot)" if bool(row[3]) else ""], Vector2(tx + 28, y), 17, Color.WHITE)
 			_text(str(row[4]), Vector2(tx + 300, y), 17, KeepHud.GOLD, true, HORIZONTAL_ALIGNMENT_CENTER, 90)
 			_text(str(row[5]), Vector2(tx + 390, y), 17, UiTheme.TEXT, false, HORIZONTAL_ALIGNMENT_CENTER, 110)
 			_text(str(row[6]), Vector2(tx + 500, y), 17, UiTheme.TEXT, false, HORIZONTAL_ALIGNMENT_CENTER, 90)
