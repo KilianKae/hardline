@@ -32,6 +32,10 @@ var _death_head: Label
 var _death_name: Label
 var _death_icon: TextureRect
 var _death_weapon: Label
+var _death_left: Label
+## The death card says SO CLOSE when the killer had this much health and
+## armor left, or less.
+const DEATH_CLOSE := 25
 var _death_bar: ProgressBar
 var _death_timer_label: Label
 var _death_timer := 0.0
@@ -89,6 +93,7 @@ func _ready() -> void:
 	_play.add_child(_powerups)
 	gunfire = GunfireIndicator.new()
 	gunfire.arena = arena
+	gunfire.blockers = panel_rects
 	_play.add_child(gunfire)
 	_build_death()
 	_reload_bar = _bar(UiTheme.ACCENT_2, 46)
@@ -113,6 +118,20 @@ func _ready() -> void:
 	_build_pause()
 	_crosshair = Crosshair.new()
 	_root.add_child(_crosshair)
+
+## Global rects of the panels at the screen's edges (vitals, weapons, the
+## clock, the mode column, power-up timers, the kill feed): the gunfire
+## chevrons stop at their edges.
+func panel_rects() -> Array[Rect2]:
+	var out: Array[Rect2] = []
+	for c: Control in [_vitals, _weapons, _clock_pill]:
+		if c.is_visible_in_tree():
+			out.append(c.get_global_rect())
+	if _feed.get_child_count() > 0:
+		out.append(_feed.get_global_rect())
+	out.append_array(_mode_hud.panel_rects())
+	out.append_array(_powerups.panel_rects())
+	return out
 
 func blocks_input() -> bool:
 	return _pause_open
@@ -261,6 +280,10 @@ func _build_death() -> void:
 	_death_weapon = UiTheme.bold("", 14, UiTheme.ACCENT_2)
 	weapon_row.add_child(_death_weapon)
 	v.add_child(weapon_row)
+	# How close it was: the killer's health and armor at the kill.
+	_death_left = UiTheme.bold("", 13, UiTheme.MUTED)
+	_death_left.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(_death_left)
 	var gap := Control.new()
 	gap.custom_minimum_size.y = 6
 	v.add_child(gap)
@@ -558,9 +581,26 @@ func show_death(killer: Player, weapon: int) -> void:
 		_death_head.text = "FRAGGED BY"
 		_death_name.text = killer.player_name.to_upper()
 		_death_name.add_theme_color_override("font_color", killer.color.lerp(Color.WHITE, 0.2))
+	_set_death_left(killer)
 	_death.reset_size()
 	_death.modulate.a = 0.0
 	_death.create_tween().tween_property(_death, "modulate:a", 1.0, 0.25).set_delay(0.15)
+
+## "23 HP left" under the weapon (with armor), "SO CLOSE" when the killer
+## was nearly done; hidden for a suicide or a killer out of sight.
+func _set_death_left(killer: Player) -> void:
+	var me: Player = arena.get("local_player")
+	_death_left.visible = killer != null and killer != me and killer.alive and not killer.host_hidden
+	if not _death_left.visible:
+		return
+	var text := "%d HP left" % killer.hp
+	if killer.armor > 0:
+		text += " + %d armor" % killer.armor
+	var close := killer.hp + killer.armor <= DEATH_CLOSE
+	if close:
+		text = "SO CLOSE · " + text
+	_death_left.text = text
+	_death_left.add_theme_color_override("font_color", UiTheme.ACCENT if close else UiTheme.MUTED)
 
 func hide_death() -> void:
 	_death.visible = false
@@ -668,6 +708,8 @@ func _process(delta: float) -> void:
 	var final := bool(arena.get("loop").call("in_final_minute"))
 	_timer_label.add_theme_color_override("font_color", UiTheme.ACCENT if t < 30.0 else (MatchLoop.FINAL_COLOR if final else UiTheme.TEXT))
 	_goal_label.text = _mode_hud.goal_text()
+	var ot := _mode_hud.in_overtime()
+	_goal_label.add_theme_color_override("font_color", ModeView.GOLD if ot else Color("#b4bccb"))
 	var ping := Net.ping_ms()
 	_net_label.text = "%s · %s · %d players" % [Net.kind_label, "HOST" if Net.is_host() else ("%d ms" % ping if ping >= 0 else "…"),
 		(arena.get("players") as Dictionary).size()]

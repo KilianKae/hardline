@@ -30,6 +30,10 @@ func uses_crown() -> bool:
 func goal_reached() -> bool:
 	return team_score[RED] >= server.frag_limit or team_score[BLUE] >= server.frag_limit
 
+## Overtime when the teams are level (above zero) as the clock runs out.
+func tied_at_top() -> bool:
+	return team_score[RED] == team_score[BLUE] and team_score[RED] > 0
+
 func on_join(rec: MatchServer.Rec) -> void:
 	super(rec)
 	_joins += 1

@@ -251,7 +251,7 @@ func _build_left() -> Control:
 	_cancel.visible = false
 	status_row.add_child(_cancel)
 	col.add_child(status_row)
-	var back := _nav("◂  HARDLINE  (SHOOTER)", _switch_to_shooter)
+	var back := _nav("◂  ALL GAMES", _switch_to_shooter)
 	back.add_theme_color_override("font_color", UiTheme.ACCENT)
 	col.add_child(back)
 	col.add_child(_nav("QUIT", func() -> void: Audio.quit_game()))
@@ -510,9 +510,9 @@ func _go_to_game() -> void:
 	get_tree().change_scene_to_file.call_deferred(TILT if game == "tilt" else (RACE if game == "race" else ARENA))
 
 func _switch_to_shooter() -> void:
-	Settings.last_game = "shooter"
+	# "◂ ALL GAMES": the start screen, which focuses this game's card.
 	Settings.save()
-	get_tree().change_scene_to_file.call_deferred(SHOOTER_MENU)
+	get_tree().change_scene_to_file.call_deferred(Games.START)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel") and Net.active():

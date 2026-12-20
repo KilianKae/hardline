@@ -2,7 +2,9 @@ extends Control
 ## Tiltline's start screen card picture: a real generated board (a new one
 ## every few stars, each style in its own enamel), seen through a window
 ## that follows the ball as the rod carries it, tilting, to the lit star.
-## Same interface as GamePreview: setup(game), `hot`.
+## Same interface as GamePreview: setup(game), `hot`; as GamePreview's
+## child it reads `hot` from its parent. Boards build on a worker thread
+## (TiltBoard.prefetch), so opening the start screen never waits on one.
 
 const ENAMEL := [Color("#0c1a40"), Color("#0a3a40"), Color("#2a1650"), Color("#0e3a24"), Color("#4a1426"), Color("#262c3a")]
 const LIT := Color(1.0, 0.78, 0.3)
@@ -23,6 +25,7 @@ var _sinking := 0.0
 var _view_y := 0.0
 ## Height of board in the window (m): enough for the ball and its star.
 var _view_h := 0.2
+var _waiting := false
 
 func setup(g: Dictionary) -> void:
 	game = g
@@ -35,8 +38,17 @@ func _ready() -> void:
 
 func _new_board() -> void:
 	_seed += 1
-	_board = TiltBoard.make(_seed, 1 + _seed % 6)
+	TiltBoard.prefetch(_seed, 1 + _seed % 6)
 	TiltBoard.prefetch(_seed + 1, 1 + (_seed + 1) % 6)
+	_waiting = true
+
+## Takes the next board once its worker has built it (the old one stays up).
+func _take_board() -> void:
+	var b := TiltBoard.peek(_seed, 1 + _seed % 6)
+	if b == null:
+		return
+	_board = b
+	_waiting = false
 	_star = 1
 	_plan()
 
@@ -47,7 +59,14 @@ func _plan() -> void:
 	_sinking = 0.0
 
 func _process(delta: float) -> void:
-	if not is_visible_in_tree() or _board == null:
+	if not is_visible_in_tree():
+		return
+	var parent := get_parent()
+	if parent != null and parent.get("hot") != null:
+		hot = bool(parent.get("hot"))
+	if _waiting:
+		_take_board()
+	if _board == null or _waiting:
 		return
 	var dt := delta * (1.6 if hot else 1.0)
 	_t += dt

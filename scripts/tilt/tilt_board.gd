@@ -89,9 +89,8 @@ static func make(board_seed: int, board_number: int, generator := GEN) -> TiltBo
 	var b: TiltBoard = _cache.get(key)
 	var task: int = _tasks.get(key, -1)
 	_mutex.unlock()
-	if b != null:
-		return b
 	if task >= 0:
+		# Every pool task is waited for once (a finished one returns at once).
 		WorkerThreadPool.wait_for_task_completion(task)
 		_mutex.lock()
 		_tasks.erase(key)
@@ -116,6 +115,23 @@ static func prefetch(board_seed: int, board_number: int, generator := GEN) -> vo
 	_mutex.lock()
 	_tasks[key] = id
 	_mutex.unlock()
+
+## The board if it is ready (cached, or a prefetch has finished), else null:
+## never waits, so a menu picture can ask every frame.
+static func peek(board_seed: int, board_number: int, generator := GEN) -> TiltBoard:
+	var key := _key(board_seed, board_number, generator)
+	_mutex.lock()
+	var task: int = _tasks.get(key, -1)
+	var done := task < 0 or WorkerThreadPool.is_task_completed(task)
+	_mutex.unlock()
+	if not done:
+		return null
+	if task < 0:
+		_mutex.lock()
+		var b: TiltBoard = _cache.get(key)
+		_mutex.unlock()
+		return b
+	return make(board_seed, board_number, generator)
 
 ## A new board, never from the cache (tests build twice to compare).
 static func build(board_seed: int, board_number: int, generator := GEN) -> TiltBoard:

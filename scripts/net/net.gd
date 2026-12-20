@@ -83,6 +83,10 @@ func _ready() -> void:
 	var steam := SteamTransport.api()
 	if steam != null and steam.has_signal("join_requested"):
 		steam.connect("join_requested", _on_steam_join_requested)
+	# "Join game" on a friend's name while we run: Steam sends their rich
+	# presence `connect` string ("+connect_lobby <id>") here instead.
+	if steam != null and steam.has_signal("join_game_requested"):
+		steam.connect("join_game_requested", _on_steam_join_game_requested)
 	party = PartyScript.new()
 	party.name = "Party"
 	add_child(party)
@@ -116,7 +120,11 @@ func host_lan(port: int) -> Error:
 	session_started.emit()
 	return OK
 
+## Joining from a game's menu while that menu is the party host's CHANGE
+## SETUP is refused (it would end the party for everyone): END PARTY first.
 func join_lan(address: String, port: int) -> Error:
+	if party.call("blocks_join"):
+		return ERR_BUSY
 	leave()
 	var t := EnetTransport.new()
 	var err := t.join(address, port)
@@ -140,6 +148,8 @@ func host_steam() -> Error:
 	return t.host()
 
 func join_steam(lobby: int) -> Error:
+	if party.call("blocks_join"):
+		return ERR_BUSY
 	leave()
 	var t := SteamTransport.new()
 	if t.steam == null:
@@ -192,11 +202,14 @@ func _on_lobby_ready(lobby: int) -> void:
 	local_id = int(transport.get("local_id"))
 	host_id = local_id
 	steam_lobby_ready.emit(lobby)
-	session_started.emit()
+	# A party's own lobby is not a game start (a menu the host opened for its
+	# setup listens to session_started and would leave without the party).
+	if not party.get("hosting"):
+		session_started.emit()
 
 ## Ends the session from this side (tells the others first).
 func leave() -> void:
-	if role == Role.NONE:
+	if role == Role.NONE or party.call("blocks_leave"):
 		return
 	var bye := Proto.encode([Proto.BYE])
 	if role == Role.HOST:
@@ -417,6 +430,13 @@ func _drop_bad_peer(id: int) -> void:
 		kick(id)
 	elif _awaiting.has(id):
 		refuse(id, "Invalid data")
+
+func _on_steam_join_game_requested(_friend: int, connect_string: String) -> void:
+	var words := connect_string.split(" ", false)
+	for i in range(words.size() - 1):
+		if words[i] == "+connect_lobby" and words[i + 1].is_valid_int():
+			_on_steam_join_requested(words[i + 1].to_int(), _friend)
+			return
 
 func _on_steam_join_requested(lobby: int, _friend: int) -> void:
 	# Accepting a friend's invite in the overlay: leave whatever we are in

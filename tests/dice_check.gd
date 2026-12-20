@@ -44,8 +44,12 @@ func _ready() -> void:
 	DiceConfig.ensure()
 	DiceConfig.warmup = 0.0
 	DiceConfig.speed = 1.0
+	if "--balance" in OS.get_cmdline_user_args():
+		_balance()
+		get_tree().quit(0)
+		return
 	# A section a script error cuts short never counts itself done.
-	for section: Callable in [_rules, _timeline, _matches, _forged, _skill, _takeover]:
+	for section: Callable in [_rules, _timeline, _matches, _forged, _skill, _takeover, _round2]:
 		var before := _sections
 		section.call()
 		_check(_sections == before + 1, "section %s ran to the end" % section.get_method())
@@ -114,7 +118,9 @@ func _play(n: int, skills: Array, wild: bool, exact: bool, start: int, seed_valu
 	var brains := {}
 	var i := 0
 	for id: int in srv.seats:
-		brains[id] = DiceBot.new(int(skills[i % skills.size()]), seed_value * 31 + id)
+		var sk := int(skills[i % skills.size()])
+		# 10-12: a model of a person (newcomer, casual, sharp), not a bot.
+		brains[id] = DiceHuman.Brain.new(sk - 10, seed_value * 31 + id) if sk >= 10 else DiceBot.new(sk, seed_value * 31 + id)
 		i += 1
 	var mine := {}  # id -> its dice, as the host told it
 	var seen := 0
@@ -173,9 +179,9 @@ func _play(n: int, skills: Array, wild: bool, exact: bool, start: int, seed_valu
 				srv.bid(other, srv.round_no, srv.total_dice(), 6)
 				if srv.history.size() != before:
 					stats.out_of_turn += 1
-			var b: DiceBot = brains[id]
+			var b: RefCounted = brains[id]
 			var dmine: PackedInt32Array = mine.get(id, PackedInt32Array())
-			var dec := b.decide(id, dmine, srv.total_dice(), srv.bid_q, srv.bid_f, srv.history, srv.wild(), bool(srv.rules.exact))
+			var dec: Dictionary = b.call("decide", id, dmine, srv.total_dice(), srv.bid_q, srv.bid_f, srv.history, srv.wild(), bool(srv.rules.exact))
 			var ok := false
 			match str(dec.kind):
 				"bid": ok = srv.bid(id, srv.round_no, int(dec.q), int(dec.f))
@@ -188,8 +194,11 @@ func _play(n: int, skills: Array, wild: bool, exact: bool, start: int, seed_valu
 				stats.bot_illegal = int(stats.get("bot_illegal", 0)) + 1
 		if srv.phase == DiceServer.Phase.RESULTS and not srv.results.is_empty():
 			var w: int = int(srv.results[0][0])
-			var sk: int = (brains[w] as DiceBot).skill if brains.has(w) else -1
+			var sk: int = int(brains[w].get("skill")) if brains.has(w) else -1
 			stats.wins[sk] = int(stats.wins.get(sk, 0)) + 1
+			for row: Array in srv.results:
+				if brains.has(int(row[0])) and int(brains[int(row[0])].get("skill")) >= 10:
+					stats.places = stats.get("places", []) + [int(row[4])]
 			stats.winner_dice = int(srv.results[0][9])
 			srv.results = []
 	stats.steps = steps
@@ -324,3 +333,99 @@ func _takeover() -> void:
 	srv2.remove_player(60)
 	_check(srv2.phase == DiceServer.Phase.WAIT and not srv2.players.has(60) and srv2.seats.size() == n2, "leaving the waiting table: a bot sits back down")
 	_sections += 1
+
+## Round-2 rules and fixes: SPOT ON at full dice, auto dice, refilling bots,
+## joining during the podium.
+func _round2() -> void:
+	DiceConfig.bots = 3
+	DiceConfig.wild = false
+	DiceConfig.exact = true
+	DiceConfig.start_dice = 0
+	for full in [true, false]:
+		var net := FakeNet.new()
+		var srv := DiceServer.new(null, 777 if full else 778, net)
+		srv.add_local(1, "Host")
+		while srv.phase != DiceServer.Phase.BID:
+			srv.tick(0.1)
+		_check(int(srv.rules.start) == 5, "auto dice: 5 each at a table of 4")
+		var t := srv.turn
+		var other := srv._next_after(t)
+		var all := PackedInt32Array()
+		for id: int in srv.seats:
+			all.append_array((srv.players[id] as DiceServer.Rec).dice)
+		var best_f := 2
+		for f in range(2, 7):
+			if DiceRules.count_in(all, f, false) > DiceRules.count_in(all, best_f, false):
+				best_f = f
+		var n := DiceRules.count_in(all, best_f, false)
+		_check(srv.bid(t, srv.round_no, n, best_f), "a bid that is dead right")
+		var caller: DiceServer.Rec = srv.players[other]
+		var bidder: DiceServer.Rec = srv.players[t]
+		if not full:
+			caller.count -= 1
+		var c0 := caller.count
+		var b0 := bidder.count
+		_check(srv.call_bid(other, srv.round_no, DiceRules.Call.EXACT), "SPOT ON called")
+		if full:
+			_check(caller.count == c0 and bidder.count == b0 - 1 and int(srv.last_reveal.loser) == t, "spot on at full dice: the bidder pays a die")
+		else:
+			_check(caller.count == c0 + 1 and bidder.count == b0 and int(srv.last_reveal.change) == 1, "spot on below full: a die back")
+	# Auto dice at a big table.
+	DiceConfig.bots = 7
+	var net2 := FakeNet.new()
+	var big := DiceServer.new(null, 779, net2)
+	big.add_local(1, "Host")
+	while big.phase != DiceServer.Phase.BID:
+		big.tick(0.1)
+	_check(big.seats.size() == 8 and int(big.rules.start) == 4, "auto dice: 4 each at a table of 8")
+	_check(DiceConfig.dice_for(6) == 5 and DiceConfig.dice_for(7) == 4, "auto dice by table size")
+	DiceConfig.start_dice = 3
+	_check(DiceConfig.dice_for(8) == 3, "a chosen dice count wins over auto")
+	DiceConfig.start_dice = 0
+	# A joiner who took a bot's seat and leaves the waiting table: one bot back, not two.
+	DiceConfig.bots = 3
+	DiceConfig.warmup = 100.0
+	var net3 := FakeNet.new()
+	var w := DiceServer.new(null, 780, net3)
+	w.add_local(1, "Host")
+	w.handle(51, [Proto.HELLO, Proto.PROTOCOL, "A"])
+	w.handle(52, [Proto.HELLO, Proto.PROTOCOL, "B"])
+	_check(w.players.size() == 4, "joiners take bot seats in the warm-up")
+	w.remove_player(51)
+	_check(w.players.size() == 4 and w.seats.size() == 4, "a leaver's seat goes back to one bot")
+	# Joining during the podium: watch, then sit down at the rematch.
+	w.phase = DiceServer.Phase.RESULTS
+	w.handle(53, [Proto.HELLO, Proto.PROTOCOL, "Late"])
+	_check(w.players.has(53) and not w.seats.has(53), "a joiner at the podium watches")
+	w._rematch()
+	_check(w.seats.has(53) and w.seats.size() <= DiceServer.MAX_PLAYERS, "and sits down for the rematch")
+	# The table is the host's seat plus the bots asked for (3); a joiner who
+	# sat on top of that and leaves at the podium leaves it at that size,
+	# one who took a bot's seat gets a bot back.
+	w.phase = DiceServer.Phase.RESULTS
+	w.remove_player(53)
+	w.remove_player(52)
+	w._rematch()
+	_check(w.seats.size() == 4, "players who leave at the podium get bots in their seats for the rematch (%d of 4)" % w.seats.size())
+	DiceConfig.warmup = -1.0
+	_sections += 1
+
+## Balance (tests/dice_balance_test.gd): a model of a person (newcomer,
+## casual, sharp) against 4 bots of each skill, many matches; prints the
+## person's average place (3.0 is fair at a table of 5) and win rate.
+func _balance() -> void:
+	var games := 80
+	for h in range(3):
+		var line := "[dice-balance] %-8s" % ["newcomer", "casual", "sharp"][h]
+		for k in range(3):
+			var places: Array = []
+			for g in range(games):
+				var st := _play(5, [10 + h, k, k, k, k], false, true, 0, 20000 + h * 1000 + k * 100 + g)
+				places.append_array(st.get("places", []))
+			var sum := 0.0
+			var wins := 0
+			for p: int in places:
+				sum += p
+				wins += 1 if p == 1 else 0
+			line += "  vs %s: place %.2f, wins %2.0f%%" % [["easy", "normal", "hard"][k], sum / maxf(1.0, places.size()), 100.0 * wins / maxf(1.0, places.size())]
+		print(line)

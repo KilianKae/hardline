@@ -16,11 +16,11 @@ enum Skill { EASY, NORMAL, HARD }
 const NAMES := ["Rosa", "Old Tam", "Mags", "Dutch", "Inez", "Bram", "Lou", "Vic", "Juno", "Pike",
 	"Hettie", "Sal", "Cobb", "Nell", "Amos", "Wren"]
 ## How much one rival's bid on a face is worth, in dice (normal, hard).
-const READ := [0.0, 0.2, 0.45]
-const NOISE := [0.32, 0.04, 0.0]
+const READ := [0.0, 0.1, 0.45]
+const NOISE := [0.32, 0.1, 0.0]
 const BLUFF := [0.24, 0.16, 0.2]
 ## Extra will to call liar (easy bots call wildly either way).
-const CALL_BIAS := [0.0, 0.02, 0.04]
+const CALL_BIAS := [0.0, 0.0, 0.04]
 
 var skill := Skill.NORMAL
 var rng := RandomNumberGenerator.new()
