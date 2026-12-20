@@ -11,6 +11,7 @@ extends SceneTree
 const HUB := "res://scenes/games_hub.tscn"
 const LIMIT := 15.0
 
+var _quitting := false
 var _t0 := 0.0
 var _stage := 0
 var _marks := {}
@@ -30,11 +31,13 @@ func _mark(what: String) -> void:
 var _dbg := 0.0
 
 func _process(dt: float) -> bool:
+	if _quitting:
+		return false
 	_dbg += dt
 	if _dbg > 45.0:
 		print("[stack-first30] FAIL: stuck at stage %d (%s)" % [_stage, current_scene.scene_file_path if current_scene != null else "no scene"])
-		quit(1)
-		return true
+		_quit(1)
+		return false
 	var sc := current_scene
 	if sc == null:
 		return false
@@ -73,6 +76,16 @@ func _process(dt: float) -> bool:
 				_mark("first block landed")
 				var ok: bool = float(_marks["first block landed"]) <= LIMIT
 				print("[stack-first30] %s: card to first landing %.1f s (limit %.0f s), round starts after the warm-up" % ["PASS" if ok else "FAIL", _marks["first block landed"], LIMIT])
-				quit(0 if ok else 1)
-				return true
+				_quit(0 if ok else 1)
+				return false
 	return false
+
+
+## Lets the mixer release every stream first (a fast fixed-fps run leaks
+## playbacks otherwise), then quits.
+func _quit(code := 0) -> void:
+	_quitting = true
+	var a := root.get_node_or_null("Audio")
+	if a != null:
+		await a.release_all()
+	quit(code)

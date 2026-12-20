@@ -273,3 +273,27 @@ Done (cut short by the usage limit):
 - Hexes against hard bots: they send their first hexes 4 s into the build (wait 0.3-1.2 s), so a race opens with a burst of 3.
 - Finding, not fixed: **an idle player sometimes beats easy bots in a race.** With no input, each piece lands dead centre, and the narrow tower can reach the ribbon quickly. Over 6 idle-vs-3-easy rounds the idle player won 3: two windowed seed-8 rounds (33.5 s, 50.5 s) and 1 of 4 headless seeds. Easy bots build wide and low (median finish 98 s). This predates round 4. Possible knobs: easy bots' REACT/plan width, or a slight random sideways nudge for an idle spawn.
 - The fast-run audio leak is left to the parent session (shared Audio code).
+
+## Round 4 follow-up: idle must not beat easy bots; test exits (main 70c7850)
+
+**Idle vs easy bots.** There's a new `idle` profile in `stack_feel_test`: a player who never presses a key. Each run also counts, per profile, how often that player beats the easy bot dealt the same blocks. In a race that means reaching the ribbon first; in survival, outlasting it.
+
+| Race, head to head with one easy bot | idle beats easy | novice beats easy | easy median finish | novice lined up in time (first 60 s / after) |
+|---|---|---|---|---|
+| Before (main) | 6/16 | 4/16 | 89.7 s | 93% / 88% (round 3) |
+| Nudge 0.5-1 cell only | 2/16 | 5/16 | 98.9 s | |
+| + easy bots taller (height weight 0.7) and narrower | 1/16 | 2/16 | 89.6 s | |
+| Height weight 0.85 + narrow 0.25 | 2/24, 3/24 (two seed sets) | 10/24, 7/24 | 95-100 s | |
+| Nudge 0.5-2.5 cells + narrow 0.25 | 3/40, 4/40 | 17/40, 11/40 | 86-99 s | 81% / 79% |
+| **Shipped:** nudge 0.5-1.5 cells, race only; easy narrow 0.25; easy race reaction 0.4 s | **3/40, 4/40** | **16/40, 8/40** | 89-101 s | 85% / 83% |
+
+- **Real games** (idle human against 3 easy bots, race rounds, hexes on, 8 seeds): idle won 2 rounds of 34 (6%). Before, it won 4 of the 10 rounds I logged.
+- **Survival is untouched.** The nudge and the easy-bot changes are race only. The round 3 survival numbers come out identical (easy 117.6 s alive, novice 85.6 s). An easy reaction of 0.4 s in survival had left easy bots dying before an idle tower (idle beat easy 3/12).
+- **Not monotonic.** Always nudging 1.5-2 cells let the idle tower stack two side columns: idle won 10/40. Wider random offsets are what break it up.
+- **Taller didn't work.** Building easy bots taller (height weight 0.7-0.85) made them too quick for the novice (about 2 races in 10), so only the narrowing stayed.
+- **Cost to newcomers.** In a race the novice now lines up in time 85% of the time early (93% before), because every piece needs a move.
+- **Noise.** The head-to-head numbers swing ±3/40 between identical settings, because all towers share one physics world. The feel test fails if idle beats easy in more than 15% of runs (`IDLE_WIN_MAX`).
+- **sim test:** a new check that race spawns are nudged 0.5-1.5 cells either way, the same for the same deal. The landing check spawns centred.
+
+**Test exits.** `stack_feel_test`, `stack_sim_test`, `stack_first30_test` and `stack_look` quit through `_quit()`, which awaits `Audio.release_all()`. Per-frame callbacks stop while that runs; first30 no longer returns true from `_process`, which would quit at once. The sim test also frees its host `Node`. Fast fixed-fps runs of all four now end with no leaked instance and no resource still in use.
+

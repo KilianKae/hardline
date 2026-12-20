@@ -2,6 +2,7 @@ extends SceneTree
 ## Teeterline's towers and look without the network: bots build side by
 ## side, screenshots at the given times.
 ##   $GODOT --path . -s res://tests/stack_look.gd -- --n=3 --mode=race --shot=test-output/stack_look.png --times=20,40
+var _quitting := false
 var vp: SubViewport
 var towers: Array = []
 var bots: Array = []
@@ -53,6 +54,8 @@ func _initialize() -> void:
 	process_frame.connect(_frame)
 
 func _tick() -> void:
+	if _quitting:
+		return
 	var dt := 1.0 / Engine.physics_ticks_per_second
 	t += dt
 	for i in range(towers.size()):
@@ -74,6 +77,8 @@ func _tick() -> void:
 		tw.events.clear()
 
 func _frame() -> void:
+	if _quitting:
+		return
 	var sz := root.get_visible_rect().size
 	var w := sz.x / views.size()
 	for i in range(views.size()):
@@ -97,4 +102,14 @@ func _frame() -> void:
 			print("  T%d height %.2f placed %d falls %d" % [i, tw.height, tw.placed, tw.falls])
 		taken += 1
 		if taken >= shots.size():
-			quit()
+			_quit()
+
+
+## Lets the mixer release every stream first (a fast fixed-fps run leaks
+## playbacks otherwise), then quits.
+func _quit(code := 0) -> void:
+	_quitting = true
+	var a := root.get_node_or_null("Audio")
+	if a != null:
+		await a.release_all()
+	quit(code)

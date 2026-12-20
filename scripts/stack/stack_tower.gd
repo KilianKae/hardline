@@ -30,6 +30,15 @@ const RELEASE_MAX := 3.0
 const NEXT_DELAY := 0.4
 const SPAWN_GAP := 6.5
 const SPAWN_MIN := 6.5
+## Each piece spawns 1-5 half-cell STEPs (0.5-2.5 cells) off centre, left
+## or right, picked from the deal's seed so towers dealt the same blocks get
+## the same nudges. A piece nobody touches doesn't land dead centre, so doing
+## nothing no longer stacks a column that beats easy bots: idle beat the easy
+## bot dealt the same blocks in 6/16 races before, 3/40 after (stack_feel
+## --profiles=idle). Smaller or fixed nudges did worse: 1-2 steps left idle
+## at 10-12%, and always 3-4 steps let it stack two columns (10/40).
+## (A static var so the feel test can try others.)
+static var spawn_nudge := [1, 2, 3]
 const STEP := 0.5
 ## How far from the centre the piece in play may go.
 const REACH := 7.0
@@ -262,11 +271,18 @@ func _spawn() -> void:
 	body.freeze = true
 	body.collision_layer = 0
 	var y := maxf(height + SPAWN_GAP, SPAWN_MIN)
-	body.position = _px(Vector2(0.0 if p.kind != StackPieces.Kind.BAR else 0.0, y))
+	body.position = _px(Vector2(spawn_x(tower_seed, p.n) if mode == "race" else 0.0, y))
 	add_child(body)
 	p.body = body
 	active = p
 	events.append(["spawn", p.n, p.kind, p.flags])
+
+## Where piece n of the deal from `seed` spawns across (cells).
+static func spawn_x(seed: int, n: int) -> float:
+	var r := RandomNumberGenerator.new()
+	r.seed = hash([seed, n, "nudge"])
+	var steps: int = spawn_nudge[r.randi() % spawn_nudge.size()]
+	return steps * STEP * (1.0 if r.randi() % 2 == 0 else -1.0)
 
 func _control(dt: float) -> void:
 	var b := active.body

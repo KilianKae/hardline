@@ -1476,7 +1476,14 @@ HOST LAN GAME / HOST STEAM LOBBY), COUCH PARTY, JOIN GAME, HOW TO PLAY, your rec
   They favour low, flat, well-supported placements and keep the whole tower's centre of mass over
   the plinth. A shape cast checks the best spots, so no block snags on a neighbour's edge.
   Each bot has a little scoring noise of its own, so towers dealt the same blocks still differ.
-  In race, hard bots finish in about 40-55 s, normal in 50-75 s and easy in 70-90 s.
+  In a race, easy bots build narrower (`race_narrow`) and look every 0.4 s like a newcomer
+  (`race_react`; 0.2 s in survival). Hard bots finish in about 50 s, normal in about 65 s and
+  easy in 90-100 s, close to the novice model's 100-114 s.
+- **Race spawns are nudged:** each piece appears 0.5-1.5 cells off centre, left or right
+  (`StackTower.spawn_nudge`), the same for everyone dealt the same blocks. A player who never
+  touches a key no longer stacks a column that beats easy bots. Head to head with one easy bot
+  dealt the same blocks, an idle player won 7 of 80 races (before: 6 of 16), and the novice
+  model 24 of 80 (before: 4 of 16). Against three easy bots with hexes, idle won 2 rounds of 34.
 - **Couch party:** 2-4 builders in a split screen, each with a big pane, next-piece box and hex
   meter. Rivals show as small panes on the right.
 - **Flow:** a warm-up (3 s alone, 12 s when others can join) with a practice tower that keeps
@@ -1508,7 +1515,7 @@ to simulate as fast as the machine can (30 s of play in about 1.5 s, and determi
 
 ```sh
 $GODOT --headless --path . -s res://tests/stack_sim_test.gd    # geometry, deal, host checks, landing, loss, clean, hexes, bot races and survival; exit 1 on failure
-$GODOT --headless --fixed-fps 60 --frame-delay 0 --path . -s res://tests/stack_feel_test.gd -- --mode=race --runs=6   # model people (novice/casual/expert) on real key events next to the 3 bots; --mode=survival, --profiles=, --log; exit 1 if experts can't finish or casuals die well before easy bots
+$GODOT --headless --fixed-fps 60 --frame-delay 0 --path . -s res://tests/stack_feel_test.gd -- --mode=race --runs=6   # model people (novice/casual/expert) on real key events next to the 3 bots; --mode=survival, --profiles=, --log; exit 1 if experts can't finish, casuals die well before easy bots, or an idle player (--profiles=idle) beats easy bots in more than 15% of runs
 $GODOT --headless --path . -s res://tests/stack_first30_test.gd -- --drop   # start-screen card → menu → PLAY → first block landing, real time; exit 1 over 15 s (leave out --drop to let the block fall alone)
 $GODOT --headless --path . -- --stack --host --bot --stack-bots=5 --stack-warmup=2 --port=24961 --quit-after=75
 $GODOT --headless --path . -- --stack --host --bot --port=24960 --stack-bots=2 --stack-warmup=6 --quit-after=80 &

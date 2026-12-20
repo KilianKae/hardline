@@ -9,6 +9,7 @@ extends SceneTree
 ## and routing), and that bots build a sensible tower: few blocks lost, a
 ## race finished in time. Exit code 1 on any failure.
 
+var _quitting := false
 var failures: Array[String] = []
 var world: SubViewport
 var _steps: Array = []
@@ -35,7 +36,7 @@ func check(ok: bool, what: String) -> void:
 func _finish() -> void:
 	if failures.is_empty():
 		print("[stack-test] all passed")
-	quit(0 if failures.is_empty() else 1)
+	_quit(0 if failures.is_empty() else 1)
 
 # --- Pure checks --------------------------------------------------------------------
 
@@ -97,7 +98,8 @@ func _deal() -> void:
 
 func _server_checks() -> void:
 	var S: GDScript = load("res://scripts/stack/stack_server.gd")
-	var srv = S.new(Node.new())
+	var host_node := Node.new()
+	var srv = S.new(host_node)
 	var id := 5
 	srv._join(id, "Tester", false, true)
 	srv._join(6, "Rival", false, true)
@@ -171,11 +173,14 @@ func _server_checks() -> void:
 	srv.handle(6, [Proto.S_STATE, 4, tall, 16.0, 0])
 	srv.handle(6, [Proto.S_FINISH, 16.0])
 	check(rival.finished and rival.place == 1, "finish accepted after the hold")
+	host_node.free()
 	print("[stack-test] server checks done")
 
 # --- Physics checks (stepped) ------------------------------------------------------------
 
 func _tick() -> void:
+	if _quitting:
+		return
 	if _step_i >= _steps.size():
 		_finish()
 		return
@@ -189,6 +194,7 @@ func _tick() -> void:
 var _tw: StackTower
 var _bots: Array = []
 var _towers: Array = []
+var _nudge: Array = []
 
 func _fresh(mode := "race", slot := 0) -> StackTower:
 	var t := StackTower.new(slot)
@@ -206,6 +212,17 @@ func _drop_all(t: StackTower) -> void:
 ## Lands a block, which settles on the plinth.
 func _t_land(w: int) -> bool:
 	if w == 0:
+		# Race spawns are nudged off centre; untouched ones may slide off. Check
+		# the nudge, then land centred blocks.
+		var xs := {}
+		var ok := true
+		for n in range(60):
+			var x := StackTower.spawn_x(4242, n)
+			xs[signf(x)] = true
+			ok = ok and x != 0.0 and absf(x) <= 1.5 and x == StackTower.spawn_x(4242, n)
+		check(ok and xs.size() == 2, "race spawns nudged 0.5-1.5 cells either way, the same for the same deal")
+		_nudge = StackTower.spawn_nudge
+		StackTower.spawn_nudge = [0]
 		_tw = _fresh()
 		_tw.start()
 		return false
@@ -218,6 +235,7 @@ func _t_land(w: int) -> bool:
 	check(_tw.height > 0.9 and _tw.height < 10.0, "height after a few blocks (%.2f)" % _tw.height)
 	var p: StackTower.Piece = _tw.pieces[0]
 	check(p.body.position.y < 0.0 and p.body.position.y > -4.0 * StackTower.PX, "first block rests on the plinth (%s)" % str(p.body.position / StackTower.PX))
+	StackTower.spawn_nudge = _nudge
 	_tw.queue_free()
 	return true
 
@@ -406,3 +424,13 @@ func _t_bots_survival(w: int) -> bool:
 			alive += 1
 	check(alive >= 3, "most hard bots survive 45 s (%d of 6)" % alive)
 	return true
+
+
+## Lets the mixer release every stream first (a fast fixed-fps run leaks
+## playbacks otherwise), then quits.
+func _quit(code := 0) -> void:
+	_quitting = true
+	var a := root.get_node_or_null("Audio")
+	if a != null:
+		await a.release_all()
+	quit(code)
