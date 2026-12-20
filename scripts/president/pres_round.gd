@@ -10,8 +10,11 @@ extends RefCounted
 ## play leads anything. A player who empties their hand is out and takes the
 ## next finishing place; if they made the last play, the lead goes to the
 ## next player still in. The last player holding cards finishes last.
+##
+## Dethroned (optional, `crown`): if anyone but the reigning President goes
+## out first, the President drops their hand at once and finishes last.
 
-enum Ev { PLAY, PASS, CLEAR, OUT, LAST, LEAD }
+enum Ev { PLAY, PASS, CLEAR, OUT, LAST, LEAD, DETHRONE }
 
 var n := 0
 ## Seat -> sorted card ints.
@@ -32,6 +35,10 @@ var gone := PackedInt32Array()
 var trick_no := 0
 var plays := 0
 var over := false
+## The reigning President\'s seat (-1: no dethroning this round).
+var crown := -1
+## The dethroned seat, placed last when the round ends.
+var sunk := -1
 ## [kind, seat, cards, arg] since the last drain.
 var events: Array = []
 
@@ -78,6 +85,7 @@ func _reset() -> void:
 	trick_no = 1
 	plays = 0
 	over = false
+	sunk = -1
 	events.clear()
 	turn = holder_of_lowest()
 
@@ -181,6 +189,8 @@ func play(seat: int, cards: Array) -> bool:
 		out[seat] = true
 		finished.append(seat)
 		events.append([Ev.OUT, seat, [], finished.size()])
+		if finished.size() == 1 and crown >= 0 and crown != seat and not out[crown]:
+			_dethrone(crown)
 		if active_count() <= 1:
 			_finish_last()
 			return true
@@ -217,12 +227,25 @@ func _check_trick() -> void:
 		passed[i] = false
 	turn = leader
 
+## The President lost the race out: their cards go face up (counted as
+## gone) and they will finish last.
+func _dethrone(seat: int) -> void:
+	var dropped: Array = (hands[seat] as Array).duplicate()
+	for c in dropped:
+		gone[PresCards.rank(int(c))] += 1
+	(hands[seat] as Array).clear()
+	out[seat] = true
+	sunk = seat
+	events.append([Ev.DETHRONE, seat, dropped, 0])
+
 func _finish_last() -> void:
 	for i in range(n):
 		if not out[i]:
 			out[i] = true
 			finished.append(i)
 			events.append([Ev.LAST, i, (hands[i] as Array).duplicate(), finished.size()])
+	if sunk >= 0:
+		finished.append(sunk)
 	over = true
 	pile.clear()
 	lead_count = 0

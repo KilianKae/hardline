@@ -19,6 +19,7 @@ func _init() -> void:
 	_cards()
 	_trick()
 	_lead_after_out()
+	_dethrone()
 	_roles()
 	_bot_matches()
 	_skill_ladder()
@@ -83,6 +84,34 @@ func _lead_after_out() -> void:
 	_check(r.lead_count == 0 and r.turn == 1, "lead passes to the next player still in")
 	r.play(1, [c(5)])
 	_check(r.over and r.finished == [0, 1, 2], "the second to go out ends a three-seat round (got %s)" % str(r.finished))
+
+## The reigning President (seat 0) loses the race out to seat 1: dethroned
+## on the spot, cards counted as gone, placed last at the end.
+func _dethrone() -> void:
+	var r := PresRound.new(4)
+	r.set_hands([[c(0), c(9), c(10)], [c(1)], [c(2), c(6)], [c(3), c(7)]])
+	r.crown = 0
+	r.start_with(0)
+	r.drain_events()
+	r.play(0, [c(0)])
+	r.play(1, [c(1)])  # seat 1 goes out first
+	var kinds: Array = r.drain_events().map(func(e: Array) -> int: return int(e[0]))
+	_check(kinds.has(PresRound.Ev.DETHRONE), "the President is dethroned when someone else goes out first")
+	_check(r.out[0] and (r.hands[0] as Array).is_empty() and r.gone[9] == 1 and r.gone[10] == 1, "dethroned: hand dropped and counted as gone")
+	_check(r.turn == 2, "play goes on past the fallen President (turn %d)" % r.turn)
+	r.pass_turn(2)
+	r.pass_turn(3)
+	r.play(2, [c(2)])
+	r.play(3, [c(3)])
+	r.pass_turn(2)
+	r.play(3, [c(7)])
+	_check(r.over and r.finished == [1, 3, 2, 0], "the dethroned President finishes last (got %s)" % str(r.finished))
+	var keep := PresRound.new(3)
+	keep.set_hands([[c(0)], [c(1), c(5)], [c(2), c(6)]])
+	keep.crown = 0
+	keep.start_with(0)
+	keep.play(0, [c(0)])
+	_check(keep.out[0] and keep.finished == [0] and keep.sunk == -1, "a President who goes out first keeps the crown")
 
 func _roles() -> void:
 	_check(PresRound.roles(3) == [0, 2, 4], "3 seats: no vices")

@@ -318,6 +318,8 @@ func _build_custom() -> Control:
 	for i in range(3):
 		pace_opts.append("%s (%d s)" % [PresConfig.PACE_NAMES[i], int(PresConfig.PACE_SECONDS[i])])
 	v.add_child(_row("Turn timer", _stepper(pace_opts, PresConfig.pace, func(i: int) -> void: PresConfig.pace = i)))
+	v.add_child(_row("Dethroning", _stepper(["On: a beaten President falls to Scum", "Off (classic)"], 0 if PresConfig.dethrone else 1,
+		func(i: int) -> void: PresConfig.dethrone = i == 0)))
 	_port_edit = LineEdit.new()
 	_port_edit.text = str(Settings.port)
 	_port_edit.custom_minimum_size = Vector2(230, 40)
@@ -379,6 +381,7 @@ func _build_howto() -> Control:
 		"The leader plays one card, a pair, three or four of one rank. Each player in turn plays the same number of a HIGHER rank, or passes. When everyone else has passed, the pile clears and the last player to play leads again. Example: on a pair of 9s you need a pair of 10s or better; a single 2 beats any single.",
 		"First out is PRESIDENT, then VICE; the last two are VICE-SCUM and SCUM; everyone between is a CITIZEN. Points per round: 4, 3, 2, 1, 0.",
 		"Before each later round the Scum hands the President their two best cards and gets any two back; the Vices swap one. The Scum leads first.",
+		"DETHRONED: if anyone but the President goes out first, the President drops their cards on the spot and finishes last, as the next Scum. (CUSTOM GAME can turn this off.)",
 		"Turns are timed. With nothing that beats the pile you pass by yourself. Cards that can be played lift; the rest are greyed out. The strip under the pile lights every rank that beats it.",
 	]
 	for n: String in notes:

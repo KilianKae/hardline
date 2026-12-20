@@ -162,14 +162,34 @@ func event(kind: int, seat: int, cards: Array, arg: int) -> void:
 				callout("%s is out" % nm, _place(arg), col, 1.6, 30)
 				Audio.flat("pres_out", -5.0)
 			feed("%s went out %s" % [nm, _place(arg)], col)
+		PresRound.Ev.DETHRONE:
+			_fallen = seat
+			_mood(seat, -2, 6.0)
+			_callouts.clear()
+			var you: bool = seat == game.my_seat
+			callout("YOU'RE DETHRONED!" if you else "%s IS DETHRONED!" % nm.to_upper(),
+				"someone else went out first: %s down to SCUM" % ("your cards go, you fall" if you else "the President's cards go, they fall"), PresArt.ROLE_COLORS[4], 3.0, 44)
+			_bubbles[seat] = ["DETHRONED", _t]
+			feed("%s dethroned: drops %s" % ["You're" if you else nm + " is", PresCards.list_text(cards) if cards.size() <= 4 else "%d cards" % cards.size()], col)
+			Audio.flat("pres_slam", -1.0)
+			Audio.flat("pres_wahwah", -2.0)
+			_shake = 1.0
+			for i in range(cards.size()):
+				_fly([cards[i]], true, seat_pos(seat), pile_center() + Vector2(_rng.randf_range(-160, 160), _rng.randf_range(-50, 60)),
+					0.45, i * 0.05, 0.4, 0.55, Vector2.ZERO, 1.4, _rng.randf_range(-1.2, 1.2))
 		PresRound.Ev.LAST:
+			if _fallen >= 0:
+				# The dethroned President is the Scum; the last one holding cards is not.
+				feed("%s finishes %s" % ["You" if seat == game.my_seat else nm, _place(arg)], col)
+				return
 			_mood(seat, -2, 4.0)
-			callout("%s IS THE SCUM" % nm.to_upper(), "stuck with %s" % PresCards.list_text(cards) if not cards.is_empty() else "", PresArt.ROLE_COLORS[4], 2.6, 42)
+			_callouts.clear()  # the Scum headline has the stage to itself
+			callout("YOU'RE THE SCUM" if seat == game.my_seat else "%s IS THE SCUM" % nm.to_upper(), "stuck with %s" % PresCards.list_text(cards) if not cards.is_empty() else "", PresArt.ROLE_COLORS[4], 2.6, 42)
 			Audio.flat("pres_wahwah", -3.0)
 			if not cards.is_empty():
 				_fly(cards, true, seat_pos(seat), pile_center() + Vector2(0, -20), 0.5, 0.0, 1.0, 0.9, Vector2.ZERO, 1.6)
 		PresRound.Ev.LEAD:
-			feed("%s leads" % nm, col)
+			feed("You lead" if seat == game.my_seat else "%s leads" % nm, col)
 		PresServer.EV_TAX:
 			var two := false
 			for c in cards:
@@ -194,7 +214,11 @@ func event(kind: int, seat: int, cards: Array, arg: int) -> void:
 			Audio.flat("pres_buzz", -6.0)
 		PresServer.EV_AUTO:
 			_bubbles[seat] = ["can't beat", _t]
+			if seat == game.my_seat:
+				flash_hint("Nothing in your hand beats that: passed for you")
+				feed("You can't beat it: passed", Color(1, 1, 1, 0.55))
 		PresServer.EV_DEAL:
+			_fallen = -1
 			pile.clear()
 			_bubbles.clear()
 			_new_cards.clear()
@@ -254,6 +278,8 @@ func _on_play(seat: int, cards: Array, left: int) -> void:
 		Audio.flat("pres_alarm", -6.0)
 
 var _launched: Array = []
+## The seat dethroned this round (-1: none).
+var _fallen := -1
 var _launch_land := 0.0
 var _launch_off := Vector2.ZERO
 var _launch_rot := 0.0
@@ -381,6 +407,9 @@ func phase_changed(_old: int, now: int) -> void:
 func show_results(rows: Array) -> void:
 	_results = rows
 	_results_born = _t
+	pile.clear()
+	flyers.clear()
+	_callouts.clear()
 	var mine := not rows.is_empty() and int(rows[0][0]) == Net.local_id
 	Audio.flat("pres_match_win" if mine else "pres_round_end", -2.0)
 	if mine:
@@ -585,7 +614,7 @@ func _draw_pile() -> void:
 		var turn := int(game.table.get("turn", -1))
 		if turn >= 0:
 			var a := 0.35 + 0.15 * sin(_t * 3.0)
-			_text("%s leads" % ("You" if turn == game.my_seat else game.seat_name(turn)), pc + Vector2(-200, 8), 22, Color(1, 1, 1, a), true, HORIZONTAL_ALIGNMENT_CENTER, 400)
+			_text("You lead" if turn == game.my_seat else "%s leads" % game.seat_name(turn), pc + Vector2(-200, 8), 22, Color(1, 1, 1, a), true, HORIZONTAL_ALIGNMENT_CENTER, 400)
 	for i in range(pile.size()):
 		var e: Dictionary = pile[i]
 		if _t < float(e.land):
@@ -633,6 +662,8 @@ func _draw_plate(seat: int) -> void:
 	var info: Dictionary = game.info_at(seat)
 	var col: Color = game.seat_color(seat)
 	var role := int(info.get("role", -1))
+	if seat == _fallen and game.phase == PresServer.Phase.PLAY:
+		role = 4  # dethroned: the crown is already gone
 	var sz: PackedInt32Array = game.sizes()
 	var cards := sz[seat] if seat < sz.size() else 0
 	var fin: PackedInt32Array = game.table.get("finished", PackedInt32Array())
@@ -859,16 +890,20 @@ func _draw_controls() -> void:
 	if game.giving():
 		var need: int = game.gift_need()
 		var ok: bool = game.gift_pick.size() == need
-		_button("give", Rect2(x, size.y - 150, 186, 60), "GIVE %d" % need, "Y / G" if not pad else "Y", PresArt.GOLD, ok)
-		_hint_line("Pick %d card%s to give back (blue glow = just received)  ·  %s pick  ·  %s give" % [need, "" if need == 1 else "s", "A" if pad else "click / ENTER", "Y" if pad else "G"])
+		_button("give", Rect2(x, size.y - 150, 186, 60), "GIVE %d" % need, "A / Y" if pad else "ENTER / G", PresArt.GOLD, ok)
+		if ok and game.gift_cursor < 0:
+			_hint_line("Picked for you: %s gives them  ·  %s to change a pick  ·  blue glow = just received" % ["A" if pad else "ENTER", "D-pad ←/→" if pad else "←/→ or click"])
+		else:
+			_hint_line("Pick %d card%s to give back  ·  %s pick  ·  %s give  ·  blue glow = just received" % [need, "" if need == 1 else "s", "A" if pad else "ENTER / click", "Y" if pad else "G"])
 		return
 	if game.phase != PresServer.Phase.PLAY or game.my_seat < 0:
 		return
 	if game.hand.is_empty():
 		var place: int = (game.table.get("finished", PackedInt32Array()) as PackedInt32Array).find(game.my_seat) + 1
 		_panel(Rect2(x, size.y - 158, 186, 114), 0.6)
-		_text("YOU'RE OUT", Vector2(x, size.y - 116), 22, PresArt.GOLD, true, HORIZONTAL_ALIGNMENT_CENTER, 186, 0)
-		_text("%s place" % _place(place) if place > 0 else "", Vector2(x, size.y - 90), 15, UiTheme.TEXT, false, HORIZONTAL_ALIGNMENT_CENTER, 186, 0)
+		var fell: bool = _fallen == game.my_seat
+		_text("DETHRONED" if fell else "YOU'RE OUT", Vector2(x, size.y - 116), 22, PresArt.ROLE_COLORS[4] if fell else PresArt.GOLD, true, HORIZONTAL_ALIGNMENT_CENTER, 186, 0)
+		_text("you finish last" if fell else ("%s place" % _place(place) if place > 0 else ""), Vector2(x, size.y - 90), 15, UiTheme.TEXT, false, HORIZONTAL_ALIGNMENT_CENTER, 186, 0)
 		_text("waiting for the rest…", Vector2(x, size.y - 66), 13, UiTheme.MUTED, false, HORIZONTAL_ALIGNMENT_CENTER, 186, 0)
 		return
 	var my_turn: bool = game.is_my_turn()
@@ -1009,7 +1044,7 @@ func _draw_results() -> void:
 		var row: Array = _results[i]
 		var x := c.x + (k - 1) * 190.0
 		var grow := clampf((age - 0.2 - (2 - i) * 0.25) / 0.4, 0.0, 1.0)
-		var h: float = heights[i] * _ease(grow)
+		var h: float = heights[k] * _ease(grow)  # by podium spot: the middle is the tallest
 		var base := c.y + 120.0
 		var col: Color = Player.COLORS[clampi(int(row[2]), 0, 7)]
 		draw_style_box(UiTheme.box(Color(col.darkened(0.5), 0.95), col, 8, 2, 0), Rect2(x - 75, base - h, 150, h))

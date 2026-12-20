@@ -29,6 +29,8 @@ const AUTO_PASS := 0.22
 const CLEAR_PAUSE := 0.85
 ## After someone goes out, a beat for the callout.
 const OUT_PAUSE := 1.2
+## The table stops for a dethroning.
+const DETHRONE_PAUSE := 2.2
 const FLOW_INTERVAL := 1.0
 const TAUNT_GAP := 1.2
 
@@ -87,7 +89,7 @@ var swaps: Array = []
 var swap_step := 0
 var _flow_in := 0.0
 var _rng := RandomNumberGenerator.new()
-var stats := {"rounds": 0, "matches": 0, "plays": 0, "passes": 0, "tricks": 0, "timeouts": 0, "rejected": 0, "swaps": 0}
+var stats := {"rounds": 0, "matches": 0, "plays": 0, "passes": 0, "tricks": 0, "timeouts": 0, "rejected": 0, "swaps": 0, "dethroned": 0}
 
 func _init(t: Node) -> void:
 	table = t
@@ -382,6 +384,12 @@ func _flush_round_events() -> void:
 				_hold = maxf(_hold, CLEAR_PAUSE / PresConfig.speed)
 			PresRound.Ev.OUT:
 				_hold = maxf(_hold, OUT_PAUSE / PresConfig.speed)
+			PresRound.Ev.DETHRONE:
+				stats.dethroned += 1
+				_hold = maxf(_hold, DETHRONE_PAUSE / PresConfig.speed)
+				var fallen := rec_at(int(e[1]))
+				if fallen != null:
+					_send_hand(fallen, HAND_SYNC)
 
 # --- Client actions -----------------------------------------------------------------------
 
@@ -649,6 +657,8 @@ func _begin_play() -> void:
 	swap_step = 0
 	var hands: Array = round.hands.duplicate(true)
 	round.set_hands(hands)
+	# Dethroning: the reigning President must go out first or drop to Scum.
+	round.crown = _role_seat(0) if PresConfig.dethrone else -1
 	var scum := _role_seat(4)
 	if scum >= 0:
 		round.start_with(scum)
@@ -783,6 +793,6 @@ func _results() -> void:
 		", ".join(rows.map(func(x: Array) -> String: return "%s %d" % [x[1], x[4]]))])
 
 func summary() -> String:
-	return "matches %d rounds %d plays %d passes %d tricks %d timeouts %d swaps %d rejected %d players %d" % [
+	return "matches %d rounds %d plays %d passes %d tricks %d timeouts %d swaps %d dethroned %d rejected %d players %d" % [
 		stats.matches, stats.rounds, stats.plays, stats.passes, stats.tricks, stats.timeouts, stats.swaps,
-		stats.rejected, players.size()]
+		stats.dethroned, stats.rejected, players.size()]

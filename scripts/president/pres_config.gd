@@ -14,6 +14,7 @@ extends RefCounted
 ##   --pres-warmup=<sec>     warm-up length (tests)
 ##   --pres-speed=<x>        every timer runs this many times faster (tests)
 ##   --pres-seed=<n>         the first deal's seed (tests)
+##   --pres-classic          no dethroning (a beaten President keeps playing)
 
 const PATH := "user://president.cfg"
 const PACE_NAMES := ["Relaxed", "Normal", "Fast"]
@@ -26,6 +27,8 @@ static var pace := 1
 static var warmup := -1.0
 static var speed := 1.0
 static var seed := 0
+## A President who doesn't go out first is dethroned (drops to Scum).
+static var dethrone := true
 static var matches_won := 0
 static var presidencies := 0
 static var _loaded := false
@@ -42,6 +45,7 @@ static func ensure() -> void:
 			skill = clampi(int(cfg.get_value("president", "skill", skill)), 0, 2)
 			rounds = clampi(int(cfg.get_value("president", "rounds", rounds)), 1, 9)
 			pace = clampi(int(cfg.get_value("president", "pace", pace)), 0, 2)
+			dethrone = bool(cfg.get_value("president", "dethrone", dethrone))
 			matches_won = int(cfg.get_value("records", "matches_won", 0))
 			presidencies = int(cfg.get_value("records", "presidencies", 0))
 	for arg in OS.get_cmdline_user_args():
@@ -56,6 +60,7 @@ static func ensure() -> void:
 			"--pres-warmup": warmup = value.to_float()
 			"--pres-speed": speed = clampf(value.to_float(), 0.1, 50.0)
 			"--pres-seed": seed = value.to_int()
+			"--pres-classic": dethrone = false
 
 static func turn_seconds() -> float:
 	ensure()
@@ -70,6 +75,7 @@ static func save() -> void:
 		return
 	var cfg := ConfigFile.new()
 	cfg.set_value("president", "seats", seats)
+	cfg.set_value("president", "dethrone", dethrone)
 	cfg.set_value("president", "skill", skill)
 	cfg.set_value("president", "rounds", rounds)
 	cfg.set_value("president", "pace", pace)
