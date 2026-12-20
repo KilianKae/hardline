@@ -15,6 +15,13 @@ extends Node
 const Game := preload("res://scripts/artillery/artillery.gd")
 
 var mode := "keys"
+## pro: knows the key speed-up and plans each hold (open loop). new: a
+## newcomer who holds a key while watching the readout and lets go a
+## reaction time after it reaches the number, then taps to fix it up.
+var hands := "pro"
+## Closed-loop hold: [angle?, target, up?, release countdown (-1: watching)].
+var _watching: Array = []
+var _last_dir := {}
 var matches := 2
 var speed := 3.0
 var rng := RandomNumberGenerator.new()
@@ -43,7 +50,7 @@ var _hp_before := 0
 var _shot_no := 0
 var _results_pressed := false
 
-var stats := {"shots": 0, "hits": 0, "rounds_won": 0, "rounds_lost": 0, "matches": 0, "match_wins": 0,
+var stats := {"overshoots": 0, "shots": 0, "hits": 0, "rounds_won": 0, "rounds_lost": 0, "matches": 0, "match_wins": 0,
 	"timeouts": 0, "aim_time": 0.0, "presses": 0}
 var hits_by_shot := [0, 0, 0, 0, 0, 0]
 var tries_by_shot := [0, 0, 0, 0, 0, 0]
@@ -60,6 +67,15 @@ func _ready() -> void:
 			matches = maxi(1, v.to_int())
 		elif a.begins_with("--human-speed="):
 			speed = clampf(v.to_float(), 1.0, 8.0)
+		elif a.begins_with("--human-hands="):
+			hands = v
+		elif a == "--human-old-aim":
+			# The round-2 curve: no tap step, a fast speed-up.
+			Game.AIM_TAP = 0.0
+			Game.AIM_HOLD_DELAY = 0.0
+			Game.AIM_RAMP = 0.95
+			Game.AIM_ANGLE_RATE = Vector2(22.0, 85.0)
+			Game.AIM_POWER_RATE = Vector2(16.0, 55.0)
 		elif a.begins_with("--human-seed="):
 			seed_v = v.to_int()
 	rng.seed = seed_v
@@ -90,6 +106,7 @@ func _process(delta: float) -> void:
 		_turn_seen = int(_g.turn)
 		_plan()
 		_step = "think"
+		_last_dir.clear()
 		_wait = maxf(0.6, rng.randfn(1.5, 0.45))
 		_turn_t = 0.0
 	_turn_t += dt
@@ -189,6 +206,20 @@ func _plan() -> void:
 # --- Hands ---------------------------------------------------------------------------
 
 func _drive(dt: float) -> void:
+	if not _watching.is_empty():
+		var a0: Array = _g.aim()
+		var now := float(a0[0]) if bool(_watching[0]) else float(a0[1])
+		var left := (float(_watching[1]) - now) * (1.0 if bool(_watching[2]) else -1.0)
+		if float(_watching[3]) < 0.0:
+			if left <= 0.5:
+				_watching[3] = maxf(0.12, rng.randfn(0.25, 0.05))  # see it, let go
+		else:
+			_watching[3] = float(_watching[3]) - dt
+			if float(_watching[3]) <= 0.0:
+				_watching = []
+				_release_all()
+				_wait = maxf(0.15, rng.randfn(0.3, 0.06))
+		return
 	if _hold > 0.0:
 		_hold -= dt
 		if _hold <= 0.0:
@@ -246,6 +277,13 @@ func _drive(dt: float) -> void:
 ## Holds the control that moves the angle (or the power) up or down by
 ## `amount` readout units: a long press, or a fine (Shift / LT) one when close.
 func _press(up: bool, amount: float, angle: bool) -> void:
+	var dkey := "a" if angle else "p"
+	if _last_dir.has(dkey) and bool(_last_dir[dkey]) != up:
+		stats.overshoots += 1
+	_last_dir[dkey] = up
+	if hands == "new":
+		_press_newcomer(up, amount, angle)
+		return
 	var fine := amount <= 5.0
 	var rate := 7.0 if angle else 6.0
 	var t := 0.0
@@ -277,19 +315,38 @@ func _press(up: bool, amount: float, angle: bool) -> void:
 		for k: Key in _held:
 			_key(k, true)
 
-## How long to hold for `amount` with the game's ramp (22 -> 85 deg/s, 16 -> 55 power/s).
+## A newcomer: taps when close, else holds and watches (no fine modifier).
+func _press_newcomer(up: bool, amount: float, angle: bool) -> void:
+	stats.presses += 1
+	var target := float(_want[0] if angle else _want[1])
+	if amount <= 6.0:
+		_hold = maxf(0.06, rng.randfn(0.09, 0.02))  # a tap
+	else:
+		_watching = [angle, target, up, -1.0]
+	if mode == "pad":
+		var pad := {}
+		pad["lx" if angle else "ly"] = (-0.95 if up else 0.95) * (0.5 if amount <= 6.0 else 1.0)
+		Game.test_pad = pad
+		_held = ["pad"]
+	else:
+		var key: Key = (KEY_A if up else KEY_D) if angle else (KEY_W if up else KEY_S)
+		_held = [key]
+		_key(key, true)
+
+## How long to hold for `amount` with the game's own curve (a tap's step,
+## a pause, then a gentle speed-up: Game.AIM_*).
 func _hold_for(amount: float, angle: bool) -> float:
-	var lo := 22.0 if angle else 16.0
-	var hi := 85.0 if angle else 55.0
-	var moved := 0.0
+	var rates: Vector2 = Game.AIM_ANGLE_RATE if angle else Game.AIM_POWER_RATE
+	var moved := Game.AIM_TAP
 	var t := 0.0
 	var dt := 1.0 / 60.0
-	while moved < amount and t < 2.0:
-		moved += lerpf(lo, hi, clampf((t - 0.15) / 0.8, 0.0, 1.0)) * dt
+	while moved < amount and t < 3.0:
+		moved += Game._aim_rate(t, rates, 0.0, false) * dt
 		t += dt
 	return t
 
 func _release_all() -> void:
+	_watching = []
 	for k in _held:
 		if k is String:
 			Game.test_pad = {}
@@ -336,10 +393,10 @@ func _finish() -> void:
 	var fh := 0.0
 	for v: int in first_hit:
 		fh += v
-	print("[arc-human] %s: matches %d (won %d), rounds won %d lost %d, shots %d, hits %d (%d%%), hit rate by shot in a round %s, first hit on shot %.1f, aim %.1f s a turn, %.1f presses a turn, timeouts %d" % [
+	print("[arc-human] %s: matches %d (won %d), rounds won %d lost %d, shots %d, hits %d (%d%%), hit rate by shot in a round %s, first hit on shot %.1f, aim %.1f s a turn, %.1f presses a turn, %.1f overshoots a turn, timeouts %d" % [
 		mode, stats.matches, stats.match_wins, stats.rounds_won, stats.rounds_lost, stats.shots, stats.hits,
 		int(round(100.0 * stats.hits / maxf(1.0, stats.shots))), ", ".join(rates), fh / maxf(1.0, first_hit.size()),
-		stats.aim_time / maxf(1.0, stats.shots), float(stats.presses) / maxf(1.0, stats.shots), stats.timeouts])
+		stats.aim_time / maxf(1.0, stats.shots), float(stats.presses) / maxf(1.0, stats.shots), float(stats.overshoots) / maxf(1.0, stats.shots), stats.timeouts])
 	print("[arc-human] host: %s" % _g.server.summary())
 	print("[arc-human] table: %s" % str(_g.results))
 	Engine.time_scale = 1.0

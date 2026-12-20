@@ -150,7 +150,7 @@ func _build_pause() -> void:
 		Audio.apply_volumes())
 	sl.add_child(music)
 	v.add_child(sl)
-	_pause_button(v, "LEAVE GAME", func() -> void: game.leave_game())
+	_pause_button(v, Party.leave_label("LEAVE GAME"), func() -> void: game.leave_game())
 
 func _pause_button(parent: Control, text: String, cb: Callable) -> Button:
 	var b := Button.new()
@@ -388,9 +388,9 @@ class Canvas extends Control:
 		draw_arc(cc, 28.0, 0, TAU, 40, Color(0, 0, 0, 0.5), 6.0)
 		draw_arc(cc, 28.0, -PI * 0.5, -PI * 0.5 + TAU * tf, 40, tc, 5.0)
 		_text("%d" % ceili(left), cc + Vector2(-30, 10), 26, tc, true, HORIZONTAL_ALIGNMENT_CENTER, 60.0)
-		var keys := "A / D swing · W / S power · SHIFT fine · Q / E shell · SPACE fire"
+		var keys := "A / D swing · W / S power (tap: one step, hold: keep going) · Q / E shell · SPACE fire"
 		if Pad.using_pad:
-			keys = "Stick swing / power · LT fine · LB / RB shell · A fire"
+			keys = "Stick swing / power (flick: one step) · LT slow · LB / RB shell · A fire"
 		_text(keys, Vector2(0, sz.y - 6), 13, Color(UiTheme.MUTED, 0.9), false, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 3)
 
 	func _icon(kind: int, c: Vector2, a: float) -> void:
@@ -494,4 +494,6 @@ class Canvas extends Control:
 			y += 24
 		var hint := "Rematch in %d" % ceili(g.phase_left)
 		hint += "  ·  ENTER for a rematch now" if g.server != null else "  ·  ENTER to look at the field"
+		if Party.active():
+			hint += "  ·  ESC / B: back to the party" if Party.get_party().is_host() else "  ·  ESC / B: leave the party"
 		_text(hint, Vector2(0, sz.y - 30), 16, UiTheme.MUTED, false, HORIZONTAL_ALIGNMENT_CENTER, sz.x)

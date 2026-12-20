@@ -208,9 +208,21 @@ func _update_camera(delta: float) -> void:
 		for s: Array in shells:
 			lead += s[1] as Vector2
 		lead /= shells.size()
-		want_z = z0 * FOLLOW_ZOOM
 		var base := _overview_center()
-		want = Vector2(lead.x, lerpf(base.y, lead.y, 0.55))
+		var focus := Vector2(lead.x, lerpf(base.y, lead.y, 0.55))
+		# Frame the shell and the cannon that fired it together: closer in
+		# when they're near each other, never past FOLLOW_ZOOM, never out
+		# past the overview (so you always see where it came from).
+		want_z = z0 * FOLLOW_ZOOM
+		want = focus
+		var from: ArcSim.Cannon = view.sim.cannon(int(_shot.get("seat", -1))) if not _shot.is_empty() else null
+		if from != null:
+			var c := Vector2(from.x, view.cannon_y(from.seat, view.play_clock()) - 20.0)
+			var box := Rect2(c, Vector2.ZERO).expand(focus).grow_individual(140.0, 160.0, 140.0, 90.0)
+			var vp := _vp()
+			var fit := minf(vp.x / box.size.x, vp.y / box.size.y)
+			want_z = clampf(fit, z0, z0 * FOLLOW_ZOOM)
+			want = box.get_center()
 	elif _boom_hold > 0.0:
 		want_z = z0 * 1.3
 		want = _last_boom
@@ -315,6 +327,25 @@ func _fine() -> bool:
 			return true
 	return false
 
+## Aim controls (tuning for people: see docs/playtest/arcline.md). A tap
+## moves AIM_TAP; a hold starts moving after AIM_HOLD_DELAY and its speed
+## (per second; x at first, y at full) ramps over AIM_RAMP seconds.
+## (Static vars, not constants, so a test can compare other curves.)
+static var AIM_TAP := 1.0
+static var AIM_HOLD_DELAY := 0.3
+static var AIM_RAMP := 1.4
+static var AIM_ANGLE_RATE := Vector2(12.0, 48.0)
+static var AIM_POWER_RATE := Vector2(10.0, 36.0)
+## SHIFT / LT: degrees and power per second, from the first moment.
+static var AIM_FINE := Vector2(7.0, 6.0)
+
+static func _aim_rate(held: float, rates: Vector2, fine_rate: float, fine: bool) -> float:
+	if fine:
+		return fine_rate
+	if held < AIM_HOLD_DELAY:
+		return 0.0
+	return lerpf(rates.x, rates.y, clampf((held - AIM_HOLD_DELAY) / AIM_RAMP, 0.0, 1.0))
+
 func _steer(delta: float) -> void:
 	if not my_turn():
 		return
@@ -323,11 +354,19 @@ func _steer(delta: float) -> void:
 	elif not paused and not hud.blocks_input() and _pass_left <= 0.0:
 		var ax := _axis()
 		var fine := _fine()
-		_hold_l = _hold_l + delta if absf(ax.x) > 0.05 else 0.0
-		_hold_p = _hold_p + delta if absf(ax.y) > 0.05 else 0.0
-		var ra := 7.0 if fine else lerpf(22.0, 85.0, clampf((_hold_l - 0.15) / 0.8, 0.0, 1.0))
-		var rp := 6.0 if fine else lerpf(16.0, 55.0, clampf((_hold_p - 0.15) / 0.8, 0.0, 1.0))
 		var before_a := float(_aim[0])
+		# A tap moves exactly one step; holding moves on after AIM_HOLD_DELAY,
+		# speeding up gently (AIM_RAMP). With SHIFT / LT: slow and steady.
+		var on_l := absf(ax.x) > 0.05
+		var on_p := absf(ax.y) > 0.05
+		if on_l and _hold_l == 0.0 and not fine:
+			_aim[0] = clampf(roundf(float(_aim[0]) - signf(ax.x) * AIM_TAP), 0.0, 180.0)
+		if on_p and _hold_p == 0.0 and not fine:
+			_aim[1] = clampf(roundf(float(_aim[1]) + signf(ax.y) * AIM_TAP), 0.0, 100.0)
+		_hold_l = _hold_l + delta if on_l else 0.0
+		_hold_p = _hold_p + delta if on_p else 0.0
+		var ra := _aim_rate(_hold_l, AIM_ANGLE_RATE, AIM_FINE.x, fine)
+		var rp := _aim_rate(_hold_p, AIM_POWER_RATE, AIM_FINE.y, fine)
 		_aim[0] = clampf(float(_aim[0]) - ax.x * ra * delta, 0.0, 180.0)
 		_aim[1] = clampf(float(_aim[1]) + ax.y * rp * delta, 0.0, 100.0)
 		if int(before_a) != int(_aim[0]):
@@ -392,6 +431,14 @@ func _fire() -> void:
 		Net.send_to_host([Proto.A_FIRE, turn, float(_aim[0]), float(_aim[1]), int(_aim[2])])
 
 func _unhandled_input(event: InputEvent) -> void:
+	# The results in a party: ESC / B takes everyone back to the party view.
+	if phase == ArcServer.Phase.RESULTS and Party.active() and not paused:
+		var k := event as InputEventKey
+		var jb := event as InputEventJoypadButton
+		if (k != null and k.pressed and not k.echo and k.keycode == KEY_ESCAPE) or (jb != null and jb.pressed and jb.button_index == JOY_BUTTON_B):
+			get_viewport().set_input_as_handled()
+			leave_game()
+			return
 	if event.is_action_pressed("pause") or (event is InputEventKey and (event as InputEventKey).pressed and (event as InputEventKey).keycode == KEY_ESCAPE and not event.is_echo()):
 		hud.toggle_pause()
 		get_viewport().set_input_as_handled()
@@ -505,6 +552,7 @@ func _on_flow(p: int, left: float) -> void:
 		turn_left = left
 	if phase == old:
 		return
+	ArcConfig.mark(["warm-up", "intro", "first aim", "first flight", "round over", "results"][phase])
 	if ArcConfig.boomshots != "" and phase in [ArcServer.Phase.ROUND_OVER, ArcServer.Phase.RESULTS]:
 		for d: float in [0.6, 2.0]:
 			get_tree().create_timer(d).timeout.connect(_boomshot)
@@ -680,6 +728,7 @@ func _play_event(e: Array, quiet := false) -> void:
 	match kind:
 		ArcSim.Ev.BOOM:
 			_stats.booms += 1
+			ArcConfig.mark("first blast")
 			var r := float(e[5])
 			view.apply_cut(pos, r)
 			if quiet:
