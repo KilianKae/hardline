@@ -37,7 +37,7 @@ LOUD = {
     "arc_fire": -2.0, "arc_boom": 1.5, "arc_boom_small": -3.0, "arc_dirt": -9.0, "arc_dig": -8.0,
     "arc_bounce": -6.0, "arc_split": -5.0, "arc_whistle": -10.0, "arc_fall": -5.0, "arc_hit": -4.0,
     "arc_death": 1.0, "arc_turn": -8.0, "arc_tick": -12.0, "arc_select": -11.0, "arc_round": -5.0,
-    "arc_win": -3.0, "arc_lose": -6.0,
+    "arc_win": -3.0, "arc_lose": -6.0, "arc_match_win": -1.0,
 }
 
 
@@ -152,6 +152,21 @@ def arc_sfx():
             place(w, mul(ga.brass([hz(m)], d, attack=0.015, tau=0.35, hold=0.04), env_ad(d, 0.01, 0.5)), [0.0, 0.16, 0.32, 0.48, 0.64][k], 0.35)
     place(w, ga.dr_crash(), 0.64, 0.4)
     s["arc_win"] = fade_tail(reverb(w, 0.55, 0.35, 0.25, tail=0.0), 0.35)
+    # The match: a longer brass fanfare that climbs, with a drum roll and two crashes.
+    L = 3.6
+    mw = zeros(L)
+    steps = ((55, 60, 64), (60, 64, 67), (60, 64, 67), (64, 67, 72), (65, 69, 72), (67, 72, 76), (72, 76, 79))
+    at = [0.0, 0.14, 0.28, 0.42, 0.62, 0.82, 1.06]
+    for k, chord in enumerate(steps):
+        d = 0.2 if k < 6 else 2.0
+        for m in chord:
+            place(mw, mul(ga.brass([hz(m)], d, attack=0.015, tau=0.35, hold=0.04), env_ad(d, 0.01, 0.5)), at[k], 0.32)
+    for k in range(10):
+        place(mw, ga.dr_snare(0.5 + 0.04 * k, 0.12), 0.62 + k * 0.045, 0.3)
+    place(mw, ga.dr_kick(0.9, 0.3), 1.06, 0.8)
+    place(mw, ga.dr_crash(), 1.06, 0.45)
+    place(mw, ga.dr_crash(), 1.9, 0.25)
+    s["arc_match_win"] = fade_tail(reverb(mw, 0.6, 0.35, 0.28, tail=0.0), 0.5)
     L = 1.8
     lo = zeros(L)
     for k, m in enumerate((67, 63, 60)):

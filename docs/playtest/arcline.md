@@ -172,3 +172,29 @@ so). The pause menu's leave button reads BACK TO THE PARTY / LEAVE THE PARTY.
 
 - The aim curve's feel (the constants above), and whether newcomers find SHIFT at all.
 - There is still no level between normal and hard (optional; the ladder has 3 steps).
+
+## Round 4 (2026-12-20, part 1; cut short by a usage limit)
+
+- **The camera keeps your cannon on screen:** `_keep_in_view` runs every frame, after the smooth
+  follow. It zooms out (never past the overview) and slides until your cannon, its name tag and
+  the shooter are on screen, during the flight and the blast hold.
+- **A random first terrain:** the style order starts at a random theme each launch. `--arc-seed`
+  keeps it fixed, and the new `--arc-style=<0..3>` forces one. Three launches opened on Frost
+  Valley, Twin Peaks, then Frost Valley.
+- **Callouts on solid plates:** ROUND N with the theme name, round over, KNOCKED OUT / X IS OUT and
+  the feed now sit on dark plates with a colored edge. Text outlines are at 0.9 opacity.
+- **YOU:** your own cannon tag, the scoreboard, the feed, the warm-up roster and the results say
+  YOU (pass-the-pad keeps the real names).
+- **The win moment:** YOU TAKE THE ROUND! (with the HP left), or "X held on with only N HP: so
+  close!". Winning the match shows YOU WIN THE MATCH! in gold, a 1ST line, confetti and a new
+  `arc_match_win` fanfare (in `tools/gen_artillery_audio.py`). Losing shows "YOU CAME 2ND · one
+  round short: so close!".
+- **An exciting start:** alone against bots, the match's first (bot) shot is a deliberate near
+  miss on you. Over 6 seeds it landed 58-94 units away, outside the 42-unit blast. Any blast just
+  outside your cannon's blast radius shows CLOSE ONE! with an extra shake. The first blast still
+  comes about 8 s after PLAY. `--arc-no-opener` turns the near miss off.
+- **The LAST SHOT label** moves below the cross when the cross is on a cannon (the audit's X over
+  "Drake").
+
+Not done yet: screenshots of the round-over and results callouts, the four themes checked against
+their names (brightest and darkest), and re-runs of the balance, human, party and proto tests.

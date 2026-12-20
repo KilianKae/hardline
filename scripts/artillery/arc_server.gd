@@ -61,6 +61,9 @@ var turn := 0
 var active := -1
 var last_winner := 0
 var style := 0
+var _style_base := -1
+## Seat whose next turn is the match's opening near miss (-1: none).
+var _opener := -1
 var round_seed := 0
 ## seat -> [angle, power, shell] of the turn in progress.
 var aims := {}
@@ -71,7 +74,7 @@ var _prev_local := -1
 var _aim_in := 0.0
 var _flow_in := 0.0
 var _rng := RandomNumberGenerator.new()
-var stats := {"rounds": 0, "matches": 0, "shots": 0, "kills": 0, "timeouts": 0, "rejected": 0, "falls": 0, "sunk": 0, "rerolls": 0}
+var stats := {"rounds": 0, "matches": 0, "shots": 0, "kills": 0, "timeouts": 0, "rejected": 0, "falls": 0, "sunk": 0, "rerolls": 0, "openers": 0}
 
 func _init(g: Node) -> void:
 	game = g
@@ -338,6 +341,14 @@ func fire(seat: int, angle: float, power: float, shell: int) -> void:
 		return
 	stats.shots += 1
 	var shooter := rec_at(seat)
+	if ai.has(seat) and (ai[seat] as ArcBot).opener:
+		var tc := sim.cannon((ai[seat] as ArcBot).target_seat)
+		var near := INF
+		for e: Array in rec.events:
+			if int(e[1]) == ArcSim.Ev.BOOM and tc != null:
+				near = minf(near, (e[4] as Vector2).distance_to(tc.center()))
+		print("[arc-host] opening near miss landed %.0f from the player" % near)
+		(ai[seat] as ArcBot).opener = false
 	for e: Array in rec.events:
 		match int(e[1]):
 			ArcSim.Ev.DAMAGE:
@@ -392,7 +403,11 @@ func _start_round() -> void:
 	seat_ids.resize(list.size())
 	for i in range(list.size()):
 		_take_seat(list[i], i)
-	style = (round - 1 + match_no) % 4
+	# The first look differs between launches: the theme order starts at a
+	# random one (a fixed --arc-seed keeps it fixed; --arc-style forces it).
+	if _style_base < 0:
+		_style_base = ArcConfig.style if ArcConfig.style >= 0 else (0 if ArcConfig.seed_v != 0 else randi() % 4)
+	style = (_style_base + round - 1 + match_no - 1) % 4 if ArcConfig.style < 0 else ArcConfig.style
 	round_seed = ArcConfig.seed_v + round if ArcConfig.seed_v != 0 else _rng.randi()
 	var w := 1920.0 if list.size() <= 4 else 2560.0
 	var spots: Array = []
@@ -417,6 +432,7 @@ func _start_round() -> void:
 	for c: ArcSim.Cannon in by_x:
 		_order.append(c.seat)
 	_first_seat = _order[(round - 1) % _order.size()]
+	_opener = -1
 	if round == 1:
 		# A match opens with a bot's shot when there is one: the first blast
 		# comes sooner, and a newcomer watches one shot before taking theirs.
@@ -424,6 +440,9 @@ func _start_round() -> void:
 			var r := rec_at(seat)
 			if r != null and r.bot:
 				_first_seat = seat
+				# Alone against bots: that shot lands right next to you.
+				if humans() == 1 and ArcConfig.hotseat <= 1 and ArcConfig.opener:
+					_opener = seat
 				break
 	active = -1
 	turn_in_round = 0
@@ -484,7 +503,16 @@ func _next_turn() -> void:
 		_prev_local = seat
 	phase = Phase.AIM
 	if ai.has(seat):
-		(ai[seat] as ArcBot).begin(sim)
+		var bot := ai[seat] as ArcBot
+		bot.opener = seat == _opener
+		bot.target_seat = -1
+		if bot.opener:
+			for r: Rec in players.values():
+				if not r.bot and r.seat >= 0:
+					bot.target_seat = r.seat
+			_opener = -1
+			stats.openers += 1
+		bot.begin(sim)
 	_send_turn()
 	_send_flow()
 
@@ -594,5 +622,5 @@ func tick(dt: float) -> void:
 				_new_match()
 
 func summary() -> String:
-	return "matches %d rounds %d shots %d kills %d falls %d sunk %d rerolls %d timeouts %d rejected %d players %d" % [
-		stats.matches, stats.rounds, stats.shots, stats.kills, stats.falls, stats.sunk, stats.rerolls, stats.timeouts, stats.rejected, players.size()]
+	return "matches %d rounds %d shots %d kills %d falls %d sunk %d rerolls %d openers %d timeouts %d rejected %d players %d" % [
+		stats.matches, stats.rounds, stats.shots, stats.kills, stats.falls, stats.sunk, stats.rerolls, stats.openers, stats.timeouts, stats.rejected, players.size()]

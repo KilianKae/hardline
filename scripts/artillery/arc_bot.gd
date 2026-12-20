@@ -51,6 +51,11 @@ var target_seat := -1
 var perfect := false
 ## What the bot fired at last.
 var target := -1
+## The match's opening shot (set for one turn by the host): a near miss on
+## `target_seat` that lands NEAR_MISS units short, so the first thing a
+## newcomer sees is a shell landing next to them (no damage, a big jolt).
+var opener := false
+const NEAR_MISS := 58.0
 
 func _init(p_seat: int, p_skill: int, seed_v := 0) -> void:
 	seat = p_seat
@@ -63,7 +68,7 @@ func _init(p_seat: int, p_skill: int, seed_v := 0) -> void:
 ## A new turn on this state.
 func begin(sim: ArcSim) -> void:
 	_sim = sim.clone()
-	if not perfect:
+	if not perfect and not opener:
 		_sim.wind = clampf(_sim.wind + rng.randfn(0.0, WIND_ERR[skill]), -ArcSim.WIND_MAX * 1.2, ArcSim.WIND_MAX * 1.2)
 	_me = _sim.cannon(seat)
 	ready = false
@@ -85,6 +90,9 @@ func begin(sim: ArcSim) -> void:
 		return
 	_goal = _target.center()
 	var right := _target.x > _me.x
+	if opener:
+		var gx := _target.x + (-NEAR_MISS if right else NEAR_MISS)
+		_goal = Vector2(gx, _sim.surface(gx))
 	for a in range(12, 87, 3):
 		var ang := float(a) if right else 180.0 - a
 		for pw in range(18, 101, 4):
@@ -118,6 +126,8 @@ func _score(ang: float, pw: float) -> float:
 		ArcSim.Hit.CANNON:
 			if int(h.seat) == seat:
 				return 9999.0
+			if opener:
+				return 400.0
 			return 0.0 if int(h.seat) == _target.seat else 25.0
 		ArcSim.Hit.TERRAIN:
 			var d := at.distance_to(_goal)
@@ -171,6 +181,10 @@ func _finish() -> void:
 	# falls and all) and keep the one that does the most.
 	var options: Array = [[ArcSim.Shell.STANDARD, float(_best[0]), float(_best[1])]]
 	var ammo := _me.ammo
+	if opener:
+		shell = ArcSim.Shell.STANDARD
+		target = _target.seat
+		return
 	if skill == 0 and force_shell < 0 and not perfect:
 		# An easy bot doesn't plan its shells: now and then it just tries one.
 		var have: Array = []

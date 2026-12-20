@@ -74,6 +74,7 @@ var _direct_called := false
 ## Turns seen this round (the flood warning).
 var _round_turns := 0
 var _marked := false
+var _close_shown := false
 var _trail_in := 0.0
 var _last_boom := Vector2.ZERO
 var _boom_hold := 0.0
@@ -85,7 +86,7 @@ var _shake := 0.0
 var _kick := 0.0
 
 var _elapsed := 0.0
-var _stats := {"shots": 0, "turns": 0, "booms": 0, "resyncs": 0, "rounds": 0, "results": 0}
+var _stats := {"shots": 0, "turns": 0, "booms": 0, "resyncs": 0, "rounds": 0, "results": 0, "close_ones": 0}
 
 func _ready() -> void:
 	ArcConfig.ensure()
@@ -153,8 +154,18 @@ func seat_id(seat: int) -> int:
 func seat_info(seat: int) -> Dictionary:
 	return roster.get(seat_id(seat), {})
 
+## "YOU" for your own cannon when you play alone at this machine (couch
+## pass-the-pad keeps the real names), else the player's name.
 func seat_name(seat: int) -> String:
-	return str(seat_info(seat).get("name", "?"))
+	return name_of(seat_id(seat))
+
+func is_you(id: int) -> bool:
+	return local_ids.size() == 1 and local_ids.has(id)
+
+func name_of(id: int) -> String:
+	if is_you(id):
+		return "YOU"
+	return str((roster.get(id, {}) as Dictionary).get("name", "?"))
 
 func seat_color(seat: int) -> Color:
 	var info := seat_info(seat)
@@ -234,6 +245,7 @@ func _update_camera(delta: float) -> void:
 	_cam_zoom = lerpf(_cam_zoom, want_z, k)
 	_cam_pos = _cam_pos.lerp(_clamp_cam(want, want_z), k)
 	_cam_pos = _clamp_cam(_cam_pos, _cam_zoom)
+	_keep_in_view(_must_see())
 	var zk := _cam_zoom * (1.0 + _kick * 0.035)
 	cam.zoom = Vector2(zk, zk)
 	var off := Vector2.ZERO
@@ -242,6 +254,40 @@ func _update_camera(delta: float) -> void:
 	cam.position = _cam_pos + off
 	sky.cam_x = _cam_pos.x
 	sky.world_w = view.sim.width
+
+## What the camera must never cut off: your own cannon (each one, when you
+## play alone here) and the one that fired the shell in the air.
+func _must_see() -> Array:
+	var pts: Array = []
+	var t := view.play_clock()
+	for c: ArcSim.Cannon in view.sim.cannons:
+		if not c.alive:
+			continue
+		var shooter := not _shot.is_empty() and int(_shot.get("seat", -1)) == c.seat
+		if shooter or (is_local_seat(c.seat) and not hotseat()):
+			pts.append(Vector2(c.x, view.cannon_y(c.seat, t)))
+	return pts
+
+## Zooms out (never past the overview) and slides so every point, with its
+## name tag above and some ground below, is on screen this very frame: the
+## smooth follow above can lag behind a fast shell.
+func _keep_in_view(pts: Array) -> void:
+	if pts.is_empty():
+		return
+	var box := Rect2(pts[0], Vector2.ZERO)
+	for p: Vector2 in pts:
+		box = box.expand(p)
+	box = box.grow_individual(110.0, 120.0, 110.0, 40.0)
+	var vp := _vp()
+	var fit := minf(vp.x / box.size.x, vp.y / box.size.y)
+	if _cam_zoom > fit:
+		_cam_zoom = maxf(fit, _overview_zoom())
+	var half := vp / (2.0 * _cam_zoom)
+	if box.size.x <= half.x * 2.0:
+		_cam_pos.x = clampf(_cam_pos.x, box.end.x - half.x, box.position.x + half.x)
+	if box.size.y <= half.y * 2.0:
+		_cam_pos.y = clampf(_cam_pos.y, box.end.y - half.y, box.position.y + half.y)
+	_cam_pos = _clamp_cam(_cam_pos, _cam_zoom)
 
 func shake(amount: float) -> void:
 	_shake = clampf(maxf(_shake, amount), 0.0, 1.2)
@@ -506,6 +552,11 @@ func _on_message(from: int, msg: Array) -> void:
 			results = msg[1]
 			_stats.results += 1
 			hud.show_results(results)
+			if not results.is_empty():
+				var champ := int((results[0] as Array)[0])
+				var ours := local_ids.has(champ)
+				Audio.flat("arc_match_win" if ours else "arc_lose", 0.0 if ours else -4.0)
+				print("[arc] match over: %s" % ("YOU WIN" if is_you(champ) else name_of(champ) + " wins"))
 		Proto.LEFT:
 			var info: Dictionary = roster.get(int(msg[1]), {})
 			if not info.is_empty() and not bool(info.bot):
@@ -658,6 +709,7 @@ func _on_shot(t: int, rec: Dictionary) -> void:
 	_apex_played.clear()
 	_direct_called = false
 	_marked = false
+	_close_shown = false
 	turn = t
 	var seat := int(rec.seat)
 	view.muzzle(seat, float(rec.angle))
@@ -747,6 +799,15 @@ func _play_event(e: Array, quiet := false) -> void:
 			Audio.at("arc_boom" if big else "arc_boom_small", to_screen(pos), -1.0 if big else -5.0, 0.08)
 			Audio.at("arc_dirt", to_screen(pos), -10.0, 0.1)
 			shake(0.75 if big else 0.4)
+			# Just outside the blast of your own cannon: a near miss to feel.
+			for c: ArcSim.Cannon in view.sim.cannons:
+				if c.alive and is_local_seat(c.seat) and int(_shot.seat) != c.seat:
+					var d := pos.distance_to(Vector2(c.x, view.cannon_y(c.seat, view.play_clock()) - 10.0))
+					if d > r and d < r + 60.0 and not _close_shown:
+						_close_shown = true
+						hud.big("CLOSE ONE!" if not hotseat() else "CLOSE ONE, %s!" % seat_name(c.seat).to_upper(), Color("#ffd24a"), 1.4)
+						shake(1.0)
+						_stats.close_ones += 1
 			_kick = 1.0 if big else 0.5
 			if ArcConfig.boomshots != "":
 				for d: float in [0.05, 0.25, 0.6]:
@@ -823,7 +884,7 @@ func _play_event(e: Array, quiet := false) -> void:
 			if by >= 0 and by != seat:
 				hud.feed("%s knocked out %s" % [seat_name(by), seat_name(seat)], seat_color(by))
 			else:
-				hud.feed("%s knocked themselves out" % seat_name(seat), seat_color(seat))
+				hud.feed("YOU knocked yourself out" if seat_name(seat) == "YOU" else "%s knocked themselves out" % seat_name(seat), seat_color(seat))
 			if is_local_seat(seat) and not hotseat():
 				hud.big("KNOCKED OUT", UiTheme.ACCENT)
 			elif is_local_seat(by) and by != seat:
@@ -861,8 +922,8 @@ func _quit_summary() -> void:
 	for c in view.sim.cannons:
 		if c.alive:
 			alive += 1
-	print("[arc-summary] id %d phase %d round %d turns %d shots %d booms %d resyncs %d results %d roster %d alive %d dropped %d fps %d" % [
-		Net.local_id, phase, round, _stats.turns, _stats.shots, _stats.booms, _stats.resyncs, _stats.results, roster.size(), alive,
+	print("[arc-summary] id %d phase %d round %d turns %d shots %d booms %d resyncs %d results %d close %d roster %d alive %d dropped %d fps %d" % [
+		Net.local_id, phase, round, _stats.turns, _stats.shots, _stats.booms, _stats.resyncs, _stats.results, _stats.close_ones, roster.size(), alive,
 		Net.dropped_messages, Engine.get_frames_per_second()])
 	if server != null:
 		print("[arc-host-summary] " + server.summary())

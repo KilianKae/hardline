@@ -25,6 +25,7 @@ var _banner_until := 0.0
 var _intro_born := -10.0
 var _round_text := ""
 var _round_col := Color.WHITE
+var _round_sub := ""
 var _round_born := -10.0
 var _results: Array = []
 var _results_born := -10.0
@@ -84,12 +85,23 @@ func round_intro() -> void:
 func round_over(winner_id: int) -> void:
 	var info: Dictionary = game.roster.get(winner_id, {})
 	_round_born = _t
+	_round_sub = ""
 	if info.is_empty():
 		_round_text = "NO CANNON STANDS"
 		_round_col = UiTheme.MUTED
+		return
+	_round_col = Player.COLORS[clampi(int(info.color), 0, 7)]
+	var seat: int = game.seat_of(winner_id)
+	var look: ArcView.Look = game.view.looks.get(seat)
+	var hp := look.hp if look != null else 0
+	if game.is_you(winner_id):
+		_round_text = "YOU TAKE THE ROUND!"
+		_round_col = ArcHud.GOLD
+		_round_sub = "Still standing with %d HP" % hp
 	else:
-		_round_text = "%s TAKES THE ROUND" % str(info.name).to_upper()
-		_round_col = Player.COLORS[clampi(int(info.color), 0, 7)]
+		var nm: String = game.name_of(winner_id)
+		_round_text = "%s TAKES THE ROUND" % nm.to_upper()
+		_round_sub = "%s held on with only %d HP: so close!" % [nm, hp] if hp <= 30 else "%s held on with %d HP" % [nm, hp]
 
 func phase_changed(_old: int, now: int) -> void:
 	if now == ArcServer.Phase.WARMUP:
@@ -189,12 +201,29 @@ class Canvas extends Control:
 	func _text(t: String, at: Vector2, size_px: int, col: Color, heavy := false, align := HORIZONTAL_ALIGNMENT_LEFT, width := -1.0, outline := 6) -> void:
 		var f: Font = hud._heavy if heavy else hud._bold
 		if outline > 0:
-			draw_string_outline(f, at, t, align, width, size_px, outline, Color(0, 0, 0, 0.7 * col.a))
+			draw_string_outline(f, at, t, align, width, size_px, outline, Color(0, 0, 0, 0.9 * col.a))
 		draw_string(f, at, t, align, width, size_px, col)
 
 	func _panel(r: Rect2, alpha := 0.72, edge := Color(1, 1, 1, 0.09)) -> void:
 		var sb := UiTheme.box(Color(0.04, 0.05, 0.07, alpha), edge, 10, 1, 0)
 		draw_style_box(sb, r)
+
+	## A callout over the field: on a solid dark plate with a colored edge
+	## and top stripe, readable on every sky. `a` fades the whole thing.
+	func _callout(t: String, y: float, size_px: int, col: Color, a: float, sub := "", sub_col := UiTheme.TEXT) -> void:
+		if a <= 0.01:
+			return
+		var w := hud._heavy.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px).x
+		if sub != "":
+			w = maxf(w, hud._bold.get_string_size(sub, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x)
+		w += 72.0
+		var h := size_px * 1.15 + 22.0 + (34.0 if sub != "" else 0.0)
+		var r := Rect2(size.x * 0.5 - w * 0.5, y - size_px * 0.95 - 12.0, w, h)
+		_panel(r, 0.93 * a, Color(col, 0.9 * a))
+		draw_rect(Rect2(r.position.x + 12, r.position.y, w - 24, 4), Color(col, a))
+		_text(t, Vector2(0, y), size_px, Color(col.lightened(0.15), a), true, HORIZONTAL_ALIGNMENT_CENTER, size.x, 8)
+		if sub != "":
+			_text(sub, Vector2(0, y + 34), 20, Color(sub_col, a), false, HORIZONTAL_ALIGNMENT_CENTER, size.x, 5)
 
 	func _draw() -> void:
 		var g: Node = hud.game
@@ -215,16 +244,18 @@ class Canvas extends Control:
 		var fy := 120.0
 		for f: Array in hud._feed:
 			var a := clampf((ArcHud.FEED_LIFE - (t - float(f[2]))) * 2.0, 0.0, 1.0)
-			_text(str(f[0]), Vector2(sz.x - 420, fy), 17, Color(f[1], a), false, HORIZONTAL_ALIGNMENT_RIGHT, 400.0, 5)
-			fy += 24.0
+			var fw := hud._bold.get_string_size(str(f[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x + 24.0
+			_panel(Rect2(sz.x - 20 - fw + 12, fy - 18, fw, 25), 0.82 * a)
+			_text(str(f[0]), Vector2(sz.x - 420, fy), 17, Color(Color(f[1]).lightened(0.2), a), false, HORIZONTAL_ALIGNMENT_RIGHT, 400.0, 5)
+			fy += 29.0
 		var by := sz.y * 0.32
 		for b: Array in hud._bigs:
 			var age := t - float(b[2])
 			var life := float(b[3])
 			var s := 1.0 + maxf(0.0, 0.18 - age) * 2.5
-			var a := clampf((life - age) * 3.0, 0.0, 1.0)
-			_text(str(b[0]), Vector2(0, by), int(42 * s), Color(b[1], a), true, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 10)
-			by += 62.0
+			var a := clampf(minf(age * 8.0, (life - age) * 3.0), 0.0, 1.0)
+			_callout(str(b[0]), by, int(40 * s), b[1], a)
+			by += 80.0
 		if hud._banner != "" and t < hud._banner_until:
 			# On a dark plate: it sits over busy terrain.
 			var bw := hud._bold.get_string_size(hud._banner, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x + 48.0
@@ -309,7 +340,7 @@ class Canvas extends Control:
 			if seat == v.active:
 				draw_rect(Rect2(x + 4, yy + 1, r.size.x - 8, h - 2), Color(col, 0.16))
 			draw_rect(Rect2(x + 12, yy + 7, 10, 10), col if not dead else col.darkened(0.6))
-			var name := str(info.get("name", "?"))
+			var name: String = g.seat_name(seat)
 			_text(name, Vector2(x + 30, yy + 17), 15, (UiTheme.TEXT if not dead else UiTheme.MUTED), false, HORIZONTAL_ALIGNMENT_LEFT, 104.0, 4)
 			var hp := l.hp if l != null else 0
 			var bw := 54.0
@@ -432,18 +463,17 @@ class Canvas extends Control:
 				var y := r.position.y + 100
 				for id: int in g.roster:
 					var info: Dictionary = g.roster[id]
-					_text(str(info.name) + ("  (bot)" if bool(info.bot) else ""), Vector2(0, y), 17, Player.COLORS[clampi(int(info.color), 0, 7)], false, HORIZONTAL_ALIGNMENT_CENTER, sz.x)
+					_text(g.name_of(id) + ("  (bot)" if bool(info.bot) else ""), Vector2(0, y), 17, Player.COLORS[clampi(int(info.color), 0, 7)], false, HORIZONTAL_ALIGNMENT_CENTER, sz.x)
 					y += 26
 		var ia := t - hud._intro_born
 		if ia < 2.8 and g.phase != ArcServer.Phase.RESULTS:
-			var a := clampf(minf(ia * 4.0, (2.8 - ia) * 2.5), 0.0, 1.0)
-			_text("ROUND %d" % g.round, Vector2(0, sz.y * 0.36), 68, Color(1, 1, 1, a), true, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 12)
-			_text(str(g.round_name).to_upper(), Vector2(0, sz.y * 0.36 + 44), 24, Color(ArcHud.GOLD, a), true, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 7)
+			var a := clampf(minf(ia * 6.0, (2.8 - ia) * 3.0), 0.0, 1.0)
+			_callout("ROUND %d" % g.round, sz.y * 0.36, 64, Color(0.92, 0.94, 1.0), a, str(g.round_name).to_upper(), ArcHud.GOLD)
 		var ra := t - hud._round_born
 		if ra < 4.0 and g.phase == ArcServer.Phase.ROUND_OVER:
-			var a := clampf(ra * 4.0, 0.0, 1.0)
+			var a := clampf(minf(ra * 6.0, (4.0 - ra) * 3.0), 0.0, 1.0)
 			var s := 1.0 + maxf(0.0, 0.25 - ra) * 1.5
-			_text(hud._round_text, Vector2(0, sz.y * 0.4), int(52 * s), Color(hud._round_col, a), true, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 10)
+			_callout(hud._round_text, sz.y * 0.4, int(52 * s), hud._round_col, a, hud._round_sub)
 		if g.my_turn() and g._pass_left > 0.0:
 			var r := Rect2(0, 0, sz.x, sz.y)
 			draw_rect(r, Color(0.02, 0.02, 0.04, 0.72))
@@ -454,13 +484,43 @@ class Canvas extends Control:
 		if not hud._results.is_empty() and not hud._results_hidden and g.phase == ArcServer.Phase.RESULTS:
 			_podium(g, sz)
 
+	## Gold and team-colored paper falling for a while after YOU WIN.
+	func _confetti(sz: Vector2, age: float) -> void:
+		if age > 6.0:
+			return
+		var fade := clampf((6.0 - age) * 0.8, 0.0, 1.0)
+		for i in range(90):
+			var h := float((i * 7919) % 1000) / 1000.0
+			var h2 := float((i * 104729) % 1000) / 1000.0
+			var fall := 120.0 + h2 * 160.0
+			var y := -30.0 + fmod(age * fall + h2 * sz.y, sz.y + 60.0)
+			var x := h * sz.x + sin(age * (1.5 + h2 * 2.0) + i) * 30.0
+			var col: Color = ArcHud.GOLD if i % 3 == 0 else Player.COLORS[i % 8]
+			var w := 5.0 + 4.0 * absf(sin(age * 4.0 + i))
+			draw_rect(Rect2(x, y, w, 9.0), Color(col, fade))
+
 	func _podium(g: Node, sz: Vector2) -> void:
 		var rows: Array = hud._results
 		var age := hud._t - hud._results_born
 		draw_rect(Rect2(Vector2.ZERO, sz), Color(0.02, 0.02, 0.04, minf(0.78, age * 2.0)))
 		var champ: Array = rows[0]
 		var cc: Color = Player.COLORS[clampi(int(champ[2]), 0, 7)]
-		_text("%s WINS THE MATCH" % str(champ[1]).to_upper(), Vector2(0, 92), 44, cc.lightened(0.15), true, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 10)
+		var won: bool = g.is_you(int(champ[0]))
+		if won:
+			_confetti(sz, age)
+			var pop := 1.0 + maxf(0.0, 0.3 - age) * 1.2
+			_text("YOU WIN THE MATCH!", Vector2(0, 96), int(58 * pop), ArcHud.GOLD, true, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 12)
+			_text("1ST  ·  %d round%s  ·  %d knockout%s" % [int(champ[4]), "" if int(champ[4]) == 1 else "s", int(champ[5]), "" if int(champ[5]) == 1 else "s"],
+				Vector2(0, 134), 20, UiTheme.TEXT, false, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 5)
+		else:
+			_text("%s WINS THE MATCH" % g.name_of(int(champ[0])).to_upper(), Vector2(0, 92), 44, cc.lightened(0.15), true, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 10)
+			for i in range(1, rows.size()):
+				if g.is_you(int(rows[i][0])):
+					var mine := int(rows[i][4])
+					var short := int(g.need) - mine
+					var place: String = ["", "2ND", "3RD"][i] if i < 3 else "%dTH" % (i + 1)
+					var how := "one round short: so close!" if short == 1 else "%d round%s of %d" % [mine, "" if mine == 1 else "s", int(g.need)]
+					_text("YOU CAME %s  ·  %s" % [place, how], Vector2(0, 128), 20, UiTheme.TEXT, false, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 5)
 		# Podium blocks: 2nd, 1st, 3rd.
 		var base := sz.y * 0.58
 		var order := [1, 0, 2]
@@ -479,7 +539,7 @@ class Canvas extends Control:
 			draw_rect(r, col.darkened(0.35))
 			draw_rect(Rect2(r.position, Vector2(w, 6)), col)
 			_text(str(i + 1), Vector2(x, base - h + 58), 46, Color(1, 1, 1, 0.85 * rise), true, HORIZONTAL_ALIGNMENT_CENTER, w, 6)
-			_text(str(row[1]), Vector2(x - 20, base - h - 66), 20, col.lightened(0.2), true, HORIZONTAL_ALIGNMENT_CENTER, w + 40, 6)
+			_text(g.name_of(int(row[0])), Vector2(x - 20, base - h - 66), 20, col.lightened(0.2), true, HORIZONTAL_ALIGNMENT_CENTER, w + 40, 6)
 			_text("%d win%s · %d KO" % [int(row[4]), "" if int(row[4]) == 1 else "s", int(row[5])], Vector2(x - 20, base - h - 44), 14, UiTheme.TEXT, false, HORIZONTAL_ALIGNMENT_CENTER, w + 40, 4)
 			# A little cannon on each step.
 			var cp := Vector2(x + w * 0.5, base - h)
@@ -490,7 +550,7 @@ class Canvas extends Control:
 		for i in range(rows.size()):
 			var row: Array = rows[i]
 			var col: Color = Player.COLORS[clampi(int(row[2]), 0, 7)]
-			var line := "%d.  %s   ·   %d round%s   ·   %d knockout%s   ·   %d damage" % [i + 1, str(row[1]), int(row[4]), "" if int(row[4]) == 1 else "s",
+			var line := "%d.  %s   ·   %d round%s   ·   %d knockout%s   ·   %d damage" % [i + 1, g.name_of(int(row[0])), int(row[4]), "" if int(row[4]) == 1 else "s",
 				int(row[5]), "" if int(row[5]) == 1 else "s", int(row[6])]
 			_text(line, Vector2(0, y), 16, col.lightened(0.2) if i == 0 else UiTheme.TEXT, false, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 4)
 			y += 24

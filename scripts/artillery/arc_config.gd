@@ -17,6 +17,8 @@ extends RefCounted
 ##   --arc-boomshots=<path> save frames 0.05, 0.25 and 0.6 s after each blast
 ##                          (<path>_<n>.png; looking at impacts while tuning)
 ##   --arc-force-shell=<k>  bots fire this shell whenever they have one (looks)
+##   --arc-style=<0..3>     every round on this terrain style (looks)
+##   --arc-no-opener        no opening near miss (tests that time the first hit)
 
 const PATH := "user://artillery.cfg"
 
@@ -28,6 +30,10 @@ static var timer := 20
 static var hotseat := 1
 static var warmup := -1.0
 static var seed_v := 0
+## Terrain style for every round (-1: rotate, from a random first one).
+static var style := -1
+## Alone against bots, the match opens with a bot's near miss on you.
+static var opener := true
 static var boomshots := ""
 ## This match came from QUICK PLAY: bots use the SkillLadder level, and the
 ## match's end is reported to it (never saved).
@@ -75,6 +81,8 @@ static func ensure() -> void:
 			"--arc-boomshots": boomshots = value
 			"--arc-force-shell": ArcBot.force_shell = clampi(value.to_int(), 0, 3)
 			"--arc-flood": ArcSim.flood_override = clampi(value.to_int(), 1, 20)
+			"--arc-style": style = clampi(value.to_int(), 0, 3)
+			"--arc-no-opener": opener = false
 
 static func save() -> void:
 	if Settings.automated():
