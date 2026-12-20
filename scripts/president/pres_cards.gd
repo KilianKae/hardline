@@ -63,9 +63,18 @@ static func play_text(cards: Array) -> String:
 ## UI fonts have no suit glyphs).
 static func list_text(cards: Array) -> String:
 	var parts := PackedStringArray()
+	var n := counts(cards)
+	var seen := {}
 	for c in cards:
-		var nm: String = RANK_NAMES[rank(int(c))]
-		parts.append(("an " if nm in ["A", "8"] else "a ") + nm)
+		var r := rank(int(c))
+		if seen.has(r):
+			continue
+		seen[r] = true
+		var nm: String = RANK_NAMES[r]
+		if n[r] > 1:
+			parts.append("%s %s" % [["", "", "two", "three", "four"][n[r]], RANK_PLURAL[r]])  # "two aces"
+		else:
+			parts.append(("an " if nm in ["A", "8"] else "a ") + nm)
 	if parts.size() <= 1:
 		return "".join(parts)
 	return ", ".join(parts.slice(0, parts.size() - 1)) + " and " + parts[parts.size() - 1]

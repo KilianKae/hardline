@@ -244,3 +244,20 @@ Measured from the menu opening, with a 1.5 s pause as a person finds QUICK GAME:
 - Whether the tuned hard bot *feels* harder to a person.
 - Whether 2.5× bots-only play is readable or too fast to follow (`PresConfig.fast_finish`).
 - Mouse play, real pads, and how dethroning feels.
+
+## Audit 2 (main 5bad114): fixes
+- **Played cards covered the player's face.**
+  - Before: plays, the dethroned President's spilled cards and the swap showcases all started
+    (or ended) at the seat's center, under its face and name.
+  - Now they start and end off the plate's edge, toward the pile (`_launch_from`).
+- **"TAXES!" was olive on felt.**
+  - Now: a warm orange (`TAX_COL`).
+  - Both swap captions sit on dark plates, like the banners (screenshot `r3sw_7`).
+- **How to Play overflowed at 1600x900.**
+  - The text is tighter and now fits with room to spare (`r3howto.png`).
+  - The page scrolls if a smaller window can't fit it.
+  - The swap row now matches the controls: ENTER / A gives the picked cards.
+- **The play log faded into the room** (audit 1, still open).
+  - It now has a backing panel sized to its lines.
+  - Seat colours are lightened a quarter toward white.
+- **Card lists say "two aces"** instead of "an A and an A".
