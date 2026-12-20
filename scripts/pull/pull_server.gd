@@ -13,7 +13,8 @@ extends RefCounted
 ## Flow: lobby (people join) -> build (a fresh tower settles on the host)
 ## -> turns until it falls -> fall (everyone watches it go) -> results ->
 ## the next round, a new match after the last one. Whoever topples the
-## tower (or runs out of time) loses the round: everyone else scores 1.
+## tower (or runs out of time after touching a block; untouched is a pass,
+## once a round) loses the round: everyone else scores 1.
 
 enum Phase { LOBBY, BUILD, TURN, FALL, RESULTS }
 

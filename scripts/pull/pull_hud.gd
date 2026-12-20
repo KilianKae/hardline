@@ -179,6 +179,8 @@ class Canvas extends Control:
 				if bool(g.call("hotseat")) and mine:
 					title = "%s · YOUR TURN" % str(g.call("name_of", cur)).to_upper()
 				var w := 520 * k
+				# Top right, clear of the tower's top (where the block goes).
+				c.x = size.x - 24 * k - w * 0.5
 				_panel(Rect2(c.x - w * 0.5, 16 * k, w, 86 * k), 0.6)
 				draw_rect(Rect2(c.x - w * 0.5, 16 * k, 6 * k, 86 * k), col)
 				_text(Vector2(c.x - w * 0.5 + 24 * k, 54 * k), title, 30 * k, col.lightened(0.25), UiTheme.display_font(), HORIZONTAL_ALIGNMENT_LEFT, w - 140 * k)
@@ -340,9 +342,13 @@ class Canvas extends Control:
 			var a := clampf(minf(age * 6.0, (float(b[3]) - age) * 2.5), 0.0, 1.0)
 			var pop := 1.0 + 0.35 * maxf(0.0, 1.0 - age * 5.0)
 			var col: Color = b[1]
-			_text(Vector2(size.x * 0.5 - 600 * k, size.y * 0.36), str(b[0]), 72 * k * pop, Color(col, a), UiTheme.display_font(), HORIZONTAL_ALIGNMENT_CENTER, 1200 * k)
+			# Left of the tower, under the order panel (8 rows end near 0.36).
+			var bx := 24 * k
+			var bw := 560 * k
+			var by := size.y * 0.5
+			_text(Vector2(bx, by), str(b[0]), 64 * k * pop, Color(col, a), UiTheme.display_font(), HORIZONTAL_ALIGNMENT_CENTER, bw)
 			if str(b[4]) != "":
-				_text(Vector2(size.x * 0.5 - 600 * k, size.y * 0.36 + 44 * k), str(b[4]), 22 * k, Color(UiTheme.TEXT, a), null, HORIZONTAL_ALIGNMENT_CENTER, 1200 * k)
+				_text(Vector2(bx, by + 40 * k), str(b[4]), 22 * k, Color(UiTheme.TEXT, a), null, HORIZONTAL_ALIGNMENT_CENTER, bw)
 		hud._bigs = keep
 
 	func _feed(k: float) -> void:

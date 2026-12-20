@@ -430,7 +430,7 @@ func _build_howto() -> Control:
 		"Some blocks are a hair shorter than their neighbours: nothing rests on them and they slide right out. Look for the gap.",
 		"Never leave a layer standing on one edge block. And mind the clock: every lap of the table the turns get a little shorter.",
 		"A block or two knocked off is only a scare (the DOWN pips count them): they're cleared away and play goes on. The third one down means the tower is down.",
-		"Whoever brings the tower down, or runs out of time, loses the round. Everyone else scores a point. Most points after the last round wins.",
+		"Topple it, or time out holding a block, and you lose the round (an untouched turn is a pass, once a round). The rest score; most points wins.",
 	]:
 		var l := UiTheme.label("•  " + line, 16, UiTheme.TEXT)
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

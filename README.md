@@ -1374,8 +1374,8 @@ code (`StackArt`), and audio comes from `tools/gen_stack_audio.py`.
 A party game in 3D for 1-8 players (bots fill the seats): one tower of pine blocks on a stump in
 a dusk clearing, three blocks a layer, each layer crossed over the last. Players take turns. On
 your turn you pick a block below the top layers, slide it out by hand and set it on top. Then the
-tower has to stand for a moment. Whoever topples it, or runs out of time, loses the round, and
-everyone else scores a point. A match is 3 rounds (1, 3, 5 or 7), and the loser of a round starts
+tower has to stand for a moment. Whoever topples it, or runs out of time after touching a block, loses the round
+(a turn with no block touched is a pass, once a round), and everyone else scores a point. A match is 3 rounds (1, 3, 5 or 7), and the loser of a round starts
 the next. Ties on points go to whoever made more clean pulls. Reach it from the start screen (**TIMBERLINE**; its card shows a tower at dusk with a block
 easing out, `scripts/pull/pull_preview.gd`). In a party, the menu's PLAY and HOST start Timberline
 for the party on its connection, and JOIN is refused (it would drop the party). Its menu has PLAY (joins a Timberline game

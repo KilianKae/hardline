@@ -164,3 +164,15 @@ ids are kept in `int`, `Array[int]` and dictionary keys (64-bit), and sent as Va
 
 Still needs hands: the stick and mouse feel of easing a pinched block; whether calling it is fun;
 whether 35 s (one constant, `PullConfig.turn_time`; floor `PullTurn.TURN_MIN`) is right.
+
+### Audit 2 (main 5bad114) folded in
+
+- **The turn banner covered the top of the tower**, where the block goes. It now sits top right
+  (the order panel is top left, GRIP / SWAY below it on the right). During lift, place and "Will
+  it stand?" the tower top is clear; only the pull close-up still runs under it.
+- **"IT STANDS" (and every big callout) covered the tower.** Callouts now show left of the tower,
+  under the order panel (below where 8 rows end), 64 pt instead of 72.
+- **How to Play said idling loses.** The last bullet now says it: time out holding a block and
+  you lose; an untouched turn is a pass, once a round. The same wording is in the README and in
+  the server's comment.
+- The How to Play camera point (the tower behind the title) was fixed in round 3 (`frame_x`).
