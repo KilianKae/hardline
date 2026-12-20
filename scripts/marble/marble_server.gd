@@ -353,15 +353,41 @@ func racers() -> Array:
 			out.append(r)
 	return out
 
+## Tests (--marble-shove): the bot farthest from every player goes over
+## the side, so a screenshot can catch the fall cam.
+func _test_shove() -> void:
+	var far: Rec = null
+	var best := -1.0
+	for r: Rec in racers():
+		if not r.bot or r.st.finished or not r.st.grounded:
+			continue
+		var gap := INF
+		for h: Rec in racers():
+			if not h.bot:
+				gap = minf(gap, h.st.pos.distance_to(r.st.pos))
+		if gap > best:
+			best = gap
+			far = r
+	if far == null:
+		return
+	var d := course.dirs[clampi(far.st.idx, 0, course.dirs.size() - 1)]
+	far.st.vel += Vector3(-d.z, 0.0, d.x).normalized() * 14.0 + Vector3.UP * 2.0
+	print("[marble-host] test shove: %s, %.1f m from the nearest player" % [far.name, best])
+
 ## One host tick (60 Hz): inputs, physics, knocks, events, phases, snapshots.
 func tick_once(dt: float) -> void:
 	tick += 1
 	var t := tick * P.DT
 	var list := racers()
 	var states: Array = []
+	var humans: Array = []
 	for r: Rec in list:
 		states.append(r.st)
+		if not r.bot and phase == Phase.RACING:
+			humans.append(course.dist[clampi(r.st.idx, 0, course.dist.size() - 1)])
 	for r: Rec in list:
+		if r.bot and r.brain != null:
+			r.brain.pace = MarbleBot.pace_for(r.brain.skill, course.dist[clampi(r.st.idx, 0, course.dist.size() - 1)], humans)
 		var push := Vector2.ZERO
 		var buttons := 0
 		if r.bot:
@@ -495,6 +521,8 @@ func _phases(dt: float) -> void:
 				_go()
 		Phase.RACING:
 			race_time += dt
+			if MarbleConfig.shove_at > 0.0 and race_time >= MarbleConfig.shove_at and race_time - dt < MarbleConfig.shove_at:
+				_test_shove()
 			if _first_finish >= 0.0:
 				left = _first_finish + FINISH_GRACE - race_time
 			else:

@@ -46,6 +46,9 @@ var _feat_seen := {}
 ## happens to it. -1: not run. --no-solo skips the solo runs.
 var _in_field := -1
 var _solo := true
+## In fields with a model: the bots keep a race (MarbleBot.pace_for, as
+## the host does). --no-pace: the bots' own speed (round 4).
+var _pace := true
 var _sweep_w := [2.2, 2.6, 3.0]
 var _sweep_l := [6.0, 8.0, 10.0, 13.0]
 
@@ -86,6 +89,8 @@ func _init() -> void:
 			_in_field = arg.substr(11).to_int()
 		elif arg == "--no-solo":
 			_solo = false
+		elif arg == "--no-pace":
+			_pace = false
 	var rows: Array = []
 	if OS.get_cmdline_user_args().has("--plank-sweep"):
 		_plank_sweep()
@@ -125,6 +130,12 @@ func _summary(rows: Array) -> void:
 			var fk: Array = rows.map(func(r: Dictionary) -> float: return float(r[k + "_fk"]))
 			var first: Array = rows.map(func(r: Dictionary) -> float: return float(r[k + "_first"]))
 			var dnfc := rows.filter(func(r: Dictionary) -> bool: return int(r[k + "_fdnf"]) > 0).size()
+			var gp: Array = rows.map(func(r: Dictionary) -> float: return float(r[k + "_gap"]))
+			gp.sort()
+			var nr: Array = rows.map(func(r: Dictionary) -> float: return float(r[k + "_near"]))
+			var ps: Array = rows.map(func(r: Dictionary) -> float: return float(r[k + "_pass"]))
+			print("  %-14s in fields: bots' median gap at the finish %+.1f s (courses: %+.1f..%+.1f); bots within 3 s %.1f of 7; place changes %.1f a race" % [
+				k, gp[gp.size() / 2], gp[0], gp[gp.size() - 1], _mean(nr), _mean(ps)])
 			ff.sort()
 			first.sort()
 			var zero := ff.filter(func(f: float) -> bool: return f == 0.0).size()
@@ -277,12 +288,18 @@ func _field_runs(c: MarbleCourse, m: Array, pieces: PackedStringArray, row: Dict
 	var firsts: Array = []
 	var places: Array = []
 	var where := {}
+	var gaps: Array = []
+	var near := 0
+	var passes := 0
 	for run in range(_runs):
 		var r := in_field(c, m, 211 + run * 11, pieces, _in_field)
 		falls += int(r.falls)
 		close += int(r.close)
 		knocks += int(r.knocks)
 		firsts.append(float(r.first) if float(r.first) >= 0.0 else 999.0)
+		gaps.append(float(r.gap_med))
+		near += int(r.near)
+		passes += int(r.passes)
 		if float(r.time) < 0.0:
 			dnf += 1
 		else:
@@ -304,6 +321,11 @@ func _field_runs(c: MarbleCourse, m: Array, pieces: PackedStringArray, row: Dict
 	row[k + "_first"] = firsts[firsts.size() / 2]
 	row[k + "_place"] = places[places.size() / 2] if not places.is_empty() else 9
 	row[k + "_fdnf"] = dnf
+	gaps.sort()
+	row[k + "_gap"] = gaps[gaps.size() / 2]
+	row[k + "_near"] = float(near) / _runs
+	row[k + "_pass"] = float(passes) / _runs
+	print("  %-16s in a field: bots' median gap at the finish %+.1f s, bots within 3 s %.1f, place changes %.1f" % [k, row[k + "_gap"], row[k + "_near"], row[k + "_pass"]])
 	print("  %-16s in a field (skill %d): falls/run %.2f  close/run %.2f  hard knocks/run %.1f  first thing at %.1f s (median)  place %s  dnf %d | %s" % [
 		k, _in_field, float(falls) / _runs, float(close) / _runs, float(knocks) / _runs, firsts[firsts.size() / 2],
 		str(places[places.size() / 2]) if not places.is_empty() else "-", dnf, ", ".join(parts)])
@@ -471,8 +493,22 @@ func in_field(c: MarbleCourse, m: Array, seed: int, pieces: PackedStringArray, s
 	var done := 0
 	var still := 0
 	var t := 0.0
-	while t < c.par * 3.0 and not mine.finished:
+	var times := {}
+	var my_time := -1.0
+	var passes := 0
+	var rank := -1
+	var stop_at := c.par * 3.0
+	while t < stop_at and times.size() < 8:
+		if mine.finished and stop_at > my_time + 25.0:
+			# Then the rest of the field, a while longer (their gaps).
+			stop_at = my_time + 25.0
 		var pushes: Array = []
+		if _pace:
+			var hd: Array = [c.dist[clampi(mine.idx, 0, c.dist.size() - 1)]]
+			for i in range(8):
+				if i != me:
+					var bb: MarbleBot = bots[i]
+					bb.pace = MarbleBot.pace_for(bb.skill, c.dist[clampi((states[i] as P.MarbleState).idx, 0, c.dist.size() - 1)], hd)
 		for i in range(8):
 			if i == me:
 				pushes.append(human.push(mine, c, states, t))
@@ -491,10 +527,25 @@ func in_field(c: MarbleCourse, m: Array, seed: int, pieces: PackedStringArray, s
 			P.step(st, pushes[i], DT, c, t, buttons if i == me else 0)
 			if st.events & P.EV_FINISH:
 				done += 1
+				times[i] = t
 				if i == me:
 					place = done
-		var saved := cc.step(mine, c, t)
-		if mine.events & P.EV_FALL and buttons == 0:
+					my_time = t
+		# Passing and being passed: the model's place by progress, after the
+		# start's shuffle, while it races.
+		# Sampled twice a second: a pack's jostle isn't a pass.
+		if t > 5.0 and not mine.finished and fmod(t, 0.5) < DT:
+			var md := c.dist[clampi(mine.idx, 0, c.dist.size() - 1)] + (1000.0 * mine.cp)
+			var r_now := 1
+			for i in range(8):
+				var o: P.MarbleState = states[i]
+				if i != me and (o.finished or c.dist[clampi(o.idx, 0, c.dist.size() - 1)] + 1000.0 * o.cp > md):
+					r_now += 1
+			if rank >= 0 and r_now != rank:
+				passes += 1
+			rank = r_now
+		var saved := cc.step(mine, c, t) if not mine.finished else false
+		if mine.events & P.EV_FALL and buttons == 0 and not mine.finished:
 			falls += 1
 			where.append(pieces[clampi(mine.idx, 0, pieces.size() - 1)])
 			if first < 0.0:
@@ -507,12 +558,21 @@ func in_field(c: MarbleCourse, m: Array, seed: int, pieces: PackedStringArray, s
 		if mine.events & P.EV_RESPAWN:
 			human.hist.clear()
 		for h: Array in P.knock_all(states):
-			if float(h[2]) >= 2.5 and (int(h[0]) == me or int(h[1]) == me):
+			if float(h[2]) >= 2.5 and (int(h[0]) == me or int(h[1]) == me) and not mine.finished:
 				knocks += 1
 				if first < 0.0 and t > 2.0:
 					first = t
 		t += DT
-	return {"time": t if mine.finished else -1.0, "falls": falls, "where": where, "close": cc.count, "knocks": knocks, "first": first, "place": place}
+	# The bots' gaps to the model at the finish (still out at the stop: the
+	# stop time, a lower bound).
+	var gaps: Array = []
+	for i in range(8):
+		if i != me:
+			gaps.append(float(times.get(i, t)) - my_time)
+	gaps.sort()
+	var near := gaps.filter(func(g: float) -> bool: return absf(g) <= 3.0).size()
+	return {"time": my_time, "falls": falls, "where": where, "close": cc.count, "knocks": knocks, "first": first, "place": place,
+		"gap_med": gaps[gaps.size() / 2] if my_time >= 0.0 else 99.0, "near": near, "passes": passes}
 
 ## Keys tapped to steer: per screen axis a key is up, down or off, held at
 ## least MIN_TAP ticks, chosen so that on average it pushes as meant

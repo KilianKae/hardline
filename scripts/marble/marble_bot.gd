@@ -35,6 +35,32 @@ const SKILL_RISK := [0.0, 0.3, 0.55]
 var risk := -1.0
 var _lane_pick := {}
 
+## Keeping a race (audit 4: easy bots finished 7-10 s behind, a time trial
+## after the first chute). A bot well behind the leading human rolls
+## faster and one well ahead of every human eases off, so a newcomer has
+## someone to pass and be passed by. Hard bots race flat out. The host
+## sets `pace` every tick (pace_for); 1 is the bot's own speed.
+const PACE_GAP := 6.0
+const PACE_SPAN := 18.0
+const PACE_BOOST := [0.3, 0.15, 0.0]
+const PACE_EASE := [0.25, 0.12, 0.0]
+var pace := 1.0
+
+## The pace for a bot of `p_skill` at `dist` metres along, with humans at
+## `humans` (their distances; none: 1).
+static func pace_for(p_skill: int, dist: float, humans: Array) -> float:
+	if humans.is_empty():
+		return 1.0
+	var lead := -INF
+	for h: float in humans:
+		lead = maxf(lead, h)
+	var k := clampi(p_skill, 0, 2)
+	if lead - dist > PACE_GAP:
+		return 1.0 + float(PACE_BOOST[k]) * clampf((lead - dist - PACE_GAP) / PACE_SPAN, 0.0, 1.0)
+	if dist - lead > PACE_GAP:
+		return 1.0 - float(PACE_EASE[k]) * clampf((dist - lead - PACE_GAP) / PACE_SPAN, 0.0, 1.0)
+	return 1.0
+
 ## The bots' skill for a pick: 0-2 as picked, or -1 to follow SkillLadder's
 ## quick-play level for `ladder_id` (MarbleConfig.bot_level uses it).
 static func pick_level(pick: int, ladder_id: String) -> int:
@@ -77,7 +103,7 @@ func think(st: MarblePhysics.MarbleState, course: MarbleCourse, others: Array, d
 			return _unstick_dir
 	else:
 		_stuck_t = 0.0
-	var vmax: float = SKILL_SPEED[skill]
+	var vmax: float = SKILL_SPEED[skill] * pace
 	# What is coming within a short braking distance.
 	var scan := 3.0 + speed * 0.9
 	var k := i
