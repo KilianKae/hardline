@@ -22,7 +22,7 @@ static func limit_for(turn_time: float, turns_this_round: int, players: int) -> 
 	if turn_time < TURN_MIN:
 		return turn_time
 	return maxf(TURN_MIN, turn_time - TURN_SHRINK * float(turns_this_round / maxi(1, players)))
-const CARRY_TIME := 0.9
+const CARRY_TIME := 0.7
 const HOVER := 1.6
 const LOWER_SPEED := 2.4
 ## A frozen tower wakes at the first grab; until then it rests exactly as it was handed over.

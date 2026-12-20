@@ -196,9 +196,17 @@ func _mixed_rounds() -> void:
 	var total := 0
 	for n: int in lasted:
 		total += n
+	var parts: Array = []
+	for st in range(6):
+		parts.append("%s %.1f" % [["select", "pull", "carry", "place", "lower", "settle"][st], stage_time[st] / maxf(1.0, stage_turns)])
+	print("[pull-test] a bot turn on average: %s s" % ", ".join(parts))
 	print("[pull-test] mixed table, %d rounds: topples by easy / normal / hard = %d / %d / %d; towers lasted %s (mean %.1f); %d strays cleared, %d timeouts" % [
 		mixed, lost[0], lost[1], lost[2], str(lasted), float(total) / maxf(1, lasted.size()), strays, timeouts])
 	check(lost[0] > lost[2], "easy bots topple more than hard ones")
+
+## Seconds spent in each PullTurn stage over all turns, and the turns counted.
+var stage_time := PackedFloat32Array([0, 0, 0, 0, 0, 0, 0, 0])
+var stage_turns := 0
 
 func _round(sk: int, p_seed: int, seats: Array = []) -> Dictionary:
 	tower.set_dynamic(false)
@@ -212,6 +220,7 @@ func _round(sk: int, p_seed: int, seats: Array = []) -> Dictionary:
 		seats = [sk, sk, sk, sk]
 	for k in range(seats.size()):
 		bots.append(PullBot.new(int(seats[k]), p_seed * 7 + k))
+		bots[k].brisk = PullBot.brisk_for(seats.size())
 	var strays := 0
 	var loser := -1
 	var turns := 0
@@ -228,6 +237,7 @@ func _round(sk: int, p_seed: int, seats: Array = []) -> Dictionary:
 		var lost := false
 		while true:
 			var it := bot.intent(turn, DT)
+			stage_time[clampi(turn.stage, 0, 7)] += DT
 			turn.step(DT, it)
 			await physics_frame
 			t += DT
@@ -256,5 +266,6 @@ func _round(sk: int, p_seed: int, seats: Array = []) -> Dictionary:
 			"the block taken went up (or slid off the top and was cleared)")
 		state = end
 		turns += 1
+		stage_turns += 1
 		corner = (corner + 1) % 4
 	return {"turns": turns, "timeouts": timeouts, "strays": strays, "loser": loser}

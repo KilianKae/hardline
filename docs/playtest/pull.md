@@ -176,3 +176,34 @@ whether 35 s (one constant, `PullConfig.turn_time`; floor `PullTurn.TURN_MIN`) i
   you lose; an untouched turn is a pass, once a round. The same wording is in the README and in
   the server's comment.
 - The How to Play camera point (the tower behind the title) was fixed in round 3 (`frame_x`).
+
+## Round 4 (main ba033d4)
+
+- **Pace.** Sim bot turn by stage, before → after: select 1.2 → 1.2, pull 4.2 → 4.0, carry 0.9 → 0.7,
+  lower 0.6, settle 2.0 (9.6 → 9.2 s). The changes: `PullTurn.CARRY_TIME` 0.7, and
+  `PullBot.brisk_for(seats)` (0.76 at four seats, 0.5 from six): it shortens think times and
+  speeds bot pulls by half that. Tried and reverted: settle 1.5 s and a faster lower. Turns got
+  about 0.6 s shorter, but the human model's losses went from 4 to 8 of 18. A tower still rocking
+  after one turn then fell in the next player's turn, and that player got the blame. An early
+  "it's still" settle doesn't work either: the summed block speed stays at 1-5 for the whole 2 s
+  (Jolt jitter). Live 4-seat headless runs: 16-19 turns in 150 s (7-9 s a turn; audit 3: 8.5 s).
+  A best-of-3 is about 6 minutes. Needs hands: is that too long for a group? `PullConfig.rounds`
+  is the knob.
+- **YOU.** The order panel, banner, results, podium and feeds call the local player YOU, in
+  yellow (pass-the-pad keeps names). With the autopilot on your seat, the banner still says
+  YOUR TURN.
+- **Win and loss moment.** The round panel leads with YOU SURVIVED +1 or YOU TOPPLED IT, then how
+  close you are ("Cedar toppled it. Level with Willow on points"). The podium leads with YOU WIN!
+  (win sound and a camera kick), YOU SHARE 1ST!, or "2ND PLACE" with the gap. Checked in a
+  windowed 2-round run.
+- **Readable callouts.** Big callouts (IT STANDS, TIMBER!, ONE OFF!, ROUND 1) sit on a solid dark
+  plate with a thick outline. They snap in and fade only in their last 0.2 s. IT STANDS is
+  brighter (#b4f08a) and stays up for 1.6 s. Feed lines sit on plates at 17 pt. Timberline has
+  one look, the dusk forest, and the plates read over its sky, trees and stump.
+- **One framing.** How to Play ends "Fewest topples wins", like the card. It fits the panel.
+- **First 30 s.** Quick play: menu up at 1.4 s, your first turn at 7.5 s (shot: YOUR TURN, ring on
+  a block, key strip). The easy bots play the next three turns, with IT STANDS, ONE OFF! and the
+  odd early topple.
+- **Tests.** pull_input_test passed. pull_human_test: the person loses 4 of 18 (a fair share is
+  4.5); keys 1, stick 2, mouse 1; 11-15 s a turn. Mixed bot table: 6 / 2 / 4 topples over
+  12 rounds, no time-outs.

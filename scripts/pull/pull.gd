@@ -177,8 +177,13 @@ func color_of(id: int) -> Color:
 	var r: Dictionary = roster.get(id, {})
 	return Player.COLORS[clampi(int(r.get("color", 0)), 0, Player.COLORS.size() - 1)]
 
+## What the HUD calls a player: "YOU" for the local player (pass-the-pad
+## keeps real names, since several people share the screen).
 func name_of(id: int) -> String:
-	return str(roster.get(id, {}).get("name", "?"))
+	return shown_name(id, str(roster.get(id, {}).get("name", "?")))
+
+func shown_name(id: int, raw: String) -> String:
+	return "YOU" if id == Net.local_id and not hotseat() else raw
 
 func hotseat() -> bool:
 	return not guests.is_empty()
@@ -197,12 +202,79 @@ func is_my_turn() -> bool:
 	return phase == PullServer.Phase.TURN and is_human_here(current) and not autopilot
 
 ## Rows for the HUD's order panel: [id, name, color, points, lost_last, you].
+## The local player's results row ([] if none, or in pass-the-pad).
+func my_result() -> Array:
+	if hotseat():
+		return []
+	for row: Array in results:
+		if int(row[0]) == Net.local_id:
+			return row
+	return []
+
+## One loud line for the results: who won (or how you did), and how close.
+## Returns [headline, colour, sub-line].
+func result_headline() -> Array:
+	if results.is_empty():
+		return ["", Color.WHITE, ""]
+	var me := my_result()
+	var lead: Array = results[0]
+	if not final:
+		var loser := ""
+		for row: Array in results:
+			if bool(row[8]):
+				loser = shown_name(int(row[0]), str(row[1]))
+		var standing := _standing(me)
+		if me.is_empty():
+			return ["%s TOPPLED IT" % loser.to_upper() if loser != "" else "ROUND OVER", PullHud.WOOD, "Everyone else scores a point"]
+		if bool(me[8]):
+			return ["YOU TOPPLED IT", UiTheme.ACCENT, _cap(standing)]
+		var said := ("%s toppled it." % loser) if loser != "" else ""
+		if standing != "":
+			said = (said + "  " if said != "" else "") + _cap(standing)
+		return ["YOU SURVIVED  +1", Color("#b4f08a"), said]
+	if me.is_empty():
+		return ["%s WINS!" % str(lead[1]).to_upper(), PullHud.WOOD, "%d points" % int(lead[3])]
+	if int(me[7]) == 1:
+		var shared := 0
+		for row: Array in results:
+			if int(row[7]) == 1:
+				shared += 1
+		var second: Array = results[1] if results.size() > 1 else []
+		var by := int(me[3]) - (int(second[3]) if not second.is_empty() else 0)
+		if shared > 1:
+			return ["YOU SHARE 1ST!", UiTheme.ACCENT_2, "Level on points and clean pulls"]
+		return ["YOU WIN!", UiTheme.ACCENT_2, ("by %d point%s" % [by, "" if by == 1 else "s"]) if by > 0 else "level on points, ahead on clean pulls"]
+	return ["%s PLACE" % _ordinal(int(me[7])), PullHud.WOOD, _cap(_standing(me))]
+
+## How close you are to the lead ("1 point behind Birch").
+func _standing(me: Array) -> String:
+	if me.is_empty() or results.is_empty():
+		return ""
+	var best: Array = []
+	for row: Array in results:
+		if int(row[0]) != int(me[0]) and (best.is_empty() or int(row[3]) > int(best[3])):
+			best = row
+	if best.is_empty():
+		return ""
+	var diff := int(best[3]) - int(me[3])
+	if diff > 0:
+		return "%d point%s behind %s" % [diff, "" if diff == 1 else "s", str(best[1])]
+	if diff == 0:
+		return "level with %s on points" % str(best[1])
+	return "you lead by %d" % -diff
+
+static func _cap(t: String) -> String:
+	return t if t == "" else t[0].to_upper() + t.substr(1)
+
+static func _ordinal(n: int) -> String:
+	return "%d%s" % [n, ["TH", "ST", "ND", "RD"][n] if n < 4 else "TH"]
+
 func order_rows() -> Array:
 	var out: Array = []
 	for id: int in order:
 		if roster.has(id):
 			var r: Dictionary = roster[id]
-			out.append([id, str(r.name), color_of(id), int(r.points), id == last_loser, is_human_here(id) and not hotseat()])
+			out.append([id, name_of(id), color_of(id), int(r.points), id == last_loser, is_human_here(id) and not hotseat()])
 	return out
 
 # --- Host hooks (PullServer) -------------------------------------------------------------
@@ -278,7 +350,7 @@ func _begin_turn(t: int, who: int, limit: float, state: PackedFloat32Array) -> v
 		else:
 			var skill := PullConfig.bot_skill() if not is_human_here(who) else 2
 			bot = PullBot.new(skill, who * 131 + t)
-			bot.brisk = clampf(1.0 - 0.12 * float(order.size() - 4), 0.5, 1.0)
+			bot.brisk = PullBot.brisk_for(order.size())
 	else:
 		_streaming = false
 		bot = null
@@ -363,7 +435,7 @@ func _turn_events() -> void:
 				cam.kick(0.08)
 			"stood":
 				Audio.flat("pull_stood", -6.0)
-				hud.big("IT STANDS", Color("#8fd16a"), 1.1)
+				hud.big("IT STANDS", Color("#b4f08a"), 1.6)
 			"time":
 				if is_my_turn():
 					hud.big("TIME!", UiTheme.ACCENT, 1.4)
@@ -638,12 +710,15 @@ func _on_message(from: int, msg: Array) -> void:
 					roster[id].falls = int(row[5])
 			hud.show_results()
 			_results_shown = Time.get_ticks_msec()
+			var me := my_result()
 			if final and not results.is_empty():
 				_report_ladder()
-				var win := int(results[0][0])
-				Audio.flat("pull_win" if is_human_here(win) else "pull_round", -3.0)
+				var won := not me.is_empty() and int(me[7]) == 1 and not hotseat()
+				Audio.flat("pull_win" if won else "pull_round", -1.0 if won else -3.0)
+				if won:
+					cam.kick(0.2)
 			else:
-				Audio.flat("pull_round", -6.0)
+				Audio.flat("pull_round" if me.is_empty() or not bool(me[8]) else "pull_lose", -6.0)
 
 func _enter_phase(p: PullServer.Phase) -> void:
 	var old := phase
