@@ -302,6 +302,12 @@ friendly fire, spawns, pickups and respawn time); every peer mirrors them in `Mo
 | **Gun Game** (`gun`) | a kill with the last gun (19 tiers) | three laps of SMG → burst → shotgun → rifle → launcher → pistol, then the rocket launcher (`ModeGun.LAP`, `LAPS`; guns this build lacks are skipped); you hold only your tier's gun, endless reserve; every kill is a tier up (LEVEL UP), a suicide a tier down; floor guns are off, fog is off, 2 s respawns; the HUD shows your tier in stars and the leader's |
 | **King of the Hill** (`koth`) | 30 points or most at 5:00 | one of the map's zones is live; alone inside it you score a point a second, with company it is contested and nobody scores; it moves every 45 s, the next one blinks 10 s ahead; 2 s respawns; the live zone shows through the fog, with an arrow at the screen edge when it is off screen |
 
+**Overtime (all modes).** When the clock runs out with the top score shared (two players, or the
+two teams, above zero), the match plays on for 30 s of sudden death: "OVERTIME" is called out, the
+goal line turns gold ("Next frag wins", "Next hill point wins", ...), and the first score that
+breaks the tie ends the match. Still tied after that: most frags, then fewest deaths, win (Team
+Deathmatch: a draw).
+
 **Kill events (all modes).** The host tags every kill (`KILL_EVENT`) and every peer shows the same
 callouts: FIRST BLOOD, REVENGE (killing whoever last killed you), kill streaks (ON FIRE 3, RAMPAGE
 5, UNSTOPPABLE 8, LEGENDARY 12), and **bounties**: three kills without dying puts a flaming bounty
@@ -336,7 +342,8 @@ scales with the window (`canvas_items` stretch, `expand` aspect): 1.5x at 1920x1
   (red when low, flashing when empty) and the reserve, a reload bar, the seven weapon slots with
   their keys (ghosted until you carry the gun), the dash meter and your grenades. Gun icons are
   light silhouettes of the pickup sprites (`assets/shaders/hud_icon.gdshader`).
-- **Death card**: who fragged you (in their colour), with what, and a respawn bar.
+- **Death card**: who fragged you (in their colour), with what, how much health and armor they had
+  left ("SO CLOSE" in red at 25 or less), and a respawn bar.
 - **Scoreboard** (Tab): the mode, map and time left, players by score (by team in TDM), your row
   highlighted. **Pause** (Esc): resume, HOW TO PLAY, Steam invite, music/effects/shake sliders,
   leave. The match keeps running behind it.
@@ -682,7 +689,7 @@ match ends, results, maps and phases. Logs go to `test-output/qa_<suite>/`; exit
 failure. Suite notes and options are at the top of the script.
 
 ```sh
-python3 tests/qa_run.py proto leave fuzz cycle   # quick: ~3 minutes
+python3 tests/qa_run.py proto leave overtime fuzz cycle   # quick: ~4 minutes
 python3 tests/qa_run.py full phases export       # joins/leaves in every phase, 9th player, exported build
 python3 tests/qa_run.py modes net --jobs=4       # every mode x map, 2 cycles; 3 clients at 150 / 250 ms
 python3 tests/qa_run.py soak --soak-minutes=12   # memory and node counts across map changes
@@ -691,6 +698,7 @@ python3 tests/qa_run.py soak --soak-minutes=12   # memory and node counts across
 | Suite | What it checks |
 |---|---|
 | `proto` | `tests/proto_test.gd`: every honest client message passes the host's byte-layout check (`Proto.client_layout`) and `Proto.valid`; objects, dictionaries, typed arrays, truncations, byte flips and broken UTF-8 are dropped before the decoder; NaN/INF anywhere fails |
+| `overtime` | `tests/overtime_test.gd` in every mode: a tie at the top when time runs out plays on, the first score ends it, a tie through the overtime ends at its end, a clear leader gets none |
 | `leave` | `tests/leave_test.gd`: a bot holding the rocket launcher, a power-up, a bounty and the hill leaves; the host forgets it everywhere, the power weapon countdown restarts, a bot takes the seat (often the same id) without inheriting anything; a voter leaves mid-vote and the vote still closes |
 | `fuzz` | `tests/net_fuzz_test.gd`: a raw ENet client sends junk, schema-breaking shapes, host-only kinds, look/emote/vote/hit floods and forged gameplay; it must stay connected and keep getting snapshots, the host log stays clean |
 | `cycle` | `tests/session_cycle_test.gd`: host, leave to the menu (playing, slow motion, results, countdown), host again, five times in one process: autoload state, signal connections, music, time scale, no orphan nodes, menu node counts flat after the first match |
