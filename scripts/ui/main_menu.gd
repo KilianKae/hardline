@@ -64,6 +64,11 @@ var _hub: Button
 var _status: Label
 var _cancel: Button
 var _footer: HBoxContainer
+var _status_row: HBoxContainer
+## Nav row height: the left column (logo, PLAY, 6 rows, QUIT, a status line
+## while connecting) must fit 720 - 2*40 so the pages end above the footer
+## key hints instead of running under them.
+const NAV_H := 44
 var _silent := false
 ## The last press came from the mouse (keyboard and pad move focus into
 ## a page they open; a mouse click leaves it where the pointer is).
@@ -210,7 +215,7 @@ func _nav_button(text: String, key: String) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	b.custom_minimum_size = Vector2(0, 50)
+	b.custom_minimum_size = Vector2(0, NAV_H)
 	b.add_theme_font_size_override("font_size", 22)
 	b.add_theme_font_override("font", _bold)
 	b.add_theme_stylebox_override("normal", _nav_box(Color(1, 1, 1, 0.0), Color.TRANSPARENT))
@@ -334,7 +339,7 @@ func _build_left() -> Control:
 	logo.bold = _bold
 	col.add_child(logo)
 	var gap := Control.new()
-	gap.custom_minimum_size.y = 10
+	gap.custom_minimum_size.y = 4
 	col.add_child(gap)
 
 	_play = Button.new()
@@ -380,7 +385,7 @@ func _build_left() -> Control:
 	arrow.offset_bottom = 10
 	col.add_child(_play)
 	var gap2 := Control.new()
-	gap2.custom_minimum_size.y = 10
+	gap2.custom_minimum_size.y = 4
 	col.add_child(gap2)
 
 	col.add_child(_nav_button("CUSTOM GAME", "custom"))
@@ -399,6 +404,8 @@ func _build_left() -> Control:
 	var indent := Control.new()
 	indent.custom_minimum_size.x = 12
 	status_row.add_child(indent)
+	_status_row = status_row
+	status_row.visible = false  # an empty line would push the column past the footer
 	_status = UiTheme.label("", 15, UiTheme.MUTED)
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1214,10 +1221,16 @@ func _open_page(key: String, focus_page := false) -> void:
 		(_pages[k] as Control).visible = k == key
 	for k: String in _nav:
 		var b: Button = _nav[k]
+		# One item looks focused at a time: the open page keeps only a thin
+		# muted edge and white words (focus adds the fill and the gold edge),
+		# and PLAY drops its fill away from its own page.
 		if k != "home":
-			b.add_theme_color_override("font_color", UiTheme.ACCENT_2 if k == key else Color("#c3c9d4"))
-			b.add_theme_stylebox_override("normal", _nav_box(Color(1, 1, 1, 0.05) if k == key else Color.TRANSPARENT,
-				UiTheme.ACCENT if k == key else Color.TRANSPARENT))
+			b.add_theme_color_override("font_color", Color.WHITE if k == key else Color("#c3c9d4"))
+			b.add_theme_stylebox_override("normal", _nav_box(Color.TRANSPARENT,
+				Color(UiTheme.ACCENT, 0.55) if k == key else Color.TRANSPARENT))
+		else:
+			b.add_theme_stylebox_override("normal", _play_box(UiTheme.ACCENT.darkened(0.08), UiTheme.ACCENT, 0) if key == "home"
+				else _play_box(UiTheme.ACCENT.darkened(0.62), Color(UiTheme.ACCENT, 0.7), 2))
 	if key == "join":
 		_refresh_friends()
 	elif key == "home":
@@ -1543,6 +1556,7 @@ func _set_status(text: String, color: Color) -> void:
 		_busy = false
 		_cancel.visible = false
 	_status.text = text
+	_status_row.visible = text != ""
 	_status.add_theme_color_override("font_color", color)
 
 func _on_session_ended(reason: String) -> void:
@@ -1577,11 +1591,11 @@ func _hub_button() -> Button:
 		names.append(str(g.title).capitalize())
 	_hub.text = "◂  ALL GAMES"
 	_hub.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	_hub.custom_minimum_size = Vector2(0, 50)
+	_hub.custom_minimum_size = Vector2(0, NAV_H)
 	_hub.add_theme_font_size_override("font_size", 20)
 	_hub.add_theme_font_override("font", _heavy)
 	var c := UiTheme.DASH
-	_hub.add_theme_stylebox_override("normal", _nav_box(Color(c, 0.08), c))
+	_hub.add_theme_stylebox_override("normal", _nav_box(Color.TRANSPARENT, Color.TRANSPARENT))  # teal words only: not a second focus
 	_hub.add_theme_stylebox_override("hover", _nav_box(Color(c, 0.18), c))
 	_hub.add_theme_stylebox_override("pressed", _nav_box(Color(c, 0.3), c))
 	_hub.add_theme_stylebox_override("focus", _nav_box(Color(c, 0.14), UiTheme.ACCENT_2))
