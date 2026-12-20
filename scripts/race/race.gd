@@ -229,6 +229,10 @@ func _build_world(id: String) -> void:
 	if Net.is_host():
 		Lan.race_track = id
 	track = TrackDefs.build(id)
+	var want := int(setup.get("shape", 0))
+	if want != 0 and setup.get("track", "") == id and track.shape() != want:
+		push_warning("[race] %s built differently here than on the host (%d, host %d)" % [id, track.shape(), want])
+		print("[race] track shape differs from host: ", id)
 	if view != null:
 		view.queue_free()
 	view = RaceTrackView.new().setup(track)

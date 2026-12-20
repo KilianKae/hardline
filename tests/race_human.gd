@@ -336,7 +336,7 @@ func _finish(car: RaceCar, how: String) -> void:
 	_release_all()
 	var places: Array = []
 	for c: RaceCar in race.standings():
-		places.append("%d:%s%s" % [c.place, c.pname, "*" if c == car else ""])
+		places.append("%d:%s%s%s" % [c.place, c.pname, "*" if c == car else "", " %.1f" % c.finish_time if c.finished and c.finish_time > 0.0 else ""])
 	print("[human] %s %s track %s %s place %d/%d time %.2f laps %s drifts %d turbos %s fails %d offroad %.1f walls %d resets %d spins %d rocket_hits %d oil_hits %d shields %d items %d" % [
 		device, level, race.track_id, how, car.place, race.standings().size(), _race_t, str(stats.laps),
 		stats.drifts, str(stats.turbos), stats.drift_fails, float(car.stats.offroad), int(car.stats.walls),

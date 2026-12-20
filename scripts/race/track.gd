@@ -81,6 +81,27 @@ static func from_def(def: Dictionary, full := true) -> RaceTrack:
 		t._racing_line()
 	return t
 
+## Just the centreline of a set of control points (for generators that
+## want to check corners before paying for features, validation and the
+## racing line). Returns the tightest corner radius and where it is.
+static func tightest(def: Dictionary) -> Array:
+	var t := RaceTrack.new()
+	t.hw = float(def.get("hw", 92.0))
+	t.runoff = float(def.get("runoff", 56.0))
+	var ctrl := PackedVector2Array()
+	var k := float(def.get("scale", DEFAULT_SCALE))
+	for p: Array in def.get("points", []):
+		ctrl.append(Vector2(float(p[0]), float(p[1])) * k)
+	t._build_centreline(ctrl, false)
+	var min_r := INF
+	var at := Vector2.ZERO
+	for i in range(t.count):
+		var r := 1.0 / maxf(absf(t.curv[i]), 0.00001)
+		if r < min_r:
+			min_r = r
+			at = t.pts[i] / k
+	return [min_r, at, t.length, t.hw + t.runoff + 12.0]
+
 func finish_build() -> void:
 	if line.is_empty():
 		_racing_line()
@@ -417,6 +438,14 @@ func _validate() -> void:
 				reported += 1
 	if length < 3000.0:
 		problems.append("lap too short: %d px" % int(length))
+
+## A short number for the layout (a host and its clients build generated
+## circuits themselves, from the id: this tells them they agree).
+func shape() -> int:
+	var h := int(round(length)) * 7 + count * 131
+	for i in range(0, count, maxi(1, count / 16)):
+		h = (h * 31 + int(round(pts[i].x)) * 3 + int(round(pts[i].y))) & 0x3fffffff
+	return h
 
 ## Summary line for tools and tests.
 func describe() -> String:

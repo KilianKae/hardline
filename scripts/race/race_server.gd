@@ -135,8 +135,7 @@ func _laps_for(id: String) -> int:
 		return 99
 	if Settings.race_laps > 0:
 		return Settings.race_laps
-	var d := TrackDefs.find(id)
-	return int(d.get("laps", 3))
+	return TrackDefs.laps_for(id)
 
 ## Four tracks for a cup, `first` first (a built-in one); never opening on
 ## `avoid` (the track a finished cup just ended on).
@@ -161,6 +160,7 @@ func _make_setup(grid: Array) -> Dictionary:
 		"track": track_id, "laps": laps, "mode": mode, "items": items_on,
 		"round": round, "rounds": rounds, "grid": PackedInt32Array(grid),
 		"collisions": mode != "trial",
+		"shape": TrackDefs.build(track_id).shape() if track_id.contains(":") else 0,
 	}
 
 # --- Roster --------------------------------------------------------------------------

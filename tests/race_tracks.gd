@@ -1,7 +1,10 @@
 extends SceneTree
 ## Builds every circuit (and a few random seeds) and prints its report:
 ## length, tightest corner, features, validation problems, the racing
-## line's lap time estimate. Exit code 1 when a built-in track has problems.
+## line's lap time estimate. Exit code 1 when a built-in track has problems,
+## or when a generated one (60 seeds) has problems, a corner tighter than
+## the generator allows, the wrong lap count, builds differently twice, or
+## takes too long to build.
 ##   $GODOT --headless --path . -s res://tests/race_tracks.gd
 
 func _init() -> void:
@@ -11,9 +14,38 @@ func _init() -> void:
 		print(t.describe(), "  est lap %.1fs" % _estimate(t))
 		if not t.problems.is_empty():
 			bad += 1
-	for seed in [1, 2, 3, 42, 777, 2026]:
-		var t := TrackDefs.build("random:%d" % seed)
-		print(t.describe(), "  est lap %.1fs" % _estimate(t))
+	var worst_ms := 0.0
+	for seed in range(1, 61):
+		var id := "random:%d" % seed
+		var t0 := Time.get_ticks_usec()
+		var t := TrackDefs.build(id)
+		var ms := (Time.get_ticks_usec() - t0) / 1000.0
+		worst_ms = maxf(worst_ms, ms)
+		if seed <= 6:
+			print(t.describe(), "  est lap %.1fs  %d laps  %.0f ms" % [_estimate(t), t.laps, ms])
+		var min_r := INF
+		for i in range(t.count):
+			min_r = minf(min_r, 1.0 / maxf(absf(t.curv[i]), 0.00001))
+		var why := ""
+		if not t.problems.is_empty():
+			why = "; ".join(t.problems)
+		elif TrackDefs.ids().any(func(b: String) -> bool: return absf(TrackDefs.build(b).length - t.length) < 0.5):
+			why = "fell back to a built-in layout"
+		elif min_r < t.hw + t.runoff + 40.0:
+			why = "corner radius %d" % int(min_r)
+		elif t.laps < 3 or t.laps > 5 or TrackDefs.laps_for(id) != t.laps:
+			why = "laps %d" % t.laps
+		else:
+			TrackDefs._last_generated = null
+			if TrackDefs.build(id).shape() != t.shape():
+				why = "built differently the second time"
+		if why != "":
+			print("BAD %s: %s" % [id, why])
+			bad += 1
+	print("generated: 60 seeds, slowest build %.0f ms" % worst_ms)
+	if worst_ms > 2500.0:
+		print("BAD generation is too slow")
+		bad += 1
 	var d := TrackDefs.build(TrackDefs.daily_id())
 	print(d.describe())
 	quit(1 if bad > 0 else 0)
