@@ -700,6 +700,95 @@ banner or toast is drawn over the board in the standing view:
 
 The close view still puts the board under the side columns; it is a zoomed view by choice.
 
+# Round 5
+
+Audit 4 (`docs/playtest/audit4/tiltline.md`) gave 6/10 for group fun, up from 5. Its top 3: a
+jolt is hard to see from your own machine, board 1 showed 2 styles in 5 launches, and How to
+Play doesn't mention jolts or rival boards. All three are fixed, plus a frenzy to end each round.
+
+## R5-1. A jolt you can see
+
+- **Rival boards:** a spark flies from the sender to the machine it hits (0.28 s), gold from the
+  edge of your own board when it is your star. Sparks never cross your board. On landing, the
+  mini board shakes, JOLT! is stamped across it (gold for yours, red for others'), and an arrow
+  and a ring at the ball show the kick.
+- **Your moment:** "YOU JOLTED PULSAR!" in the left area and a new slap sound (`tilt_hit`) when
+  the spark lands. A ball lost within 3 s of a jolt (`KO_WINDOW`) is a **knockout**: a gold
+  KNOCKOUT! callout ("your jolt cost Pulsar a ball"), a ka-ching (`tilt_ko`), and BALL LOST
+  stamped on their board. The victim sees "BALL LOST · 2 left · Atlas's jolt did it". The
+  results say "Your jolts: 3 landed · 1 KNOCKOUT". The log line is `[tilt-ko]`.
+- **Your own board:** a red shock ring spreads from the ball as it is kicked. The rails flash
+  red as before, but only a narrow band (5 cm) now. The red wash audit 4 saw over the whole
+  board in the last seconds (tilt_q_6) was this flash, which also flooded the middle at a
+  quarter strength. That flood is gone, so the holes keep their contrast.
+- Over 3 one-minute rounds with 3 EASY bots, 31 jolts gave 1 knockout (in 11 misses). A
+  2-minute round gave 1 in 3. It is meant to be rare.
+
+![your jolt lands: the gold spark on Pulsar's board](tiltline/r5_you_jolted.jpg)
+![KNOCKOUT! and BALL LOST (forced once for the picture)](tiltline/r5_knockout.jpg)
+![jolted: the shock ring at your ball, a red spark from Lyra's board](tiltline/r5_jolted_you.jpg)
+![JOLT! stamps on two rivals](tiltline/r5_jolt_stamps.jpg)
+
+## R5-2. Board 1 variety, checked in real launches
+
+The avoidance worked, but two things hid it. Fixed seeds are never rerolled (seeds 11, 4242
+and 907 all open on RACEWAY, a 1-in-16 chance). And automated runs never saved the last style,
+so they couldn't avoid it. Now the host avoids the last **two** games' board-1 styles (2 of the
+4 that open). Automated runs keep their own list (`user://tilt_boards_auto.cfg`), so the rule
+runs and is logged there too, without touching the player's file. Eight unseeded launches in a
+row opened on RACEWAY, STARFIELD, RACEWAY, HERRINGBONE, STARFIELD, RACEWAY, TERRACES,
+STARFIELD: all 4 styles, and no style within two launches of itself. Each round's board 1
+follows the same rule.
+
+## R5-3. How to Play, practice standings
+
+- How to Play has a JOLTS bullet (rival boards, the kick, knockouts) and FRENZY. The page was
+  tightened so it fits at 1280×720 with the key lines (the first try cut the last bullet off).
+- The standings now list the bots as soon as they join (`hud.rebuild()` on JOINED and LEFT).
+  Before, during practice the standings showed only YOU while the rival boards showed the bots.
+
+![How to Play at 1280×720](tiltline/r5_howto_720.jpg)
+
+## R5-4. FRENZY: the last 30 s
+
+The cheap 7-8 idea: in a round's last 30 s every star and its bonus count double. It gives a
+comeback window and a loud finish. A FRENZY! callout and an alarm (`tilt_frenzy`) start it, gold
+lights chase up every machine's rails, the clock plate reads "FRENZY · STARS ×2", and a star's
+callout says "+1,200 · ×2 FRENZY". No new message: every peer runs the round clock and sets
+`TiltSim.mult`, and the host doubles on its own clock (`TiltServer.in_frenzy`). Around the 30 s
+boundary the host's count wins, as for any score. `frenzy_stars` is in the host summary: 15 of
+36 stars over 3 rounds.
+
+![FRENZY at 1280×720](tiltline/r5_frenzy.jpg)
+
+## R5-5. Nothing covers play, no cut text, no exit leaks
+
+- **Results:** audit 4's tilt_q_7 and my own 1600×900 run showed the results card covering
+  half of the "PASSED YOU" banner. While the results show, the side columns step aside, and the
+  next countdown clears them. The duplicate YOU WIN callout is gone; the card says it.
+- **1600×900 and 1280×720:** JOLTED!, KNOCKOUT!, FRENZY!, YOU JOLTED, the stamps and the
+  results card are all clear of the board and uncut.
+- **Exit leak:** a windowed `--verbose` run of 3 rounds leaked 6 ObjectDB instances (the motor
+  and roll loops, plus the music playback) and left `tilt_loop.wav` in use. Tiltline's own loop
+  players kept playing through `Audio.quit_game`'s wait. They now stop before it (`_stop_loops`,
+  also on a window close). The same 3-round run at 1280×720 then showed no leaked instances and
+  nothing still in use.
+
+![results at 1280×720, side areas clear](tiltline/r5_results_720.jpg)
+
+Checks: `tilt_sim_test` OK; party test passed; the 3-round windowed runs had rejected, fixes
+and clamped all 0, with no SCRIPT ERROR.
+
+## Not fixed / for a human (round 5)
+
+- **Does a knockout feel earned?** Any ball lost within 3 s of a jolt counts, even if the
+  player was going to miss anyway. `KO_WINDOW` is the knob.
+- **Does FRENZY swing too much?** Doubling the last 30 s of a 3-minute round lets the trailer
+  catch up by about one good board. A human should say whether that is exciting or unfair.
+- The practice board still differs from round board 1 (practice uses `seed + 7777`), as audit 4
+  noted. Left as it is, so practice doesn't give board 1 away.
+- The jolted-you picture is from before the rail band narrowed from 7 to 5 cm.
+
 ## Not fixed / for a human (round 4)
 
 - **Does a jolt feel fair, and does it make people shout?** The knobs are `TiltSim.jolt_speed`

@@ -1050,8 +1050,19 @@ copies no existing machine's art or layouts.
   jolted at most once every 6 s (`TiltServer.JOLT_COOLDOWN`). The human models put the cost of a
   jolt at about one lost ball in 12, the same for keys and pad. The two players ahead of you
   and the two behind are drawn live beside your machine (`TiltRivals`), and the one your stars
-  jolt is marked. Banners say when you pass someone or are passed, and the results call you YOU
-  (YOU WIN!, or your place and the gap to the player above).
+  jolt is marked. A jolt is drawn on the boards too: a spark flies from the sender to the
+  machine it hits (gold from your board when it is your star), that mini board shakes, JOLT! is
+  stamped on it and an arrow shows the kick. On your own board a red shock ring spreads from
+  the ball. A ball lost within 3 s of a jolt is a **knockout** for the jolter (KNOCKOUT! callout,
+  BALL LOST stamped on their board; the results count your jolts and knockouts). Banners say when
+  you pass someone or are passed, and the results call you YOU (YOU WIN!, or your place and the
+  gap to the player above).
+- **FRENZY:** in a round's last 30 s (`TiltServer.FRENZY`) every star and its bonus count
+  double. Gold lights chase up every machine's rails. No message: every peer runs the round clock
+  and the host's count wins. `--tilt-no-frenzy` turns it off.
+- **Board 1** opens on one of four styles and avoids the last two games' (kept in
+  `user://tilt_boards.cfg`; automated runs keep their own `tilt_boards_auto.cfg`). The host logs
+  `[tilt-board1] round N opens on STYLE (recent: ...)`.
 - **Room:** your machine is in the middle with the other players' machines beside you, each in
   its player's colour with their name on the marquee. Your ball wears a ring in your colour. Three camera views (C): standing at the
   machine (the playfield fills the screen's height), close on the playfield, or the whole arcade.
@@ -1089,7 +1100,8 @@ drives the left motor and the right stick the right motor · Y camera · A start
   Quick Play joins the best open Tiltline arcade.
 
 Sound and music are synthesized by `python3 tools/gen_tilt_audio.py` (motor whine, ball roll,
-clacks, drops, star chime, miss, clear, game over, ball feed, coin, jolt, win; two music loops).
+clacks, drops, star chime, miss, clear, game over, ball feed, coin, jolt, jolt hit, knockout,
+frenzy, win; two music loops).
 `--tilt-no-jolts` turns jolts off and `--tilt-jolt=0.06` sets their speed (for measuring).
 
 Tests (keep to ports 24880-24889):
