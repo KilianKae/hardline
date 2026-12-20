@@ -206,3 +206,64 @@ misses an oil slick on its line. With oil dodging switched off it fails (closest
 - A real newcomer against easy bots on Harbor and Frostbite.
 - Couch play with several pads, and LAN or Steam play between two machines on a generated track
   (the layout check logs `[race] track shape differs from host` if a build ever differs).
+
+# Round 3: newcomer defaults, leftovers, first 30 seconds, robustness
+
+## Changed
+
+- **Quick Race on the SkillLadder.**
+  - Bots start at `SkillLadder.quick_skill("race")`, and the level shows on the QUICK RACE button
+    ("EASY BOTS ▸").
+  - P1's result is reported once per race: 1st is a win; the race ending before you finish is a
+    loss. The bots already racing take the new level at once, and the feed says "Next race:
+    NORMAL BOTS".
+  - The ladder runs only for solo quick races hosted on this machine outside a party
+    (`RaceServer.ladder`, `race.ladder_on()`). Custom, LAN, couch, Time Trial and party races
+    never move it.
+  - In the 10-minute soak the level went 0→1→2, then two losses 2→1, a win 1→2.
+- **Back to the party from the results.** The results and vote screens have a leave button: BACK
+  TO THE PARTY for the host (everyone goes back), LEAVE THE PARTY for a member, LEAVE RACE
+  otherwise. The pause menu uses the same words (`Party.leave_label`).
+- **Start-screen card.** It shows a real generated circuit (today's daily first, then a fresh one
+  every 9 s) in its theme's colours, with a pack of four racing round it. The circuit builds on a
+  worker thread (`scripts/race/race_preview.gd`).
+- **Round-2 leftovers fixed:**
+  - The event feed sits on a dark strip.
+  - `daily:<not a date>` builds today's daily, and `random:<not a number>` a fresh seed.
+  - The suspected lap counter after the finish was already capped at the race's laps.
+- **Round-2 leftovers that need hands,** one constant each to tune later:
+  - Easy bot pace: `RaceBot.SKILL_SPEED[0]` (0.74).
+  - Easy catch-up: `RaceBot.RUBBER_AHEAD[0]` (0.12).
+  - Easy catch-up release: `RaceBot.RUBBER_RELEASE[0]` (0.9).
+  - Generated road width: `TrackDefs.GEN_HW` (104).
+  - Drift arcs: `CarPhysics.DRIFT_NEUTRAL / DRIFT_TIGHT / DRIFT_WIDE` (0.32 / 0.75 / 0.08).
+  - Rocket beep pace and volume: `race_hud.gd`, the `rocket_beep` clamp (0.13-0.45 s) and -12 dB.
+
+## The first 30 seconds (measured)
+
+- Path: start-screen card → Skidline menu → QUICK RACE (it checks the LAN for at most 1.2 s, then
+  hosts) → race.
+- The race scene opens about 2 s after a cold launch. From a running app, the menu → race step
+  takes under 1 s.
+- **Before:** 10 s of warm-up and 4 s of lights, so lights out 14 s after the race opens, about
+  17 s from the click.
+- **Now:** a solo quick race warms up for 3.5 s (you can already drive and drift). Lights out comes
+  7.6 s after the race opens, **about 10 s from clicking the card**, into a pack of five or more
+  bots heading for the first corner. A friend joining stretches the warm-up as before
+  (`RaceServer.JOIN_EXTEND`).
+- The first mini-turbo by a driving bot came 12-17 s after the race opened. A human drifting in
+  the warm-up gets one sooner.
+- The log prints `[race] timing:` lines for this.
+
+## Robustness
+
+- **10 minutes solo** (7 bots, headless, `--race-ladder`): 6 races, 141 laps, 125 items, 0
+  rejected states, 0 SCRIPT ERRORs, nothing leaked at exit. `[race-soak]` once a minute: nodes
+  109 throughout, objects 2687-2708, orphans 0, memory 160.6 → 164.7 MB (flat after the first
+  minute).
+- **3 players on LAN, with a leaver and a late joiner:** a host with a couch guest, plus client A,
+  who quits after 40 s mid-race. Client B joins 6 s later and races the next track (2nd place).
+  0 rejected states, 0 dropped snapshots, no errors or leaks in any log. At most two Godot
+  processes ran at once, so there were three people at once only through the couch guest.
+- **Party:** `tests/party_test.gd --party-games=race` passes, both the plain start and the start
+  from Skidline's menu.

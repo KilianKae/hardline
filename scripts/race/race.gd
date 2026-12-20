@@ -62,6 +62,7 @@ var _ladder_done := false
 var _opened_ms := 0
 var _go_logged := false
 var _first_turbo_logged := false
+var _soak_in := 60.0
 ## Paint jobs unlocked when the race opened (new ones are announced).
 var _paints_had: Array[int] = []
 ## Split screen: [container, subviewport, hud canvas, hud scale] per pane.
@@ -1084,6 +1085,15 @@ func _layout_tags() -> void:
 
 func _process(delta: float) -> void:
 	_layout_tags()
+	# Automated runs: a line a minute to spot leaks (nodes, objects, memory).
+	if Settings.automated():
+		_soak_in -= delta
+		if _soak_in <= 0.0:
+			_soak_in = 60.0
+			print("[race-soak] t %d s  nodes %d  objects %d  orphans %d  mem %.1f MB  track %s" % [
+				int((Time.get_ticks_msec() - _opened_ms) / 1000.0), Performance.get_monitor(Performance.OBJECT_NODE_COUNT),
+				Performance.get_monitor(Performance.OBJECT_COUNT), Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT),
+				Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0, track_id])
 	if phase in [RaceServer.Phase.WARMUP, RaceServer.Phase.COUNTDOWN, RaceServer.Phase.RESULTS, RaceServer.Phase.VOTE]:
 		phase_left = maxf(0.0, phase_left - delta)
 	elif phase == RaceServer.Phase.RACING and (mode == "trial" or phase_left > 0.0):
