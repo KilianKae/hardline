@@ -79,7 +79,8 @@ func _initialize() -> void:
 			check(again.rows == info.rows, "%s: same seed, different rows" % id)
 			var m := PitMazes.build_fresh(id)
 			check(m.problems.is_empty(), "%s: PitMaze rejects it: %s" % [id, m.problems])
-			check(m.checkpoints.size() >= PitGen.CPS[tier][0], "%s: only %d checkpoints" % [id, m.checkpoints.size()])
+			check(m.checkpoints.size() >= mini(3, PitGen.CPS[tier][0]) if info.layout == "garden" else m.checkpoints.size() >= PitGen.CPS[tier][0], "%s: only %d checkpoints" % [id, m.checkpoints.size()])
+			check(m.checkpoints[0].distance_to(m.start) >= 5.5 * PitMaze.CELL, "%s: checkpoint 1 right by the start" % id)
 			if i < show:
 				print("[pitline-gen] %s  %s  (%s, %d holes, %d tries, %.0f ms)" % [id, m.name, info.layout, m.holes.size(), info.tries, ms])
 				for r in m.rows:

@@ -592,7 +592,7 @@ func _on_message(from: int, msg: Array) -> void:
 				if not is_local(id) or is_split():
 					Audio.flat("pit_jolt", -8.0, 0.1)
 			if not is_local(id):
-				hud.feed("%s passed %d" % [name_of(id), cp + 1], color_of(id))
+				hud.feed("%s hit checkpoint %d%s" % [name_of(id), cp + 1, ": jolt!" if bool(setup.get("jolts", true)) else ""], color_of(id))
 		Proto.M_FINISHED:
 			var id := int(msg[1])
 			var t := float(msg[2])

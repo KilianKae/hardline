@@ -52,8 +52,10 @@ static func expert() -> PitHuman:
 	return PitHuman.new("keys expert", true, 0.15, 0.13, 0.1, 1.0)
 
 ## One run: {time (0 if not finished in LIMIT), falls, jolt_sinks (falls
-## within 1.5 s of a jolt while the knobs were level), sunk (hole indices)}.
-func play(maze: PitMaze, seed: int, jolts := true, limit := LIMIT) -> Dictionary:
+## within 1.5 s of a jolt while the knobs were level), sunk (hole indices),
+## cancelled}. `job`: a PitPicker job; a cancelled one ends the run early
+## (checked every 2 s of play, so stopping a search never waits long).
+func play(maze: PitMaze, seed: int, jolts := true, limit := LIMIT, job := {}) -> Dictionary:
 	var sim := PitSim.new(maze, 1000 + seed)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 77 + seed * 13
@@ -69,7 +71,13 @@ func play(maze: PitMaze, seed: int, jolts := true, limit := LIMIT) -> Dictionary
 	var idle_jolt := -10.0
 	var jolt_sinks := 0
 	var sunk := PackedInt32Array()
+	var frames := 0
+	var cancelled := false
 	while t < limit and sim.state != PitSim.State.DONE:
+		frames += 1
+		if frames % 120 == 0 and not job.is_empty() and PitPicker.cancelled(job):
+			cancelled = true
+			break
 		if t >= next_think:
 			next_think = t + think * rng.randf_range(0.8, 1.2)
 			plan.append([t + react * rng.randf_range(0.8, 1.25), decide(sim, rng)])
@@ -111,7 +119,7 @@ func play(maze: PitMaze, seed: int, jolts := true, limit := LIMIT) -> Dictionary
 				jolt_sinks += 1
 		t += dt
 	return {"time": sim.finish_time if sim.state == PitSim.State.DONE else 0.0, "falls": sim.falls,
-		"jolt_sinks": jolt_sinks, "sunk": sunk}
+		"jolt_sinks": jolt_sinks, "sunk": sunk, "cancelled": cancelled}
 
 ## The velocity change the player wants now (board metres per second).
 func decide(sim: PitSim, rng: RandomNumberGenerator) -> Vector2:

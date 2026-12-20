@@ -125,12 +125,12 @@ static func device_name(dev: String) -> String:
 
 static func device_help(dev: String) -> String:
 	if dev.begins_with("pad:"):
-		return "LEFT STICK ↔ front knob  ·  RIGHT STICK ↕ side knob"
+		return "LEFT STICK ↔ tilt left-right  ·  RIGHT STICK ↕ tilt toward-away"
 	if dev == "keys_a":
-		return "A D front knob  ·  W S side knob  ·  SPACE level"
+		return "A D tilt left-right  ·  W S toward-away  ·  SPACE level"
 	if dev == "keys_b":
-		return "← → front knob  ·  ↑ ↓ side knob  ·  ENTER level"
-	return "A D / ← → front knob  ·  W S / ↑ ↓ side knob  ·  SPACE level  ·  pad: left stick ↔, right stick ↕"
+		return "← → tilt left-right  ·  ↑ ↓ toward-away  ·  ENTER level"
+	return "A D / ← → tilt left-right  ·  W S / ↑ ↓ toward-away  ·  SPACE level  ·  pad: left stick ↔, right stick ↕"
 
 func big(text: String, col: Color, t: float, life := 1.6) -> void:
 	bigs.append([text, col, t, life])

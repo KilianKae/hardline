@@ -58,12 +58,14 @@ func _draw() -> void:
 	var k := int(_t / HOLD) % _mazes.size()
 	var m: PitMaze = _mazes[k]
 	var u := fmod(_t, HOLD) / HOLD
-	# The board covers the card (cropped at the sides or ends).
-	var cell := maxf(size.x / PitMaze.COLS, size.y / PitMaze.ROWS)
+	# The whole board, in its frame, on the table.
+	var cell := minf((size.x - 16.0) / PitMaze.COLS, (size.y - 16.0) / PitMaze.ROWS)
 	var off := (size - Vector2(PitMaze.COLS, PitMaze.ROWS) * cell) * 0.5
 	var floor_col := Color(str(PitBoardView.WOODS.get(m.theme, PitBoardView.WOODS.maple)[0]))
 	var wall_col := Color(str(PitBoardView.WOODS.get(m.theme + "_wall", PitBoardView.WOODS.maple_wall)[1]))
-	draw_rect(r, floor_col.darkened(0.12))
+	var frame_col := Color(str(PitBoardView.WOODS.get(m.theme + "_frame", PitBoardView.WOODS.maple_frame)[0]))
+	draw_rect(Rect2(off - Vector2(6, 6), Vector2(PitMaze.COLS, PitMaze.ROWS) * cell + Vector2(12, 12)), frame_col)
+	draw_rect(Rect2(off, Vector2(PitMaze.COLS, PitMaze.ROWS) * cell), floor_col.darkened(0.12))
 	for y in range(PitMaze.ROWS):
 		draw_line(off + Vector2(0, (y + 0.3) * cell), off + Vector2(PitMaze.COLS * cell, (y + 0.5) * cell), Color(0, 0, 0, 0.04), 1.0)
 	for row in range(PitMaze.ROWS):
@@ -93,4 +95,4 @@ func _draw() -> void:
 	if fade > 0.0:
 		draw_rect(r, Color(0.17, 0.1, 0.06, fade))
 	var tag := "FRESH MAZE · %s" % PitGen.TIER_NAMES[m.difficulty - 1].to_upper()
-	draw_string(_font, Vector2(10, size.y - 10), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.85))
+	draw_string(_font, Vector2(off.x + cell * 1.2, off.y + PitMaze.ROWS * cell - cell * 0.35), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.85))

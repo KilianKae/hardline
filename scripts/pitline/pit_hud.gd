@@ -114,7 +114,10 @@ class HudCanvas extends Control:
 		if lv == null or hud == null or hud.game == null:
 			return
 		var g: Node = hud.game
+		# Split panes are narrow: size by width there, never below 0.75.
 		var k := clampf(minf(size.x / 1280.0, size.y / 720.0), 0.55, 1.6)
+		if g.call("is_split"):
+			k = clampf(size.x / 1050.0, 0.75, 1.6)
 		_top_left(g, k)
 		_standings(g, k)
 		_centre(g, k)
@@ -198,11 +201,11 @@ class HudCanvas extends Control:
 			# Round wins as pips.
 			var rw := int((g.get("roster") as Dictionary).get(id, {}).get("wins", 0))
 			for i in range(wins):
-				var c := Vector2(x + 18 * k + i * 9 * k, y + rh * 0.9)
+				var c := Vector2(x + 22 * k + i * 12 * k, y + rh * 0.95)
 				if i < rw:
-					draw_circle(c, 3.0 * k, UiTheme.ACCENT_2)
+					draw_circle(c, 4.5 * k, UiTheme.ACCENT_2)
 				else:
-					draw_arc(c, 3.0 * k, 0, TAU, 12, Color(1, 1, 1, 0.3), 1.0)
+					draw_arc(c, 4.0 * k, 0, TAU, 14, Color(1, 1, 1, 0.45), maxf(1.0, 1.4 * k))
 			y += rh
 
 	func _centre(g: Node, k: float) -> void:
@@ -218,7 +221,8 @@ class HudCanvas extends Control:
 				var sz := (96.0 + 50.0 * f) * k
 				_text(Vector2(c.x - 200 * k, size.y * 0.42), str(maxi(n, 1)), sz, UiTheme.ACCENT_2, UiTheme.display_font(), HORIZONTAL_ALIGNMENT_CENTER, 400 * k)
 				var m: PitMaze = g.get("maze")
-				_text(c + Vector2(-400, 0) * k, m.name.to_upper() + "  ·  " + m.blurb, 18 * k, UiTheme.TEXT, null, HORIZONTAL_ALIGNMENT_CENTER, 800 * k)
+				_text(c + Vector2(-400, 0) * k, m.name.to_upper(), 22 * k, UiTheme.ACCENT_2, null, HORIZONTAL_ALIGNMENT_CENTER, 800 * k)
+				_text(c + Vector2(-400, 30) * k, m.blurb, 16 * k, UiTheme.TEXT, null, HORIZONTAL_ALIGNMENT_CENTER, 800 * k)
 			PitServer.Phase.RACE:
 				if left < 10.5 and left > 0.0:
 					_text(c + Vector2(-300, 0) * k, "%d s LEFT" % int(ceil(left)), 26 * k, UiTheme.ACCENT, UiTheme.display_font(), HORIZONTAL_ALIGNMENT_CENTER, 600 * k)
@@ -284,7 +288,7 @@ class HudCanvas extends Control:
 			_text(Vector2(x, y), str(int(row[3])), 18 * k, UiTheme.TEXT)
 			draw_circle(Vector2(x + 48 * k, y - 6 * k), 6 * k, col)
 			_text(Vector2(x + 62 * k, y), str(row[1]).left(16), 18 * k, Color.WHITE if me else UiTheme.TEXT)
-			var tt := PitConfig.time_text(float(row[4])) if bool(row[7]) else ("cp %d" % int(row[8]) if bool(row[9]) else "watching")
+			var tt := PitConfig.time_text(float(row[4])) if bool(row[7]) else ("DNF %d/%d" % [int(row[8]), (g.get("maze") as PitMaze).checkpoints.size()] if bool(row[9]) else "watching")
 			_text(Vector2(x + 290 * k, y), tt, 18 * k, UiTheme.ACCENT_2 if bool(row[7]) else UiTheme.MUTED)
 			_text(Vector2(x + 420 * k, y), str(int(row[5])), 18 * k, UiTheme.TEXT)
 			_text(Vector2(x + 500 * k, y), str(int(row[6])), 18 * k, UiTheme.ACCENT_2)
@@ -295,4 +299,6 @@ class HudCanvas extends Control:
 			var setup: Dictionary = g.get("setup")
 			var tier := PitMazes.tier_for(1 if over else int(setup.get("round", 1)) + 1, int(setup.get("wins", 3)))
 			next = "a fresh %s maze" % PitGen.TIER_NAMES[tier]
-		_text(Vector2(r.position.x, r.end.y - 18 * k), "%s  ·  next: %s in %d  ·  %s" % ["new match" if over else "next round", next, int(ceil(float(g.get("phase_left")))), "ENTER to start it now" if g.get("server") != null else "ENTER to hide"], 14 * k, UiTheme.MUTED, null, HORIZONTAL_ALIGNMENT_CENTER, w)
+		var setup2: Dictionary = g.get("setup")
+		var what := "New match" if over else "Round %d" % (int(setup2.get("round", 1)) + 1)
+		_text(Vector2(r.position.x, r.end.y - 18 * k), "%s: %s in %d s  ·  %s" % [what, next, int(ceil(float(g.get("phase_left")))), "ENTER starts it now" if g.get("server") != null else "ENTER hides this"], 14 * k, UiTheme.MUTED, null, HORIZONTAL_ALIGNMENT_CENTER, w)

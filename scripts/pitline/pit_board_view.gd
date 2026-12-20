@@ -367,17 +367,36 @@ func _make_ghost(col: Color) -> MeshInstance3D:
 	sm.rings = 12
 	g.mesh = sm
 	var m := StandardMaterial3D.new()
-	m.albedo_color = Color(col, 0.42)
+	m.albedo_color = Color(col, 0.55)
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.emission_enabled = true
 	m.emission = col
-	m.emission_energy_multiplier = 0.6
+	m.emission_energy_multiplier = 1.0
 	m.metallic = 0.4
 	m.roughness = 0.25
 	m.rim_enabled = true
 	m.rim = 0.8
 	g.material_override = m
 	g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# A glowing ring on the floor round it, so a rival reads at a glance.
+	var ring := MeshInstance3D.new()
+	var tor := TorusMesh.new()
+	tor.inner_radius = PitSim.BALL_R * 1.25
+	tor.outer_radius = PitSim.BALL_R * 1.6
+	tor.rings = 32
+	tor.ring_segments = 6
+	ring.mesh = tor
+	ring.scale = Vector3(1.0, 0.2, 1.0)
+	ring.position.y = -PitSim.BALL_R + 0.0004
+	var rm := StandardMaterial3D.new()
+	rm.albedo_color = col
+	rm.emission_enabled = true
+	rm.emission = col
+	rm.emission_energy_multiplier = 1.6
+	rm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ring.material_override = rm
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	g.add_child(ring)
 	board.add_child(g)
 	return g
 
@@ -391,7 +410,7 @@ func _make_ghost(col: Color) -> MeshInstance3D:
 ## glance.
 const WOODS := {
 	"maple": ["#e6c99a", "#c99a62", 170.0, 1.4, 0.3, 0.7, 0.38, 0.0],
-	"maple_wall": ["#d9b47c", "#a8743f", 260.0, 1.0, 2.7, 0.5, 0.45, 0.0],
+	"maple_wall": ["#b98650", "#8a5a2e", 260.0, 1.0, 2.7, 0.5, 0.45, 0.0],
 	"maple_frame": ["#5e3a22", "#2e1a0e", 120.0, 2.2, 5.1, 0.8, 0.34, 0.0],
 	"birch": ["#f0e4c8", "#d6bf94", 210.0, 0.9, 1.3, 0.6, 0.4, 0.0],
 	"birch_wall": ["#9a6a3c", "#6a4424", 240.0, 1.2, 3.3, 0.5, 0.45, 0.0],

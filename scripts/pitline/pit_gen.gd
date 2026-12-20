@@ -30,6 +30,8 @@ extends RefCounted
 ##    that break it come out again; a board that still fails, or ends up
 ##    with too few holes or checkpoints, is thrown away for the next try.
 
+## Bump whenever the same (tier, seed) would give different rows: peers on
+## another version race the host's rows (PitMazes.build_fresh) instead.
 const VERSION := 1
 const COLS := PitMaze.COLS
 const ROWS := PitMaze.ROWS
@@ -39,7 +41,7 @@ const LAYOUTS := ["lanes", "columns", "spiral", "warren", "garden"]
 const LAYOUT_NAMES := {"lanes": "Run", "columns": "Switchback", "spiral": "Whirl", "warren": "Warren", "garden": "Garden"}
 ## Which layouts each tier draws from (repeats weight them).
 const TIER_LAYOUTS := [
-	["lanes", "lanes", "columns", "garden"],
+	["lanes", "columns", "garden"],
 	["lanes", "columns", "warren", "garden", "spiral"],
 	["columns", "warren", "warren", "spiral", "spiral", "garden"],
 ]
@@ -122,7 +124,10 @@ static func judge(m: PitMaze, job := {}) -> Dictionary:
 	for r: Array in runs:
 		if PitPicker.cancelled(job):
 			return {"verdict": "cancel", "score": 99.0, "falls": 0.0, "time": 0.0, "done": 0.0}
-		res.append((r[0] as PitHuman).play(m, int(r[1]), true, 100.0))
+		var one := (r[0] as PitHuman).play(m, int(r[1]), true, 100.0, job)
+		if bool(one.cancelled):
+			return {"verdict": "cancel", "score": 99.0, "falls": 0.0, "time": 0.0, "done": 0.0}
+		res.append(one)
 	var falls := (int(res[0].falls) + int(res[1].falls)) * 0.5
 	var total := 0.0
 	var timed := 0
@@ -152,10 +157,10 @@ func blurb() -> String:
 		"lanes": "Long lanes, a doorway at each end.",
 		"columns": "Up and down the columns.",
 		"spiral": "Round and round to the cup.",
-		"warren": "Rooms and doorways: follow the line, skip the dead ends.",
-		"garden": "Open fields and gated fences: pick your way round the pillars.",
+		"warren": "Rooms and doorways: skip the dead ends.",
+		"garden": "Open fields, gated fences, pillars.",
 	}.get(layout, "")
-	return b + ["  Wide and kind.", "  Mind the holes.", "  Tight squeezes: hug the walls."][tier]
+	return ["Easy", "Medium", "Hard"][tier] + "  ·  " + b
 
 ## One attempt: the rows, or [] (why says what failed).
 func build(p_tier: int, p_seed: int, attempt: int) -> PackedStringArray:
@@ -195,7 +200,23 @@ func build(p_tier: int, p_seed: int, attempt: int) -> PackedStringArray:
 	if not _route_ok(MARGIN[tier]):
 		why = "no clear route"
 		return PackedStringArray()
-	return rows
+	# Mirrored or turned half round, so the same layout comes four ways.
+	return _flip(rows, rng.randi_range(0, 3))
+
+## Rows mirrored left-right (bit 0) and/or top-bottom (bit 1).
+static func _flip(rows: PackedStringArray, how: int) -> PackedStringArray:
+	var out := PackedStringArray()
+	for r in rows:
+		if how & 1:
+			var back := ""
+			for i in range(r.length() - 1, -1, -1):
+				back += r[i]
+			out.append(back)
+		else:
+			out.append(r)
+	if how & 2:
+		out.reverse()
+	return out
 
 # --- Coarse grid --------------------------------------------------------------
 
@@ -303,6 +324,30 @@ func _render() -> void:
 				if int(open.get(_key(pr[0], pr[1]), [0])[0]) != 1:
 					all_open = false
 			g[y * COLS + x] = 0 if all_open else 1
+	_trim_stubs()
+
+## One-cell nubs sticking out of a wall (or the rim), and lone wall cells,
+## read as mistakes: take them out. A wall end that continues straight is
+## kept, so only pieces one cell long go.
+func _trim_stubs() -> void:
+	var gone: Array[int] = []
+	for r in range(1, ROWS - 1):
+		for c in range(1, COLS - 1):
+			if g[r * COLS + c] != 1:
+				continue
+			var nbs: Array[Vector2i] = []
+			for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				if _wall(c + d.x, r + d.y):
+					nbs.append(d)
+			if nbs.is_empty():
+				gone.append(r * COLS + c)
+			elif nbs.size() == 1:
+				var on := Vector2i(c, r) + nbs[0] * 2
+				var inside := on.x >= 0 and on.y >= 0 and on.x < COLS and on.y < ROWS
+				if not (inside and _wall(on.x, on.y)):
+					gone.append(r * COLS + c)
+	for i in gone:
+		g[i] = 0
 
 func _wall(c: int, r: int) -> bool:
 	if c < 0 or r < 0 or c >= COLS or r >= ROWS:
@@ -488,14 +533,19 @@ func _place_ends() -> bool:
 	start = _end_cell(route[0], route[1])
 	goal = _end_cell(route[route.size() - 1], route[route.size() - 2])
 	# Doorways along the route, in order.
+	# (not right by the start: the first checkpoint should take some rolling)
 	var doors: Array[Vector2i] = []
 	for n in range(route.size() - 1):
 		var d := _door_cell(route[n], route[n + 1])
-		if d.x >= 0:
+		if d.x >= 0 and Vector2(d - start).length() >= 6.0:
 			doors.append(d)
 	var lo: int = CPS[tier][0]
 	var hi: int = CPS[tier][1]
 	var want := rng.randi_range(lo, hi)
+	# A garden has a gate per fence: three on any tier.
+	if layout == "garden":
+		lo = mini(lo, 3)
+		want = mini(want, maxi(lo, doors.size()))
 	if doors.size() < lo:
 		why = "only %d doorways" % doors.size()
 		return false
