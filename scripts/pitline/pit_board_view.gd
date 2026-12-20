@@ -484,12 +484,13 @@ func _spread_tags() -> void:
 		var tag: Label3D = l[1]
 		var who := str(tag.get_meta("who", ""))
 		tag.text = who if int(l[2]) == 0 else "%s +%d" % [who, int(l[2])]
+		# A pack on top of your ball (the start, everyone on the S): no tag
+		# till they roll apart, so "YOU" is the one name there (the
+		# standings say who is in the race).
+		if _me != null and _me.visible and absf(g.position.x - ball.position.x) < PACK * tag_scale and absf(g.position.z - ball.position.z) < PACK * tag_scale:
+			continue
 		tag.visible = true
 		var p := g.position + Vector3(0.0, TAG_UP, -TAG_BACK * tag_scale)
-		# A pack on top of your ball (the start): its tag goes under the
-		# ball, so "YOU" stays clear above it.
-		if _me != null and _me.visible and absf(g.position.x - ball.position.x) < PACK * tag_scale and absf(g.position.z - ball.position.z) < PACK * tag_scale:
-			p = ball.position + Vector3(0.0, TAG_UP * 0.4, (PitSim.BALL_R * 2.4 + TAG_H) * tag_scale)
 		for _pass in range(placed.size()):
 			var moved := false
 			for q: Vector3 in placed:

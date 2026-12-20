@@ -161,7 +161,7 @@ class HudCanvas extends Control:
 		var ts := f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, int(sz))
 		var pad := Vector2(sz * 0.5, sz * 0.18)
 		var r := Rect2(Vector2(cx - ts.x * 0.5 - pad.x, base - f.get_ascent(int(sz)) - pad.y), Vector2(ts.x + pad.x * 2.0, f.get_height(int(sz)) + pad.y * 2.0))
-		draw_style_box(UiTheme.box(Color(0.03, 0.035, 0.05, 0.9 * a), Color(1, 1, 1, 0.12 * a), int(sz * 0.3), 1, 0), r)
+		draw_style_box(UiTheme.box(Color(0.03, 0.035, 0.05, 0.95 * a), Color(1, 1, 1, 0.14 * a), int(sz * 0.3), 1, 0), r)
 		var c := col
 		c.a = a
 		_text(Vector2(cx - ts.x * 0.5, base), text, sz, c, f)
@@ -291,10 +291,11 @@ class HudCanvas extends Control:
 	func _centre(g: Node, k: float) -> void:
 		var phase := int(g.get("phase"))
 		var left := float(g.get("phase_left"))
-		var c := Vector2(size.x * 0.5, size.y * 0.24)
 		match phase:
 			PitServer.Phase.WARMUP:
-				_plated(c.x, c.y, "WARM-UP  ·  roll around, the race starts in %d" % int(ceil(left)), 22 * k, UiTheme.ACCENT_2)
+				var wt := "WARM-UP  ·  roll around, the race starts in %d" % int(ceil(left))
+				var wp := strip_row(k, 0)
+				_plated(wp.x, wp.y, wt, minf(22 * k, _fit(wt, 22 * k, strip_width(k)) * 0.9), UiTheme.ACCENT_2)
 			PitServer.Phase.COUNTDOWN:
 				# One panel low on the screen, off the board's checkpoints:
 				# the maze and its hint on the left, the count on the right.
@@ -311,31 +312,80 @@ class HudCanvas extends Control:
 				var sz := (60.0 + 18.0 * f) * k
 				_text(Vector2(r.end.x - 120 * k, r.position.y + h * 0.5 + sz * 0.36), str(maxi(n, 1)), sz, UiTheme.ACCENT_2, UiTheme.display_font(), HORIZONTAL_ALIGNMENT_CENTER, 110 * k)
 			PitServer.Phase.RACE:
-				if left < 10.5 and left > 0.0:
-					# On a dark backing: red on a pale board was hard to read.
-					_plated(c.x, c.y, "%d s LEFT" % int(ceil(left)), 26 * k, UiTheme.ACCENT, UiTheme.display_font())
+				if _clock_shown(g) and not (narrow(k) and not _live_bigs().is_empty()):
+					# In the strip above the board, on a dark backing.
+					var lp := strip_row(k, 0)
+					_plated(lp.x, lp.y, "%d s LEFT" % int(ceil(left)), 30 * k, UiTheme.ACCENT, UiTheme.display_font())
+
+	## The callout strip: between the two top panels, above the board, so a
+	## shout never covers the maze or a ball. Two rows; `row` 0 or 1. A
+	## split pane has no room up there: one row along its bottom, under the
+	## board (the feed sits above it).
+	func strip_row(k: float, row: int) -> Vector2:
+		if narrow(k):
+			return Vector2(size.x * 0.5, size.y - 50.0 * k)
+		var l := (18.0 + 370.0) * k
+		var r := size.x - (330.0 + 18.0) * k
+		return Vector2((l + r) * 0.5, (48.0 + 50.0 * row) * k)
+
+	func strip_width(k: float) -> float:
+		if narrow(k):
+			return size.x - 40.0 * k
+		return size.x - (18.0 + 370.0 + 330.0 + 18.0 + 24.0) * k
+
+	func narrow(k: float) -> bool:
+		return size.x - (18.0 + 370.0 + 330.0 + 18.0 + 24.0) * k < 300.0 * k
+
+	func strip_rows(k: float) -> int:
+		return 1 if narrow(k) else 2
+
+	func _live_bigs() -> Array:
+		var t := hud.now()
+		var live: Array = []
+		for b: Array in lv.bigs:
+			if t - float(b[2]) <= float(b[3]):
+				live.append(b)
+		return live
 
 	func _bigs(k: float) -> void:
 		var t := hud.now()
-		# Above the board's middle, where the route runs least.
-		var y := maxf(size.y * 0.25, 190.0 * k)
-		for b: Array in lv.bigs:
+		var g := hud.game
+		var live := _live_bigs()
+		# The last-chance count holds the top row while it runs (in a split
+		# pane's one row, a shout goes first).
+		var row := 1 if _clock_shown(g) and not (narrow(k) and not live.is_empty()) else 0
+		# Newest last; only as many as there are rows left.
+		live = live.slice(maxi(0, live.size() - (strip_rows(k) - row)))
+		for b: Array in live:
 			var age := t - float(b[2])
 			var life := float(b[3])
-			if age > life:
-				continue
-			var a := clampf(minf(age / 0.12, (life - age) / 0.3), 0.0, 1.0)
+			var a := clampf((life - age) / 0.3, 0.0, 1.0)
 			var col: Color = b[1]
-			var pop := 1.0 + 0.25 * maxf(0.0, 1.0 - age / 0.15)
-			# "1ST!" is the one shout that gets to be huge.
-			var big := 1.7 if str(b[0]) == "1ST!" else 1.0
-			_plated(size.x * 0.5, y, str(b[0]), minf(46 * k * pop * big, size.x / maxf(4.0, str(b[0]).length() * 0.62)), col, UiTheme.display_font(), a)
-			y += 66 * k * big
+			var pop := 1.0 + 0.2 * maxf(0.0, 1.0 - age / 0.15)
+			# "1ST!" is the one shout that gets to be huge (it clears the rest).
+			var big := 1.5 if str(b[0]) == "1ST!" else 1.0
+			var p := strip_row(k, row)
+			if big > 1.0 and not narrow(k):
+				p.y += 10 * k
+			_plated(p.x, p.y, str(b[0]), _fit(str(b[0]), 34 * k * pop * big, strip_width(k)), col, UiTheme.display_font(), a)
+			row += 1
+
+	## The font size that fits `text` (plate and all) into `w`.
+	func _fit(text: String, sz: float, w: float) -> float:
+		var f := UiTheme.display_font()
+		var tw := f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, int(sz)).x + sz
+		return sz if tw <= w else maxf(12.0, sz * w / tw)
+
+	func _clock_shown(g: Node) -> bool:
+		var left := float(g.get("phase_left"))
+		return int(g.get("phase")) == PitServer.Phase.RACE and left < 10.5 and left > 0.0
 
 	func _feed(k: float) -> void:
-		var y := size.y - 70 * k
+		# A split pane: the newest two, above the callout row.
+		var y := size.y - (90 if narrow(k) else 70) * k
 		var t := hud.now()
-		for i in range(hud._feed.size() - 1, -1, -1):
+		var lo := maxi(0, hud._feed.size() - 2) if narrow(k) else 0
+		for i in range(hud._feed.size() - 1, lo - 1, -1):
 			var f: Array = hud._feed[i]
 			var a := clampf((FEED_LIFE - (t - float(f[2]))) / 0.6, 0.0, 1.0)
 			var col: Color = f[1]
@@ -356,17 +406,29 @@ class HudCanvas extends Control:
 		var over := bool(g.get("match_over"))
 		# The full table for a few seconds, then a strip at the bottom so
 		# the board shows again (the standings keep the round wins).
-		if hud.now() - hud._results_at > RESULTS_FULL and hud._results_at > 0.0:
+		# A match win holds the full panel twice as long as a round.
+		var full := RESULTS_FULL * (2.0 if over else 1.0)
+		if hud.now() - hud._results_at > full and hud._results_at > 0.0:
 			_results_strip(g, rows, over, k)
 			return
+		var won := bool(rows[0][7]) and int(rows[0][0]) == lv.id
+		# The match: a taller head with the score, a gold edge when it's yours.
+		var extra := 50.0 if over else 0.0
 		var w := 620.0 * k
-		var h := (176.0 + 34.0 * rows.size()) * k
+		var h := (176.0 + extra + 34.0 * rows.size()) * k
 		var r := Rect2((size - Vector2(w, h)) * 0.5 + Vector2(0, 40 * k), Vector2(w, h))
-		draw_style_box(UiTheme.box(UiTheme.PANEL, UiTheme.PANEL_EDGE, 14, 1, 0), r)
+		r.position.y = maxf(r.position.y, 8 * k)
+		var edge := UiTheme.ACCENT_2 if over and won else UiTheme.PANEL_EDGE
+		draw_style_box(UiTheme.box(UiTheme.PANEL, edge, 14, 3 if over and won else 1, 0), r)
 		var head: Array = _title(rows, over)
-		_text(r.position + Vector2(0, 52 * k), str(head[0]), 34 * k, head[1], UiTheme.display_font(), HORIZONTAL_ALIGNMENT_CENTER, w)
-		_text(r.position + Vector2(0, 82 * k), _close_line(g, rows), 17 * k, UiTheme.TEXT, null, HORIZONTAL_ALIGNMENT_CENTER, w)
-		var y := r.position.y + 118 * k
+		var hs := 34.0 * k
+		if over:
+			hs = _fit(str(head[0]), 46.0 * k, w - 20 * k)
+		_text(r.position + Vector2(0, (52 + extra * 0.3) * k), str(head[0]), hs, head[1], UiTheme.display_font(), HORIZONTAL_ALIGNMENT_CENTER, w)
+		if over:
+			_text(r.position + Vector2(0, (82 + extra * 0.4) * k), _score_line(rows), 20 * k, UiTheme.ACCENT_2 if won else UiTheme.TEXT, UiTheme.display_font(), HORIZONTAL_ALIGNMENT_CENTER, w)
+		_text(r.position + Vector2(0, (82 + extra) * k), _close_line(g, rows), 17 * k, UiTheme.TEXT, null, HORIZONTAL_ALIGNMENT_CENTER, w)
+		var y := r.position.y + (118 + extra) * k
 		var x := r.position.x + 30 * k
 		_text(Vector2(x, y), "#", 13 * k, UiTheme.MUTED)
 		_text(Vector2(x + 40 * k, y), "PLAYER", 13 * k, UiTheme.MUTED)
@@ -450,13 +512,31 @@ class HudCanvas extends Control:
 			line += "  ·  ESC: %s" % Party.leave_label("").to_lower()
 		return line
 
-	## The round result, small, along the bottom of the board.
+	## The match score from the winner's side: "3 ROUNDS TO 1".
+	func _score_line(rows: Array) -> String:
+		var top := int(rows[0][6])
+		var next := 0
+		for i in range(1, rows.size()):
+			next = maxi(next, int(rows[i][6]))
+		return "%d ROUND%s TO %d" % [top, "" if top == 1 else "S", next]
+
+	## The round result, small, along the bottom of the board (a match
+	## result in gold, bigger).
 	func _results_strip(g: Node, rows: Array, over: bool, k: float) -> void:
-		var w := 640.0 * k
-		var h := 62.0 * k
+		var won := bool(rows[0][7]) and int(rows[0][0]) == lv.id
+		var w := minf(640.0 * k, size.x - 24 * k)
+		var h := (78.0 if over else 62.0) * k
 		var r := Rect2(Vector2((size.x - w) * 0.5, size.y - h - 40 * k), Vector2(w, h))
-		draw_style_box(UiTheme.box(UiTheme.HUD_PANEL, UiTheme.HUD_EDGE, 12, 1, 0), r)
+		var edge := UiTheme.ACCENT_2 if over and won else UiTheme.HUD_EDGE
+		draw_style_box(UiTheme.box(UiTheme.HUD_PANEL, edge, 12, 3 if over and won else 1, 0), r)
 		var tt: Array = _title(rows, over)
-		var close := _close_line(g, rows, true)
-		_text(r.position + Vector2(0, 28 * k), str(tt[0]) + ("  ·  " + close if close != "" else ""), 22 * k, tt[1], UiTheme.display_font(), HORIZONTAL_ALIGNMENT_CENTER, w)
-		_text(Vector2(r.position.x, r.end.y - 12 * k), _next_line(g, over), 13 * k, UiTheme.MUTED, null, HORIZONTAL_ALIGNMENT_CENTER, w)
+		var close := _score_line(rows) if over else _close_line(g, rows, true)
+		var line := str(tt[0]) + ("  ·  " + close if close != "" else "")
+		var ts := _fit(line, (30.0 if over else 22.0) * k, w - 16 * k)
+		_text(r.position + Vector2(0, (36 if over else 28) * k), line, ts, tt[1], UiTheme.display_font(), HORIZONTAL_ALIGNMENT_CENTER, w)
+		var nl := _next_line(g, over)
+		_text(Vector2(r.position.x, r.end.y - 12 * k), nl, minf(13 * k, _fit_body(nl, 13 * k, w - 16 * k)), UiTheme.MUTED, null, HORIZONTAL_ALIGNMENT_CENTER, w)
+
+	func _fit_body(text: String, sz: float, w: float) -> float:
+		var tw := UiTheme.bold_font().get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, int(sz)).x
+		return sz if tw <= w else maxf(9.0, sz * w / tw)

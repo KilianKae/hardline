@@ -146,5 +146,6 @@ static func device_help(dev: String) -> String:
 
 func big(text: String, col: Color, t: float, life := 1.6) -> void:
 	bigs.append([text, col, t, life])
-	if bigs.size() > 3:
+	# At most two at once: the newest pushes the oldest out.
+	if bigs.size() > 2:
 		bigs.pop_front()
