@@ -578,10 +578,12 @@ the shooter's colour (`scripts/ui/gunfire_indicator.gd`).
 - **Projectiles** (`projectiles.gd`, host rules in `arsenal_server.gd`): at fire time the owner sends
   SHOT `[life, weapon, shot id, origin, pellet angles]` (ids count up per player, never reused). The
   host checks life, weapon, pellet count and spread, origin (near the player: 120 px plus the movement
-  budget the next STATE could still use, since at high ping a shot can overtake a dash's states; not
+  budget the next STATE could still use, since at high ping a shot can overtake a dash's states, or
+  the same from beside the far pad of a teleporter next to the player, charged like a hop; not
   through a wall),
   a per-weapon rate bucket (bursts included), the magazine and, for the sniper, a charge it saw in
-  the STATE flags; it records the shot (time, origin, angles, unused pellets, damage multiplier)
+  the STATE flags (timed by the STATEs' sequence numbers, so late or out-of-order states at high
+  ping don't shorten it); it records the shot (time, origin, angles, unused pellets, damage multiplier)
   and relays SHOT_FX so every peer draws the bullets. The owner steps its bullets every physics
   frame against walls, crates and the players it renders (teammates excluded) and reports each
   hit: HIT `[life, shot, pellet, kind (player/prop), target, position]`. The host accepts it only
@@ -711,7 +713,9 @@ $GODOT --headless --path . -s res://tests/traversal_test.gd -- --map=chasm --por
 ```sh
 # forged SHOT/HIT messages (wrong or reused pellet, off the line, too early, expired, behind a wall,
 # target not there, sniper without charge, stale life, far origin) must be refused, hits on a spawn
-# shield or during dash i-frames turned away, honest hits land (exit code 1 on failure)
+# shield or during dash i-frames turned away, honest hits land (exit code 1 on failure);
+# --map=reactor adds a shot fired just after a teleport hop (accepted) and one from the far pad's
+# side with no pad in reach (refused)
 $GODOT --headless --path . -s res://tests/arsenal_test.gd -- --map=arena --port=24752 --bots=1
 # windowed: power-ups, auras, rockets and the HUD for screenshots; --perf: 8 players with SMGs only
 $GODOT --path . -s res://tests/arsenal_showcase.gd -- --map=reactor --port=24753 --bots=5 --bot \

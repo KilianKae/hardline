@@ -176,10 +176,52 @@ under the vote timer. `tests/party_test.gd --party-games=shooter --party-clients
   processes): a bot filled the free seat and left again for the late joiner. The late joiner's
   `[mode-end]` matched the host's. 0 rejected, no errors.
 
+## Round 3b: teleport hops
+
+The parent's quiet-machine `net --jobs=4` ran 7/8 ok. gun-sim150 refused one shot: `origin 2105
+from the player (slack 539, state 0.02s old)`. That was not ping: the match was on Reactor, whose
+teleporter pairs are 2112 px apart. A shot fired just after a hop reached the host before the
+hop's state, so the host still had the player on the near pad.
+- Old-life shots were never the cause: the host drops a shot whose life isn't the current one
+  before any check.
+- The host's movement check already charges a hop only the walking at both ends
+  (`Traversal.host_check`). The origin check now does the same (`MatchServer.origin_anchor`):
+  an origin beside the far pad of a teleporter next to the player's last position counts, and
+  the wall check runs from that far pad. Throws use the same anchor.
+- Far-origin cheats stay refused: an origin out of reach both directly and through a pad is
+  refused. `arsenal_test --map=reactor` covers both: the hop shot is accepted (21/21), and a shot
+  from the far pad's side with no pad in reach is refused. Arena stays 19/19.
+
+`net --jobs=1`, run twice after the fix: no origin rejection in either pass.
+- Pass 1: 7/8 ok. ffa-sim150 failed during a 1 fps host stall (load 15, from other sessions):
+  shots expired after 2-4 s, plus sniper-charge rejections.
+- Pass 2: 7/8 ok. koth-sim250 refused one `sniper fired without a charge` at a steady 141 fps.
+  That was a real edge: the host timed the charge by when the charged states *arrived*. At
+  250 ms with ±60 ms jitter the first ones come late or out of order (and get dropped), and the
+  reliable shot overtakes the last ones, so a full 0.35 s charge could look shorter than the
+  0.14 s the check wants. Fixed in round 3c.
+
+## Round 3c: sniper charge at high ping
+
+The host now times the charge in the client's time: the span of the charged STATEs' sequence
+numbers (sent 30 a second). An out-of-order charged state can move the start back up to 4
+states (`CHARGE_LATE_STATES`), and up to 0.12 s since the last charged state counts as still
+in flight (`CHARGE_TAIL`). The cheat margin stays what it was: one charged state followed by an
+instant shot is refused. An honest 0.35 s charge now fails only if more than 5 of its ~10
+charging states never arrive. `arsenal_test` adds both cases: a jittery charge (0.03 s by
+arrival) is accepted, a single charged state is refused. Arena 21/21, Reactor 23/23.
+
+`net --jobs=1` on 4457e4e, three passes (load 4-19 from other sessions):
+- Pass 1: 8/8 ok, rejected=0 everywhere.
+- Pass 2: the first 6 runs were ok with rejected=0. Then the Mac slept (lid; `pmset` shows the
+  wake at 16:43) during koth-sim150 and koth-sim250: all four processes froze together, and the
+  240 s watchdog only woke after 542 s. Those two runs never ran, so this pass counts neither way.
+- Pass 3: 8/8 ok, rejected=0 everywhere.
+- Pass 4: 8/8 ok, rejected=0 everywhere. Passes 3 and 4 make two clean in a row.
+`proto`, `fuzz` and `leave` passed on the same commit.
+
 ## Still to check
 
-- `net` (4 processes a run; not run in round 3 under the 2-process cap): expect rejected=0 at
-  sim250 now.
 - By hand: movement/aim/dash feel; whether the ladder's pace suits real newcomers (easy start,
   a win up, two losses down); overtime callout drama; the death card's "SO CLOSE"; the party
   hint on the results screen.
