@@ -19,9 +19,9 @@ const JOIN_EXTEND := 6.0
 const DEAL_TIME := 2.4
 ## Swap steps: the taxes fly, the President / Vice pick, the gifts fly. Each
 ## swap is shown on its own for SHOW_EACH (clients queue them).
-const SHOW_EACH := 2.5
+const SHOW_EACH := 2.0
 const GIVE_TIME := 15.0
-const ROUND_END_TIME := 7.5
+const ROUND_END_TIME := 6.5
 const RESULTS_TIME := 16.0
 ## A human with nothing that beats the pile passes by itself after this.
 const AUTO_PASS := 0.22
@@ -459,8 +459,15 @@ func _on_ready(from: int) -> void:
 		if all or rec.local:
 			left = minf(left, 0.5)
 		_send_flow()
-	elif phase == Phase.ROUND_END and (rec.local or humans() <= 1):
-		left = minf(left, 0.3)
+	elif phase == Phase.ROUND_END:
+		# The host, or every human at the table, can move on early.
+		rec.ready = true
+		var all := true
+		for r: Rec in players.values():
+			if not r.bot and not r.ready:
+				all = false
+		if all or rec.local:
+			left = minf(left, 0.3)
 
 func _on_taunt(from: int, kind: int) -> void:
 	var rec: Rec = players.get(from)
@@ -598,7 +605,7 @@ func _tick_swap(dt: float) -> void:
 				for s: Array in swaps:
 					var b: PresBot = brains.get(int(s[1]))
 					if b != null:
-						s.append(_rng.randf_range(1.2, 2.6) / PresConfig.speed)
+						s.append(_rng.randf_range(0.8, 1.8) / PresConfig.speed)
 				_set_phase(Phase.SWAP, GIVE_TIME)
 				_send_table()
 		1:
@@ -737,6 +744,8 @@ func _round_end() -> void:
 		r.places.append(p)
 		if r.role == 0:
 			r.presidencies += 1
+	for r: Rec in players.values():
+		r.ready = false
 	_set_phase(Phase.ROUND_END, ROUND_END_TIME)
 	_send_setup()
 	_send_table()

@@ -54,6 +54,9 @@ func _ready() -> void:
 	if Settings.menu_notice != "":
 		_set_status(Settings.menu_notice, UiTheme.ACCENT)
 		Settings.menu_notice = ""
+	elif Party.active():
+		_set_status("Party of %d: set the rules, then QUICK GAME starts Crownline for everyone." % Party.get_party().roster.size(), PresArt.GOLD)
+		_busy = false
 	_open_page(Settings.menu_page if Settings.menu_page in PAGES else "home")
 	_play.grab_focus.call_deferred()
 	if Settings.auto_host:
@@ -144,7 +147,7 @@ func _build_left() -> Control:
 	_cancel.visible = false
 	status_row.add_child(_cancel)
 	col.add_child(status_row)
-	var back := _nav_button("◂  HARDLINE  (SHOOTER)", "", _switch_to_shooter)
+	var back := _nav_button("◂  ALL GAMES", "", _switch_to_shooter)
 	back.add_theme_color_override("font_color", UiTheme.ACCENT)
 	col.add_child(back)
 	col.add_child(_nav_button("QUIT", "", func() -> void: Audio.quit_game()))
@@ -373,10 +376,10 @@ func _build_howto() -> Control:
 	v.add_child(grid)
 	var notes := [
 		"Cards rank 3 (low) … 10, J, Q, K, A, 2 (high). Suits don't matter. The whole deck is dealt.",
-		"The leader plays one card, a pair, three or four of one rank. Each player in turn plays the same number of a HIGHER rank, or passes. When everyone else has passed, the pile clears and the last player to play leads again.",
+		"The leader plays one card, a pair, three or four of one rank. Each player in turn plays the same number of a HIGHER rank, or passes. When everyone else has passed, the pile clears and the last player to play leads again. Example: on a pair of 9s you need a pair of 10s or better; a single 2 beats any single.",
 		"First out is PRESIDENT, then VICE; the last two are VICE-SCUM and SCUM; everyone between is a CITIZEN. Points per round: 4, 3, 2, 1, 0.",
 		"Before each later round the Scum hands the President their two best cards and gets any two back; the Vices swap one. The Scum leads first.",
-		"Turns are timed. With nothing that beats the pile you pass by yourself.",
+		"Turns are timed. With nothing that beats the pile you pass by yourself. Cards that can be played lift; the rest are greyed out. The strip under the pile lights every rank that beats it.",
 	]
 	for n: String in notes:
 		var l := UiTheme.label("•  " + n, 14, UiTheme.MUTED)
@@ -470,6 +473,9 @@ func _quick_game() -> void:
 	if _busy or _quick_pending:
 		return
 	_commit_name()
+	if Party.active():
+		_host_quick()  # starts it for the party on the party's connection
+		return
 	if Lan.is_listening() and Lan.listen_age() < QUICK_WAIT and _best_open().is_empty():
 		_quick_pending = true
 		_set_busy("Looking for Crownline tables on your network…")
@@ -531,6 +537,9 @@ func _join_direct() -> void:
 
 func _join_address(address: String, port: int, text: String) -> void:
 	_commit_name()
+	if Party.active():
+		_set_status("You're in a party: QUICK GAME or a HOST button starts Crownline for everyone.", UiTheme.ACCENT)
+		return
 	if Net.join_lan(address, port) != OK:
 		_quick_joining = false
 		_set_status("Could not start joining.", UiTheme.ACCENT)
@@ -540,7 +549,7 @@ func _join_address(address: String, port: int, text: String) -> void:
 func _cancel_session() -> void:
 	_quick_pending = false
 	_quick_joining = false
-	if Net.active():
+	if Net.active() and not Party.active():
 		Net.leave()
 	_set_status("Cancelled", UiTheme.MUTED)
 

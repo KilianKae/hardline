@@ -591,7 +591,7 @@ func _build_pause() -> void:
 		_pause_button(v, "START NOW", func() -> void:
 			toggle_pause()
 			send_ready())
-	_pause_button(v, "LEAVE TABLE", leave_game)
+	_pause_button(v, Party.leave_label("LEAVE TABLE"), leave_game)
 	_pause_panel.reset_size()
 
 func _pause_button(parent: Control, text: String, cb: Callable) -> Button:

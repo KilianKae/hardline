@@ -105,22 +105,29 @@ func hand_layout() -> Array:
 		count += (g[1] as Array).size()
 	if count == 0:
 		return out
+	# Sets overlap to show their corner index; the set under the cursor fans
+	# out a little so the cards you are about to play are fully seen.
 	var inner := 34.0
-	var gap := 58.0
-	var avail := size.x - 470.0
-	var width := (count - gs.size()) * inner + (gs.size() - 1) * gap
+	var wide := 50.0
+	var gap := 60.0
+	var cur: int = -1 if game.giving() else game.cursor
+	var avail := size.x - 450.0
+	var width := (gs.size() - 1) * gap
+	for gi in range(gs.size()):
+		width += ((gs[gi][1] as Array).size() - 1) * (wide if gi == cur else inner)
 	if width > avail:
 		var k := avail / width
 		inner *= k
+		wide *= k
 		gap *= k
 		width = avail
-	var x := size.x * 0.5 - width * 0.5 - 20.0
+	var x := size.x * 0.5 - width * 0.5 - 35.0
 	for gi in range(gs.size()):
 		var cards: Array = gs[gi][1]
 		for ci in range(cards.size()):
 			out.append([Vector2(x, hand_y()), gi, ci, int(cards[ci])])
 			if ci < cards.size() - 1:
-				x += inner
+				x += wide if gi == cur else inner
 		x += gap
 	return out
 
@@ -522,6 +529,33 @@ func _draw_feed() -> void:
 		_text(str(e[0]), Vector2(20, y), 14, Color(e[1], a), false, HORIZONTAL_ALIGNMENT_LEFT, 300, 4)
 		y += 20.0
 
+## The rank ladder, low to high: what beats the top card at a glance. Ranks
+## at or under the top are faded, the ones that beat it lit; the 2 wears a
+## crown. Your own ranks get a dot.
+func _draw_ladder(at: Vector2, top: int) -> void:
+	var step := 25.0
+	var x0 := at.x - step * (PresCards.RANKS - 1) * 0.5
+	var mine := PresCards.counts(game.hand)
+	_text("low", Vector2(x0 - step - 22, at.y + 4), 11, Color(1, 1, 1, 0.35), false, HORIZONTAL_ALIGNMENT_CENTER, 40, 2)
+	_text("high", Vector2(x0 + step * PresCards.RANKS - 18, at.y + 4), 11, Color(1, 1, 1, 0.35), false, HORIZONTAL_ALIGNMENT_CENTER, 40, 2)
+	for r in range(PresCards.RANKS):
+		var x := x0 + r * step
+		var beats := top < 0 or r > top
+		var col := Color(1, 1, 1, 0.22)
+		if r == top:
+			col = Color(1, 1, 1, 0.75)
+		elif beats and top >= 0:
+			col = Color(PresArt.GOLD, 0.9)
+		elif top < 0:
+			col = Color(1, 1, 1, 0.5)
+		if r == top:
+			draw_style_box(UiTheme.box(Color(1, 1, 1, 0.12), Color(1, 1, 1, 0.4), 4, 1, 0), Rect2(x - 11, at.y - 13, 22, 22))
+		_text(PresCards.RANK_NAMES[r], Vector2(x - 12, at.y + 4), 14, col, true, HORIZONTAL_ALIGNMENT_CENTER, 24, 2)
+		if mine[r] > 0:
+			draw_circle(Vector2(x, at.y + 14), 2.2, Color(col, minf(1.0, col.a + 0.2)))
+		if r == PresCards.TWO:
+			PresArt._crown(self, Vector2(x, at.y - 17), 12.0, Color(PresArt.GOLD, col.a), Color(PresArt.GOLD_DARK, col.a))
+
 func _draw_pile() -> void:
 	var pc := pile_center()
 	var lc: int = game.lead_count()
@@ -550,6 +584,8 @@ func _draw_pile() -> void:
 		_text(txt, pc + Vector2(-220, 104), 15, Color(1, 1, 1, 0.8), false, HORIZONTAL_ALIGNMENT_CENTER, 440, 4)
 		var need := "nothing beats a 2" if game.lead_rank() == PresCards.TWO else "beat it: %s higher than %s" % [PresCards.SET_WORDS[lc] if lc > 1 else "a single", PresCards.RANK_NAMES[game.lead_rank()]]
 		_text(need, pc + Vector2(-220, 124), 13, Color(PresArt.GOLD, 0.75), false, HORIZONTAL_ALIGNMENT_CENTER, 440, 3)
+	if game.phase == PresServer.Phase.PLAY:
+		_draw_ladder(pc + Vector2(0, 150), game.lead_rank() if lc > 0 else -1)
 	# Sweeps.
 	for i in range(_sweeps.size() - 1, -1, -1):
 		var s: Dictionary = _sweeps[i]
@@ -695,6 +731,8 @@ static func _ease(x: float) -> float:
 	x = clampf(x, 0.0, 1.0)
 	return 1.0 - pow(1.0 - x, 3.0)
 
+var _hand_x := {}
+
 func _draw_hand() -> void:
 	_hand_hits.clear()
 	var lay := hand_layout()
@@ -718,6 +756,10 @@ func _draw_hand() -> void:
 		if _t < appear:
 			continue
 		var pos: Vector2 = e[0]
+		# Slide (not jump) when the cursor's set fans out or cards leave.
+		var hx: float = lerpf(float(_hand_x.get(c, pos.x)), pos.x, 0.3)
+		_hand_x[c] = hx
+		pos.x = hx
 		var lift := 0.0
 		var dim := 0.0
 		var glow := Color.TRANSPARENT
@@ -902,7 +944,7 @@ func _draw_round_end() -> void:
 		PresArt.badge(self, Vector2(r.position.x + 310, y - 6), role, 1.0)
 		var pts: int = PresRound.ROLE_POINTS[role] if role >= 0 else 0
 		_text("+%d" % pts, Vector2(r.position.x + w - 70, y), 18, PresArt.GOLD if pts >= 3 else UiTheme.TEXT, true, HORIZONTAL_ALIGNMENT_RIGHT, 50, 3)
-	var next := "Final standings next" if game.round_no >= game.rounds else "Next deal in %d  ·  the Scum pays the President" % ceili(game.phase_left)
+	var next := "Final standings next" if game.round_no >= game.rounds else "Next deal in %d  ·  the Scum pays the President  ·  %s: ready" % [ceili(game.phase_left), "A" if Pad.using_pad else "ENTER"]
 	_text(next, Vector2(r.position.x, r.end.y + 24), 15, UiTheme.MUTED, false, HORIZONTAL_ALIGNMENT_CENTER, w, 4)
 
 func _draw_results() -> void:
