@@ -84,6 +84,8 @@ const CLEAR_BONUS := 3000
 
 var board: TiltBoard
 var seed := 1
+## Which board generator (TiltBoard.GEN fresh, 1 classic): from the setup.
+var gen := TiltBoard.GEN
 ## Rod end heights (centre line at the rails) and their speeds.
 var left := BAR_MIN
 var right := BAR_MIN
@@ -116,14 +118,18 @@ var practice := false
 var events: Array = []
 var _acc := 0.0
 
-func _init(board_seed := 1) -> void:
+func _init(board_seed := 1, generator := TiltBoard.GEN) -> void:
 	seed = board_seed
-	board = TiltBoard.make(seed, 1)
+	gen = generator
+	board = TiltBoard.make(seed, 1, gen)
 
-## A new game on board 1 of `board_seed`.
-func reset(board_seed: int, is_practice := false) -> void:
+## A new game on board 1 of `board_seed` (generator `generator`, or the
+## one it had when 0).
+func reset(board_seed: int, is_practice := false, generator := 0) -> void:
 	seed = board_seed
-	board = TiltBoard.make(seed, 1)
+	if generator > 0:
+		gen = generator
+	board = TiltBoard.make(seed, 1, gen)
 	practice = is_practice
 	left = BAR_MIN
 	right = BAR_MIN
@@ -321,12 +327,14 @@ func _sunk() -> void:
 		_event(["target", target, b, pts, code_then, return_from])
 		target += 1
 		bonus = bonus_start(mini(target, TiltBoard.TARGETS))
+		if target == 5:
+			TiltBoard.prefetch(seed, board.number + 1, gen)
 		if target > TiltBoard.TARGETS:
 			if not practice:
 				score += CLEAR_BONUS
 				balls = mini(balls + 1, MAX_BALLS)
 			var next := board.number + 1
-			board = TiltBoard.make(seed, next)
+			board = TiltBoard.make(seed, next, gen)
 			target = 1
 			bonus = bonus_start(1)
 			_event(["clear", next])
@@ -353,7 +361,22 @@ func apply_authority(new_score: int, code_value: int, new_balls: int) -> void:
 	var bn := code_value / 16
 	var t := code_value % 16
 	if bn != board.number:
-		board = TiltBoard.make(seed, bn)
+		board = TiltBoard.make(seed, bn, gen)
 	target = clampi(t, 1, TiltBoard.TARGETS)
 	if balls <= 0 and ball != Ball.SINKING:
 		ball = Ball.OVER
+
+## Keyboard keys are all or nothing; a key drives its motor at this much of
+## full speed (sticks are proportional and can go to 1). Measured with the
+## keyboard human model (docs/playtest/tiltline.md).
+static var key_drive := 1.0
+## ...and while the keys tilt the rod (one key, or the two opposed), this
+## much of that: a lift stays quick, a roll is easier to catch.
+static var key_tilt := 1.0
+
+## Motor drive from keyboard keys (l, r each -1, 0 or 1).
+static func keys_drive(keys: Vector2) -> Vector2:
+	var d := keys * key_drive
+	if not is_equal_approx(keys.x, keys.y):
+		d *= key_tilt
+	return d

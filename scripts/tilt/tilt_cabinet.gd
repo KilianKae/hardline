@@ -37,6 +37,11 @@ var _board_mat: ShaderMaterial
 var _holes: MultiMeshInstance3D
 var _ball: MeshInstance3D
 var _ball_mat: ShaderMaterial
+## Your own machine rings your ball in your colour: a 26 mm steel ball is a
+## small thing to find on a busy board (first-time players lost it).
+var _halo: MeshInstance3D
+var _halo_mat: StandardMaterial3D
+var _halo_t := 0.0
 var _rod: MeshInstance3D
 var _car_l: MeshInstance3D
 var _car_r: MeshInstance3D
@@ -358,6 +363,22 @@ func _build_field() -> void:
 	_ball_mat.shader = BALL_SHADER
 	_ball.material_override = _ball_mat
 	field.add_child(_ball)
+	if detail:
+		_halo = MeshInstance3D.new()
+		var tm := TorusMesh.new()
+		tm.inner_radius = TiltSim.BALL_R * 1.5
+		tm.outer_radius = TiltSim.BALL_R * 2.15
+		tm.rings = 40
+		tm.ring_segments = 6
+		_halo.mesh = tm
+		_halo.rotation.x = PI / 2
+		_halo_mat = emissive(color.lightened(0.15), 3.0)
+		_halo_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_halo_mat.albedo_color = color
+		_halo_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_halo.material_override = _halo_mat
+		_halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		field.add_child(_halo)
 	# Target numbers, the glow cup and light inside the lit target.
 	for k in range(TiltBoard.TARGETS):
 		var l := _label(field, str(k + 1), 64, 0.00021, Vector3.ZERO, Color(0.95, 0.88, 0.7), true)
@@ -453,6 +474,17 @@ func _build_controls() -> void:
 
 # --- Board --------------------------------------------------------------------------
 
+## Enamel (low, high) per TiltBoard style: SCATTER blue, LANES teal,
+## SHELVES violet, MOATS green, CHEVRONS wine, CLUSTERS slate.
+const ENAMELS := [
+	[Color(0.012, 0.022, 0.06), Color(0.025, 0.05, 0.13)],
+	[Color(0.004, 0.05, 0.055), Color(0.01, 0.12, 0.12)],
+	[Color(0.042, 0.012, 0.08), Color(0.095, 0.028, 0.17)],
+	[Color(0.006, 0.05, 0.022), Color(0.018, 0.115, 0.055)],
+	[Color(0.07, 0.008, 0.024), Color(0.16, 0.022, 0.06)],
+	[Color(0.03, 0.032, 0.04), Color(0.075, 0.08, 0.1)],
+]
+
 func set_board(b: TiltBoard) -> void:
 	board = b
 	var arr := PackedVector4Array()
@@ -462,6 +494,10 @@ func set_board(b: TiltBoard) -> void:
 	_board_mat.set_shader_parameter("holes", arr)
 	_board_mat.set_shader_parameter("hole_count", arr.size())
 	_board_mat.set_shader_parameter("board_tint", clampf(float(b.number - 1) * 0.25, 0.0, 1.0))
+	# Each layout style has its own enamel, so a new board reads as new.
+	var theme: Array = ENAMELS[b.style if b.gen >= 2 else 0]
+	_board_mat.set_shader_parameter("enamel_lo", theme[0])
+	_board_mat.set_shader_parameter("enamel_hi", theme[1])
 	var mm := _holes.multimesh
 	mm.instance_count = b.holes.size()
 	for i in range(b.holes.size()):
@@ -631,6 +667,12 @@ func _draw_machine(delta: float) -> void:
 			_ball.position = Vector3(0.012, TRAY_Y, R + 0.004)
 			shade = 0.55
 	_ball_mat.set_shader_parameter("shade", shade)
+	if _halo != null:
+		_halo_t += delta
+		_halo.visible = _state == TiltSim.Ball.ON_BAR
+		# Around the ball's middle, so the camera's angle can't shift it off.
+		_halo.position = _ball.position
+		_halo_mat.albedo_color.a = 0.75 + 0.25 * sin(_halo_t * 5.0)
 
 ## Where the playfield point (board metres) is in the world.
 func world_point(p: Vector2, z := 0.0) -> Vector3:

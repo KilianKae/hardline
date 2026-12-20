@@ -202,7 +202,7 @@ func _build_left() -> Control:
 	col.add_theme_constant_override("separation", 6)
 	var logo := UiTheme.display("TILTLINE", 76, UiTheme.ACCENT_2, 0)
 	col.add_child(logo)
-	var tag := UiTheme.label("Steer a steel ball up the stars. An arcade machine for up to 8 players.", 16, UiTheme.MUTED)
+	var tag := UiTheme.label("Two motors tilt a rod. Lift the steel ball up the board, past the holes, and drop it into the lit one. Up to 8 players.", 16, UiTheme.MUTED)
 	tag.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	col.add_child(tag)
 	var gap := Control.new()
@@ -340,6 +340,8 @@ func _build_home() -> Control:
 	for m: int in MINUTES:
 		mins.append("%d minute rounds" % m)
 	v.add_child(_row("Round length", _stepper(mins, maxi(0, MINUTES.find(Settings.tilt_minutes)), func(i: int) -> void: Settings.tilt_minutes = MINUTES[i])))
+	var sets := ["Fresh boards every round", "Classic: the same boards"]
+	v.add_child(_row("Boards", _stepper(sets, 1 if TiltServer.boards_classic() else 0, func(i: int) -> void: TiltServer.set_boards_classic(i == 1))))
 	var name_edit := LineEdit.new()
 	name_edit.text = Settings.player_name
 	name_edit.max_length = 16
@@ -374,16 +376,17 @@ func _build_howto() -> Control:
 	for line: String in [
 		"A steel ball sits on a rod in front of a playfield full of holes. Each end of the rod has its own motor and its own joystick.",
 		"Push both up to lift the ball. Raise one end more than the other and the ball rolls downhill; level the rod to stop it. It is real rolling physics: the steeper the rod, the faster it goes, and it keeps rolling.",
-		"Bring the ball under the lit star, then lift it in. Any other hole swallows the ball: you have 3.",
-		"Stars 1 to 10 form a constellation. Finish it for +3,000, an extra ball and a fresh, tighter board.",
-		"Star n scores n x 100 (times the board number) plus its bonus: 500 for star 1 up to 1,400 for star 10. The bonus drains while the ball is on the rod, so speed pays.",
-		"Everyone plays the same boards at once. The best score when all balls are gone (or the clock runs out) wins.",
+		"Bring the ball under the glowing star, then lift it in. Any other hole swallows the ball: you have 3.",
+		"Sink stars 1 to 10 in order to clear the board: +3,000, an extra ball and the next board, busier than the last.",
+		"Each star pays more than the last, plus a bonus that ticks down while your ball is on the rod: be quick, not hasty.",
+		"Every round brings six new boards (lanes, shelves, moats and more), the same for everyone. BOARDS: Classic keeps one fixed set to learn.",
+		"Best score when every ball is gone or the clock runs out wins.",
 	]:
 		var l := UiTheme.label("•  " + line, 16, UiTheme.TEXT)
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		l.custom_minimum_size.x = 480
 		v.add_child(l)
-	var keys := UiTheme.label("Keyboard: W / S left motor · ↑ / ↓ (or I / K) right motor · C camera · Tab scores · Esc menu\nGamepad: left stick and right stick (up / down) · Y camera · Start menu", 14, UiTheme.MUTED)
+	var keys := UiTheme.label("Keyboard: W / S left motor · ↑ / ↓ (or I / K) right motor · C camera · Tab scores · Q / E watch others · Esc menu\nGamepad: left stick and right stick (up / down) · Y camera · LB / RB watch others · Start menu", 14, UiTheme.MUTED)
 	keys.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(keys)
 	return f[0]

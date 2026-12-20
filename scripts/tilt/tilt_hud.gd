@@ -33,9 +33,11 @@ var _banner: Label
 var _banner_t := 0.0
 var _feed: VBoxContainer
 var _hints: Label
+var _play_t := 0.0
 var _results: PanelContainer
 var _results_rows: VBoxContainer
 var _results_next: Label
+var _results_why: Label
 var _pause: PanelContainer
 var _board_big := false
 var _root: Control
@@ -175,7 +177,7 @@ func _ready() -> void:
 
 func _sync_hints() -> void:
 	if Pad.using_pad:
-		_hints.text = "Left stick: left motor  ·  Right stick: right motor  ·  Y camera  ·  View scores  ·  Start menu"
+		_hints.text = "Left stick: left motor  ·  Right stick: right motor  ·  Y camera  ·  View button: scores  ·  Start menu"
 	else:
 		_hints.text = "W / S left motor  ·  ↑ / ↓ right motor  ·  both together to lift  ·  C camera  ·  Tab scores  ·  Esc menu"
 
@@ -193,6 +195,11 @@ func _process(delta: float) -> void:
 	_big.modulate.a = clampf(_big_t * 2.0, 0.0, 1.0)
 	_toast.modulate.a = clampf(_toast_t * 2.0, 0.0, 1.0)
 	_banner.modulate.a = clampf(_banner_t, 0.0, 1.0)
+	# The close view puts the machine's display where the hints sit: once
+	# the round has run a while, the hints step aside there.
+	_play_t = _play_t + delta if scene.phase == TiltServer.Phase.PLAYING else 0.0
+	var hide_hints: bool = scene.cam_mode == 1 and _play_t > 20.0
+	_hints.modulate.a = move_toward(_hints.modulate.a, 0.0 if hide_hints else 1.0, delta * 2.0)
 	_sync_mine()
 	var p: int = scene.phase
 	var left: float = scene.phase_left
@@ -203,7 +210,7 @@ func _process(delta: float) -> void:
 			if Net.is_host():
 				_phase.text = "PRACTICE  ·  Enter starts the round"
 			if _banner_t <= 0.0:
-				_banner.text = "Practise: nothing counts yet. The round starts in %d s." % ceili(left)
+				_banner.text = "PRACTICE: nothing counts. Lift the ball into the glowing star. Round in %d s" % ceili(left)
 				_banner.modulate.a = 0.85
 		TiltServer.Phase.COUNTDOWN:
 			_phase.text = "ROUND %d" % int(scene.setup.get("round", 1))
@@ -223,8 +230,9 @@ func _process(delta: float) -> void:
 				_banner.text = ("Out of balls: watching. Q / E switch machines" if sim.ball == TiltSim.Ball.OVER else "A round is on: practise until the next one starts. Q / E watch others")
 				_banner.modulate.a = 0.85
 		TiltServer.Phase.RESULTS:
-			_phase.text = "RESULTS"
-			_clock.text = "%d" % ceili(left)
+			_phase.text = "NEXT ROUND IN"
+			_clock.add_theme_color_override("font_color", UiTheme.TEXT)
+			_clock.text = "%d s" % ceili(left)
 			_results_next.text = ("Next round in %d s" % ceili(left)) + ("  ·  Enter: now" if Net.is_host() else "")
 
 ## Star, balls and bonus of the machine at this screen.
@@ -233,7 +241,7 @@ func _sync_mine() -> void:
 	_mine.visible = sim != null and sim.ball != TiltSim.Ball.OVER and scene.phase != TiltServer.Phase.RESULTS
 	if not _mine.visible:
 		return
-	_star.text = "STAR %d%s" % [sim.target, "" if sim.board.number <= 1 else "  ·  C%d" % sim.board.number]
+	_star.text = "BOARD %d  ·  STAR %d / 10" % [sim.board.number, sim.target]
 	_balls.text = "practice" if sim.practice else "●".repeat(clampi(sim.balls, 0, TiltSim.MAX_BALLS))
 	var full := TiltSim.bonus_start(sim.target)
 	var f := clampf((sim.bonus - TiltSim.BONUS_FLOOR) / (full - TiltSim.BONUS_FLOOR), 0.0, 1.0)
@@ -309,7 +317,10 @@ func rebuild() -> void:
 		name.custom_minimum_size.x = 100
 		row.add_child(name)
 		var code := int(r.code)
-		var info := UiTheme.label("%s★%d" % ["" if code / 16 <= 1 else "C%d " % (code / 16), code % 16], 14, UiTheme.MUTED)
+		var info := UiTheme.label("%d★" % stars_sunk(code), 14, UiTheme.MUTED)
+		info.tooltip_text = "stars sunk"
+		info.custom_minimum_size.x = 30
+		info.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		row.add_child(info)
 		var balls := UiTheme.label("●".repeat(clampi(int(r.balls), 0, 5)), 12, UiTheme.DASH)
 		balls.custom_minimum_size.x = 44
@@ -345,6 +356,9 @@ func _build_results() -> void:
 	var t := UiTheme.display("ROUND OVER", 40, GOLD)
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(t)
+	_results_why = UiTheme.label("", 16, UiTheme.MUTED)
+	_results_why.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(_results_why)
 	_results_rows = VBoxContainer.new()
 	_results_rows.add_theme_constant_override("separation", 6)
 	_results_rows.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -353,9 +367,14 @@ func _build_results() -> void:
 	_results_next.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(_results_next)
 
+## Stars sunk so far, from a machine's code (board * 16 + the star it is on).
+static func stars_sunk(code: int) -> int:
+	return maxi(0, (code / 16 - 1) * TiltBoard.TARGETS + code % 16 - 1)
+
 func show_results(rows: Array) -> void:
 	for c in _results_rows.get_children():
 		c.queue_free()
+	_results_why.text = "Time's up" if scene.round_left <= 1.0 else "Every ball is gone" 
 	var place := 1
 	for row: Array in rows:
 		var h := HBoxContainer.new()
@@ -367,11 +386,13 @@ func show_results(rows: Array) -> void:
 		dot.color = Player.COLORS[clampi(int(row[4]), 0, 7)]
 		dot.custom_minimum_size = Vector2(10, 26)
 		h.add_child(dot)
-		var nm := UiTheme.bold(str(row[1]), 22, GOLD if int(row[0]) == Net.local_id else UiTheme.TEXT)
+		var who: Dictionary = scene.roster.get(int(row[0]), {})
+		var nm := UiTheme.bold(str(row[1]) + (" (bot)" if bool(who.get("bot", false)) else ""), 22, GOLD if int(row[0]) == Net.local_id else UiTheme.TEXT)
 		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		h.add_child(nm)
 		var code := int(row[3])
-		h.add_child(UiTheme.label("constellation %d · star %d" % [code / 16, code % 16], 14, UiTheme.MUTED))
+		var sunk := stars_sunk(code)
+		h.add_child(UiTheme.label("%d star%s · reached board %d" % [sunk, "" if sunk == 1 else "s", maxi(1, code / 16)], 14, UiTheme.MUTED))
 		var sc := UiTheme.display(thousands(int(row[2])), 24, UiTheme.TEXT)
 		sc.custom_minimum_size.x = 110
 		sc.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -411,7 +432,7 @@ func _build_pause() -> void:
 	var how := UiTheme.label(
 		"Each joystick drives one end of the rod. Push both up to lift the ball, " +
 		"tilt to roll it sideways. Drop it into the lit star; every other hole costs a ball. " +
-		"Stars 1 to 10 make a constellation: finish it for a bonus and an extra ball. " +
+		"Sink stars 1 to 10 in order to clear the board: +3,000, an extra ball and a new board. " +
 		"The bonus drains while you think.", 14, UiTheme.TEXT)
 	how.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	how.custom_minimum_size.x = 440
