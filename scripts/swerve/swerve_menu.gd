@@ -204,7 +204,7 @@ func _build_left() -> Control:
 	var title := UiTheme.display("SWERVELINE", 62, Color.WHITE, 10)
 	title.add_theme_color_override("font_outline_color", Color("#0a3a52"))
 	col.add_child(title)
-	col.add_child(UiTheme.bold("STEER YOUR LINE  ·  DODGE EVERY TRAIL", 15, CYAN))
+	col.add_child(UiTheme.bold("DODGE EVERY TRAIL  ·  CUT THEM OFF", 15, CYAN))
 	var gap0 := Control.new()
 	gap0.custom_minimum_size.y = 18
 	col.add_child(gap0)
@@ -343,7 +343,7 @@ func _bullets(v: VBoxContainer, lines: Array) -> void:
 # --- Pages ---------------------------------------------------------------------------------
 
 func _build_home() -> Control:
-	var f := _page_frame("THE GRID", "Your line never stops: steer left and right and touch no trail, not even your own. Every rival out before you is a point.")
+	var f := _page_frame("THE GRID", "Your line never stops: steer and touch no trail, not even your own. Every rival out before you is a point, and +1 if they hit YOUR trail.")
 	var v: VBoxContainer = f[1]
 	# The live round stays visible above this panel.
 	var wrap: VBoxContainer = f[0]
@@ -447,9 +447,9 @@ func _build_howto() -> Control:
 	_bullets(v, [
 		"STEER: your line never stops. A / D, ← / → or a pad's stick turn it. Before GO an arrow marked YOU shows your start.",
 		"DON'T TOUCH: any trail (yours too), an obstacle or the wall puts you out of the round. Slip through the short gaps every trail leaves.",
-		"SCORE: a point for every rival out before you. Reach the target 2 points clear of everyone to win the match.",
-		"ORBS: round GREEN ones help you (speed, slow, thin, ghost, wrap). Spiked RED ones hit everyone else. The WHITE hexagon wipes all trails.",
-		"Last two left? It's a DUEL and the pace picks up. Each round's final crash plays again (ENTER skips).",
+		"SCORE: a point for every rival out before you, and +1 when one hits YOUR trail: CUT OFF! Reach the target 2 clear to win the match.",
+		"OUT? You come back as a SPIRIT. Steer across their path: every few seconds you drop a short wall that can still cut them off.",
+		"ORBS: round GREEN ones help you. Spiked RED ones hit everyone else. The WHITE hexagon wipes all trails. Last two left: a DUEL.",
 	])
 	return f[0]
 

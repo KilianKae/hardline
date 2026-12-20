@@ -58,6 +58,8 @@ class Rec:
 	var wins := 0
 	var crashes := 0
 	var place := 0
+	## Rivals this player cut off this match.
+	var cuts := 0
 
 var scene: Node
 var sim := SwerveSim.new()
@@ -85,7 +87,7 @@ var _pre: SwerveArena
 var _pre_n := 0
 var _pre_seed := 0
 var stats := {"rounds": 0, "matches": 0, "crashes": 0, "inputs": 0, "starved": 0, "skipped": 0, "orbs": 0, "wipes": 0,
-	"round_time": 0.0, "first_crash": 0.0, "duels": 0, "squeezes": 0, "nears": 0, "trail_pts": 0, "gen_ms_max": 0.0, "rejected": 0}
+	"round_time": 0.0, "first_crash": 0.0, "duels": 0, "squeezes": 0, "nears": 0, "trail_pts": 0, "gen_ms_max": 0.0, "rejected": 0, "cuts": 0, "spirits": 0, "bursts": 0}
 
 func _init(s: Node) -> void:
 	scene = s
@@ -141,7 +143,8 @@ func people_steering() -> bool:
 		if r.bot or not r.in_round:
 			continue
 		var h := sim.head(r.slot)
-		if h != null and h.alive:
+		# A person's spirit is still playing: no fast-forward under them.
+		if h != null and (h.alive or h.spirit or (not h.gone and h.crash_tick >= 0 and sim.spirits_on)):
 			return true
 	return false
 
@@ -224,6 +227,11 @@ func _stop_head(rec: Rec) -> void:
 	if not rec.in_round or phase not in [Phase.COUNTDOWN, Phase.PLAY]:
 		return
 	var h := sim.head(rec.slot)
+	if h != null:
+		# Gone: no spirit for a head nobody steers.
+		h.gone = true
+		h.spirit = false
+		h.burst_left = 0.0
 	if h != null and h.alive:
 		h.alive = false
 		h.place = sim.alive_count() + 1
@@ -437,11 +445,13 @@ func _play_tick() -> void:
 		if not r.in_round or r.slot < 0:
 			continue
 		var h := sim.head(r.slot)
-		if h == null or not h.alive:
+		if h == null or not (h.alive or h.spirit):
 			if not r.bot and not r.guest and r.id != Net.local_id:
 				_next_input(r)
 			continue
-		if r.bot:
+		if r.bot and not h.alive:
+			turns[r.slot] = r.brain.spirit_think(sim, h, DT)
+		elif r.bot:
 			turns[r.slot] = r.brain.think(sim, h, DT)
 		elif r.guest or r.id == Net.local_id:
 			turns[r.slot] = float(local_turns.get(r.id, 0.0))
@@ -480,6 +490,19 @@ func _on_event(e: Array) -> void:
 			# The orb's id travels in `arg`'s place for takes: [kind, slot, orb kind, pos, id].
 			Net.broadcast([Proto.SW_EVENT, kind, slot, arg, pos, int(e[4])])
 			return
+		SwerveSim.Ev.CUT:
+			stats.cuts += 1
+			var cr := rec_at(slot)
+			var vr := rec_at(arg)
+			if cr != null:
+				cr.cuts += 1
+			if cr != null and vr != null:
+				print("[swerve-host] %s CUT OFF %s (+%d)%s" % [cr.name, vr.name, SwerveSim.CUT_BONUS,
+					" as a spirit" if sim.head(slot) != null and not sim.head(slot).alive else ""])
+		SwerveSim.Ev.SPIRIT:
+			stats.spirits += 1
+		SwerveSim.Ev.BURST:
+			stats.bursts += 1
 		SwerveSim.Ev.DUEL:
 			stats.duels += 1
 		SwerveSim.Ev.SQUEEZE:
@@ -514,6 +537,7 @@ const F_GAP := 2
 const F_GHOST := 4
 const F_WRAP := 8
 const F_REVERSE := 16
+const F_SPIRIT := 32
 
 static func head_row(sim_: SwerveSim, h: SwerveSim.Head, ack: int) -> Array:
 	var flags := 0
@@ -527,12 +551,14 @@ static func head_row(sim_: SwerveSim, h: SwerveSim.Head, ack: int) -> Array:
 		flags |= F_WRAP
 	if h.fx.has(SwerveSim.Orb.RIVAL_REVERSE):
 		flags |= F_REVERSE
+	if h.spirit:
+		flags |= F_SPIRIT
 	var fx := PackedFloat32Array()
 	fx.resize(8)
 	for k: int in h.fx:
 		if k < 8:
 			fx[k] = float(h.fx[k])
-	return [h.slot, h.pos, h.ang, sim_.speed_of(h), h.turn, SwerveSim.width_of(h), flags, ack, fx]
+	return [h.slot, h.pos, h.ang, sim_.speed_of(h) * (SwerveSim.SPIRIT_MUL if h.spirit else 1.0), h.turn, SwerveSim.width_of(h), flags, ack, fx, sim_.burst_state(h)]
 
 func _send_snapshot() -> void:
 	if sim.heads.is_empty():
@@ -571,6 +597,7 @@ func _new_match() -> void:
 	for r: Rec in players.values():
 		r.score = 0
 		r.wins = 0
+		r.cuts = 0
 		r.crashes = 0
 	_start_round()
 
@@ -735,7 +762,7 @@ func _standings() -> Array:
 func _podium(champ: Rec) -> Array:
 	var rows: Array = []
 	for r: Rec in _standings():
-		rows.append([r.id, r.name, r.color, r.bot, r.score, r.wins, r.crashes, r == champ])
+		rows.append([r.id, r.name, r.color, r.bot, r.score, r.wins, r.crashes, r == champ, r.cuts])
 	return rows
 
 func _report_ladder(champ: Rec) -> void:
@@ -751,7 +778,7 @@ func summary() -> String:
 	for r: Rec in players.values():
 		if not r.bot:
 			starved += r.starved
-	return "rounds %d matches %d avg_round %.1f first_crash %.1f crashes %d orbs %d wipes %d duels %d squeezes %d nears %d inputs %d starved %d skipped %d rejected %d trail_pts %d gen_ms_max %.0f players %d" % [
+	return "rounds %d matches %d avg_round %.1f first_crash %.1f crashes %d orbs %d wipes %d duels %d squeezes %d nears %d inputs %d starved %d skipped %d rejected %d trail_pts %d gen_ms_max %.0f players %d cuts %d spirits %d bursts %d" % [
 		stats.rounds, stats.matches, float(stats.round_time) / maxf(1.0, stats.rounds), float(stats.first_crash) / maxf(1.0, stats.rounds),
 		stats.crashes, stats.orbs, stats.wipes, stats.duels, stats.squeezes, stats.nears, stats.inputs, starved, stats.skipped,
-		stats.rejected, stats.trail_pts, float(stats.gen_ms_max), players.size()]
+		stats.rejected, stats.trail_pts, float(stats.gen_ms_max), players.size(), stats.cuts, stats.spirits, stats.bursts]

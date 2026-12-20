@@ -2376,7 +2376,22 @@ becomes **START FOR THE PARTY**).
   the standard length) with a 2-point lead wins the match. Once the leader is a full round's
   points past the target (at least 4), any lead wins, so big fields don't chase a 2-point gap for
   ever; the sidebar says MATCH POINT then. Every row's total counts up live during a round. A
-  podium follows, then a rematch after a countdown.
+  podium follows (points, rounds won and cut-offs), then a rematch after a countdown.
+- **Cut-offs:** when a rival runs into YOUR trail, you cut them off: +1 bonus on top of the
+  survival points. Everyone sees it at once: a beam from the cutter's head to the crash, a
+  shake, and a callout ("STROBE CUT OFF NOVA!", "YOU CUT OFF NOVA!", "NOVA CUT YOU OFF!") with
+  who got the bonus. A head-on meeting (both out on the same tick) is a draw, not a cut. The
+  round's replay shows its last cut-off when there was one ("REPLAY · X CUT OFF Y"). With the
+  modelled people against bots about 1.5 crashes a round are cut-offs (54% of all crashes;
+  `tests/swerve_human_test.gd` prints the split).
+- **Spirits:** out of the round, you're not out of the game. A second later your head comes
+  back as a pale SPIRIT you keep steering: it passes through everything, wraps at the walls,
+  and 1.2 s later and then every 3.5 s it drops 0.5 s of real trail. A charging arc round it
+  fills up and pulses red in the last 0.8 s, so the heads still going see the wall coming, and
+  a spirit never lays trail within 60 units of a live head. A rival who runs into a spirit's
+  wall is cut off by it: +1 to the spirit. Bots and the modelled people steer their spirits
+  across the nearest rival's road (hard bots go for the leader). A player who leaves has no
+  spirit; while a person's spirit is steering the host doesn't fast-forward.
 - **Arenas:** a new one every round from 5 shapes (box, oval, stadium, hex, octagon), 8 obstacle
   layouts (pillars, posts, bars, a pinwheel) and 6 neon themes, sized for the number of heads.
   Start spots lie evenly along the curve that keeps the same distance from the wall, all heading
@@ -2393,8 +2408,8 @@ becomes **START FOR THE PARTY**).
 - **Tension:** after 26 s the pace rises slowly, and when two are left (from three or more) a
   DUEL starts: the screen's edge pulses and the pace climbs faster until someone cracks. Close
   shaves call CLOSE SHAVE! (a beat later, if you lived) and threading a gap calls THREADED IT!.
-  Once every person is out, the host runs the rest of the round at double speed (triple with 4
-  or more left), and a plate says so. The final crash of every round
+  A person who is out keeps playing as a spirit, so the host only fast-forwards (double speed,
+  triple with 4 or more left, and a plate says so) when no person in the round is left at all. The final crash of every round
   replays zoomed in and slowed down (Enter skips it on the host).
 - **You:** your head is called YOU everywhere. Before GO an arrow marks your start and heading
   on a YOU plate, and during play a white ring and a small YOU tag stay on your head (couch

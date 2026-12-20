@@ -53,6 +53,8 @@ var _rows := {}
 ## Snapshot history: [tick, {slot: [pos, ang, alive, flags]}].
 var _hist: Array = []
 var _last_crash := [-1, Vector2.ZERO, -1]   # tick, pos, slot
+## The round's last cut-off (tick, pos, victim, cutter): the replay shows it.
+var _last_cut := [-1, Vector2.ZERO, -1, -1]
 var _replay_t := -1.0
 var _replay_from := 0
 var _replay_to := 0
@@ -74,7 +76,7 @@ var _first_crash_seen := false
 var _played := false
 var _shots_taken := {}
 var _stats := {"snaps": 0, "pieces": 0, "points": 0, "corrections": 0, "err_sum": 0.0, "err_max": 0.0, "events": 0,
-	"rounds": 0, "results": 0, "replays": 0, "crashes_seen": 0, "hash_ok": 0, "hash_bad": 0, "first_crash": 0.0, "my_crashes": 0, "my_points": 0}
+	"rounds": 0, "results": 0, "replays": 0, "crashes_seen": 0, "hash_ok": 0, "hash_bad": 0, "first_crash": 0.0, "my_crashes": 0, "my_points": 0, "cuts": 0, "my_cuts": 0}
 
 func _ready() -> void:
 	SwerveConfig.ensure()
@@ -230,7 +232,7 @@ func fast_forwarding() -> bool:
 			continue
 		var slot := slot_of(id)
 		var h := sim.head(slot) if slot >= 0 else null
-		if h != null and h.alive:
+		if h != null and (h.alive or h.spirit):
 			return false
 	return true
 
@@ -240,7 +242,7 @@ func _steer() -> void:
 	for lv in locals:
 		var v := 0.0 if paused or hud.blocks_input() else lv.turn()
 		turns[lv.id] = v
-	if _human != null and server != null and lv0_alive():
+	if _human != null and server != null and (lv0_alive() or lv0_spirit()):
 		_drive_human()
 		turns[locals[0].id] = locals[0].turn()
 	elif Settings.bot and playing:
@@ -273,12 +275,22 @@ func lv0_alive() -> bool:
 			return true
 	return false
 
+## This machine's first player is steering a spirit.
+func lv0_spirit() -> bool:
+	var sim := view.sim if view != null else null
+	if sim == null or phase != SwerveServer.Phase.PLAY or local_slots().is_empty():
+		return false
+	var h := sim.head(local_slots()[0])
+	return h != null and h.spirit
+
 ## --bot runs: a hard bot steers this machine's player.
 func _autopilot() -> float:
 	if _auto == null:
 		_auto = SwerveBot.new(2, randi())
 	var sim := server.sim if server != null else mirror
 	var h := sim.head(my_slot())
+	if h != null and h.spirit and phase == SwerveServer.Phase.PLAY:
+		return _auto.spirit_think(sim, h, SwerveSim.DT)
 	if h == null or not h.alive or phase != SwerveServer.Phase.PLAY:
 		return 0.0
 	if server == null and _pred_ok:
@@ -318,15 +330,20 @@ func _release_human_keys() -> void:
 		if bool(_human_keys[k]):
 			_set_key(k, false)
 
+## The own head (or its spirit) one tick on.
+static func steering_flags(flags: int) -> bool:
+	return flags & (SwerveServer.F_ALIVE | SwerveServer.F_SPIRIT) != 0
+
 func _predict_step(v: float) -> void:
-	if _my_row.is_empty() or int(_my_row[6]) & SwerveServer.F_ALIVE == 0:
+	if _my_row.is_empty() or not steering_flags(int(_my_row[6])):
 		return
 	var flags := int(_my_row[6])
 	var tv := -v if flags & SwerveServer.F_REVERSE != 0 else v
 	_pred_ang = wrapf(_pred_ang + tv * SwerveSim.TURN * SwerveSim.DT, -PI, PI)
 	var dir := Vector2.from_angle(_pred_ang)
 	_pred_pos += dir * float(_my_row[3]) * SwerveSim.DT
-	if flags & SwerveServer.F_WRAP != 0 and mirror.arena != null and not mirror.arena.inside(_pred_pos):
+	var wraps := flags & (SwerveServer.F_WRAP | SwerveServer.F_SPIRIT) != 0
+	if wraps and mirror.arena != null and not mirror.arena.inside(_pred_pos):
 		_pred_pos = mirror._wrap_point(_pred_pos, dir)
 
 ## Near misses waiting to be called: [slot, pos, when].
@@ -349,7 +366,8 @@ func _process(delta: float) -> void:
 	_offset = _offset.lerp(Vector2.ZERO, minf(1.0, delta * 10.0))
 	_update_heads()
 	_update_replay(delta)
-	view.markers = clampf(view.markers + (delta * 3.0 if phase == SwerveServer.Phase.COUNTDOWN else -delta * 1.6), 0.0, 1.0)
+	# Full strength for the whole countdown (from its first frame); they fade after GO.
+	view.markers = 1.0 if phase == SwerveServer.Phase.COUNTDOWN else maxf(0.0, view.markers - delta * 1.6)
 	_update_camera(delta)
 
 ## Heads to draw now: the host's own sim as is; on a client the own head
@@ -370,10 +388,10 @@ func _update_heads() -> void:
 			var alive := int(row[6]) & SwerveServer.F_ALIVE != 0
 			var pos: Vector2 = row[1]
 			var ang := float(row[2])
-			if slot == my_slot() and _pred_ok and alive:
+			if slot == my_slot() and _pred_ok and steering_flags(int(row[6])):
 				pos = _pred_pos + _offset
 				ang = _pred_ang
-			elif alive and phase == SwerveServer.Phase.PLAY:
+			elif steering_flags(int(row[6])) and phase == SwerveServer.Phase.PLAY:
 				var dt := minf(now - float(pair[1]), 0.12)
 				var tv := float(row[4])
 				ang += tv * SwerveSim.TURN * dt
@@ -451,18 +469,25 @@ func shake(amount: float) -> void:
 # --- Replay ----------------------------------------------------------------------------------
 
 func _start_replay() -> void:
+	# A cut-off is the moment worth seeing again; else the final crash.
+	var title := "REPLAY  ·  THE FINAL CRASH"
+	if int(_last_cut[0]) >= 0:
+		_last_crash = [_last_cut[0], _last_cut[1], _last_cut[2]]
+		title = "REPLAY  ·  %s CUT OFF %s" % [name_of(id_at(int(_last_cut[3]))).to_upper(), name_of(id_at(int(_last_cut[2]))).to_upper()]
 	var t := int(_last_crash[0])
 	if t < 0 or _hist.size() < 4 or view.sim == null:
 		return
+	hud.replay_title = title
 	_replay_from = maxi(int(_hist[0][0]), t - REPLAY_BEFORE)
 	_replay_to = t + REPLAY_AFTER
 	_replay_t = float(_replay_from)
 	_replay_fx = false
 	_focus = _last_crash[1]
-	# Frame the survivor too, when there is one near enough to share the shot.
+	# Frame the survivor (or the cutter) too, when near enough to share the shot.
 	_focus_span = Vector2.ZERO
+	var cutter := int(_last_cut[3]) if int(_last_cut[0]) >= 0 else -1
 	for h in view.sim.heads:
-		if h.alive:
+		if (h.alive and cutter < 0) or h.slot == cutter:
 			var d: Vector2 = h.pos - _focus
 			if d.length() < 520.0:
 				_focus_span = d
@@ -517,6 +542,9 @@ func _update_replay(delta: float) -> void:
 		_replay_fx = true
 		var slot := int(_last_crash[2])
 		view.crash_fx(_last_crash[1], view.color_of(slot), 1.3)
+		var cutter := int(_last_cut[3]) if int(_last_cut[0]) == int(_last_crash[0]) else -1
+		if cutter >= 0 and view.heads_override.has(cutter):
+			view.cut_fx((view.heads_override[cutter] as Array)[0], _last_crash[1], view.color_of(cutter))
 		Audio.flat("sw_crash", -2.0, 0.05, 0.8)
 		shake(0.6)
 
@@ -570,6 +598,7 @@ func _on_setup(s: Dictionary) -> void:
 	_hist.clear()
 	_rows.clear()
 	_last_crash = [-1, Vector2.ZERO, -1]
+	_last_cut = [-1, Vector2.ZERO, -1, -1]
 	_first_crash_seen = false
 	_pred_ok = false
 	_my_row = []
@@ -669,15 +698,20 @@ func _on_snap(tick: int, rows: Array) -> void:
 ## it has not used yet, and ease the drawn head over the difference.
 func _reconcile(row: Array) -> void:
 	var before := _pred_pos + _offset
+	# Just turned into a spirit: nothing to compare with yet.
+	var was := steering_flags(int(_my_row[6])) and (int(_my_row[6]) & SwerveServer.F_SPIRIT) == (int(row[6]) & SwerveServer.F_SPIRIT) if not _my_row.is_empty() else false
 	_my_row = row
 	_pred_pos = row[1]
 	_pred_ang = float(row[2])
 	var ack := int(row[7])
-	if phase == SwerveServer.Phase.PLAY and int(row[6]) & SwerveServer.F_ALIVE != 0 and ack >= 0:
+	var steering := steering_flags(int(row[6]))
+	if phase == SwerveServer.Phase.PLAY and steering and ack >= 0:
 		for s in range(ack + 1, _seq + 1):
 			_predict_step(float(_inputs.get(s, 0.0)))
 	var err := before.distance_to(_pred_pos)
-	if _pred_ok and phase == SwerveServer.Phase.PLAY:
+	if not (steering and was):
+		_offset = Vector2.ZERO
+	elif _pred_ok and phase == SwerveServer.Phase.PLAY:
 		_stats.corrections += 1
 		_stats.err_sum = float(_stats.err_sum) + err
 		_stats.err_max = maxf(float(_stats.err_max), err)
@@ -701,6 +735,15 @@ func _on_event(kind: int, slot: int, arg: int, pos: Vector2, tk: int) -> void:
 	match kind:
 		SwerveSim.Ev.CRASH:
 			_on_crash(slot, arg, pos, tk)
+		SwerveSim.Ev.CUT:
+			_on_cut(slot, arg, pos)
+		SwerveSim.Ev.SPIRIT:
+			if local_slots().has(slot):
+				Audio.flat("sw_wrap", -6.0, 0.0, 0.7)
+				_shot("spirit", 2.6)
+		SwerveSim.Ev.BURST:
+			if local_slots().has(slot):
+				Audio.flat("sw_orb_spawn", -8.0, 0.0, 0.6)
 		SwerveSim.Ev.ORB_SPAWN:
 			if server == null:
 				mirror.mirror_orb(arg, slot, pos)
@@ -748,6 +791,7 @@ func _on_crash(slot: int, by: int, pos: Vector2, tk: int) -> void:
 	_last_crash = [tk, pos, slot]
 	var id := id_at(slot)
 	var col := view.color_of(slot)
+	view.crash_at[slot] = pos
 	view.crash_fx(pos, col)
 	var mine := local_slots().has(slot)
 	shake(0.9 if mine else 0.45)
@@ -771,6 +815,9 @@ func _on_crash(slot: int, by: int, pos: Vector2, tk: int) -> void:
 				what = "%s trail" % ("YOUR" if is_you(id_at(by)) else name_of(id_at(by)) + "'s")
 	if by == -4:
 		hud.feed("%s left the round" % who, col)
+	elif by >= 0 and by != slot:
+		var cutter := name_of(id_at(by))
+		hud.feed("%s cut off %s" % [cutter, who] if who != "YOU" else "%s cut YOU off" % cutter, view.color_of(by))
 	else:
 		hud.feed("%s hit %s" % [who, what], col)
 	var alive := 0
@@ -785,16 +832,44 @@ func _on_crash(slot: int, by: int, pos: Vector2, tk: int) -> void:
 		if h != null:
 			pts = h.points
 		var sub := "%s  ·  %s of %d  ·  +%d" % ["into " + what if what != "" else "", RaceHud.ordinal(place).to_lower(), alive_at_start, pts]
-		hud.big("CRASHED!" if not is_couch() else "P%d CRASHED" % (local_slots().find(slot) + 1), SwerveView.RIVAL_COL, 1.8, sub.trim_prefix("  ·  "))
+		if by < 0 or by == slot:
+			hud.big("CRASHED!" if not is_couch() else "P%d CRASHED" % (local_slots().find(slot) + 1), SwerveView.RIVAL_COL, 1.8, sub.trim_prefix("  ·  "))
 		Audio.flat("sw_out", -4.0)
-	elif by >= 0 and by != slot and local_slots().has(by) and not is_couch():
-		hud.big("%s HIT YOUR TRAIL!" % who.to_upper(), Color("#ffd24a"), 1.3)
-		Audio.flat("sw_point", -4.0)
+	elif by >= 0 and by != slot:
+		pass  # a cut-off: _on_cut says it
 	elif local_slots().size() > 0 and alive > 0:
 		var me := view.sim.head(local_slots()[0])
 		if me != null and me.alive and not is_couch():
 			hud.point_pop()
 			Audio.flat("sw_point", -10.0, 0.0, 1.0 + 0.05 * (alive_at_start - alive))
+
+## Somebody's trail took somebody out: the loudest moment in the game.
+## Everyone sees a beam from the cutter to the crash, a shared callout, a
+## shake, and the cutter's +1 bonus.
+func _on_cut(cutter: int, victim: int, pos: Vector2) -> void:
+	_stats.cuts += 1
+	_last_cut = [_last_crash[0], pos, victim, cutter]
+	var ch := view.sim.head(cutter) if view.sim != null else null
+	var from := ch.pos if ch != null else pos
+	var col := view.color_of(cutter)
+	view.cut_fx(from, pos, col)
+	shake(0.7)
+	var cn := name_of(id_at(cutter))
+	var vn := name_of(id_at(victim))
+	var spirit := ch != null and not ch.alive
+	var title := "%s CUT OFF %s!" % [cn.to_upper(), vn.to_upper()]
+	if is_you(id_at(cutter)) and not is_couch():
+		title = "YOU CUT OFF %s!" % vn.to_upper()
+	elif is_you(id_at(victim)) and not is_couch():
+		title = "%s CUT YOU OFF!" % cn.to_upper()
+	var sub := "+%d bonus to %s%s" % [SwerveSim.CUT_BONUS, "you" if is_you(id_at(cutter)) and not is_couch() else cn,
+		" · from beyond!" if spirit else ""]
+	hud.cut(title, col, sub)
+	if local_slots().has(cutter):
+		_stats.my_cuts += 1
+	Audio.flat("sw_squeeze", -1.0, 0.0, 0.8)
+	Audio.flat("sw_point", -3.0, 0.0, 1.25)
+	_shot("cut", 0.25)
 
 func _on_orb(slot: int, kind: int, pos: Vector2) -> void:
 	var col := SwerveView.orb_color(kind)

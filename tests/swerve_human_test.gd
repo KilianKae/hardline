@@ -11,7 +11,9 @@ extends SceneTree
 ## lasts, time to the first crash and to the first exciting moment (a
 ## crash, an orb taken, a squeeze through a gap), round length. Then four
 ## equal bots play many rounds to check no start spot wins more than its
-## share. Prints a table and `[swerve-human] OK/FAIL` lines; exit 1 on a FAIL.
+## share. Also: how crashes happen (a rival's trail, your own, the wall),
+## cut-offs a round and those by spirits (--no-spirits for the old rules).
+## Prints a table and `[swerve-human] OK/FAIL` lines; exit 1 on a FAIL.
 
 const Quit = preload("res://tests/test_quit.gd")
 const MODELS := [["novice", "keys"], ["novice", "pad"], ["casual", "keys"], ["casual", "pad"], ["expert", "keys"], ["expert", "pad"]]
@@ -19,11 +21,18 @@ const MODELS := [["novice", "keys"], ["novice", "pad"], ["casual", "keys"], ["ca
 var _fails := 0
 var _passes := 0
 var _rounds := 10
+var _spirits := true
+## Over every round: crashes by cause, cut-offs (and those from spirits), the
+## model's own cuts.
+var _tally := {"crashes": 0, "rival": 0, "own": 0, "wall": 0, "cuts": 0, "spirit_cuts": 0, "rounds": 0,
+	"my_cuts": 0, "my_spirit_cuts": 0, "my_spirit_s": 0.0, "duels": 0}
 
 func _initialize() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--rounds="):
 			_rounds = maxi(2, a.get_slice("=", 1).to_int())
+		if a == "--no-spirits":
+			_spirits = false
 	_run.call_deferred()
 
 func _check(ok: bool, what: String) -> void:
@@ -37,6 +46,7 @@ func _check(ok: bool, what: String) -> void:
 func _round(seed: int, model: Array, skill: int, spot: int, n := 4) -> Dictionary:
 	var sim := SwerveSim.new()
 	sim.start(SwerveArena.generate(seed, n), range(n), seed)
+	sim.spirits_on = _spirits
 	var human := SwerveHuman.new(str(model[0]), str(model[1]), seed * 7 + 1)
 	var bots: Array = []
 	for i in range(n):
@@ -48,13 +58,38 @@ func _round(seed: int, model: Array, skill: int, spot: int, n := 4) -> Dictionar
 		for h in sim.heads:
 			if h.alive:
 				turns[h.slot] = human.control(sim, h, SwerveSim.DT) if h.slot == spot else (bots[h.slot] as SwerveBot).think(sim, h, SwerveSim.DT)
+			elif h.spirit:
+				turns[h.slot] = human.control(sim, h, SwerveSim.DT) if h.slot == spot else (bots[h.slot] as SwerveBot).spirit_think(sim, h, SwerveSim.DT)
+				if h.slot == spot:
+					_tally.my_spirit_s += SwerveSim.DT
 		sim.step(turns)
 		for e: Array in sim.events:
 			var k := int(e[0])
+			if k == SwerveSim.Ev.CRASH:
+				_tally.crashes += 1
+				var by := int(e[2])
+				if by == -2 or by == -3:
+					_tally.wall += 1
+				elif by == int(e[1]):
+					_tally.own += 1
+				else:
+					_tally.rival += 1
+			elif k == SwerveSim.Ev.CUT:
+				_tally.cuts += 1
+				var spirit := sim.head(int(e[1])).spirit
+				if spirit:
+					_tally.spirit_cuts += 1
+				if int(e[1]) == spot:
+					_tally.my_cuts += 1
+					if spirit:
+						_tally.my_spirit_cuts += 1
+			elif k == SwerveSim.Ev.DUEL:
+				_tally.duels += 1
 			if k == SwerveSim.Ev.CRASH and first_crash < 0.0:
 				first_crash = sim.time()
 			if first_fun < 0.0 and k in [SwerveSim.Ev.CRASH, SwerveSim.Ev.ORB_TAKE, SwerveSim.Ev.SQUEEZE]:
 				first_fun = sim.time()
+	_tally.rounds += 1
 	var me := sim.head(spot)
 	return {
 		"won": me.alive or (me.place == 1 and sim.alive_count() == 0 and _alone_first(sim, spot)),
@@ -126,6 +161,16 @@ func _run() -> void:
 	_check(absf(keys - pads) / 9.0 < 0.15, "keys and pad are about even (%.0f%% vs %.0f%% average win share)" % [keys / 9.0 * 100.0, pads / 9.0 * 100.0])
 	var cas_len := (float(lens["casual/keys/1"]) + float(lens["casual/pad/1"])) * 0.5
 	_check(cas_len >= 14.0 and cas_len <= 40.0, "a casual player's rounds against normal bots last %.1f s (15-40 s wanted)" % cas_len)
+	# Interaction: how crashes happen, and how often a trail takes someone out.
+	var tc := maxf(1.0, float(_tally.crashes))
+	var model_rounds := float(_tally.rounds)
+	print("[swerve-human] crashes (model rounds): %d · into a rival's trail %.0f%% · own trail %.0f%% · wall/obstacle %.0f%%" % [_tally.crashes,
+		100.0 * _tally.rival / tc, 100.0 * _tally.own / tc, 100.0 * _tally.wall / tc])
+	print("[swerve-human] cut-offs: %.2f a round (%d, %d by spirits) · the model cut %d (%d as a spirit) · %.1f s a round as a spirit" % [
+		_tally.cuts / model_rounds, _tally.cuts, _tally.spirit_cuts, _tally.my_cuts, _tally.my_spirit_cuts, _tally.my_spirit_s / model_rounds])
+	if _spirits:
+		_check(float(_tally.cuts) / model_rounds >= 0.8, "trails take rivals out: %.2f cut-offs a round" % (_tally.cuts / model_rounds))
+		_check(_tally.spirit_cuts > 0 and _tally.my_spirit_cuts > 0, "spirits cut people off (%d), the modelled people's too (%d)" % [_tally.spirit_cuts, _tally.my_spirit_cuts])
 	# Start spots: four equal bots, every spot should win about a quarter.
 	# The spots rotate between the bots each round, so a bot's luck isn't
 	# counted as its spot's.

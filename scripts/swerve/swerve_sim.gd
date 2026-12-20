@@ -56,7 +56,25 @@ const ORB_WEIGHT := [12, 9, 9, 8, 7, 10, 9, 9, 4]
 const ORB_NAMES := ["SPEED UP", "SLOW DOWN", "THIN TRAIL", "GHOST", "WRAP WALLS", "RIVALS FAST", "RIVALS FAT", "RIVALS REVERSED", "WIPE"]
 const ORB_SHORT := ["FAST", "SLOW", "THIN", "GHOST", "WRAP", "RIVALS FAST", "RIVALS FAT", "RIVALS FLIP", "WIPE"]
 
-enum Ev { CRASH, ORB_SPAWN, ORB_TAKE, ORB_GONE, WIPE, NEAR, SQUEEZE, WRAP_JUMP, DUEL, GAP }
+enum Ev { CRASH, ORB_SPAWN, ORB_TAKE, ORB_GONE, WIPE, NEAR, SQUEEZE, WRAP_JUMP, DUEL, GAP, CUT, SPIRIT, BURST }
+
+# --- Spirits and cut-offs ---------------------------------------------------------
+## A head out of the round comes back after SPIRIT_AFTER s as a spirit: it
+## steers as before (a little slower), passes through everything, wraps at
+## the walls, and every BURST_EVERY s lays BURST_LEN s of real trail. A head
+## that dies in anyone else's trail (a spirit's included) is CUT OFF: the
+## trail's owner gets a bonus point. A spirit never lays trail within
+## BURST_SAFE of a head still going, and its burst is announced (a charging
+## ring) BURST_WARN s before, so a wall never appears under someone.
+const SPIRIT_AFTER := 1.0
+const SPIRIT_MUL := 0.85
+const BURST_EVERY := 3.5
+## The first wall comes sooner (rounds with few heads are short).
+const BURST_FIRST := 1.2
+const BURST_LEN := 0.5
+const BURST_WARN := 0.8
+const BURST_SAFE := 60.0
+const CUT_BONUS := 1
 
 class Head:
 	var slot := 0
@@ -82,6 +100,17 @@ class Head:
 	## A mirror's speed and gap, as the host's snapshot said (-1: work it out).
 	var sp := -1.0
 	var gap_flag := false
+	## Out of the round but back as a spirit (see SPIRIT_AFTER).
+	var spirit := false
+	## Left the game: no spirit.
+	var gone := false
+	## Spirit: seconds to its next burst; seconds of burst left.
+	var burst_next := 0.0
+	var burst_left := 0.0
+	## A mirror's burst state from the snapshot (0..1 charging, >1 laying).
+	var burst_flag := 0.0
+	## Rivals this head's trail has cut off this round.
+	var cuts := 0
 
 	func in_gap() -> bool:
 		return gap_flag or dist < gap_end
@@ -118,6 +147,7 @@ var duel := false
 var started := 0
 var rng := RandomNumberGenerator.new()
 var orbs_on := true
+var spirits_on := true
 var _orb_next := 0.0
 var _orb_id := 0
 ## Crashes in the order they happened: [slot, tick].
@@ -355,6 +385,8 @@ func step(turns: Dictionary) -> void:
 		_callouts(h, float(m[2]))
 	for h in crashed:
 		_crash(h)
+	if spirits_on:
+		_spirits(turns)
 	_orbs_tick(t)
 
 func _tick_fx(h: Head) -> void:
@@ -377,6 +409,13 @@ func _crash(h: Head) -> void:
 		if o.alive:
 			o.points += 1
 	events.append([Ev.CRASH, h.slot, h.crash_by, h.pos])
+	if h.crash_by >= 0 and h.crash_by != h.slot:
+		var c := head(h.crash_by)
+		# A head-on meeting (both out this tick) is a draw, not a cut-off.
+		if c != null and c.crash_tick != tick:
+			c.points += CUT_BONUS
+			c.cuts += 1
+			events.append([Ev.CUT, c.slot, h.slot, h.pos])
 	if not duel and started >= 3 and alive_count() == 2:
 		duel = true
 		events.append([Ev.DUEL, -1, 0, h.pos])
@@ -384,6 +423,75 @@ func _crash(h: Head) -> void:
 		for o in heads:
 			if o.alive:
 				o.place = 1
+
+## Spirits: move, charge, and lay their short walls.
+func _spirits(turns: Dictionary) -> void:
+	for h in heads:
+		if h.alive or h.gone or h.crash_tick < 0:
+			continue
+		if not h.spirit:
+			if (tick - h.crash_tick) * DT >= SPIRIT_AFTER:
+				h.spirit = true
+				h.burst_next = BURST_FIRST
+				h.burst_left = 0.0
+				h.fx.clear()
+				events.append([Ev.SPIRIT, h.slot, 0, h.pos])
+			continue
+		var tv := clampf(float(turns.get(h.slot, 0.0)), -1.0, 1.0)
+		h.turn = tv
+		h.ang = wrapf(h.ang + tv * TURN * DT, -PI, PI)
+		var dir := Vector2.from_angle(h.ang)
+		var step_len := SPEED * pace * SPIRIT_MUL * DT
+		var np := h.pos + dir * step_len
+		if not arena.inside(np):
+			np = _wrap_point(np, dir)
+			_end_stroke(h)
+		var laying := h.burst_left > 0.0
+		if laying:
+			h.burst_left -= DT
+			var safe := _spirit_safe(np)
+			if safe:
+				var n := maxi(1, int(ceil(step_len / (WIDTH * 0.45))))
+				for k in range(n):
+					var q := h.pos.lerp(np, float(k + 1) / n)
+					if h.pos.distance_to(np) < step_len * 2.0:
+						_stamp(q, WIDTH * 0.5, h.slot)
+			h.pos = np
+			h.dist += step_len
+			if safe:
+				if h.stroke == null:
+					_new_stroke(h, WIDTH)
+				elif tick % TRAIL_EVERY == 0:
+					_point(h)
+			else:
+				_end_stroke(h)
+			if h.burst_left <= 0.0:
+				_end_stroke(h)
+		else:
+			h.pos = np
+			h.dist += step_len
+			h.burst_next -= DT
+			if h.burst_next <= 0.0:
+				h.burst_left = BURST_LEN
+				h.burst_next = BURST_EVERY
+				events.append([Ev.BURST, h.slot, 0, h.pos])
+
+func _spirit_safe(p: Vector2) -> bool:
+	for o in heads:
+		if o.alive and o.pos.distance_to(p) < BURST_SAFE:
+			return false
+	var v := cell_at(p)
+	return v != OBST and v != OUT
+
+## Spirit charge for the view: 0..1 until the burst, above 1 while laying.
+func burst_state(h: Head) -> float:
+	if h.burst_flag > 0.0:
+		return h.burst_flag
+	if not h.spirit:
+		return 0.0
+	if h.burst_left > 0.0:
+		return 1.5
+	return clampf(1.0 - h.burst_next / BURST_EVERY, 0.0, 1.0)
 
 func _stamp(p: Vector2, r: float, slot: int, at := -1) -> void:
 	if at < 0:
@@ -675,6 +783,8 @@ func apply_row(row: Array) -> Head:
 	var flags := int(row[6])
 	h.alive = flags & 1 != 0
 	h.gap_flag = flags & 2 != 0
+	h.spirit = flags & 32 != 0
+	h.burst_flag = float(row[9]) if row.size() > 9 else 0.0
 	h.fx.clear()
 	var fx: PackedFloat32Array = row[8]
 	for k in range(fx.size()):

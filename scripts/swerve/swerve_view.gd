@@ -24,6 +24,10 @@ var heads_override := {}
 var cutoff := -1
 ## Countdown: show the start markers (0..1 strength).
 var markers := 0.0
+## Slot -> where it crashed this round (its cross stays there).
+var crash_at := {}
+## Cut-offs being shown: [from (cutter head), to (crash), colour, born].
+var cut_links: Array = []
 var you_label := true
 ## Couch: slot -> the keys or pad that steer it (under its countdown plate).
 var hints := {}
@@ -63,6 +67,8 @@ func set_sim(s: SwerveSim) -> void:
 	_sparks.clear()
 	_rings.clear()
 	tips.clear()
+	crash_at.clear()
+	cut_links.clear()
 	_floor.rebuild()
 	trails_changed()
 
@@ -87,6 +93,7 @@ func _process(delta: float) -> void:
 	for r: Array in _rings:
 		r[3] = float(r[3]) - delta
 	_rings = _rings.filter(func(r: Array) -> bool: return float(r[3]) > 0.0)
+	cut_links = cut_links.filter(func(l: Array) -> bool: return t - float(l[3]) < CUT_SHOW)
 	_glow.queue_redraw()
 	_top.queue_redraw()
 	if cutoff >= 0 or not tips.is_empty():
@@ -102,6 +109,18 @@ func crash_fx(pos: Vector2, col: Color, big := 1.0) -> void:
 		_sparks.append([pos, dir * sp, randf_range(0.3, 0.9), 0.9, c, randf_range(1.2, 3.0)])
 	_rings.append([pos, 6.0, 90.0 * big, 0.55, 0.55, col, 5.0])
 	_rings.append([pos, 2.0, 40.0 * big, 0.3, 0.3, Color.WHITE, 3.0])
+
+const CUT_SHOW := 2.2
+
+## A cut-off: a bright beam from the cutter's head to where the rival died,
+## so the whole table sees who did it.
+func cut_fx(from: Vector2, to: Vector2, col: Color) -> void:
+	cut_links.append([from, to, col, t])
+	_rings.append([to, 8.0, 120.0, 0.7, 0.7, col, 7.0])
+	_rings.append([from, 6.0, 60.0, 0.5, 0.5, Color.WHITE, 4.0])
+	for i in range(30):
+		var dir := Vector2.from_angle(randf() * TAU)
+		_sparks.append([to, dir * randf_range(80.0, 360.0), randf_range(0.4, 0.9), 0.9, col.lerp(Color.WHITE, 0.4), 2.4])
 
 func pickup_fx(pos: Vector2, col: Color) -> void:
 	_rings.append([pos, 10.0, 70.0, 0.45, 0.45, col, 4.0])
@@ -287,6 +306,20 @@ class Glow extends Node2D:
 			var p: Vector2 = s[0]
 			var v: Vector2 = s[1]
 			draw_line(p, p - v * 0.04, Color(s[4] as Color, k), float(s[5]))
+		for l: Array in view.cut_links:
+			var age := view.t - float(l[3])
+			var k := clampf(age / 0.25, 0.0, 1.0)
+			var fade := 1.0 - clampf((age - 1.2) / (CUT_SHOW - 1.2), 0.0, 1.0)
+			var a: Vector2 = l[0]
+			var b: Vector2 = a.lerp(l[1], k)
+			var c: Color = l[2]
+			draw_line(a, b, Color(c, 0.35 * fade), 14.0, true)
+			draw_line(a, b, Color(c.lerp(Color.WHITE, 0.5), 0.95 * fade), 3.5, true)
+			# Arrow head at the victim.
+			if k >= 1.0:
+				var d := (b - a).normalized()
+				draw_line(b, b - d.rotated(0.5) * 16.0, Color(c.lerp(Color.WHITE, 0.5), fade), 3.5, true)
+				draw_line(b, b - d.rotated(-0.5) * 16.0, Color(c.lerp(Color.WHITE, 0.5), fade), 3.5, true)
 		for r: Array in view._rings:
 			var k := 1.0 - float(r[3]) / float(r[4])
 			var rad := lerpf(float(r[1]), float(r[2]), 1.0 - pow(1.0 - k, 2.0))
@@ -385,10 +418,13 @@ class Top extends Node2D:
 		var flags := int(hp[5])
 		var c := view.color_of(slot)
 		if not alive:
-			# Where it crashed: a burnt cross.
+			# Where it crashed: a burnt cross (it stays there; a spirit moves on).
+			var cp: Vector2 = view.crash_at.get(slot, p)
 			var k := w * 1.3
-			draw_line(p + Vector2(-k, -k), p + Vector2(k, k), Color(c.darkened(0.2), 0.9), 2.0)
-			draw_line(p + Vector2(-k, k), p + Vector2(k, -k), Color(c.darkened(0.2), 0.9), 2.0)
+			draw_line(cp + Vector2(-k, -k), cp + Vector2(k, k), Color(c.darkened(0.2), 0.9), 2.0)
+			draw_line(cp + Vector2(-k, k), cp + Vector2(k, -k), Color(c.darkened(0.2), 0.9), 2.0)
+			if flags & SwerveServer.F_SPIRIT != 0:
+				_spirit(slot, p, ang, c)
 			return
 		var ghost := flags & SwerveServer.F_GHOST != 0
 		var mine := view.locals.has(slot)
@@ -428,6 +464,38 @@ class Top extends Node2D:
 			for k2 in range(3):
 				var q := p + Vector2.from_angle(sw + k2 * TAU / 3.0) * (r + 6.0)
 				draw_circle(q, 1.6, SwerveView.RIVAL_COL)
+
+	## A spirit: a pale flickering ring with a charge arc that fills towards
+	## its next wall (and pulses hot in the last BURST_WARN s), so the heads
+	## still going can see a wall coming.
+	func _spirit(slot: int, p: Vector2, ang: float, c: Color) -> void:
+		var hd := view.sim.head(slot)
+		var st := view.sim.burst_state(hd) if hd != null else 0.0
+		var mine := view.locals.has(slot)
+		var flick := 0.55 + 0.2 * sin(view.t * 9.0 + slot)
+		var r := 9.0
+		draw_circle(p, r, Color(c.lightened(0.6), 0.16))
+		draw_arc(p, r, 0.0, TAU, 24, Color(c.lightened(0.5), flick), 1.6, true)
+		var dir := Vector2.from_angle(ang)
+		draw_line(p + dir * r, p + dir * (r + 6.0), Color(1, 1, 1, flick), 1.6)
+		if st > 1.0:
+			# Laying its wall now.
+			draw_arc(p, r + 6.0, 0.0, TAU, 28, Color(c.lightened(0.3), 0.95), 3.0, true)
+		elif st > 0.0:
+			var warn := st > 1.0 - SwerveSim.BURST_WARN / SwerveSim.BURST_EVERY
+			var col := Color(1, 0.35, 0.3, 0.6 + 0.4 * sin(view.t * 24.0)) if warn else Color(c.lightened(0.4), 0.7)
+			draw_arc(p, r + 5.0, -PI * 0.5, -PI * 0.5 + TAU * st, 28, col, 2.4 if warn else 1.6, true)
+		if mine and view.you_label:
+			var label := "SPIRIT"
+			var fs := 11
+			var lw := view._font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+			var side := dir.orthogonal()
+			if side.y > 0.0:
+				side = -side
+			var at := p + side * (r + 18.0) + Vector2(-lw * 0.5 - 4.0, -(fs + 5.0) * 0.5)
+			draw_rect(Rect2(at, Vector2(lw + 8.0, fs + 5.0)), Color(0.02, 0.03, 0.06, 0.85))
+			draw_rect(Rect2(at, Vector2(lw + 8.0, fs + 5.0)), Color(c, 0.9), false, 1.2)
+			draw_string(view._font, at + Vector2(4.0, fs + 1.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, c.lightened(0.5))
 
 	## Countdown: where each head starts and which way it goes; yours says YOU.
 	func _marker(hp: Array) -> void:
@@ -484,6 +552,8 @@ func head_list() -> Array:
 			flags |= SwerveServer.F_WRAP
 		if h.fx.has(SwerveSim.Orb.RIVAL_REVERSE):
 			flags |= SwerveServer.F_REVERSE
+		if h.spirit:
+			flags |= SwerveServer.F_SPIRIT
 		if heads_override.has(h.slot):
 			var o: Array = heads_override[h.slot]
 			out.append([h.slot, o[0], o[1], o[2], SwerveSim.width_of(h), int(o[3]) if o.size() > 3 else flags])

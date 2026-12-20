@@ -99,7 +99,8 @@ func _as_control(v: float) -> float:
 ## The controls this tick (-1..1): what it decided a reaction time ago.
 func control(sim: SwerveSim, h: SwerveSim.Head, dt: float) -> float:
 	_t += dt
-	var want := planner.think(sim, _lead(sim, h), dt)
+	# A spirit hunts: it heads across a rival's road (no walls to fear).
+	var want := planner.think(sim, _lead(sim, h), dt) if h.alive else planner.spirit_think(sim, h, dt)
 	if _queue.is_empty() or absf(float(_queue[_queue.size() - 1][1]) - want) > 0.01:
 		_queue.append([_t + react * rng.randf_range(0.85, 1.2), want])
 	while not _queue.is_empty() and float(_queue[0][0]) <= _t:

@@ -10,7 +10,9 @@ extends SceneTree
 ## scoring (a point per rival out before you; the match needs the target and
 ## a 2-point lead), the mirror a client builds from SW_TRAIL pieces matches
 ## the host's grid, a round replays the same from the same seed, and bots
-## differ easy -> hard. Prints `[swerve-test] OK ...` lines, one
+## differ easy -> hard; cut-offs (your trail takes a rival out: a bonus)
+## and spirits (out heads steer on and lay short walls, never on a head).
+## Prints `[swerve-test] OK ...` lines, one
 ## `[swerve-test] all N passed` and quits with 1 on any failure.
 
 const Quit = preload("res://tests/test_quit.gd")
@@ -42,6 +44,7 @@ func _sim(n: int, size := Vector2(800, 500)) -> SwerveSim:
 	var sim := SwerveSim.new()
 	sim.start(_box(n, size), range(n), 5)
 	sim.orbs_on = false
+	sim.spirits_on = false   # spirits only where a test asks
 	for h in sim.heads:
 		h.gap_at = 1e9   # no gaps unless a test asks
 	return sim
@@ -73,12 +76,109 @@ func _run() -> void:
 	_gaps()
 	_orbs()
 	_scoring()
+	_cuts()
+	_spirits()
 	_mirror()
 	_determinism()
 	_bots()
 	print("[swerve-test] all %d passed" % _passes if _fails == 0 else "[swerve-test] %d of %d FAILED" % [_fails, _fails + _passes])
 	print("[swerve-test] took %d ms" % (Time.get_ticks_msec() - t0))
 	Quit.now(self, 1 if _fails > 0 else 0)
+
+# --- Cut-offs and spirits ---------------------------------------------------------------------
+
+func _cuts() -> void:
+	# 0 lays a wall along y=250; 1 drives into it: 0 cut it off.
+	var sim := _sim(3)
+	_place(sim.heads[0], Vector2(100, 250), 0.0)
+	_place(sim.heads[1], Vector2(400, 480), -PI * 0.5)
+	_place(sim.heads[2], Vector2(700, 60), PI)
+	sim.heads[1].alive = false
+	sim.heads[2].alive = false
+	_run_until(sim, {}, 300, func() -> bool: return sim.heads[0].pos.x > 700.0)
+	sim.heads[0].alive = false
+	sim.heads[1].alive = true
+	var cut_seen := false
+	for i in range(300):
+		sim.step({})
+		for e: Array in sim.events:
+			if int(e[0]) == SwerveSim.Ev.CUT and int(e[1]) == 0 and int(e[2]) == 1:
+				cut_seen = true
+		if not sim.heads[1].alive:
+			break
+	_check(cut_seen and sim.heads[0].cuts == 1 and sim.heads[0].points == SwerveSim.CUT_BONUS,
+		"running into a rival's trail is a CUT OFF: +%d to the trail's owner (%d points)" % [SwerveSim.CUT_BONUS, sim.heads[0].points])
+	# Your own trail and the wall are nobody's cut.
+	var s2 := _sim(2)
+	_place(s2.heads[0], Vector2(400, 250), 0.0)
+	_place(s2.heads[1], Vector2(200, 100), PI)
+	_run_until(s2, {0: 1.0}, 600, func() -> bool: return not s2.heads[0].alive and not s2.heads[1].alive)
+	_check(s2.heads[0].cuts == 0 and s2.heads[1].cuts == 0, "crashing into the wall or your own trail is nobody's cut-off")
+
+func _spirits() -> void:
+	var sim := _sim(3)
+	sim.spirits_on = true
+	_place(sim.heads[0], Vector2(760, 250), 0.0)
+	_place(sim.heads[1], Vector2(100, 100), 0.0)
+	_place(sim.heads[2], Vector2(100, 400), 0.0)
+	_run_until(sim, {}, 120, func() -> bool: return not sim.heads[0].alive)
+	var out_at := sim.tick
+	var crash_pos := sim.heads[0].pos
+	_run_until(sim, {}, 200, func() -> bool: return sim.heads[0].spirit)
+	_check(sim.heads[0].spirit and absf((sim.tick - out_at) * SwerveSim.DT - SwerveSim.SPIRIT_AFTER) < 0.05,
+		"a head that's out comes back as a spirit %.1f s later" % ((sim.tick - out_at) * SwerveSim.DT))
+	_run_until(sim, {0: 0.4}, 60, func() -> bool: return false)
+	_check(sim.heads[0].pos.distance_to(crash_pos) > 20.0 and not sim.heads[0].alive and sim.alive_count() == 2,
+		"a spirit steers on (%.0f from its crash) and isn't in the round" % sim.heads[0].pos.distance_to(crash_pos))
+	# It lays short walls every BURST_EVERY s, never next to a head still going.
+	var laid := 0
+	var near := 0
+	var bursts := 0
+	for i in range(int(SwerveSim.BURST_EVERY * 60.0 * 2.2)):
+		var before := _trail_cells(sim)
+		sim.step({0: 0.35})
+		for e: Array in sim.events:
+			if int(e[0]) == SwerveSim.Ev.BURST:
+				bursts += 1
+		if _trail_cells(sim) > before and sim.heads[0].burst_left > 0.0:
+			laid += 1
+			for o in sim.heads:
+				if o.alive and o.pos.distance_to(sim.heads[0].pos) < SwerveSim.BURST_SAFE:
+					near += 1
+	_check(bursts >= 2 and laid > 10, "a spirit lays a short wall every %.1f s (%d bursts, laid on %d ticks)" % [SwerveSim.BURST_EVERY, bursts, laid])
+	_check(near == 0, "a spirit never lays a wall within %.0f of a head still going" % SwerveSim.BURST_SAFE)
+	# A rival running into a spirit's wall: a cut-off from beyond, the point to the spirit.
+	var s2 := _sim(3)
+	s2.spirits_on = true
+	_place(s2.heads[2], Vector2(700, 450), PI)
+	s2.heads[0].alive = false
+	s2.heads[0].spirit = true
+	s2.heads[0].crash_tick = 0
+	s2.heads[0].burst_next = 0.01
+	_place(s2.heads[0], Vector2(300, 200), 0.0)
+	_place(s2.heads[1], Vector2(320, 480), -PI * 0.5)
+	s2.heads[1].alive = false
+	s2.heads[1].gone = true
+	_run_until(s2, {}, 40, func() -> bool: return false)
+	s2.heads[1].gone = false
+	s2.heads[1].alive = true
+	s2.heads[1].crash_tick = -1
+	var by := -9
+	for i in range(400):
+		s2.step({})
+		if not s2.heads[1].alive:
+			by = s2.heads[1].crash_by
+			break
+	_check(by == 0 and s2.heads[0].cuts == 1 and s2.heads[0].points >= SwerveSim.CUT_BONUS,
+		"a rival running into a spirit's wall is cut off by it (+%d to the spirit)" % SwerveSim.CUT_BONUS)
+	# A head whose player left is no spirit.
+	var s3 := _sim(2)
+	s3.spirits_on = true
+	s3.heads[0].alive = false
+	s3.heads[0].crash_tick = 0
+	s3.heads[0].gone = true
+	_run_until(s3, {}, 120, func() -> bool: return false)
+	_check(not s3.heads[0].spirit, "a player who left leaves no spirit")
 
 # --- Arenas ----------------------------------------------------------------------------------
 
@@ -126,6 +226,7 @@ func _walls() -> void:
 	var s2 := SwerveSim.new()
 	s2.start(a, [0], 1)
 	s2.orbs_on = false
+	s2.spirits_on = false
 	_place(s2.heads[0], Vector2(300, 250), 0.0)
 	s2.heads[0].gap_at = 1e9
 	_run_until(s2, {}, 300, func() -> bool: return not s2.heads[0].alive)

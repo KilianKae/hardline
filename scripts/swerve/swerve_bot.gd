@@ -24,7 +24,7 @@ const TWO_STEP := [false, true, true]
 const NOISE := [70.0, 30.0, 9.0]
 const ORB_WANT := [0.7, 0.8, 1.0]
 const WANDER := [0.9, 0.35, 0.0]
-const CUT := [0.0, 0.25, 1.0]
+const CUT := [0.15, 0.6, 1.2]
 const ROOM := [0.25, 0.7, 1.0]
 ## How far ahead walls and obstacles are seen (trails only to HORIZON).
 const WALL_LOOK := [1.1, 1.3, 1.6]
@@ -119,6 +119,34 @@ func decide(sim: SwerveSim, h: SwerveSim.Head) -> float:
 		if w > SwerveSim.SPEED * hz * 1.6 * 0.85:
 			return _wander
 	return best_turn
+
+## As a spirit: get across the road just ahead of a rival still going, so
+## the next burst lands there. Easy spirits drift and pick anyone; hard ones
+## go for the leader in points and time the cut.
+func spirit_think(sim: SwerveSim, h: SwerveSim.Head, dt: float) -> float:
+	_cool -= dt
+	if _cool > 0.0:
+		return turn
+	_cool = beat * rng.randf_range(0.8, 1.25)
+	var best: SwerveSim.Head = null
+	var bd := INF
+	for o in sim.heads:
+		if not o.alive:
+			continue
+		var d := o.pos.distance_to(h.pos) - (float(o.points) * 30.0 if skill == 2 else 0.0)
+		if d < bd:
+			bd = d
+			best = o
+	if best == null:
+		turn = 0.0
+		return turn
+	# Where the rival will be when the next burst is half laid.
+	var lead_t := clampf(h.burst_next + SwerveSim.BURST_LEN * 0.5, 0.3, 1.6)
+	var aim := best.pos + Vector2.from_angle(best.ang) * sim.speed_of(best) * lead_t
+	var want := (aim - h.pos).angle() + rng.randfn(0.0, [0.6, 0.3, 0.1][skill])
+	var diff := wrapf(want - h.ang, -PI, PI)
+	turn = clampf(diff * 2.5, -1.0, 1.0)
+	return turn
 
 ## Rivals close enough to matter: [pos, dir * speed, half widths].
 func _rivals_near(sim: SwerveSim, h: SwerveSim.Head) -> Array:

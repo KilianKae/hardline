@@ -37,6 +37,7 @@ var _results: Array = []
 var _results_born := -10.0
 var _results_hidden := false
 var _replay := false
+var replay_title := "REPLAY  ·  THE FINAL CRASH"
 var _point_born := -10.0
 ## Where the scoreboard ends (screen y): live callouts go under it.
 var _board_end := 300.0
@@ -68,6 +69,14 @@ func banner(text: String, col: Color, secs := 5.0) -> void:
 
 func big(text: String, col: Color, life := 1.3, sub := "") -> void:
 	_bigs.append([text, col, _t, life, sub])
+	if _bigs.size() > 2:
+		_bigs.pop_front()
+
+## A cut-off: louder and longer than a big, with its sub kept even in the
+## side column (who got the bonus).
+func cut(text: String, col: Color, sub: String) -> void:
+	_bigs = _bigs.filter(func(b: Array) -> bool: return not str(b[0]).contains("CRASHED"))
+	_bigs.append([text, col, _t, 2.4, sub, true])
 	if _bigs.size() > 2:
 		_bigs.pop_front()
 
@@ -298,7 +307,8 @@ class Canvas extends Control:
 			_callout("GO!", cx, sz.y * 0.5 + 10.0, 64, SwerveView.SELF_COL, clampf((0.8 - go_age) / 0.3, 0.0, 1.0))
 		# Callouts. While you're still steering they stay in a strip at the
 		# top, small, so they never cover the trails you have to read.
-		var steering: bool = phase == SwerveServer.Phase.PLAY and g.lv0_alive() and not hud._replay
+		# (Out of the round too: heads are still going, and you may be a spirit.)
+		var steering: bool = phase == SwerveServer.Phase.PLAY and not hud._replay
 		# While you steer they go in the empty column under the scoreboard
 		# (never over the arena); otherwise they're centred and big.
 		var col_x := sz.x - SwerveHud.PANEL_W * 0.5 - 2.0
@@ -309,15 +319,19 @@ class Canvas extends Control:
 			var life := float(b[3])
 			var a := clampf(minf(age / 0.08, (life - age) / 0.3), 0.0, 1.0)
 			var label := str(b[0])
-			var size_px := fs
+			var loud := b.size() > 5 and bool(b[5])
+			var size_px := fs + (6 if loud else 0)
 			if steering:
-				while size_px > 14 and hud._heavy.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px).x > SwerveHud.PANEL_W - 90.0:
+				while size_px > 14 and hud._heavy.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px).x > SwerveHud.PANEL_W - 70.0:
 					size_px -= 1
-			var r := _callout(label, col_x if steering else cx, y, size_px, b[1] as Color, a, "" if steering else str(b[4]))
+			if loud:
+				# Pops in: a quick overshoot so the whole table looks up.
+				size_px = int(size_px * (1.0 + 0.35 * clampf(1.0 - age / 0.18, 0.0, 1.0)))
+			var r := _callout(label, col_x if steering else cx, y, size_px, b[1] as Color, a, str(b[4]) if loud or not steering else "")
 			y += r.size.y + (12.0 if steering else 22.0)
 		if hud._replay:
 			var pulse := 0.6 + 0.4 * sin(t * 6.0)
-			var label := "REPLAY  ·  THE FINAL CRASH"
+			var label := hud.replay_title
 			var w := hud._heavy.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x + 40.0
 			_panel(Rect2(cx - w * 0.5, 16, w, 42), 0.95, Color(1, 0.3, 0.3, 0.8))
 			draw_circle(Vector2(cx - w * 0.5 + 18, 37), 6.0, Color(1, 0.25, 0.25, pulse))
@@ -326,7 +340,15 @@ class Canvas extends Control:
 		if phase == SwerveServer.Phase.PLAY and not hud._replay and not g.local_slots().is_empty() and not g.lv0_alive() and g.view.sim != null:
 			var left_n: int = g.view.sim.alive_count()
 			var ff: bool = g.fast_forwarding()
+			var spirit := false
+			for slot: int in g.local_slots():
+				var sh: SwerveSim.Head = g.view.sim.head(slot)
+				if sh != null and sh.spirit:
+					spirit = true
 			var label := "YOU'RE OUT  ·  %d still going" % left_n if not g.is_couch() else "%d still going" % left_n
+			if spirit:
+				label = ("YOU'RE A SPIRIT  ·  steer across their path: your walls still cut them off  ·  %d left" % left_n) if not g.is_couch() \
+					else "SPIRITS: steer across their path, your walls still cut them off  ·  %d left" % left_n
 			if ff:
 				label += "  ·  ONLY BOTS LEFT: FAST FORWARD ×2"
 			var w := hud._bold.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x + 40.0
@@ -547,7 +569,8 @@ class Canvas extends Control:
 		var h := 50.0 + rows.size() * 46.0
 		_panel(Rect2(cx - w * 0.5, top, w, h), 0.95 * a)
 		_text("PLAYER", Vector2(cx - w * 0.5 + 60, top + 32), 14, Color(UiTheme.MUTED, a), false, HORIZONTAL_ALIGNMENT_LEFT, -1, 0)
-		_text("LAST ALIVE", Vector2(cx + 60, top + 32), 14, Color(UiTheme.MUTED, a), false, HORIZONTAL_ALIGNMENT_LEFT, -1, 0)
+		_text("ROUNDS WON", Vector2(cx - 44, top + 32), 14, Color(UiTheme.MUTED, a), false, HORIZONTAL_ALIGNMENT_LEFT, -1, 0)
+		_text("CUT OFFS", Vector2(cx + 78, top + 32), 14, Color(UiTheme.MUTED, a), false, HORIZONTAL_ALIGNMENT_LEFT, -1, 0)
 		_text("POINTS", Vector2(cx + w * 0.5 - 100, top + 32), 14, Color(UiTheme.MUTED, a), false, HORIZONTAL_ALIGNMENT_LEFT, -1, 0)
 		for i in range(rows.size()):
 			var row: Array = rows[i]
@@ -558,8 +581,14 @@ class Canvas extends Control:
 				draw_rect(Rect2(cx - w * 0.5 + 10, y, w - 20, 40), Color(1, 1, 1, 0.08 * a))
 			_text(str(i + 1), Vector2(cx - w * 0.5 + 24, y + 29), 22, Color(SwerveHud.GOLD if i == 0 else UiTheme.TEXT, a), true, HORIZONTAL_ALIGNMENT_LEFT, -1, 3)
 			draw_rect(Rect2(cx - w * 0.5 + 50, y + 8, 6, 24), Color(col, a))
-			_text(g.name_of(id).to_upper(), Vector2(cx - w * 0.5 + 64, y + 28), 20, Color(UiTheme.TEXT, a), true, HORIZONTAL_ALIGNMENT_LEFT, 240, 3)
-			_text(str(int(row[5])), Vector2(cx + 60, y + 28), 20, Color(UiTheme.TEXT, a), false, HORIZONTAL_ALIGNMENT_LEFT, -1, 3)
+			_text(g.name_of(id).to_upper(), Vector2(cx - w * 0.5 + 64, y + 28), 20, Color(UiTheme.TEXT, a), true, HORIZONTAL_ALIGNMENT_LEFT, 200, 3)
+			_text(str(int(row[5])), Vector2(cx - 6, y + 28), 20, Color(UiTheme.TEXT, a), false, HORIZONTAL_ALIGNMENT_LEFT, -1, 3)
+			var most_cuts := true
+			for o: Array in rows:
+				if o.size() > 8 and int(o[8]) > int(row[8] if row.size() > 8 else 0):
+					most_cuts = false
+			var cuts := int(row[8]) if row.size() > 8 else 0
+			_text(str(cuts), Vector2(cx + 106, y + 28), 20, Color(SwerveHud.GOLD if most_cuts and cuts > 0 else UiTheme.TEXT, a), most_cuts and cuts > 0, HORIZONTAL_ALIGNMENT_LEFT, -1, 3)
 			_text(str(int(row[4])), Vector2(cx + w * 0.5 - 100, y + 28), 24, Color(SwerveHud.GOLD if i == 0 else UiTheme.TEXT, a), true, HORIZONTAL_ALIGNMENT_LEFT, -1, 3)
 		var secs := int(ceil(float(g.phase_left)))
 		var hint := ("next match in %d s  ·  ENTER: now  ·  ESC: pause" % secs) if g.server != null else ("next match in %d s  ·  ESC: pause" % secs)
