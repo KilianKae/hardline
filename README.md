@@ -955,7 +955,7 @@ drives the left motor and the right stick the right motor · Y camera · A start
   and star, sends them back (T_SCORE) and corrects a peer that disagrees.
 - A rod that moves faster than its motors allow is counted as `rejected`. Snapshots go out
   20 times a second.
-- Messages 100-114 are in `scripts/net/proto.gd` (PROTOCOL 15). The setup dictionary (T_SETUP,
+- Messages 100-114 are in `scripts/net/proto.gd` (PROTOCOL 16). The setup dictionary (T_SETUP,
   WELCOME) carries `gen` next to `seed`; no message layout changed. A peer that gets no `gen`
   builds generator 1. A WELCOME with game `tilt`
   routes a joining peer to the Tiltline scene. LAN beacons say `tilt` with the round number, and
@@ -1162,7 +1162,7 @@ A) starts the next round now on the host and hides the table on a guest.
 - The host also runs the round flow (warm-up, 3-2-1, race, results, next maze) and broadcasts
   ghost snapshots at 20 Hz.
 - Couch guests and bots are host-owned ids.
-- Messages 120-137 are in `scripts/net/proto.gd` (PROTOCOL 15). `setup` (in WELCOME and M_SETUP)
+- Messages 120-137 are in `scripts/net/proto.gd` (PROTOCOL 16). `setup` (in WELCOME and M_SETUP)
   is a Dictionary: maze, round, match, wins, jolts, and for fresh mazes rows and geo. A WELCOME with game `pitline`
   routes a joining peer to the Pitline scene. The LAN beacon advertises the mode as `pitline`, so
   each menu lists only its own games.
@@ -1245,7 +1245,7 @@ to the host's state, replays the inputs the host hasn't used yet, and smooths wh
 correction into the drawing. Other marbles are dead-reckoned to the present moment. When your
 predicted marble knocks one of them, the client kicks it right away (and sparks the knock) until a
 snapshot that includes the knock arrives, so a rival you hit flies at once. Couch guests
-are host-owned ids, like Skidline's. Messages 140-158 are in `scripts/net/proto.gd` (PROTOCOL 15).
+are host-owned ids, like Skidline's. Messages 140-158 are in `scripts/net/proto.gd` (PROTOCOL 16).
 A fresh course travels as its id (`g1.48213`: generator version 1, seed 48213) in MB_SETUP's
 dictionary, which also carries `gen` (the version) and `geo`, the host's geometry hash. The client
 builds the course from the id and logs `[marble] course ... geometry <hash>, host <hash>:
@@ -1339,7 +1339,7 @@ the warm-up, and Enter skips the results.
   and broadcasts a scoreboard.
 - Bots and couch guests are host-owned ids. A WELCOME with game `stack` routes a joining peer
   here. The LAN beacon advertises `stack`.
-- Messages 180-199 are in `scripts/net/proto.gd` (PROTOCOL 15).
+- Messages 180-199 are in `scripts/net/proto.gd` (PROTOCOL 16).
 
 Tests (keep to ports 24950-24969). Add `--fixed-fps 60 --frame-delay 0` to the headless runs
 to simulate as fast as the machine can (30 s of play in about 1.5 s, and deterministic):
@@ -1687,7 +1687,7 @@ Hidden stacks never leave the host: clients only receive card counts and the fac
 
 **Netcode:** the host runs `SlapServer` (a `RefCounted` with no nodes and no autoloads, so the tests
 drive it directly). It runs the lobby, deal, flips, slap decisions, cuts and results. Couch guests
-and bots are host-owned ids. Messages 240-259 are in `scripts/net/proto.gd` (PROTOCOL 15). A WELCOME
+and bots are host-owned ids. Messages 240-259 are in `scripts/net/proto.gd` (PROTOCOL 16). A WELCOME
 with game `slap` routes a joining peer to the Slapline scene, and the LAN beacon says `slap` so
 each menu lists only its own tables. Options and your record are in `user://slap.cfg`.
 

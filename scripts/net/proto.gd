@@ -6,7 +6,7 @@ extends RefCounted
 ## before the game sees it, and only accepts each kind from the side that
 ## may send it. Raise PROTOCOL for any layout or meaning change.
 
-const PROTOCOL := 15
+const PROTOCOL := 16
 
 # Client -> host
 const HELLO := 1     # [protocol:int, name:String]
