@@ -273,7 +273,7 @@ func _drive_human() -> void:
 	var h := server.sim.head(my_slot())
 	var v := _human.control(server.sim, h, SwerveSim.DT)
 	if _human.device == "pad":
-		SwerveLocal.test_pad = {"lx": v * 0.7}
+		SwerveLocal.test_pad = {"lx": _human.stick}
 		return
 	_set_key(KEY_A, v < -0.5)
 	_set_key(KEY_D, v > 0.5)
@@ -541,11 +541,13 @@ func _on_setup(s: Dictionary) -> void:
 func _sync_view_roster() -> void:
 	view.colors.clear()
 	view.names.clear()
+	view.hints.clear()
 	for i in range(slot_ids.size()):
 		var id := int(slot_ids[i])
 		view.colors[i] = color_of_id(id)
 		if is_couch() and is_local_id(id):
 			view.names[i] = "P%d" % (_local_index(id) + 1)
+			view.hints[i] = SwerveLocal.device_name(locals[_local_index(id)].device).replace("KEYS  ", "")
 		else:
 			view.names[i] = name_of(id)
 	view.locals = local_slots()

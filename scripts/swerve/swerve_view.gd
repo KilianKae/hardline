@@ -25,6 +25,8 @@ var cutoff := -1
 ## Countdown: show the start markers (0..1 strength).
 var markers := 0.0
 var you_label := true
+## Couch: slot -> the keys or pad that steer it (under its countdown plate).
+var hints := {}
 var t := 0.0
 var _floor: Floor
 var _glow: Glow
@@ -377,6 +379,16 @@ class Top extends Node2D:
 				draw_rect(plate, Color(c, k), false, 2.5)
 				draw_string_outline(view._font, plate.position + Vector2(10.0, fs + 2.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 5, Color(0, 0, 0, k))
 				draw_string(view._font, plate.position + Vector2(10.0, fs + 2.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(c.lightened(0.5), k))
+				var hint := str(view.hints.get(slot, ""))
+				if hint != "":
+					var hs := 16
+					var hw := view._font.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, hs).x
+					# On the far side of the label from the head.
+					var hp_at := plate.position + Vector2(plate.size.x * 0.5 - hw * 0.5 - 8.0, -hs - 14.0) if up.y < 0.0 \
+						else plate.position + Vector2(plate.size.x * 0.5 - hw * 0.5 - 8.0, plate.size.y + 4.0)
+					var hr := Rect2(hp_at, Vector2(hw + 16.0, hs + 10.0))
+					draw_rect(hr, Color(0.02, 0.03, 0.06, 0.92 * k))
+					draw_string(view._font, hr.position + Vector2(8.0, hs + 1.0), hint, HORIZONTAL_ALIGNMENT_LEFT, -1, hs, Color(1, 1, 1, 0.9 * k))
 
 ## Heads to draw: [slot, pos, ang, alive, width, flags].
 func head_list() -> Array:

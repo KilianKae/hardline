@@ -36,6 +36,9 @@ var _out := 0.0
 var _held_for := 0.0
 var _stick_gain := 1.0
 var _ahead := SwerveSim.Head.new()
+## On a pad: the raw stick deflection this tick (the in-game driver moves
+## the test pad's stick by this; the game maps it as for any pad).
+var stick := 0.0
 
 func _init(p_profile := "casual", p_device := "keys", seed := 0) -> void:
 	profile = p_profile if PROFILES.has(p_profile) else "casual"
@@ -116,5 +119,6 @@ func control(sim: SwerveSim, h: SwerveSim.Head, dt: float) -> float:
 	if device == "pad":
 		# The stick as SwerveLocal reads it: a dead zone, full turn at 0.7.
 		var raw := clampf(_out * _stick_gain + rng.randfn(0.0, 0.06), -1.0, 1.0)
+		stick = raw
 		return signf(raw) * clampf((absf(raw) - SwerveLocal.DEAD) / (SwerveLocal.FULL - SwerveLocal.DEAD), 0.0, 1.0)
 	return _out
