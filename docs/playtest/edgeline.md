@@ -58,9 +58,40 @@
   - a casual keyboard human wins 42% of duels against the easy bot (it was 25%);
   - a good pad player wins 27% of duels against the normal bot.
 
+**Final 200-seed runs**, after all the bot and physics changes (5 processes in parallel, so build times are inflated):
+
+| config | median round | rounds in 60-90 s | under 40 s | outs involving the crumble |
+|---|---|---|---|---|
+| duel | 63.2 s | 50% | 25% | 82% |
+| party (4 players) | 64.7 s | 48% | 20% | 69% |
+| full (8 players) | 74.8 s | 62% | 9% | 69% |
+
+- Win rates:
+  - duel: casual keys human 39% vs the easy bot;
+  - party: normal bot 50%, good pad 20%, easy bot 19%, casual keys 12%;
+  - full: the human models win 9% between them.
+
+**Start-spot fairness** (`--fair`, 30 generated rings × 12 rounds of 4 identical normal bots):
+- spot wins were [75, 90, 93, 102] against 90 each by chance (χ² ≈ 4.2, 3 df, not significant);
+- no ring had a spot win 7 or more of 12.
+
 **Real input:** `--sumo-human=keys` sent 568-648 key events and rolled 2.2 m/s; `--sumo-human=pad` rolled 2.5 m/s. Dashes reach the game.
 
 **Screenshots** (`test-output/sumo_gen/`): 12 generated rings during the countdown, plus fixes checked for camera fit and bumper colour. All were readable: edge, hazards, name and blurb.
+
+## First-time-player audit (docs/playtest/audit/edgeline.md), folded in
+- **Overlapping name tags.**
+  - Tags are smaller (font 19 → 17).
+  - In the warm-up and countdown a tag that would overlap a nearer one hides, never your own, with a margin so names don't blink.
+  - Once the fight starts only your own name stays, faint: the board's colour dots say who is who.
+  - Checked: `test-output/sumo_gen/tags_1.png` (warm-up, 8 marbles) and `tags_2.png` (mid-fight).
+- **Unlabelled red numbers.** The board has a header, ROUNDS over the pips and KO over the red knockout counts. Empty pips are brighter.
+- **Solo bots.**
+  - The saved default is "Fill the ring"; only automated runs start with none.
+  - A player who picks None and plays alone now gets one bot, which leaves when a friend joins. Before, a round would end the moment it started.
+- **HOST STEAM LOBBY** is greyed out, with a tooltip, when Steam isn't running (as in Tiltline).
+- **Bots in glued pairs:** not changed. The pairs in the stills are two bots mid-shove; the crowd penalty spreads targets out. Worth a look live.
+- **Back-button label:** left to the start-screen session.
 
 ## Still open, and what needs real hands
 - **Human models vs bots.** Human models still lose to bots of the same tier more than people probably would. Real players should tell us whether easy is easy.
@@ -68,7 +99,7 @@
 - **Low contrast.** A green marble on Garden's green floor is hard to see. "Clover" lobes can be subtle.
 - **Generation spikes.** Under load a ring can take ~1 s to build. Only the first warm-up ring is built in place; the rest are built on a thread.
 - **Results.** The results screen goes into a rematch inside Edgeline, not back to the party (the party leaves through the pause menu).
-- **Hub.** `scripts/ui/games_hub.gd` `_card()` ignores the `preview` key (a shared file, left alone). The one-line fix:
+- **Hub** (may be fixed on main by now). `scripts/ui/games_hub.gd` `_card()` ignored the `preview` key (a shared file, left alone). The one-line fix:
 
   ```gdscript
   var pic: GamePreview = load(str(g.preview)).new() if g.has("preview") else GamePreview.new()

@@ -174,6 +174,52 @@ func change_arena(a: SumoArena) -> void:
 	if Net.is_host():
 		_set_lan(true)
 
+## A name tag that would overlap one already drawn hides (never your own):
+## the nearer marble's name wins, and a hidden one waits for a clear margin
+## so a shuffling pack doesn't blink its names.
+func _declutter_tags() -> void:
+	if camera == null or not camera.is_inside_tree():
+		return
+	var vh := camera.get_viewport().get_visible_rect().size.y
+	# Measured at 720 px: about 27 px tall and 16 px a letter.
+	var line := vh * 0.038
+	var letter := vh * 0.0225
+	var order: Array = []
+	for id: int in balls:
+		var b: SumoBall = balls[id]
+		if b.visible and b.tag_shown():
+			order.append(id)
+	# Yours first, then the tags showing now, then nearest the camera.
+	order.sort_custom(func(x: int, y: int) -> bool:
+		var bx: SumoBall = balls[x]
+		var by: SumoBall = balls[y]
+		var kx := [0 if _local_by_id(x) != null else 1, 1 if bx.crowded else 0, -bx.position.z]
+		var ky := [0 if _local_by_id(y) != null else 1, 1 if by.crowded else 0, -by.position.z]
+		for i in range(3):
+			if kx[i] != ky[i]:
+				return kx[i] < ky[i]
+		return x < y)
+	var drawn: Array[Rect2] = []
+	for id: int in order:
+		var b: SumoBall = balls[id]
+		var at := b.tag_point()
+		if camera.is_position_behind(at):
+			b.crowded = false
+			continue
+		var p := camera.unproject_position(at)
+		var w := letter * (b.pname.length() + 1.5)
+		var r := Rect2(p.x - w * 0.5, p.y - line * 0.6, w, line * 1.2)
+		var test := r.grow_individual(w * 0.25, line * 0.3, w * 0.25, line * 0.3) if b.crowded else r
+		var hit := false
+		if _local_by_id(id) == null:
+			for o: Rect2 in drawn:
+				if o.intersects(test):
+					hit = true
+					break
+		b.crowded = hit
+		if not hit:
+			drawn.append(r)
+
 func _ball(id: int) -> SumoBall:
 	if balls.has(id):
 		return balls[id]
@@ -593,15 +639,15 @@ func _arena_from(s: Dictionary, crumble: bool) -> SumoArena:
 	# The host says which generator attempt passed: build it straight away.
 	var a := SumoArena.make(id, int(s.get("seed", 0)), crumble, int(s.get("size", 1)), int(s.get("attempt", -1)) if ver == SumoGen.VERSION else -1)
 	_gen_ms_max = maxf(_gen_ms_max, (Time.get_ticks_usec() - t0) / 1000.0)
-	var want := int(s.get("hash", -1))
-	if want >= 0:
+	var want := str(s.get("hash", ""))
+	if want != "":
 		var got := a.geometry_hash()
 		if got == want:
 			_hash_ok += 1
 		else:
 			_hash_bad += 1
-			push_warning("[sumo] ring hash MISMATCH: host %d, here %d (%s seed %d)" % [want, got, id, int(s.get("seed", 0))])
-		print("[sumo] ring \"%s\" seed %d hash %d %s" % [a.name, a.arena_seed, got, "ok" if got == want else "MISMATCH"])
+			push_warning("[sumo] ring hash MISMATCH: host %s, here %s (%s seed %d)" % [want, got, id, int(s.get("seed", 0))])
+		print("[sumo] ring \"%s\" seed %d hash %s %s" % [a.name, a.arena_seed, got, "ok" if got == want else "MISMATCH"])
 	return a
 
 ## A new round: the ring, the round number, the start order.
@@ -719,8 +765,10 @@ func _process(delta: float) -> void:
 		_snap_tick = server.tick
 	var clock := arena_clock()
 	view.update_clock(clock, delta)
-	# Names fade once the shoving starts (colours and the board say who is who).
-	var want_tags := 0.38 if phase == SumoServer.Phase.FIGHT and round_time > SumoServer.COUNTDOWN_TIME + 2.5 else 0.95
+	# Once the shoving starts only your own name stays (faint): the colours
+	# and the board say who is who, and eight names in a scrum are a blur.
+	var fighting := phase == SumoServer.Phase.FIGHT and round_time > SumoServer.COUNTDOWN_TIME + 2.5
+	var want_tags := 0.0 if fighting else 0.95
 	_tag_alpha = lerpf(_tag_alpha, want_tags, 1.0 - exp(-3.0 * delta))
 	_offset *= exp(-10.0 * delta)
 	var points: Array = []
@@ -731,9 +779,12 @@ func _process(delta: float) -> void:
 		if shown.is_empty():
 			continue
 		b.show_sumo(shown[0], shown[1], shown[2], shown[3], shown[4], shown[5], delta)
-		b.tag_alpha(0.0 if shown[3] else _tag_alpha)
+		var mine := _local_by_id(id) != null
+		var a := maxf(_tag_alpha, 0.55) if mine else _tag_alpha
+		b.tag_alpha(0.0 if shown[3] or (b.crowded and not mine) else a)
 		if not shown[3]:
 			points.append(shown[0])
+	_declutter_tags()
 	camera.frame(arena.safe_radius(clock) + SumoArena.TILE * 0.5, points, delta)
 	for i in range(locals.size()):
 		_roll_sound(i, locals[i])

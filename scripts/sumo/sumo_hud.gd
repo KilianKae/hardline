@@ -181,9 +181,13 @@ class Overlay extends Control:
 		var w := 268.0
 		var x := sz.x - w - 16.0
 		var y := 14.0
-		var h := 28.0 * rows.size() + 14.0
+		var h := 28.0 * rows.size() + 30.0
 		draw_style_box(UiTheme.box(UiTheme.HUD_PANEL, UiTheme.HUD_EDGE, 10, 1), Rect2(x, y, w, h))
-		y += 26.0
+		# What the columns are: round wins (one pip each, out of what the
+		# match needs) and knockouts.
+		_text("ROUNDS", Vector2(x + 146, y + 15), 10, UiTheme.MUTED, false)
+		_text("KO", Vector2(x, y + 15), 10, Color(UiTheme.ACCENT, 0.8), false, HORIZONTAL_ALIGNMENT_RIGHT, w - 10)
+		y += 42.0
 		for row: Array in rows:
 			# [id, name, colour, wins, kos, out, local, bot]
 			var col: Color = Player.COLORS[clampi(int(row[2]), 0, 7)]
@@ -200,7 +204,7 @@ class Overlay extends Control:
 				if p < int(row[3]):
 					draw_circle(c, 5.0, GOLD)
 				else:
-					draw_arc(c, 4.5, 0, TAU, 12, Color(1, 1, 1, 0.3), 1.5)
+					draw_arc(c, 4.5, 0, TAU, 12, Color(1, 1, 1, 0.5), 1.5)
 			if int(row[4]) > 0:
 				_text("%d" % int(row[4]), Vector2(x, y), 13, Color(UiTheme.ACCENT, a), false, HORIZONTAL_ALIGNMENT_RIGHT, w - 10)
 			y += 28.0

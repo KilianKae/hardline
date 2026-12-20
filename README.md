@@ -1704,7 +1704,9 @@ its menu has a way back (**◂ HARDLINE**).
   knockout. The results podium shows rounds, knockouts and falls, and the rematch starts by
   itself (Enter starts it now). The menu keeps your rounds, matches and knockouts
   (`user://sumo_records.cfg`).
-- **Bots** fill every empty seat by default (or 0-7, at three skills). They get on the inside of a
+- **Bots** fill every empty seat by default (or 0-7, at three skills; alone with none, you get one
+  until a friend joins). They react a beat late, like a person: easy 0.55 s, normal 0.28 s,
+  hard 0.15 s. They get on the inside of a
   rival and push outward, dash when lined up, keep a margin from the edge (and from crumbling
   tiles), sidestep incoming rams, round the turntable's post, and some hold the middle and wait.
 - **Couch match:** 2-4 players on one shared camera that frames the ring and every marble; each

@@ -541,7 +541,8 @@ func safe_radius(t: float) -> float:
 
 ## A hash of everything that shapes play: tiles, surfaces, drop times,
 ## bumpers, plates, the table and bars. Host and clients compare it.
-func geometry_hash() -> int:
+## (Overrides MarbleCourse's, same shape: a short md5.)
+func geometry_hash() -> String:
 	var parts: Array = [variant, tiles.size(), plates, plate_hub, tilt_amp, tilt_period, tilt_mode, plate_phase,
 		table_r, spin, arms.size(), grace, end_time, warn, hole_r]
 	for t in tiles:
@@ -550,7 +551,7 @@ func geometry_hash() -> int:
 		parts.append([roundi(b.pos.x * 1000.0), roundi(b.pos.y * 1000.0), roundi(b.r * 1000.0)])
 	for sw in arms:
 		parts.append([roundi(sw.half.x * 1000.0), roundi(sw.omega * 1000.0), roundi(sw.phase * 1000.0)])
-	return hash(parts) & 0x7fffffff
+	return var_to_str(parts).md5_text().substr(0, 12)
 
 func describe() -> String:
 	return "%s (%s): %d tiles, %d bumpers, %d plates, table %.1f, %d bars, ice %d, crumble %s %.0f-%.0f s" % [

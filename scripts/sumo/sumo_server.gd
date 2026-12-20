@@ -256,6 +256,10 @@ func fill_bots() -> void:
 			humans += 1
 	var want := Net.MAX_PLAYERS - humans if SumoConfig.bots == SumoConfig.FILL else SumoConfig.bots
 	want = clampi(want, 0, maxi(0, Net.MAX_PLAYERS - humans))
+	# Alone with "no bots", a round would end the moment it starts: one bot
+	# stays until a friend is in.
+	if humans == 1:
+		want = maxi(want, 1)
 	while bots > want and _remove_bot(_last_bot()):
 		bots -= 1
 	while bots < want:
@@ -590,7 +594,7 @@ func _start_round() -> void:
 	phase = Phase.COUNTDOWN
 	left = COUNTDOWN_TIME
 	_send_flow()
-	print("[sumo-host] round %d on %s \"%s\" seed %d (%d marbles, first to %d, built in %.0f ms, hash %d)" % [round, arena_id, arena.name, arena.arena_seed, started, need, gen_ms, arena.geometry_hash()])
+	print("[sumo-host] round %d on %s \"%s\" seed %d (%d marbles, first to %d, built in %.0f ms, hash %s)" % [round, arena_id, arena.name, arena.arena_seed, started, need, gen_ms, arena.geometry_hash()])
 
 func _fight() -> void:
 	phase = Phase.FIGHT

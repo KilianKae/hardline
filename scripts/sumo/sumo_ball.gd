@@ -20,7 +20,7 @@ static var _blob_mat: StandardMaterial3D
 func setup_sumo(p_id: int, p_name: String, col: int, pat: int, slot: int, couch: bool) -> SumoBall:
 	setup(p_id, p_name, col, pat, slot)
 	# Smaller tags than Dropline's: eight marbles share one screen here.
-	_tag.font_size = 19
+	_tag.font_size = 17
 	_tag.pixel_size = 0.0014
 	_tag.outline_size = 7
 	_tag.position.y = 1.05 if _marker == null else 1.4

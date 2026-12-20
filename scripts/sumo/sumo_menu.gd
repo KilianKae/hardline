@@ -137,7 +137,17 @@ func _build_left() -> Control:
 	gap.custom_minimum_size.y = 8
 	col.add_child(gap)
 	col.add_child(_nav_button("HOST A MATCH", "", _host))
-	col.add_child(_nav_button("HOST STEAM LOBBY", "", _host_steam))
+	var steam := _nav_button("HOST STEAM LOBBY", "", _host_steam)
+	if not Net.steam_available():
+		# Greyed out (as Tiltline does) rather than a button that can only fail.
+		steam.disabled = true
+		steam.focus_mode = Control.FOCUS_NONE
+		steam.tooltip_text = "Steam is not running"
+		var off := UiTheme.box(Color(1, 1, 1, 0.0), Color.TRANSPARENT, 4, 0, 6)
+		off.content_margin_left = 22
+		steam.add_theme_stylebox_override("disabled", off)
+		steam.add_theme_color_override("font_disabled_color", Color(UiTheme.MUTED, 0.45))
+	col.add_child(steam)
 	col.add_child(_nav_button("JOIN MATCH", "join"))
 	col.add_child(_nav_button("COUCH MATCH", "couch"))
 	col.add_child(_nav_button("YOUR MARBLE", "marble"))
