@@ -360,3 +360,103 @@ feedback." What held it back, and what was done in cycle 5:
    - Crowd pacing at `--swerve-target=2`: the auditor's own short target made those matches
      short. The default plays to 50 with 8 heads.
    - The couch "idle P2" is the test setup: P2 had no driver in those runs.
+
+### Audit 6 (a fresh first-time player, quiet runs only): 7/10
+
+The sixth 7 in a row. What it saw:
+
+- **What held it back:** the second match's start markers were faint (`audit-swerve6/g_9.png`), and the replay framing and plates covered play. Being out in 8-head games meant 10-25 s of watching. Hard bots coiled.
+- **What worked:** a loud YOU, loud wins and losses, a first crash at about 5 s, clear orb shapes, and a different first look on every launch.
+
+Five audits of UI polish had not moved the score, so the approach changed. I asked the same auditor only this: *what would have to change for this to be a 9/10 group game? Name the one or two biggest changes, not small fixes.* Its answer:
+
+1. **Make cutting someone off the main way to score, and play it back for everyone.** Today a rival dying in your trail goes uncredited, so the game plays like solo survival. A bonus point, a shared callout and a kill-cam would make players hunt each other. They would also make every kill a who-did-it-to-whom moment, the way a slap is in Slapline.
+2. **Keep players in the game after they crash:** ghosts that can drop short walls, so losers take revenge and nobody waits with nothing to do.
+
+This matches what makes Slapline and Bluffline 9s in `docs/playtest/audit3/SUMMARY.md`: loud shared moments and real interaction.
+
+## Cycle 6: the design swing (cut-offs and spirits)
+
+- **CUT OFF!** A rival who runs into your trail is cut off. You get +1 on top of the survival points.
+  - Everyone sees it at once: a beam from the cutter's head to the crash, a shake, sparks, and a callout that pops in the column under the scoreboard: "STROBE CUT OFF NOVA!", "YOU CUT OFF NOVA!" or "NOVA CUT YOU OFF!", with the bonus underneath.
+  - The feed says "X cut off Y". A CRASHED plate is never stacked over the callout.
+  - A head-on meeting (both out on the same tick) is a draw, not a cut.
+  - The round's replay shows its last cut-off when there was one ("REPLAY · QUASAR CUT OFF NOVA"), framed on the cutter and the victim, with the beam played again.
+  - The podium has ROUNDS WON and CUT OFFS columns; the most cut-offs is in gold.
+- **Spirits.** One second after you crash, your head comes back as a pale SPIRIT you keep steering.
+  - It passes through everything and wraps at the walls.
+  - 1.2 s later, and then every 3.5 s, it drops 0.5 s of real trail.
+  - A charging arc fills round it and pulses red in the last 0.8 s, so the live heads see each wall coming. A spirit never lays trail within 60 units of a live head.
+  - A rival who hits a spirit's wall is cut off by it: +1 to the spirit.
+  - The bottom plate reads "YOU'RE A SPIRIT · steer across their path: your walls still cut them off".
+  - Bots and the human models steer spirits across the nearest rival's road (hard bots go for the points leader). A player who leaves gets no spirit.
+  - The host doesn't fast-forward while a person's spirit plays.
+  - Clients predict their own spirit like their head.
+- **Bots hunt a little more:** cut-across weights went from [0, 0.25, 1.0] to [0.15, 0.6, 1.2].
+- **Words:**
+  - Card: "Steer a line that never stops. Cut your rivals off." and "A point per rival out first, +1 if they hit your trail."
+  - The home subtitle and How to Play gained the SCORE (+1 CUT OFF) and SPIRIT lines.
+- **From audit 6:** the countdown markers are full strength from the countdown's first frame, so match 2 no longer opens faint. While a round runs, every callout uses the side column, including after you're out, which keeps CRASHED and DUEL off the arena.
+- **Tests:**
+  - `swerve_sim_test` gained 8 checks: cut-off scoring, wall and own trail are nobody's cut, the spirit returns after 1 s, steers on, lays walls, never next to a live head, a spirit's wall cuts off and scores, and a leaver leaves no spirit. All 51 pass.
+  - `swerve_human_test` now drives spirits and prints the crash split and cut-offs. `--no-spirits` keeps the old rules for comparison.
+
+### Measured (16 rounds per pairing, 4 heads; same seeds as cycle 5)
+
+| | old rules (`--no-spirits`, old hunting) | cycle 6 |
+|---|---|---|
+| crashes into a rival's trail / own trail / wall | 53% / 34% / 13% | 54% / 34% / 12% |
+| cut-offs a round (each now scores and plays loud) | 1.48 (uncredited, silent) | 1.50 |
+| cut-offs by spirits | 0 | 65 of 432 |
+| the modelled person's own cut-offs (as a spirit) | 90 (0) | 96 (24) |
+| time a round the model spends as a spirit, not watching | 0 | 4.5 s |
+| novice vs easy / novice vs hard | 38% / 0% | 38% / 0% |
+| expert vs easy / normal / hard | 72% / 19% / 16% | 75% / 19% / 12% |
+| casual vs normal, round length | 12%, 16.8 s | 22%, 17.0 s |
+| keys vs pad | 24% vs 26% | 22% vs 29% |
+| start spots (wins of 128) | [29, 41, 35, 23] | [37, 36, 32, 22] |
+
+- More than half of all crashes were already into a rival's trail. The old game simply never credited or showed them, so the swing turns about 1.5 silent events a round into shared moments. Rival-trail crashes did not rise; the bots' wider hunting weights barely changed where they steer.
+- **In windowed play:** 6 heads vs easy bots gave about 3 cut-offs a round, a third of them by spirits (`c7a` log). 8 heads vs hard gave 4 a round.
+- **Screenshots:**
+  - `c7g_cut.png`: "STROBE CUT YOU OFF!" in the column, with the beam.
+  - `c7h_spirit.png`: your SPIRIT tag with the bottom plate.
+  - `c8g_replay.png`: "REPLAY · QUASAR CUT OFF NOVA".
+  - `c8g_podium.png`: the CUT OFFS column.
+- **LAN** (host + 2 bots, Alice at 150 ms ± 30, 3% loss, 90 s):
+  - Alice cut a bot off as a spirit. hash_bad 0, rejected 0, no SCRIPT ERROR.
+  - Before spirit prediction, the client's error rose to avg 0.39 / max 18. With it, the error is avg 0.18 / max 8, back at the cycle-5 level.
+- **Other tests:** `proto_test` 1245 checked, passed. `start_screen_test`: 15 cards, all blurbs 2 lines. `party_test` (swerve): everyone in after 0.3 s. `menu_fit_test` (quiet windowed): all 5 pages at 1.00.
+
+### Audit 7, the final one (a fresh first-time player, quiet runs only): 7/10
+
+It ran 6 windowed runs: casual vs 3 easy, expert vs 5 normal, a novice duel vs hard, couch with 2 bots, and expert vs 7 easy. Screenshots are in `test-output/audit-swerve7/`.
+
+- **The swing worked as design:**
+  - It now names cut-offs, spirits, rival-hitting orbs and the DUEL as "real shared moments".
+  - "Being out isn't boring: you come back as a spirit that can still score."
+  - Bot levels differ visibly ("normal bots cut each other off").
+- **It still scored 7 because of presentation, ranked:**
+  1. The cut-off plate's sub line runs off the right edge, and with 8 heads the plate sits over the arena (`g5_duel.png`, `g4_cut.png`).
+  2. The feed's 2nd and 3rd lines sit inside the arena's corner (`g1_cut.png`).
+  3. The bottom plates (the SPIRIT line, the REVERSED badge) cover the arena's bottom edge (`g1_8.png`).
+  4. The cut beam reads like a trail. In replays it appears before the cut and starts away from the replayed head (`g3_6.png`).
+  5. The round banner covers the replay's key spot (`g1_replay.png`).
+  6. Spirit walls drop on a timer, so an idle couch P2 spirit scored 2 cut-offs. The walls look like live trails (`g4_cut.png`).
+  7. The target wording differs between How to Play, home and custom.
+- **Minor issues:**
+  - The YOU tag overlaps orb labels.
+  - Pink sits close to your red.
+  - The menu highlight stays on QUICK GAME.
+  - One spawn about 1.5 s from a wall.
+  - gen_ms_max 106 with 8 heads.
+
+## Where it stands
+
+- **Score history:** audits 1-6: 7, 7, 7, 7, 7, 7; the final audit after the design swing: 7.
+- **What I'd still change, biggest first:**
+  1. **Give the HUD one home off the arena.** Wrap and clamp every column plate to the column right of the arena, move the feed under the scoreboard, and move the bottom plates below the arena. Every audit's top issue has been some plate over play.
+  2. **Make spirit walls a choice.** Lay a wall only while the spirit's player holds a turn (or on a key press, with a cooldown), so an idle spirit never scores. Draw spirit walls dashed or dimmer, and give the cut beam an animated dashed style tied to the replayed head and shown only from the cut tick.
+  3. **Frame the replay clear of the result banner**, or shrink the banner while the replay runs.
+  4. **Give cut-offs the spotlight at the table.** Show a "most cut-offs" title on the podium and allow a short kill-cam mid-round when you are the victim.
+  5. Use the same target wording everywhere ("first to N · win by 2"), and pick a colour for rivals that is further from your red.
