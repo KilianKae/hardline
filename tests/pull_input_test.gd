@@ -67,7 +67,13 @@ func _run() -> void:
 	_key(KEY_UP, true)
 	await _play(0.05, func() -> bool: return turn.sel != before)
 	_key(KEY_UP, false)
-	check(turn.sel != before and turn.sel >= 0, "Up moves the cursor (%d -> %d)" % [before, turn.sel])
+	check(turn.sel != before and turn.sel >= 0 and PullTower.pos_of(tower.state(), turn.sel).y > PullTower.pos_of(tower.state(), before).y,
+		"Up moves the cursor up the tower (%d -> %d)" % [before, turn.sel])
+	before = turn.sel
+	_key(KEY_DOWN, true)
+	await _play(0.05, func() -> bool: return turn.sel != before)
+	_key(KEY_DOWN, false)
+	check(PullTower.pos_of(tower.state(), turn.sel).y < PullTower.pos_of(tower.state(), before).y, "Down moves it down")
 	# Hold, then let go with Esc.
 	turn.sel = loose
 	_key(KEY_SPACE, true)

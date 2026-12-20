@@ -14,6 +14,7 @@ var tower: PullTower
 var rounds := 3
 var only_skill := -1
 var verbose := false
+var mixed := 0
 
 func _initialize() -> void:
 	Engine.physics_ticks_per_second = PullTower.PHYSICS_HZ
@@ -24,6 +25,8 @@ func _initialize() -> void:
 			only_skill = a.substr(8).to_int()
 		elif a == "--verbose":
 			verbose = true
+		elif a.begins_with("--mixed="):
+			mixed = a.substr(8).to_int()
 	var root := Node3D.new()
 	get_root().add_child(root)
 	tower = PullTower.new()
@@ -41,8 +44,11 @@ func _frames(n: int) -> void:
 
 func _run() -> void:
 	_rules()
-	await _settle_and_pull()
-	await _bot_rounds()
+	if mixed > 0:
+		await _mixed_rounds()
+	else:
+		await _settle_and_pull()
+		await _bot_rounds()
 	if failures.is_empty():
 		print("[pull-test] all passed")
 	quit(0 if failures.is_empty() else 1)
@@ -69,8 +75,22 @@ func _rules() -> void:
 	check(PullTower.fallen(s, s) < 0, "an unchanged tower has not fallen")
 	var s2 := s.duplicate()
 	s2[20 * PullTower.STRIDE + 1] -= 0.8
-	check(PullTower.fallen(s, s2) == 20, "a dropped block is a fall")
-	check(PullTower.fallen(s, s2, 20) < 0, "the held block does not count")
+	check(PullTower.came_down(s, s2) == PackedInt32Array([20]), "a dropped block came down")
+	check(PullTower.fallen(s, s2) < 0, "one stray block is not a topple")
+	check(PullTower.came_down(s, s2, 20).is_empty(), "the held block does not count")
+	var s3x := s2.duplicate()
+	s3x[21 * PullTower.STRIDE + 1] -= 0.8
+	s3x[25 * PullTower.STRIDE + 1] -= 3.0
+	check(PullTower.fallen(s, s3x) == 20, "three blocks down is a topple")
+	var acc := PackedInt32Array()
+	PullTower.gather(acc, PullTower.came_down(s, s2))
+	PullTower.gather(acc, PullTower.came_down(s, s2))
+	check(acc.size() == 1, "a block counts once per turn")
+	var parked := s.duplicate()
+	parked[20 * PullTower.STRIDE + 1] = PullTower.OUT_Y
+	check(PullTower.is_out(parked, 20) and PullTower.layers_of(parked).size() == 15 and (PullTower.layers_of(parked)[6] as PackedInt32Array).size() == 2,
+		"a cleared block leaves its layer and makes no layer of its own")
+	check(PullTower.came_down(parked, parked).is_empty(), "a block cleared before the turn does not count again")
 	# Take block 20 to the top: a new layer across the top one, three slots.
 	var slots := PullTower.place_slots(s, d, 20)
 	check(slots.size() == 3, "three slots on a full top layer (%d)" % slots.size())
@@ -156,7 +176,31 @@ func _bot_rounds() -> void:
 			total += n
 		print("[pull-test] skill %d: towers lasted %s turns (mean %.1f), %d timeouts" % [sk, str(lasted), float(total) / lasted.size(), timeouts])
 
-func _round(sk: int, p_seed: int) -> Dictionary:
+## One easy, one normal and one hard bot at the same tower, `mixed` rounds
+## (the seat order turns each round): who topples it, how long it lasts.
+func _mixed_rounds() -> void:
+	var lost := [0, 0, 0]
+	var lasted: Array = []
+	var strays := 0
+	var timeouts := 0
+	for r in range(mixed):
+		var seats: Array = [0, 1, 2]
+		for k in range(r % 3):
+			seats.push_back(seats.pop_front())
+		var res := await _round(-1, 5000 + r * 31, seats)
+		lasted.append(res.turns)
+		strays += int(res.strays)
+		timeouts += int(res.timeouts)
+		if int(res.loser) >= 0:
+			lost[int(res.loser)] += 1
+	var total := 0
+	for n: int in lasted:
+		total += n
+	print("[pull-test] mixed table, %d rounds: topples by easy / normal / hard = %d / %d / %d; towers lasted %s (mean %.1f); %d strays cleared, %d timeouts" % [
+		mixed, lost[0], lost[1], lost[2], str(lasted), float(total) / maxf(1, lasted.size()), strays, timeouts])
+	check(lost[0] > lost[2], "easy bots topple more than hard ones")
+
+func _round(sk: int, p_seed: int, seats: Array = []) -> Dictionary:
 	tower.set_dynamic(false)
 	tower.build(p_seed, 15)
 	tower.set_dynamic(true)
@@ -164,8 +208,12 @@ func _round(sk: int, p_seed: int) -> Dictionary:
 	var state := tower.state()
 	var turn := PullTurn.new(tower)
 	var bots: Array = []
-	for k in range(4):
-		bots.append(PullBot.new(sk, p_seed * 7 + k))
+	if seats.is_empty():
+		seats = [sk, sk, sk, sk]
+	for k in range(seats.size()):
+		bots.append(PullBot.new(int(seats[k]), p_seed * 7 + k))
+	var strays := 0
+	var loser := -1
 	var turns := 0
 	var timeouts := 0
 	var corner := 0
@@ -175,7 +223,7 @@ func _round(sk: int, p_seed: int) -> Dictionary:
 		bot._tried.clear()
 		bot.log.clear()
 		bot._phase = "think"
-		turn.begin(state, maxf(15.0, limit - 1.5 * turns), corner)
+		turn.begin(state, PullTurn.limit_for(limit, turns, bots.size()), corner)
 		var t := 0.0
 		var lost := false
 		while true:
@@ -195,18 +243,18 @@ func _round(sk: int, p_seed: int) -> Dictionary:
 		if verbose:
 			print("[pull-test]   turn %d: block %d (layer %d) %s in %.1f s" % [turns, turn.taken, turn.taken / 3,
 				"fell" if lost else "stood", t])
+		strays += turn.downs.size() if not lost else 0
 		if lost:
+			loser = bot.skill
 			if verbose:
 				print("[pull-test]     tries %s; fell: block %d, stage %d, sel %d, strain %.2f, s %.2f" % [str(bot.log), turn.fell_block, turn.stage, turn.sel, tower.strain, tower.pull_s])
 			break
 		var end := tower.state()
-		# The host's check of a finished turn.
-		var ref := state.duplicate()
-		for k in range(PullTower.STRIDE):
-			ref[turn.taken * PullTower.STRIDE + k] = end[turn.taken * PullTower.STRIDE + k]
-		check(PullTower.fallen(ref, end) < 0, "a turn that stood passes the host's check")
-		check(PullTower.pos_of(end, turn.taken).y > PullTower.pos_of(state, turn.taken).y + 0.8, "the block taken went up")
+		# The host's check of a finished turn (strays are parked and fine).
+		check(PullTower.came_down(state, end, turn.taken).size() < PullTower.TOPPLE_BLOCKS, "a turn that stood passes the host's check")
+		check(PullTower.pos_of(end, turn.taken).y > PullTower.pos_of(state, turn.taken).y + 0.8 or PullTower.is_out(end, turn.taken),
+			"the block taken went up (or slid off the top and was cleared)")
 		state = end
 		turns += 1
 		corner = (corner + 1) % 4
-	return {"turns": turns, "timeouts": timeouts}
+	return {"turns": turns, "timeouts": timeouts, "strays": strays, "loser": loser}
