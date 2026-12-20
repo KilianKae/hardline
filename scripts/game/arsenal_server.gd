@@ -238,8 +238,9 @@ func on_shot(from: int, msg: Array) -> void:
 	if angles.size() != int(d.pellets):
 		_reject("shot: pellet count")
 		return
-	if origin.distance_to(rec.pos) > MatchServer.ORIGIN_SLACK or not _origin_clear(rec, origin):
-		_reject("shot: origin too far from player")
+	if origin.distance_to(rec.pos) > server.origin_slack(rec) or not _origin_clear(rec, origin):
+		_reject("shot: origin %.0f from the player (slack %.0f, state %.2fs old)" % [
+			origin.distance_to(rec.pos), server.origin_slack(rec), MatchServer.now() - rec.last_state_time])
 		return
 	if not _spread_ok(angles, float(d.spread)):
 		_reject("shot: pellets spread too wide")
