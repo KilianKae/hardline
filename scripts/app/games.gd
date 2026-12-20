@@ -48,7 +48,7 @@ const LIST := [
 		"win": "First across the line after the last lap. Cups add up points.",
 		"players": "1-8", "color": "#3ae0d8", "menu": "res://scenes/race_menu.tscn",
 		"scene": "res://scenes/race.tscn", "join_title": "Skidline race"},
-	{"id": "tilt", "title": "TILTLINE", "blurb": "Two motors tilt a rod: roll a steel ball up past the holes into the lit one.",
+	{"id": "tilt", "title": "TILTLINE", "blurb": "Two motors tilt a rod: roll a steel ball up into the lit hole.",
 		"win": "Best score when every ball is gone or the clock runs out.",
 		"players": "1-8", "color": "#ffc93a", "menu": "res://scenes/tilt_menu.tscn",
 		"scene": "res://scenes/tilt.tscn", "join_title": "Tiltline arcade", "preview": "res://scripts/tilt/tilt_preview.gd"},
