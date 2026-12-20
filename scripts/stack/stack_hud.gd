@@ -171,7 +171,14 @@ class Canvas extends Control:
 		elif t.gust_left > 0.0:
 			warn = "GUST  %.0f" % ceil(t.gust_left)
 		if warn != "":
-			_text(Vector2(r.position.x, r.position.y + 128.0 * s), warn, 16.0 * s, Color("#ffb36b"), UiTheme.display_font(), HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+			# Tucked under the NEXT box it describes, on its own dark tab (it
+			# used to float over the ribbon).
+			var wf := UiTheme.display_font()
+			var wfs := int(14.0 * s)
+			var ww := wf.get_string_size(warn, HORIZONTAL_ALIGNMENT_LEFT, -1, wfs).x + 16.0
+			var wr := Rect2(box.end.x - ww, box.end.y + 4.0, ww, 22.0 * s)
+			_panel(wr, 1.0)
+			_text(Vector2(wr.position.x, wr.position.y + 16.0 * s), warn, 14.0 * s, Color("#ffc890"), wf, HORIZONTAL_ALIGNMENT_CENTER, wr.size.x)
 		# Callouts.
 		var now := hud.now()
 		var y := r.position.y + 150.0 * s + 30.0
@@ -184,9 +191,15 @@ class Canvas extends Control:
 			var a := clampf(1.0 - (age - float(bg[3]) + 0.4) / 0.4, 0.0, 1.0)
 			var pop := 1.0 + 0.25 * maxf(0.0, 1.0 - age * 6.0)
 			var fs := clampf(r.size.x * 0.055, 18.0, 34.0) * pop
-			var c: Color = bg[1]
-			_text(Vector2(r.position.x, y), str(bg[0]), fs, Color(c, a), UiTheme.display_font(), HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 8)
-			y += fs * 1.2
+			# On a dark strip, in a lighter tint of the hex's colour: pale
+			# colours (FROST) were lost on the purple sky and the ribbon.
+			var c: Color = Color(bg[1]).lerp(Color.WHITE, 0.3)
+			var cf := UiTheme.display_font()
+			var cw := minf(r.size.x - 8.0, cf.get_string_size(str(bg[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, int(fs)).x + 28.0)
+			draw_style_box(UiTheme.box(Color(0.04, 0.03, 0.08, 0.78 * a), Color(c, 0.5 * a), 8, 1, 0),
+				Rect2(r.position.x + (r.size.x - cw) * 0.5, y - fs * 0.95, cw, fs * 1.25))
+			_text(Vector2(r.position.x, y), str(bg[0]), fs, Color(c, a), cf, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 8)
+			y += fs * 1.4
 		# Warm-up help (also through the count: the practice tower runs on).
 		if g.phase == StackServer.Phase.WARMUP or g.phase == StackServer.Phase.COUNTDOWN:
 			var help := StackLocal.device_help(lv.device)
@@ -222,7 +235,7 @@ class Canvas extends Control:
 		var fs := 140.0 * k
 		var frac: float = g.phase_left - floorf(g.phase_left)
 		_text(Vector2(main.position.x, main.position.y + main.size.y * 0.45), str(n) if n > 0 else "GO", fs * (0.8 + 0.4 * frac), UiTheme.ACCENT_2, UiTheme.display_font(), HORIZONTAL_ALIGNMENT_CENTER, main.size.x, 12)
-		var sub := "First to stand over the ribbon for 3 seconds wins" if g.mode() == "race" else "Each collapse (blocks falling off together) costs a life. Last tower standing wins"
+		var sub := "First to stand over the ribbon for 3 seconds wins" if g.mode() == "race" else "A collapse (blocks falling off close together) costs a life. Last tower standing wins"
 		_text(Vector2(main.position.x, main.position.y + main.size.y * 0.45 + 50.0 * k), sub, 20.0 * k, Color.WHITE, null, HORIZONTAL_ALIGNMENT_CENTER, main.size.x)
 
 	func _feed(k: float) -> void:

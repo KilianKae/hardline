@@ -1294,7 +1294,7 @@ HOST LAN GAME / HOST STEAM LOBBY), COUCH PARTY, JOIN GAME, HOW TO PLAY, your rec
 **◂ ALL GAMES** to go back. In a party, PLAY starts Teeterline for the whole party.
 
 - **Race:** build up to the gold ribbon (15 m) and stand over it for 3 seconds. The first one there
-  wins and the rest place by height.
+  wins and the rest place by height. After 2 minutes (`RACE_LIMIT`) the tallest tower wins.
 - **Survival:** three lives. A collapse costs one: blocks lost less than 2.5 s apart count as one
   collapse. Every tower gets a new block on **one shared beat**, which quickens from 3.6 s to
   1.6 s over 150 s (`BEAT_START`, `BEAT_END`, `BEAT_RAMP` in `stack_tower.gd`), and blocks fall

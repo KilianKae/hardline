@@ -221,3 +221,17 @@ Brief: `docs/playtest/ROUND3.md`. Main (a1086cb, PROTOCOL 16) merged in first.
   the keys.
 - **Ladder steps:** whether one match win is the right step up. That's SkillLadder's
   `STEP_DOWN_AFTER`, shared by all games.
+
+## Audit 2 (main 5bad114)
+
+- **FROST callouts were low contrast and printed over the ribbon.**
+  - Hex callouts now sit on a dark strip in a lighter tint of the hex's colour.
+  - The "ICY PIECE NEXT" / "RUSH ×n" / "GUST" note moved off the ribbon onto its own dark tab
+    under the NEXT box it describes.
+  - Checked by forcing FROST and RUSH onto the local tower in a windowed race.
+- **The collapse rule's wording differed between screens.** The round intro, How to Play and the
+  README now all say "blocks falling off close together" (How to Play adds "within 2.5 s").
+- **Race rounds could run long.** `RACE_LIMIT` 150 → 120 s: after 2 minutes the tallest tower
+  wins (How to Play and the README say so).
+  - The models: easy bots finish in 84-98 s and novices in 90-118 s, so a slow table now ends a
+    little sooner and is ranked by height.
