@@ -126,13 +126,60 @@ report arrive after the host's wall-clock expiry. On a normal machine that only 
 hitch of half a second or more, and it costs one hit. Left as is. Spawns: 6 of ~14,700 spawn
 picks had no candidate out of enemy sight.
 
+## Round 3
+
+Main merged (PROTOCOL 16). On a quiet machine the parent's rerun of `modes` passed 18/18, so the
+4 round-2 failures were load.
+
+**High-ping rejections (net sim250): a tolerance edge that cost honest shots.** Both rejections
+(tdm-sim250 "shot: origin too far from player", gun-sim250 "throw: no grenade, origin or
+speed") came from hosts at a steady 144 fps. The host checked a shot's or throw's origin against
+a fixed 120 px around the shooter's last state. At 250 ms with ±60 ms jitter a reliable shot can
+overtake the unreliable states of a dash, and a dash alone covers 147 px in 0.14 s. The slack is
+now 120 px plus the movement budget the state check allows anyway (`MatchServer.origin_slack`),
+so a cheat gains nothing a forged state couldn't already give. Rejections now print the
+distance, the slack and the state's age. A 2-process check (one client at 250 ms, ±120 ms,
+15 % loss, gun and tdm on Blackout, 2 min each) had 0 rejections, but so did the old code: the
+event is rare (1 in 3 clients x 3 min), so the 4-client `net` suite is the real check.
+
+**SkillLadder for QUICK PLAY.** PLAY hosts against `SkillLadder.quick_skill("shooter")` (easy for
+a new profile), and the chip says "5 easy bots". At the end of each match the host reports the
+local player's result, but only for a quick bot match: not with another person in it (joined at
+any time), and not in a party. The next match of the session already uses the new level (bots are
+rebuilt at the map change). Custom games keep the picked skill: `bot_skill` joined
+`Settings.SETUP_KEYS` and `Settings.save` keeps the saved value. A headless quick play
+(`--quick-play --bot --self-skill=2`) logged `easy`, won, then `[ladder] shooter: won, bots 0 -> 1`.
+
+**First 30 seconds.** Card click → Hardline menu (scene change, ~0.5 s) → PLAY (the player's own
+1-2 s) → host (~0.1 s; PLAY waits for the LAN listen only if pressed within 1.2 s of the menu
+opening) → 3 s countdown (the player can walk and grab a gun, but not shoot) → first contact on
+average 5.6 s into a life (arena, 6 players, `contact` in `[baljson]`). That is about 10-11 s
+to the first firefight, inside the 15 s goal, so nothing was cut. Headless, the process starts
+and the countdown begins 2.9 s later.
+
+**Round-2 leftovers.** Chevrons checked at 1280x720 and 1680x1050 (16:10): they stop clear of the
+vitals and weapons panels. The hand-tuning knobs, one constant each:
+- overtime length: `GameMode.OVERTIME` (30 s);
+- the death card's "SO CLOSE" threshold: `DEATH_CLOSE` in `hud.gd` (25 HP + armor);
+- chevron gap to the panels: `PANEL_GAP` in `gunfire_indicator.gd` (22 px);
+- Gun Game star size and gap: `STAR_SIZE` and `STAR_GAP` in `mode_hud.gd` (20 px, 2 px);
+- newcomer pace: `SkillLadder.STEP_DOWN_AFTER` (shared, 2 losses).
+
+**Party.** The pause menu's leave button reads "BACK TO THE PARTY" for a party host and "LEAVE THE
+PARTY" for a member, and the results screen shows `ESC · BACK TO THE PARTY` (START on a pad)
+under the vote timer. `tests/party_test.gd --party-games=shooter --party-clients=1` passed.
+
+**Robustness.**
+- 10 minutes solo, 8 players, 3-minute matches: 3 matches (one decided in overtime), 0 rejected,
+  no ERROR, SCRIPT ERROR or leak lines.
+- LAN host plus a client that leaves at 55 s, then a late joiner (80 ms sim, never more than 2
+  processes): a bot filled the free seat and left again for the late joiner. The late joiner's
+  `[mode-end]` matched the host's. 0 rejected, no errors.
+
 ## Still to check
 
-- The long QA suites (`modes net phases full`) on HEAD 21c25bf, run at load average 45-150:
-  ffa-arena, ffa-reactor, tdm-arena and tdm-blackout failed. Three of them got only one match
-  or map change before the timeout, and ffa-arena hit an exit-time "resources still in use"
-  error. tdm-chasm/yard/reactor passed. Earlier, KOTH on all maps passed rejected=0 on this
-  code, and so did the quick suites (`proto leave overtime fuzz cycle`), arsenal, traversal
-  and pad tests. **Rerun `modes net` on a quiet machine before merging.**
-- By hand: movement/aim/dash feel; whether normal bots overwhelm real newcomers; overtime
-  callout drama; the death card's "SO CLOSE"; chevron placement at other resolutions.
+- `net` (4 processes a run; not run in round 3 under the 2-process cap): expect rejected=0 at
+  sim250 now.
+- By hand: movement/aim/dash feel; whether the ladder's pace suits real newcomers (easy start,
+  a win up, two losses down); overtime callout drama; the death card's "SO CLOSE"; the party
+  hint on the results screen.
