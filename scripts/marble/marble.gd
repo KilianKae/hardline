@@ -870,6 +870,18 @@ func _declutter_tags(shown: Dictionary) -> void:
 		var ka := _tag_rank(a)
 		var kc := _tag_rank(c)
 		return ka < kc if ka != kc else a < c)
+	# Every marble on screen, as a square round its disc: a tag over some
+	# other marble reads as that marble's name (audit 3: "Glint" sat on the
+	# purple marble, "Cobalt" on your own), so such a tag fades too.
+	var discs := {}
+	var cam_right := cam.global_basis.x
+	for id: int in balls:
+		var b: MarbleBall = balls[id]
+		if not b.visible or cam.is_position_behind(b.global_position):
+			continue
+		var c := cam.unproject_position(b.global_position)
+		var rr := c.distance_to(cam.unproject_position(b.global_position + cam_right * MarblePhysics.RADIUS))
+		discs[id] = Rect2(c - Vector2(rr, rr), Vector2(rr, rr) * 2.0)
 	var drawn: Array[Rect2] = []
 	for id: int in order:
 		var b: MarbleBall = balls[id]
@@ -890,6 +902,11 @@ func _declutter_tags(shown: Dictionary) -> void:
 				if o.intersects(test):
 					hit = true
 					break
+			if not hit:
+				for oid: int in discs:
+					if oid != id and (discs[oid] as Rect2).intersects(test):
+						hit = true
+						break
 		b.crowded = hit
 		if not hit:
 			drawn.append(r)

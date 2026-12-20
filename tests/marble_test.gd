@@ -61,7 +61,7 @@ func _courses() -> void:
 ## otherwise build a different course from the same id) and update it.
 const GOLDEN_SEED := 4242
 const GOLDEN_HASH := "dd4e064d7ca9"
-const HAZARD_PIECE := {"plank": "bridge", "hops": "bridge", "sweeper": "sweeper", "posts": "posts", "ice": "ice", "jump": "gap", "narrows": "funnel", "steps": "drop", "cut": "corner_cut", "leap": "corner_cut"}
+const HAZARD_PIECE := {"plank": "bridge", "hops": "bridge", "sweeper": "sweeper", "posts": "posts", "ice": "ice", "jump": "gap", "narrows": "funnel", "steps": "drop", "cut": "corner_cut", "leap": "corner_cut", "pusher": "pusher", "tilt": "tilt"}
 
 func _generated() -> void:
 	print("[marble-test] generated courses")

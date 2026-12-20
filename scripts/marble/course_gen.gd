@@ -18,7 +18,7 @@ extends RefCounted
 ## the human models): see docs/playtest/dropline.md.
 
 ## Bump this whenever the same seed would build a different course.
-const VERSION := 2
+const VERSION := 3
 const PREFIX := "g"
 
 ## Plank caps, measured (marble_playtest.gd --plank-sweep): a key masher
@@ -39,42 +39,42 @@ const THEMES := {
 		"first": ["Clover", "Bramble", "Willow", "Honey", "Thistle", "Fern", "Daisy", "Hazel"],
 		"second": ["Steps", "Terraces", "Run", "Hollow", "Glen", "Meander", "Downs", "Rise"],
 		"hazards": [4, 4], "width": [6.0, 7.0], "drop": [2.0, 3.0], "risk": {"cut": 2, "leap": 1},
-		"pool": {"narrows": 3, "posts": 1, "plank": 1, "jump": 1, "steps": 2},
+		"pool": {"narrows": 3, "tilt": 2, "posts": 1, "plank": 1, "jump": 1, "steps": 1},
 		"easy": {"chute": 3, "ramp": 3, "funnel_s": 1},
 	},
 	"copper": {
 		"first": ["Copper", "Brass", "Rivet", "Boiler", "Cog", "Piston", "Foundry", "Gear"],
 		"second": ["Works", "Mill", "Yard", "Line", "Press", "Shop", "Plant", "Drive"],
 		"hazards": [4, 5], "width": [6.0, 6.5], "drop": [2.5, 3.5], "risk": {"cut": 3, "leap": 1},
-		"pool": {"sweeper": 3, "posts": 3, "plank": 1, "narrows": 1},
+		"pool": {"pusher": 3, "sweeper": 3, "posts": 2, "plank": 1, "narrows": 1},
 		"easy": {"ramp": 3, "chute": 1, "steps_e": 1, "zigzag": 1},
 	},
 	"glacier": {
 		"first": ["Glacier", "Frost", "Rime", "Polar", "Hoar", "Floe", "Snowcap", "Icefall"],
 		"second": ["Run", "Slide", "Shelf", "Pass", "Sheet", "Couloir", "Crest", "Drift"],
 		"hazards": [4, 5], "width": [6.0, 6.5], "drop": [2.5, 3.5], "risk": {"cut": 1, "leap": 2},
-		"pool": {"ice": 3, "jump": 2, "plank": 1, "posts": 1},
+		"pool": {"ice": 3, "tilt": 2, "jump": 2, "plank": 1, "posts": 1},
 		"easy": {"chute": 3, "ramp": 2},
 	},
 	"dusk": {
 		"first": ["Dusk", "Twilight", "Gloam", "Violet", "Umbra", "Nightjar", "Vesper", "Shade"],
 		"second": ["Spires", "Towers", "Walk", "Heights", "Needles", "Ledges", "Reach", "Peaks"],
 		"hazards": [4, 5], "width": [5.5, 6.0], "drop": [2.5, 4.0], "risk": {"cut": 2, "leap": 1},
-		"pool": {"plank": 3, "hops": 1, "sweeper": 1, "posts": 1, "ice": 1, "narrows": 1},
+		"pool": {"plank": 3, "hops": 1, "sweeper": 1, "pusher": 1, "tilt": 1, "ice": 1, "narrows": 1},
 		"easy": {"ramp": 3, "chute": 2, "zigzag": 1},
 	},
 	"canyon": {
 		"first": ["Red Rock", "Mesa", "Dust", "Sandstone", "Coyote", "Butte", "Ochre", "Sunbaked"],
 		"second": ["Canyon", "Gulch", "Drop", "Ledges", "Gorge", "Leap", "Wash", "Bluffs"],
 		"hazards": [4, 5], "width": [6.0, 7.0], "drop": [2.5, 3.5], "risk": {"cut": 1, "leap": 3},
-		"pool": {"jump": 3, "steps": 2, "posts": 1, "sweeper": 1, "narrows": 1},
+		"pool": {"jump": 3, "tilt": 2, "steps": 1, "pusher": 1, "sweeper": 1, "narrows": 1},
 		"easy": {"ramp": 3, "steps_e": 2, "chute": 1, "zigzag": 1},
 	},
 	"lagoon": {
 		"first": ["Lagoon", "Coral", "Reef", "Tide", "Palm", "Shell", "Mangrove", "Seafoam"],
 		"second": ["Cove", "Keys", "Boardwalk", "Shallows", "Bay", "Pier", "Atoll", "Inlet"],
 		"hazards": [4, 5], "width": [6.0, 6.5], "drop": [2.0, 3.0], "risk": {"cut": 2, "leap": 1},
-		"pool": {"hops": 3, "posts": 2, "plank": 1, "ice": 1, "narrows": 1, "sweeper": 1},
+		"pool": {"hops": 3, "pusher": 2, "posts": 1, "plank": 1, "ice": 1, "tilt": 1, "sweeper": 1},
 		"easy": {"chute": 2, "ramp": 3, "funnel_s": 1, "zigzag": 1},
 	},
 }
@@ -85,6 +85,8 @@ const SAY := {
 	"plank": ["a plank", "two planks", "planks"],
 	"hops": ["an island hop", "two island hops", "island hops"],
 	"sweeper": ["a sweeper", "two sweepers", "sweepers"],
+	"pusher": ["a pusher", "two pushers", "pushers"],
+	"tilt": ["a tilted deck", "two tilted decks", "tilted decks"],
 	"posts": ["a post forest", "two post forests", "post forests"],
 	"ice": ["an ice sheet", "two ice sheets", "ice"],
 	"jump": ["a jump", "two jumps", "jumps"],
@@ -105,6 +107,24 @@ const CUT_W := [2.4, 2.8]
 const LEAP_W := [3.0, 3.4]
 const LEAP_GAP := [1.25, 1.5]
 const LEAP_STEP := [0.3, 0.45]
+
+## Main-line danger: hazards on the one way through, where going slowly
+## and carefully is safe and going fast is a gamble (a casual player falls
+## about once a course: docs/playtest/dropline.md, audit 3). The dials:
+## the sweeper's arm reaches past the platform's side edges, so it can
+## shove you off; pusher blocks slide from edge to edge (wait for one to
+## pass); a tilted deck rolls you to its low edge unless you lean on the
+## stick; a jump's gap needs a run at it; narrows are plank-narrow ramps.
+const SWEEP_W := 8.0
+const SWEEP_ARM := 4.4
+const SWEEP_SPIN := [0.7, 0.95]
+const PUSH_LEN := [9.0, 11.0]
+const PUSH_OMEGA := [1.5, 1.9]
+const TILT_LEN := [10.0, 13.0]
+const TILT_DEG := [6.0, 9.0]
+const TILT_W := [5.0, 5.6]
+const JUMP_GAP := [2.3, 2.9]
+const NARROW_W := [2.8, 3.3]
 
 static func id_for(seed: int) -> String:
 	return "%s%d.%d" % [PREFIX, VERSION, seed & 0x7fffffff]
@@ -269,9 +289,12 @@ static func _add(g: Dictionary, piece: Array) -> void:
 				g.w = float(piece[3])
 		"funnel":
 			g.w = float(piece[2])
-		"sweeper", "posts":
+		"sweeper", "posts", "pusher":
 			if piece.size() > 2 and float(piece[2]) > 0.0:
 				g.w = float(piece[2])
+		"tilt":
+			if piece.size() > 3 and float(piece[3]) > 0.0:
+				g.w = float(piece[3])
 
 static func _turn(g: Dictionary) -> void:
 	g.tag = "turn"
@@ -354,15 +377,26 @@ static func _hazard(g: Dictionary, kind: String) -> void:
 			_add(g, ["flat", 3.0])
 		"sweeper":
 			_checkpoint(g, 3.0)
-			# The arm stops short of the side edges: it can knock a marble
-			# about but never push it off by itself (arm + radius is 1.5 m
-			# short of the edge), and its tip is slow enough (under 3.5 m/s)
-			# to stop a shoved marble before the edge. The way out narrows
-			# gently, so a marble shoved wide isn't run off the taper.
-			var spin := rng.randf_range(0.75, 1.0) * (1.0 if rng.randf() < 0.5 else -1.0)
-			_add(g, ["funnel", 3.0, 10.0])
-			_add(g, ["sweeper", 10.0, 10.0, spin, rng.randf_range(0.0, TAU), 3.5])
+			# The arm reaches past the side edges: meet it there and you go
+			# over. Slip through behind it or wait at the entry.
+			var spin := _range(rng, SWEEP_SPIN) * (1.0 if rng.randf() < 0.5 else -1.0)
+			_add(g, ["funnel", 3.0, SWEEP_W])
+			_add(g, ["sweeper", 10.0, SWEEP_W, spin, rng.randf_range(0.0, TAU), SWEEP_ARM])
 			_add(g, ["funnel", 5.0, bw])
+		"pusher":
+			_checkpoint(g, 3.0)
+			var pw := maxf(5.5, bw)
+			_add(g, ["funnel", 2.0, pw])
+			_add(g, ["pusher", _range(rng, PUSH_LEN), pw, 2, _range(rng, PUSH_OMEGA), rng.randf_range(0.0, TAU)])
+			_add(g, ["flat", 2.0])
+			_add(g, ["funnel", 2.0, bw])
+		"tilt":
+			_checkpoint(g, 3.0)
+			var tw := _range(rng, TILT_W)
+			var deg := _range(rng, TILT_DEG) * (1.0 if rng.randf() < 0.5 else -1.0)
+			_add(g, ["funnel", 3.0, tw])
+			_add(g, ["tilt", _range(rng, TILT_LEN), deg])
+			_add(g, ["flat", 3.0, bw])
 		"posts":
 			_checkpoint(g, 3.0)
 			# Wider than the track, the outer posts in from the edges: a lane
@@ -379,12 +413,12 @@ static func _hazard(g: Dictionary, kind: String) -> void:
 			_checkpoint(g, 3.0)
 			_add(g, ["flat", rng.randf_range(4.0, 6.0)])
 			_add(g, ["kicker", 2.5, 0.5])
-			_add(g, ["gap", rng.randf_range(1.6, 2.2)])
+			_add(g, ["gap", _range(rng, JUMP_GAP)])
 			_add(g, ["drop", rng.randf_range(1.0, 1.4)])
 			_add(g, ["flat", 6.0, maxf(6.0, bw)])
 		"narrows":
 			_checkpoint(g, 3.0)
-			var nw := rng.randf_range(3.4, 4.0)
+			var nw := _range(rng, NARROW_W)
 			_add(g, ["funnel", 5.0, nw])
 			_add(g, ["ramp", rng.randf_range(8.0, 12.0), rng.randf_range(1.5, 2.5)])
 			_add(g, ["flat", rng.randf_range(3.0, 5.0)])
@@ -418,7 +452,7 @@ static func _par(length: float, hazards: Array) -> float:
 	var extra := 0.0
 	for h: String in hazards:
 		match h:
-			"sweeper": extra += 3.0
+			"sweeper", "pusher": extra += 3.0
 			"plank", "posts": extra += 2.0
 			_: extra += 1.0
 	return float(roundi(length / 5.2 + extra))

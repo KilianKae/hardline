@@ -109,6 +109,40 @@ class Sweeper:
 	func velocity_at(p: Vector3) -> Vector3:
 		return Vector3(0.0, omega, 0.0).cross(p - pivot)
 
+	## How far from the pivot the bar reaches (broadphase, bots).
+	func reach() -> float:
+		return half.x
+
+## A block sliding to and fro across the track (`pusher`): to the physics
+## it is a Sweeper (it only asks box_at(t), then velocity_at for that t).
+class PushBlock extends Sweeper:
+	## The way it slides (unit, horizontal), how far each way from the
+	## pivot, and the block's facing.
+	var axis := Vector3.RIGHT
+	var amp := 1.0
+	var facing := Basis.IDENTITY
+	var _t := 0.0
+
+	func _init(p: Vector3, h: Vector3, ax: Vector3, a: float, w: float, ph: float, b: Basis) -> void:
+		super(p, h, w, ph)
+		axis = ax
+		amp = a
+		facing = b
+
+	func box_at(t: float) -> Box:
+		_t = t
+		box.basis = facing
+		box.center = pivot + axis * (amp * sin(angle(t)))
+		box.update_bounds()
+		return box
+
+	## The block's velocity at the time of the last box_at (the same everywhere on it).
+	func velocity_at(_p: Vector3) -> Vector3:
+		return axis * (amp * omega * cos(angle(_t)))
+
+	func reach() -> float:
+		return amp + Vector2(half.x, half.z).length()
+
 ## A checkpoint or the finish: a line across the course at a path sample.
 class Gate:
 	var pos := Vector3.ZERO
@@ -343,6 +377,50 @@ func posts(length: float, w := -1.0, rows := 3, inset := 0.12) -> void:
 			boxes.append(Box.new(p + Vector3(0, 0.55, 0), basis_along(_dir), Vector3(0.35, 0.55, 0.35), SOLID, T_POST))
 			obstacles.append([Vector2(p.x, p.z), 0.5])
 
+## A platform with blocks sliding across it (`count` of them, in turn):
+## each sweeps from edge to edge and a little past, so one that meets you
+## near an edge shoves you off. Slip by behind one.
+func pusher(length: float, w := -1.0, count := 2, omega := 1.9, phase := 0.0, depth := 1.0) -> void:
+	if w > 0.0:
+		_w = w
+	var a := _pos
+	var from := path.size()
+	_slab(length, _w, SOLID, T_ALT if _alt else T_FLOOR)
+	_alt = not _alt
+	for i in range(from - 1, path.size()):
+		if i >= 0:
+			marks[i] |= M_SWEEP
+	var right := _right()
+	var hw := 0.85
+	# The block's outer face runs 0.35 m past the edge at each end of its travel.
+	var amp := _w * 0.5 - hw + 0.35
+	for k in range(count):
+		var along := length * (k + 1.0) / (count + 1.0)
+		var p := a + _dir * along + Vector3(0, 0.4, 0)
+		var ph := phase + PI * k
+		sweepers.append(PushBlock.new(p, Vector3(hw, 0.4, depth * 0.5), right, amp, omega, ph, Basis(right, Vector3.UP, -_dir)))
+
+## A deck tilted sideways (`deg`, + the right side low), no rails: you
+## roll towards the low edge unless you push against it. It sits a step
+## below the piece before (the high edge level with it) and the piece
+## after starts level with its low edge.
+func tilt(length: float, deg: float, w := -1.0) -> void:
+	if w > 0.0:
+		_w = w
+	var ang := deg_to_rad(deg)
+	var right := _right()
+	var sink := _w * 0.5 * sin(absf(ang)) + 0.04
+	var a := _pos - Vector3(0, sink, 0)
+	var b := a + _dir * length
+	var base := basis_along(_dir)
+	# Rotating about the travel axis: +deg brings the right side down.
+	var bs := base.rotated(_dir, ang)
+	var c := (a + b) * 0.5 - bs.y * (THICK * 0.5)
+	boxes.append(Box.new(c, bs, Vector3(_w * 0.5 / cos(ang), THICK * 0.5, length * 0.5), SOLID, T_ALT if _alt else T_FLOOR))
+	_alt = not _alt
+	_samples(a, b, _w)
+	_pos = b - Vector3(0, sink, 0)
+
 ## A corner with a shortcut: `lead` metres of straight, a square turn to
 ## `side` (+1 right, -1 left), `reach` + 2 metres of straight after it, and a
 ## plank (`cut_w` wide, no rails) straight across the void inside the corner,
@@ -483,7 +561,7 @@ func done() -> MarbleCourse:
 	for b: Box in boxes:
 		_register(b, b.lo, b.hi)
 	for s: Sweeper in sweepers:
-		var r := s.half.x + 0.5
+		var r := s.reach() + 0.5
 		_register(s, s.pivot - Vector3(r, 1, r), s.pivot + Vector3(r, 1, r))
 	_validate()
 	return self
@@ -532,6 +610,15 @@ func near_sphere(p: Vector3, r: float) -> Array:
 	return out
 
 # --- Queries -----------------------------------------------------------------------
+
+## Whether there is solid floor right under `p` (a marble's centre resting
+## there): close calls, the edge a marble teeters on.
+func floor_under(p: Vector3) -> bool:
+	var q := p - Vector3(0, 0.62, 0)
+	for item in near_sphere(q, 0.1):
+		if item is Box and (item as Box).closest(q).distance_squared_to(q) < 0.0025:
+			return true
+	return false
 
 func length() -> float:
 	return dist[dist.size() - 1] if not dist.is_empty() else 0.0
@@ -593,6 +680,8 @@ func geometry_hash() -> String:
 		parts.append("%s|%s|%s|%s|%s|%d" % [q.call(b.center), q.call(b.basis.x), q.call(b.basis.y), q.call(b.basis.z), q.call(b.half), b.surface])
 	for s: Sweeper in sweepers:
 		parts.append("S%s|%s|%d|%d" % [q.call(s.pivot), q.call(s.half), roundi(s.omega * 1000.0), roundi(s.phase * 1000.0)])
+		if s is PushBlock:
+			parts.append("L%s|%d|%s" % [q.call((s as PushBlock).axis), roundi((s as PushBlock).amp * 1000.0), q.call((s as PushBlock).facing.z)])
 	for g: Gate in checkpoints + [start, finish]:
 		parts.append("G%s|%s|%d|%d" % [q.call(g.pos), q.call(g.dir), roundi(g.width * 1000.0), g.path_i])
 	for i in range(0, path.size(), 4):

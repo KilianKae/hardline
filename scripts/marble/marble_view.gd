@@ -79,7 +79,9 @@ func _ready() -> void:
 ## Turns the sweepers to the course clock (seconds).
 func update_clock(t: float) -> void:
 	for i in range(_bars.size()):
-		_bars[i].rotation = Vector3(0.0, course.sweepers[i].angle(t), 0.0)
+		# Sweeper arms turn, pusher blocks slide: where the physics has them.
+		var b := course.sweepers[i].box_at(t)
+		_bars[i].transform = Transform3D(b.basis, b.center)
 
 ## Checkpoints the local player has passed glow green.
 func mark_passed(cp: int) -> void:
