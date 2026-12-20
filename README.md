@@ -904,8 +904,9 @@ copies no existing machine's art or layouts.
 - **Scoring:** star *n* pays *n* × 100 × the board number, plus its bonus, which starts at
   400 + 100 · *n* and counts down 25 a second (never below 100) while the ball is on the rod.
   Clearing all ten stars pays 3000 and an extra ball (at most 5), then a harder board follows. A
-  wrong hole costs one of your 3 balls. Keys drive the motors at full speed (a slower or ramped
-  key drive measured worse with the keyboard model); sticks are proportional.
+  wrong hole costs one of your 3 balls. Sticks are proportional. Keys are on/off, so a key's first
+  0.1 s drives its motor at half speed (a tap nudges, a hold drives), and with no key held the
+  rod eases itself level (`TiltSim.keys_drive()`: `key_fine`, `key_fine_t`, `key_level`).
 - **Boards:** `TiltBoard` builds every layout from (seed, board number, generator) in integer
   millimetres. Targets are 32 mm holes, plain ones 34, 38 or 42 mm.
   - **Fresh boards** (generator 2, the default): a new seed every round. Each of the six boards
@@ -934,7 +935,9 @@ copies no existing machine's art or layouts.
   its player's colour with their name on the marquee. Your ball wears a ring in your colour. Three camera views (C): standing at the
   machine, close on the playfield, or the whole arcade. When you are out, in practice or on the
   results screen, Q/E walk over to watch another machine.
-- **Bots:** two by default so a solo player has rivals (0-7 in SETUP), in three skills (about 25, 17 and 13 s a star on the
+- **Bots:** two by default so a solo player has rivals (0-7 in SETUP). QUICK PLAY's own
+  arcade starts them on easy and adapts after each round you play alone with them
+  (`SkillLadder`); other arcades use the SETUP skill. Three skills (about 25, 17 and 13 s a star on the
   first board). A bot plans a path to the lit star around the holes and steers the rod with a
   feedback controller. Each one has its own temperament.
 - **Human models** (`TiltHuman`, for playtests): a person's hands on keys or on a pad. The model

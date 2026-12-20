@@ -228,6 +228,11 @@ func _build_left() -> Control:
 		Audio.flat("ui_click", -4.0)
 		_quick())
 	col.add_child(_play)
+	# Quick play's bots adapt: easy at first, a level up after a win.
+	var level := UiTheme.label("vs " + SkillLadder.label("tilt"), 14, UiTheme.MUTED)
+	level.name = "QuickLevel"
+	level.visible = Settings.tilt_bots > 0
+	col.add_child(level)
 	var gap2 := Control.new()
 	gap2.custom_minimum_size.y = 8
 	col.add_child(gap2)
@@ -432,6 +437,7 @@ func _sync_games() -> void:
 func _quick() -> void:
 	if Net.active():
 		return
+	print("[tilt-time] quick play pressed %.1f s after launch" % (Time.get_ticks_msec() / 1000.0))
 	if Lan.is_listening() and Lan.listen_age() < QUICK_WAIT and Lan.best_open("tilt").is_empty():
 		_quick_pending = true
 		_set_busy("Looking for arcades on your network…")
@@ -445,9 +451,10 @@ func _quick_decide() -> void:
 		_quick_deadline = Net.now() + QUICK_JOIN_TIMEOUT
 		_join_address(str(g.address), int(g.port), "Joining %s's arcade…" % g.name)
 		return
-	_host_lan()
+	_host_lan(true)
 
-func _host_lan() -> void:
+func _host_lan(quick := false) -> void:
+	TiltServer.quick = quick
 	Settings.save()
 	for i in range(PORT_TRIES):
 		var port := Settings.port + i
@@ -456,6 +463,7 @@ func _host_lan() -> void:
 	_set_status("Could not open a LAN port (%d-%d are busy)." % [Settings.port, Settings.port + PORT_TRIES - 1], UiTheme.ACCENT)
 
 func _host_steam() -> void:
+	TiltServer.quick = false
 	Settings.save()
 	_set_busy("Opening a Steam lobby…")
 	if Net.host_steam() != OK:

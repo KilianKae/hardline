@@ -18,13 +18,13 @@ extends RefCounted
 enum Kind { KEYS, PAD }
 
 ## Seconds from the machine moving to the hand reacting.
-const REACT := [0.22, 0.2]
+static var REACT := [0.22, 0.2]
 ## How often the person takes a fresh look (intermittent control).
-const LOOK := 0.1
+static var LOOK := 0.1
 ## A finger tap: the shortest a key stays pressed or released.
-const TAP := 0.08
+static var TAP := 0.08
 ## A wish this strong presses the key.
-const PRESS := 0.35
+static var PRESS := 0.35
 const DEADZONE := 0.12
 const TREMOR := 0.05
 
@@ -108,12 +108,17 @@ func update(dt: float) -> Vector2:
 	# machine's key drive).
 	var drive := out
 	if kind == Kind.KEYS:
-		drive = TiltSim.keys_drive(out)
+		drive = TiltSim.keys_drive(out, _key_age, seen.left - seen.right, seen.vs)
 		_last_drive = drive
 	_moves.append([_t, dt, drive.x, drive.y])
 	seen.step(dt, drive.x, drive.y)
 	seen.events.clear()
 	return out
+
+## Keys: what the machine's motors get from the keys held now, as the game
+## turns keys into drive (TiltSim.keys_drive). Tests step the machine with it.
+func machine_drive(m: TiltSim) -> Vector2:
+	return TiltSim.keys_drive(_keys, _key_age, m.left - m.right, m.vs if m.ball == TiltSim.Ball.ON_BAR else 0.0)
 
 static func _snap(m: TiltSim) -> Array:
 	return [m.left, m.right, m.v_left, m.v_right, m._a_left, m._a_right, m.u, m.vs, m.ball, m.sink_hole,

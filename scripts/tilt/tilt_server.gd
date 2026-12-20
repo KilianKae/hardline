@@ -70,6 +70,14 @@ var round := 0
 var seed := 1
 ## The classic board set (BOARDS in the menu), or fresh boards every round.
 var classic := false
+## This arcade was opened by QUICK PLAY: its bots follow SkillLadder("tilt")
+## and a solo round against them moves the ladder. Custom arcades keep the
+## skill picked in SETUP. Reset when the game scene closes.
+static var quick := false
+
+## The skill new and returning bots play at on this host.
+static func bot_skill() -> int:
+	return SkillLadder.quick_skill("tilt") if quick else Settings.tilt_bot_skill
 var minutes := 3
 var setup := {}
 var _seq := 0

@@ -306,6 +306,10 @@ func _generate_v2() -> void:
 				_chevrons(rng, pts, rads, edge, big)
 				_scatter(rng, pts, rads, edge + 16, big, pts.size() - TARGETS + want / 3)
 			5:
+				# Islands leave open water round every star: from board 4
+				# on, a few stars get a moat first and the islands fill round.
+				for _m in range(0 if d < 3 else d - 1):
+					_moat(rng, pts, rads, rng.randi_range(0, TARGETS - 1), _size(rng, big), d, maxi(edge - 12, 18))
 				_clusters(rng, pts, rads, edge, big, d)
 				_scatter(rng, pts, rads, edge + 26, big, pts.size() - TARGETS + want / 6)
 			_:
@@ -335,7 +339,36 @@ func _generate_v2() -> void:
 			attempts = attempt + 1
 		if miss == 0:
 			break
+	# Too few squeezes (LANES and CLUSTERS get theirs from walls and
+	# detours): close in on open stars, a hole at a time, on the best try.
+	if tight < band.x and count_reached(best_pts, best_rads, room_mm(n), VGRID) == TARGETS:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = absi(seed) * 6007 + n * 911 + 3
+		tight = _tighten(rng, best_pts, best_rads, n, band.x, tight)
 	_store_layout(best_pts, best_rads)
+
+## Adds plain holes beside stars that are still reached with room to spare
+## (at tight_mm), keeping each one that makes another star a squeeze and
+## leaves every star reachable at room_mm. Returns the new tight count.
+static func _tighten(rng: RandomNumberGenerator, pts: Array[Vector2i], rads: Array[int], n: int, need: int, t: int) -> int:
+	var room := room_mm(n)
+	var d := _d(n)
+	var open := scan(pts, rads, tight_mm(n), VGRID).open as PackedInt32Array
+	for _try in range(14):
+		if t >= need or pts.size() >= MAX_HOLES - 8 or open.is_empty():
+			break
+		var k := open[rng.randi_range(0, open.size() - 1)]
+		var before := pts.size()
+		_moat(rng, pts, rads, k, PLAIN_R_MM[rng.randi_range(0, 1)], d, maxi(edge_mm(n) - 12, 18))
+		var res := scan(pts, rads, tight_mm(n), VGRID)
+		var nt := TARGETS - int(res.reached)
+		if pts.size() > before and nt > t and count_reached(pts, rads, room, VGRID) == TARGETS:
+			t = nt
+			open = res.open as PackedInt32Array
+		else:
+			pts.resize(before)
+			rads.resize(before)
+	return t
 
 ## The six styles in a seeded order: every game shows them in another order,
 ## board 1 never one of the two busiest (MOATS, CLUSTERS).
@@ -413,7 +446,7 @@ static func _size(rng: RandomNumberGenerator, big: int) -> int:
 	var roll := rng.randi_range(0, 99)
 	return PLAIN_R_MM[2] if roll < big else (PLAIN_R_MM[1] if roll < big + 30 else PLAIN_R_MM[0])
 
-func _add(pts: Array[Vector2i], rads: Array[int], p: Vector2i, r: int, edge: int, near_target := -1) -> bool:
+static func _add(pts: Array[Vector2i], rads: Array[int], p: Vector2i, r: int, edge: int, near_target := -1) -> bool:
 	if pts.size() >= MAX_HOLES or not _fits(pts, rads, p, r, edge, near_target):
 		return false
 	pts.append(p)
@@ -506,17 +539,20 @@ func _moats(rng: RandomNumberGenerator, pts: Array[Vector2i], rads: Array[int], 
 	for k in range(TARGETS):
 		if rng.randi_range(0, 99) >= 70 + 6 * d:
 			continue
-		var c := pts[k]
-		var r := _size(rng, big)
-		var ring := TARGET_R_MM + r + 22 + rng.randi_range(0, 6)
-		var gap := deg_to_rad(float(rng.randi_range(75, 100)))
-		var open := deg_to_rad(float(-90 + rng.randi_range(-35 - 10 * d, 35 + 10 * d)))
-		var step := float(2 * r + WALL_MM + 1) / float(ring)
-		var a := open + gap * 0.5
-		while a < open + TAU - gap * 0.5:
-			var p := c + Vector2i(roundi(cos(a) * ring), roundi(sin(a) * ring))
-			_add(pts, rads, p, r, WALL_MM, near)
-			a += step
+		_moat(rng, pts, rads, k, _size(rng, big), d, near)
+
+## A ring of holes round star k with one opening, mostly downward.
+static func _moat(rng: RandomNumberGenerator, pts: Array[Vector2i], rads: Array[int], k: int, r: int, d: int, near: int) -> void:
+	var c := pts[k]
+	var ring := TARGET_R_MM + r + 22 + rng.randi_range(0, 6)
+	var gap := deg_to_rad(float(rng.randi_range(75, 100)))
+	var open := deg_to_rad(float(-90 + rng.randi_range(-35 - 10 * d, 35 + 10 * d)))
+	var step := float(2 * r + WALL_MM + 1) / float(ring)
+	var a := open + gap * 0.5
+	while a < open + TAU - gap * 0.5:
+		var p := c + Vector2i(roundi(cos(a) * ring), roundi(sin(a) * ring))
+		_add(pts, rads, p, r, WALL_MM, near)
+		a += step
 
 ## CHEVRONS: slanted lines of holes from the side walls, in a herringbone:
 ## each one is a ramp the ball must get round at its open end.
@@ -617,6 +653,7 @@ static func scan(pts: Array[Vector2i], rads: Array[int], extra := -CLEAR_IN, g :
 	var seen := _flood(blocked, cols, rows, start)
 	var reached := 0
 	var bad := -1
+	var open := PackedInt32Array()
 	for k in range(mini(TARGETS, pts.size())):
 		var t := pts[k]
 		var near := rads[k] + extra + g * 2
@@ -638,10 +675,11 @@ static func scan(pts: Array[Vector2i], rads: Array[int], extra := -CLEAR_IN, g :
 				break
 		if ok:
 			reached += 1
+			open.append(k)
 		elif bad < 0:
 			bad = k
 	if bad < 0:
-		return {"reached": reached, "bad": -1, "closest": Vector2i.ZERO}
+		return {"reached": reached, "bad": -1, "closest": Vector2i.ZERO, "open": open}
 	var best := START_MM
 	var best_d := 1 << 30
 	var tb := pts[bad]
@@ -653,7 +691,7 @@ static func scan(pts: Array[Vector2i], rads: Array[int], extra := -CLEAR_IN, g :
 		if d < best_d:
 			best_d = d
 			best = mm
-	return {"reached": reached, "bad": bad, "closest": best}
+	return {"reached": reached, "bad": bad, "closest": best, "open": open}
 
 static func reach_all(pts: Array[Vector2i], rads: Array[int], extra := -CLEAR_IN) -> Dictionary:
 	return scan(pts, rads, extra)

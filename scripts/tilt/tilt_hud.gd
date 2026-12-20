@@ -36,6 +36,7 @@ var _hints: Label
 var _play_t := 0.0
 var _results: PanelContainer
 var _results_rows: VBoxContainer
+var _results_leave: Button
 var _results_next: Label
 var _results_why: Label
 var _pause: PanelContainer
@@ -346,8 +347,8 @@ func _build_results() -> void:
 	_results.set_anchors_preset(Control.PRESET_CENTER)
 	_results.offset_left = -300
 	_results.offset_right = 300
-	_results.offset_top = -220
-	_results.offset_bottom = 220
+	_results.offset_top = -245
+	_results.offset_bottom = 245
 	_results.visible = false
 	_root.add_child(_results)
 	var v := VBoxContainer.new()
@@ -366,6 +367,11 @@ func _build_results() -> void:
 	_results_next = UiTheme.label("", 15, UiTheme.MUTED)
 	_results_next.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(_results_next)
+	# The next round starts by itself; this takes you (a party host: everyone)
+	# out instead. Party members follow their host, so they get none.
+	_results_leave = UiTheme.button("", func() -> void: scene.leave())
+	_results_leave.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	v.add_child(_results_leave)
 
 ## Stars sunk so far, from a machine's code (board * 16 + the star it is on).
 static func stars_sunk(code: int) -> int:
@@ -399,7 +405,11 @@ func show_results(rows: Array) -> void:
 		h.add_child(sc)
 		_results_rows.add_child(h)
 		place += 1
+	_results_leave.text = Party.leave_label("Back to the Tiltline menu")
+	_results_leave.visible = not Party.active() or Party.get_party().is_host()
 	_results.visible = true
+	if Pad.using_pad and _results_leave.visible:
+		_results_leave.grab_focus()
 	if not rows.is_empty() and int(rows[0][0]) == Net.local_id and rows.size() > 1:
 		callout("YOU WIN!", "", GOLD, 3.0)
 
@@ -437,7 +447,7 @@ func _build_pause() -> void:
 	how.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	how.custom_minimum_size.x = 440
 	v.add_child(how)
-	var leave := UiTheme.button("Leave to the Tiltline menu", func() -> void: scene.leave())
+	var leave := UiTheme.button(Party.leave_label("Leave to the Tiltline menu"), func() -> void: scene.leave())
 	v.add_child(leave)
 
 func toggle_pause() -> void:
