@@ -72,7 +72,7 @@ const THEMES := {
 		"name": "Jungle Ruins", "blurb": "Mossy stone and green pools: islands, pipes and pinwheels.",
 		# Jade felt in sandstone walls over a dark jungle pool (it read as the pier's green before).
 		"felt": "#2e7d5b", "felt_dark": "#226147", "rail": "#dcc48a", "rail_edge": "#9a8455",
-		"deck": "#7a705c", "deck_line": "#655c4b", "sand": "#d8c79a", "lagoon": "#3fae7a", "bay": "#102a20",
+		"deck": "#7a705c", "deck_line": "#655c4b", "sand": "#d8c79a", "lagoon": "#3fae7a", "bay": "#17402f",
 		"block": "#8a8170",
 		"mix": {"spinner": 3, "gates": 2, "slalom": 2, "bumpers": 2, "island": 4, "bunker": 2, "pond": 3,
 			"lagoon": 3, "hump": 2, "ramp": 2, "sidehill": 2},

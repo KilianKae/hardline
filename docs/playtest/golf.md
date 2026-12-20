@@ -1,5 +1,23 @@
 # Puttline playtest log
 
+## Round 4 (partial: usage limit reached mid-round)
+
+Done: themed set dressing (`scripts/golf/golf_decor.gd`, looks only, no hash change). Each theme
+now dresses the backdrop, the deck, the rails, the blocks and the felt: pier pilings under the deck,
+rope floats, rowboats, gulls and deck lamps; neon arcade cabinets, neon signs, glowing rails and a
+floor grid; dune saguaros, barrel cacti, palms, pots, rocks and a tiled deck; frost pines, snowmen,
+drifts, ice, snow on the rails and lanterns; ruins pillars on plinths, fallen columns, stone idols,
+ferns, lily pads and rubble, a flagstone deck with moss, stone rail joints, vines over the rails,
+torches, carved stone blocks and leaves on the felt. The ruins pool is lighter (#17402f).
+Screenshots: `test-output/r4_{pier,neon,dunes,frost,ruins}_1.png` (seeds 5, 1, 3, 2, 7).
+
+Still open from audit 3 / ROUND4.md: YOU for the local player in the feed, board, scorecard and
+podium; feed text contrast (light text, colour bar); PUTT! and the big callouts on solid plates;
+the hole's time on the clock during the intro instead of --:--; a bigger hole-in-one / birdie
+moment; YOU WIN / how close on the podium; the YOU tag kept inside the play area at a wall; more
+varied footprints and scales (needs a GolfGen VERSION bump); first-10-s check against easy bots;
+first course differs between launches (check with a log line).
+
 ## Round 3 (2026-12-21): newcomer defaults, the first seconds, robustness
 
 ### SkillLadder in quick play

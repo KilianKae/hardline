@@ -162,9 +162,14 @@ class StaticLayer extends Node2D:
 	## Sand and lagoons cut to the felt (a bunker may hang over a rail in the data).
 	var sand: Array = []
 	var water: Array = []
+	## Set dressing (GolfDecor): props round the green, drapes over its rails.
+	var props: Array = []
+	var drapes: Array = []
 
 	func build() -> void:
 		var h := view.hole
+		props = GolfDecor.scatter(h, GolfView.theme, _vis(h))
+		drapes = GolfDecor.drapes(h, GolfView.theme)
 		deck.clear()
 		rails.clear()
 		stripes.clear()
@@ -204,6 +209,18 @@ class StaticLayer extends Node2D:
 				if Geometry2D.is_point_in_polygon(p, poly):
 					specks.append(p)
 
+	## The backdrop that shows round this hole, in hole coordinates (as
+	## golf._place_view will fit it).
+	func _vis(h: GolfHole) -> Rect2:
+		if view.golf == null or not view.golf.has_method("play_rect"):
+			return h.bounds.grow(400.0)
+		var r: Rect2 = view.golf.play_rect()
+		var b := h.bounds.grow(24.0)
+		var k := minf(r.size.x / b.size.x, r.size.y / b.size.y)
+		var off := r.get_center() - b.get_center() * k
+		var sz := view.get_viewport_rect().size
+		return Rect2(-off / k, sz / k)
+
 	static func _on_felt(h: GolfHole, poly: PackedVector2Array) -> Array:
 		var out: Array = []
 		for g: PackedVector2Array in h.green:
@@ -238,18 +255,45 @@ class StaticLayer extends Node2D:
 		var h := view.hole
 		if h == null:
 			return
-		# Boardwalk and its shadow on the water.
+		var th := GolfView.theme
+		# What stands round the green (off the deck).
+		for o: RefCounted in props:
+			if o.get("kind") != GolfDecor.CORNER.get(th, ""):
+				GolfDecor.draw_prop(self, o)
+		# Boardwalk (or flagstones, tiles, a snowbank) and its shadow.
 		for p: PackedVector2Array in deck:
 			draw_colored_polygon(_moved(p, GolfView.SH * 2.0), Color(0, 0, 0, 0.3))
 		for p: PackedVector2Array in deck:
 			draw_colored_polygon(p, GolfView.DECK)
-		_planks(h)
+		GolfDecor.draw_deck(self, deck, h.bounds, th, GolfView.DECK_LINE, hash(h.id))
 		# Rails, then the felt inside them.
 		for p: PackedVector2Array in rails:
 			draw_colored_polygon(_moved(p, GolfView.SH), GolfView.SHADOW)
+		if th == "neon":
+			for p: PackedVector2Array in rails:
+				draw_polyline(_closed(p), Color(GolfView.RAIL, 0.14), 16.0, true)
+				draw_polyline(_closed(p), Color(GolfView.RAIL, 0.25), 8.0, true)
 		for p: PackedVector2Array in rails:
 			draw_colored_polygon(p, GolfView.RAIL)
 			draw_polyline(_closed(p), GolfView.RAIL_EDGE, 2.0, true)
+		if th == "ruins":
+			# Stone rails: block joints.
+			for g: PackedVector2Array in h.green:
+				for i in range(g.size()):
+					var a := g[i]
+					var b := g[(i + 1) % g.size()]
+					var ln := a.distance_to(b)
+					var dd := (b - a) / maxf(ln, 0.001)
+					var nn := Vector2(-dd.y, dd.x)
+					var u := 18.0
+					while u < ln:
+						draw_line(a + dd * u + nn * GolfView.RAIL_W, a + dd * u - nn * GolfView.RAIL_W, GolfView.RAIL_EDGE, 2.0)
+						u += 30.0
+		for d: Array in drapes:
+			GolfDecor.draw_drape(self, d, th)
+		for o: RefCounted in props:
+			if o.get("kind") == GolfDecor.CORNER.get(th, ""):
+				GolfDecor.draw_prop(self, o)
 		for g: PackedVector2Array in h.green:
 			var uv := PackedVector2Array()
 			for q in g:
@@ -257,6 +301,7 @@ class StaticLayer extends Node2D:
 			draw_colored_polygon(g, GolfView.FELT, uv, view.felt_tex)
 		for s: PackedVector2Array in stripes:
 			draw_colored_polygon(s, Color(1, 1, 1, 0.045))
+		GolfDecor.draw_felt(self, h, th)
 		# Inner shadow along the rails.
 		for g: PackedVector2Array in h.green:
 			draw_polyline(_closed(g), Color(0, 0, 0, 0.22), 5.0, true)
@@ -297,8 +342,7 @@ class StaticLayer extends Node2D:
 		# Blocks, rails inside the hole, posts, bumpers.
 		for bl: PackedVector2Array in h.blocks:
 			draw_colored_polygon(_moved(bl, GolfView.SH), GolfView.SHADOW)
-			draw_colored_polygon(bl, GolfView.BLOCK)
-			draw_polyline(_closed(bl), GolfView.BLOCK.darkened(0.35), 2.5, true)
+			GolfDecor.draw_block(self, bl, th, GolfView.BLOCK)
 		for w: PackedVector2Array in h.walls:
 			draw_polyline(_moved(w, GolfView.SH), GolfView.SHADOW, GolfHole.RAIL_R * 2.0 + 2.0, true)
 		for w: PackedVector2Array in h.walls:
@@ -332,18 +376,6 @@ class StaticLayer extends Node2D:
 		draw_circle(h.cup, GolfPhysics.CUP_R + 3.0, Color(1, 1, 1, 0.9))
 		draw_circle(h.cup, GolfPhysics.CUP_R, Color("#14181e"))
 		draw_arc(h.cup + Vector2(0, -2), GolfPhysics.CUP_R - 3.0, PI * 1.1, PI * 1.9, 12, Color(1, 1, 1, 0.12), 2.0, true)
-
-	func _planks(h: GolfHole) -> void:
-		var b := h.bounds.grow(GolfView.DECK_W + 2.0)
-		var y := b.position.y
-		var k := 0
-		while y < b.end.y:
-			var line := PackedVector2Array([Vector2(b.position.x, y), Vector2(b.end.x, y)])
-			for p: PackedVector2Array in deck:
-				for q in Geometry2D.intersect_polyline_with_polygon(line, p):
-					draw_polyline(q, GolfView.DECK_LINE, 2.0)
-			y += 16.0
-			k += 1
 
 	func _chevrons(poly: PackedVector2Array, acc: Vector2) -> void:
 		var d := acc.normalized()
@@ -721,12 +753,4 @@ class Bay extends Node2D:
 		_t += d
 		queue_redraw()
 	func _draw() -> void:
-		var sz := get_viewport_rect().size
-		draw_rect(Rect2(Vector2.ZERO, sz), GolfView.BAY)
-		for i in range(18):
-			var y := sz.y * (i + 0.5) / 18.0
-			var pts := PackedVector2Array()
-			for k in range(41):
-				var x := sz.x * k / 40.0
-				pts.append(Vector2(x, y + sin(x * 0.012 + _t * 0.7 + i * 1.3) * 5.0))
-			draw_polyline(pts, Color(1, 1, 1, 0.03), 2.0, true)
+		GolfDecor.draw_backdrop(self, get_viewport_rect().size, _t, GolfView.theme, GolfView.BAY)
