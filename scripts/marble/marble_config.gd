@@ -9,7 +9,11 @@ extends RefCounted
 ##   --marble                 open Dropline instead of Hardline
 ##   --marble-courses=<3|4>   courses per match
 ##   --marble-bots=<-1..7>    host: bots (-1 fills every empty seat)
-##   --course=<id>            the first course (meadow, copper, glacier, dusk)
+##   --course=<id>            the first course (meadow, copper, glacier, dusk:
+##                            a classic match; or a generated id like g1.48213)
+##   --marble-tracks=<fresh|classic>  fresh generated courses (default) or the
+##                            four hand-made ones
+##   --marble-seed=<n>        host: the match's first generated seed (tests)
 ##   --pattern=<0..3>         marble pattern for this run
 ##   --warmup=<sec>           host: warm-up length (tests)
 
@@ -18,6 +22,10 @@ const PATTERNS := ["Swirl", "Stripes", "Spots", "Glass"]
 const FILL := -1
 
 static var courses := 4
+## Fresh generated courses every race (true) or the classic four.
+static var fresh := true
+static var seed := -1
+static var _args_tracks := false
 static var bots := FILL
 static var first_course := ""
 static var pattern := 0
@@ -33,6 +41,7 @@ static func ensure() -> void:
 	var cfg := ConfigFile.new()
 	if not Settings.automated() and cfg.load(PATH) == OK:
 		courses = clampi(int(cfg.get_value("match", "courses", courses)), 3, 4)
+		fresh = bool(cfg.get_value("match", "fresh", fresh))
 		bots = clampi(int(cfg.get_value("match", "bots", bots)), -1, 7)
 		pattern = clampi(int(cfg.get_value("look", "pattern", pattern)), 0, PATTERNS.size() - 1)
 	for arg in OS.get_cmdline_user_args():
@@ -46,10 +55,19 @@ static func ensure() -> void:
 				bots = clampi(value.to_int(), -1, 7)
 				_args_bots = true
 			"--course": first_course = value
+			"--marble-tracks":
+				fresh = value != "classic"
+				_args_tracks = true
+			"--marble-seed": seed = maxi(0, value.to_int())
 			"--pattern": pattern = clampi(value.to_int(), 0, PATTERNS.size() - 1)
 			"--warmup": warmup = maxf(0.5, value.to_float())
-	# Tests are reproducible: no bots unless asked for.
-	if Settings.automated() and not _args_bots:
+	# A classic course asked for by name: a classic match, unless told otherwise.
+	if CourseDefs.is_classic(first_course) and not _args_tracks:
+		fresh = false
+	# Tests are reproducible: no bots unless asked for. A screenshot of the
+	# menus alone keeps what a player sees (every empty seat filled).
+	var menu_look := Settings.screenshot_path != "" and not Settings.auto_host and Settings.auto_join == "" and not Settings.bot
+	if Settings.automated() and not _args_bots and not menu_look:
 		bots = 0
 
 static func save() -> void:
@@ -58,6 +76,7 @@ static func save() -> void:
 	var cfg := ConfigFile.new()
 	cfg.load(PATH)
 	cfg.set_value("match", "courses", courses)
+	cfg.set_value("match", "fresh", fresh)
 	cfg.set_value("match", "bots", bots)
 	cfg.set_value("look", "pattern", pattern)
 	cfg.save(PATH)
@@ -77,7 +96,7 @@ static func take_launch() -> bool:
 static func bots_text(n: int) -> String:
 	if n == FILL:
 		return "Fill the field"
-	return "None" if n == 0 else str(n)
+	return "None (race alone)" if n == 0 else str(n)
 
 # --- Records (this machine only; automated runs never write) -----------------------
 

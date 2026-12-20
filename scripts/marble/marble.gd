@@ -89,6 +89,7 @@ func _ready() -> void:
 	hud.race = self
 	add_child(hud)
 	_build_views()
+	_check_geometry()
 	_music_i = randi() % MUSIC.size()
 	_play_music()
 	Input.mouse_mode = Input.MOUSE_MODE_HIDDEN
@@ -511,6 +512,7 @@ func _on_welcome(state: Dictionary) -> void:
 	var cid := str(setup.get("course", course_id))
 	if cid != course_id:
 		_build_world(cid)
+	_check_geometry()
 	for row: Array in state.get("roster", []):
 		var id := int(row[0])
 		roster[id] = {"name": str(row[1]), "color": int(row[2]), "pattern": int(row[3]), "bot": bool(row[4]), "points": int(row[6])}
@@ -614,6 +616,7 @@ func _on_flow(p: int, left: float) -> void:
 func _on_setup(s: Dictionary) -> void:
 	setup = s
 	change_course(str(s.get("course", course_id)))
+	_check_geometry()
 	view.mark_passed(0)
 	for lv: MarbleLocal in locals:
 		lv.reset_course()
@@ -637,6 +640,18 @@ func _on_setup(s: Dictionary) -> void:
 	_music_i = (_music_i + 1) % MUSIC.size()
 	_play_music()
 
+## A client: did we build the host's course? (the same id must give the
+## same geometry; a mismatch means a different generator build).
+func _check_geometry() -> void:
+	if server != null or not setup.has("geo"):
+		return
+	var mine := course.geometry_hash()
+	var theirs := str(setup.geo)
+	print("[marble] course %s geometry %s, host %s: %s" % [course_id, mine, theirs, "match" if mine == theirs else "MISMATCH"])
+	if mine != theirs:
+		push_warning("Dropline: course %s differs from the host's (generator %s here, %s there)" % [course_id, CourseGen.VERSION, setup.get("gen", "?")])
+		hud.feed("This course differs from the host's: update the game", Color("#ff6f61"))
+
 func _on_finish(id: int, place: int, time: float) -> void:
 	_finishes_seen += 1
 	var name_s := str(roster.get(id, {}).get("name", "?"))
@@ -650,7 +665,8 @@ func _on_finish(id: int, place: int, time: float) -> void:
 	lv.cp = course.gate_count()
 	Audio.flat("marble_finish" if place <= 3 else "race_finish_lose", -2.0)
 	hud.big_for(lv, "%s PLACE!" % MarbleHud.ordinal(place).to_upper(), UiTheme.ACCENT_2, 2.2)
-	if lv.slot == 0 and MarbleConfig.submit_time(course_id, time):
+	# Personal bests on the classic courses only (a fresh course is raced once).
+	if lv.slot == 0 and CourseDefs.is_classic(course_id) and MarbleConfig.submit_time(course_id, time):
 		hud.big_for(lv, "NEW BEST %s" % MarbleHud.clock(time), Color("#5ee06a"), 2.2)
 
 func _on_results(rows: Array, standings: Array, final: bool) -> void:
@@ -713,8 +729,8 @@ func _process(delta: float) -> void:
 		if shown.is_empty():
 			continue
 		in_now[id] = true
-		b.crowded = _crowded(id, b)
 		b.show_state(shown[0], shown[1], shown[2], shown[3], delta)
+	_declutter_tags(in_now)
 	for i in range(locals.size()):
 		var lv: MarbleLocal = locals[i]
 		var target := lv.id if in_now.has(lv.id) else _spectate(lv)
@@ -787,17 +803,62 @@ func _spectate(lv: MarbleLocal) -> int:
 	return lv.spectate_id
 
 ## A marble right next to one placed ahead of it (not your own): its tag fades.
-func _crowded(id: int, b: MarbleBall) -> bool:
-	if b.local_slot >= 0 or not places.has(id):
-		return false
-	var mine := int(places[id])
-	for oid: int in places:
-		if oid == id or int(places[oid]) >= mine:
+## Name tags that would overprint one already drawn fade out (a start
+## grid or a pack shows a few readable names, not a mush). Tags are
+## placed in order: your own marbles, then by place, so the leader of a
+## clump keeps its name. Measured on the screen of the first camera:
+## tags keep their size on screen, so the world distance that overlaps
+## depends on the zoom.
+func _declutter_tags(shown: Dictionary) -> void:
+	var cam: Camera3D = main_camera
+	if is_split() and not locals.is_empty() and locals[0].camera != null:
+		cam = locals[0].camera
+	if cam == null or not cam.is_inside_tree():
+		return
+	var vh := cam.get_viewport().get_visible_rect().size.y
+	# A tag at 900 px: about 20 px tall and 12 px a letter (measured).
+	var line := vh * 0.026
+	var letter := vh * 0.0135
+	var order: Array = []
+	for id: int in shown:
+		var b: MarbleBall = balls[id]
+		if b.tag_shown():
+			order.append(id)
+	# Tags showing now go before hidden ones (then by place), so two marbles
+	# swapping places in a pack don't swap which name shows every frame.
+	order.sort_custom(func(a: int, c: int) -> bool:
+		var ka := _tag_rank(a)
+		var kc := _tag_rank(c)
+		return ka < kc if ka != kc else a < c)
+	var drawn: Array[Rect2] = []
+	for id: int in order:
+		var b: MarbleBall = balls[id]
+		var at := b.tag_point()
+		if cam.is_position_behind(at):
+			b.crowded = false
 			continue
-		var o: MarbleBall = balls.get(oid)
-		if o != null and o.visible and o.position.distance_squared_to(b.position) < 1.6 * 1.6:
-			return true
-	return false
+		var p := cam.unproject_position(at)
+		# With a gap round it: tags that just touch read as one word.
+		var w := letter * (b.pname.length() + 1.5)
+		var r := Rect2(p.x - w * 0.5, p.y - line * 0.7, w, line * 1.4)
+		# A tag that's already hidden waits until it's clear by a margin, so
+		# a shuffling pack doesn't blink its names on and off.
+		var test := r.grow_individual(w * 0.25, line * 0.3, w * 0.25, line * 0.3) if b.crowded else r
+		var hit := false
+		if b.local_slot < 0:
+			for o: Rect2 in drawn:
+				if o.intersects(test):
+					hit = true
+					break
+		b.crowded = hit
+		if not hit:
+			drawn.append(r)
+
+func _tag_rank(id: int) -> int:
+	var b: MarbleBall = balls[id]
+	if b.local_slot >= 0:
+		return -1
+	return int(places.get(id, 99)) + (100 if b.crowded else 0)
 
 ## The marble in first place now (-1: none).
 func _leader() -> int:

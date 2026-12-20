@@ -60,7 +60,7 @@ const LIST := [
 		"win": "First ball in the cup takes the round. First to N rounds wins.",
 		"players": "1-4", "color": "#e0b97a", "menu": "res://scenes/pitline_menu.tscn",
 		"scene": "res://scenes/pitline.tscn", "join_title": "Pitline maze"},
-	{"id": "marble", "title": "DROPLINE", "blurb": "Isometric marble racing with no rails. Bump rivals off.",
+	{"id": "marble", "title": "DROPLINE", "blurb": "Marble racing with no rails, on a new course every race. Bump rivals off.",
 		"win": "Most points after the last course (10-8-6-5... by place).",
 		"players": "1-8", "color": "#7ad8ff", "menu": "res://scenes/marble_menu.tscn",
 		"scene": "res://scenes/marble.tscn", "join_title": "Dropline marbles"},
