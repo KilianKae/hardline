@@ -158,7 +158,12 @@ func _draw() -> void:
 	# Style name, bottom right, as on the machine.
 	var font := ThemeDB.fallback_font
 	if ox > 50.0:
-		draw_string(font, Vector2(8, s.y - 10), _board.board_name(), HORIZONTAL_ALIGNMENT_LEFT, ox - 14, 12, Color(color, 0.85))
+		# The name shrinks to fit the strip left of the board (ARCHIPELAGO, HERRINGBONE).
+		var nm := _board.board_name()
+		var fs := 12
+		while fs > 7 and font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > ox - 14:
+			fs -= 1
+		draw_string(font, Vector2(8, s.y - 10), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(color, 0.85))
 		draw_string(font, Vector2(8, s.y - 26), "BOARD %d" % _board.number, HORIZONTAL_ALIGNMENT_LEFT, ox - 14, 10, Color(1, 1, 1, 0.5))
 		draw_string(font, Vector2(8, 18), "STAR %d" % mini(_star, 10), HORIZONTAL_ALIGNMENT_LEFT, ox - 14, 11, Color(LIT, 0.9))
 	draw_rect(Rect2(Vector2.ZERO, s), Color(0, 0, 0, 0.35), false, 2.0)

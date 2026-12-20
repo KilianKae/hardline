@@ -78,6 +78,10 @@ var _speed := 0.0
 var _in_l := 0.0
 var _in_r := 0.0
 var _smooth := false
+## A jolt (TiltServer's JOLTS): seconds since, and which way it kicked.
+var _jolt_t := 9.0
+var _jolt_dir := 0.0
+var _field_home := Vector3.ZERO
 
 static var _mats := {}
 
@@ -276,6 +280,7 @@ func _build_field() -> void:
 	field = Node3D.new()
 	field.position = Vector3(-TiltSim.W * 0.5, PF_Y, PF_Z)
 	field.rotation.x = -TiltSim.LEAN
+	_field_home = field.position
 	add_child(field)
 	var W := TiltSim.W
 	var H := TiltSim.H
@@ -604,9 +609,22 @@ func _set_state(s: int, at: Vector2) -> void:
 	_state = s as TiltSim.Ball
 	_state_t = 0.0
 
+## A rival's star bumped this machine: shake the playfield, flash the rails.
+func jolt(dir: float) -> void:
+	_jolt_t = 0.0
+	_jolt_dir = dir
+
 func _process(delta: float) -> void:
 	_t += delta
 	_state_t += delta
+	if _jolt_t < 0.8:
+		_jolt_t += delta
+		var k := exp(-_jolt_t * 7.0)
+		field.position = _field_home + Vector3(_jolt_dir * 0.006 * k * cos(_jolt_t * 55.0), 0.003 * k * sin(_jolt_t * 70.0), 0.0)
+		_board_mat.set_shader_parameter("jolt", exp(-_jolt_t * 4.0) if _jolt_t < 0.8 else 0.0)
+		if _jolt_t >= 0.8:
+			field.position = _field_home
+			_board_mat.set_shader_parameter("jolt", 0.0)
 	if _state == TiltSim.Ball.ON_BAR:
 		_bonus_ran += delta
 	_board_mat.set_shader_parameter("pulse", 0.5 + 0.5 * sin(_t * 7.0))

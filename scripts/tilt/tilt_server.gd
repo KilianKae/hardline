@@ -12,6 +12,13 @@ extends RefCounted
 ## host's own clock allows). The host's count of score, balls, star and
 ## board wins and goes back to everyone (T_SCORE).
 ##
+## JOLTS (players against each other): every star you sink bumps the
+## cabinet of the player just ahead of you in the standings (the leader's
+## bumps the one just behind), and a board clear bumps everyone. The bumped
+## ball is kicked along its rod (TiltSim.jolt). Sent as T_SCORE with
+## EV_JOLT: points = the sender's id, negative for a kick to the left. A
+## cabinet can be bumped at most once every JOLT_COOLDOWN seconds.
+##
 ## Phases: WARMUP (practice while people join; Enter on the host starts) ->
 ## COUNTDOWN -> PLAYING (until everyone is out of balls or the clock runs
 ## out) -> RESULTS -> COUNTDOWN on a new seed. Joining mid-round: practice
@@ -23,6 +30,10 @@ const EV_MISS := 1
 const EV_CLEAR := 2
 const EV_OVER := 3
 const EV_FIX := 4
+const EV_JOLT := 5
+const JOLT_COOLDOWN := 6.0
+## Off for a test run that measures the machines alone (--tilt-no-jolts).
+static var jolts := true
 
 const WARMUP_TIME := 30.0
 const WARMUP_SOLO := 15.0
@@ -61,6 +72,8 @@ class Rec:
 	var free_until := 0.0
 	var targets := 0
 	var place := 0
+	var jolt_until := 0.0
+	var jolted := 0
 
 var scene: Node
 var players := {}
@@ -83,8 +96,9 @@ var setup := {}
 var _seq := 0
 var _snap_in := 0.0
 var _flow_in := 0.0
+var _round_t := 0.0
 var _rng := RandomNumberGenerator.new()
-var stats := {"rounds": 0, "targets": 0, "misses": 0, "clears": 0, "rejected": 0, "fixes": 0, "clamped": 0}
+var stats := {"rounds": 0, "targets": 0, "misses": 0, "clears": 0, "rejected": 0, "fixes": 0, "clamped": 0, "jolts": 0}
 
 func _init(s: Node) -> void:
 	scene = s
@@ -109,7 +123,30 @@ func _pick_seed() -> int:
 		return TiltBoard.CLASSIC_SEED
 	if round <= 1 and Settings.tilt_seed != 0:
 		return Settings.tilt_seed
-	return _rng.randi_range(1, 999999)
+	# Board 1 looks different from the last game's board 1 (ROUND4: variety
+	# on first look; most players see board 1 only).
+	var last := _last_first_style()
+	var s := _rng.randi_range(1, 999999)
+	for _try in range(12):
+		if TiltBoard.first_style(s) != last:
+			break
+		s = _rng.randi_range(1, 999999)
+	_save_first_style(TiltBoard.first_style(s))
+	return s
+
+func _last_first_style() -> int:
+	var cfg := ConfigFile.new()
+	if cfg.load(BOARDS_FILE) != OK:
+		return -1
+	return int(cfg.get_value("tilt", "last_first_style", -1))
+
+func _save_first_style(st: int) -> void:
+	if Settings.automated():
+		return
+	var cfg := ConfigFile.new()
+	cfg.load(BOARDS_FILE)
+	cfg.set_value("tilt", "last_first_style", st)
+	cfg.save(BOARDS_FILE)
 
 func gen() -> int:
 	return int(setup.get("gen", TiltBoard.GEN))
@@ -321,6 +358,8 @@ func _on_event(from: int, kind: int, code: int, bonus: int, at: Vector2) -> void
 		rec.score += pts
 		rec.targets += 1
 		stats.targets += 1
+		if rec.targets == 1:
+			print("[tilt-host] %s's first star %.1f s into round %d" % [rec.name, now() - _round_t, round])
 		var ev := EV_TARGET
 		t += 1
 		if t > TiltBoard.TARGETS:
@@ -334,6 +373,7 @@ func _on_event(from: int, kind: int, code: int, bonus: int, at: Vector2) -> void
 		rec.target_started = now()
 		rec.held = TiltSim.hold_time(at)
 		Net.broadcast([Proto.T_SCORE, rec.id, rec.score, rec.code, rec.balls, ev, pts])
+		_jolt_from(rec, ev == EV_CLEAR)
 	else:
 		rec.balls -= 1
 		rec.held += TiltSim.hold_time(at)
@@ -346,6 +386,34 @@ func _on_event(from: int, kind: int, code: int, bonus: int, at: Vector2) -> void
 			ev2 = EV_OVER
 		Net.broadcast([Proto.T_SCORE, rec.id, rec.score, rec.code, rec.balls, ev2, 0])
 		_check_round_end()
+
+## Who rec's star bumps: the player just ahead (just behind for the leader),
+## or, for a board clear, everyone else still playing.
+func _jolt_from(rec: Rec, everyone: bool) -> void:
+	if not jolts:
+		return
+	var order: Array = []
+	for r: Rec in ranked():
+		if not r.over:
+			order.append(r)
+	var i := order.find(rec)
+	if i < 0 or order.size() < 2:
+		return
+	var victims: Array = []
+	if everyone:
+		victims = order.filter(func(r: Rec) -> bool: return r != rec)
+	else:
+		victims.append(order[i - 1] if i > 0 else order[1])
+	var t := now()
+	for v: Rec in victims:
+		if t < v.jolt_until:
+			continue
+		v.jolt_until = t + JOLT_COOLDOWN
+		v.jolted += 1
+		stats.jolts += 1
+		var from := rec.id if _rng.randi_range(0, 1) == 1 else -rec.id
+		print("[tilt-jolt] %s -> %s%s at %.1f s" % [rec.name, v.name, " (clear)" if everyone else "", t - _round_t])
+		Net.broadcast([Proto.T_SCORE, v.id, v.score, v.code, v.balls, EV_JOLT, from])
 
 ## The owner's machine disagrees with ours: tell it what we counted.
 func _fix(rec: Rec) -> void:
@@ -410,6 +478,8 @@ func _start_countdown() -> void:
 		r.over = false
 		r.targets = 0
 		r.place = 0
+		r.jolt_until = 0.0
+		r.jolted = 0
 		r.free_until = now() + 1.5
 	Net.broadcast([Proto.T_SETUP, setup])
 	phase = Phase.COUNTDOWN
@@ -421,6 +491,7 @@ func _go() -> void:
 	phase = Phase.PLAYING
 	left = minutes * 60.0
 	var t := now()
+	_round_t = t
 	for r: Rec in players.values():
 		r.target_started = t
 		r.held = 0.0
@@ -479,5 +550,5 @@ func _send_snapshot() -> void:
 	Net.broadcast([Proto.T_SNAP, _seq, now(), rows, maxf(0.0, left) if phase == Phase.PLAYING else 0.0], false)
 
 func summary() -> String:
-	return "rounds=%d targets=%d misses=%d clears=%d rejected=%d fixes=%d clamped=%d players=%d" % [
-		stats.rounds, stats.targets, stats.misses, stats.clears, stats.rejected, stats.fixes, stats.clamped, players.size()]
+	return "rounds=%d targets=%d misses=%d clears=%d rejected=%d fixes=%d clamped=%d jolts=%d players=%d" % [
+		stats.rounds, stats.targets, stats.misses, stats.clears, stats.rejected, stats.fixes, stats.clamped, stats.jolts, players.size()]

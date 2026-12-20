@@ -282,7 +282,7 @@ static func _d(n: int) -> int:
 func _generate_v2() -> void:
 	var n := number
 	var d := _d(n)
-	var order := _style_order()
+	var order := style_order(seed)
 	style = order[(n - 1) % order.size()]
 	var best_pts: Array[Vector2i] = []
 	var best_rads: Array[int] = []
@@ -395,25 +395,41 @@ func _pattern_order() -> Array[int]:
 		order[1] = 5
 	return order
 
-## The six styles in a seeded order: every game shows them in another order,
-## board 1 never one of the two busiest (MOATS, CLUSTERS).
-func _style_order() -> Array[int]:
+## Board 1's style is one of these (MOATS and CLUSTERS are the two busiest).
+const FIRST_STYLES: Array[int] = [0, 1, 2, 4]
+
+## The six styles in a seeded order: every game shows them in another order.
+## Board 1 is one of FIRST_STYLES, each as likely (audit 3: the old order,
+## seeded straight from small seeds, opened on TERRACES or STARFIELD 3 times
+## in 4).
+static func style_order(board_seed: int) -> Array[int]:
 	var rng := RandomNumberGenerator.new()
-	rng.seed = absi(seed) * 31337 + 5
-	var order: Array[int] = [0, 1, 2, 3, 4, 5]
-	for i in range(order.size() - 1, 0, -1):
+	rng.seed = _mix(absi(board_seed) + 5)
+	var first: int = FIRST_STYLES[rng.randi_range(0, FIRST_STYLES.size() - 1)]
+	var rest: Array[int] = []
+	for st in range(6):
+		if st != first:
+			rest.append(st)
+	for i in range(rest.size() - 1, 0, -1):
 		var j := rng.randi_range(0, i)
-		var tmp := order[i]
-		order[i] = order[j]
-		order[j] = tmp
-	if order[0] == 3 or order[0] == 5:
-		for i in range(1, order.size()):
-			if order[i] != 3 and order[i] != 5:
-				var tmp := order[0]
-				order[0] = order[i]
-				order[i] = tmp
-				break
+		var tmp := rest[i]
+		rest[i] = rest[j]
+		rest[j] = tmp
+	var order: Array[int] = [first]
+	order.append_array(rest)
 	return order
+
+## Board 1's style for a seed (cheap: no board is built).
+static func first_style(board_seed: int) -> int:
+	return style_order(board_seed)[0]
+
+## A seed scrambled into a well-spread 31-bit number (a few Lehmer steps),
+## so neighbouring seeds start their generators far apart.
+static func _mix(x: int) -> int:
+	var v := (x % 2147483646) + 1
+	for _i in range(3):
+		v = (v * 48271) % 2147483647
+	return v
 
 func _store_layout(pts: Array[Vector2i], rads: Array[int]) -> void:
 	holes.clear()
