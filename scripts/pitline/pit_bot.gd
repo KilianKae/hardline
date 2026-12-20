@@ -14,16 +14,17 @@ const LEAD := [0.08, 0.13, 0.13]
 const GAIN := 5.5
 ## Pacing against the people in the race (pace_for): per skill, how hard
 ## the bot eases off per metre it leads the best human along the line, the
-## range its speed may go (easy can push to normal's pace when it trails
-## and drop well under half when ahead: it stays in the race with you), and
+## range its speed may go (easy can push to two and a half times its own
+## pace when it trails, so even a fast player has it on their tail, and
+## drop well under half when ahead: it stays in the race with you), and
 ## how far behind it would like to be by the end (m: a hair, so the finish
 ## is yours to win or lose). A bot that trails never slows down. Hard does
 ## not pace.
 ## Tuned with tests/pitline_first30_test.gd (docs/playtest/pitline.md).
 static var PACE_K := [24.0, 2.0, 0.0]
 static var PACE_MIN := [0.35, 0.75, 1.0]
-static var PACE_MAX := [1.5, 1.2, 1.0]
-static var PACE_END := [0.006, 0.0, 0.0]
+static var PACE_MAX := [2.5, 1.2, 1.0]
+static var PACE_END := [0.013, 0.0, 0.0]
 const NAMES := ["Bearing", "Marble", "Ratchet", "Dowel", "Gimbal", "Pinion", "Rivet", "Spindle"]
 
 var sim: PitSim
@@ -94,6 +95,42 @@ static func pace_for(p_skill: int, lead: float, done := 0.0) -> float:
 	var want: float = -float(PACE_END[k]) * clampf(done, 0.0, 1.0)
 	var p := clampf(1.0 - (lead - want) * float(PACE_K[k]), float(PACE_MIN[k]), float(PACE_MAX[k]))
 	return maxf(p, 1.0) if lead < 0.0 else p
+
+## What the bots pace against: the best person's place along the line, but
+## one who stops making headway (idle, or stuck) is replaced by a pacer that
+## walks on from their best at IDLE_RATE, so the bots get on with the race
+## and the person has someone to chase when they start.
+class Watch:
+	## No headway (IDLE_GAIN m) for this long counts as idle (s).
+	const IDLE_AFTER := 3.0
+	const IDLE_GAIN := 0.01
+	## The pacer's speed along the line (m/s): an easy bot's own cruise.
+	const IDLE_RATE := 0.05
+	var best := -1.0
+	var ghost := -1.0
+	var still := 0.0
+
+	## Each frame, with the person's place (m; -1: nobody racing).
+	func see(s: float, dt: float) -> void:
+		if s < 0.0:
+			return
+		if best < 0.0 or s > best + IDLE_GAIN:
+			best = maxf(best, s)
+			still = 0.0
+		else:
+			still += dt
+		ghost = maxf(ghost, best)
+		if still >= IDLE_AFTER:
+			ghost += IDLE_RATE * dt
+
+	## The place to pace against.
+	func target(s: float) -> float:
+		return s if s < 0.0 else maxf(s, ghost)
+
+	func reset() -> void:
+		best = -1.0
+		ghost = -1.0
+		still = 0.0
 
 static func bot_name(i: int) -> String:
 	return NAMES[i % NAMES.size()]

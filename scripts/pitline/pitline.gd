@@ -24,6 +24,9 @@ var phase_left := 0.0
 var roster := {}  # id -> {name, color, bot, wins}
 var locals: Array[PitLocal] = []
 var bots := {}    # host: id -> PitBot (its sim is bot.sim)
+## What the bots pace against: the best person racing, or a pacer once they
+## stop making headway (PitBot.Watch).
+var _watch := PitBot.Watch.new()
 ## Rival balls from the snapshots: id -> {pos, prev, t, state, progress, cp}.
 var ghosts := {}
 var results: Array = []
@@ -351,9 +354,11 @@ func _physics_process(delta: float) -> void:
 		lv.sim.advance(delta)
 		_events(lv.id, lv.sim, lv)
 	var human := _best_human_s()
+	_watch.see(human, delta)
+	var target := _watch.target(human)
 	for id: int in bots:
 		var b: PitBot = bots[id]
-		b.pace = 1.0 if human < 0.0 else PitBot.pace_for(b.skill, b.sim.progress() * maze.length - human, b.sim.progress())
+		b.pace = 1.0 if human < 0.0 else PitBot.pace_for(b.skill, b.sim.progress() * maze.length - target, b.sim.progress())
 		b.sim.input = b.drive(delta) if phase != PitServer.Phase.RESULTS else Vector2.ZERO
 		b.sim.advance(delta)
 		_events(id, b.sim, null)
@@ -481,6 +486,7 @@ func _enter_phase(p: int) -> void:
 		PitServer.Phase.COUNTDOWN:
 			results.clear()
 			_splits.clear()
+			_watch.reset()
 			_beeped = -1
 			for s: PitSim in all_sims():
 				s.reset()
@@ -617,18 +623,18 @@ func _split(id: int, cp: int, t: float) -> void:
 	if lv != null:
 		if first_id == 0:
 			if roster.size() > 1:
-				hud.big_for(lv, "FIRST TO %d" % (cp + 1), UiTheme.ACCENT_2, 1.1)
+				hud.big_for(lv, "1ST AT CHECKPOINT %d" % (cp + 1), UiTheme.ACCENT_2, 1.3)
 		else:
-			hud.big_for(lv, "+%.1f s  ·  %s WAS FIRST" % [t - first_t, name_of(first_id).to_upper()], UiTheme.ACCENT, 1.3)
+			hud.big_for(lv, "+%s  ·  %s WAS FIRST" % [PitHud.HudCanvas.gap_text(t - first_t), name_of(first_id).to_upper()], UiTheme.ACCENT, 1.3)
 	var jolt := ": jolt!" if bool(setup.get("jolts", true)) else ""
 	if is_local(id) and not is_split():
 		return
 	# A rival: how they stand against you (one board on screen), else plain.
 	var you := locals[0].id if locals.size() == 1 else 0
 	if you != 0 and at.has(you) and you != id:
-		hud.feed("%s at %d, %.1f s behind you%s" % [name_of(id), cp + 1, t - float(at[you]), jolt], color_of(id))
+		hud.feed("%s at checkpoint %d, %.1f s behind you%s" % [name_of(id), cp + 1, t - float(at[you]), jolt], color_of(id))
 	elif you != 0 and not at.has(you) and first_id == 0:
-		hud.feed("%s is first to %d%s" % [name_of(id), cp + 1, jolt], color_of(id))
+		hud.feed("%s is first at checkpoint %d%s" % [name_of(id), cp + 1, jolt], color_of(id))
 	else:
 		hud.feed("%s at checkpoint %d%s" % [name_of(id), cp + 1, jolt], color_of(id))
 
@@ -739,6 +745,10 @@ func _on_message(from: int, msg: Array) -> void:
 				_enter_phase(int(msg[1]))
 		Proto.M_SETUP:
 			setup = msg[1]
+			# Round 1 is a new match: last match's win pips go.
+			if int(setup.get("round", 1)) == 1:
+				for id: int in roster:
+					roster[id].wins = 0
 			change_maze(str(setup.get("maze", maze.id)))
 		Proto.M_CP:
 			var id := int(msg[1])

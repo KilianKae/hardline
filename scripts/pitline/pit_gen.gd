@@ -32,17 +32,17 @@ extends RefCounted
 
 ## Bump whenever the same (tier, seed) would give different rows: peers on
 ## another version race the host's rows (PitMazes.build_fresh) instead.
-const VERSION := 3
+const VERSION := 4
 const COLS := PitMaze.COLS
 const ROWS := PitMaze.ROWS
 const MAX_TRIES := 24
 
-const LAYOUTS := ["lanes", "columns", "spiral", "warren", "garden"]
-const LAYOUT_NAMES := {"lanes": "Run", "columns": "Switchback", "spiral": "Whirl", "warren": "Warren", "garden": "Garden"}
+const LAYOUTS := ["lanes", "columns", "spiral", "warren", "garden", "trail"]
+const LAYOUT_NAMES := {"lanes": "Run", "columns": "Switchback", "spiral": "Whirl", "warren": "Warren", "garden": "Garden", "trail": "Trail"}
 ## Which layouts each tier draws from (repeats weight them).
 const TIER_LAYOUTS := [
-	["lanes", "columns", "garden", "warren"],
-	["lanes", "columns", "warren", "garden", "spiral"],
+	["lanes", "columns", "garden", "garden", "warren", "warren", "trail", "trail"],
+	["lanes", "columns", "warren", "garden", "spiral", "trail"],
 	["columns", "warren", "warren", "spiral", "spiral", "garden"],
 ]
 const THEMES := ["maple", "birch", "cherry", "oak", "ash"]
@@ -158,6 +158,7 @@ func blurb() -> String:
 		"columns": "Up and down the columns.",
 		"spiral": "Round and round to the cup.",
 		"warren": "Rooms and doorways: skip the dead ends.",
+		"trail": "A winding trail through every room.",
 		"garden": "Open fields, gated fences, pillars.",
 	}.get(layout, "")
 	return ["Easy", "Medium", "Hard"][tier] + "  ·  " + b
@@ -182,6 +183,7 @@ func build(p_tier: int, p_seed: int, attempt: int) -> PackedStringArray:
 		"spiral": _spiral()
 		"warren": _warren()
 		"garden": _garden()
+		"trail": _trail()
 	_render()
 	if not _place_ends():
 		return PackedStringArray()
@@ -387,6 +389,76 @@ func _lanes(vertical: bool) -> void:
 			_open_door(a, b, "lo" if rng.randf() < 0.5 else "hi")
 		else:
 			_open_full(a, b)
+
+## A trail that winds through every block once (a random path over the
+## grid, from a corner): a new shape every seed, unlike the lanes and
+## columns, which are one shape mirrored. Paths that are just lanes or
+## columns again (few turns) are passed over.
+func _trail() -> void:
+	_grid()
+	var nx := xs.size()
+	var ny := ys.size()
+	var corners: Array[int] = [_id(0, 0), _id(nx - 1, 0), _id(0, ny - 1), _id(nx - 1, ny - 1)]
+	var best: Array[int] = []
+	var best_turns := -1
+	for attempt in range(12):
+		var path: Array[int] = [corners[rng.randi_range(0, 3)]]
+		if not _walk(path, nx * ny):
+			continue
+		var turns := 0
+		var straight := 0
+		var run := 0
+		for n in range(1, path.size() - 1):
+			if _turns(path[n - 1], path[n], path[n + 1]):
+				turns += 1
+				run = 0
+			else:
+				run += 1
+				straight = maxi(straight, run)
+		# Lanes have long straights and turns in pairs: want more bends.
+		var score := turns - straight
+		if score > best_turns:
+			best_turns = score
+			best = path
+		if turns >= nx * ny / 2 and straight <= 1:
+			break
+	if best.is_empty():
+		_lanes(rng.randf() < 0.5)
+		return
+	route = best
+	for n in range(route.size() - 1):
+		var turn := n > 0 and _turns(route[n - 1], route[n], route[n + 1])
+		if turn and rng.randf() < [0.6, 0.6, 0.7][tier]:
+			_open_door(route[n], route[n + 1], "any")
+		else:
+			_open_full(route[n], route[n + 1])
+
+## Extends `path` to visit all `want` blocks once (random depth-first, with
+## backtracking); true when it did. Small grids only (a few hundred steps).
+func _walk(path: Array[int], want: int, budget := [400]) -> bool:
+	if path.size() == want:
+		return true
+	budget[0] -= 1
+	if budget[0] <= 0:
+		return false
+	var at := _ij(path.back())
+	var nb: Array[int] = []
+	for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+		var p := at + d
+		if p.x >= 0 and p.y >= 0 and p.x < xs.size() and p.y < ys.size() and not path.has(_id(p.x, p.y)):
+			nb.append(_id(p.x, p.y))
+	# Shuffle with the generator's own rng (same on every machine).
+	for i in range(nb.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var t := nb[i]
+		nb[i] = nb[j]
+		nb[j] = t
+	for b in nb:
+		path.append(b)
+		if _walk(path, want, budget):
+			return true
+		path.pop_back()
+	return false
 
 ## A spiral over the blocks, from a corner in to the middle (or out).
 func _spiral() -> void:

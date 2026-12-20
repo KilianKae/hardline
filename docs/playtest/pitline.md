@@ -554,3 +554,108 @@ Round 2 then ran on a medium board with 0 rejects and no ERROR lines.
   are `PitBot.PACE_K/MIN/MAX/END[0]`. An expert still wins 75-88 % against easy bots, but now by
   tenths of a second (`lose2_2.png`), and SkillLadder steps up after a win.
 - Is the confetti burst too much on a 4-pane couch screen?
+
+## Round 5: audit 4 (7/10) and the round 5 brief
+Shots in `test-output/r5/` (not in git): `q_*` is 1600x900, `--pit-quick`, seed 11, autopilot, 3 easy
+bots, 5 rounds over 2 matches, `--verbose`. `b_*` is 1280x720, seed 907, first to 1. `idle_*` is 1600x900,
+seed 907, nobody at the knobs. `split_*` and `split2_*` are a 2-player couch at 1280x720, and `four_1` is 4 panes.
+Every windowed run went through `tools/godot_quiet.sh`, with at most 2 Godot processes at a time.
+
+### 1. Easy bots 7-10 s behind, and crawling when you're idle
+- **Why the numbers differed.** The audits play with `--bot`: the local player is the autopilot,
+  a *hard* PitBot (speed 0.17), not a person. The first-30 test only had person models, and the
+  expert model is far slower than the autopilot. Easy's catch-up stopped at 1.5× its own speed
+  (0.075), under half the autopilot's pace, so pacing could never close the gap. With the player
+  idle, bots ahead of them slowed to 0.35×, waiting for someone who never came.
+- **Fix:**
+  - Easy may now push to 2.5× when it trails (`PACE_MAX[0]`), and its end margin is 0.013 m.
+  - A new `PitBot.Watch` on the host stands in for an idle player. If the best person makes no
+    headway (1 cm) for 3 s, the bots pace against a pacer that walks on from that person's best
+    point at 0.05 m/s. It resets each countdown.
+- **First-30 test.** It now also races the autopilot (it fails if the autopilot wins by a median of
+  more than 4 s), and an idle player (it fails if bots average under 1 checkpoint by 15 s or take
+  over 40 s to finish). `--no-watch` turns the watch off.
+
+  | `pitline_first30_test --races=32` | round 4 settings | shipped, set 5000 | shipped, set 9000 |
+  |---|---|---|---|
+  | novice wins | 2/16 | 7/32 | 9/32 |
+  | casual wins | 7/16 | 21/32 | 19/32 |
+  | expert wins | 14/16 | 27/32 | 26/32 |
+  | autopilot: median win margin | 6.8 s | 0.7 s | 0.8 s |
+  | idle: best bot's checkpoints by 15 s | 0.4 | 2.2 | 2.4 |
+  | idle: best bot finishes | never (75 s cap) | 21.1 s | 19.8 s |
+  | verdict | FAIL | PASS | PASS |
+
+  (Round 4 settings were measured on version-4 mazes with 16 races. Their novice and casual
+  numbers ran on the earlier easy mix.)
+- **In the game** (`q_*`, the auditor's seed 11), the autopilot won 5 rounds by 0.77, 0.56, 1.35,
+  1.44 and 0.89 s. The audit had 8.4 s, 9.4 s and over 10 s. All four balls were within 0.8 s
+  at checkpoint 2 (`q_4`).
+- **Idle** (`idle_3`): at 0:14 the bots are past checkpoint 2, and they finished in 22.6 s. The
+  audit had none past checkpoint 1 at 0:34.
+
+### 2. "FIRST TO 2" over the board
+- **Wording.** The callout reads "1ST AT CHECKPOINT 2", and the feed says "at checkpoint N" too
+  ("Gimbal is first at checkpoint 2: jolt!"), so nothing reads like the match target.
+- **Placement.** Callouts sit in a strip between the two top panels, above the board, on a solid
+  plate (`q_28`, `b_5`). There are at most 2 at once, and the newest pushes out the oldest.
+  - The last-chance "N s LEFT" and the warm-up line use the same strip.
+  - A split pane has no room up there, so it gets one row along its bottom, under the board, with
+    the feed's newest 2 lines above it (`split_8`, `split2_2`).
+- The split gap callout shows hundredths under a second ("+0.26 s", not "+0.0 s").
+
+### 3. Easy repeats, and a quiet match win
+- **Why the boards repeated.** Easy blocks are 5-6 cells, so every easy board is a 4×3 block grid.
+  A Run is always the same 3 lanes, and a Switchback the same 4 columns, just mirrored.
+- **New layout, Trail** ("A winding trail through every room").
+  - It is a random path through all 12 blocks from a corner. Paths with long straights (lanes
+    again) are passed over, and turns get doorways.
+  - Easy now draws Garden, Warren and Trail ×2 each, and Run and Switchback ×1. Medium gets
+    Trail ×1.
+  - `PitGen.VERSION` goes 3 → 4. Seed 907 is now Cherry Garden, not Cherry Switchback.
+- **Easy mix**, 40 seeds with the host's search:
+
+  | | Run | Switchback | Garden | Warren | Trail | inside the band |
+  |---|---|---|---|---|---|---|
+  | round 4 | 9 | 12 | 10 | 9 | - | 40/40 |
+  | round 5 | 4 | 3 | 9 | 8 | 16 | 40/40 |
+
+  A Trail's shape changes with the seed: U-bends, hooks, a spiral in. Birch Trail (`split_*`)
+  and Maple Trail (`b_29`) look nothing alike.
+- **Match win.**
+  - The full panel holds twice as long as a round win, with a gold edge, a 46 px title, and
+    "3 ROUNDS TO 0" under it (`q_23`, `b_25`).
+  - The strip after it is taller and gold-edged, and reads "YOU WIN THE MATCH! · 3 ROUNDS TO 0"
+    (`q_25`).
+
+### Other audit-4 findings
+- **Stale win pips.** A new match kept the last match's win pips. Clients now clear them when
+  setup says round 1 (`q_28`: all empty).
+- **Pack tag at the start.** The "Ratchet +2" tag under YOU is gone. A pack sitting right on your
+  ball shows no tag until it rolls apart (`b_29`: only YOU at the start).
+
+### Round 5 checks
+- **Nothing covers live play.**
+  - Callouts are in the strip or the split bottom row.
+  - The round and match panels show only once every ball is in or out, and confetti only in the
+    winner's own pane (`split_18`).
+  - Still there: in a 4-pane couch (640x360 panes) the HUD panels have always sat over the
+    board's top corners (`four_1`).
+- **No cut text.** I looked at every round 4 and 5 plate and panel at 1600x900 and 1280x720:
+  the strip callouts, the jolt plate, the round and match panels, the match strip, and the
+  split results (whose title shrinks to fit a 640 px pane). One overlap turned up: the match
+  score crowded the "You won by" line. It is now spaced.
+- **Exit leaks.** The 1600x900 `--verbose` run (5 rounds, 2 matches, quit by `--quit-after`) ended
+  with no "ObjectDB instances leaked" and no "resources still in use", only the engine's usual
+  orphan StringName notes.
+
+### Tests
+- `pitline_sim_test`, `pitline_input_test`, `pitline_feel_test`: all passed.
+- `pitline_gen_test --seeds=16 --bots`: all passed (tier 0 16/16 ok, tier 1 14, tier 2 15).
+- `pitline_first30_test --races=32`: PASS on both maze sets (table above).
+
+### Still needs human hands
+- **Rubber-banding.** Easy bots now stay within about a second of anyone, including a fast player.
+  Does that feel like a race, or like rubber-banding? The knobs are `PitBot.PACE_MAX/END[0]`
+  and `PitBot.Watch.IDLE_*`. Casual wins came out at 59-66 % in the models, a little over half.
+- **Trail.** Does it read as its own kind of board, next to Garden and Warren?

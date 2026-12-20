@@ -7,11 +7,15 @@ extends SceneTree
 ## jolts their board, a rival passes them or they pass one), who wins and
 ## by how much.
 ##
-##   $GODOT --headless --path . -s res://tests/pitline_first30_test.gd [-- --races=24 --from=5000 --pace=k,min,max,end --no-pace]
-## Also the expert model, for how far behind easy bots fall. Prints
+##   $GODOT --headless --path . -s res://tests/pitline_first30_test.gd [-- --races=24 --from=5000 --pace=k,min,max,end --no-pace --no-watch]
+## Also the expert model and the game's autopilot (a hard bot, as the
+## audits play), for how far behind easy bots fall, and an idle player, for
+## whether the bots get on with it (PitBot.Watch). Prints
 ## [pit-first30] lines; exits 1 if, on average, nothing happens to the
 ## player in the first 10 s, if the novice or casual model never beats easy
-## bots, or if they are within 3 s of the bots in under a quarter of races.
+## bots, or if they are within 3 s of the bots in under a quarter of races,
+## if the autopilot wins by more than AUTO_GAP, or if easy bots dawdle
+## behind an idle player.
 
 const DT := 1.0 / 60.0
 const LIMIT := 75.0
@@ -24,6 +28,16 @@ const HOLD := 0.6
 var pace := true
 ## First maze seed (--from=<n>): another set of mazes.
 var from := 5000
+## The non-PitHuman players: the autopilot (a hard bot) and nobody at the knobs.
+const AUTO := "autopilot"
+const IDLE := "idle"
+## The autopilot may beat easy bots by at most this (median, s).
+const AUTO_GAP := 4.0
+## With an idle player, the best easy bot finishes within this (median, s).
+const IDLE_FINISH := 40.0
+## The host's idle watch, as in the game (--no-watch: off).
+var _watch: PitBot.Watch
+var watch_on := true
 
 class Driver:
 	## PitHuman.play's loop, one frame at a time.
@@ -67,6 +81,7 @@ class Driver:
 func _initialize() -> void:
 	var races := 24
 	pace = not "--no-pace" in OS.get_cmdline_user_args()
+	watch_on = not "--no-watch" in OS.get_cmdline_user_args()
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--from="):
 			from = a.get_slice("=", 1).to_int()
@@ -81,7 +96,8 @@ func _initialize() -> void:
 			PitBot.PACE_END[0] = v[3].to_float()
 	print("[pit-first30] easy pacing k %.1f, %.2f..%.2f, end %.3f m%s" % [PitBot.PACE_K[0], PitBot.PACE_MIN[0], PitBot.PACE_MAX[0], PitBot.PACE_END[0], "" if pace else " (off)"])
 	var total := {}
-	for who: PitHuman in [PitHuman.novice(), PitHuman.casual(), PitHuman.expert()]:
+	var models: Array = [PitHuman.novice(), PitHuman.casual(), PitHuman.expert(), AUTO]
+	for who: Variant in models:
 		var firsts: Array[float] = []
 		var won := 0
 		var close := 0
@@ -96,7 +112,7 @@ func _initialize() -> void:
 				close += 1
 			gaps.append(float(res.gap))
 			bot_falls += int(res.bot_falls)
-			print("[pit-first30] %-11s %-22s first event %4.1f s (%s)  you %s  best bot %s  %s by %.1f s" % [who.name, res.maze, res.first, res.what,
+			print("[pit-first30] %-11s %-22s first event %4.1f s (%s)  you %s  best bot %s  %s by %.1f s" % [_who(who), res.maze, res.first, res.what,
 				_tt(float(res.you)), _tt(float(res.bot)), "won" if bool(res.won) else "lost", absf(float(res.gap))])
 		firsts.sort()
 		gaps.sort()
@@ -106,30 +122,56 @@ func _initialize() -> void:
 			if f > FIRST:
 				late += 1
 		print("[pit-first30] %s: first event median %.1f s, after %.0f s in %d of %d; won %d of %d; within 3 s %d; median gap %+.1f s (+: you behind); bot falls %.1f per race" % [
-			who.name, med_first, FIRST, late, races, won, races, close, gaps[gaps.size() / 2], float(bot_falls) / races])
-		total[who.name] = {"first": med_first, "won": won, "close": close, "races": races}
+			_who(who), med_first, FIRST, late, races, won, races, close, gaps[gaps.size() / 2], float(bot_falls) / races])
+		total[_who(who)] = {"first": med_first, "won": won, "close": close, "races": races, "gap": gaps[gaps.size() / 2]}
+	# Idle: the player never touches the knobs; the bots must still get on
+	# with it (each race: how far the best bot is at 15 s and 30 s, and
+	# when it finishes).
+	var idle_cp := 0
+	var idle_fin: Array[float] = []
+	for r in range(races):
+		var res := _race(IDLE, from + r * 37)
+		idle_cp += int(res.cp15)
+		idle_fin.append(float(res.bot) if float(res.bot) > 0.0 else LIMIT)
+		print("[pit-first30] idle        %-22s best bot at 15 s: %d checkpoints, %3.0f%% round; finishes %s" % [res.maze, res.cp15, float(res.done30) * 100.0, _tt(float(res.bot))])
+	idle_fin.sort()
+	var idle_med := idle_fin[idle_fin.size() / 2]
+	print("[pit-first30] idle: best bot passes %.1f checkpoints by 15 s on average; finishes in a median %.1f s" % [float(idle_cp) / races, idle_med])
 	var ok := true
 	for k: String in total:
 		var s: Dictionary = total[k]
 		if float(s.first) > FIRST:
 			print("[pit-first30] FAIL %s: nothing happens in the first %.0f s" % [k, FIRST])
 			ok = false
-		if k != PitHuman.expert().name and int(s.close) * 4 < int(s.races):
+		if k in [PitHuman.novice().name, PitHuman.casual().name] and int(s.close) * 4 < int(s.races):
 			print("[pit-first30] FAIL %s: easy bots are close in under a quarter of the races" % k)
 			ok = false
 	if int(total[PitHuman.casual().name].won) == 0 or int(total[PitHuman.novice().name].won) == 0:
 		print("[pit-first30] FAIL: a newcomer or a casual player never beats easy bots")
 		ok = false
+	if float(total[AUTO].gap) < -AUTO_GAP:
+		print("[pit-first30] FAIL: the autopilot beats easy bots by a median %.1f s (more than %.0f s)" % [-float(total[AUTO].gap), AUTO_GAP])
+		ok = false
+	if float(idle_cp) / races < 1.0 or idle_med > IDLE_FINISH:
+		print("[pit-first30] FAIL: easy bots dawdle when the player is idle")
+		ok = false
 	print("[pit-first30] %s" % ("PASS" if ok else "FAIL"))
 	quit(0 if ok else 1)
+
+static func _who(who: Variant) -> String:
+	return (who as PitHuman).name if who is PitHuman else str(who)
 
 static func _tt(t: float) -> String:
 	return "%5.1f s" % t if t > 0.0 else "  --   "
 
-func _race(who: PitHuman, seed: int) -> Dictionary:
+func _race(who: Variant, seed: int) -> Dictionary:
 	var m := PitMazes.build_fresh(PitMazes.fresh_id(0, seed))
 	var me := PitSim.new(m, 1000 + seed)
-	var drv := Driver.new(who, me, seed)
+	var drv: Driver = Driver.new(who, me, seed) if who is PitHuman else null
+	# The game's own autopilot (--bot, as the audits play): a hard bot.
+	var auto: PitBot = PitBot.new(me, 2, 900 + seed) if str(who) == AUTO else null
+	var cp15 := 0
+	var done30 := 0.0
 	var sims: Array[PitSim] = [me]
 	var bots: Array[PitBot] = []
 	for i in range(BOTS):
@@ -138,6 +180,7 @@ func _race(who: PitHuman, seed: int) -> Dictionary:
 		bots.append(PitBot.new(s, 0, seed * 3 + i))
 	for s in sims:
 		s.release()
+	_watch = PitBot.Watch.new()
 	var t := 0.0
 	var first := INF
 	var what := "nothing"
@@ -146,10 +189,11 @@ func _race(who: PitHuman, seed: int) -> Dictionary:
 	var since := 0.0
 	var done_t := {}
 	while t < LIMIT and done_t.size() < sims.size():
-		me.input = drv.drive(DT)
+		me.input = drv.drive(DT) if drv != null else (auto.drive(DT) if auto != null else Vector2.ZERO)
 		var human := me.progress() * m.length if me.state != PitSim.State.DONE and pace else -1.0
+		_watch.see(human, DT)
 		for i in range(BOTS):
-			bots[i].pace = 1.0 if human < 0.0 else PitBot.pace_for(0, bots[i].sim.progress() * m.length - human, bots[i].sim.progress())
+			bots[i].pace = 1.0 if human < 0.0 else PitBot.pace_for(0, bots[i].sim.progress() * m.length - (_watch.target(human) if watch_on else human), bots[i].sim.progress())
 			bots[i].sim.input = bots[i].drive(DT)
 		for i in range(sims.size()):
 			var s := sims[i]
@@ -166,6 +210,16 @@ func _race(who: PitHuman, seed: int) -> Dictionary:
 					"finish":
 						done_t[i] = float(e[1])
 			s.events.clear()
+		if absf(t - 15.0) < DT * 0.5 or absf(t - 30.0) < DT * 0.5:
+			var bp := 0.0
+			var bc := 0
+			for b in bots:
+				bp = maxf(bp, b.sim.progress())
+				bc = maxi(bc, b.sim.cp)
+			if t < 20.0:
+				cp15 = bc
+			else:
+				done30 = bp
 		# Places by progress, finishers first.
 		var mine := 1
 		for i in range(1, sims.size()):
@@ -191,4 +245,4 @@ func _race(who: PitHuman, seed: int) -> Dictionary:
 	var won := you > 0.0 and you < bot_best
 	var gap := (you if you > 0.0 else LIMIT) - (bot_best if bot_best < INF else LIMIT)
 	return {"maze": m.name, "first": first if first < INF else LIMIT, "what": what, "you": you, "bot": bot_best if bot_best < INF else 0.0,
-		"won": won, "gap": gap, "bot_falls": bot_falls}
+		"won": won, "gap": gap, "bot_falls": bot_falls, "cp15": cp15, "done30": done30}
