@@ -245,6 +245,23 @@ const SL_SLAPPED := 255 # [seat:int, flip:int, result:int, react_ms:int]  a slap
 const SL_FLOW := 256   # [phase:int, left:float]  SlapServer.Phase and its seconds left (sudden death: to the next cut)
 const SL_OUT := 257    # [seat:int, place:int, reason:int]  SlapServer.Out
 const SL_RESULTS := 258 # [rows:Array]  [id, name, color, place, cards, takes, wrong, best_ms, avg_ms, wins, bot, seat] by place
+# Crownline climbing card game (260-279; scripts/president/). A Crownline
+# host's WELCOME state has game "president". The host deals and rules every
+# trick; each client is sent only its own hand (a 52-bit card mask).
+# Client -> host
+const PR_PLAY := 260   # [move:int, cards:int]  card mask for the move numbered `move` (0 = pass)
+const PR_GIVE := 261   # [round:int, cards:int]  the cards a President / Vice hands back
+const PR_LOOK := 262   # [color:int]  colour wish (-1 any), right after the welcome
+const PR_READY := 263  # []  start now (warm-up, results)
+const PR_TAUNT := 264  # [kind:int]  a quick table taunt
+# Host -> client
+const PR_SETUP := 270  # [setup:Dictionary]  seats, roster, round, rounds, roles, scores
+const PR_FLOW := 271   # [phase:int, left:float]  PresServer.Phase and its seconds left
+const PR_HAND := 272   # [cards:int, why:int]  to one player: its whole hand (PresServer.HAND_*)
+const PR_TABLE := 273  # [state:Dictionary]  the public table: turn, trick, hand sizes, timer, swaps
+const PR_EVENT := 274  # [kind:int, seat:int, cards:PackedInt32Array, arg:int]  PresServer.EV_* (plays, passes, swaps)
+const PR_RESULTS := 275 # [rows:Array, final:bool]  rows in standing order
+const PR_TAUNTED := 276 # [seat:int, kind:int]
 
 const FROM_CLIENT := [HELLO, STATE, SHOT, THROW, BYE, PING, RELOAD, HIT,
 	VOTE, LOOK, EMOTE, R_STATE, R_GRAB, R_USE, R_HIT, R_VOTE, R_LOOK, R_HORN,
@@ -257,6 +274,7 @@ const FROM_CLIENT := [HELLO, STATE, SHOT, THROW, BYE, PING, RELOAD, HIT,
 	P_PULL, P_DONE]
 	D_BID, D_CALL]
 	SL_SLAP, SL_SYNC]
+	PR_PLAY, PR_GIVE, PR_LOOK, PR_READY, PR_TAUNT]
 
 const SCHEMA := {
 	HELLO: [TYPE_INT, TYPE_STRING],
@@ -407,6 +425,18 @@ const SCHEMA := {
 	SL_FLOW: [TYPE_INT, TYPE_FLOAT],
 	SL_OUT: [TYPE_INT, TYPE_INT, TYPE_INT],
 	SL_RESULTS: [TYPE_ARRAY],
+	PR_PLAY: [TYPE_INT, TYPE_INT],
+	PR_GIVE: [TYPE_INT, TYPE_INT],
+	PR_LOOK: [TYPE_INT],
+	PR_READY: [],
+	PR_TAUNT: [TYPE_INT],
+	PR_SETUP: [TYPE_DICTIONARY],
+	PR_FLOW: [TYPE_INT, TYPE_FLOAT],
+	PR_HAND: [TYPE_INT, TYPE_INT],
+	PR_TABLE: [TYPE_DICTIONARY],
+	PR_EVENT: [TYPE_INT, TYPE_INT, TYPE_PACKED_INT32_ARRAY, TYPE_INT],
+	PR_RESULTS: [TYPE_ARRAY, TYPE_BOOL],
+	PR_TAUNTED: [TYPE_INT, TYPE_INT],
 }
 
 ## Snapshot player row: [id, pos, aim, weapon, flags, hp, armor]

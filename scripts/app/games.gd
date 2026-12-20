@@ -77,6 +77,9 @@ const LIST := [
 	{"id": "slap", "title": "SLAPLINE", "blurb": "Cards flip, hands fly: slap the jack, pair or sandwich first and the pile is yours.",
 		"players": "2-8", "color": "#ff4d6d", "menu": "res://scenes/slap_menu.tscn",
 		"scene": "res://scenes/slap.tscn", "join_title": "Slapline table", "flag": "--slap"},
+	{"id": "president", "title": "CROWNLINE", "blurb": "Climbing card game: beat the pile or pass. First out is President, last is Scum.",
+		"players": "3-8", "color": "#b48cff", "menu": "res://scenes/president_menu.tscn",
+		"scene": "res://scenes/president.tscn", "join_title": "Crownline table", "flag": "--president"},
 ]
 
 ## Message id blocks in `Proto`, by game id. New games take the next free one.
