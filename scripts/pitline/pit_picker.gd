@@ -15,9 +15,12 @@ var tier := 0
 var _task := -1
 var _job := {}
 
-func _init(p_tier: int, seed: int) -> void:
+## `after`: the board raced before this one, so the next is not the same
+## wood or the same layout (when one of the tries can avoid it).
+func _init(p_tier: int, seed: int, after: PitMaze = null) -> void:
 	tier = p_tier
-	_job = {"tier": p_tier, "seed": seed, "cancel": false, "mutex": Mutex.new(), "pick": null, "score": INF, "ok": false, "tried": 0, "log": []}
+	var avoid := {"theme": after.theme if after != null else "", "layout": after.layout if after != null else ""}
+	_job = {"tier": p_tier, "seed": seed, "avoid": avoid, "cancel": false, "mutex": Mutex.new(), "pick": null, "score": INF, "ok": false, "tried": 0, "log": []}
 	_task = WorkerThreadPool.add_task(PitPicker._work.bind(_job), false, "pitline maze")
 
 static func _work(job: Dictionary) -> void:
@@ -25,8 +28,19 @@ static func _work(job: Dictionary) -> void:
 	for i in range(TRIES):
 		if cancelled(job):
 			return
-		var id := PitMazes.fresh_id(int(job.tier), int(job.seed) + i * 7717)
+		var s := int(job.seed) + i * 7717
+		var avoid: Dictionary = job.avoid
+		var last_try := i == TRIES - 1
+		# The wood follows the seed: skip a repeat before building.
+		if not last_try and PitGen.THEMES[posmod(s, PitGen.THEMES.size())] == str(avoid.theme):
+			continue
+		var id := PitMazes.fresh_id(int(job.tier), s)
 		var m := PitMazes.build_fresh(id)
+		if not last_try and m.layout != "" and m.layout == str(avoid.layout):
+			mutex.lock()
+			job.log.append("%s skipped (%s again)" % [id, m.layout])
+			mutex.unlock()
+			continue
 		var j := PitGen.judge(m, job)
 		mutex.lock()
 		job.tried = i + 1

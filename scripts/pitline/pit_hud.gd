@@ -241,13 +241,20 @@ class HudCanvas extends Control:
 			PitServer.Phase.WARMUP:
 				_text(c + Vector2(-400, 0) * k, "WARM-UP  ·  roll around, the race starts in %d" % int(ceil(left)), 22 * k, UiTheme.ACCENT_2, null, HORIZONTAL_ALIGNMENT_CENTER, 800 * k)
 			PitServer.Phase.COUNTDOWN:
+				# One panel low on the screen, off the board's checkpoints:
+				# the maze and its hint on the left, the count on the right.
 				var n := int(ceil(left))
 				var f := left - floorf(left)
-				var sz := (96.0 + 50.0 * f) * k
-				_text(Vector2(c.x - 200 * k, size.y * 0.42), str(maxi(n, 1)), sz, UiTheme.ACCENT_2, UiTheme.display_font(), HORIZONTAL_ALIGNMENT_CENTER, 400 * k)
 				var m: PitMaze = g.get("maze")
-				_text(c + Vector2(-400, 0) * k, m.name.to_upper(), 22 * k, UiTheme.ACCENT_2, null, HORIZONTAL_ALIGNMENT_CENTER, 800 * k)
-				_text(c + Vector2(-400, 30) * k, m.blurb, 16 * k, UiTheme.TEXT, null, HORIZONTAL_ALIGNMENT_CENTER, 800 * k)
+				var w := minf(660.0 * k, size.x - 40.0 * k)
+				var h := 84.0 * k
+				var r := Rect2(Vector2((size.x - w) * 0.5, size.y - h - 44 * k), Vector2(w, h))
+				_panel(r)
+				var tw := w - 130 * k
+				_text(r.position + Vector2(20, 34) * k, m.name.to_upper(), 24 * k, UiTheme.ACCENT_2, UiTheme.display_font(), HORIZONTAL_ALIGNMENT_LEFT, tw)
+				_text(r.position + Vector2(20, 62) * k, m.blurb, 15 * k, UiTheme.TEXT, null, HORIZONTAL_ALIGNMENT_LEFT, tw)
+				var sz := (60.0 + 18.0 * f) * k
+				_text(Vector2(r.end.x - 120 * k, r.position.y + h * 0.5 + sz * 0.36), str(maxi(n, 1)), sz, UiTheme.ACCENT_2, UiTheme.display_font(), HORIZONTAL_ALIGNMENT_CENTER, 110 * k)
 			PitServer.Phase.RACE:
 				if left < 10.5 and left > 0.0:
 					# On a dark backing: red on a pale board was hard to read.
@@ -256,7 +263,8 @@ class HudCanvas extends Control:
 
 	func _bigs(k: float) -> void:
 		var t := hud.now()
-		var y := size.y * 0.36
+		# Above the board's middle, where the route runs least.
+		var y := maxf(size.y * 0.25, 190.0 * k)
 		for b: Array in lv.bigs:
 			var age := t - float(b[2])
 			var life := float(b[3])

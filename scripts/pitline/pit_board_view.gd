@@ -360,18 +360,41 @@ const TAG_BACK := PitSim.BALL_R * 0.6
 ## How much room a name takes on the board (x) and one line (z).
 const TAG_W := 0.036
 const TAG_H := 0.0125
+## Balls this close (m, each axis) are a pack under one tag.
+const PACK := 0.022
 
-## Rivals close together would print their names on top of each other:
-## each tag that would land on an earlier one moves up a line.
+## Rivals close together would print their names on top of each other
+## (a block of names at the start): a pack shows one tag, the first name
+## and how many more ("Dowel +2"); a tag that still lands on another
+## moves up a line.
 func _spread_tags() -> void:
-	var placed: Array[Vector3] = []
+	var leaders: Array = []  # [ghost, tag, extra]
 	var ids := _ghosts.keys()
 	ids.sort()
 	for id: int in ids:
 		var g: MeshInstance3D = _ghosts[id]
 		var tag := g.get_node_or_null("Tag") as Label3D
-		if tag == null or not g.visible:
+		if tag == null:
 			continue
+		tag.visible = false
+		if not g.visible:
+			continue
+		var joined := false
+		for l: Array in leaders:
+			var lg: MeshInstance3D = l[0]
+			if absf(g.position.x - lg.position.x) < PACK * tag_scale and absf(g.position.z - lg.position.z) < PACK * tag_scale:
+				l[2] = int(l[2]) + 1
+				joined = true
+				break
+		if not joined:
+			leaders.append([g, tag, 0])
+	var placed: Array[Vector3] = []
+	for l: Array in leaders:
+		var g: MeshInstance3D = l[0]
+		var tag: Label3D = l[1]
+		var who := str(tag.get_meta("who", ""))
+		tag.text = who if int(l[2]) == 0 else "%s +%d" % [who, int(l[2])]
+		tag.visible = true
 		var p := g.position + Vector3(0.0, TAG_UP, -TAG_BACK * tag_scale)
 		for _pass in range(placed.size()):
 			var moved := false
@@ -436,6 +459,7 @@ func _make_ghost(col: Color, who := "") -> MeshInstance3D:
 		var tag := Label3D.new()
 		tag.name = "Tag"
 		tag.text = who.left(12)
+		tag.set_meta("who", who.left(12))
 		# UiTheme's bold face, made here: this script stays free of the UI
 		# (headless tests load it without the autoloads).
 		var bold := FontVariation.new()

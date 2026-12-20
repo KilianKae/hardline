@@ -388,3 +388,37 @@ plus the human's PLAY click. The first race moment comes about 8 s after the cli
 - Does the easy → hard climb feel fair over a full match (`PitGen.BAND`)?
 - Does the ladder's step-up after one quick-match win feel right? (That's SkillLadder's shared
   rule.)
+
+## Round 3, part 2: audit 2 of main (5bad114, ranked 9th)
+
+- **Easy mazes looked alike.** Seeds 777 and 31337 both gave a mirrored "Cherry Switchback".
+  The seed does change the layout, but easy drew from only three layouts, and the wood is
+  `posmod(seed, 5)`, so 777 and 31337 both landed on cherry. Fixed in two ways:
+  - **More easy layouts.** Easy now draws from lanes ×2, columns ×2, garden and warren.
+    Spiral never passes the easy margin, so it stays out. `PitGen.VERSION` goes 1 → 2, because
+    the same seed now gives other rows. Easy over 40 seeds: 39/40 accepted, with columns 15,
+    garden 10, lanes 7 and warren 7. Before: lanes, columns and garden only. Novices finish
+    100 % of them, median 35 s.
+  - **No repeats round to round.** The next round's search skips seeds with the same wood
+    before building, and boards with the same layout before judging, except on its last try.
+  - LAN host and join, 4 rounds: Birch Switchback → Oak Whirl → Birch Garden → Oak Switchback,
+    4/4 geo match.
+  - The host's round line now names the board: "round 1 on g2-0-565456 (Birch Switchback)".
+- **The intro, the countdown digit and the rival tags printed over each other.** Fixed:
+  - The countdown is one panel low on the screen, off the board's play field: the maze name
+    and its hint on the left, the count (60-78 px, not 96-146) on the right.
+  - Callouts ("FIRST TO 2") sit higher, at 25 % of the height.
+  - A pack of rivals shows one tag, "Gimbal +2", instead of a block of names (`PACK`, 2.2 cm).
+  - See `test-output/r3/a2_1.png` and `a2_2.png`.
+- **A winner who leaves voided the round.** `_winner` pointed at a player who was gone, so the
+  log said "nobody finished". Now a finisher who leaves stays in that round's table as "Name
+  (left)" with their time and their win. Nobody inherits it, and a match is never won by
+  someone who is gone.
+  - Replay: a client won in 8.72 s and was killed 8 s later. The host logged "round 1 on …:
+    Winner wins in 8.72 s", and round 2 went on normally.
+- **Rounds are short** (easy about 10 s for the autopilot). The autopilot is the expert model.
+  The casual model takes 24 s on easy, 33 s on medium and 42 s on hard, so a first-to-3 match
+  for people runs about 2-3 minutes. I left it; the band is the knob (`PitGen.BAND`).
+
+Tests after all of this: `pitline_gen_test --seeds=16 --bots` on all tiers, plus sim and input:
+all passed.
