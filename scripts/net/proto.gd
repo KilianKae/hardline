@@ -6,7 +6,7 @@ extends RefCounted
 ## before the game sees it, and only accepts each kind from the side that
 ## may send it. Raise PROTOCOL for any layout or meaning change.
 
-const PROTOCOL := 16
+const PROTOCOL := 17
 
 # Client -> host
 const HELLO := 1     # [protocol:int, name:String]
@@ -316,6 +316,26 @@ const A_AIMING := 334  # [seat:int, angle:float, power:float, shell:int]  the ac
 const A_SHOT := 335    # [turn:int, record:Dictionary]  ArcSim.fire's record
 const A_RESULTS := 336 # [rows:Array]  [id, name, color, bot, wins, kills, damage] in final order
 
+# Swerveline trail steering (360-379; scripts/swerve/). A Swerveline host's
+# WELCOME state has game "swerve". The host steps every head and owns the
+# trails; clients send only their steering and predict their own head.
+# Client -> host
+## 60 Hz: the last few turn values (-1 left .. 1 right), oldest first, the last one is `seq`.
+const SW_INPUT := 360  # [seq:int, turns:PackedFloat32Array]
+const SW_LOOK := 361   # [color:int]  colour wish (-1 any), right after the welcome
+# Host -> client
+const SW_SETUP := 370  # [setup:Dictionary]  round, match, target, arena (SwerveArena.describe), hash, slots (slot -> id)
+const SW_FLOW := 371   # [phase:int, left:float]  SwerveServer.Phase and its seconds left
+## 30 Hz, unreliable; rows: SwerveServer.head_row [slot, pos, ang, speed, turn, width, flags, ack, fx]
+const SW_SNAP := 372   # [tick:int, rows:Array]
+## 30 Hz, reliable: only new trail points; pieces [slot, stroke, from, pts:PackedVector2Array, ticks:PackedInt32Array, width, closed]
+const SW_TRAIL := 373  # [tick:int, pieces:Array]
+## SwerveSim.Ev (crash: arg = what it hit, a slot, -2 wall, -3 obstacle, -4 left; orb take: arg = kind, last = orb id).
+const SW_EVENT := 374  # [kind:int, slot:int, arg:int, pos:Vector2, tick:int]
+const SW_ROSTER := 375 # [rows:Array]  [id, name, color, bot, score, wins, in_round, guest]
+const SW_ROUND := 376  # [rows:Array, winner:int, match_over:bool]  rows [id, round points, total, place]
+const SW_RESULTS := 377 # [rows:Array]  [id, name, color, bot, score, wins, crashes, champion] in final order
+
 const FROM_CLIENT := [HELLO, STATE, SHOT, THROW, BYE, PING, RELOAD, HIT,
 	VOTE, LOOK, EMOTE, R_STATE, R_GRAB, R_USE, R_HIT, R_VOTE, R_LOOK, R_HORN,
 	T_STATE, T_EVENT,
@@ -330,7 +350,8 @@ const FROM_CLIENT := [HELLO, STATE, SHOT, THROW, BYE, PING, RELOAD, HIT,
 	PR_PLAY, PR_GIVE, PR_LOOK, PR_READY, PR_TAUNT,
 	SU_INPUT, SU_LOOK,
 	G_SHOT, G_AIM, G_LOOK,
-	A_AIM, A_FIRE, A_LOOK]
+	A_AIM, A_FIRE, A_LOOK,
+	SW_INPUT, SW_LOOK]
 
 const SCHEMA := {
 	HELLO: [TYPE_INT, TYPE_STRING],
@@ -523,6 +544,16 @@ const SCHEMA := {
 	A_AIMING: [TYPE_INT, TYPE_FLOAT, TYPE_FLOAT, TYPE_INT],
 	A_SHOT: [TYPE_INT, TYPE_DICTIONARY],
 	A_RESULTS: [TYPE_ARRAY],
+	SW_INPUT: [TYPE_INT, TYPE_PACKED_FLOAT32_ARRAY],
+	SW_LOOK: [TYPE_INT],
+	SW_SETUP: [TYPE_DICTIONARY],
+	SW_FLOW: [TYPE_INT, TYPE_FLOAT],
+	SW_SNAP: [TYPE_INT, TYPE_ARRAY],
+	SW_TRAIL: [TYPE_INT, TYPE_ARRAY],
+	SW_EVENT: [TYPE_INT, TYPE_INT, TYPE_INT, TYPE_VECTOR2, TYPE_INT],
+	SW_ROSTER: [TYPE_ARRAY],
+	SW_ROUND: [TYPE_ARRAY, TYPE_INT, TYPE_BOOL],
+	SW_RESULTS: [TYPE_ARRAY],
 }
 
 ## Snapshot player row: [id, pos, aim, weapon, flags, hp, armor]

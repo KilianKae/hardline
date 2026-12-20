@@ -111,6 +111,11 @@ const LIST := [
 		"players": "2-8", "color": "#ffb35a", "menu": "res://scenes/artillery_menu.tscn",
 		"scene": "res://scenes/artillery.tscn", "join_title": "Arcline artillery", "flag": "--artillery",
 		"preview": "res://scripts/artillery/arc_preview.gd"},
+	{"id": "swerve", "title": "SWERVELINE", "blurb": "Steer a glowing line that never stops. Dodge every trail, slip through the gaps.",
+		"win": "A point for each rival out before you. First to the target wins.",
+		"players": "2-8", "color": "#3af0ff", "menu": "res://scenes/swerve_menu.tscn",
+		"scene": "res://scenes/swerve.tscn", "join_title": "Swerveline", "flag": "--swerve",
+		"preview": "res://scripts/swerve/swerve_preview.gd"},
 ]
 
 ## Message id blocks in `Proto`, by game id. New games take the next free one.
@@ -119,7 +124,7 @@ const RESERVED_IDS := {
 	"marble": "140-159", "keep": "160-179",
 	"stack": "180-199", "pull": "200-219", "dice": "220-239", "slap": "240-259",
 	"president": "260-279", "sumo": "280-299", "golf": "300-319", "artillery": "320-339",
-	"party": "340-359",
+	"party": "340-359", "swerve": "360-379",
 }
 
 ## The start screen, which is also the party view.

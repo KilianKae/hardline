@@ -18,7 +18,7 @@ so it plays solo too. Press PLAY and you are in a match within seconds.
 - **Feel:** screen shake, hit stop, recoil, confetti kills, punchy synthesized sound and music.
 - **A start screen and a party** (see [Start screen and party](#start-screen-and-party)): every
   game on one screen, and a Steam or LAN party that stays together from game to game.
-- **Thirteen more games** on the start screen, all on the same netcode (LAN beacons tell them apart):
+- **Fourteen more games** on the start screen, all on the same netcode (LAN beacons tell them apart):
   - **Skidline:** a top-down multiplayer kart racer (see [Skidline](#skidline-top-down-racing)).
   - **Tiltline:** a 3D arcade room of electromechanical steel-ball machines for up to 8 players
     (see [Tiltline](#tiltline-3d-arcade-machine)).
@@ -43,6 +43,8 @@ so it plays solo too. Press PLAY and you are in a match within seconds.
     [Puttline](#puttline-mini-golf-everyone-at-once)).
   - **Arcline:** turn-based artillery on destructible hills, against the wind (see
     [Arcline](#arcline-artillery-duel)).
+  - **Swerveline:** 2-8 glowing lines that never stop; dodge every trail, slip through the gaps
+    (see [Swerveline](#swerveline-trail-steering)).
 
 Play the exported build: `builds/macos/Hardline.app` (made with
 `$GODOT --headless --path . --export-release "macOS" builds/macos/Hardline.app`; presets for
@@ -677,6 +679,7 @@ everyone's Quick Play, and finds theirs.
 | 24940-24949 | Timberline |
 | 24950-24959 | Edgeline |
 | 24960-24979 | Teeterline |
+| 24980-24999 | Swerveline |
 | 25130-25139 | Puttline |
 | 25410-25459 | the party and the start screen (`party_test` 25410-25419, its demo 25430-25439, `start_screen_test` 25450-25459) |
 
@@ -1068,7 +1071,7 @@ drives the left motor and the right stick the right motor · Y camera · A start
   and star, sends them back (T_SCORE) and corrects a peer that disagrees.
 - A rod that moves faster than its motors allow is counted as `rejected`. Snapshots go out
   20 times a second.
-- Messages 100-114 are in `scripts/net/proto.gd` (PROTOCOL 16). The setup dictionary (T_SETUP,
+- Messages 100-114 are in `scripts/net/proto.gd` (PROTOCOL 17). The setup dictionary (T_SETUP,
   WELCOME) carries `gen` next to `seed`; no message layout changed. A jolt is a T_SCORE with
   event 5 (`EV_JOLT`), and its points field is the sender's id, negative for a kick to the left. A peer that gets no `gen`
   builds generator 1. A WELCOME with game `tilt`
@@ -1295,7 +1298,7 @@ A) starts the next round now on the host and hides the table on a guest.
 - The host also runs the round flow (warm-up, 3-2-1, race, results, next maze) and broadcasts
   ghost snapshots at 20 Hz.
 - Couch guests and bots are host-owned ids.
-- Messages 120-137 are in `scripts/net/proto.gd` (PROTOCOL 16). `setup` (in WELCOME and M_SETUP)
+- Messages 120-137 are in `scripts/net/proto.gd` (PROTOCOL 17). `setup` (in WELCOME and M_SETUP)
   is a Dictionary: maze, round, match, wins, jolts, and for fresh mazes rows and geo. A WELCOME with game `pitline`
   routes a joining peer to the Pitline scene. The LAN beacon advertises the mode as `pitline`, so
   each menu lists only its own games.
@@ -1395,7 +1398,7 @@ to the host's state, replays the inputs the host hasn't used yet, and smooths wh
 correction into the drawing. Other marbles are dead-reckoned to the present moment. When your
 predicted marble knocks one of them, the client kicks it right away (and sparks the knock) until a
 snapshot that includes the knock arrives, so a rival you hit flies at once. Couch guests
-are host-owned ids, like Skidline's. Messages 140-158 are in `scripts/net/proto.gd` (PROTOCOL 16).
+are host-owned ids, like Skidline's. Messages 140-158 are in `scripts/net/proto.gd` (PROTOCOL 17).
 A fresh course travels as its id (`g3.48213`: generator version 3, seed 48213) in MB_SETUP's
 dictionary, which also carries `gen` (the version) and `geo`, the host's geometry hash. The client
 builds the course from the id and logs `[marble] course ... geometry <hash>, host <hash>:
@@ -1506,7 +1509,7 @@ the warm-up, and Enter skips the results.
   and broadcasts a scoreboard.
 - Bots and couch guests are host-owned ids. A WELCOME with game `stack` routes a joining peer
   here. The LAN beacon advertises `stack`.
-- Messages 180-199 are in `scripts/net/proto.gd` (PROTOCOL 16).
+- Messages 180-199 are in `scripts/net/proto.gd` (PROTOCOL 17).
 
 Tests (keep to ports 24960-24979). Add `--fixed-fps 60 --frame-delay 0` to the headless runs
 to simulate as fast as the machine can (30 s of play in about 1.5 s, and deterministic):
@@ -1743,7 +1746,7 @@ menu's QUICK GAME starts Bluffline for the whole party and Cancel never ends the
 podium has a BACK TO THE PARTY button for the host (B / Backspace; LEAVE THE PARTY for members),
 which is also the pause menu's last item. Bots and
 pass-the-pad guests are host-owned ids. Messages 220-237 are in `scripts/net/proto.gd` (PROTOCOL
-16; no Bluffline layout changed since round 1). A WELCOME with game `dice` routes a joining peer to the Bluffline scene. The LAN beacon
+17; no Bluffline layout changed since round 1). A WELCOME with game `dice` routes a joining peer to the Bluffline scene. The LAN beacon
 advertises `dice`. Options are kept in `user://dice.cfg`.
 
 The start-screen card is `scripts/dice/dice_preview.gd`: three cups shake, a bid, LIAR!, the cups lift
@@ -1879,7 +1882,7 @@ Hidden stacks never leave the host: clients only receive card counts and the fac
 
 **Netcode:** the host runs `SlapServer` (a `RefCounted` with no nodes and no autoloads, so the tests
 drive it directly). It runs the lobby, deal, flips, slap decisions, cuts and results. Couch guests
-and bots are host-owned ids. Messages 240-259 are in `scripts/net/proto.gd` (PROTOCOL 16). A WELCOME
+and bots are host-owned ids. Messages 240-259 are in `scripts/net/proto.gd` (PROTOCOL 17). A WELCOME
 with game `slap` routes a joining peer to the Slapline scene, and the LAN beacon says `slap` so
 each menu lists only its own tables. Options and your record are in `user://slap.cfg`.
 
@@ -1963,7 +1966,7 @@ trick climbing between a President and a Scum) or with `--president`; it plays i
   and a public table state: counts, the pile, ranks, the timer. Moves carry the move number, so
   stale or forged plays are refused and the client is resynced. A leaver's seat goes to a bot, and
   a joiner mid-match takes a bot's seat. Messages 260-276 are in `scripts/net/proto.gd` (PROTOCOL
-  16). A WELCOME with game `president` routes a joining peer here, and LAN beacons say `president`.
+  17). A WELCOME with game `president` routes a joining peer here, and LAN beacons say `president`.
 
 Sounds and music come from `python3 tools/gen_president_audio.py` (`assets/sfx/pres_*.wav`,
 `assets/music/pres_loop.wav`, `pres_menu_loop.wav`).
@@ -2325,3 +2328,106 @@ and results, for tuning impacts). Combine them with `--host`, `--join`, `--bot`,
 `--name`, `--net-sim` and `--screenshot` as for Hardline. `--quit-after` prints `[arc-summary]`
 (turns, shots, blasts, resyncs, dropped) and, on the host, `[arc-host-summary]` (rounds, shots,
 kills, falls, sunk, timeouts, rejected messages).
+
+## Swerveline (trail steering)
+
+A trail-steering party game for 2-8 heads: solo against bots, 2-4 on one couch (key pairs and
+pads) or over LAN/direct IP and Steam. Open it from its card on the start screen (or `--swerve`).
+Its menu has QUICK GAME, CUSTOM GAME, COUCH, JOIN GAME and HOW TO PLAY pages over a live bot
+round, and a way back (**◂ ALL GAMES**, or **◂ BACK TO THE PARTY** in a party, where QUICK GAME
+becomes **START FOR THE PARTY**).
+
+- **The line:** every head always moves forward and only turns left or right, leaving a solid
+  glowing trail. Touch any trail (your own too, except the bit just behind your head), an
+  obstacle or the wall and you're out for the round. Every 150-330 units of trail a short gap
+  opens in it (about 27 units): anyone can slip through.
+- **Points:** one for every rival who goes out before you (the last head standing gets one for
+  each rival). Heads out on the same tick share a place and nobody scores off them; a head-on
+  meeting between the last two is a draw. First to the target (5, 10 or 15 per rival, so 30 for
+  four players at the standard length) with a 2-point lead wins the match; a podium follows,
+  then a rematch.
+- **Arenas:** a new one every round from 5 shapes (box, oval, stadium, hex, octagon), 8 obstacle
+  layouts (pillars, posts, bars, a pinwheel) and 6 neon themes, sized for the number of heads.
+  Start spots lie evenly along the curve that keeps the same distance from the wall, all heading
+  the same way round; each spot's heading is tuned so its run ahead matches the others. The
+  host redraws an arena until every spot has the same room round it, a similar straight run and
+  similar open floor, and no head starts on another's line (`SwerveArena.fair`). Players get new
+  spots each round.
+- **Orbs:** green ones help you: SPEED UP, SLOW DOWN (tight turns), THIN TRAIL, GHOST (through
+  trails, leaving none; it never ends inside a trail) and WRAP WALLS (out one side, in the
+  other). Red ones hit everyone else: RIVALS FAST, RIVALS FAT (thick trails) and RIVALS REVERSED
+  (their left is right). White WIPE clears every trail (never in a round's first 8 s). Each orb
+  carries an icon and its name on a plate.
+- **Tension:** after 26 s the pace rises slowly, and when two are left (from three or more) a
+  DUEL starts: the screen's edge pulses and the pace climbs faster until someone cracks. Close
+  shaves call CLOSE! and threading a gap calls THREADED IT!. The final crash of every round
+  replays zoomed in and slowed down (Enter skips it on the host).
+- **You:** your head is called YOU everywhere. Before GO an arrow marks your start and heading
+  on a YOU plate. A crash, an orb taken against you, a point and the round's result are called
+  out on solid plates: YOU WIN THE ROUND! / YOU WIN THE MATCH! with confetti, or how close you
+  came (your place and points, or how many points short). While you steer, callouts stay in a
+  strip at the top, so they never cover the trails. The first arena theme is random per launch.
+- **Quick play** (QUICK GAME) joins a Swerveline game on your network with room, otherwise it
+  starts one against 3 bots at 5 per rival, following the shared `SkillLadder` (easy, normal,
+  hard: win a match to step up). Custom games keep the bots, skill and length you pick.
+- **Bots** (0-7, three skills) try steering plans every beat on the host's grid: hold a turn,
+  then another, scored by how far each gets, the room left at its end, orbs on the way and (hard)
+  a cut across a rival's line well ahead of it. Easy bots look 0.55 s ahead, think 4 times a
+  second and drift. Normal ones look 0.85 s ahead with two-step plans. Hard ones look 1.3 s
+  ahead, think 12 times a second, and count the road just ahead of every rival as trail already.
+- **Couch:** 2-4 players on one machine: A / D, ← / →, J / L and keypad 4 / 6 (or , / .), and
+  each pad (left stick, d-pad, LB / RB or LT / RT). Bots from CUSTOM GAME fill in; friends on
+  the network can still join.
+
+**Controls:** A/D or ←/→ (alone, every key pair and pad steers) · a pad's left stick (full turn
+at 70%), d-pad, LB/RB or LT/RT · Esc or Start pause (resume, invite Steam friends, music, leave)
+· Enter, Space or pad A skip the replay and the podium on the host.
+
+**Netcode:** the host is authoritative and runs `SwerveSim` (a `RefCounted` sim on an occupancy
+grid of 1.5-unit cells; every head moves and is checked before any stamps its trail, so meetings
+are fair). Clients send only their steering (SW_INPUT: a numbered turn with the last 4 turns
+again, unreliable, every physics tick). The host uses one input per tick, holds the last one
+when none arrives, and acks the last used in every snapshot. SW_SNAP (every 2 ticks) carries
+each head's position, angle, speed, turn, width, flags and effects. Trails go out incrementally
+in SW_TRAIL (every 2 ticks, only points not sent yet, per stroke; a stroke ends at each gap).
+Every client builds a mirror grid from those pieces, which the view draws and the replay reads.
+A client predicts its own head from its inputs and replays the unacked ones on each snapshot;
+others are drawn from snapshots, extrapolated for at most 0.12 s. SW_EVENT carries crashes, orbs,
+wipes, duels and callouts; SW_SETUP the arena description (the client rebuilds it and checks its
+geometry hash); SW_ROUND and SW_RESULTS the scores. A player who joins mid-round watches until
+the next one; a leaver's head stops where it is. Messages 360-377 are in `scripts/net/proto.gd`
+(PROTOCOL 17). A WELCOME with game `swerve` routes a joining peer to the Swerveline scene, and LAN
+beacons say `swerve`.
+
+Sounds and music come from `python3 tools/gen_swerve_audio.py` (`assets/sfx/sw_*.wav`,
+`assets/music/sw_loop.wav`, `sw_menu_loop.wav`). The playtest log is
+`docs/playtest/swerveline.md`.
+
+Tests (keep to ports 24980-24999):
+
+```sh
+$GODOT --headless --path . -s res://tests/swerve_sim_test.gd    # arenas fair for 2-8, walls, trails, gaps, every orb, scoring, mirror = host, bots easy < normal < hard
+$GODOT --headless --path . -s res://tests/swerve_human_test.gd -- --rounds=16   # human models (novice/casual/expert, keys and pad) vs each bot skill; start-spot fairness (about 4 min)
+$GODOT --headless --path . -s res://tests/party_test.gd -- --party-games=swerve --party-clients=1 --port=24990 --discovery-port=24999
+$GODOT --headless --path . -s res://tests/menu_fit_test.gd -- --fit-games=swerve
+$GODOT --headless --path . -- --swerve --host --bot --swerve-bots=3 --port=24980 --quit-after=60
+$GODOT --headless --path . -- --swerve --host --swerve-bots=1 --swerve-warmup=6 --port=24984 --discovery-port=24998 --quit-after=120 &
+$GODOT --headless --path . -- --swerve --join=127.0.0.1 --port=24984 --bot --name=Alice --net-sim=150,30,3 --quit-after=50   # leaves mid-match
+$GODOT --headless --path . -- --swerve --join=127.0.0.1 --port=24984 --bot --name=Bob --net-sim=150,30,3 --quit-after=60    # start at ~55 s: joins late, watches, then plays
+$GODOT --path . --resolution 1600x900 -- --swerve --host --swerve-human=casual:keys --swerve-bots=3 --swerve-skill=0 --swerve-target=2 --port=24982 --swerve-shots=test-output/sw --screenshot=test-output/sw.png --screenshot-times=3,8,15 --quit-after=110
+```
+
+Swerveline switches: `--swerve` (open Swerveline; add `--menu-page=home|custom|couch|join|howto`
+for one of its pages), `--swerve-bots=<0..7>` (automated runs default to none: a lone host gets
+one), `--swerve-skill=<0..2>`, `--swerve-target=<1..30>` (points per rival; menus offer 5, 10,
+15), `--swerve-seed=<n>` (first arena), `--swerve-warmup=<sec>`, `--swerve-no-orbs`,
+`--swerve-quick` (host as QUICK GAME does), `--swerve-human=<novice|casual|expert>[:keys|pad]`
+(a human model steers the local player through real key or virtual pad events),
+`--swerve-shots=<prefix>` (frames at the first crash, the duel, the replay and the podium), with
+`--couch=keys_a,keys_b,pad:0,...` for couch seats. Combine them with `--host`, `--join`, `--bot`
+(a hard-bot autopilot), `--port`, `--name`, `--net-sim` and `--screenshot` as for Hardline.
+`--quit-after` prints `[swerve-summary]` (snapshots, trail pieces and points, events, crashes,
+replays, prediction corrections and error, arena hash checks, first crash, dropped) and, on the
+host, `[swerve-host-summary]` (rounds, matches, average round, first crash, orbs, wipes, duels,
+squeezes, near misses, inputs, starved and rejected inputs, arena generation time) and
+`[swerve-standings]`.
