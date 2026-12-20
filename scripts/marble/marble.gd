@@ -89,6 +89,7 @@ func _ready() -> void:
 	hud.race = self
 	add_child(hud)
 	_build_views()
+	_check_geometry()
 	_music_i = randi() % MUSIC.size()
 	_play_music()
 	Input.mouse_mode = Input.MOUSE_MODE_HIDDEN
@@ -511,6 +512,7 @@ func _on_welcome(state: Dictionary) -> void:
 	var cid := str(setup.get("course", course_id))
 	if cid != course_id:
 		_build_world(cid)
+	_check_geometry()
 	for row: Array in state.get("roster", []):
 		var id := int(row[0])
 		roster[id] = {"name": str(row[1]), "color": int(row[2]), "pattern": int(row[3]), "bot": bool(row[4]), "points": int(row[6])}
@@ -614,6 +616,7 @@ func _on_flow(p: int, left: float) -> void:
 func _on_setup(s: Dictionary) -> void:
 	setup = s
 	change_course(str(s.get("course", course_id)))
+	_check_geometry()
 	view.mark_passed(0)
 	for lv: MarbleLocal in locals:
 		lv.reset_course()
@@ -637,6 +640,18 @@ func _on_setup(s: Dictionary) -> void:
 	_music_i = (_music_i + 1) % MUSIC.size()
 	_play_music()
 
+## A client: did we build the host's course? (the same id must give the
+## same geometry; a mismatch means a different generator build).
+func _check_geometry() -> void:
+	if server != null or not setup.has("geo"):
+		return
+	var mine := course.geometry_hash()
+	var theirs := str(setup.geo)
+	print("[marble] course %s geometry %s, host %s: %s" % [course_id, mine, theirs, "match" if mine == theirs else "MISMATCH"])
+	if mine != theirs:
+		push_warning("Dropline: course %s differs from the host's (generator %s here, %s there)" % [course_id, CourseGen.VERSION, setup.get("gen", "?")])
+		hud.feed("This course differs from the host's: update the game", Color("#ff6f61"))
+
 func _on_finish(id: int, place: int, time: float) -> void:
 	_finishes_seen += 1
 	var name_s := str(roster.get(id, {}).get("name", "?"))
@@ -650,7 +665,8 @@ func _on_finish(id: int, place: int, time: float) -> void:
 	lv.cp = course.gate_count()
 	Audio.flat("marble_finish" if place <= 3 else "race_finish_lose", -2.0)
 	hud.big_for(lv, "%s PLACE!" % MarbleHud.ordinal(place).to_upper(), UiTheme.ACCENT_2, 2.2)
-	if lv.slot == 0 and MarbleConfig.submit_time(course_id, time):
+	# Personal bests on the classic courses only (a fresh course is raced once).
+	if lv.slot == 0 and CourseDefs.is_classic(course_id) and MarbleConfig.submit_time(course_id, time):
 		hud.big_for(lv, "NEW BEST %s" % MarbleHud.clock(time), Color("#5ee06a"), 2.2)
 
 func _on_results(rows: Array, standings: Array, final: bool) -> void:

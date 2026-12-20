@@ -243,7 +243,7 @@ func _stepper(opts: Array, current: int, on_change: Callable) -> Stepper:
 # --- Pages ---------------------------------------------------------------------------------
 
 func _build_home() -> Control:
-	var f := _page_frame("ROLL OUT", "QUICK RACE joins a marble race on your network, or starts your own at once with bots in every empty seat. A match is %d short courses; points carry from one to the next." % MarbleConfig.courses)
+	var f := _page_frame("ROLL OUT", "QUICK RACE joins a marble race on your network, or starts your own at once with bots in every empty seat. A match is %d short courses; points carry from one to the next. Fresh courses are new every race, so nobody knows them by heart." % MarbleConfig.courses)
 	var v: VBoxContainer = f[1]
 	var bot_opts: Array = [MarbleConfig.bots_text(-1)]
 	for n in range(8):
@@ -253,7 +253,13 @@ func _build_home() -> Control:
 		Settings.bot_skill = i
 		Settings.save())))
 	v.add_child(_row("Courses", _stepper(["3 courses", "4 courses"], MarbleConfig.courses - 3, func(i: int) -> void: MarbleConfig.courses = i + 3)))
-	v.add_child(UiTheme.section("THE COURSES"))
+	v.add_child(_row("Tracks", _stepper(["Fresh every race", "Classic four"], 0 if MarbleConfig.fresh else 1, func(i: int) -> void:
+		MarbleConfig.fresh = i == 0
+		MarbleConfig.save())))
+	var fresh_l := UiTheme.label("Fresh: a new course every race in one of six themes (meadow terraces, copper machinery, glacier ice, dusk planks, canyon jumps, lagoon boardwalks), with a checkpoint before every hard bit.", 14, UiTheme.MUTED)
+	fresh_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(fresh_l)
+	v.add_child(UiTheme.section("THE CLASSIC COURSES"))
 	for id: String in CourseDefs.ids():
 		var d: Dictionary = CourseDefs.DEFS[id]
 		var h := HBoxContainer.new()
@@ -353,7 +359,8 @@ func _build_howto() -> Control:
 	for line in [
 		"Push your marble with W A S D, the arrows or the left stick. You push, you don't steer: it keeps rolling, so lean against it early to slow down for planks and corners.",
 		"Slopes speed you up. Banked chutes pull you to the middle, but a fast marble can ride over the rim.",
-		"There are no rails. Roll off an edge and you respawn at the last checkpoint after a moment.",
+		"There are no rails. Roll off an edge and you respawn at the last checkpoint after a moment. A checkpoint arch stands just before every hard bit.",
+		"Every race is a new course (or pick the classic four under Tracks). The countdown names what's on it: planks, sweepers, post forests, ice, jumps.",
 		"Marbles knock each other with real momentum: hit a rival hard from the side and they go over the edge.",
 		"Sweeper arms turn on some platforms: wait for the gap or get shoved. Ice is slick: pushing barely changes your line there.",
 		"Each course pays 10-8-6-5-4-3-2-1 points by place (half if you don't finish). The most points after the last course wins the match.",

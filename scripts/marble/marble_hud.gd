@@ -174,7 +174,15 @@ class Pane extends Control:
 				_big_text(str(n), centre, 120.0 * (1.0 + k * 0.25), UiTheme.TEXT, 1.0)
 			else:
 				_big_text("GET READY", centre, 52.0, UiTheme.ACCENT_2, 1.0)
-			_big_text(course.name.to_upper(), centre + Vector2(0, 80), 26.0, UiTheme.TEXT, 0.9)
+			# The course and what lies ahead (a fresh course is new to
+			# everyone), above the number: below it sit the marbles' tags.
+			# A quarter of a split screen has no room: the overlay shows it
+			# once, on the seam.
+			if sz.y >= 600.0:
+				var top := maxf(110.0, centre.y - 120.0)
+				_big_text(course.name.to_upper(), Vector2(centre.x, top - 26.0), 26.0, UiTheme.TEXT, 0.9)
+				if course.blurb != "":
+					_big_text(course.blurb, Vector2(centre.x, top + 4.0), 18.0, UiTheme.TEXT, 0.9)
 		elif t - hud._go_at < GO_TIME:
 			var k := (t - hud._go_at) / GO_TIME
 			_big_text("GO!", centre, 110.0 * (1.0 + k * 0.4), Color("#5ee06a"), 1.0 - k)
@@ -242,6 +250,16 @@ class Overlay extends Control:
 			draw_string_outline(bold, Vector2(22, y), str(f[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, 4, Color(0, 0, 0, 0.6 * a))
 			draw_string(bold, Vector2(22, y), str(f[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(f[1], a))
 			y -= 24.0
+		# Three or four on split screen: the course and what's on it, once,
+		# on the seam between the top and bottom quarters.
+		if r.phase == MarbleServer.Phase.COUNTDOWN and r.call("is_split") and (r.get("locals") as Array).size() >= 3 and r.course != null:
+			var line := (r.course as MarbleCourse).name.to_upper()
+			if (r.course as MarbleCourse).blurb != "":
+				line += "  ·  " + (r.course as MarbleCourse).blurb
+			var lw := bold.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
+			var box := Rect2(sz.x * 0.5 - lw * 0.5 - 18.0, sz.y * 0.5 - 20.0, lw + 36.0, 40.0)
+			draw_style_box(UiTheme.box(UiTheme.HUD_PANEL, UiTheme.HUD_EDGE, 10, 1), box)
+			draw_string(bold, Vector2(box.position.x + 18.0, sz.y * 0.5 + 6.0), line, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, UiTheme.TEXT)
 		if not hud._results.is_empty() and r.phase == MarbleServer.Phase.RESULTS:
 			_draw_results(sz)
 		elif not r.call("is_split"):
