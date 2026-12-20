@@ -28,6 +28,11 @@ var _waiting := false
 ## doesn't flip the choice every tick and pin the marble behind it).
 var _pass := [-1, 0.0]
 
+## The bots' skill for a pick: 0-2 as picked, or -1 to follow SkillLadder's
+## quick-play level for `ladder_id` (MarbleConfig.bot_level uses it).
+static func pick_level(pick: int, ladder_id: String) -> int:
+	return SkillLadder.quick_skill(ladder_id) if pick < 0 else clampi(pick, 0, 2)
+
 func _init(p_skill := 1, seed := 0) -> void:
 	skill = clampi(p_skill, 0, 2)
 	_rng.seed = seed if seed != 0 else randi()

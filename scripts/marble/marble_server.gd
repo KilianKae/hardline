@@ -22,7 +22,9 @@ enum Phase { WARMUP, COUNTDOWN, RACING, RESULTS }
 const P := preload("res://scripts/marble/marble_physics.gd")
 const POINTS := RaceServer.POINTS
 const WARMUP_TIME := 12.0
-const WARMUP_SOLO := 2.5
+## Alone with bots: a short look at the pad, then the countdown (which
+## names the course). Time to first shove from QUICK RACE: about 7 s.
+const WARMUP_SOLO := 1.5
 const JOIN_EXTEND := 8.0
 const COUNTDOWN_TIME := 3.5
 ## After the winner: the rest get this long to come home.
@@ -168,7 +170,7 @@ func _join(id: int, pname: String, bot: bool, guest := false) -> Rec:
 		rec.pattern = MarbleConfig.pattern
 	elif bot:
 		rec.pattern = _rng.randi() % MarbleConfig.PATTERNS.size()
-		rec.brain = MarbleBot.new(Settings.bot_skill, _rng.randi())
+		rec.brain = MarbleBot.new(MarbleConfig.bot_level(), _rng.randi())
 	_assign_color(rec)
 	# Warm-up: everyone rolls at once. Mid-race arrivals watch until the next course.
 	rec.in_race = phase == Phase.WARMUP
@@ -610,6 +612,16 @@ func _next_course() -> void:
 		# A new match: fresh courses again.
 		if CourseGen.is_generated(str(match_ids[0])):
 			match_ids = CourseDefs.match_courses(rounds, true)
+		# And the bots' level as it stands now (a quick match won steps the
+		# ladder up between matches).
+		var level := MarbleConfig.bot_level()
+		var swapped := 0
+		for r: Rec in players.values():
+			if r.bot and r.brain != null and r.brain.skill != level:
+				r.brain = MarbleBot.new(level, _rng.randi())
+				swapped += 1
+		if swapped > 0:
+			print("[marble-host] new match: %d bots now at skill %d" % [swapped, level])
 	else:
 		round += 1
 	_change_course(str(match_ids[(round - 1) % match_ids.size()]))

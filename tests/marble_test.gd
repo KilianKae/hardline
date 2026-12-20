@@ -17,6 +17,7 @@ func _init() -> void:
 	_verbose = "--verbose" in OS.get_cmdline_user_args()
 	_courses()
 	_generated()
+	_ladder()
 	_rest_and_slopes()
 	_inertia_and_cap()
 	_fall_and_respawn()
@@ -148,6 +149,21 @@ func _generated() -> void:
 		_check(field.finished == 8 and field.last < c.par * 2.5, "%s (%s): 8 normal bots finish inside the time limit (first %.1f, last %.1f of %.0f s, %d falls)" % [id, c.name, field.time, field.last, c.par * 2.5, field.falls])
 
 ## A marble dropped here comes to rest on the course (does not fall).
+## Quick races follow SkillLadder: easy first, a win steps up, a pick stays.
+## (MarbleConfig needs the Settings autoload, so this checks the rule it uses.)
+func _ladder() -> void:
+	SkillLadder.reset_for_tests()
+	const ID := "marble"
+	_check(MarbleBot.pick_level(-1, ID) == 0, "a newcomer's quick race is against easy bots")
+	SkillLadder.report(ID, true)
+	_check(MarbleBot.pick_level(-1, ID) == 1, "a quick match won steps the bots up")
+	SkillLadder.report(ID, false)
+	SkillLadder.report(ID, false)
+	_check(MarbleBot.pick_level(-1, ID) == 0, "two lost step them back down")
+	SkillLadder.report(ID, true)
+	_check(MarbleBot.pick_level(2, ID) == 2 and MarbleBot.pick_level(0, ID) == 0, "a picked skill stays put")
+	SkillLadder.reset_for_tests()
+
 func _settles(c: MarbleCourse, at: Vector3) -> bool:
 	var st := P.MarbleState.new()
 	P.place(st, c, at, 0)

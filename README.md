@@ -1225,7 +1225,10 @@ time.
   courses, and the grid for each course is reversed by points. The menu keeps your best time on
   each classic course and your match wins (`user://dropline_records.cfg`). A new match brings
   new fresh courses.
-- **Bots** fill every empty seat by default, or pick 0-7, at three skills. They read the course
+- **Bots** fill every empty seat by default, or pick 0-7. Their skill **adapts** by default:
+  a newcomer's first QUICK RACE is against easy bots, each quick match won against bots alone
+  steps them up (to hard), and two lost in a row step them down (`SkillLadder`). The level shows
+  under the QUICK RACE button. Or pick Easy, Normal or Hard, which stays put. They read the course
   ahead, slow down for planks, ice and bends, carry speed into jumps, steer round posts, time
   their run past the sweeper arms (they play each choice ahead with the physics) and shoulder
   rivals.
@@ -1275,7 +1278,8 @@ $GODOT --path . --resolution 1600x900 -- --marble --menu-page=home|join|couch|ma
 Marble switches: `--marble` (open Dropline), `--course=meadow|copper|glacier|dusk|g1.<seed>`
 (the first course; a classic name means a classic match), `--marble-tracks=fresh|classic`,
 `--marble-seed=<n>` (the match's first generated seed), `--marble-courses=3|4`, `--marble-bots=<-1..7>` (-1 fills every seat; automated runs have
-none unless asked), `--pattern=<0..3>`, `--warmup=<sec>`. Combine them with `--host`, `--join`,
+none unless asked), `--marble-skill=adapt|0|1|2` (automated runs otherwise use `--bot-skill`),
+`--pattern=<0..3>`, `--warmup=<sec>`. Combine them with `--host`, `--join`,
 `--bot`, `--port`, `--bot-skill`, `--couch`, `--net-sim` and `--screenshot` as for Hardline.
 `--quit-after` prints `[marble-summary]` (snapshots, corrections, average and worst prediction
 error, dropped), `[marble-host-summary]` (courses, finishes, falls, knocks, starved and skipped
