@@ -62,8 +62,13 @@ func _ready() -> void:
 	if Settings.menu_notice != "":
 		_set_status(Settings.menu_notice, UiTheme.ACCENT)
 		Settings.menu_notice = ""
-	_open_page("home")
-	_play.grab_focus.call_deferred()
+	# --menu-page=<home|custom|couch|join|howto> opens that page.
+	var start := Settings.menu_page if _pages.has(Settings.menu_page) else "home"
+	_open_page(start)
+	if start == "home":
+		_play.grab_focus.call_deferred()
+	else:
+		_open_page.call_deferred(start, true)
 	if Settings.auto_host:
 		Settings.auto_host = false
 		_host.call_deferred(PitConfig.couch)

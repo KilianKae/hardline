@@ -37,6 +37,13 @@ var cp_flash := 0.0
 var fall_flash := 0.0
 var finish_text := ""
 var new_best := false
+## Race place (1 = in front) as the HUD shows it, and the place it is
+## turning into (held PLACE_HOLD before it counts, so two balls side by
+## side don't flicker).
+var place := 0
+var place_next := 0
+var place_since := 0.0
+var place_said := -10.0
 
 func _init(p_slot := 0, p_device := "") -> void:
 	slot = p_slot

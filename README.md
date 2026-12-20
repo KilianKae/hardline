@@ -1040,8 +1040,10 @@ ward `saves` and each remote seat's grace).
 
 A third game in the project, in 3D: a wooden labyrinth board with two brass knobs and a steel ball,
 made into an arcade race for 2-4 players (up to 8 online) plus optional bots. Everyone plays the
-same maze on their own board at the same time. Opponents show as translucent ghost balls and on a
-progress bar. Pass the numbered checkpoints in order and sink the ball in the brass cup. A fall
+same maze on their own board at the same time. Opponents roll on your board as coloured balls
+with their names over them. The HUD shows your place (1st, 2nd…) and a progress bar for each
+player. Each checkpoint gives a split time ("+0.8 s · AMY WAS FIRST"), and a callout comes when
+the lead changes. Pass the numbered checkpoints in order and sink the ball in the brass cup. A fall
 puts you back at your last checkpoint after about two seconds. A ring on the board marks the
 checkpoint (then the cup) to make for next. The first player in the cup wins the round, and the
 first to 3 round wins takes the match. Everyone gets to finish: the 10 s grace for the rest starts
@@ -1138,7 +1140,7 @@ $GODOT --path . -s res://tests/pitline_look.gd -- --maze=whirlpool --cam=close -
 
 Pitline switches: `--pitline` (open Pitline), `--pit-bots=<0..7>` (automated runs default to 0),
 `--pit-skill=<0..2>`, `--pit-maze=fresh|maple_run|switchback|whirlpool` (fresh is the default;
-a classic id starts the classic cycle there), `--pit-seed=<n>` (the first fresh maze), `--pit-wins=<1..9>`,
+a classic id starts the classic cycle there), `--pit-seed=<n>` (the first fresh maze), `--menu-page=home|custom|couch|join|howto`, `--pit-wins=<1..9>`,
 `--pit-no-jolts`, `--pit-couch=<dev>,<dev>[,…]` (`keys_a`, `keys_b`, `pad:<n>`), `--pit-warmup=<s>`.
 With `--bot`, the local balls drive themselves. `--quit-after` prints `[pit-summary]` (snapshots,
 ghosts, checkpoints and finishes seen, and on a client `geo_ok` / `geo_bad`: fresh mazes whose

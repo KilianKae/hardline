@@ -9,6 +9,8 @@ extends Node3D
 
 const MENU := "res://scenes/pitline_menu.tscn"
 const STATE_INTERVAL := 0.05
+const PLACE_HOLD := 0.6
+const PLACE_GAP := 3.0
 const BOARD_SPACING := 0.75
 const SNAP_DELAY := 0.1
 
@@ -31,6 +33,8 @@ var hud: PitHud
 var _stage: Node3D
 var _state_in := 0.0
 var _seq := 0
+## cp -> {id: race time}: who reached each checkpoint when (this round).
+var _splits := {}
 var _panes: Array = []
 var _roll_players: Array[AudioStreamPlayer] = []
 var _clock_offset := 0.0
@@ -426,6 +430,7 @@ func _enter_phase(p: int) -> void:
 					s.practice()
 		PitServer.Phase.COUNTDOWN:
 			results.clear()
+			_splits.clear()
 			_beeped = -1
 			for s: PitSim in all_sims():
 				s.reset()
@@ -457,23 +462,25 @@ func _process(delta: float) -> void:
 			_beeped = n
 			Audio.flat("countdown", -5.0)
 	var t := Net.now()
+	_track_places()
 	for lv in locals:
 		lv.view.sync(lv.sim, delta, _rivals_for(lv.id, t))
 		lv.cp_flash = maxf(0.0, lv.cp_flash - delta * 1.5)
 		lv.fall_flash = maxf(0.0, lv.fall_flash - delta * 1.5)
 	_roll_audio()
 
-## Rows for a board's ghosts: every other player (local ones exactly, the
-## rest from snapshots, interpolated SNAP_DELAY behind).
+## Rows for a board's rivals: every other player (local ones exactly, the
+## rest from snapshots, interpolated SNAP_DELAY behind):
+## [id, pos, state, color, y, name].
 func _rivals_for(me: int, t: float) -> Array:
 	var rows: Array = []
 	for lv in locals:
 		if lv.id != me:
-			rows.append([lv.id, lv.sim.pos, int(lv.sim.state), color_of(lv.id), lv.sim.y])
+			rows.append([lv.id, lv.sim.pos, int(lv.sim.state), color_of(lv.id), lv.sim.y, name_of(lv.id)])
 	for id: int in bots:
 		if id != me:
 			var s: PitSim = (bots[id] as PitBot).sim
-			rows.append([id, s.pos, int(s.state), color_of(id), s.y])
+			rows.append([id, s.pos, int(s.state), color_of(id), s.y, name_of(id)])
 	for id: int in ghosts:
 		if id == me or is_local(id) or bots.has(id):
 			continue
@@ -481,8 +488,77 @@ func _rivals_for(me: int, t: float) -> Array:
 		var k := clampf((t - SNAP_DELAY - float(g.t0)) / maxf(0.001, float(g.t1) - float(g.t0)), 0.0, 1.2)
 		var p: Vector2 = (g.prev as Vector2).lerp(g.pos, k)
 		var y := PitSim.BALL_R if int(g.state) != PitSim.State.SINK else -0.004
-		rows.append([id, p, int(g.state), color_of(id), y])
+		rows.append([id, p, int(g.state), color_of(id), y, name_of(id)])
 	return rows
+
+## Race places: who is in front is held PLACE_HOLD before the HUD shows
+## it, and taking or losing the lead gets a callout (not more often than
+## every PLACE_GAP).
+func _track_places() -> void:
+	if phase != PitServer.Phase.RACE or roster.size() < 2:
+		for lv in locals:
+			lv.place = 0
+			lv.place_next = 0
+		return
+	var order: Array = standings()
+	var t := hud.now()
+	for lv in locals:
+		var now_place := 0
+		for i in range(order.size()):
+			if int(order[i][0]) == lv.id:
+				now_place = i + 1
+		if lv.sim.state == PitSim.State.DONE:
+			lv.place = now_place
+			continue
+		if now_place != lv.place_next:
+			lv.place_next = now_place
+			lv.place_since = t
+		if lv.place_next == lv.place or t - lv.place_since < PLACE_HOLD:
+			continue
+		var was := lv.place
+		lv.place = lv.place_next
+		if was == 0 or t - lv.place_said < PLACE_GAP:
+			continue
+		if lv.place == 1:
+			lv.place_said = t
+			hud.big_for(lv, "YOU TAKE THE LEAD", UiTheme.ACCENT_2, 1.2)
+		elif was == 1:
+			lv.place_said = t
+			var lead := int(order[0][0])
+			hud.big_for(lv, "%s TAKES THE LEAD" % name_of(lead).to_upper(), color_of(lead), 1.2)
+
+## The time `id` reached checkpoint `cp`, splits against the others: the
+## board's local players see how far ahead or behind they are, like a
+## split time in a real race.
+func _split(id: int, cp: int, t: float) -> void:
+	if not _splits.has(cp):
+		_splits[cp] = {}
+	var at: Dictionary = _splits[cp]
+	var first_id := 0
+	var first_t := INF
+	for other: int in at:
+		if other != id and float(at[other]) < first_t:
+			first_t = float(at[other])
+			first_id = other
+	at[id] = t
+	var lv := local_by_id(id)
+	if lv != null:
+		if first_id == 0:
+			if roster.size() > 1:
+				hud.big_for(lv, "FIRST TO %d" % (cp + 1), UiTheme.ACCENT_2, 1.1)
+		else:
+			hud.big_for(lv, "+%.1f s  ·  %s WAS FIRST" % [t - first_t, name_of(first_id).to_upper()], UiTheme.ACCENT, 1.3)
+	var jolt := ": jolt!" if bool(setup.get("jolts", true)) else ""
+	if is_local(id) and not is_split():
+		return
+	# A rival: how they stand against you (one board on screen), else plain.
+	var you := locals[0].id if locals.size() == 1 else 0
+	if you != 0 and at.has(you) and you != id:
+		hud.feed("%s at %d, %.1f s behind you%s" % [name_of(id), cp + 1, t - float(at[you]), jolt], color_of(id))
+	elif you != 0 and not at.has(you) and first_id == 0:
+		hud.feed("%s is first to %d%s" % [name_of(id), cp + 1, jolt], color_of(id))
+	else:
+		hud.feed("%s at checkpoint %d%s" % [name_of(id), cp + 1, jolt], color_of(id))
 
 ## Progress rows for the HUD: [id, progress, cp, state, finished_time].
 func standings() -> Array:
@@ -594,8 +670,7 @@ func _on_message(from: int, msg: Array) -> void:
 					s.jolt()
 				if not is_local(id) or is_split():
 					Audio.flat("pit_jolt", -8.0, 0.1)
-			if not is_local(id):
-				hud.feed("%s hit checkpoint %d%s" % [name_of(id), cp + 1, ": jolt!" if bool(setup.get("jolts", true)) else ""], color_of(id))
+			_split(id, cp, float(msg[3]))
 		Proto.M_FINISHED:
 			var id := int(msg[1])
 			var t := float(msg[2])

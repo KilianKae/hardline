@@ -7,6 +7,8 @@ extends CanvasLayer
 ## round results. The pause menu sits on top of everything.
 
 const FEED_LIFE := 5.0
+## Seconds the round table fills the screen before it shrinks to a strip.
+const RESULTS_FULL := 3.5
 
 var game: Node
 var _canvas: HudCanvas
@@ -127,6 +129,12 @@ class HudCanvas extends Control:
 		if int(g.get("phase")) == PitServer.Phase.RESULTS:
 			_results(g, k)
 
+	static func ordinal(n: int) -> String:
+		var suf := "TH"
+		if n % 100 < 11 or n % 100 > 13:
+			suf = ["TH", "ST", "ND", "RD", "TH", "TH", "TH", "TH", "TH", "TH"][n % 10]
+		return "%d%s" % [n, suf]
+
 	func _panel(r: Rect2) -> void:
 		draw_style_box(UiTheme.box(UiTheme.HUD_PANEL, UiTheme.HUD_EDGE, 10, 1, 0), r)
 
@@ -139,16 +147,24 @@ class HudCanvas extends Control:
 		var s: PitSim = lv.sim
 		var m: PitMaze = g.get("maze")
 		var setup: Dictionary = g.get("setup")
-		var r := Rect2(Vector2(18, 16) * k, Vector2(300, 128) * k)
+		var r := Rect2(Vector2(18, 16) * k, Vector2(370, 128) * k)
 		_panel(r)
 		var x := r.position.x + 16 * k
 		_text(Vector2(x, r.position.y + 26 * k), "ROUND %d  ·  %s" % [int(setup.get("round", 1)), m.name.to_upper()], 15 * k, UiTheme.MUTED)
 		var clock := s.finish_time if s.state == PitSim.State.DONE else s.clock
 		var col := UiTheme.ACCENT_2 if s.state == PitSim.State.DONE else UiTheme.TEXT
 		_text(Vector2(x, r.position.y + 72 * k), PitConfig.time_text(clock), 42 * k, col, UiTheme.display_font())
-		var cps := "CHECKPOINT %d / %d" % [s.cp, m.checkpoints.size()]
-		if s.cp >= m.checkpoints.size():
-			cps = "ALL CHECKPOINTS · THE CUP!"
+		# Your place in the race, head to head.
+		if lv.place > 0:
+			var n := (g.get("roster") as Dictionary).size()
+			var pc := UiTheme.ACCENT_2 if lv.place == 1 else UiTheme.TEXT
+			_text(Vector2(r.end.x - 116 * k, r.position.y + 70 * k), ordinal(lv.place), 38 * k, pc, UiTheme.display_font(), HORIZONTAL_ALIGNMENT_RIGHT, 100 * k)
+			_text(Vector2(r.end.x - 176 * k, r.position.y + 26 * k), "PLACE · %d RACING" % n, 12 * k, UiTheme.MUTED, null, HORIZONTAL_ALIGNMENT_RIGHT, 160 * k)
+		var cps := "NEXT: CHECKPOINT %d OF %d" % [s.cp + 1, m.checkpoints.size()]
+		if s.state == PitSim.State.DONE:
+			cps = "IN THE CUP"
+		elif s.cp >= m.checkpoints.size():
+			cps = "NEXT: THE CUP!"
 		var flash := lv.cp_flash
 		_text(Vector2(x, r.position.y + 98 * k), cps, 16 * k, UiTheme.TEXT.lerp(UiTheme.ACCENT_2, flash))
 		var best := PitConfig.best(m.id)
@@ -172,15 +188,19 @@ class HudCanvas extends Control:
 		var rh := 30.0 * k
 		var r := Rect2(Vector2(size.x - w - 18 * k, 16 * k), Vector2(w, 34 * k + rh * rows.size()))
 		_panel(r)
-		_text(r.position + Vector2(14, 22) * k, "FIRST TO %d ROUND%s" % [wins, "" if wins == 1 else "S"], 13 * k, UiTheme.MUTED)
+		_text(r.position + Vector2(14, 22) * k, "FIRST TO %d WIN%s" % [wins, "" if wins == 1 else "S"], 13 * k, UiTheme.MUTED)
+		_text(r.position + Vector2(142, 22) * k, "HOW FAR", 11 * k, UiTheme.MUTED, null, HORIZONTAL_ALIGNMENT_RIGHT, 120 * k)
 		var y := r.position.y + 34 * k
+		var place := 0
 		for row: Array in rows:
+			place += 1
 			var id := int(row[0])
 			var col: Color = g.call("color_of", id)
 			var me := id == lv.id
 			var name := str(g.call("name_of", id))
 			var x := r.position.x + 14 * k
-			draw_circle(Vector2(x + 6 * k, y + rh * 0.5), 6.0 * k, col)
+			_text(Vector2(x - 6 * k, y + rh * 0.68), str(place), 12 * k, UiTheme.MUTED)
+			draw_circle(Vector2(x + 8 * k, y + rh * 0.5), 6.0 * k, col)
 			_text(Vector2(x + 18 * k, y + rh * 0.68), name.left(12), 15 * k, Color.WHITE if me else UiTheme.TEXT)
 			# Progress along the line, with checkpoint ticks.
 			var bx := x + 128 * k
@@ -262,18 +282,17 @@ class HudCanvas extends Control:
 		if rows.is_empty():
 			return
 		var over := bool(g.get("match_over"))
+		# The full table for a few seconds, then a strip at the bottom so
+		# the board shows again (the standings keep the round wins).
+		if hud.now() - hud._results_at > RESULTS_FULL and hud._results_at > 0.0:
+			_results_strip(g, rows, over, k)
+			return
 		var w := 620.0 * k
 		var h := (150.0 + 34.0 * rows.size()) * k
 		var r := Rect2((size - Vector2(w, h)) * 0.5 + Vector2(0, 40 * k), Vector2(w, h))
 		draw_style_box(UiTheme.box(UiTheme.PANEL, UiTheme.PANEL_EDGE, 14, 1, 0), r)
-		var top: Array = rows[0]
-		var title := "NOBODY MADE IT"
-		var tcol := UiTheme.MUTED
-		if bool(top[7]):
-			var won := int(top[0]) == lv.id
-			title = ("YOU WIN THE MATCH!" if won else "%s WINS THE MATCH" % str(top[1]).to_upper()) if over else ("YOU WIN THE ROUND!" if won else "%s WINS THE ROUND" % str(top[1]).to_upper())
-			tcol = UiTheme.ACCENT_2 if won else Player.COLORS[clampi(int(top[2]), 0, 7)]
-		_text(r.position + Vector2(0, 52 * k), title, 34 * k, tcol, UiTheme.display_font(), HORIZONTAL_ALIGNMENT_CENTER, w)
+		var head: Array = _title(rows, over)
+		_text(r.position + Vector2(0, 52 * k), str(head[0]), 34 * k, head[1], UiTheme.display_font(), HORIZONTAL_ALIGNMENT_CENTER, w)
 		var y := r.position.y + 92 * k
 		var x := r.position.x + 30 * k
 		_text(Vector2(x, y), "#", 13 * k, UiTheme.MUTED)
@@ -288,17 +307,37 @@ class HudCanvas extends Control:
 			_text(Vector2(x, y), str(int(row[3])), 18 * k, UiTheme.TEXT)
 			draw_circle(Vector2(x + 48 * k, y - 6 * k), 6 * k, col)
 			_text(Vector2(x + 62 * k, y), str(row[1]).left(16), 18 * k, Color.WHITE if me else UiTheme.TEXT)
-			var tt := PitConfig.time_text(float(row[4])) if bool(row[7]) else ("DNF %d/%d" % [int(row[8]), (g.get("maze") as PitMaze).checkpoints.size()] if bool(row[9]) else "watching")
-			_text(Vector2(x + 290 * k, y), tt, 18 * k, UiTheme.ACCENT_2 if bool(row[7]) else UiTheme.MUTED)
+			var tt := PitConfig.time_text(float(row[4])) if bool(row[7]) else ("reached %d of %d" % [int(row[8]), (g.get("maze") as PitMaze).checkpoints.size()] if bool(row[9]) else "watching")
+			_text(Vector2(x + 290 * k, y), tt, (18 if bool(row[7]) else 15) * k, UiTheme.ACCENT_2 if bool(row[7]) else UiTheme.MUTED)
 			_text(Vector2(x + 420 * k, y), str(int(row[5])), 18 * k, UiTheme.TEXT)
 			_text(Vector2(x + 500 * k, y), str(int(row[6])), 18 * k, UiTheme.ACCENT_2)
 			y += 34 * k
+		_text(Vector2(r.position.x, r.end.y - 18 * k), _next_line(g, over), 14 * k, UiTheme.MUTED, null, HORIZONTAL_ALIGNMENT_CENTER, w)
+
+	func _title(rows: Array, over: bool) -> Array:
+		var top: Array = rows[0]
+		if not bool(top[7]):
+			return ["NOBODY MADE IT", UiTheme.MUTED]
+		var won := int(top[0]) == lv.id
+		var title := ("YOU WIN THE MATCH!" if won else "%s WINS THE MATCH" % str(top[1]).to_upper()) if over else ("YOU WIN THE ROUND!" if won else "%s WINS THE ROUND" % str(top[1]).to_upper())
+		return [title, UiTheme.ACCENT_2 if won else Player.COLORS[clampi(int(top[2]), 0, 7)]]
+
+	func _next_line(g: Node, over: bool) -> String:
 		var cur := g.get("maze") as PitMaze
+		var setup: Dictionary = g.get("setup")
 		var next := PitMazes.display_name(PitMazes.next_id(cur.id))
 		if cur.fresh:
-			var setup: Dictionary = g.get("setup")
 			var tier := PitMazes.tier_for(1 if over else int(setup.get("round", 1)) + 1, int(setup.get("wins", 3)))
 			next = "a fresh %s maze" % PitGen.TIER_NAMES[tier]
-		var setup2: Dictionary = g.get("setup")
-		var what := "New match" if over else "Round %d" % (int(setup2.get("round", 1)) + 1)
-		_text(Vector2(r.position.x, r.end.y - 18 * k), "%s: %s in %d s  ·  %s" % [what, next, int(ceil(float(g.get("phase_left")))), "ENTER starts it now" if g.get("server") != null else "ENTER hides this"], 14 * k, UiTheme.MUTED, null, HORIZONTAL_ALIGNMENT_CENTER, w)
+		var what := "New match" if over else "Round %d" % (int(setup.get("round", 1)) + 1)
+		return "%s: %s in %d s  ·  %s" % [what, next, int(ceil(float(g.get("phase_left")))), "ENTER starts it now" if g.get("server") != null else "ENTER hides this"]
+
+	## The round result, small, along the bottom of the board.
+	func _results_strip(g: Node, rows: Array, over: bool, k: float) -> void:
+		var w := 640.0 * k
+		var h := 62.0 * k
+		var r := Rect2(Vector2((size.x - w) * 0.5, size.y - h - 40 * k), Vector2(w, h))
+		draw_style_box(UiTheme.box(UiTheme.HUD_PANEL, UiTheme.HUD_EDGE, 12, 1, 0), r)
+		var tt: Array = _title(rows, over)
+		_text(r.position + Vector2(0, 28 * k), str(tt[0]), 22 * k, tt[1], UiTheme.display_font(), HORIZONTAL_ALIGNMENT_CENTER, w)
+		_text(Vector2(r.position.x, r.end.y - 12 * k), _next_line(g, over), 13 * k, UiTheme.MUTED, null, HORIZONTAL_ALIGNMENT_CENTER, w)

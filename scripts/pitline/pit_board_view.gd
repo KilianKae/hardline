@@ -341,7 +341,7 @@ func sync(sim: PitSim, delta: float, rivals: Array) -> void:
 		seen[id] = true
 		var g: MeshInstance3D = _ghosts.get(id)
 		if g == null:
-			g = _make_ghost(row[3])
+			g = _make_ghost(row[3], str(row[5]) if row.size() > 5 else "")
 			_ghosts[id] = g
 		var st: int = row[2]
 		g.visible = st != PitSim.State.AWAY and st != PitSim.State.DONE
@@ -351,6 +351,36 @@ func sync(sim: PitSim, delta: float, rivals: Array) -> void:
 		if not seen.has(id):
 			(_ghosts[id] as Node).queue_free()
 			_ghosts.erase(id)
+	_spread_tags()
+
+const TAG_UP := PitSim.BALL_R * 2.6
+const TAG_BACK := PitSim.BALL_R * 0.6
+## How much room a name takes on the board (x) and one line (z).
+const TAG_W := 0.036
+const TAG_H := 0.0125
+
+## Rivals close together would print their names on top of each other:
+## each tag that would land on an earlier one moves up a line.
+func _spread_tags() -> void:
+	var placed: Array[Vector3] = []
+	var ids := _ghosts.keys()
+	ids.sort()
+	for id: int in ids:
+		var g: MeshInstance3D = _ghosts[id]
+		var tag := g.get_node_or_null("Tag") as Label3D
+		if tag == null or not g.visible:
+			continue
+		var p := g.position + Vector3(0.0, TAG_UP, -TAG_BACK)
+		for _pass in range(placed.size()):
+			var moved := false
+			for q: Vector3 in placed:
+				if absf(p.x - q.x) < TAG_W and absf(p.z - q.z) < TAG_H:
+					p.z = q.z - TAG_H * 1.05
+					moved = true
+			if not moved:
+				break
+		placed.append(p)
+		tag.position = p - g.position
 
 var _base_pos := Vector3.ZERO
 
@@ -358,7 +388,9 @@ func place(at: Vector3) -> void:
 	_base_pos = at
 	position = at
 
-func _make_ghost(col: Color) -> MeshInstance3D:
+## A rival's ball: their colour, nearly solid, a glowing ring on the floor
+## and their name floating over it, so the race reads head to head.
+func _make_ghost(col: Color, who := "") -> MeshInstance3D:
 	var g := MeshInstance3D.new()
 	var sm := SphereMesh.new()
 	sm.radius = PitSim.BALL_R
@@ -367,15 +399,16 @@ func _make_ghost(col: Color) -> MeshInstance3D:
 	sm.rings = 12
 	g.mesh = sm
 	var m := StandardMaterial3D.new()
-	m.albedo_color = Color(col, 0.55)
+	m.albedo_color = Color(col, 0.85)
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.emission_enabled = true
 	m.emission = col
-	m.emission_energy_multiplier = 1.0
+	m.emission_energy_multiplier = 0.6
 	m.metallic = 0.4
 	m.roughness = 0.25
 	m.rim_enabled = true
 	m.rim = 0.8
+	m.render_priority = -1
 	g.material_override = m
 	g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# A glowing ring on the floor round it, so a rival reads at a glance.
@@ -397,6 +430,27 @@ func _make_ghost(col: Color) -> MeshInstance3D:
 	ring.material_override = rm
 	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	g.add_child(ring)
+	if who != "":
+		var tag := Label3D.new()
+		tag.name = "Tag"
+		tag.text = who.left(12)
+		# UiTheme's bold face, made here: this script stays free of the UI
+		# (headless tests load it without the autoloads).
+		var bold := FontVariation.new()
+		bold.base_font = ThemeDB.fallback_font
+		bold.variation_embolden = 0.7
+		tag.font = bold
+		tag.font_size = 40
+		tag.outline_size = 14
+		tag.pixel_size = 0.00018
+		tag.modulate = col.lightened(0.35)
+		tag.outline_modulate = Color(0, 0, 0, 0.75)
+		tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		tag.no_depth_test = true
+		tag.render_priority = 10
+		tag.position = Vector3(0.0, TAG_UP, -TAG_BACK)
+		tag.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		g.add_child(tag)
 	board.add_child(g)
 	return g
 

@@ -277,3 +277,45 @@ A bug hunter covered late joiners, leavers, 1 and 8 players, and the party flow:
    costs.)
 3. Do the five themes and the mirrored layouts make each round feel new?
 4. Couch duel on a TV: is the HUD size right now?
+
+## Round 2, part 2: the first-time audit of main (52b13fe)
+
+The audit ranked Pitline 10th of 13. Its first point, three fixed mazes, is what the generator
+fixes. The other points:
+
+- **The "duel" played like a time trial: rivals were faint ghosts.** Fixed:
+  - Rivals are now nearly solid coloured balls with a floor ring and their name floating over
+    them. Names that would overlap stack one line apart, so a pack at the start stays readable.
+  - The top-left panel shows your place ("1ST", "PLACE · 4 RACING").
+  - Every checkpoint gives you a split: "FIRST TO 2", or "+0.8 s · AMY WAS FIRST".
+  - The feed tells you where each rival stands against you ("Pinion at 2, 6.8 s behind you").
+  - "YOU TAKE THE LEAD" and "AMY TAKES THE LEAD" callouts, held 0.6 s against flicker and at
+    most every 3 s.
+  - Screenshots: `test-output/r3/before_*.png` and `after_*.png`.
+- **Jargon.**
+  - "CHECKPOINT 1 / 3" now reads "NEXT: CHECKPOINT 2 OF 3", then "NEXT: THE CUP!", then "IN
+    THE CUP".
+  - An unfinished row in the results says "reached 2 of 3".
+  - The standings have a "HOW FAR" column head, a place number per row, and "FIRST TO 3 WINS"
+    over the round pips.
+- **The round panel covered the board.** The table now shows for 3.5 s, then shrinks to a strip
+  along the bottom: who won, what's next and in how long.
+- **`--menu-page=howto` did nothing.** The Pitline menu now opens any of its pages from the
+  switch (home, custom, couch, join, howto).
+- **The back-button label** is being fixed by the start-screen session.
+
+Also this pass:
+- **Steam ids.** Every player id in Pitline's messages, rosters, results and splits is a plain
+  Variant int, which is 64-bit. There are no PackedInt32Arrays of ids. The only
+  `PackedInt32Array`s hold maze cells and hole indexes.
+- **Card preview.** Main's `GamePreview` now loads `preview` scripts, so Pitline's start card
+  shows real fresh mazes. The preview reads the card's `hot` from its parent.
+- **A bug caught in testing.** The rival name tags first used `UiTheme.bold_font()`. That pulled
+  the UI, and with it the Audio autoload, into the board view. The headless input test then
+  compiled `PitLocal` without its static knob speeds, and every key read 0. The board view now
+  builds its own font.
+
+Re-run after the merge with main (52830e3), at most two Godot processes at a time. All pass:
+- `pitline_sim_test` and `pitline_input_test`.
+- A LAN host and client on 127.0.0.1: 4/4 `[pit-geo] … match`, 0 refused, 0 resets, 0 dropped.
+- `party_test --party-games=pitline,tilt,pitline --party-clients=1`.
