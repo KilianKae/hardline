@@ -117,3 +117,22 @@ attackers and deals too little damage for slower bot aim to matter. Dropped.
 Recommendation (main menu / settings, not this branch): a new profile's first Quick Play at
 **easy** bots, or a one-line skill choice on the first PLAY. An easy bot is a pessimistic
 stand-in for a person with a mouse, so this wants a human hand-test first.
+
+**Host rejections are stalls, not cheats or bugs.** Across the 27 host logs of rounds 1-2,
+every one with `rejected > 0` (10 hosts, 1-14 each, all `shot expired`) has `fps_min` 1-3;
+all 17 hosts whose worst frame stayed at 6 fps or more have `rejected=0`. A frame stall longer
+than a bullet's life (a physics catch-up is capped at 8 steps a frame) makes the shooter's
+report arrive after the host's wall-clock expiry. On a normal machine that only happens on a
+hitch of half a second or more, and it costs one hit. Left as is. Spawns: 6 of ~14,700 spawn
+picks had no candidate out of enemy sight.
+
+## Still to check
+
+- The long QA suites (`modes net phases full`) on HEAD 21c25bf, run at load average 45-150:
+  ffa-arena, ffa-reactor, tdm-arena and tdm-blackout failed. Three of them got only one match
+  or map change before the timeout, and ffa-arena hit an exit-time "resources still in use"
+  error. tdm-chasm/yard/reactor passed. Earlier, KOTH on all maps passed rejected=0 on this
+  code, and so did the quick suites (`proto leave overtime fuzz cycle`), arsenal, traversal
+  and pad tests. **Rerun `modes net` on a quiet machine before merging.**
+- By hand: movement/aim/dash feel; whether normal bots overwhelm real newcomers; overtime
+  callout drama; the death card's "SO CLOSE"; chevron placement at other resolutions.
