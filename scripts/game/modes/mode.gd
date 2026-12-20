@@ -153,6 +153,13 @@ func uses_crown() -> bool:
 func allows_pickup(_kind: String) -> bool:
 	return true
 
+## May a shutdown's bonus frag count for `killer`? Not when it would carry
+## the score past the limit: the match ends on the frag that reaches it
+## ("first to 6" never ends on 7). Frags only win Deathmatch and Team
+## Deathmatch, so the other modes always take the bonus.
+func bonus_room(_killer: MatchServer.Rec) -> bool:
+	return true
+
 ## Someone reached the limit: the match ends now.
 func goal_reached() -> bool:
 	for r: MatchServer.Rec in server.players.values():
@@ -276,8 +283,9 @@ func on_kill(victim: MatchServer.Rec, killer: MatchServer.Rec, source: int) -> v
 			ks.last_killer = -1
 		if vs.streak >= BOUNTY_STREAK:
 			events |= EV_SHUTDOWN
-			killer.kills += 1
-			delta += 1
+			if bonus_room(killer):
+				killer.kills += 1
+				delta += 1
 		ks.streak += 1
 		ks.deaths_row = 0
 		if ks.streak == BOUNTY_STREAK:
