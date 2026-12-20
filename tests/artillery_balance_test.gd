@@ -22,6 +22,9 @@ var shot_maps := 20
 var duels := 30
 ## --skill=<0..2>: only that skill's aim curve (and skip the rest; for parallel runs).
 var only_skill := -1
+## --pace=<n>: n bot rounds for each of 2, 3 and 4 cannons (0: skip); --pace-only.
+var pace := 0
+var pace_only := false
 
 func _initialize() -> void:
 	for a in OS.get_cmdline_user_args():
@@ -31,9 +34,21 @@ func _initialize() -> void:
 			shot_maps = maxi(2, a.get_slice("=", 1).to_int())
 		elif a.begins_with("--skill="):
 			only_skill = clampi(a.get_slice("=", 1).to_int(), 0, 2)
+		elif a.begins_with("--pace="):
+			pace = maxi(0, a.get_slice("=", 1).to_int())
+		elif a == "--pace-only":
+			pace_only = true
+			if pace == 0:
+				pace = 40
 		elif a.begins_with("--duels="):
 			duels = maxi(2, a.get_slice("=", 1).to_int())
 	var t0 := Time.get_ticks_msec()
+	if pace > 0:
+		_pace()
+	if pace_only:
+		print("[arc-bal] passed=true failed=0 (pace only)")
+		preload("res://tests/test_quit.gd").now(self, 0)
+		return
 	if only_skill < 0:
 		_spawns()
 		_first_shot()
@@ -189,6 +204,72 @@ func _aim_curve() -> void:
 		for k in range(SHOTS):
 			rates.append("%d%%" % int(round(100.0 * hits[k] / maxf(1.0, tries[k]))))
 		print("[arc-bal] skill %d hit rate by shot %s, first hit on shot %.1f on average (%d/%d duels hit within %d)" % [skill, ", ".join(rates), first_hit_sum / maxf(1.0, first_hit_n), first_hit_n, n_maps, SHOTS])
+
+## Whole rounds with the host's rules (turn order, wind, heat, the flood):
+## seat 0 plays at normal skill (about a newcomer's hit rate), the rest are
+## easy bots. Prints turns a round, an estimated length (a person's turn
+## PERSON_TURN s, a bot's think time; plus each flight and the pause after
+## it) and what ended it: a knockout or the flood.
+func _pace() -> void:
+	const PERSON_TURN := 6.0
+	for n: int in [2, 3, 4]:
+		var turns := 0
+		var secs := 0.0
+		var flood_ends := 0
+		var flood_deaths := 0
+		var deaths := 0
+		var longest := 0
+		for m in range(pace):
+			var r := make_round(5000 + m * 31 + n * 1000, m % STYLES, n)
+			var sim: ArcSim = r[0]
+			sim.roll_wind(true)
+			var order: Array = sim.cannons.duplicate()
+			order.sort_custom(func(a: ArcSim.Cannon, b: ArcSim.Cannon) -> bool: return a.x < b.x)
+			var bots := {}
+			for c: ArcSim.Cannon in sim.cannons:
+				bots[c.seat] = ArcBot.new(c.seat, 1 if c.seat == 0 else 0, 700 + m * 7 + c.seat)
+			var t := 0
+			var i := (m % n) - 1
+			var cause := ""
+			var t_round := 0.0
+			while t < 80:
+				if t >= ArcSim.flood_turns(n):
+					var sunk := sim.rise()
+					flood_deaths += sunk.size()
+					deaths += sunk.size()
+					if sim.alive_count() <= 1:
+						cause = "flood"
+						break
+				for k in range(1, n + 1):
+					var c: ArcSim.Cannon = order[(i + k) % n]
+					if c.alive:
+						i = (i + k) % n
+						break
+				var me: ArcSim.Cannon = order[i]
+				if t > 0:
+					sim.roll_wind()
+				t += 1
+				sim.heat = ArcSim.heat_for(t, n)
+				var bot: ArcBot = bots[me.seat]
+				bot.begin(sim)
+				var steps := 0
+				while not bot.ready and steps < 600:
+					bot.think(0.05)
+					steps += 1
+				var alive_before := sim.alive_count()
+				var rec := sim.fire(me.seat, bot.angle, bot.power, bot.shell)
+				t_round += (PERSON_TURN if me.seat == 0 else steps * 0.05) + float(rec.get("duration", 0.0)) + 0.9
+				deaths += alive_before - sim.alive_count()
+				if sim.alive_count() <= 1:
+					cause = "knockout"
+					break
+			turns += t
+			secs += t_round + 2.2
+			longest = maxi(longest, t)
+			if cause == "flood":
+				flood_ends += 1
+		print("[arc-bal] pace %d cannons: %.1f turns a round (longest %d), about %.0f s a round; %d%% of rounds ended by the flood, %d%% of knockouts were the flood (heat from lap %d, flood after %d turns)" % [
+			n, float(turns) / pace, longest, secs / pace, int(round(100.0 * flood_ends / pace)), int(round(100.0 * flood_deaths / maxf(1.0, deaths))), ArcSim.HEAT_FROM + 2, ArcSim.flood_turns(n)])
 
 func _check(ok: bool, what: String) -> void:
 	if not ok:

@@ -236,3 +236,94 @@ so). The pause menu's leave button reads BACK TO THE PARTY / LEAVE THE PARTY.
   normal being a real step up. The ladder starts quick play on easy.
 - Quick play: the opener landed 72 from you, and the first blast came 9.4 s after PLAY. When
   another LAN game is open, quick play joins it instead, as designed.
+
+## Round 5 (2026-12-20): pace, exit leak, plates off play
+
+### Pace: shorter rounds, decided by shots
+
+I measured with the human model's newcomer hands against 2 easy bots (3 cannons, 5x speed). The new
+pace line covers intro to round over; the host line counts the rounds the flood ended. Each row is
+two runs of 4 matches:
+
+| | turns a round | s a round | match (default) | rounds the flood ended |
+|---|---|---|---|---|
+| start of round 5 (first to 3) | 20.0 | 146 | 900 s (15 min) | 22 of 24 sinkings in 24 rounds |
+| +heat ×1.15/lap, flood after 4 laps, first to 2 | 14.8 | 96 | 290 s | most (not counted yet) |
+| heat ×1.3/lap with wider craters, flood 4 laps | 13.6 | 96 | 314 s | 18 of 25 (72%) |
+| heat ×1.45/lap, craters +80% of heat | 12.7 | 91 | 284 s | 12 of 24 (50%) |
+| **final: the same, flood after 5 laps** | **14.0** | **96** | **315 s (5 min)** | **5 of 25 (20%)** |
+
+In the final setting shots made 45 of the 52 eliminations. The newcomer won 10 of 25 rounds and
+4 of 8 matches. What changed:
+
+- **Heat** (`HEAT_FROM`, `HEAT_STEP`, `HEAT_MAX`, `HEAT_RADIUS` in `arc_sim.gd`): from the second lap,
+  each lap adds 45% blast damage, up to ×2. The per-shot cap (80 in the first lap, so a full-health
+  cannon still survives the first hit) grows with it, and so does the crater. The scoreboard shows
+  ×DMG and the feed says "Shells hit harder now". Both sides work it out from the turn count;
+  nothing new goes over the wire.
+- **The flood** (`FLOOD_AFTER`): 6 laps in a duel (was 7), 5 with 3 cannons (was 7), 4 with 4
+  (was 6), 3 for 5-8 (was 4-5). It starts 50 below the lowest cannon (was 70) and rises 34 a
+  turn (was 22). A shorter flood (3-4 laps) made it end 63-73% of rounds, so it was not the way
+  to shorten them.
+- **Turns:** bots think half as long when 3+ cannons are alive (`CROWD_THINK`), and the pause
+  after a shot is 0.9 s (was 1.1).
+- **First to 2** by default (`ArcConfig.wins`); custom games go up to 5.
+- The bot-only estimate (`artillery_balance_test --pace-only`) is quicker but read low on the
+  flood in a middle setting (43% where the human model saw 72%), so the numbers above come from
+  the human model. On the final setting it agrees, over 30 rounds each:
+
+  | cannons | turns | s a round (est.) | flood ended |
+  |---|---|---|---|
+  | 2 | 6.7 | 49 | 7% |
+  | 3 | 12.9 | 79 | 20% |
+  | 4 | 15.5 | 87 | 20% |
+
+### The exit leak
+
+- **Reproduced:** a windowed 3-cannon run through the quiet launcher with `--verbose`, quit at
+  260 s in a round-over: "8 ObjectDB instances leaked, 4 resources still in use". The leaked
+  objects were all `AudioStreamWAV` / `AudioStreamPlaybackWAV`. A 1280x720 4-cannon run leaked 13
+  (6 sounds, the music loop among them: everything playing at the quit). Short and headless runs
+  never leaked.
+- **Cause:** `Audio.release_all()` stopped every player and then waited a fixed 120 ms for the
+  mixer to let go. A Godot window behind other apps (which the quiet launcher does on purpose) can
+  be throttled by macOS, so the mixer may not run in that time, and every playing sound outlives
+  the engine.
+- **Fix** (`scripts/app/audio.gd`, a shared file: a small change inside `release_all`): wait until
+  `AudioServer.get_time_since_last_mix()` shows the mixer has run twice since the stop, plus 8
+  frames for the main loop to free the playbacks, at most 1.5 s. Under `--verbose` it prints
+  `[audio] released for quit: <ms>, <frames>, <mixes>`. The two long windowed runs then needed
+  289 and 347 ms (the old wait was 120). Arcline also stops blast captures at quit, so no
+  screenshot readback stalls the wind-down.
+- **After:** the same two long windowed runs (1600x900 3 cannons, quit at 260 s; 1280x720 4
+  cannons, at 270 s; 4 rounds each, `--verbose`, blast captures on): 0 leaked, 0 still in use,
+  0 errors. Quits now take about 200 ms headless and windowed.
+
+### Nothing covers play
+
+- Every callout (ROUND N, CLOSE ONE!, DIRECT HIT!, KNOCKED OUT, round over) now looks for the
+  free height nearest where it wants to be. It must stay clear of every living cannon with its
+  name tag, the shell in the air, the scoreboard, the feed, the wind panel, the turn panel and the
+  plates already up. At most 2 stack; the newest replaces the oldest.
+- Screenshots: YOU TAKE THE ROUND! now sits above your tank and its YOU tag (Frost Valley,
+  1600x900), and the 1280x720 4-cannon run shows the stacked plates in the sky clear of every
+  tank. The podium only shows after the round is over.
+- **Rematch theme:** the theme follows a running count of rounds, so a rematch opens on the next
+  theme, not the one the last round used. 3-cannon run: Frost Valley → Twin Peaks → Ochre Downs;
+  4-cannon run: Red Mesa → Frost Valley.
+- **Loss podium, how close:** with no round won it now says "YOU CAME 2ND · you outshot Basilisk:
+  100 damage to 0" or "your shells did 36 damage, Saker's 127".
+
+### No cut text
+
+- At 1600x900 and 1280x720: the scoreboard header used to run "FIRST TO 1" into "×1.90 DMG". The
+  board widens to 320 while the heat is on. No other plate, feed pill or podium line clipped or
+  overlapped.
+
+### Tests
+
+- `artillery_sim_test` passes. `artillery_balance_test` passes: 240 maps, 0 unfair, 276 opening
+  shots with no kill, most damage 80.
+- `proto_test` passes 1235 checks. `party_test --party-games=artillery` passes with and without
+  `--party-setup-all`.
+- Human model, duel against an easy bot: 4-4 in rounds, 43% hits, aim 6.4 s a turn.

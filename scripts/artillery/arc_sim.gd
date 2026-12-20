@@ -104,14 +104,15 @@ const TIDE_RISE := 34.0
 ## Sudden death (the flood) once every cannon has had this many turns: a
 ## duel gets longer to settle it with shells (two players need about 3 hits
 ## each at a person's hit rate), a crowd less (shells land on more people).
-const FLOOD_AFTER := [6, 6, 6, 3, 3, 3, 3, 2, 2]
+const FLOOD_AFTER := [6, 6, 6, 5, 4, 3, 3, 3, 3]
 
 ## Shells hit harder as a round goes on: from lap HEAT_FROM + 1, every lap
 ## adds HEAT_STEP to blast damage (up to HEAT_MAX; SHOT_MAX still caps one
 ## shot). Long rounds with a crowd end sooner, and late hits are louder.
 const HEAT_FROM := 0
-const HEAT_STEP := 0.15
-const HEAT_MAX := 1.6
+const HEAT_STEP := 0.45
+const HEAT_MAX := 2.0
+const HEAT_RADIUS := 0.8
 ## Blast damage multiplier for this turn (the host sets it with heat_for).
 var heat := 1.0
 
@@ -590,7 +591,8 @@ func fire(seat: int, angle_deg: float, power: float, kind: int) -> Dictionary:
 ## A blast: the cut, blast damage, then the ground settles and cannons fall.
 func _blast(t: float, at: Vector2, kind: int, shooter: int, early: bool) -> void:
 	var spec: Array = CLUSTER_EARLY if early else BLAST[kind]
-	var r: float = spec[0]
+	# Hotter rounds dig wider craters too (HEAT_RADIUS of the extra heat).
+	var r: float = float(spec[0]) * (1.0 + (heat - 1.0) * HEAT_RADIUS)
 	var maxd: float = spec[1]
 	cut(at, r)
 	_ev(t, Ev.BOOM, kind, 1 if early else 0, at, r)
@@ -618,7 +620,9 @@ func _blast(t: float, at: Vector2, kind: int, shooter: int, early: bool) -> void
 func _hurt(t: float, c: Cannon, dmg: int, by: int, at: Vector2, fall := false) -> void:
 	# No single shot takes more than SHOT_MAX off one cannon, blasts and
 	# falls together: a cannon at full health always survives one hit.
-	dmg = mini(dmg, SHOT_MAX - int(_taken.get(c.seat, 0)))
+	# The cap grows with the heat: late in a round one big hit can finish you.
+	var cap := mini(HP, int(round(SHOT_MAX * heat)))
+	dmg = mini(dmg, cap - int(_taken.get(c.seat, 0)))
 	if dmg <= 0 or not c.alive:
 		return
 	_taken[c.seat] = int(_taken.get(c.seat, 0)) + dmg

@@ -62,6 +62,7 @@ var active := -1
 var last_winner := 0
 var style := 0
 var _style_base := -1
+var _rounds_started := 0
 ## Seat whose next turn is the match's opening near miss (-1: none).
 var _opener := -1
 var round_seed := 0
@@ -74,7 +75,7 @@ var _prev_local := -1
 var _aim_in := 0.0
 var _flow_in := 0.0
 var _rng := RandomNumberGenerator.new()
-var stats := {"rounds": 0, "matches": 0, "shots": 0, "kills": 0, "timeouts": 0, "rejected": 0, "falls": 0, "sunk": 0, "rerolls": 0, "openers": 0}
+var stats := {"rounds": 0, "matches": 0, "shots": 0, "kills": 0, "timeouts": 0, "rejected": 0, "falls": 0, "sunk": 0, "rerolls": 0, "openers": 0, "flood_ends": 0}
 
 func _init(g: Node) -> void:
 	game = g
@@ -358,6 +359,8 @@ func fire(seat: int, angle: float, power: float, shell: int) -> void:
 				stats.kills += 1
 				if shooter != null and int(e[2]) != seat:
 					shooter.kills += 1
+				var gone := rec_at(int(e[2]))
+				print("[arc-host] %s knocked out %s on turn %d (×%.2f)" % [shooter.name if shooter != null else "?", gone.name if gone != null else "?", turn_in_round, sim.heat])
 			ArcSim.Ev.FALL:
 				stats.falls += 1
 	phase = Phase.FLIGHT
@@ -407,7 +410,10 @@ func _start_round() -> void:
 	# random one (a fixed --arc-seed keeps it fixed; --arc-style forces it).
 	if _style_base < 0:
 		_style_base = ArcConfig.style if ArcConfig.style >= 0 else (0 if ArcConfig.seed_v != 0 else randi() % 4)
-	style = (_style_base + round - 1 + match_no - 1) % 4 if ArcConfig.style < 0 else ArcConfig.style
+	# Every round moves on one theme, across rematches too (a rematch used to
+	# open on the theme the last round had just used).
+	style = (_style_base + _rounds_started) % 4 if ArcConfig.style < 0 else ArcConfig.style
+	_rounds_started += 1
 	round_seed = ArcConfig.seed_v + round if ArcConfig.seed_v != 0 else _rng.randi()
 	var w := 1920.0 if list.size() <= 4 else 2560.0
 	var spots: Array = []
@@ -467,6 +473,7 @@ func _next_turn() -> void:
 		for s: int in sunk:
 			print("[arc-host] the flood took %s" % (rec_at(s).name if rec_at(s) != null else "?"))
 		if sim.alive_count() <= 1:
+			stats.flood_ends += 1
 			_send_turn()
 			_round_over()
 			return
@@ -623,5 +630,5 @@ func tick(dt: float) -> void:
 				_new_match()
 
 func summary() -> String:
-	return "matches %d rounds %d shots %d kills %d falls %d sunk %d rerolls %d openers %d timeouts %d rejected %d players %d" % [
-		stats.matches, stats.rounds, stats.shots, stats.kills, stats.falls, stats.sunk, stats.rerolls, stats.openers, stats.timeouts, stats.rejected, players.size()]
+	return "matches %d rounds %d shots %d kills %d falls %d sunk %d rerolls %d openers %d flood-ended rounds %d timeouts %d rejected %d players %d" % [
+		stats.matches, stats.rounds, stats.shots, stats.kills, stats.falls, stats.sunk, stats.rerolls, stats.openers, stats.flood_ends, stats.timeouts, stats.rejected, players.size()]

@@ -221,17 +221,68 @@ class Canvas extends Control:
 			w = maxf(w, hud._bold.get_string_size(sub, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x)
 		w += 72.0
 		var h := size_px * 1.15 + 22.0 + (34.0 if sub != "" else 0.0)
-		var r := Rect2(size.x * 0.5 - w * 0.5, y - size_px * 0.95 - 12.0, w, h)
+		var lift := size_px * 0.95 + 12.0
+		y = _free_y(w, h, y - lift) + lift
+		var r := Rect2(size.x * 0.5 - w * 0.5, y - lift, w, h)
+		_used.append(r)
 		_panel(r, 0.93 * a, Color(col, 0.9 * a))
 		draw_rect(Rect2(r.position.x + 12, r.position.y, w - 24, 4), Color(col, a))
 		_text(t, Vector2(0, y), size_px, Color(col.lightened(0.15), a), true, HORIZONTAL_ALIGNMENT_CENTER, size.x, 8)
 		if sub != "":
 			_text(sub, Vector2(0, y + 34), 20, Color(sub_col, a), false, HORIZONTAL_ALIGNMENT_CENTER, size.x, 5)
 
+	## Screen boxes a callout must not cover this frame (cannons with their
+	## tags, shells in the air) and the plates already drawn.
+	var _avoid: Array = []
+	var _used: Array = []
+
+	func _find_avoid(g: Node) -> void:
+		_avoid.clear()
+		_used.clear()
+		var v: ArcView = g.view
+		var clock := v.play_clock()
+		for c: ArcSim.Cannon in v.sim.cannons:
+			var l: ArcView.Look = v.looks.get(c.seat)
+			if not c.alive or l == null or l.dead:
+				continue
+			var y := v.cannon_y(c.seat, clock)
+			var tag: Vector2 = g.to_screen(Vector2(c.x, y - 66.0))
+			var body: Vector2 = g.to_screen(Vector2(c.x, y))
+			_avoid.append(Rect2(tag.x - 75.0, tag.y - 26.0, 150.0, body.y - tag.y + 46.0))
+		for s: Array in v.shells:
+			var p: Vector2 = g.to_screen(s[1] as Vector2)
+			_avoid.append(Rect2(p - Vector2(30, 30), Vector2(60, 60)))
+		# The scoreboard and the feed (HUD the plates must not hide either).
+		_avoid.append(Rect2(16, 14, 262 if v.sim.heat <= 1.01 else 320, 34 + v.sim.cannons.size() * 24))
+		if not hud._feed.is_empty():
+			_avoid.append(Rect2(size.x - 440, 96, 430, hud._feed.size() * 29 + 8))
+
+	## The top of a centered plate w x h nearest `want`: clear of every box
+	## above, below the wind panel and above the turn panel.
+	func _free_y(w: float, h: float, want: float) -> float:
+		var lo := 86.0
+		var hi := size.y - 132.0 - h
+		var x := size.x * 0.5 - w * 0.5
+		for k in range(0, 40):
+			for sgn: float in ([-1.0, 1.0] if k > 0 else [1.0]):
+				var top := want + sgn * k * 18.0
+				if top < lo or top > hi:
+					continue
+				var r := Rect2(x, top, w, h).grow(6.0)
+				var ok := true
+				for b: Rect2 in _avoid + _used:
+					if r.intersects(b):
+						ok = false
+						break
+				if ok:
+					return top
+		return clampf(want, lo, maxf(lo, hi))
+
 	func _draw() -> void:
 		var g: Node = hud.game
 		var sz := size
 		var t := hud._t
+		_find_avoid(g)
 		_plates(g)
 		_wind(g, sz)
 		_board(g)
@@ -331,7 +382,8 @@ class Canvas extends Control:
 		var x := 16.0
 		var y := 14.0
 		var h := 24.0
-		var r := Rect2(x, y, 262, 34 + seats.size() * h)
+		# Wider while shells hit harder: the ×DMG tag goes beside the title.
+		var r := Rect2(x, y, 262 if v.sim.heat <= 1.01 else 320, 34 + seats.size() * h)
 		_panel(r, 0.9)
 		_text("ROUND %d  ·  FIRST TO %d" % [g.round, g.need], Vector2(x + 12, y + 22), 14, UiTheme.MUTED)
 		if v.sim.heat > 1.01:
@@ -529,6 +581,14 @@ class Canvas extends Control:
 						how = "  ·  one round short: so close!"
 					elif mine > 0:
 						how = "  ·  %d of %d rounds" % [mine, int(g.need)]
+					else:
+						# No round: say how close the shooting was instead.
+						var mine_d := int(rows[i][6])
+						var top_d := int(champ[6])
+						if mine_d >= top_d:
+							how = "  ·  you outshot %s: %d damage to %d" % [g.name_of(int(champ[0])), mine_d, top_d]
+						else:
+							how = "  ·  your shells did %d damage, %s's %d" % [mine_d, g.name_of(int(champ[0])), top_d]
 					_text("YOU CAME %s%s" % [place, how], Vector2(0, 112), 20, UiTheme.TEXT, false, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 5)
 		# Podium blocks: 2nd, 1st, 3rd.
 		var base := sz.y * 0.62

@@ -904,6 +904,8 @@ func _play_event(e: Array, quiet := false) -> void:
 var _boomshot_n := 0
 
 func _boomshot() -> void:
+	if ArcConfig.boomshots == "":
+		return
 	_boomshot_n += 1
 	var path := "%s_%02d.png" % [ArcConfig.boomshots.get_basename(), _boomshot_n]
 	get_viewport().get_texture().get_image().save_png(path)
@@ -936,4 +938,5 @@ func _quit_summary() -> void:
 		Net.dropped_messages, Engine.get_frames_per_second()])
 	if server != null:
 		print("[arc-host-summary] " + server.summary())
+	ArcConfig.boomshots = ""  # no screenshot readback while the sound winds down
 	Audio.quit_game()
