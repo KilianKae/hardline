@@ -48,7 +48,9 @@ const EV_DEAL := 13     # arg: the round
 const EV_TAKEOVER := 14 # a bot took a seat (arg 1) or a human took over a bot's (arg 0)
 const EV_AUTO := 15     # seat cannot beat the pile (passes by itself)
 
-const BOT_NAMES := ["Duchess", "Baron", "Mayor", "Clerk", "Senator", "Count", "Bishop", "Sheriff", "Dean", "Viscount", "Admiral", "Banker"]
+## Plain first names: no titles (the game's own words are President, Vice,
+## Citizen, Scum) and nothing that reads as a card ("Jack") or a verb ("Count").
+const BOT_NAMES := ["Rosa", "Otto", "Mabel", "Hugo", "Greta", "Felix", "Wanda", "Bruno", "Pip", "Lola", "Ingrid", "Moe"]
 
 class Rec:
 	var id := 0

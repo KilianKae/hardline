@@ -55,20 +55,20 @@ host's own clock or the game clock, not from screenshots.
    | 5 classic → dethrone | 30% → 16% | 1.50 → 1.61 | 16% → 8% | 0.75 → 1.27 |
    | 8 classic → dethrone | 16% → 6% | 1.63 → 1.73 | 1% → 2% | 0.95 → 1.83 |
 
-   - It also makes the best moment in the game: "BISHOP IS DETHRONED!", the cards spill and the
+   - It also makes the best moment in the game: "ROSA IS DETHRONED!", the cards spill and the
      crown turns into a dunce cap. A rules test covers it (`_dethrone`).
 5. **Whose turn is it, and can I act?** (first-time player's top complaint).
    - PLAY/PASS looked the same on your turn and on others'.
    - Going out yourself was invisible: no banner, and dead buttons stayed on screen.
    - *Fix:*
-     - While you wait, PLAY reads "wait: Duchess's turn".
+     - While you wait, PLAY reads "wait: Rosa's turn".
      - Going out gives "YOU'RE OUT 1ST! +4 points this round" and a YOU'RE OUT panel in place of
        the buttons ("DETHRONED · you finish last" if that's how).
      - Your own automatic pass says "Nothing in your hand beats that: passed for you". It used to
        show for 0.22 s.
 6. **The log hid passes and faded fast**, so a pair of jacks followed by a lone 5 made no sense.
-   *Fix:* passes merge into one grey line per trick ("Admiral, You, Mayor passed"). Every swapped
-   card is logged ("Admiral gave you a K and an A", "You gave back a 3 and a 9"), plays read
+   *Fix:* passes merge into one grey line per trick ("Hugo, You, Moe passed"). Every swapped
+   card is logged ("Otto gave you a K and an A", "You gave back a 3 and a 9"), plays read
    "You: …", and lines last 12 s.
 7. **What beats what?**
    - *Fix:* a rank ladder under the pile, "low 3 4 … A 2 high". Ranks that beat the top card are
@@ -77,7 +77,7 @@ host's own clock or the game clock, not from screenshots.
    - The first ladder showed dots for every rank you held. The first-time player read them as
      "playable" (a 4 dotted on an 8), so the dots now mean "you can play this".
 8. **Swap explanation.**
-   - The banner now says "YOU give Admiral back ANY 2 cards (your worst, usually)" over
+   - The banner now says "YOU give Otto back ANY 2 cards (your worst, usually)" over
      "CARD SWAP · 9 s".
    - Received cards glow blue for the whole swap.
    - The banner was moved off the showcase caption it overlapped.
@@ -108,6 +108,20 @@ host's own clock or the game clock, not from screenshots.
       documents it. I added a 6-line loader there (the one shared-file change besides my own
       entries).
 
+14. **First-time audit of main (docs/playtest/audit/crownline.md).**
+    - The "X IS OUT FIRST!" banner overprinted the top seats' names and the pile card. Banners now
+      sit on their own dark plate, sized to fit between the top name plates (400 px of text at
+      most). One shows at a time; the "You lead" placeholder hides behind it.
+    - The bot names were titles (Mayor, Count, Senator, Bishop…) in a game whose words are
+      President / Vice / Scum, and "Count to play" read as an instruction. They are now plain
+      first names: Rosa, Otto, Mabel, Hugo, Greta, Felix, Wanda, Bruno, Pip, Lola, Ingrid, Moe.
+    - The hand fan overlapped even with room to spare. Spare width now pulls the sets apart
+      (no overlap between sets) and then loosens cards within a set. At 4 seats (13 cards, 1600
+      px) every card is fully seen; at 3 seats (17-18) the sets still overlap but every index
+      reads (screenshots `fan4_2`, `fan3_2`).
+    - On a bot-driven or held turn of my own seat, PLAY read "wait: Player714's turn". It now
+      says "your turn".
+
 ## Pace and the turn timer
 
 Human model, 5 rounds per match, default 15 s clock:
@@ -131,4 +145,14 @@ first-timer. 8 s ("Fast") suits players who know the game.
   things we didn't predict.
 - At 8 seats, sitting out after going out early (up to 35 s) is the longest dead time. A
   spectator taunt row helps a little.
-- Hard vs normal bots: a rework of the hard bot is in the working tree (pres_bot.gd, president_ladder.gd), NOT committed or verified.
+- **Hard vs normal bots: not fixed.** The hard bot still beats normal only 2.11-1.89 points per
+  round (4 seats, 300 matches); the rules test gives hard 3048 vs easy 1752 and normal 2933 vs
+  easy 1867.
+  - A subagent tried retuning the Monte Carlo look-ahead (trust, slope, rollouts, a better
+    opponent model). Heuristics alone reached 2.03-2.05 vs 1.95-1.97, and pure Monte Carlo at
+    depth 0 did worse than normal (1.84).
+  - The lever looks like the opponent model in the play-outs, not the search. The bots play
+    from a hand guess that ignores the swaps, so the President "forgets" the 2 best cards the
+    Scum gave.
+  - The unfinished patch is in the shared notes folder (`crownline-hard-bot-wip.patch`), not
+    on the branch.

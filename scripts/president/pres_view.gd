@@ -115,6 +115,21 @@ func hand_layout() -> Array:
 	var width := (gs.size() - 1) * gap
 	for gi in range(gs.size()):
 		width += ((gs[gi][1] as Array).size() - 1) * (wide if gi == cur else inner)
+	# Spare room (wide screens, small hands): first pull the sets apart until
+	# they no longer overlap, then loosen the cards inside a set.
+	var n_gap := gs.size() - 1
+	var n_inner := 0
+	for gi in range(gs.size()):
+		if gi != cur:
+			n_inner += (gs[gi][1] as Array).size() - 1
+	if width < avail and n_gap > 0:
+		var add := minf(PresArt.W * HAND_SCALE + 14.0 - gap, (avail - width) / n_gap)
+		gap += add
+		width += add * n_gap
+	if width < avail and n_inner > 0:
+		var add := minf(12.0, (avail - width) / n_inner)
+		inner += add
+		width += add * n_inner
 	if width > avail:
 		var k := avail / width
 		inner *= k
@@ -280,6 +295,8 @@ func _on_play(seat: int, cards: Array, left: int) -> void:
 var _launched: Array = []
 ## The seat dethroned this round (-1: none).
 var _fallen := -1
+## Widest a callout's text may be: it sits between the top seats' plates.
+const CALLOUT_W := 400.0
 var _launch_land := 0.0
 var _launch_off := Vector2.ZERO
 var _launch_rot := 0.0
@@ -612,7 +629,7 @@ func _draw_pile() -> void:
 	var lc: int = game.lead_count()
 	if pile.is_empty() and game.phase == PresServer.Phase.PLAY:
 		var turn := int(game.table.get("turn", -1))
-		if turn >= 0:
+		if turn >= 0 and _callouts.is_empty():
 			var a := 0.35 + 0.15 * sin(_t * 3.0)
 			_text("You lead" if turn == game.my_seat else "%s leads" % game.seat_name(turn), pc + Vector2(-200, 8), 22, Color(1, 1, 1, a), true, HORIZONTAL_ALIGNMENT_CENTER, 400)
 	for i in range(pile.size()):
@@ -914,7 +931,7 @@ func _draw_controls() -> void:
 		var rn: String = PresCards.RANK_NAMES[PresCards.rank(int(sel[0]))]
 		label = "PLAY FOUR %sS" % rn if sel.size() >= 4 else "PLAY " + " ".join(PackedStringArray(Array(sel).map(func(_c): return rn)))
 	var turn_now := int(game.table.get("turn", -1))
-	var sub := ("A" if pad else "ENTER / SPACE / click") if my_turn else "wait: %s's turn" % game.seat_name(turn_now)
+	var sub := ("A" if pad else "ENTER / SPACE / click") if my_turn else "wait: %s turn" % _whose(turn_now)
 	_button("play", Rect2(x, size.y - 158, 186, 60), label, sub, PresArt.GOLD, ok)
 	var can_pass: bool = my_turn and game.lead_count() > 0
 	_button("pass", Rect2(x, size.y - 90, 186, 46), "PASS", "X" if pad else "P / X / BACKSPACE", Color("#8e97a8"), can_pass)
@@ -937,7 +954,12 @@ func _draw_controls() -> void:
 	else:
 		var turn := int(game.table.get("turn", -1))
 		if turn >= 0:
-			_hint_line("%s's turn  ·  you may pick your next play while you wait  ·  1-6 taunt" % game.seat_name(turn))
+			_hint_line("%s turn  ·  you may pick your next play while you wait  ·  1-6 taunt" % ("Your" if turn == game.my_seat else _whose(turn)))
+
+## "your" for my seat, else "Rosa's" (a bot driving my seat, or a hold
+## between plays, can make it my seat's turn without my controls live).
+func _whose(seat: int) -> String:
+	return "your" if seat == game.my_seat else "%s's" % game.seat_name(seat)
 
 func _hint_line(text: String) -> void:
 	var t := text if _t - _hint_born >= 2.0 else _hint
@@ -965,25 +987,38 @@ func _draw_swap_banner() -> void:
 	_text("CARD SWAP  ·  %d s" % ceili(game.phase_left), Vector2(0, y - 34), 20, Color(1, 1, 1, 0.6), true, HORIZONTAL_ALIGNMENT_CENTER, size.x)
 
 func _draw_callouts() -> void:
+	# One banner at a time, on its own dark plate between the top seats' name
+	# plates; older callouts wait out their life unseen.
 	var y := center().y - radii().y * 0.3
 	for i in range(_callouts.size() - 1, -1, -1):
-		var c: Array = _callouts[i]
-		var age := _t - float(c[3])
-		var life := float(c[4])
-		if age > life:
+		if _t - float(_callouts[i][3]) > float(_callouts[i][4]):
 			_callouts.remove_at(i)
-			continue
-		var pop := 1.0 + 0.35 * maxf(0.0, 1.0 - age / 0.15)
-		var a := clampf((life - age) / 0.4, 0.0, 1.0)
-		var sz := int(float(c[5]) * pop)
-		# Keep it between the top seats' name plates.
-		var tw := _heavy.get_string_size(str(c[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x
-		if tw > 450.0:
-			sz = int(sz * 450.0 / tw)
-		_text(str(c[0]), Vector2(0, y), sz, Color(c[2], a), true, HORIZONTAL_ALIGNMENT_CENTER, size.x, 7)
-		if str(c[1]) != "":
-			_text(str(c[1]), Vector2(0, y + 28), 17, Color(1, 1, 1, a * 0.85), false, HORIZONTAL_ALIGNMENT_CENTER, size.x, 4)
-		y -= 60.0
+	if _callouts.is_empty():
+		return
+	var c: Array = _callouts[_callouts.size() - 1]
+	var age := _t - float(c[3])
+	var life := float(c[4])
+	var pop := 1.0 + 0.35 * maxf(0.0, 1.0 - age / 0.15)
+	var a := clampf((life - age) / 0.4, 0.0, 1.0) * clampf(age / 0.08, 0.0, 1.0)
+	var sz := int(float(c[5]) * pop)
+	var tw := _heavy.get_string_size(str(c[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x
+	if tw > CALLOUT_W:
+		sz = int(sz * CALLOUT_W / tw)
+		tw = CALLOUT_W
+	var sub := str(c[1])
+	var ssz := 17
+	var sw := _bold.get_string_size(sub, HORIZONTAL_ALIGNMENT_LEFT, -1, ssz).x if sub != "" else 0.0
+	if sw > CALLOUT_W:
+		ssz = int(ssz * CALLOUT_W / sw)
+		sw = CALLOUT_W
+	var w := maxf(tw, sw) + 48.0
+	var top := y - float(sz) * 0.86 - 12.0
+	var h := (y + (34.0 if sub != "" else 12.0)) - top
+	var plate := Rect2(size.x * 0.5 - w * 0.5, top, w, h)
+	draw_style_box(UiTheme.box(Color(0.05, 0.06, 0.085, 0.86 * a), Color(c[2], 0.55 * a), 12, 2, 0), plate)
+	_text(str(c[0]), Vector2(0, y), sz, Color(c[2], a), true, HORIZONTAL_ALIGNMENT_CENTER, size.x, 6)
+	if sub != "":
+		_text(sub, Vector2(0, y + 26), ssz, Color(1, 1, 1, a * 0.9), false, HORIZONTAL_ALIGNMENT_CENTER, size.x, 3)
 
 func _draw_warmup() -> void:
 	var c := center()
