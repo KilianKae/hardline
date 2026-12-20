@@ -234,6 +234,8 @@ func event(kind: int, seat: int, cards: Array, arg: int) -> void:
 				feed("You can't beat it: passed", Color(1, 1, 1, 0.55))
 		PresServer.EV_DEAL:
 			_fallen = -1
+			if arg <= 1:
+				_feed.clear()  # a new match: the last one's log goes
 			pile.clear()
 			_bubbles.clear()
 			_new_cards.clear()
@@ -921,7 +923,7 @@ func _draw_controls() -> void:
 		var fell: bool = _fallen == game.my_seat
 		_text("DETHRONED" if fell else "YOU'RE OUT", Vector2(x, size.y - 116), 22, PresArt.ROLE_COLORS[4] if fell else PresArt.GOLD, true, HORIZONTAL_ALIGNMENT_CENTER, 186, 0)
 		_text("you finish last" if fell else ("%s place" % _place(place) if place > 0 else ""), Vector2(x, size.y - 90), 15, UiTheme.TEXT, false, HORIZONTAL_ALIGNMENT_CENTER, 186, 0)
-		_text("waiting for the rest…", Vector2(x, size.y - 66), 13, UiTheme.MUTED, false, HORIZONTAL_ALIGNMENT_CENTER, 186, 0)
+		_text("bots finish it, fast ▸▸" if _bots_only() else "waiting for the rest…", Vector2(x, size.y - 66), 13, UiTheme.MUTED, false, HORIZONTAL_ALIGNMENT_CENTER, 186, 0)
 		return
 	var my_turn: bool = game.is_my_turn()
 	var sel: Array = game.selection()
@@ -955,6 +957,14 @@ func _draw_controls() -> void:
 		var turn := int(game.table.get("turn", -1))
 		if turn >= 0:
 			_hint_line("%s turn  ·  you may pick your next play while you wait  ·  1-6 taunt" % ("Your" if turn == game.my_seat else _whose(turn)))
+
+## Only bots still hold cards (the host plays those out faster).
+func _bots_only() -> bool:
+	var sz: PackedInt32Array = game.sizes()
+	for i in range(sz.size()):
+		if sz[i] > 0 and not bool(game.info_at(i).get("bot", true)):
+			return false
+	return true
 
 ## "your" for my seat, else "Rosa's" (a bot driving my seat, or a hold
 ## between plays, can make it my seat's turn without my controls live).
@@ -1098,4 +1108,6 @@ func _draw_results() -> void:
 		y += 20.0
 	var btn := Rect2(c.x - 130, size.y - 74, 260, 50)
 	_button("ready", btn, "REMATCH", "ENTER / A  ·  in %d s" % ceili(game.phase_left), PresArt.GOLD)
-	_text("A new match deals itself when the clock runs out  ·  ESC / START: leave", Vector2(0, btn.end.y + 22), 13, UiTheme.MUTED, false, HORIZONTAL_ALIGNMENT_CENTER, size.x, 3)
+	_text("A new match deals itself when the clock runs out  ·  ESC / START: %s" % Party.leave_label("leave").to_lower(), Vector2(0, btn.end.y + 22), 13, UiTheme.MUTED, false, HORIZONTAL_ALIGNMENT_CENTER, size.x, 3)
+	if PresConfig.quick and game.server != null:
+		_text("Quick play  ·  next match against %s" % SkillLadder.label(PresConfig.LADDER_ID), Vector2(0, btn.position.y - 14), 14, PresArt.GOLD, false, HORIZONTAL_ALIGNMENT_CENTER, size.x, 3)

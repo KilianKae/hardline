@@ -1739,7 +1739,9 @@ trick climbing between a President and a Scum) or with `--president`; it plays i
 - **Pace:** a turn timer (25/15/8 s), an automatic pass when you can't beat the pile, and bots that
   think for half a second. A 5-seat round takes about 1½ minutes with a human at the table; between
   rounds the round-end table (skippable once every human is ready), the deal and the swap take
-  about 19 s (it was 23 s).
+  about 18 s. A quick game alone with bots deals 0.6 s after the table opens, and bots think faster
+  until you have made your first play: your first cards hit the pile 4-7 s after QUICK GAME. Once
+  every human is out, the bots play the round out 2.5 times faster (`PresConfig.fast_finish`).
 - **Reading the table:** under the pile, "beat it: a pair higher than 9" and a rank ladder
   (3 … A 2) light every rank that beats the top card, with a green dot on the ones you can play.
   The log lists plays, passes and every swapped card.
@@ -1750,14 +1752,18 @@ trick climbing between a President and a Scum) or with `--president`; it plays i
   comes. While swapping, your lowest cards are pre-picked: Enter (pad A) gives them; ←/→ and
   Enter change a pick, G / Y give. Cards you just received glow blue. 1-6 taunt.
 - **Bots:** easy, normal and hard. Normal bots keep sets whole, dump low cards early and hold aces
-  and twos. Hard bots also track which ranks are gone, know when a play can't be beaten, and look
-  ahead with Monte Carlo play-outs once their hand is small. Over 300 four-seat matches hard beats
-  normal 2.11-1.89 points per round and normal beats easy 2.51-1.49 (`tests/president_ladder.gd`).
+  and twos. Hard bots never break a set, hold aces and twos longer, track which ranks are gone,
+  know when a play can't be beaten, remember where their swapped cards went, and look ahead with
+  Monte Carlo play-outs once their hand is small. QUICK GAME starts at easy bots and follows the
+  shared SkillLadder (a win steps up, two losses step down); CUSTOM GAME keeps your pick.
+  Over 2000-match ladders (dethroning on, points per seat per round): hard beats normal 2.28-1.72
+  at 3 seats, 2.14-1.86 at 4, 2.04-1.96 at 5, and ties at 8. Normal beats easy 2.36-1.64 at 4
+  seats (`tests/president_ladder.gd -- --pair=2,1 --seats=4 --set=rollouts:0`).
 - **Netcode:** the host runs the rules. Each client is sent only its own hand (as a 52-bit mask)
   and a public table state: counts, the pile, ranks, the timer. Moves carry the move number, so
   stale or forged plays are refused and the client is resynced. A leaver's seat goes to a bot, and
   a joiner mid-match takes a bot's seat. Messages 260-276 are in `scripts/net/proto.gd` (PROTOCOL
-  15). A WELCOME with game `president` routes a joining peer here, and LAN beacons say `president`.
+  16). A WELCOME with game `president` routes a joining peer here, and LAN beacons say `president`.
 
 Sounds and music come from `python3 tools/gen_president_audio.py` (`assets/sfx/pres_*.wav`,
 `assets/music/pres_loop.wav`, `pres_menu_loop.wav`).

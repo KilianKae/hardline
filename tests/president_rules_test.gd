@@ -20,6 +20,7 @@ func _init() -> void:
 	_trick()
 	_lead_after_out()
 	_dethrone()
+	_known()
 	_roles()
 	_bot_matches()
 	_skill_ladder()
@@ -112,6 +113,20 @@ func _dethrone() -> void:
 	keep.start_with(0)
 	keep.play(0, [c(0)])
 	_check(keep.out[0] and keep.finished == [0] and keep.sunk == -1, "a President who goes out first keeps the crown")
+
+## Swap memory: the Scum (seat 1) knows the President (seat 0) holds its
+## best cards until they are played; the President knows what it gave back.
+func _known() -> void:
+	var r := PresRound.new(3)
+	r.set_hands([[c(12), c(11), c(0)], [c(1), c(2)], [c(3), c(4)]])
+	r.swapped = [[1, 0, [c(12), c(11)], [c(2)]]]
+	_check(r.known_to(1) == {0: [c(12), c(11)]}, "the Scum knows where its best cards went (got %s)" % str(r.known_to(1)))
+	_check(r.known_to(0) == {1: [c(2)]}, "the President knows what it gave back")
+	_check(r.known_to(2).is_empty(), "a seat outside the swap knows nothing")
+	r.start_with(0)
+	r.play(0, [c(12)])
+	_check(r.known_to(1) == {0: [c(11)]}, "a played card is no longer 'known'")
+	_check((PresBot.view_of(r, 1).known as Dictionary).has(0), "the bot view carries it")
 
 func _roles() -> void:
 	_check(PresRound.roles(3) == [0, 2, 4], "3 seats: no vices")

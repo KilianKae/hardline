@@ -156,3 +156,91 @@ first-timer. 8 s ("Fast") suits players who know the game.
     Scum gave.
   - The unfinished patch is in the shared notes folder (`crownline-hard-bot-wip.patch`), not
     on the branch.
+
+# Round 3 (2026-12-20, main a1086cb)
+
+## Hard bots
+The brief suggested card tracking that accounts for the swapped cards.
+- **What changed:** the round keeps each swap (`PresRound.swapped`). `known_to(seat)` tells each
+  side of a swap which of its cards the other still holds. The Scum knows the President has its
+  best cards; the President knows what it gave back. A played card drops out (it is face up
+  anyway). The Monte Carlo guesses place those cards first. A rules test covers it (`_known`).
+- **What it measured:** nothing outside the noise.
+  - 300 matches at 4 seats, hard vs normal: 2.05 with swap memory, 2.07 without (the noise is
+    about ±0.05).
+  - 400 matches on the tuned bot: 2.14 with, 2.11 without.
+  - Two known cards, often played early, don't change a round.
+- **The Monte Carlo look-ahead adds nothing either.** Heuristics alone (`rollouts:0`) score
+  2.05, 30 rollouts 2.05-2.07, and 100 rollouts 2.09. It stays in (it costs a few ms a
+  decision) but is not where the strength is.
+- **What worked: tuning the hard bot's habits.**
+  - Heuristic ladders take about 1 s per 300 matches, so I could search them: coordinate
+    descent, 2000 matches per setting, 2 passes.
+  - The search found three changes. Hard now (a) all but never breaks a set (`w_break` 3.5 → 7).
+    (b) It holds a non-boss ace or two while it has more than 8 cards, not 6. (c) It no longer
+    passes to keep a high set whole (`keep_rank` 8 → 13).
+  - Tried and rejected: leading low sets before singles (2.13 → 2.05), and a reigning President
+    who spends high cards sooner to avoid dethroning (2.11-2.13).
+
+  | seats | hard vs normal, old habits | new habits |
+  |---|---|---|
+  | 3 | 2.05 - 1.95 | **2.28 - 1.72** |
+  | 4 | 2.05 - 1.95 | **2.14 - 1.86** |
+  | 5 | 2.00 - 2.00 | **2.04 - 1.96** |
+  | 8 | 1.98 - 2.02 | 1.99 - 2.01 |
+
+  Normal vs easy at 4 seats: 2.36 - 1.64. At 8 seats the four Citizens all score 2, so the
+  points barely reward skill and hard and normal tie. The values are named in
+  `pres_bot.gd` (w_break, hold_high, keep_rank) and can be tried with
+  `tests/president_ladder.gd -- --pair=2,1 --set=rollouts:0,w_break:7`.
+
+## The 8-seat wait after going out
+Once every human is out (and someone is watching), the host plays the round out 2.5× faster:
+bot thinking and the trick-clear and out pauses. The tuning constant is
+`PresConfig.fast_finish`; `--pres-fast-finish=1` turns it off.
+- Measured: 5 bots took 23.7 s to finish without it; 6 bots took 10.2 s with it. The worst wait
+  drops from about 35 s to about 14 s.
+- The YOU'RE OUT panel says "bots finish it, fast ▸▸".
+
+## Quick play and SkillLadder
+- QUICK GAME (not in a party) sets `PresConfig.quick`, and bots then take
+  `SkillLadder.quick_skill("president")`. The menu line reads "QUICK GAME: EASY BOTS (they get
+  tougher as you win)".
+- A finished quick match against bots only calls `SkillLadder.report` once, for the local
+  player: a win means 1st in the standings. It never reports in custom, LAN-with-people or
+  party games.
+- The results screen says "Quick play · next match against NORMAL BOTS". A rematch re-reads the
+  level.
+- Checked headless (`--pres-quick`, 1-round matches: one report per match, no reports without
+  the flag) and in screenshots (`r3menu_1`, `r3res_1`).
+
+## The first 30 seconds
+Measured from the menu opening, with a 1.5 s pause as a person finds QUICK GAME:
+- the table opens 0.15 s after the click;
+- with a bot driving the local seat, your first play lands 4.9 s after the table opens; a
+  person's 2.6 s average turn makes it about 6.5 s.
+- Total from clicking the start-screen card: about 8-10 s.
+- Before: 6.3-11.3 s at the table alone. After: 4.0-7.0 s (6 seeds).
+- Cuts:
+  - the solo warm-up 2.0 → 0.6 s;
+  - the deal 2.4 → 1.8 s (the animation takes 1.63 s);
+  - bots think at 0.55× until the first human play (`FIRST_TRICK_THINK`).
+- The first fun moment is your first cards slapping onto the pile.
+
+## Robustness
+- **Solo:** 10 minutes, 8 seats, `--verbose`. 7 rounds, 0 SCRIPT ERROR / ERROR lines,
+  0 rejected, 0 timeouts, no leaked instances. The only noise is the engine's
+  "Orphan StringName" lines at exit in verbose mode.
+- **LAN:** a host, a joiner that leaves mid-round 2 (its seat goes to a bot) and a late joiner
+  that takes a bot's seat mid-match and leaves in round 3. 0 errors, 0 rejected, 0 dropped.
+  The two clients ran one after the other to keep to two Godot processes.
+- **Party:** `party_test` with president + keep passed (everyone in after 0.2 s; the host
+  leaves; client scenes ok). In a party, the results line says "ESC / START: back to the party"
+  for the host, and the pause menu's button takes everyone back.
+- **Also fixed:** the previous match's log carried over into a new match's deal; it is now
+  cleared.
+
+## Still needs real hands
+- Whether the tuned hard bot *feels* harder to a person.
+- Whether 2.5× bots-only play is readable or too fast to follow (`PresConfig.fast_finish`).
+- Mouse play, real pads, and how dethroning feels.

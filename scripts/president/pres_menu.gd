@@ -36,6 +36,7 @@ var _name_edit: LineEdit
 var _rules_label: Label
 
 func _ready() -> void:
+	PresConfig.quick = false  # QUICK GAME sets it again
 	Settings.last_game = "president"
 	PresConfig.ensure()
 	theme = UiTheme.get_theme()
@@ -253,9 +254,9 @@ func _seats_picker() -> Stepper:
 func _sync_rules() -> void:
 	if _rules_label == null:
 		return
-	_rules_label.text = "%d seats (bots fill the empty ones)  ·  %d rounds  ·  %s bots  ·  %s turns (%d s).  CUSTOM GAME changes these." % [
-		PresConfig.seats, PresConfig.rounds, SKILLS[PresConfig.skill].to_lower(), PresConfig.PACE_NAMES[PresConfig.pace].to_lower(),
-		int(PresConfig.turn_seconds())]
+	_rules_label.text = "QUICK GAME: %s (they get tougher as you win)  ·  %d seats  ·  %d rounds  ·  %s turns (%d s).  CUSTOM GAME picks your own (%s bots)." % [
+		SkillLadder.label(PresConfig.LADDER_ID), PresConfig.seats, PresConfig.rounds, PresConfig.PACE_NAMES[PresConfig.pace].to_lower(),
+		int(PresConfig.turn_seconds()), SKILLS[PresConfig.skill].to_lower()]
 
 # --- Pages --------------------------------------------------------------------------------
 
@@ -329,7 +330,7 @@ func _build_custom() -> Control:
 	buttons.add_child(_button("HOST LAN GAME", _host_custom_lan, 200, true))
 	buttons.add_child(_button("HOST STEAM LOBBY", _host_steam, 200))
 	v.add_child(buttons)
-	var notes := UiTheme.label("Easy bots play the cheapest card they can. Normal bots keep their sets whole and sit on twos and aces. Hard bots also count cards, know when a play can't be beaten and gang up on whoever is about to go out.", 14, UiTheme.MUTED)
+	var notes := UiTheme.label("Easy bots play the cheapest card they can. Normal bots keep their sets whole and sit on twos and aces. Hard bots never break a set, count cards, remember where swapped cards went and gang up on whoever is about to go out. QUICK GAME starts at easy and gets tougher as you win.", 14, UiTheme.MUTED)
 	notes.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(notes)
 	return f[0]
@@ -503,6 +504,7 @@ func _quick_decide() -> void:
 
 func _host_quick() -> void:
 	_quick_joining = false
+	PresConfig.quick = not Party.active()
 	if not _host_on_free_port():
 		_set_status("Could not host: the ports are busy.", UiTheme.ACCENT)
 

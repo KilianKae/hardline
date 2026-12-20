@@ -39,6 +39,9 @@ var over := false
 var crown := -1
 ## The dethroned seat, placed last when the round ends.
 var sunk := -1
+## This round's swaps, [low, high, tax cards, cards given back]: the two
+## seats in a swap each know where the other's cards went (`known_to`).
+var swapped: Array = []
 ## [kind, seat, cards, arg] since the last drain.
 var events: Array = []
 
@@ -226,6 +229,30 @@ func _check_trick() -> void:
 	for i in range(n):
 		passed[i] = false
 	turn = leader
+
+## Cards `seat` knows another seat still holds, from its own swap: the
+## Scum knows the President has its best cards, the President knows what it
+## gave back. Only unplayed cards count (a played card is face up anyway).
+## Returns {seat: [cards]}.
+func known_to(seat: int) -> Dictionary:
+	var k := {}
+	for s: Array in swapped:
+		var other := -1
+		var cards: Array = []
+		if int(s[0]) == seat:
+			other = int(s[1])
+			cards = s[2]
+		elif int(s[1]) == seat:
+			other = int(s[0])
+			cards = s[3]
+		if other < 0:
+			continue
+		for c in cards:
+			if (hands[other] as Array).has(int(c)):
+				if not k.has(other):
+					k[other] = []
+				(k[other] as Array).append(int(c))
+	return k
 
 ## The President lost the race out: their cards go face up (counted as
 ## gone) and they will finish last.
