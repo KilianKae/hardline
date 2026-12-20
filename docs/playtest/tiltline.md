@@ -679,6 +679,27 @@ Two players (one rival, on the left): `tiltline/r4_two_players.jpg`.
 - **Party** (`party_test --party-games=tilt --party-clients=1`): passed. Everyone was in after
   0.2 s, and the host's leave brought both back to the party view.
 
+## R4-5. Nothing over the star you're aiming for
+
+A review of `r4_jolted_starfield.jpg` found that the JOLTED! plate sat in the middle of your
+own playfield. It covered the next stars just as your ball was being kicked. Now no callout,
+banner or toast is drawn over the board in the standing view:
+
+- **Left side area**, under the clock panel: the callouts (JOLTED!, STAR n, BALL LOST, BOARD
+  CLEAR, GAME OVER, the board's name) and the toasts (CLOSE ONE!, the camera's name).
+- **Right side area**, under the standings: the banners (PRACTICE, YOU PASSED / PASSED YOU,
+  YOU TAKE THE LEAD) and the feed (3 lines).
+- The rival boards are at most 0.36 of the screen tall, at the bottom of both sides, so the
+  side areas above them are free for the callouts and banners.
+- On the board itself only the jolt's red rail flash and shake remain. The countdown digits stay
+  in the middle, because nothing is being aimed at during the countdown.
+- The columns are as wide as the space beside the board (`TiltHud.side_width`). At 4:3
+  (1024×768) the left column ends at x 265 and the board starts at about 300.
+
+![JOLTED! and PASSED YOU beside the board, the rails flashing](tiltline/r4_jolted_side.jpg)
+
+The close view still puts the board under the side columns; it is a zoomed view by choice.
+
 ## Not fixed / for a human (round 4)
 
 - **Does a jolt feel fair, and does it make people shout?** The knobs are `TiltSim.jolt_speed`

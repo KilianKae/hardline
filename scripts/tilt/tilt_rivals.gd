@@ -11,7 +11,7 @@ const SIDE := 2
 ## Board pixels per metre is set from the screen height; these are the
 ## column's bounds as shares of the screen.
 const TOP := 0.29
-const BOTTOM_LEFT := 0.77
+const BOTTOM_LEFT := 0.93
 const BOTTOM_RIGHT := 0.93
 
 var scene: Node
@@ -58,7 +58,9 @@ func _draw() -> void:
 	var vs := size
 	var font := UiTheme.bold_font()
 	var col_w := vs.x * 0.5 - vs.y * 0.29 - 30.0
-	var h := minf(vs.y * (BOTTOM_LEFT - TOP) - 34.0, (col_w - 16.0) * 0.5 / (TiltSim.W / TiltSim.H))
+	# At most 0.36 of the screen tall: above them, the callouts (left) and the
+	# banners and feed (right) have the side areas to themselves.
+	var h := minf(vs.y * 0.36, (col_w - 16.0) * 0.5 / (TiltSim.W / TiltSim.H))
 	h = maxf(h, 120.0)
 	var w := h * TiltSim.W / TiltSim.H
 	# Left: nearest first, next to your machine.

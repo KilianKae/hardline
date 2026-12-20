@@ -378,6 +378,7 @@ func _near_miss(sim: TiltSim) -> void:
 		if _near_depth > 0.45 and now - _near_at > 4.0 and phase == TiltServer.Phase.PLAYING:
 			_near_at = now
 			hud.toast("CLOSE ONE!")
+			print("[tilt] close one at %.1f s after launch" % (Time.get_ticks_msec() / 1000.0))
 			Audio.flat("tilt_clack", -10.0, 0.0, 0.7)
 		_near_hole = -1
 

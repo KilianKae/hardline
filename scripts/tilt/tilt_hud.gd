@@ -22,6 +22,14 @@ var _bonus_fill: ColorRect
 var _bonus_back: ColorRect
 var _list: VBoxContainer
 var _callout: PanelContainer
+## The dark side areas beside the playfield (the standing view fills the
+## screen's height, centred): callouts and toasts sit in the left one under
+## the clock panel, banners and the feed in the right one under the
+## standings, so nothing covers the star you are aiming for.
+var _left_col: VBoxContainer
+var _right_col: VBoxContainer
+var _tl: PanelContainer
+var _tr: PanelContainer
 var _rivals: TiltRivals
 var _results_title: Label
 var _call_title: Label
@@ -78,6 +86,7 @@ func _ready() -> void:
 	add_child(_root)
 	# Top left: phase and clock.
 	var tl := PanelContainer.new()
+	_tl = tl
 	tl.add_theme_stylebox_override("panel", UiTheme.box(PANEL, UiTheme.HUD_EDGE, 10, 1, 10))
 	tl.position = Vector2(24, 20)
 	_root.add_child(tl)
@@ -119,6 +128,7 @@ func _ready() -> void:
 	br.add_child(_bonus)
 	# Top right: standings.
 	var tr := PanelContainer.new()
+	_tr = tr
 	tr.add_theme_stylebox_override("panel", UiTheme.box(PANEL, UiTheme.HUD_EDGE, 10, 1, 8))
 	tr.anchor_left = 1.0
 	tr.anchor_right = 1.0
@@ -134,22 +144,22 @@ func _ready() -> void:
 	_rivals = TiltRivals.new(scene)
 	_root.add_child(_rivals)
 	_root.move_child(_rivals, 0)
-	# Centre callouts (on a dark plate) and the big countdown.
+	# Left side area: callouts (on a dark plate) and toasts.
+	_left_col = VBoxContainer.new()
+	_left_col.add_theme_constant_override("separation", 8)
+	_left_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(_left_col)
 	_callout = PanelContainer.new()
 	_callout.add_theme_stylebox_override("panel", plate(14))
-	_callout.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	_callout.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_callout.offset_top = 120
+	_callout.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_callout.modulate.a = 0.0
-	_root.add_child(_callout)
+	_left_col.add_child(_callout)
 	var cv := VBoxContainer.new()
-	cv.alignment = BoxContainer.ALIGNMENT_CENTER
 	_callout.add_child(cv)
-	_call_title = UiTheme.display("", 54, GOLD, 8)
-	_call_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_call_title = UiTheme.display("", 48, GOLD, 8)
 	cv.add_child(_call_title)
-	_call_sub = UiTheme.bold("", 22, UiTheme.TEXT, 6)
-	_call_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_call_sub = UiTheme.bold("", 20, UiTheme.TEXT, 6)
+	_call_sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	cv.add_child(_call_sub)
 	_big = UiTheme.display("", 140, GOLD, 12)
 	_big.set_anchors_preset(Control.PRESET_CENTER)
@@ -163,34 +173,23 @@ func _ready() -> void:
 	_root.add_child(_big)
 	_toast = UiTheme.bold("", 18, UiTheme.TEXT, 5)
 	_toast.add_theme_stylebox_override("normal", plate(6))
-	_toast.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	_toast.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_toast.offset_top = -110
-	_toast.offset_bottom = -76
-	_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_toast.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_toast.modulate.a = 0.0
-	_root.add_child(_toast)
+	_left_col.add_child(_toast)
+	# Right side area, under the standings: banners and the feed.
+	_right_col = VBoxContainer.new()
+	_right_col.add_theme_constant_override("separation", 6)
+	_right_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(_right_col)
 	_banner = UiTheme.bold("", 16, UiTheme.ACCENT_2, 5)
 	_banner.add_theme_stylebox_override("normal", plate(6))
-	_banner.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	# Between the two corner panels at any width: it wraps, never runs under them.
-	_banner.offset_top = 26
-	_banner.offset_left = -250
-	_banner.offset_right = 250
 	_banner.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_banner.modulate.a = 0.0
-	_root.add_child(_banner)
-	# Bottom: feed and controls.
+	_right_col.add_child(_banner)
 	_feed = VBoxContainer.new()
-	_feed.anchor_top = 1.0
-	_feed.anchor_bottom = 1.0
-	_feed.offset_left = 24
-	_feed.offset_top = -170
-	_feed.offset_bottom = -52
-	_feed.offset_right = 520
-	_feed.alignment = BoxContainer.ALIGNMENT_END
-	_root.add_child(_feed)
+	_feed.add_theme_constant_override("separation", 4)
+	_right_col.add_child(_feed)
+	# Bottom: controls.
 	_hints = UiTheme.label("", 14, Color(1, 1, 1, 0.75), 4)
 	_hints.add_theme_stylebox_override("normal", plate(5))
 	_hints.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
@@ -211,6 +210,24 @@ func _sync_hints() -> void:
 	else:
 		_hints.text = "W / S left motor  ·  ↑ / ↓ right motor  ·  both together to lift  ·  C camera  ·  Tab scores  ·  Esc menu"
 
+## The side areas: from the screen's edge to the playfield's (the standing
+## view's board is about 0.5 of the screen's height wide, centred), under
+## the corner panels.
+static func side_width(vs: Vector2) -> float:
+	return maxf(220.0, vs.x * 0.5 - vs.y * 0.29 - 48.0)
+
+func _place_sides() -> void:
+	var vs := _root.size
+	var w := side_width(vs)
+	_left_col.position = Vector2(24.0, _tl.position.y + _tl.size.y + 14.0)
+	_left_col.size = Vector2(w, 0.0)
+	_left_col.custom_minimum_size.x = w
+	_call_title.add_theme_font_size_override("font_size", 48 if w >= 420.0 else 36)
+	_call_sub.custom_minimum_size.x = minf(w - 28.0, 460.0)
+	_right_col.custom_minimum_size.x = w
+	_right_col.position = Vector2(vs.x - 24.0 - w, _tr.position.y + _tr.size.y + 12.0)
+	_right_col.size = Vector2(w, 0.0)
+
 func blocks_input() -> bool:
 	return _pause.visible
 
@@ -222,6 +239,7 @@ func _process(delta: float) -> void:
 	_big_t -= delta
 	_toast_t -= delta
 	_banner_t -= delta
+	_place_sides()
 	_big.modulate.a = clampf(_big_t * 2.0, 0.0, 1.0)
 	_toast.modulate.a = clampf(_toast_t * 2.0, 0.0, 1.0)
 	_banner.modulate.a = clampf(_banner_t, 0.0, 1.0)
@@ -299,7 +317,7 @@ func callout(title: String, sub: String, col: Color, secs := 1.8) -> void:
 	_call_sub.text = sub
 	_call_t = secs
 	_callout.scale = Vector2(1.08, 1.08)
-	_callout.pivot_offset = _callout.size * 0.5
+	_callout.pivot_offset = Vector2(0.0, _callout.size.y * 0.5)
 	var tw := create_tween()
 	tw.tween_property(_callout, "scale", Vector2.ONE, 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
@@ -320,9 +338,9 @@ func banner(text: String, col: Color) -> void:
 func feed(text: String, col: Color) -> void:
 	var l := UiTheme.bold(text, 15, col, 4)
 	l.add_theme_stylebox_override("normal", plate(4))
-	l.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	l.size_flags_horizontal = Control.SIZE_SHRINK_END
 	_feed.add_child(l)
-	while _feed.get_child_count() > 5:
+	while _feed.get_child_count() > 3:
 		_feed.get_child(0).queue_free()
 		_feed.remove_child(_feed.get_child(0))
 	var tw := create_tween()
