@@ -165,12 +165,18 @@ func event(kind: int, seat: int, cards: Array, arg: int) -> void:
 		PresRound.Ev.OUT:
 			_mood(seat, 2, 3.0)
 			if seat == game.my_seat:
-				callout("YOU'RE OUT %s!" % _place(arg).to_upper(), "+%d points this round" % PresRound.ROLE_POINTS[PresRound.role_for(arg - 1, game.seat_count())] if arg >= 1 else "", PresArt.GOLD, 2.6, 46)
+				var pts: String = "+%d points" % PresRound.ROLE_POINTS[PresRound.role_for(arg - 1, game.seat_count())] if arg >= 1 else ""
+				if arg == 1:
+					callout("YOU WIN THE ROUND!", "out first: you're the next PRESIDENT  ·  " + pts, PresArt.GOLD, 3.0, 50)
+					_shake = 0.6
+					_confetti_born = _t
+				else:
+					callout("YOU'RE OUT %s!" % _place(arg).to_upper(), pts + " this round", PresArt.GOLD, 2.6, 46)
 				Audio.flat("pres_fanfare" if arg == 1 else "pres_out", -3.0)
 				feed("You went out %s" % _place(arg), col)
 				return
 			if arg == 1:
-				callout("%s IS OUT FIRST!" % nm.to_upper(), "the next PRESIDENT", PresArt.GOLD, 2.4, 46)
+				callout("%s WINS THE ROUND" % nm.to_upper(), "out first: the next PRESIDENT", PresArt.GOLD, 2.4, 46)
 				Audio.flat("pres_fanfare", -3.0)
 				_shake = 0.6
 			else:
@@ -222,7 +228,7 @@ func event(kind: int, seat: int, cards: Array, arg: int) -> void:
 			var list: Array = GIFT_QUIPS_LOW if top <= 2 else (GIFT_QUIPS_HIGH if top >= 9 else GIFT_QUIPS_MID)
 			_showcase(seat, arg, cards, "A GIFT", "%s gives back %s.  %s" % [nm, PresCards.list_text(cards), list[_rng.randi_range(0, list.size() - 1)]], PresArt.GOLD)
 			Audio.flat("pres_gift", -5.0)
-			feed("%s gave back %s to %s" % ["You" if seat == game.my_seat else nm, PresCards.list_text(cards), "you" if arg == game.my_seat else game.seat_name(arg)], col)
+			feed("%s gave %s back %s" % ["You" if seat == game.my_seat else nm, "you" if arg == game.my_seat else game.seat_name(arg), PresCards.list_text(cards)], col)
 		PresServer.EV_TIMEOUT:
 			_bubbles[seat] = ["TIME!", _t]
 			feed("%s ran out of time" % nm, UiTheme.ACCENT)
@@ -231,7 +237,7 @@ func event(kind: int, seat: int, cards: Array, arg: int) -> void:
 			_bubbles[seat] = ["can't beat", _t]
 			if seat == game.my_seat:
 				flash_hint("Nothing in your hand beats that: passed for you")
-				feed("You can't beat it: passed", Color(1, 1, 1, 0.55))
+				feed("You: can't beat it", Color(1, 1, 1, 0.55))
 		PresServer.EV_DEAL:
 			_fallen = -1
 			if arg <= 1:
@@ -441,6 +447,8 @@ func show_results(rows: Array) -> void:
 	var mine := not rows.is_empty() and int(rows[0][0]) == Net.local_id
 	Audio.flat("pres_match_win" if mine else "pres_round_end", -2.0)
 	if mine:
+		_confetti_born = _t
+		Audio.flat("pres_fanfare", -4.0)
 		PresConfig.matches_won += 1
 		PresConfig.save()
 
@@ -559,6 +567,7 @@ func _draw() -> void:
 			_draw_round_end()
 		PresServer.Phase.RESULTS:
 			_draw_results()
+	_draw_confetti()
 
 ## A dim room: wallpaper stripes and a lamp cone over the table.
 func _draw_room() -> void:
@@ -582,8 +591,7 @@ func _draw_top() -> void:
 		var info: Dictionary = game.info_at(s)
 		rows.append([int(info.get("score", 0)), s])
 	rows.sort_custom(func(a: Array, b: Array) -> bool: return a[0] > b[0] if a[0] != b[0] else a[1] < b[1])
-	var h := 26.0 + rows.size() * 21.0
-	var sr := Rect2(size.x - 226, 14, 210, h)
+	var sr := _score_rect()
 	_panel(sr)
 	_text("SCORE", Vector2(sr.position.x + 14, 34), 13, UiTheme.MUTED)
 	for i in range(rows.size()):
@@ -594,24 +602,57 @@ func _draw_top() -> void:
 		_text("YOU" if s == game.my_seat else game.seat_name(s), Vector2(sr.position.x + 32, y), 14, UiTheme.TEXT if s != game.my_seat else PresArt.GOLD, false, HORIZONTAL_ALIGNMENT_LEFT, 120, 3)
 		_text(str(rows[i][0]), Vector2(sr.position.x + 150, y), 15, UiTheme.TEXT, true, HORIZONTAL_ALIGNMENT_RIGHT, 46, 3)
 
+## Where a seat's face, name, badge and speech bubble sit: the play log
+## keeps out of it.
+func _seat_zone(seat: int) -> Rect2:
+	var p := seat_pos(seat)
+	return Rect2(p.x - 56.0, p.y - PLATE_R - 46.0, 112.0, PLATE_R * 2.0 + 98.0)
+
+## How wide a play-log line may be between y0 and y1 (top left, clear of
+## the seats: at 6-8 seats the upper-left plates crowd it).
+func _feed_room(y0: float, y1: float) -> float:
+	var w := 330.0
+	for s in range(game.seat_count()):
+		if rel(s) == 0 and game.my_seat >= 0:
+			continue
+		var z := _seat_zone(s)
+		if z.position.y < y1 and z.end.y > y0 and z.end.x > 12.0:
+			w = minf(w, z.position.x - 12.0 - 14.0)
+	return w
+
+func _score_rect() -> Rect2:
+	return Rect2(size.x - 226, 14, 210, 26.0 + game.seat_count() * 21.0)
+
 func _draw_feed() -> void:
-	var y := 102.0
-	var shown := 0
-	var w := 0.0
+	var live: Array = []
 	for e: Array in _feed:
 		if _t - float(e[2]) <= FEED_LIFE:
-			shown += 1
-			w = maxf(w, minf(320.0, _bold.get_string_size(str(e[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x))
-	if shown > 0:
-		_panel(Rect2(12, y - 17.0, w + 16.0, shown * 21.0 + 6.0), 0.45, Color.TRANSPARENT)
-	for e: Array in _feed:
+			live.append(e)
+	# Rows that have room beside the seats; the newest lines get them.
+	var rows := 0
+	while rows < live.size() and _feed_room(102.0 + rows * 21.0 - 17.0, 102.0 + rows * 21.0 + 4.0) >= 80.0:
+		rows += 1
+	var y := 102.0
+	for e: Array in live.slice(live.size() - rows):
 		var age := _t - float(e[2])
-		if age > FEED_LIFE:
-			continue
+		var room := _feed_room(y - 17.0, y + 4.0)
 		var a := clampf((FEED_LIFE - age) / 1.5, 0.0, 1.0)
+		var text := str(e[0])
+		var fs := 15
+		var tw := _bold.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		while tw > room and fs > 12:
+			fs -= 1
+			tw = _bold.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		if tw > room and not (e[3] as Array).is_empty():
+			text = "%d passed" % (e[3] as Array).size()
+			tw = _bold.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		while tw > room and text.length() > 4:
+			text = text.left(text.length() - 2) + "…"
+			tw = _bold.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		draw_style_box(UiTheme.box(Color(0.04, 0.05, 0.07, 0.62 * a), Color.TRANSPARENT, 6, 0, 0), Rect2(12, y - 16.0, tw + 16.0, 21.0))
 		# Seat colours lightened a touch: dark greens and purples vanish on the room.
 		var col: Color = (e[1] as Color).lerp(Color.WHITE, 0.25)
-		_text(str(e[0]), Vector2(20, y), 15, Color(col, (e[1] as Color).a * a), false, HORIZONTAL_ALIGNMENT_LEFT, 320, 4)
+		_text(text, Vector2(20, y), fs, Color(col, (e[1] as Color).a * a), false, HORIZONTAL_ALIGNMENT_LEFT, -1, 4)
 		y += 21.0
 
 ## The rank ladder, low to high: what beats the top card at a glance. Ranks
@@ -758,11 +799,22 @@ func _draw_bubbles() -> void:
 		var pop := minf(1.0, age / 0.12)
 		var text := str(b[0])
 		var w := _bold.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 22.0
-		var r := Rect2(p - Vector2(w * 0.5, 14) * pop, Vector2(w, 26) * pop)
 		var col := Color("#f7f0e1") if text != "LAST CARD!" else UiTheme.ACCENT
 		var a := clampf(life - age, 0.0, 1.0) if life < 50.0 else 0.92
+		var tail := PackedVector2Array([p + Vector2(-6, 11), p + Vector2(6, 11), p + Vector2(0, 20)])
+		if Rect2(p - Vector2(w * 0.5, 14), Vector2(w, 26)).intersects(_score_rect()):
+			# Above, it would cover the scoreboard: sit beside the face, table side.
+			var q := seat_pos(seat)
+			var side := -1.0 if q.x > center().x else 1.0
+			p = q + Vector2(side * (PLATE_R + 14.0 + w * 0.5), -PLATE_R + 2.0)
+			var tip := q + Vector2(side * (PLATE_R + 4.0), -PLATE_R + 10.0)
+			tail = PackedVector2Array([p + Vector2(-side * (w * 0.5 - 2.0), -4), p + Vector2(-side * (w * 0.5 - 2.0), 8), tip])
+		elif seat_pos(seat).x < size.x * 0.3 and p.y < 300.0:
+			# Upper-left seats: lean right, off the play log (the tail stays put).
+			p.x += maxf(0.0, w * 0.5 - 22.0)
+		var r := Rect2(p - Vector2(w * 0.5, 14) * pop, Vector2(w, 26) * pop)
 		draw_style_box(UiTheme.box(Color(col, a), Color.TRANSPARENT, 12, 0, 0), r)
-		draw_colored_polygon(PackedVector2Array([p + Vector2(-6, 11), p + Vector2(6, 11), p + Vector2(0, 20)]), Color(col, a))
+		draw_colored_polygon(tail, Color(col, a))
 		if pop >= 1.0:
 			draw_string(_bold, Vector2(r.position.x, p.y + 5), text, HORIZONTAL_ALIGNMENT_CENTER, w, 15, Color(0.1, 0.1, 0.14, a) if text != "LAST CARD!" else Color(1, 1, 1, a))
 
@@ -814,16 +866,18 @@ func _draw_caption(f: Dictionary, k: float) -> void:
 	var a := clampf(minf(k * 6.0, (1.0 - k) * 6.0), 0.0, 1.0)
 	var mid: Vector2 = f.mid
 	var col: Color = f.col
-	# Dark plates under the words so they read on the felt (and over cards).
-	var tw := _heavy.get_string_size(str(f.caption), HORIZONTAL_ALIGNMENT_LEFT, -1, 40).x
-	draw_style_box(UiTheme.box(Color(0.05, 0.06, 0.085, 0.86 * a), Color(col, 0.55 * a), 12, 2, 0),
-		Rect2(size.x * 0.5 - tw * 0.5 - 24, mid.y - 146, tw + 48, 56))
-	_text(str(f.caption), Vector2(0, mid.y - 104), 40, Color(col, a), true, HORIZONTAL_ALIGNMENT_CENTER, size.x, 7)
+	# Under the cards (above them it covered the top seat's face and name),
+	# on solid dark plates so it reads on the felt.
+	var cy := mid.y + PresArt.H * float(f.mid_scale) * 0.5 + 10.0
+	var tw := _heavy.get_string_size(str(f.caption), HORIZONTAL_ALIGNMENT_LEFT, -1, 34).x
+	draw_style_box(UiTheme.box(Color(0.04, 0.05, 0.07, 0.97 * a), Color(col, 0.8 * a), 12, 3, 0),
+		Rect2(size.x * 0.5 - tw * 0.5 - 22, cy, tw + 44, 46))
+	_text(str(f.caption), Vector2(0, cy + 36), 34, Color(col, a), true, HORIZONTAL_ALIGNMENT_CENTER, size.x, 6)
 	var sw := _bold.get_string_size(str(f.sub), HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x
 	if sw > 0.0:
-		draw_style_box(UiTheme.box(Color(0.05, 0.06, 0.085, 0.78 * a), Color.TRANSPARENT, 10, 0, 0),
-			Rect2(size.x * 0.5 - sw * 0.5 - 16, mid.y + 92, sw + 32, 28))
-	_text(str(f.sub), Vector2(0, mid.y + 112), 17, Color(1, 1, 1, a), false, HORIZONTAL_ALIGNMENT_CENTER, size.x, 5)
+		draw_style_box(UiTheme.box(Color(0.04, 0.05, 0.07, 0.95 * a), Color.TRANSPARENT, 10, 0, 0),
+			Rect2(size.x * 0.5 - sw * 0.5 - 16, cy + 52, sw + 32, 28))
+	_text(str(f.sub), Vector2(0, cy + 72), 17, Color(1, 1, 1, a), false, HORIZONTAL_ALIGNMENT_CENTER, size.x, 5)
 
 static func _ease(x: float) -> float:
 	x = clampf(x, 0.0, 1.0)
@@ -959,7 +1013,8 @@ func _draw_controls() -> void:
 		var rn: String = PresCards.RANK_NAMES[PresCards.rank(int(sel[0]))]
 		label = "PLAY FOUR %sS" % rn if sel.size() >= 4 else "PLAY " + " ".join(PackedStringArray(Array(sel).map(func(_c): return rn)))
 	var turn_now := int(game.table.get("turn", -1))
-	var sub := ("A" if pad else "ENTER / SPACE / click") if my_turn else "wait: %s turn" % _whose(turn_now)
+	# Your turn already, held for the trick-clear pause: show the keys, not "wait".
+	var sub := ("A" if pad else "ENTER / SPACE / click") if my_turn or turn_now == game.my_seat else "wait: %s turn" % _whose(turn_now)
 	_button("play", Rect2(x, size.y - 158, 186, 60), label, sub, PresArt.GOLD, ok)
 	var can_pass: bool = my_turn and game.lead_count() > 0
 	_button("pass", Rect2(x, size.y - 90, 186, 46), "PASS", "X" if pad else "P / X / BACKSPACE", Color("#8e97a8"), can_pass)
@@ -1031,6 +1086,9 @@ func _draw_callouts() -> void:
 			_callouts.remove_at(i)
 	if _callouts.is_empty():
 		return
+	for f: Dictionary in flyers:
+		if str(f.caption) != "" and _t >= float(f.born):
+			return  # a swap showcase has the middle of the table
 	var c: Array = _callouts[_callouts.size() - 1]
 	var age := _t - float(c[3])
 	var life := float(c[4])
@@ -1051,7 +1109,7 @@ func _draw_callouts() -> void:
 	var top := y - float(sz) * 0.86 - 12.0
 	var h := (y + (34.0 if sub != "" else 12.0)) - top
 	var plate := Rect2(size.x * 0.5 - w * 0.5, top, w, h)
-	draw_style_box(UiTheme.box(Color(0.05, 0.06, 0.085, 0.86 * a), Color(c[2], 0.55 * a), 12, 2, 0), plate)
+	draw_style_box(UiTheme.box(Color(0.04, 0.05, 0.07, 0.97 * a), Color(c[2], 0.75 * a), 12, 3, 0), plate)
 	_text(str(c[0]), Vector2(0, y), sz, Color(c[2], a), true, HORIZONTAL_ALIGNMENT_CENTER, size.x, 6)
 	if sub != "":
 		_text(sub, Vector2(0, y + 26), ssz, Color(1, 1, 1, a * 0.9), false, HORIZONTAL_ALIGNMENT_CENTER, size.x, 3)
@@ -1073,11 +1131,15 @@ func _draw_round_end() -> void:
 		return
 	var n := fin.size()
 	var w := 460.0
-	var h := 70.0 + n * 34.0
+	var h := 104.0 + n * 34.0
 	var c := center()
 	var r := Rect2(c.x - w * 0.5, c.y - h * 0.5 - 10, w, h)
 	_panel(r, 0.97, PresArt.GOLD)
-	_text("ROUND %d" % game.round_no, Vector2(r.position.x, r.position.y + 36), 26, PresArt.GOLD, true, HORIZONTAL_ALIGNMENT_CENTER, w)
+	var won: bool = fin[0] == game.my_seat
+	var head := "YOU WIN ROUND %d!" % game.round_no if won else "%s WINS ROUND %d" % [game.seat_name(fin[0]).to_upper(), game.round_no]
+	_text(head, Vector2(r.position.x, r.position.y + 36), 26, PresArt.GOLD, true, HORIZONTAL_ALIGNMENT_CENTER, w)
+	if game.my_seat >= 0 and age > 0.25 + n * 0.18:
+		_text(_match_line(), Vector2(r.position.x, r.end.y - 16), 16, PresArt.GOLD if won else UiTheme.TEXT, true, HORIZONTAL_ALIGNMENT_CENTER, w, 3)
 	for i in range(n):
 		if age < 0.25 + i * 0.18:
 			continue
@@ -1096,6 +1158,67 @@ func _draw_round_end() -> void:
 	if not last:
 		_text("then the Scum gives the President their 2 best cards, and gets 2 back", Vector2(r.position.x - 100, r.end.y + 44), 13, UiTheme.MUTED, false, HORIZONTAL_ALIGNMENT_CENTER, w + 200, 4)
 
+## Under the match headline: by how much the winner won, or how close you came.
+func _close_line(won: bool) -> String:
+	if _results.size() < 2:
+		return ""
+	var lead := int(_results[0][4]) - int(_results[1][4])
+	if won:
+		return "1ST  ·  by %d point%s over %s" % [lead, "" if lead == 1 else "s", str(_results[1][1])] if lead > 0 else "1ST  ·  on the tie-break"
+	for i in range(1, _results.size()):
+		if int(_results[i][0]) == Net.local_id:
+			var gap := int(_results[0][4]) - int(_results[i][4])
+			if gap == 0:
+				return "You finished %s: level on points, beaten on the tie-break" % _place(i + 1)
+			return "You finished %s  ·  %d point%s behind %s%s" % [_place(i + 1), gap, "" if gap == 1 else "s", str(_results[0][1]), "  ·  so close!" if gap <= 2 else ""]
+	return ""
+
+## How the match stands for you, in a few words (scores so far).
+func _match_line() -> String:
+	var mine := 0
+	var best := -1
+	var best_seat := -1
+	var second := -1
+	for s in range(game.seat_count()):
+		var sc := int(game.info_at(s).get("score", 0))
+		if s == game.my_seat:
+			mine = sc
+			continue
+		if sc > best:
+			second = best
+			best = sc
+			best_seat = s
+		elif sc > second:
+			second = sc
+	var left: int = game.rounds - game.round_no
+	var tail := "  ·  %d round%s left" % [left, "" if left == 1 else "s"] if left > 0 else ""
+	if mine > best:
+		return "Match: you lead by %d point%s%s" % [mine - best, "" if mine - best == 1 else "s", tail]
+	if mine == best:
+		return "Match: tied for the lead with %s%s" % [game.seat_name(best_seat), tail]
+	return "Match: %d point%s behind %s%s" % [best - mine, "" if best - mine == 1 else "s", game.seat_name(best_seat), tail]
+
+## A shower of gold and seat-coloured flecks (you won a round or the match).
+var _confetti_born := -10.0
+
+func _draw_confetti() -> void:
+	var age := _t - _confetti_born
+	if age > 3.2:
+		return
+	var cols := [PresArt.GOLD, Color("#ff6b6b"), Color("#5ee06a"), Color("#6bb8ff"), Color.WHITE]
+	for i in range(90):
+		var h := float((i * 7919) % 1000) / 1000.0
+		var h2 := float((i * 104729) % 1000) / 1000.0
+		var x := size.x * h + sin(age * (2.0 + h2 * 3.0) + i) * 24.0
+		var y := -20.0 + age * (170.0 + h2 * 210.0) + 60.0 * age * age - h * 120.0
+		if y < -10.0 or y > size.y:
+			continue
+		var a := clampf((3.2 - age) / 0.8, 0.0, 1.0)
+		var col: Color = cols[i % cols.size()]
+		var spin := age * (4.0 + h * 6.0) + i
+		var d := Vector2(cos(spin), sin(spin)) * 6.0
+		draw_line(Vector2(x, y) - d, Vector2(x, y) + d, Color(col, a), 4.0)
+
 func _draw_results() -> void:
 	if _results.is_empty():
 		return
@@ -1103,8 +1226,11 @@ func _draw_results() -> void:
 	var age := _t - _results_born
 	var c := Vector2(size.x * 0.5, size.y * 0.5)
 	var top: Array = _results[0]
-	var champ := "YOU WIN THE MATCH!" if int(top[0]) == Net.local_id else "%s WINS THE MATCH" % str(top[1]).to_upper()
-	_text(champ, Vector2(0, 92), 44, PresArt.GOLD, true, HORIZONTAL_ALIGNMENT_CENTER, size.x, 8)
+	var won := int(top[0]) == Net.local_id
+	var champ := "YOU WIN THE MATCH!" if won else "%s WINS THE MATCH" % str(top[1]).to_upper()
+	var pop := 1.0 + 0.3 * maxf(0.0, 1.0 - age / 0.2)
+	_text(champ, Vector2(0, 92), int(44 * pop), PresArt.GOLD, true, HORIZONTAL_ALIGNMENT_CENTER, size.x, 8)
+	_text(_close_line(won), Vector2(0, 126), 18, Color.WHITE if won else UiTheme.TEXT, true, HORIZONTAL_ALIGNMENT_CENTER, size.x, 4)
 	# Podium: 2nd, 1st, 3rd.
 	var order := [1, 0, 2]
 	var heights := [120.0, 170.0, 90.0]
@@ -1124,13 +1250,13 @@ func _draw_results() -> void:
 			var role := 0 if i == 0 else (int(row[6]) if int(row[6]) > 0 else 2)
 			PresArt.face(self, Vector2(x, base - h - 44), 30.0, col, 2 if i == 0 else 1, 0 if i == 0 else -1)
 			_text("YOU" if int(row[0]) == Net.local_id else str(row[1]), Vector2(x - 95, base - h - 92 if i == 0 else base - h - 84), 18, Color.WHITE, true, HORIZONTAL_ALIGNMENT_CENTER, 190, 4)
-			_text("%d pts  ·  %d× president" % [int(row[4]), int(row[5])], Vector2(x - 95, base + 24), 14, UiTheme.TEXT, false, HORIZONTAL_ALIGNMENT_CENTER, 190, 3)
+			_text("%d pt%s  ·  %d× president" % [int(row[4]), "" if int(row[4]) == 1 else "s", int(row[5])], Vector2(x - 95, base + 24), 14, UiTheme.TEXT, false, HORIZONTAL_ALIGNMENT_CENTER, 190, 3)
 			var _r := role
 	# The rest.
 	var y := c.y + 178.0
 	for i in range(3, _results.size()):
 		var row: Array = _results[i]
-		_text("%d. %s  ·  %d pts" % [i + 1, "YOU" if int(row[0]) == Net.local_id else str(row[1]), int(row[4])], Vector2(0, y), 15, UiTheme.MUTED, false, HORIZONTAL_ALIGNMENT_CENTER, size.x, 3)
+		_text("%d. %s  ·  %d pt%s" % [i + 1, "YOU" if int(row[0]) == Net.local_id else str(row[1]), int(row[4]), "" if int(row[4]) == 1 else "s"], Vector2(0, y), 15, UiTheme.MUTED, false, HORIZONTAL_ALIGNMENT_CENTER, size.x, 3)
 		y += 20.0
 	var btn := Rect2(c.x - 130, size.y - 74, 260, 50)
 	_button("ready", btn, "REMATCH", "ENTER / A  ·  in %d s" % ceili(game.phase_left), PresArt.GOLD)

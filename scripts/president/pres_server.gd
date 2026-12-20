@@ -95,6 +95,11 @@ var _hold := 0.0
 ## Time to first fun: when the table opened, and whether a human has played yet.
 var _born := 0
 var _first_play := false
+## Round one, for the log: the first time a bot beats a person's play, and
+## the first trick a person takes (how soon something happens to you).
+var _top_seat := -1
+var _first_beaten := false
+var _first_trick := false
 ## [low seat, high seat, count, tax cards, gift cards (empty until chosen)]
 var swaps: Array = []
 var swap_step := 0
@@ -391,7 +396,19 @@ func _flush_round_events() -> void:
 		var kind := int(e[0])
 		_emit(kind, int(e[1]), e[2], int(e[3]))
 		match kind:
+			PresRound.Ev.PLAY:
+				var top: Rec = rec_at(_top_seat)
+				var by: Rec = rec_at(int(e[1]))
+				if round_no == 1 and not _first_beaten and top != null and not top.bot and by != null and by.bot:
+					_first_beaten = true
+					print("[pres-host] first time a bot beats a person: %.1f s after the table opened" % ((Time.get_ticks_msec() - _born) / 1000.0))
+				_top_seat = int(e[1])
 			PresRound.Ev.CLEAR:
+				_top_seat = -1
+				var won: Rec = rec_at(int(e[1]))
+				if round_no == 1 and not _first_trick and won != null and not won.bot:
+					_first_trick = true
+					print("[pres-host] first trick a person takes: %.1f s after the table opened" % ((Time.get_ticks_msec() - _born) / 1000.0))
 				stats.tricks += 1
 				_hold = maxf(_hold, CLEAR_PAUSE / _pace())
 			PresRound.Ev.OUT:
