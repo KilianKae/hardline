@@ -389,6 +389,7 @@ func _parse_args() -> void:
 	# A `-s` test script counts too: it read no settings, so it must not save
 	# its own over the player's (Audio.quit_game and the pause menu save).
 	_launched_automated = automated() or _automated_launch()
+	SkillLadder.persist = not _launched_automated
 	if automated():
 		# Tests are reproducible: no hints, no bots unless asked for.
 		show_hints = hints_given
