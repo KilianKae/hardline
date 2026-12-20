@@ -477,12 +477,21 @@ class LiveLayer extends Node2D:
 			var mine: bool = g.is_local(id)
 			if mine:
 				var bob := sin(v._t * 5.0) * 2.0
-				var tip := p + Vector2(0, -20 + bob)
-				draw_colored_polygon(PackedVector2Array([tip, tip + Vector2(-7, -10), tip + Vector2(7, -10)]), Color.WHITE)
+				# Over the ball; on the tee, where the balls stand side by side,
+				# behind it instead, so a marker never sits on the next ball.
+				var up := Vector2(0, -1)
+				if int(r[4]) == 0 and st == GolfPhysics.State.REST and h.tee_dir != Vector2.ZERO:
+					up = -h.tee_dir.normalized()
+				var across := Vector2(-up.y, up.x)
+				var tip := p + up * (20.0 + bob)
+				draw_colored_polygon(PackedVector2Array([tip, tip + up * 10.0 - across * 7.0, tip + up * 10.0 + across * 7.0]), Color.WHITE)
 				if st == GolfPhysics.State.REST:
 					var tag: String = g.local_tag(id)
-					draw_string_outline(font, p + Vector2(-40, -33 + bob), tag, HORIZONTAL_ALIGNMENT_CENTER, 80, 13, 4, Color(0, 0, 0, 0.6))
-					draw_string(font, p + Vector2(-40, -33 + bob), tag, HORIZONTAL_ALIGNMENT_CENTER, 80, 13, Color.WHITE if g.is_me(id) else g.color_of(id).lightened(0.5))
+					var at := p + up * (36.0 + bob) + Vector2(-40, 5)
+					if absf(up.x) > 0.5:
+						at += Vector2(up.x * 8.0, 0)
+					draw_string_outline(font, at, tag, HORIZONTAL_ALIGNMENT_CENTER, 80, 13, 4, Color(0, 0, 0, 0.6))
+					draw_string(font, at, tag, HORIZONTAL_ALIGNMENT_CENTER, 80, 13, Color.WHITE if g.is_me(id) else g.color_of(id).lightened(0.5))
 			elif st == GolfPhysics.State.REST:
 				# Names only where they read: not on the crowded tee (the board has them),
 				# not over another ball or another name.

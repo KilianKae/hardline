@@ -29,6 +29,9 @@ var entries: Array = []
 
 ## The hole laid out first (a match that starts later in the course, in tests).
 var first := 0
+## Lay out only hole `first`, then rest (the menu warms a course up this way;
+## start() later goes on with the rest).
+var just_first := false
 var _mutex := Mutex.new()
 var _task := -1
 var _stop := false
@@ -152,8 +155,13 @@ func same_course(o: GolfPlan) -> bool:
 
 ## Starts judging the holes in the background (generated courses only).
 func start() -> void:
-	if not is_generated() or _task >= 0:
+	if not is_generated():
 		return
+	if _task >= 0:
+		if not WorkerThreadPool.is_task_completed(_task):
+			return
+		WorkerThreadPool.wait_for_task_completion(_task)
+		_task = -1
 	_stop = false
 	_task = WorkerThreadPool.add_task(_prepare, false, "Puttline course")
 
@@ -205,6 +213,8 @@ func _prepare() -> void:
 		taken.append(str(e.name))
 		_mutex.lock()
 		entries[i] = e
+		if just_first:
+			_stop = true  # resting: start() goes on (stop flag reset there)
 		_log.append("[golf-gen] seed %d hole %d/%d %s: %s par %d after %d tries in %d ms%s" % [seed, i + 1, count, theme,
 			e.name, e.par, int(r.tries), int(r.ms), " (FALLBACK to a classic hole)" if bool(r.fallback) else
 			"  good %.2f casual %.2f probe %.2f/%.2f %s %s" % [r.stats.good, r.stats.casual, r.stats.probe_casual, r.stats.probe_good, r.stats.shape, r.stats.features]])

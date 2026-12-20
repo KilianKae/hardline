@@ -25,9 +25,9 @@ extends RefCounted
 enum Phase { WARMUP, INTRO, PLAY, HOLE_OVER, RESULTS }
 
 const WARMUP_TIME := 10.0
-const WARMUP_SOLO := 3.0
+const WARMUP_SOLO := 1.0
 const JOIN_EXTEND := 7.0
-const INTRO_TIME := 3.2
+const INTRO_TIME := 2.4
 const HOLE_OVER_TIME := 5.0
 const RESULTS_TIME := 15.0
 const HURRY := 20.0
@@ -82,7 +82,11 @@ func _init(g: Node) -> void:
 	golf = g
 	_rng.randomize()
 	GolfConfig.ensure()
-	plan = _make_plan(GolfConfig.seed)
+	plan = GolfConfig.take_warm_course()
+	if plan != null:
+		print("[golf-host] course %d: hole 1 %s while the menu was open" % [plan.seed, "laid out" if plan.ready(0) else "being laid out"])
+	else:
+		plan = _make_plan(GolfConfig.seed)
 	hole_no = clampi(GolfConfig.start_hole, 0, plan.count - 1)
 	plan.first = hole_no
 	plan.start()
@@ -135,7 +139,7 @@ func _load(h: GolfHole) -> void:
 		if not sim.balls.has(id):
 			sim.add_ball(id)
 	for id: int in bots:
-		bots[id] = GolfBot.new(id, GolfConfig.skill, _rng.randi())
+		bots[id] = GolfBot.new(id, GolfConfig.bot_skill(), _rng.randi())
 
 # --- Roster -------------------------------------------------------------------------
 
@@ -223,7 +227,7 @@ func _join(id: int, pname: String, bot: bool, local: bool, color_pref: int, heir
 		if phase == Phase.HOLE_OVER or phase == Phase.RESULTS:
 			b.state = GolfPhysics.State.OUT
 	if bot:
-		bots[id] = GolfBot.new(id, GolfConfig.skill, _rng.randi())
+		bots[id] = GolfBot.new(id, GolfConfig.bot_skill(), _rng.randi())
 	print("[golf-host] %s%s joined (%d players)" % [pname, " (bot)" if bot else "", players.size()])
 	return rec
 
@@ -475,6 +479,11 @@ func _new_match() -> void:
 		next_plan = null
 		Lan.game_map = plan.title() + (" (quick)" if plan.quick else "")
 	hole_no = clampi(GolfConfig.start_hole, 0, plan.count - 1) if match_no == 1 else 0
+	# A quick game's bots follow the ladder: a win last match brings sharper bots now.
+	for bot: GolfBot in bots.values():
+		bot.skill = GolfConfig.bot_skill()
+	if GolfConfig.quick_play:
+		print("[golf-ladder] match %d: %d bots on %s" % [match_no, bots.size(), ["easy", "normal", "hard"][GolfConfig.bot_skill()]])
 	for r: Rec in players.values():
 		r.scores.resize(plan.count)
 		r.scores.fill(-1)

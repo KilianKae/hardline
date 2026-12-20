@@ -74,7 +74,10 @@ var _sunk_seen := 0
 var _shots_sent := 0
 var _sink_order := 0
 
+var _in_party := false
+
 func _ready() -> void:
+	_in_party = Party.active()
 	Settings.last_game = "golf"
 	GolfConfig.ensure()
 	if GolfConfig.human != "":
@@ -104,7 +107,7 @@ func _ready() -> void:
 				if gid != 0:
 					var seat := GolfSeat.new(self, gid, couch[i], i)
 					seats.append(seat)
-					if GolfConfig.human != "" and GolfSeat.KEYS.has(couch[i]):
+					if GolfConfig.human != "":
 						_seat_hands.append(GolfHands.new(self, GolfConfig.human, "keys", seat))
 		_on_setup(server.setup())
 		phase = server.phase
@@ -116,6 +119,7 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	GolfConfig.couch = PackedStringArray()
+	GolfConfig.quick_play = false
 	if server != null:
 		server.close()
 	Lan.game_tag = ""
@@ -777,6 +781,7 @@ static func _ordinal(n: int) -> String:
 func _record_round() -> void:
 	if results.is_empty():
 		return
+	_report_ladder()
 	for r: Array in results:
 		if int(r[0]) == Net.local_id:
 			if plan.is_generated():
@@ -789,13 +794,37 @@ func _record_round() -> void:
 				if GolfConfig.record(key, int(r[4])):
 					hud.feed("New best round on this course: %d" % int(r[4]), Color("#ffd24a"))
 
+## A quick game against bots only (this machine hosts, no other humans, no
+## couch, no party): how it went moves SkillLadder, once per match.
+var _ladder_match := -1
+
+func _report_ladder() -> void:
+	if not GolfConfig.quick_play or server == null or Party.active() or not seats.is_empty():
+		return
+	if server.humans() != 1 or _ladder_match == match_no:
+		return
+	_ladder_match = match_no
+	var best := int(results[0][4])
+	var mine := -1
+	for r: Array in results:
+		if int(r[0]) == Net.local_id:
+			mine = int(r[4])
+	var won := mine >= 0 and mine <= best  # a tie for first counts
+	var before := SkillLadder.quick_skill("golf")
+	var after := SkillLadder.report("golf", won)
+	print("[golf-ladder] match %d %s: %s -> %s" % [match_no, "won" if won else "lost", ["easy", "normal", "hard"][before], ["easy", "normal", "hard"][after]])
+	if after != before:
+		hud.feed("Next match: %s" % SkillLadder.label("golf").to_lower(), Color("#ffd24a"))
+
 func _on_peer_gone(id: int) -> void:
 	if server != null:
 		server.remove_player(id)
 
 func _on_session_ended(reason: String) -> void:
 	Settings.menu_notice = reason
-	get_tree().change_scene_to_file.call_deferred(MENU)
+	# From a party, back to the start screen / party view (the party has
+	# closed itself by now: ask what it was when the game began).
+	get_tree().change_scene_to_file.call_deferred(Party.START if _in_party else MENU)
 
 func leave_game() -> void:
 	if Party.leave_game():

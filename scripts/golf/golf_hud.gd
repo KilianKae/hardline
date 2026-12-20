@@ -16,6 +16,8 @@ var golf: Node
 var _canvas: HudCanvas
 var _pause: PanelContainer
 var _pause_first: Button
+## On the podium in a party: the host's way back to the party view.
+var _party_back: Button
 var _heavy: Font
 var _bold: Font
 var _t := 0.0
@@ -48,6 +50,15 @@ func _ready() -> void:
 	_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_canvas)
 	_build_pause()
+	_party_back = Button.new()
+	_party_back.text = "BACK TO THE PARTY"
+	_party_back.theme = UiTheme.get_theme()
+	_party_back.custom_minimum_size = Vector2(300, 48)
+	_party_back.visible = false
+	_party_back.pressed.connect(func() -> void:
+		Audio.flat("ui_click", -4.0)
+		golf.leave_game())
+	add_child(_party_back)
 
 func blocks_input() -> bool:
 	return _pause != null and _pause.visible
@@ -131,7 +142,7 @@ func _build_pause() -> void:
 		Audio.apply_volumes())
 	sl.add_child(music)
 	v.add_child(sl)
-	_pause_button(v, "LEAVE GAME", func() -> void: golf.leave_game())
+	_pause_button(v, Party.leave_label("LEAVE GAME"), func() -> void: golf.leave_game())
 
 func _pause_button(parent: Control, text: String, cb: Callable) -> Button:
 	var b := Button.new()
@@ -156,7 +167,19 @@ func _process(delta: float) -> void:
 	_feed = _feed.filter(func(f: Array) -> bool: return _t - float(f[2]) < FEED_LIFE)
 	_bigs = _bigs.filter(func(b: Array) -> bool: return _t - float(b[2]) < float(b[3]))
 	Input.mouse_mode = Input.MOUSE_MODE_HIDDEN if golf != null and golf.p1_pad() and not _pause.visible else Input.MOUSE_MODE_VISIBLE
+	var back: bool = golf != null and golf.phase == GolfServer.Phase.RESULTS and party_host() and not _pause.visible
+	if back != _party_back.visible:
+		_party_back.visible = back
+		if back and golf.p1_pad():
+			_party_back.grab_focus()
+	if back:
+		var sz := get_viewport().get_visible_rect().size
+		_party_back.position = Vector2(sz.x * 0.5 - _party_back.size.x * 0.5, sz.y - 150.0)  # under the podium
 	_canvas.queue_redraw()
+
+## This machine hosts the party the game runs in.
+static func party_host() -> bool:
+	return Party.active() and Party.get_party().is_host()
 
 static func clock(t: float) -> String:
 	var s := maxi(0, ceili(t))
@@ -381,16 +404,19 @@ class HudCanvas extends Control:
 
 	func _draw_warmup(g: Node, sz: Vector2) -> void:
 		var cx := (sz.x - GolfHud.BOARD_W) * 0.5
-		var r := Rect2(cx - 230, 74, 460, 96)
-		_panel(r, 0.82)
-		_text("WARM-UP", Vector2(r.position.x, r.position.y + 38), 30, GolfHud.ACCENT, true, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 		var holes: int = g.plan.count
 		var plan: GolfPlan = g.plan
 		var when := "tee off in %d" % ceili(g.phase_left)
 		if g.phase_left <= 0.0 and not plan.ready(g.hole_no if g.server == null else g.server.hole_no):
 			when = "laying out hole 1 ..."
-		var what := "%s, a new course: %d holes" % [plan.title(), holes] if plan.is_generated() else "%d holes" % holes
-		_text("Practice putts  ·  %s, fewest strokes wins  ·  %s" % [what, when], Vector2(r.position.x - 40, r.position.y + 64), 15, UiTheme.TEXT, false, HORIZONTAL_ALIGNMENT_CENTER, r.size.x + 80)
+		var what := "%s: a new %d-hole course" % [plan.title(), holes] if plan.is_generated() else "%d holes" % holes
+		var line := "Practice putts  ·  %s  ·  %s" % [what, when]
+		# The panel fits the line (course names differ in length).
+		var w := maxf(460.0, hud._bold.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 48.0)
+		var r := Rect2(cx - w * 0.5, 74, w, 96)
+		_panel(r, 0.82)
+		_text("WARM-UP", Vector2(r.position.x, r.position.y + 38), 30, GolfHud.ACCENT, true, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+		_text(line, Vector2(r.position.x, r.position.y + 64), 15, UiTheme.TEXT, false, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 		var hint := "Friends on your network can join now."
 		if g.server != null:
 			hint = "%s: start now  ·  friends on your network can still join" % ("X" if g.p1_pad() else "ENTER")
@@ -401,13 +427,18 @@ class HudCanvas extends Control:
 		var a := clampf(age / 0.25, 0.0, 1.0) * clampf(g.phase_left / 0.4, 0.0, 1.0)
 		var cx := (sz.x - GolfHud.BOARD_W) * 0.5
 		var slide := (1.0 - ease(clampf(age / 0.35, 0.0, 1.0), 0.3)) * 60.0
-		var r := Rect2(cx - 260 + slide, sz.y * 0.5 - 92, 520, 184)
-		_panel(Rect2(r.position, r.size), 0.88 * a, Color(GolfHud.ACCENT, 0.6 * a))
 		var h: GolfHole = g.hole
+		# A long hint wraps to a second line (the card grows) rather than running off it.
+		var two := hud._bold.get_string_size(h.blurb, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x > 480.0
+		var r := Rect2(cx - 260 + slide, sz.y * 0.5 - 92, 520, 184 + (20 if two else 0))
+		_panel(Rect2(r.position, r.size), 0.88 * a, Color(GolfHud.ACCENT, 0.6 * a))
 		_text("HOLE %d" % (g.hole_no + 1), Vector2(r.position.x, r.position.y + 58), 50, Color(GolfHud.GOLD, a), true, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 8)
 		_text(h.name.to_upper(), Vector2(r.position.x, r.position.y + 94), 24, Color(1, 1, 1, a), true, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 6)
 		_text("PAR %d   ·   %d STROKES MAX   ·   %d SECONDS" % [h.par, h.limit, int(h.time_limit)], Vector2(r.position.x, r.position.y + 126), 15, Color(UiTheme.ACCENT_2, a), false, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
-		_text(h.blurb, Vector2(r.position.x + 20, r.position.y + 156), 15, Color(UiTheme.MUTED.lightened(0.2), a), false, HORIZONTAL_ALIGNMENT_CENTER, r.size.x - 40)
+		var bcol := Color(UiTheme.MUTED.lightened(0.2), a)
+		var bat := Vector2(r.position.x + 20, r.position.y + 156)
+		draw_multiline_string_outline(hud._bold, bat, h.blurb, HORIZONTAL_ALIGNMENT_CENTER, r.size.x - 40, 15, 2, 6, Color(0, 0, 0, 0.7 * a))
+		draw_multiline_string(hud._bold, bat, h.blurb, HORIZONTAL_ALIGNMENT_CENTER, r.size.x - 40, 15, 2, bcol)
 
 	## The scorecard after a hole: every hole so far, this one lit.
 	func _draw_card(g: Node, sz: Vector2) -> void:
@@ -476,6 +507,8 @@ class HudCanvas extends Control:
 			again = "Laying out the next course ..."
 		if g.server != null:
 			again += "  ·  %s: rematch now" % ("X" if g.p1_pad() else "ENTER")
+		elif Party.active():
+			again += "  ·  the party host picks: rematch, or back to the party"
 		_text(again, Vector2(0, 150), 14, Color(UiTheme.MUTED, a), false, HORIZONTAL_ALIGNMENT_CENTER, sz.x)
 		var order := [1, 0, 2]
 		var heights := [110.0, 160.0, 80.0]

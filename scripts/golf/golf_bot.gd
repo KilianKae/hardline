@@ -15,8 +15,11 @@ extends RefCounted
 enum Phase { WAIT, PLAN, AIM }
 
 ## Angle (rad) and power (share) noise, by skill: easy, normal, hard.
-const ANGLE_NOISE := [0.06, 0.03, 0.012]
-const POWER_NOISE := [0.11, 0.06, 0.025]
+## Easy is a newcomer's first quick game (SkillLadder): measured over 45
+## generated holes, a casual player wins about half of 3-hole games against
+## three of them, a good one 4 in 5 (tests/golf_ladder_probe.tscn re-measures).
+const ANGLE_NOISE := [0.085, 0.03, 0.012]
+const POWER_NOISE := [0.16, 0.06, 0.025]
 ## Seconds from coming to rest to the putt.
 const DELAY := [[1.6, 3.0], [1.2, 2.4], [0.9, 1.8]]
 const SIM_DT := 1.0 / 60.0

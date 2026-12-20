@@ -68,7 +68,11 @@ func _ready() -> void:
 		Settings.quick_play = false
 		_quick_game.call_deferred()
 
+var _to_game := false
+
 func _exit_tree() -> void:
+	if not _to_game or Net.is_client():
+		GolfConfig.drop_warm_course()  # not hosting: stop laying it out
 	Lan.listen(false)
 	Settings.save()
 	GolfConfig.save()
@@ -127,6 +131,8 @@ func _build_left() -> Control:
 		Audio.flat("ui_click", -4.0)
 		_quick_game())
 	col.add_child(_play)
+	_ladder = UiTheme.label("", 15, Color("#ffd24a"))
+	col.add_child(_ladder)
 	_nav.home = _play
 	var gap := Control.new()
 	gap.custom_minimum_size.y = 8
@@ -253,10 +259,15 @@ func _bots_picker() -> Stepper:
 	return s
 
 var _best: Label
+var _ladder: Label
 
 func _sync_rules() -> void:
+	if not Party.active():
+		GolfConfig.warm_up_course()  # settings may have changed: warm the right course up
 	if _rules == null:
 		return
+	if _ladder != null:
+		_ladder.text = "vs %s  ·  they step up when you win" % SkillLadder.label("golf")
 	if _best != null:
 		var best_text := ""
 		if GolfConfig.course == "gen":
@@ -270,8 +281,8 @@ func _sync_rules() -> void:
 		_best.text = best_text
 		_best.visible = best_text != ""
 	var what := "A new course every match" if GolfConfig.course == "gen" else str(GolfCourses.course(GolfConfig.course).name)
-	_rules.text = "%s  ·  %s  ·  %s bots.  (CUSTOM GAME changes these.)" % [
-		what, "quick 3 holes" if GolfConfig.quick else "9 holes", SKILLS[clampi(GolfConfig.skill, 0, 2)].to_lower()]
+	_rules.text = "QUICK GAME: %s  ·  %s.  CUSTOM GAME picks your own bots." % [
+		what, "quick 3 holes" if GolfConfig.quick else "9 holes"]
 
 # --- Pages --------------------------------------------------------------------------------
 
@@ -399,6 +410,7 @@ func _sync_couch() -> void:
 	_couch_info.text = "\n".join(lines)
 
 func _start_couch() -> void:
+	GolfConfig.quick_play = false
 	_commit_name()
 	GolfConfig.save()
 	GolfConfig.couch = couch_devices(_couch_step.index + 2)
@@ -546,6 +558,8 @@ func _quick_game() -> void:
 	if _busy or _quick_pending:
 		return
 	GolfConfig.couch = PackedStringArray()
+	# Bots from the ladder (only matters if this machine ends up hosting; never in a party).
+	GolfConfig.quick_play = not Party.active()
 	_commit_name()
 	if Lan.is_listening() and Lan.listen_age() < QUICK_WAIT and _best_open().is_empty():
 		_quick_pending = true
@@ -571,10 +585,12 @@ func _quick_decide() -> void:
 
 func _host_quick() -> void:
 	_quick_joining = false
+	GolfConfig.quick_play = not Party.active()
 	if not _host_on_free_port():
 		_set_status("Could not host: the ports are busy.", UiTheme.ACCENT)
 
 func _host_custom_lan() -> void:
+	GolfConfig.quick_play = false
 	GolfConfig.couch = PackedStringArray()
 	_commit_name()
 	var port := _port_edit.text.strip_edges().to_int()
@@ -587,6 +603,7 @@ func _host_custom_lan() -> void:
 		_set_status("Port %d is busy. Try another port." % port, UiTheme.ACCENT)
 
 func _host_steam() -> void:
+	GolfConfig.quick_play = false
 	GolfConfig.couch = PackedStringArray()
 	_commit_name()
 	if Net.host_steam() != OK:
@@ -609,6 +626,7 @@ func _join_direct() -> void:
 	_join_address(address, port, "Connecting to %s:%d…" % [address, port])
 
 func _join_address(address: String, port: int, text: String) -> void:
+	GolfConfig.quick_play = false
 	GolfConfig.couch = PackedStringArray()
 	_commit_name()
 	if Net.join_lan(address, port) != OK:
@@ -646,6 +664,7 @@ func _on_session_ended(reason: String) -> void:
 ## game's host (joined by address) takes us to that game instead.
 func _go_to_game() -> void:
 	set_process(false)
+	_to_game = true
 	var game := str(Net.welcome_state.get("game", "golf")) if Net.is_client() else "golf"
 	var scene := GOLF
 	if game != "golf":
