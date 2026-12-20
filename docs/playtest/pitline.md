@@ -120,3 +120,160 @@ maze.
 3. Jolts in a real race: still felt as a jolt, never as a cheap fall?
 4. Couch duel with 2 players: framing and HUD size on a TV.
 5. Whirlpool: hard but fair?
+
+# Round 2: a fresh maze every round (2026-12-20)
+
+The brief: the ball games must always generate new levels that a human can play and that are fun.
+For Pitline, that means a seeded maze generator, on by default, with a fresh maze each round that
+gets harder through a match. Every maze is validated with the human models, and the three
+handmade mazes stay as an optional Classic pick. The host sends the seed and version, and a LAN
+hash proves the geometry is identical.
+
+## What was built
+
+- **`PitGen`** (`scripts/pitline/pit_gen.gd`): (version, tier, seed) → rows. It runs five steps:
+  1. A layout on a coarse block grid: lanes, columns, spiral, warren or garden.
+  2. Walls opened along the route, fully or as doorways, with chicanes.
+  3. Start and cup at the route's ends, and 3-4 checkpoints in doorways (the first at least 6
+     cells from the start).
+  4. Holes from features along the racing line.
+  5. One-cell wall nubs trimmed, then the board mirrored or turned (four ways).
+  
+  Each board must pass `PitMaze`, then a quarter-cell route check: a route through every
+  checkpoint that keeps a tier margin (6 / 3 / 1.2 mm) clear of every rim. A board that fails is
+  retried with the next attempt.
+- **`PitHuman`** (`pit_human.gd`): the feel test's model players, moved into the game.
+- **The band check** (`PitGen.judge`, `PitGen.BAND`): casual keys race the board twice, pad and
+  novice keys once each. The board is kept only if casual falls and average time land in the
+  tier's band; on easy and medium the novice must finish too.
+- **`PitPicker`** (`pit_picker.gd`): the host searches for the next board on a worker thread
+  while the current round is raced, trying up to six seeds and keeping the first in band (else
+  the nearest). Round 1's board is built at load and judged during the warm-up. Stopping a search
+  waits at most a moment.
+- **Difficulty through a match**: `PitMazes.tier_for(round, wins)`. With first to 3 rounds, that
+  gives easy, medium, then hard. First to 1 is always easy.
+- **Network**: setup carries the id (`g1-<tier>-<seed>`), the rows and their FNV hash (`geo`). A
+  client races the host's rows at once, which costs a 5 ms parse and no hitch. It also rebuilds
+  the board from the seed on a worker thread and logs `[pit-geo] client <id> host <h> rebuilt
+  <h> match`; `geo_ok` and `geo_bad` appear in `[pit-summary]`. There is no PROTOCOL change:
+  `setup` is a Dictionary that gained the keys `rows` and `geo`.
+- **Look**: five wood themes by seed (maple, birch, cherry, oak, ash: floor, walls, frame and
+  felt), with light floors so the holes read and walls a different tone from the floor.
+- **Menus**:
+  - Custom game has "Mazes: Fresh every round / Classic, from …", and `--pit-maze=fresh|<classic>`
+    and `--pit-seed=` set the same from the command line. The config key moved to `mazes`, so an
+    old classic pick doesn't hide fresh mazes.
+  - Records are kept for classic mazes only.
+  - The start-screen card has a `preview` script (`pit_preview.gd`) that shows real fresh boards
+    with a ball rolling the line.
+
+## Calibration: the bands
+
+References are the classic mazes, played by the feel test's models (12 runs each, jolts on):
+- Easy is **Maple Run**.
+- Medium is **Switchback**.
+- Hard sits between Switchback and **Whirlpool**. Whirlpool itself is too punishing for a match's
+  closing rounds: novices finish it 4 times in 12.
+
+| Model | Maple Run | Switchback | Whirlpool |
+| --- | --- | --- | --- |
+| keys casual | 0.25 falls · 31 s | 0.83 · 41 s | 3.92 · 70 s (11/12) |
+| keys novice | 0.50 · 48 s | 3.50 · 78 s | 7.42 · 104 s (4/12) |
+| pad casual | 0.00 · 46 s | 0.17 · 57 s | 0.33 · 78 s |
+
+The first sweep, with tier 2 holes at 13-17, was too easy: casual 1.1 falls, 40 s. Raising the
+holes to 16-21, tightening offsets to 0.8-1.3 cells and the margin to 1.2 mm, with more spirals and
+warrens, brought it to 2.3 falls and 48 s. Trimming the wall nubs and adding hard gardens later
+eased it a little again.
+
+## Evidence
+
+- **204 seeds a tier** (`pitline_gen_test --seeds=34 ×6 shards --models=novice,casual,pad --runs=2
+  --bots`), 612 boards:
+  - Every board built, with no classic fallback.
+  - The same seed gives the same rows, and PitMaze accepts every board.
+  - Build time averages 70-340 ms with the machine at load average 60-100. It runs on a worker
+    thread in game, so it never shows.
+  - Normal bots finished **612/612** boards and easy bots 611/612.
+  - Host band check: easy 202/204 accepted, medium 198/204, hard 160/204 (33 rejected as too
+    easy, 11 as too hard). A rejected board is replaced by the next seed.
+  - What players get, the accepted boards, raced by the models (falls per run · median time):
+
+| Model | Easy (202) | Medium (198) | Hard (160) |
+| --- | --- | --- | --- |
+| keys casual | 0.12 · 24 s | 0.57 · 33 s | 1.62 · 44 s (p90 3.0 falls) |
+| keys novice | 0.17 · 35 s, 100 % finish | 0.71 · 49 s, 99 % | 2.37 · 69 s, 90 % |
+| pad casual | 0.00 · 37 s | 0.00 · 49 s | 0.03 · 58 s |
+  
+  Each tier sits where it should: easy is a touch kinder than Maple Run, medium about
+  Switchback, and hard between Switchback and Whirlpool.
+  - By layout (casual falls on hard): gardens 0.9, spirals 1.4, columns 1.7, warrens 2.3.
+- **LAN hash**:
+  - Host and join on 127.0.0.1 over 7 rounds and 2 matches: 7/7 `[pit-geo] client … match`,
+    `geo_ok 7 geo_bad 0`, 0 rejects, 0 dropped.
+  - The bug hunter saw 0 mismatches in about 45 client checks, including late joiners.
+- **Screenshots**: 18 generated boards (`test-output/gen/`, the `v2-` ones after the fixes), all
+  five themes, solo and couch HUD (`test-output/r2/`), and the card preview.
+- **Classic feel test**: the same numbers as round 1. The models moved into `PitHuman` without
+  changing a run.
+
+## Playtest (subagents and me)
+
+A first-time player review, every screen:
+- The countdown blurb ran off its line.
+- Split-screen HUD text was about 8 px.
+- The home page was clipped on the right.
+- How to Play was a wall of text, and the Jolts stepper text overflowed.
+- Easy boards were all the same 3-lane snake.
+- One-cell wall nubs looked like bugs, and checkpoint 1 sat next to the start.
+- Maple walls were pale on a pale floor, and ghosts were nearly invisible.
+- The results footer said "next" twice.
+
+All fixed (c24cca7): boards are mirrored or turned four ways, nubs are trimmed, checkpoint 1 is at
+least 6 cells out, the countdown text has two lines, panes are sized by width, ghosts have a
+glowing ring, the How to Play text leads with the goal and keys, and the wording is tightened.
+
+A bug hunter covered late joiners, leavers, 1 and 8 players, and the party flow:
+- **A peer joining in the last ~1.5 s of a countdown had every claim refused.** Its clock
+  started after the GO. Fixed: the host notes when each ball was first reported rolling and
+  allows that late start, up to 3 s. The same replay now gives 0 refusals (it had 3).
+- **When the host stalled, guests were refused for being "ahead"**: 21 refusals in one round of
+  an 8-player run under load. The host's physics clock lost time. Fixed: the ahead check also uses
+  the wall clock. Refusals now log which check failed. The dead `Net.ping_ms()` allowance, which
+  is always 0 on the host, is gone.
+- **A party game came up in split screen** after the host had played a couch duel. Fixed:
+  `PitConfig.couch` is cleared when the game ends and ignored in a party.
+- Fine:
+  - Late joiners in the race, the grace window and results, and just after a maze was announced.
+  - A client quitting or killed mid-race. The host quitting mid-search, which stops in ≤ 303 ms.
+  - A solo host, and 8 players, with a 9th refused.
+  - The party test (`--party-games=pitline,…`): back to the party view every time.
+  - `qa_run proto leave fuzz cycle`.
+
+**Damping** (me, scripted real key presses):
+- A 0.8 s hold gives 4.7 cm/s. Let go and the ball rolls 2.8 cm and stops in 0.9 s. A real board
+  with no drag (rolling resistance only) rolls about 11 cm over 1.4 s or more.
+- A 1.5 s hold gives 16 cm/s, and after letting go the ball rolls another 12 cm in 1.5 s.
+- Taps feel like a real board. At speed it stops about 4× sooner than a real labyrinth, like a
+  board with a felt top. That is the round-1 trade (`PitSim.AIR` 1.8) that made the game
+  approachable. I'd keep it, but only hands can tell whether it reads as natural or as syrup.
+
+## Open points
+
+- The band is judged by models. The casual pad model almost never falls, so for the pad it
+  measures time only. Real pad players will fall more.
+- The ahead and late-start allowances let a cheating LAN peer shave up to ~3 s. That's fine for
+  a party game; it was 1.5 s before.
+- `PitGen.VERSION` stays 1 because nothing shipped. Bump it whenever the same seed would give
+  other rows. Peers on another version race the host's rows, so nothing breaks.
+- The `preview` key in `Games.LIST` is documented, but `GamePreview` on main doesn't load it
+  yet. Pitline's built-in vignette shows until the start-screen session wires it in.
+
+## Needs a human hand-test (round 2)
+
+1. Play a full first-to-3 match against an easy bot on the keyboard. Does easy → medium → hard
+   feel like a fair climb? Is hard too hard?
+2. Damping: natural, or syrupy at speed? (`--air=1.4` in the feel test shows what a looser board
+   costs.)
+3. Do the five themes and the mirrored layouts make each round feel new?
+4. Couch duel on a TV: is the HUD size right now?

@@ -98,6 +98,8 @@ func _exit_tree() -> void:
 	for c: Array in _geo_checks:
 		WorkerThreadPool.wait_for_task_completion(int(c[0]))
 	_geo_checks.clear()
+	# A couch pick is for the game it was made for, not the next one.
+	PitConfig.couch = PackedStringArray()
 	Lan.game_tag = ""
 	Lan.game_map = ""
 	Net.set_dispatch(false)
@@ -114,10 +116,11 @@ func _lan_tag() -> void:
 		Lan.game_tag = "pitline"
 		Lan.game_map = maze.id
 
-## P1, and on a couch host the guests (PitConfig.couch, 2-4 devices).
+## P1, and on a couch host the guests (PitConfig.couch, 2-4 devices; not
+## in a party, which seats one player per machine).
 func _make_locals() -> void:
 	locals.clear()
-	var devices := PitConfig.couch
+	var devices := PitConfig.couch if not Party.active() else PackedStringArray()
 	if Net.is_host() and devices.size() >= 2:
 		for i in range(mini(devices.size(), 4)):
 			locals.append(PitLocal.new(i, devices[i]))
