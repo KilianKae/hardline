@@ -510,6 +510,7 @@ about 10 s to the first star. There was no dead time to cut.
     (`Party.leave_label`). A pad gets focus on it. Members follow their host, so they have no
     button there.
   - The pause menu's leave button uses the same party-aware label.
+  - `results_r3.jpg`: the results card with its leave button (outside a party).
   - Both party processes print `2 ObjectDB instances were leaked` at exit. `--verbose` names
     the start screen's music (`res://assets/music/menu_loop.wav`, an `AudioStreamPlaybackWAV`),
     not Tiltline. This is a follow-up for the start screen or audio owner.
