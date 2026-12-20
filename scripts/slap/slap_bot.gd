@@ -14,6 +14,8 @@ const SKILL := [
 	[0.40, 0.04, 0.07, 0.04, 0.002],  # hard
 ]
 const MIN_REACT := 0.19
+## Test (--slap-human): every bot gets its skill's mean exactly.
+static var even := false
 const NAMES := ["Mara", "Otto", "Juno", "Rafe", "Ines", "Bodhi", "Kit", "Nell", "Cass", "Dex", "Wren", "Hugo",
 	"Pip", "Tova", "Ziggy", "Moss"]
 
@@ -29,7 +31,7 @@ func _init(p_skill := 1, seed := 0) -> void:
 	rng.seed = seed * 7919 + 17
 	skill = p_skill if p_skill <= 2 else [0, 1, 1, 2][rng.randi() % 4]
 	var s: Array = SKILL[skill]
-	mean = maxf(MIN_REACT + 0.05, float(s[0]) + rng.randfn(0.0, float(s[1])))
+	mean = maxf(MIN_REACT + 0.05, float(s[0]) + (0.0 if even else rng.randfn(0.0, float(s[1]))))
 	spread = float(s[2])
 	miss = float(s[3])
 	mistake = float(s[4])

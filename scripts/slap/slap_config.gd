@@ -24,6 +24,12 @@ static var rules := "classic"
 static var minutes := 3
 static var lobby := -1.0
 static var seed := 0
+## Test: local players are driven by a "human model" (synthetic key presses
+## at a bot-like reaction time after the card shows on screen), skill 0-2;
+## -1 off. It also gives every bot the same mean, to measure fairness.
+static var human := -1
+## The next table is hosted for others (HOST LAN / STEAM): a full lobby.
+static var open := false
 ## Couch game on this machine: one slap key or pad per local player, P1 first.
 static var couch := PackedStringArray()
 static var wins := 0
@@ -58,6 +64,7 @@ static func ensure() -> void:
 			"--slap-couch": couch = value.split(",", false)
 			"--slap-lobby": lobby = value.to_float()
 			"--slap-seed": seed = value.to_int()
+			"--slap-human": human = clampi(value.to_int(), 0, 2)
 	if not SlapRules.SETS.has(rules):
 		rules = "classic"
 

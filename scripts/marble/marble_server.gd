@@ -95,7 +95,7 @@ func _init(s: Node) -> void:
 	_rng.randomize()
 	MarbleConfig.ensure()
 	rounds = MarbleConfig.courses
-	match_ids = CourseDefs.match_courses(rounds)
+	match_ids = CourseDefs.match_courses(rounds, MarbleConfig.fresh, MarbleConfig.seed)
 	var first := MarbleConfig.first_course
 	if CourseDefs.has(first) and match_ids.has(first):
 		# Start the match from that course (tests, or a host's pick).
@@ -112,7 +112,10 @@ static func now() -> float:
 	return Net.now()
 
 func _make_setup(grid: Array) -> Dictionary:
-	return {"course": course_id, "round": round, "rounds": rounds, "grid": PackedInt32Array(grid), "courses": PackedStringArray(match_ids)}
+	# "gen" and "geo" (the generator's version, the course geometry's hash)
+	# let a client check it rebuilt the same course from the id.
+	return {"course": course_id, "round": round, "rounds": rounds, "grid": PackedInt64Array(grid), "courses": PackedStringArray(match_ids),
+		"gen": CourseGen.VERSION, "geo": course.geometry_hash()}
 
 # --- Roster ---------------------------------------------------------------------------
 
@@ -531,7 +534,7 @@ func _start_countdown() -> void:
 	phase = Phase.COUNTDOWN
 	left = COUNTDOWN_TIME
 	_send_flow()
-	print("[marble-host] countdown on %s (course %d/%d, %d marbles)" % [course_id, round, rounds, grid.size()])
+	print("[marble-host] countdown on %s %s, geometry %s (course %d/%d, %d marbles)" % [course_id, course.name, setup.geo, round, rounds, grid.size()])
 
 func _go() -> void:
 	phase = Phase.RACING
@@ -604,6 +607,9 @@ func _next_course() -> void:
 		round = 1
 		for r: Rec in players.values():
 			r.points = 0
+		# A new match: fresh courses again.
+		if CourseGen.is_generated(str(match_ids[0])):
+			match_ids = CourseDefs.match_courses(rounds, true)
 	else:
 		round += 1
 	_change_course(str(match_ids[(round - 1) % match_ids.size()]))

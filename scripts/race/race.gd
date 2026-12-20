@@ -282,7 +282,7 @@ func _make_car(id: int) -> RaceCar:
 		bots[id] = RaceBot.new(car, Settings.bot_skill)
 	# Warm-up: owned cars drive at once from a free grid box. A host bot
 	# that fills a seat mid-race waits for the next start like a human.
-	var grid: PackedInt32Array = setup.get("grid", PackedInt32Array())
+	var grid: PackedInt64Array = setup.get("grid", PackedInt64Array())
 	if car.owned and phase != RaceServer.Phase.WARMUP and not grid.has(id):
 		car.visible = false
 	elif car.owned:
@@ -295,7 +295,7 @@ func _make_car(id: int) -> RaceCar:
 	return car
 
 func _grid_slot(id: int) -> int:
-	var grid: PackedInt32Array = setup.get("grid", PackedInt32Array())
+	var grid: PackedInt64Array = setup.get("grid", PackedInt64Array())
 	var i := grid.find(id)
 	if i >= 0:
 		return i
@@ -730,7 +730,7 @@ func _on_setup(s: Dictionary) -> void:
 	items.reset_track()
 	for lv: RaceLocal in locals:
 		lv.reset_race()
-	var grid: PackedInt32Array = s.get("grid", PackedInt32Array())
+	var grid: PackedInt64Array = s.get("grid", PackedInt64Array())
 	for id: int in grid:
 		if roster.has(id) and not cars.has(id):
 			_make_car(id)
