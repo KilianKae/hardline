@@ -101,3 +101,19 @@ outcome. It now adds the killer's health and armor at the kill ("95 HP left + 39
 "SO CLOSE · 24 HP left" in red at 25 or less (`scripts/ui/hud.gd`, hidden for suicides and for
 killers out of sight; the numbers are the same ones the bars over players' heads show). Checked
 in a burst of 30 windowed shots on Blackout: four death cards, one of them SO CLOSE.
+
+**A weak player against the default bots.** Quick Play hosts 5 bots at the profile's bot skill,
+normal by default. Stand-in for a newcomer: the `--bot` player at easy skill
+(`--self-skill=0`) among 5 normal bots, FFA, 4-minute matches, 6 matches on Foundry, Reactor,
+Blackout and Chasm: last place every time, 35 kills and 114 deaths in all (K/D 0.31) against the
+bots' 17 kills a match each.
+
+Tried: host bots go easy on a *person* (never a bot) who died twice in a row without a kill
+(reaction ×1.35, aim error ×1.5, until that player scores). Same 6-match setup, run side by
+side with the unchanged brain: 33 / 105. A stronger version (×1.6, ×2.0): 29 / 104. Deaths
+fell by under 10 % and kills not at all: the weak player loses fights with two or three
+attackers and deals too little damage for slower bot aim to matter. Dropped.
+
+Recommendation (main menu / settings, not this branch): a new profile's first Quick Play at
+**easy** bots, or a one-line skill choice on the first PLAY. An easy bot is a pessimistic
+stand-in for a person with a mouse, so this wants a human hand-test first.
