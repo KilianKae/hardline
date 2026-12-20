@@ -51,7 +51,7 @@ func build(m: PitMaze, ball_color: Color) -> void:
 	_build_floor()
 	var walls := MeshInstance3D.new()
 	walls.mesh = _wall_mesh(m)
-	walls.material_override = _wood("wall")
+	walls.material_override = _wood(_theme() + "_wall")
 	board.add_child(walls)
 	_build_holes()
 	_build_marks()
@@ -131,7 +131,7 @@ func _build_box() -> void:
 	st.generate_tangents()
 	var frame := MeshInstance3D.new()
 	frame.mesh = st.commit()
-	frame.material_override = _wood("walnut")
+	frame.material_override = _wood(_theme() + "_frame")
 	_box.add_child(frame)
 	# Felt catch tray under the board (seen through the holes).
 	var tray := MeshInstance3D.new()
@@ -139,7 +139,7 @@ func _build_box() -> void:
 	plane.size = Vector2(iw * 2.0, ih * 2.0)
 	tray.mesh = plane
 	tray.position.y = TRAY_Y
-	tray.material_override = _felt()
+	tray.material_override = _felt(_theme())
 	_box.add_child(tray)
 	# Knobs: front (roll, shaft along z) and right side (pitch, shaft along x).
 	_knob_roll = _knob()
@@ -212,7 +212,7 @@ func _build_floor() -> void:
 	floor.mesh = st.commit()
 	var mat := ShaderMaterial.new()
 	mat.shader = WOOD
-	_wood_params(mat, "maple")
+	_wood_params(mat, _theme())
 	var pts := PackedVector2Array()
 	for h in maze.holes:
 		pts.append(h)
@@ -383,41 +383,48 @@ func _make_ghost(col: Color) -> MeshInstance3D:
 
 # --- Materials and meshes ---------------------------------------------------------
 
+## Wood finishes: early and late grain colour, ring frequency, warp,
+## seed, clear coat, base roughness, streaks. "<theme>" is a fresh maze's
+## floor, "<theme>_wall" its walls, "<theme>_frame" its box (PitGen.THEMES;
+## the classic mazes are maple). Floors stay light so the holes read dark,
+## and the walls differ from the floor in tone so the corridors read at a
+## glance.
+const WOODS := {
+	"maple": ["#e6c99a", "#c99a62", 170.0, 1.4, 0.3, 0.7, 0.38, 0.0],
+	"maple_wall": ["#d9b47c", "#a8743f", 260.0, 1.0, 2.7, 0.5, 0.45, 0.0],
+	"maple_frame": ["#5e3a22", "#2e1a0e", 120.0, 2.2, 5.1, 0.8, 0.34, 0.0],
+	"birch": ["#f0e4c8", "#d6bf94", 210.0, 0.9, 1.3, 0.6, 0.4, 0.0],
+	"birch_wall": ["#9a6a3c", "#6a4424", 240.0, 1.2, 3.3, 0.5, 0.45, 0.0],
+	"birch_frame": ["#3c4652", "#232a33", 110.0, 1.8, 6.2, 0.7, 0.36, 0.0],
+	"cherry": ["#e2ae86", "#bd7d55", 150.0, 1.7, 0.9, 0.75, 0.36, 0.0],
+	"cherry_wall": ["#f0d3a4", "#c99d68", 260.0, 1.0, 4.1, 0.5, 0.45, 0.0],
+	"cherry_frame": ["#4a2218", "#26100a", 120.0, 2.0, 7.3, 0.8, 0.32, 0.0],
+	"oak": ["#e0c48c", "#b58a4f", 95.0, 2.4, 2.2, 0.6, 0.42, 0.08],
+	"oak_wall": ["#7c5534", "#4c311c", 200.0, 1.4, 5.5, 0.5, 0.45, 0.04],
+	"oak_frame": ["#2f3a2a", "#182016", 110.0, 2.2, 8.8, 0.7, 0.36, 0.0],
+	"ash": ["#e8e0cf", "#c3b597", 130.0, 1.2, 3.8, 0.55, 0.42, 0.05],
+	"ash_wall": ["#5c5450", "#37302c", 220.0, 1.1, 6.6, 0.5, 0.45, 0.0],
+	"ash_frame": ["#6a4a30", "#3a2616", 120.0, 2.2, 9.9, 0.8, 0.34, 0.0],
+	"table": ["#4d3420", "#2b1b10", 45.0, 2.6, 8.4, 0.3, 0.55, 0.14],
+}
+## The felt under each theme's board (seen through the holes).
+const FELTS := {"maple": "#1c3a2a", "birch": "#1c2a3a", "cherry": "#2e1a24", "oak": "#2a2a1c", "ash": "#1f2a33"}
+
 static func _wood_params(mat: ShaderMaterial, kind: String) -> void:
-	match kind:
-		"maple":
-			mat.set_shader_parameter("early_color", Color("#e6c99a"))
-			mat.set_shader_parameter("late_color", Color("#c99a62"))
-			mat.set_shader_parameter("ring_freq", 170.0)
-			mat.set_shader_parameter("warp", 1.4)
-			mat.set_shader_parameter("seed", 0.3)
-			mat.set_shader_parameter("coat", 0.7)
-			mat.set_shader_parameter("roughness_base", 0.38)
-		"wall":
-			mat.set_shader_parameter("early_color", Color("#d9b47c"))
-			mat.set_shader_parameter("late_color", Color("#a8743f"))
-			mat.set_shader_parameter("ring_freq", 260.0)
-			mat.set_shader_parameter("warp", 1.0)
-			mat.set_shader_parameter("seed", 2.7)
-			mat.set_shader_parameter("coat", 0.5)
-			mat.set_shader_parameter("roughness_base", 0.45)
-		"walnut":
-			mat.set_shader_parameter("early_color", Color("#5e3a22"))
-			mat.set_shader_parameter("late_color", Color("#2e1a0e"))
-			mat.set_shader_parameter("ring_freq", 120.0)
-			mat.set_shader_parameter("warp", 2.2)
-			mat.set_shader_parameter("seed", 5.1)
-			mat.set_shader_parameter("coat", 0.8)
-			mat.set_shader_parameter("roughness_base", 0.34)
-		"table":
-			mat.set_shader_parameter("early_color", Color("#4d3420"))
-			mat.set_shader_parameter("late_color", Color("#2b1b10"))
-			mat.set_shader_parameter("ring_freq", 45.0)
-			mat.set_shader_parameter("warp", 2.6)
-			mat.set_shader_parameter("streak", 0.14)
-			mat.set_shader_parameter("seed", 8.4)
-			mat.set_shader_parameter("coat", 0.3)
-			mat.set_shader_parameter("roughness_base", 0.55)
+	var w: Array = WOODS.get(kind, WOODS.maple)
+	mat.set_shader_parameter("early_color", Color(str(w[0])))
+	mat.set_shader_parameter("late_color", Color(str(w[1])))
+	mat.set_shader_parameter("ring_freq", float(w[2]))
+	mat.set_shader_parameter("warp", float(w[3]))
+	mat.set_shader_parameter("seed", float(w[4]))
+	mat.set_shader_parameter("coat", float(w[5]))
+	mat.set_shader_parameter("roughness_base", float(w[6]))
+	if float(w[7]) > 0.0:
+		mat.set_shader_parameter("streak", float(w[7]))
+
+## This board's theme (PitGen.THEMES), maple for anything unknown.
+func _theme() -> String:
+	return maze.theme if maze != null and FELTS.has(maze.theme) else "maple"
 
 static func _wood(kind: String) -> ShaderMaterial:
 	if not _mats.has(kind):
@@ -460,19 +467,22 @@ static func _brass() -> StandardMaterial3D:
 		_mats["brass"] = m
 	return _mats["brass"]
 
-static func _felt() -> StandardMaterial3D:
-	if not _mats.has("felt"):
+static func _felt(theme := "maple") -> StandardMaterial3D:
+	var key := "felt_" + theme
+	if not _mats.has(key):
 		var m := StandardMaterial3D.new()
-		m.albedo_color = Color("#1c3a2a")
+		m.albedo_color = Color(str(FELTS.get(theme, FELTS.maple)))
 		m.roughness = 1.0
-		_mats["felt"] = m
-	return _mats["felt"]
+		_mats[key] = m
+	return _mats[key]
 
 ## Wall cells merged into rectangles (runs along rows, stacked down while
 ## the same run repeats), each a box WALL_H tall. Cached per maze.
 static func _wall_mesh(m: PitMaze) -> ArrayMesh:
 	if _wall_meshes.has(m.id):
 		return _wall_meshes[m.id]
+	if _wall_meshes.size() > 8:
+		_wall_meshes.clear()
 	var rects: Array = []  # [c0, c1, r0, r1]
 	var open := {}
 	for r in range(PitMaze.ROWS):
@@ -533,6 +543,8 @@ static func _add_box(st: SurfaceTool, lo: Vector3, hi: Vector3, bottom := false)
 static func _ink_texture(m: PitMaze) -> ImageTexture:
 	if _ink.has(m.id):
 		return _ink[m.id]
+	if _ink.size() > 8:
+		_ink.clear()
 	var w := int(PitMaze.W * INK_PX)
 	var h := int(PitMaze.H * INK_PX)
 	var img := Image.create(w, h, true, Image.FORMAT_RGBA8)
