@@ -84,6 +84,10 @@ var _next_seed := 0
 var _size := 1
 ## How long the last ring took to build (ms).
 var gen_ms := 0.0
+## Someone besides this machine's player played in this match (no ladder).
+var _had_people := false
+## The ladder's new level after a quick match (-1: none reported).
+var ladder_level := -1
 var _task := -1
 var _pre: SumoArena
 var _pre_size := -1
@@ -95,7 +99,7 @@ func _init(s: Node) -> void:
 	scene = s
 	_rng.randomize()
 	SumoConfig.ensure()
-	need = SumoConfig.wins
+	need = SumoConfig.match_wins()
 	_new_order()
 	if SumoArena.has(SumoConfig.first_arena):
 		order.erase(SumoConfig.first_arena)
@@ -211,12 +215,14 @@ func _join(id: int, pname: String, bot: bool, guest := false) -> Rec:
 	rec.name = pname
 	rec.bot = bot
 	rec.guest = guest
+	if not bot and id != Net.local_id:
+		_had_people = true
 	if id == Net.local_id:
 		rec.color_pref = Settings.color_pref
 		rec.pattern = SumoConfig.pattern
 	elif bot:
 		rec.pattern = _rng.randi() % MarbleConfig.PATTERNS.size()
-		rec.brain = SumoBot.new(Settings.bot_skill, _rng.randi())
+		rec.brain = SumoBot.new(SumoConfig.bot_skill(), _rng.randi())
 	_assign_color(rec)
 	# Warm-up: everyone rolls at once. Mid-match arrivals watch until the next round.
 	rec.in_round = phase == Phase.WARMUP
@@ -254,7 +260,8 @@ func fill_bots() -> void:
 			bots += 1
 		else:
 			humans += 1
-	var want := Net.MAX_PLAYERS - humans if SumoConfig.bots == SumoConfig.FILL else SumoConfig.bots
+	var setting := SumoConfig.bot_count()
+	var want := Net.MAX_PLAYERS - humans if setting == SumoConfig.FILL else setting
 	want = clampi(want, 0, maxi(0, Net.MAX_PLAYERS - humans))
 	# Alone with "no bots", a round would end the moment it starts: one bot
 	# stays until a friend is in.
@@ -644,15 +651,38 @@ func _end_round() -> void:
 	print("[sumo-host] round %d over at %.1f s: %s" % [round, round_time, ("%s wins (%d/%d)" % [winner.name, winner.wins, need]) if winner != null else "draw"])
 	if over:
 		phase = Phase.MATCH_END
-		left = MATCH_END_TIME
+		# A party's host gets time to choose: rematch, or back to the party.
+		left = MATCH_END_TIME * (2.0 if Party.active() else 1.0)
 		stats.matches += 1
 		Net.broadcast([Proto.SU_RESULTS, _podium()])
 		print("[sumo-host] match winner: %s" % winner.name)
+		_report_ladder(winner)
 	else:
 		phase = Phase.ROUND_END
 		left = ROUND_END_TIME
 		round += 1
 	_send_flow()
+
+## A quick match against bots alone moves SkillLadder, once a match: never
+## with other people (LAN, couch guests) or in a party.
+func _report_ladder(winner: Rec) -> void:
+	if not SumoConfig.is_quick() or _had_people:
+		return
+	var humans := 0
+	for r: Rec in players.values():
+		if not r.bot:
+			humans += 1
+	if humans != 1 or not players.has(Net.local_id):
+		return
+	var level := SkillLadder.report(SumoConfig.LADDER_ID, winner.id == Net.local_id)
+	ladder_level = level
+	print("[sumo-host] quick play: %s, next: %s (%d %s bots)" % ["won" if winner.id == Net.local_id else "lost", SkillLadder.label(SumoConfig.LADDER_ID),
+		SumoConfig.bot_count(), ["easy", "normal", "hard", "rookie"][SumoConfig.bot_skill()]])
+	# The rematch plays at the new level (its skill and how many bots).
+	for r: Rec in players.values():
+		if r.bot:
+			r.brain = SumoBot.new(SumoConfig.bot_skill(), _rng.randi())
+	fill_bots()
 
 ## Round wins first, then KOs, then fewer falls.
 func _standings() -> Array:

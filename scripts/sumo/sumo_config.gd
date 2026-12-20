@@ -29,6 +29,35 @@ static var first_seed := -1
 ## Tests: --sumo-human=keys|pad, a human model plays the local player by
 ## sending real key or pad events (200 ms late, keys all-or-nothing).
 static var human := ""
+## This match came from QUICK PLAY (the menu sets it; anything else clears
+## it): bots play at SkillLadder's level and a solo match's result moves it.
+static var quick := false
+const LADDER_ID := "sumo"
+
+## QUICK PLAY per SkillLadder level (EASY, NORMAL, HARD): [SumoBot skill,
+## bots]. Gentler than the custom levels on purpose: a newcomer starts
+## against two rookies on a 3-marble ring (round 3: a casual player model
+## won 1 round in 60 against 7 easy bots).
+const QUICK_LADDER := [[SumoBot.ROOKIE, 2], [0, 3], [1, 5]]
+
+## Quick play is a short match (first to QUICK_WINS): a newcomer sees a
+## result sooner, and the underdog's odds are better than over a long one.
+const QUICK_WINS := 3
+
+## QUICK PLAY's rules apply (never in a party, even if a stale flag says so).
+static func is_quick() -> bool:
+	return quick and not Party.active()
+
+static func match_wins() -> int:
+	return QUICK_WINS if is_quick() else wins
+
+## The bot skill the host gives its bots (SumoBot's: 0 easy, 1 normal, 2 hard, 3 rookie).
+static func bot_skill() -> int:
+	return int(QUICK_LADDER[SkillLadder.quick_skill(LADDER_ID)][0]) if is_quick() else Settings.bot_skill
+
+## How many bots the host fills in (FILL: every empty seat).
+static func bot_count() -> int:
+	return int(QUICK_LADDER[SkillLadder.quick_skill(LADDER_ID)][1]) if is_quick() else bots
 static var pattern := 0
 static var warmup := -1.0
 static var _loaded := false
@@ -61,6 +90,8 @@ static func ensure() -> void:
 			"--sumo-pattern": pattern = clampi(value.to_int(), 0, MarbleConfig.PATTERNS.size() - 1)
 			"--sumo-warmup": warmup = maxf(0.5, value.to_float())
 			"--sumo-human": human = value if value in ["keys", "pad"] else "keys"
+			# Tests: host as QUICK PLAY does (SkillLadder's bots, a short match).
+			"--sumo-quick": quick = true
 	# Tests are reproducible: no bots unless asked for.
 	if Settings.automated() and not _args_bots:
 		bots = 0

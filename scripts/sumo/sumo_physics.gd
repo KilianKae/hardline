@@ -32,6 +32,9 @@ const KNOCK_BOOST := -0.12
 ## Extra grip on stone (share of ground speed per second, on top of
 ## Dropline's rolling drag): a knocked marble can dig in and recover.
 const GRIP := 1.4
+## A little grip on ice too (round 3: ice rings ran shortest), so a knocked
+## marble slides but can still save itself.
+const ICE_GRIP := 0.35
 ## Turntable grip (per second, towards the table's own motion).
 const CARRY := 1.4
 ## Bumpers: the least speed they send you off at, and the gain on the speed you hit them with.
@@ -136,8 +139,8 @@ static func step(st: SumoState, push: Vector2, dt: float, arena: SumoArena, t: f
 		st.events |= EV_DASH
 	if st.fall >= 0.0:
 		return
-	if st.grounded and not st.slick:
-		var g := maxf(0.0, 1.0 - GRIP * dt)
+	if st.grounded:
+		var g := maxf(0.0, 1.0 - (ICE_GRIP if st.slick else GRIP) * dt)
 		st.vel.x *= g
 		st.vel.z *= g
 	if st.grounded and arena.spin != 0.0 and arena.table_r > 0.0:

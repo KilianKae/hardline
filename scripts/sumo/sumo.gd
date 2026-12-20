@@ -146,6 +146,9 @@ func _exit_tree() -> void:
 	Net.set_dispatch(false)
 	Settings.save()
 
+## Seconds into this scene of the local player's first hard knock (-1: none yet).
+var _first_shove := -1.0
+
 ## Whether this match is a party's.
 var _party := false
 
@@ -181,9 +184,9 @@ func _declutter_tags() -> void:
 	if camera == null or not camera.is_inside_tree():
 		return
 	var vh := camera.get_viewport().get_visible_rect().size.y
-	# Measured at 720 px: about 27 px tall and 16 px a letter.
-	var line := vh * 0.038
-	var letter := vh * 0.0225
+	# Measured at 720 px: about 22 px tall and 13 px a letter.
+	var line := vh * 0.030
+	var letter := vh * 0.018
 	var order: Array = []
 	for id: int in balls:
 		var b: SumoBall = balls[id]
@@ -200,6 +203,17 @@ func _declutter_tags() -> void:
 				return kx[i] < ky[i]
 		return x < y)
 	var drawn: Array[Rect2] = []
+	# The marbles themselves: a tag never covers someone else's marble.
+	var discs := {}
+	var tan_half := tan(deg_to_rad(camera.fov) * 0.5)
+	for id: int in balls:
+		var b: SumoBall = balls[id]
+		if not b.visible or camera.is_position_behind(b.global_position):
+			continue
+		var d := maxf(1.0, (b.global_position - camera.global_position).dot(-camera.global_basis.z))
+		var rad := MarblePhysics.RADIUS * SumoBall.RIM_SCALE * vh / (2.0 * d * tan_half)
+		var c := camera.unproject_position(b.global_position)
+		discs[id] = Rect2(c - Vector2(rad, rad), Vector2(rad, rad) * 2.0)
 	for id: int in order:
 		var b: SumoBall = balls[id]
 		var at := b.tag_point()
@@ -216,6 +230,11 @@ func _declutter_tags() -> void:
 				if o.intersects(test):
 					hit = true
 					break
+			if not hit:
+				for other: int in discs:
+					if other != id and (discs[other] as Rect2).intersects(test):
+						hit = true
+						break
 		b.crowded = hit
 		if not hit:
 			drawn.append(r)
@@ -529,6 +548,10 @@ func _on_message(from: int, msg: Array) -> void:
 				_sound_at("sumo_ram" if ram else "sumo_knock", mid, clampf(-14.0 + speed * 1.3, -14.0, 0.0) + (2.0 if ram else 0.0))
 				hud.spark(mid, speed, color_of(int(msg[4])) if ram else Color.WHITE)
 				var mine := is_local_id(a.id) or is_local_id(b.id)
+				if mine and _first_shove < 0.0:
+					# Time to first fun: the first real knock you're in.
+					_first_shove = _elapsed
+					print("[sumo] first shove %.1f s after the scene opened (%.1f s after launch, phase %d)" % [_elapsed, Time.get_ticks_msec() / 1000.0, phase])
 				camera.add_trauma(clampf(speed / (22.0 if mine else 40.0), 0.04, 0.45) + (0.12 if ram and mine else 0.0))
 
 func color_of(id: int) -> Color:
@@ -779,6 +802,7 @@ func _process(delta: float) -> void:
 		if shown.is_empty():
 			continue
 		b.show_sumo(shown[0], shown[1], shown[2], shown[3], shown[4], shown[5], delta)
+		b.place_labels(camera)
 		var mine := _local_by_id(id) != null
 		var a := maxf(_tag_alpha, 0.55) if mine else _tag_alpha
 		b.tag_alpha(0.0 if shown[3] or (b.crowded and not mine) else a)

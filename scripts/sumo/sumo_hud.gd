@@ -74,9 +74,41 @@ func round_over(winner: int, over: bool) -> void:
 func show_podium(rows: Array) -> void:
 	_podium = rows
 	_podium_at = now()
+	# In a party the host decides what's next: another match, or everyone
+	# back to the party view.
+	if Party.active() and Net.is_host() and _party_box == null:
+		_build_party_choice()
+	if _party_box != null:
+		_party_box.visible = Party.active() and Net.is_host()
+		if _party_box.visible:
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+			_party_rematch.grab_focus.call_deferred()
 
 func hide_podium() -> void:
 	_podium = []
+	if _party_box != null and _party_box.visible:
+		_party_box.visible = false
+		if not paused:
+			Input.mouse_mode = Input.MOUSE_MODE_HIDDEN
+
+var _party_box: HBoxContainer
+var _party_rematch: Button
+
+func _build_party_choice() -> void:
+	_party_box = HBoxContainer.new()
+	_party_box.add_theme_constant_override("separation", 16)
+	add_child(_party_box)
+	_party_box.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	_party_box.position -= Vector2(330, 120)
+	_party_rematch = UiTheme.button("REMATCH", func() -> void:
+		var srv: Variant = game.get("server")
+		if srv != null:
+			srv.call("skip"), 320)
+	_party_box.add_child(_party_rematch)
+	var back := UiTheme.button("BACK TO THE PARTY", func() -> void: game.call("leave_match"), 320)
+	_party_box.add_child(back)
+	_party_rematch.theme = UiTheme.get_theme()
+	back.theme = UiTheme.get_theme()
 
 func toggle_pause() -> void:
 	paused = not paused
@@ -327,7 +359,9 @@ class Overlay extends Control:
 		var ccol: Color = Player.COLORS[clampi(int(champ[2]), 0, 7)]
 		_text("%s WINS THE MATCH" % str(champ[1]).to_upper(), Vector2(0, 100), 52, Color(ccol.lightened(0.2), a), true, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 10)
 		var rematch := "Rematch in %d" % ceili(float(g.phase_left))
-		if Net.is_host():
+		if Party.active():
+			rematch += "  ·  " + ("REMATCH, or everyone BACK TO THE PARTY" if Net.is_host() else "or the party host takes everyone back")
+		elif Net.is_host():
 			rematch += "  ·  ENTER now"
 		_text(rematch, Vector2(0, 136), 17, Color(UiTheme.MUTED, a), false, HORIZONTAL_ALIGNMENT_CENTER, sz.x)
 		var order := [1, 0, 2]

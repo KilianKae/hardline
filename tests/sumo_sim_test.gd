@@ -14,7 +14,7 @@ const DT := 1.0 / 60.0
 var _fails := 0
 var _verbose := false
 
-func _init() -> void:
+func _initialize() -> void:
 	_verbose = "--verbose" in OS.get_cmdline_user_args()
 	_arenas()
 	_seams()
@@ -27,6 +27,9 @@ func _init() -> void:
 	_determinism()
 	_prediction()
 	_generator()
+	_ladder()
+	# A script error inside _ladder would skip its checks silently: count that.
+	_check(_ladder_done, "the ladder checks all ran")
 	_bot_rounds()
 	print("[sumo-test] %s (%d failures)" % ["PASS" if _fails == 0 else "FAIL", _fails])
 	quit(1 if _fails > 0 else 0)
@@ -345,6 +348,48 @@ func _generator() -> void:
 		combos.size(), names.size(), fallbacks, times[times.size() / 2], times[times.size() * 95 / 100], times[-1]])
 	# A different generator version would build different rings: it is in the seed.
 	_check(SumoGen.plan(5, 1, 0).hash() != SumoGen.plan(6, 1, 0).hash(), "different seeds, different plans")
+
+# --- Quick play's SkillLadder -----------------------------------------------------
+
+var _ladder_done := false
+
+func _ladder() -> void:
+	print("[sumo-test] quick play ladder")
+	# Loaded now, not named: SumoConfig uses the Settings autoload, which a
+	# test script's own compile can't see yet.
+	var cfg: GDScript = load("res://scripts/sumo/sumo_config.gd")
+	var id := str(cfg.get("LADDER_ID"))
+	SkillLadder.reset_for_tests()
+	var was_quick: bool = cfg.get("quick")
+	cfg.set("quick", true)
+	var skill := func() -> int: return int(cfg.call("bot_skill"))
+	var count := func() -> int: return int(cfg.call("bot_count"))
+	_check(skill.call() == SumoBot.ROOKIE and count.call() == 2 and int(cfg.call("match_wins")) == 3, "a newcomer's quick play: 2 rookies, first to 3 (%d, %d)" % [skill.call(), count.call()])
+	SkillLadder.report(id, true)
+	_check(skill.call() == 0 and count.call() == 3, "a win steps up: 3 easy bots (%d, %d)" % [skill.call(), count.call()])
+	SkillLadder.report(id, true)
+	SkillLadder.report(id, true)
+	_check(skill.call() == 1 and count.call() == 5, "the top rung: 5 normal bots (%d, %d)" % [skill.call(), count.call()])
+	SkillLadder.report(id, false)
+	SkillLadder.report(id, false)
+	_check(skill.call() == 0, "two losses step back down (%d)" % skill.call())
+	cfg.set("quick", false)
+	_check(skill.call() != SumoBot.ROOKIE and count.call() == int(cfg.get("bots")) and int(cfg.call("match_wins")) == int(cfg.get("wins")), "custom games keep the player's own level, bots and match length")
+	cfg.set("quick", was_quick)
+	# A rookie still plays: it moves, and stays on a plain ring for a while.
+	var a := SumoArena.make("stone", 3)
+	var st := _marble(a, a.spawn(0, 2))
+	var foe := _marble(a, a.spawn(1, 2))
+	var bot := SumoBot.new(SumoBot.ROOKIE, 3)
+	var moved := 0.0
+	for tick in range(1, 20 * 60):
+		var t := tick * DT
+		st.frozen = t < 1.0
+		var out: Array = bot.think(st, a, {1: foe}, t, DT)
+		P.step(st, out[0], DT, a, t, out[1])
+		moved += Vector2(st.vel.x, st.vel.z).length() * DT
+	_check(st.alive() and moved > 5.0, "a rookie rolls about and stays on (moved %.0f m)" % moved)
+	_ladder_done = true
 
 # --- Bots ----------------------------------------------------------------------------
 

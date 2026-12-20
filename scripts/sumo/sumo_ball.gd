@@ -15,33 +15,45 @@ var _ready_flash := 0.0
 var _was_ready := true
 var _num: Label3D
 var _blob: MeshInstance3D
-static var _blob_mat: StandardMaterial3D
+## The marble's outline: colour and size (share of the radius).
+const RIM_COLOR := Color("#14161c")
+const RIM_SCALE := 1.12
+var _rim: MeshInstance3D
+## Labels sit this far above the marble's top on screen (share of the screen
+## height), so they never cover a marble: the camera looks steeply down, and a
+## tag lifted in world space alone would land on the marble.
+const TAG_GAP := 0.022
+const MARKER_GAP := 0.03
+## Each marble's own materials (no statics: they would outlive the scene and
+## show as render leaks at exit).
+var _rim_mat: StandardMaterial3D
+var _blob_mat: StandardMaterial3D
 
 func setup_sumo(p_id: int, p_name: String, col: int, pat: int, slot: int, couch: bool) -> SumoBall:
 	setup(p_id, p_name, col, pat, slot)
-	# Smaller tags than Dropline's: eight marbles share one screen here.
+	# Smaller tags than Dropline's: eight marbles share one screen here
+	# (about 22 px tall at 720 p, smaller than round 2's 27).
 	_tag.font_size = 17
-	_tag.pixel_size = 0.0014
+	_tag.pixel_size = 0.00112
 	_tag.outline_size = 7
 	_tag.position.y = 1.05 if _marker == null else 1.4
 	if _marker != null:
 		_marker.font_size = 24
 	# A soft dark disc under the marble: it reads on every floor colour.
-	if _blob_mat == null:
-		_blob_mat = StandardMaterial3D.new()
-		_blob_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		_blob_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		var g := Gradient.new()
-		g.set_color(0, Color(0, 0, 0, 0.55))
-		g.set_color(1, Color(0, 0, 0, 0.0))
-		var gt := GradientTexture2D.new()
-		gt.gradient = g
-		gt.fill = GradientTexture2D.FILL_RADIAL
-		gt.fill_from = Vector2(0.5, 0.5)
-		gt.fill_to = Vector2(1.0, 0.5)
-		gt.width = 64
-		gt.height = 64
-		_blob_mat.albedo_texture = gt
+	_blob_mat = StandardMaterial3D.new()
+	_blob_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_blob_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	var g := Gradient.new()
+	g.set_color(0, Color(0, 0, 0, 0.55))
+	g.set_color(1, Color(0, 0, 0, 0.0))
+	var gt := GradientTexture2D.new()
+	gt.gradient = g
+	gt.fill = GradientTexture2D.FILL_RADIAL
+	gt.fill_from = Vector2(0.5, 0.5)
+	gt.fill_to = Vector2(1.0, 0.5)
+	gt.width = 64
+	gt.height = 64
+	_blob_mat.albedo_texture = gt
 	_blob = MeshInstance3D.new()
 	var quad := PlaneMesh.new()
 	quad.size = Vector2(1.5, 1.5)
@@ -50,6 +62,22 @@ func setup_sumo(p_id: int, p_name: String, col: int, pat: int, slot: int, couch:
 	_blob.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_blob.top_level = true
 	add_child(_blob)
+	# A dark rim round the marble (an inverted hull): every marble colour
+	# reads on every floor, a green marble on a green ring included.
+	_rim_mat = StandardMaterial3D.new()
+	_rim_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_rim_mat.cull_mode = BaseMaterial3D.CULL_FRONT
+	_rim_mat.albedo_color = RIM_COLOR
+	var rim_mesh := SphereMesh.new()
+	rim_mesh.radius = MarblePhysics.RADIUS * RIM_SCALE
+	rim_mesh.height = MarblePhysics.RADIUS * RIM_SCALE * 2.0
+	rim_mesh.radial_segments = 24
+	rim_mesh.rings = 12
+	_rim = MeshInstance3D.new()
+	_rim.mesh = rim_mesh
+	_rim.material_override = _rim_mat
+	_rim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_rim)
 	_trail_mat = StandardMaterial3D.new()
 	_trail_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_trail_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -95,6 +123,24 @@ func set_look(col: int, pat: int) -> void:
 	if _num != null:
 		_num.modulate = color.lightened(0.45)
 
+## Puts the name tag (and your marker, or the couch P number) just above the
+## marble as the camera sees it: along the camera's up, a fixed share of the
+## screen above the marble's top.
+func place_labels(cam: Camera3D) -> void:
+	var up := cam.global_basis.y
+	var d := maxf(1.0, (global_position - cam.global_position).dot(-cam.global_basis.z))
+	var screen := 2.0 * d * tan(deg_to_rad(cam.fov) * 0.5)
+	var top := MarblePhysics.RADIUS * RIM_SCALE
+	var above := top + screen * MARKER_GAP
+	if _marker != null and _marker.visible:
+		_marker.position = up * above
+		above += screen * 0.05
+	else:
+		above = top + screen * TAG_GAP
+	_tag.position = up * above
+	if _num != null:
+		_num.position = up * (top + screen * 0.03)
+
 ## Name tag opacity (full in the warm-up and between rounds, faint mid-fight).
 func tag_alpha(a: float) -> void:
 	_tag.modulate.a = a
@@ -103,6 +149,8 @@ func tag_alpha(a: float) -> void:
 ## Draws the marble: MarbleBall's roll, plus the dash ring and ram streak.
 func show_sumo(pos: Vector3, vel: Vector3, ghost: float, falling: bool, dash_cd: float, ram: float, dt: float) -> void:
 	show_state(pos, vel, ghost, falling, dt)
+	# No outline while blinking in (ghost) or falling away.
+	_rim.visible = ghost <= 0.0 and not falling
 	var ready := dash_cd <= 0.0
 	if ready and not _was_ready:
 		_ready_flash = 1.0

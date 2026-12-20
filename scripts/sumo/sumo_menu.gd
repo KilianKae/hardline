@@ -61,7 +61,8 @@ func _ready() -> void:
 	_play.grab_focus.call_deferred()
 	if Settings.auto_host:
 		Settings.auto_host = false
-		_host.call_deferred(true)
+		# (--sumo-quick: a test hosting as QUICK PLAY does.)
+		_host.call_deferred(true, SumoConfig.quick)
 	elif Settings.auto_join != "":
 		var address := Settings.auto_join
 		Settings.auto_join = ""
@@ -116,6 +117,8 @@ func _build_left() -> Control:
 	col.add_child(gap0)
 	_play = Button.new()
 	_play.text = "QUICK PLAY"
+	# The level quick play's bots are at (it adapts to how you do).
+	_play.tooltip_text = SkillLadder.label(SumoConfig.LADDER_ID).capitalize()
 	_play.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_play.custom_minimum_size = Vector2(0, 80)
 	_play.add_theme_font_override("font", _heavy)
@@ -132,6 +135,8 @@ func _build_left() -> Control:
 		Audio.flat("ui_click", -4.0)
 		_quick())
 	col.add_child(_play)
+	var lv := UiTheme.bold("vs %s  ·  or a match on your network" % SkillLadder.label(SumoConfig.LADDER_ID), 13, UiTheme.MUTED)
+	col.add_child(lv)
 	_nav.home = _play
 	var gap := Control.new()
 	gap.custom_minimum_size.y = 8
@@ -213,9 +218,15 @@ func _button(text: String, cb: Callable, min_w := 0.0, accent := false) -> Butto
 func _page_frame(title: String, subtitle: String) -> Array:
 	var panel := PanelContainer.new()
 	panel.add_theme_stylebox_override("panel", UiTheme.box(Color(0.05, 0.06, 0.09, 0.93), UiTheme.PANEL_EDGE, 14, 1, 24))
+	# Scrolls when a page is taller than the window (the home page at 1600x900).
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus = true
+	panel.add_child(scroll)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 12)
-	panel.add_child(v)
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(v)
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 12)
 	var mark := ColorRect.new()
@@ -294,7 +305,7 @@ func _ring_line(title: String, col: Color, text: String) -> HBoxContainer:
 # --- Pages ---------------------------------------------------------------------------------
 
 func _build_home() -> Control:
-	var f := _page_frame("STEP ONTO THE RING", "QUICK PLAY joins a sumo match on your network, or starts your own at once with bots in every empty seat. Knock rivals off the edge; the last marble on the ring takes the round. The ring crumbles away, so every round ends, and every round is on a new ring.")
+	var f := _page_frame("STEP ONTO THE RING", "Knock rivals off the edge; the last marble on the ring takes the round. The ring crumbles away, so every round ends, and every round is on a new ring. QUICK PLAY joins a match on your network, or starts a short one against bots that get tougher as you win. HOST A MATCH uses the settings below.")
 	var v: VBoxContainer = f[1]
 	var bot_opts: Array = [SumoConfig.bots_text(-1)]
 	for n in range(8):
@@ -311,11 +322,6 @@ func _build_home() -> Control:
 	v.add_child(_row("Rings", _stepper(ring_opts, 1 if SumoConfig.rings == "classic" else 0, func(i: int) -> void:
 		SumoConfig.rings = "classic" if i == 1 else "gen"
 		_sync_rings())))
-	v.add_child(UiTheme.section("THE RINGS"))
-	_rings_box = VBoxContainer.new()
-	_rings_box.add_theme_constant_override("separation", 4)
-	v.add_child(_rings_box)
-	_sync_rings()
 	var wins := SumoConfig.stat("matches")
 	var kos := SumoConfig.stat("kos")
 	if wins > 0 or kos > 0:
@@ -323,6 +329,11 @@ func _build_home() -> Control:
 	v.add_child(UiTheme.section("MATCHES ON YOUR NETWORK"))
 	_lan_list = VBoxContainer.new()
 	v.add_child(_lan_list)
+	v.add_child(UiTheme.section("THE RINGS"))
+	_rings_box = VBoxContainer.new()
+	_rings_box.add_theme_constant_override("separation", 4)
+	v.add_child(_rings_box)
+	_sync_rings()
 	return f[0]
 
 func _build_join() -> Control:
@@ -482,9 +493,11 @@ func _host_on_free_port() -> bool:
 	return false
 
 ## keep_couch: a launch with --host --couch=... keeps its couch devices.
-func _host(keep_couch := false) -> void:
+## quick: QUICK PLAY's own game (SkillLadder's bots, a short match).
+func _host(keep_couch := false, quick := false) -> void:
 	if _busy:
 		return
+	SumoConfig.quick = quick
 	if not keep_couch:
 		Settings.couch_devices = PackedStringArray()
 	_commit_name()
@@ -495,6 +508,7 @@ func _host(keep_couch := false) -> void:
 func _host_steam() -> void:
 	if _busy:
 		return
+	SumoConfig.quick = false
 	Settings.couch_devices = PackedStringArray()
 	_commit_name()
 	SumoConfig.save()
@@ -536,9 +550,10 @@ func _quick_decide() -> void:
 func _host_quick() -> void:
 	_quick_joining = false
 	_busy = false
-	_host()
+	_host(false, true)
 
 func _start_couch() -> void:
+	SumoConfig.quick = false
 	_commit_name()
 	SumoConfig.save()
 	Settings.couch_devices = _couch_devices(_couch_step.index + 2)

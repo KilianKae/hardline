@@ -153,12 +153,40 @@ func _entrants(config: String) -> Array:
 			return [["human", _custom if _custom != "" else "casual-keys"], ["bot", 0]]
 		"bots":
 			return [["bot", 2], ["bot", 0]]
+		# QUICK PLAY at each SkillLadder level: one person against bots.
+		"q7-easy":
+			return [["human", "casual-keys"]] + _n_bots(7, 0)
+		"q3-easy":
+			return [["human", "casual-keys"]] + _n_bots(3, 0)
+		"q3-normal":
+			return [["human", "casual-keys"]] + _n_bots(3, 1)
+		"q3-good-normal":
+			return [["human", "good-pad"]] + _n_bots(3, 1)
+		"q3-good-hard":
+			return [["human", "good-pad"]] + _n_bots(3, 2)
+		# SumoConfig.QUICK_LADDER's rungs.
+		"rung0-casual":
+			return [["human", "casual-keys"]] + _n_bots(2, SumoBot.ROOKIE)
+		"rung0-kid":
+			return [["human", "kid-keys"]] + _n_bots(2, SumoBot.ROOKIE)
+		"rung1-casual":
+			return [["human", "casual-keys"]] + _n_bots(3, 0)
+		"rung1-good":
+			return [["human", "good-pad"]] + _n_bots(3, 0)
+		"rung2-good":
+			return [["human", "good-pad"]] + _n_bots(5, 1)
 		"duel-pad":
 			return [["human", "good-pad"], ["bot", 1]]
 		"full":
 			return [["human", "casual-keys"], ["human", "casual-pad"], ["human", "kid-keys"],
 				["bot", 0], ["bot", 1], ["bot", 1], ["bot", 2], ["bot", 1]]
 	return [["human", "casual-keys"], ["human", "good-pad"], ["bot", 0], ["bot", 1]]
+
+static func _n_bots(n: int, skill: int) -> Array:
+	var out := []
+	for i in range(n):
+		out.append(["bot", skill])
+	return out
 
 func _config(config: String) -> void:
 	var who := _entrants(config)
@@ -247,7 +275,7 @@ func _config(config: String) -> void:
 	print("  ring build: median %.0f ms, p95 %.0f ms, max %.0f ms" % [gen_ms[gen_ms.size() / 2], gen_ms[gen_ms.size() * 95 / 100], gen_ms[-1]])
 
 static func _label(e: Array) -> String:
-	return str(e[1]) if e[0] == "human" else "bot-%s" % ["easy", "normal", "hard"][int(e[1])]
+	return str(e[1]) if e[0] == "human" else "bot-%s" % ["easy", "normal", "hard", "rookie"][int(e[1])]
 
 static func _features(a: SumoArena) -> Array:
 	var p := a.plan

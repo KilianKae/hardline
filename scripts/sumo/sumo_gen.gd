@@ -25,7 +25,14 @@ extends RefCounted
 ## the edge, not too much ice). `problems()` lists what's wrong.
 
 ## Bump when a change would build different rings from the same seed.
-const VERSION := 1
+const VERSION := 2
+## Tuning knobs (round 3: ice and plate rings ran shortest):
+## ice widths are scaled by ICE_WIDTH, a ring may be at most ICE_MAX ice,
+## and plates tilt by PLATE_AMP (radians, lo..hi) over PLATE_PERIOD (s).
+const ICE_WIDTH := 0.75
+const ICE_MAX := 0.28
+const PLATE_AMP := Vector2(0.06, 0.095)
+const PLATE_PERIOD := Vector2(9.0, 12.5)
 const ATTEMPTS := 24
 static var debug := false
 static var why := {}
@@ -215,8 +222,8 @@ static func plan(seed_v: int, size: int, attempt := 0) -> Dictionary:
 	match mid:
 		"plates":
 			var n: int = [3, 4, 4, 6][rng.randi() % 4]
-			p.plates = {"n": n, "hub": rng.randf_range(1.6, 2.4), "amp": rng.randf_range(0.085, 0.125),
-				"period": rng.randf_range(7.5, 11.0), "mode": "wave" if rng.randf() < 0.5 else "breathe",
+			p.plates = {"n": n, "hub": rng.randf_range(1.6, 2.4), "amp": rng.randf_range(PLATE_AMP.x, PLATE_AMP.y),
+				"period": rng.randf_range(PLATE_PERIOD.x, PLATE_PERIOD.y), "mode": "wave" if rng.randf() < 0.5 else "breathe",
 				"phase": rng.randf() * TAU}
 		"table":
 			var tr := rng.randf_range(2.8, 3.8)
@@ -236,17 +243,17 @@ static func plan(seed_v: int, size: int, attempt := 0) -> Dictionary:
 				"band":
 					var r0 := rng.randf_range(0.3, 0.5) * r
 					ice.r0 = maxf(r0, float(shape.get("hole", 0.0)) + 1.5)
-					ice.r1 = float(ice.r0) + rng.randf_range(2.2, 3.4)
+					ice.r1 = float(ice.r0) + rng.randf_range(2.2, 3.4) * ICE_WIDTH
 				"rim":
-					ice.w = rng.randf_range(1.4, 2.2)
+					ice.w = rng.randf_range(1.4, 2.2) * ICE_WIDTH
 				"core":
-					ice.r = rng.randf_range(2.2, 3.4)
+					ice.r = rng.randf_range(2.2, 3.4) * ICE_WIDTH
 				"spokes":
 					ice.k = [3, 4, 5, 6][rng.randi() % 4]
-					ice.w = rng.randf_range(0.8, 1.2)
+					ice.w = rng.randf_range(0.8, 1.2) * ICE_WIDTH
 				"patches":
 					ice.k = [3, 4, 5, 6][rng.randi() % 4]
-					ice.r = rng.randf_range(1.6, 2.3)
+					ice.r = rng.randf_range(1.6, 2.3) * ICE_WIDTH
 					ice.at = rng.randf_range(0.45, 0.62) * r
 			p.ice = ice
 		"bumpers":
@@ -360,7 +367,7 @@ static func problems(a: SumoArena, size: int) -> PackedStringArray:
 	for t in a.tiles:
 		if t.slick:
 			ice += 1
-	if ice > a.tiles.size() * 0.38:
+	if ice > a.tiles.size() * ICE_MAX:
 		out.append("too much ice (%d of %d)" % [ice, a.tiles.size()])
 	# Bars and tables you can outrun; bumpers you can pass by the edge.
 	if not a.arms.is_empty():
