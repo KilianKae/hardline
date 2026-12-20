@@ -20,12 +20,18 @@ var camera: Camera3D
 var cabinets := {}       # id -> TiltCabinet
 var machines := {}       # id -> TiltSim (owned: this peer's own, the host's bots)
 var bots := {}           # id -> TiltBot
+## --tilt-human=keys|pad: a model of a person plays this peer's machine
+## through real key presses or stick motion (TiltHuman), for playtests.
+var human: TiltHuman
+var _human_kind := ""
 var roster := {}         # id -> {name, color, bot, in_round, score, code, balls}
 var setup := {}
 var phase := TiltServer.Phase.WARMUP
 var phase_left := 0.0
 var round_left := 0.0
 var seed := 1
+## The board generator of this round (setup "gen": TiltBoard.GEN fresh, 1 classic).
+var gen := TiltBoard.GEN
 var paused := false
 var cam_mode := Cam.PLAYER
 var watch_id := 0
@@ -50,6 +56,9 @@ func _ready() -> void:
 	if not Net.active():
 		Net.host_lan(Settings.port)
 	cam_mode = clampi(Settings.tilt_camera, 0, 2) as Cam
+	for a: String in OS.get_cmdline_user_args():
+		if a.begins_with("--tilt-human="):
+			_human_kind = a.get_slice("=", 1)
 	var welcome: Dictionary = Net.welcome_state if Net.is_client() else {}
 	if Net.is_host():
 		server = TiltServer.new(self)
@@ -59,8 +68,7 @@ func _ready() -> void:
 		Lan.tilt_round = 1
 	else:
 		setup = welcome.get("setup", {})
-	seed = int(setup.get("seed", 1))
-	practice_seed = seed + 7777
+	_take_setup()
 	_build_room()
 	camera = Camera3D.new()
 	camera.fov = 50.0
@@ -223,16 +231,18 @@ func _add_player(id: int, info: Dictionary) -> void:
 	cabinets[id] = cab
 	var owned := id == Net.local_id or (Net.is_host() and Net.is_bot(id))
 	if owned:
-		var sim := TiltSim.new(seed)
+		var sim := TiltSim.new(seed, gen)
 		var in_round := bool(info.get("in_round", false)) and phase != TiltServer.Phase.WARMUP
-		sim.reset(seed if in_round else practice_seed, not in_round)
+		sim.reset(seed if in_round else practice_seed, not in_round, gen)
 		machines[id] = sim
-		if id != Net.local_id or Settings.bot:
+		if id == Net.local_id and _human_kind != "":
+			human = TiltHuman.new(sim, TiltHuman.Kind.PAD if _human_kind == "pad" else TiltHuman.Kind.KEYS, id + seed)
+		elif id != Net.local_id or Settings.bot:
 			bots[id] = TiltBot.new(sim, Settings.tilt_bot_skill if id != Net.local_id else 2, id * 31 + seed)
 		cab.set_board(sim.board)
 	else:
 		var code := int(info.get("code", 17))
-		cab.set_board(TiltBoard.make(seed, maxi(1, code / 16)))
+		cab.set_board(TiltBoard.make(_seed_for(id), maxi(1, code / 16), gen))
 		cab.set_target(code % 16)
 	_layout()
 
@@ -275,7 +285,7 @@ func _layout() -> void:
 func _reset_owned(practice: bool) -> void:
 	for id: int in machines:
 		var sim: TiltSim = machines[id]
-		sim.reset(practice_seed if practice else seed, practice)
+		sim.reset(practice_seed if practice else seed, practice, gen)
 		(cabinets[id] as TiltCabinet).set_board(sim.board)
 		var b: TiltBot = bots.get(id)
 		if b != null:
@@ -292,6 +302,10 @@ func _physics_process(delta: float) -> void:
 		_quit_summary()
 		return
 	var run := playing_now()
+	if human != null and run and not paused:
+		if human.sim != machines.get(Net.local_id):
+			human = TiltHuman.new(machines[Net.local_id], human.kind, Net.local_id + seed)
+		human.emit(delta)
 	for id: int in machines:
 		var sim: TiltSim = machines[id]
 		var inp := Vector2.ZERO
@@ -318,7 +332,9 @@ func _input_for(id: int, dt: float) -> Vector2:
 		return Vector2.ZERO
 	var l := Input.get_action_strength("tilt_left_up") - Input.get_action_strength("tilt_left_down")
 	var r := Input.get_action_strength("tilt_right_up") - Input.get_action_strength("tilt_right_down")
-	return Vector2(l, r)
+	if Pad.using_pad:
+		return Vector2(l, r)
+	return Vector2(l, r) * TiltSim.key_drive
 
 func _send_for(id: int, msg: Array, reliable := true) -> void:
 	if id == Net.local_id:
@@ -362,7 +378,8 @@ func _handle_events(id: int, sim: TiltSim) -> void:
 				if heard:
 					Audio.flat("tilt_clear", -1.0)
 				if mine:
-					hud.callout("CONSTELLATION COMPLETE", "+%s  ·  extra ball  ·  board %d" % [TiltHud.thousands(TiltSim.CLEAR_BONUS), int(e[1])] if not sim.practice else "board %d" % int(e[1]), TiltHud.GOLD, 3.0)
+					var nb := "board %d: %s" % [int(e[1]), sim.board.style_name()]
+					hud.callout("BOARD CLEAR!", "+%s  ·  extra ball  ·  %s" % [TiltHud.thousands(TiltSim.CLEAR_BONUS), nb] if not sim.practice else nb, TiltHud.GOLD, 3.0)
 				(cabinets[id] as TiltCabinet).set_board(sim.board)
 			"over":
 				if heard:
@@ -407,7 +424,7 @@ func can_watch_others() -> bool:
 		return true
 	if phase == TiltServer.Phase.PLAYING:
 		return sim.ball == TiltSim.Ball.OVER or sim.practice
-	return phase == TiltServer.Phase.RESULTS
+	return phase == TiltServer.Phase.RESULTS or phase == TiltServer.Phase.WARMUP
 
 func cycle_watch(dir: int) -> void:
 	if not can_watch_others():
@@ -495,6 +512,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		hud.toggle_pause()
 		get_viewport().set_input_as_handled()
 		return
+	if event.is_action_released("scoreboard"):
+		hud.show_board(false)
 	if paused:
 		return
 	if event.is_action_pressed("tilt_camera"):
@@ -507,8 +526,6 @@ func _unhandled_input(event: InputEvent) -> void:
 		cycle_watch(-1)
 	elif event.is_action_pressed("scoreboard"):
 		hud.show_board(true)
-	elif event.is_action_released("scoreboard"):
-		hud.show_board(false)
 
 # --- Messages ---------------------------------------------------------------------------
 
@@ -521,7 +538,7 @@ func _on_message(from: int, msg: Array) -> void:
 		Proto.WELCOME: _on_welcome(msg[3])
 		Proto.JOINED:
 			var id := int(msg[1])
-			_add_player(id, {"name": str(msg[2]), "color": int(msg[3]), "bot": bool(msg[4]), "in_round": false, "score": 0, "code": 17, "balls": TiltSim.BALLS})
+			_add_player(id, {"name": str(msg[2]), "color": int(msg[3]), "bot": bool(msg[4]), "in_round": phase == TiltServer.Phase.COUNTDOWN, "score": 0, "code": 17, "balls": TiltSim.BALLS})
 			if not bool(msg[4]):
 				hud.feed("%s walked up to a machine" % str(msg[2]), _color(id))
 		Proto.LEFT:
@@ -537,15 +554,14 @@ func _on_message(from: int, msg: Array) -> void:
 
 func _on_welcome(state: Dictionary) -> void:
 	setup = state.get("setup", setup)
-	seed = int(setup.get("seed", seed))
-	practice_seed = seed + 7777
+	_take_setup()
 	phase = int(state.get("phase", 0)) as TiltServer.Phase
 	phase_left = float(state.get("left", 0.0))
 	for row: Array in state.get("roster", []):
 		var id := int(row[0])
 		_add_player(id, {"name": str(row[1]), "color": int(row[2]), "bot": bool(row[3]), "in_round": bool(row[4]),
 			"score": int(row[5]), "code": int(row[6]), "balls": int(row[7])})
-	if phase == TiltServer.Phase.PLAYING or phase == TiltServer.Phase.COUNTDOWN:
+	if phase == TiltServer.Phase.PLAYING:
 		hud.banner("A round is on: practise until the next one starts", UiTheme.ACCENT_2)
 	hud.rebuild()
 
@@ -567,7 +583,7 @@ func _on_snap(msg: Array) -> void:
 			continue
 		if code != int(info.get("code", 17)) or cab.board == null or cab.board.number != code / 16 or cab.board.seed != _seed_for(id):
 			if cab.board == null or cab.board.number != code / 16 or cab.board.seed != _seed_for(id):
-				cab.set_board(TiltBoard.make(_seed_for(id), maxi(1, code / 16)))
+				cab.set_board(TiltBoard.make(_seed_for(id), maxi(1, code / 16), gen))
 			cab.set_target(code % 16)
 		info.code = code
 		cab.show_row(row[1], row[2], int(row[3]), float(row[7]))
@@ -596,10 +612,21 @@ func _on_flow(p: int, left: float) -> void:
 			Audio.flat("tilt_clear", -4.0)
 	hud.rebuild()
 
+## Seed and generator from the host's setup. A host on a newer build may
+## send a generator this one does not have: say so (the boards would differ).
+func _take_setup() -> void:
+	seed = int(setup.get("seed", seed))
+	gen = int(setup.get("gen", 1))
+	if gen > TiltBoard.GEN:
+		push_warning("Tiltline: host boards are generator %d, this build has %d" % [gen, TiltBoard.GEN])
+		gen = TiltBoard.GEN
+	practice_seed = seed + 7777
+	TiltBoard.prefetch(seed, 1, gen)
+	TiltBoard.prefetch(practice_seed, 1, gen)
+
 func _on_setup(s: Dictionary) -> void:
 	setup = s
-	seed = int(s.get("seed", seed))
-	practice_seed = seed + 7777
+	_take_setup()
 	for id: int in roster:
 		var info: Dictionary = roster[id]
 		info.in_round = true
@@ -611,7 +638,7 @@ func _on_setup(s: Dictionary) -> void:
 	for id: int in cabinets:
 		if not machines.has(id):
 			var cab: TiltCabinet = cabinets[id]
-			cab.set_board(TiltBoard.make(seed, 1))
+			cab.set_board(TiltBoard.make(seed, 1, gen))
 			cab.set_target(1)
 	Audio.flat("tilt_coin", -3.0)
 	hud.big("ROUND %d" % int(s.get("round", 1)), TiltHud.GOLD)
@@ -638,7 +665,7 @@ func _on_score(msg: Array) -> void:
 		var who := str(info.get("name", "?"))
 		match ev:
 			TiltServer.EV_CLEAR:
-				hud.feed("%s completed a constellation!" % who, TiltHud.GOLD)
+				hud.feed("%s cleared a board!" % who, TiltHud.GOLD)
 			TiltServer.EV_OVER:
 				hud.feed("%s is out of balls (%s)" % [who, TiltHud.thousands(score)], UiTheme.MUTED)
 	hud.rebuild()
@@ -683,6 +710,14 @@ func _quit_summary() -> void:
 		_sunk, _missed, Net.dropped_messages, Engine.get_frames_per_second()])
 	if server != null:
 		print("[tilt-host-summary] " + server.summary())
+	# Geometry proof: every peer prints the same hashes for the same seed.
+	var geo := PackedStringArray()
+	for n in range(1, 4):
+		var b := TiltBoard.make(seed, n, gen)
+		geo.append("b%d %s %s" % [n, b.style_name(), b.geo_hex()])
+	if sim != null:
+		geo.append("mine b%d %s" % [sim.board.number, sim.board.geo_hex()])
+	print("[tilt-geo] seed %d gen %d %s" % [seed, gen, ", ".join(geo)])
 	var line := PackedStringArray()
 	for r: Dictionary in standings():
 		line.append("%s%s=%d(b%d s%d)" % [r.name, "(bot)" if r.bot else "", r.score, r.code / 16, r.code % 16])

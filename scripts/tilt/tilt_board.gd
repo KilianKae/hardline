@@ -2,23 +2,38 @@ class_name TiltBoard
 extends RefCounted
 ## One Tiltline playfield: ten numbered target holes (a constellation the
 ## ball climbs star by star) among plain holes. Built from (seed, board
-## number) with integer maths only (millimetres, squared distances), so
-## every peer builds exactly the same layout and nothing travels on the wire
-## but the seed.
+## number, generator) with integer maths only (millimetres, squared
+## distances, a seeded RandomNumberGenerator), so every peer builds exactly
+## the same layout and nothing travels on the wire but the seed and the
+## generator version (geo_hash() proves it).
 ##
 ## As on the real machines, the holes come in a few sizes and the targets
 ## are the smallest: plain holes are 34, 38 or 42 mm across, a target 32.
-## Later boards are harder in three ways: more plain holes, tighter gaps
-## between them and more of the big ones, and wider swings from one star to
-## the next (more steering through the field, less straight climbing).
 ##
-## Every target is reachable from the start: a grid search over the space
-## the ball's centre may cross (clear of every other hole's capture ring)
-## must reach it, or plain holes in the way are taken out until it does.
+## Two generators:
+## - GEN 2 (fresh boards, the default): every board of a game has its own
+##   layout style (SCATTER, LANES, SHELVES, MOATS, CHEVRONS, CLUSTERS) and
+##   colour, and its own target pattern. Then it is checked: every target has
+##   a route on which the ball's centre keeps room_mm() clear of every other
+##   rim (plain holes in the way are taken out until it does), and the board
+##   must land in its difficulty band (how many targets need a tight gap,
+##   band_for()); a board outside it is built again from the next attempt.
+## - GEN 1 (classic): the round-1 blue-noise scatter, played on one fixed
+##   seed (CLASSIC_SEED): the same six boards every game, to learn and to
+##   compare scores, like a real cabinet's one playfield.
+## Later boards are harder in four ways: more plain holes, tighter gaps
+## between them and more of the big ones, wider swings from one star to the
+## next, and less spare room on the route.
 
+## The generator this build makes fresh boards with. The host sends it in
+## the setup; a peer with another version would build other boards.
+const GEN := 2
+const CLASSIC_SEED := 1983
 const W_MM := 460
 const H_MM := 960
 const TARGETS := 10
+## The board shader holds at most 96 holes.
+const MAX_HOLES := 96
 ## Where the ball's centre sits when the bar is all the way down.
 const START_MM := Vector2i(230, 47)
 ## Plain holes keep out of the start strip and the side walls.
@@ -35,9 +50,21 @@ const PLAIN_R_MM := [17, 19, 21]
 const CLEAR_IN := 0
 const BALL_R_MM := 13
 const GRID := 4
+## GEN 2 checks search a coarser grid (fast enough to run a few per board).
+const VGRID := 6
+## Shapes (LANES, SHELVES, MOATS, CHEVRONS, CLUSTERS) are walls of holes
+## this far apart rim to rim: too tight for the 26 mm ball, so they read
+## and play as walls, with doors and gates that keep the full route room.
+const WALL_MM := 10
+const STYLES := ["SCATTER", "LANES", "SHELVES", "MOATS", "CHEVRONS", "CLUSTERS"]
+const PATTERNS := ["ZIGZAG", "WANDER", "SIDES"]
 
 var seed := 0
 var number := 1
+var gen := GEN
+## Layout style (index into STYLES; GEN 1 boards are all SCATTER) and target pattern.
+var style := 0
+var pattern := 0
 ## Hole centres in metres (board coordinates: x right, y up, origin at the
 ## playfield's bottom-left). The first TARGETS entries are the targets, in order.
 var holes := PackedVector2Array()
@@ -45,19 +72,127 @@ var holes := PackedVector2Array()
 var kinds := PackedInt32Array()
 ## Hole radii in metres.
 var radii := PackedFloat32Array()
-## Plain holes taken out by the reachability pass (tests report it).
+## Plain holes taken out by the route check (tests report it).
 var cleared := 0
+## GEN 2: attempts it took to land in the band, and the targets that need a tight gap.
+var attempts := 1
+var tight := 0
 
-static func make(board_seed: int, board_number: int) -> TiltBoard:
+static var _cache := {}
+static var _tasks := {}
+static var _mutex := Mutex.new()
+
+## The board, from the cache when it was built (or prefetched) before.
+static func make(board_seed: int, board_number: int, generator := GEN) -> TiltBoard:
+	var key := _key(board_seed, board_number, generator)
+	_mutex.lock()
+	var b: TiltBoard = _cache.get(key)
+	var task: int = _tasks.get(key, -1)
+	_mutex.unlock()
+	if b != null:
+		return b
+	if task >= 0:
+		WorkerThreadPool.wait_for_task_completion(task)
+		_mutex.lock()
+		_tasks.erase(key)
+		b = _cache.get(key)
+		_mutex.unlock()
+		if b != null:
+			return b
+	b = build(board_seed, board_number, generator)
+	_store(key, b)
+	return b
+
+## Start building a board on a worker thread (the next board, while the
+## current one is played), so the board clear never waits for it.
+static func prefetch(board_seed: int, board_number: int, generator := GEN) -> void:
+	var key := _key(board_seed, board_number, generator)
+	_mutex.lock()
+	var known := _cache.has(key) or _tasks.has(key)
+	_mutex.unlock()
+	if known:
+		return
+	var id := WorkerThreadPool.add_task(func() -> void: _store(key, build(board_seed, board_number, generator)))
+	_mutex.lock()
+	_tasks[key] = id
+	_mutex.unlock()
+
+## A new board, never from the cache (tests build twice to compare).
+static func build(board_seed: int, board_number: int, generator := GEN) -> TiltBoard:
 	var b := TiltBoard.new()
 	b.seed = board_seed
 	b.number = maxi(1, board_number)
-	b._generate()
+	b.gen = generator
+	if generator == 1:
+		b._generate()
+	else:
+		b._generate_v2()
 	return b
+
+static func _key(board_seed: int, board_number: int, generator: int) -> String:
+	return "%d:%d:%d" % [generator, board_seed, maxi(1, board_number)]
+
+static func _store(key: String, b: TiltBoard) -> void:
+	_mutex.lock()
+	if _cache.size() > 48:
+		_cache.clear()
+	_cache[key] = b
+	_mutex.unlock()
 
 func target_pos(k: int) -> Vector2:
 	return holes[clampi(k, 1, TARGETS) - 1]
 
+func style_name() -> String:
+	return STYLES[style]
+
+## One number for the whole layout (FNV-1a over generator, seed, board and
+## every hole's centre and radius in mm): equal on every peer, or the peers
+## play different boards.
+func geo_hash() -> int:
+	var h := 2166136261
+	var vals: Array[int] = [gen, seed, number, holes.size()]
+	var hm := holes_mm()
+	var rm := rads_mm()
+	for i in range(hm.size()):
+		vals.append(hm[i].x)
+		vals.append(hm[i].y)
+		vals.append(rm[i])
+	for v in vals:
+		for byte in range(4):
+			h = ((h ^ ((v >> (byte * 8)) & 0xff)) * 16777619) & 0xffffffff
+	return h
+
+func geo_hex() -> String:
+	return "%08x" % geo_hash()
+
+## GEN 2: the least room (mm) the ball's centre keeps from every rim on the
+## guaranteed route to each target, by board number.
+## Measured with the human models (keys and pad, docs/playtest/tiltline.md):
+## stars whose best route has 16 mm or less are where a person can lose
+## five balls or more on one star; keyboard hands want much more room than
+## pad hands, so board 1 (newcomers) is the most open.
+static func room_mm(n: int) -> int:
+	var by: Array[int] = [26, 23, 20, 18, 17, 16]
+	return by[_d(n)]
+
+## A target "needs a tight gap" when no route reaches it with this much room
+## (mm, ball centre to every other rim): its best route has room_mm() to
+## room_mm() + 4, the hardest a board may ask.
+static func tight_mm(n: int) -> int:
+	return room_mm(n) + 4
+
+## The least rim-to-rim gap between two holes, by board number.
+static func edge_mm(n: int) -> int:
+	return maxi(32 - 3 * _d(n), 18)
+
+## GEN 2: how many targets may need a tight gap, by board number.
+static func band_for(n: int) -> Vector2i:
+	var lo: Array[int] = [0, 0, 0, 1, 1, 2]
+	var hi: Array[int] = [6, 7, 8, 9, 10, 10]
+	var i := clampi(n - 1, 0, 5)
+	return Vector2i(lo[i], hi[i])
+
+## GEN 1 (classic): the round-1 generator, unchanged (its boards must not move).
 func _generate() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = absi(seed) * 7919 + number * 104729 + 17
@@ -107,14 +242,296 @@ func _generate() -> void:
 			pts.append(p)
 			rads.append(r)
 			placed += 1
-	_make_reachable(pts, rads)
+	cleared = _make_reachable(pts, rads)
+	_store_layout(pts, rads)
+
+
+# --- Generator 2: styles, patterns, checks --------------------------------------
+
+## Board n's knobs, 0 (board 1) .. 1 (board 6 and on).
+static func _d(n: int) -> int:
+	return clampi(n - 1, 0, 5)
+
+func _generate_v2() -> void:
+	var n := number
+	var d := _d(n)
+	var order := _style_order()
+	style = order[(n - 1) % order.size()]
+	var best_pts: Array[Vector2i] = []
+	var best_rads: Array[int] = []
+	var best_miss := 1 << 20
+	var band := band_for(n)
+	for attempt in range(4):
+		var rng := RandomNumberGenerator.new()
+		rng.seed = absi(seed) * 7919 + n * 104729 + attempt * 15485863 + 29
+		if attempt == 0:
+			pattern = (absi(seed) + n * 2) % PATTERNS.size()
+		else:
+			pattern = rng.randi_range(0, PATTERNS.size() - 1)
+		var pts: Array[Vector2i] = []
+		var rads: Array[int] = []
+		_targets_v2(rng, pts, rads, d)
+		var edge := edge_mm(n)
+		var big := 10 + 6 * d
+		var want := 44 + 7 * d
+		# The style's own shapes, then (all but LANES and SHELVES) a sprinkle
+		# of loose holes, spaced wider so the shapes still read at a glance.
+		match style:
+			1:
+				_lanes(rng, pts, rads, edge, big, d)
+				_scatter(rng, pts, rads, edge + 12, big, pts.size() - TARGETS + want * d / 25)
+			2:
+				_shelves(rng, pts, rads, edge, big, d)
+				_scatter(rng, pts, rads, edge + 12, big, pts.size() - TARGETS + want * d / 25)
+			3:
+				_moats(rng, pts, rads, edge, big, d)
+				_scatter(rng, pts, rads, edge + 18, big, pts.size() - TARGETS + want / 4)
+			4:
+				_chevrons(rng, pts, rads, edge, big)
+				_scatter(rng, pts, rads, edge + 16, big, pts.size() - TARGETS + want / 3)
+			5:
+				_clusters(rng, pts, rads, edge, big, d)
+				_scatter(rng, pts, rads, edge + 26, big, pts.size() - TARGETS + want / 6)
+			_:
+				_scatter(rng, pts, rads, edge, big, want)
+		var removed := _make_reachable(pts, rads, room_mm(n), VGRID)
+		if best_pts.is_empty():
+			best_pts = pts
+			best_rads = rads
+		if count_reached(pts, rads, room_mm(n), VGRID) < TARGETS:
+			continue
+		# Too many squeezes: open the gaps on the way to the first ones.
+		var res := scan(pts, rads, tight_mm(n), VGRID)
+		var t := TARGETS - int(res.reached)
+		var opened := 0
+		while t > band.y and opened < 8 and _open_gap(pts, rads, res):
+			opened += 1
+			removed += 1
+			res = scan(pts, rads, tight_mm(n), VGRID)
+			t = TARGETS - int(res.reached)
+		var miss := maxi(band.x - t, 0) + maxi(t - band.y, 0)
+		if miss < best_miss:
+			best_miss = miss
+			best_pts = pts
+			best_rads = rads
+			cleared = removed
+			tight = t
+			attempts = attempt + 1
+		if miss == 0:
+			break
+	_store_layout(best_pts, best_rads)
+
+## The six styles in a seeded order: every game shows them in another order,
+## board 1 never one of the two busiest (MOATS, CLUSTERS).
+func _style_order() -> Array[int]:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = absi(seed) * 31337 + 5
+	var order: Array[int] = [0, 1, 2, 3, 4, 5]
+	for i in range(order.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var tmp := order[i]
+		order[i] = order[j]
+		order[j] = tmp
+	if order[0] == 3 or order[0] == 5:
+		for i in range(1, order.size()):
+			if order[i] != 3 and order[i] != 5:
+				var tmp := order[0]
+				order[0] = order[i]
+				order[i] = tmp
+				break
+	return order
+
+func _store_layout(pts: Array[Vector2i], rads: Array[int]) -> void:
 	holes.clear()
 	kinds.clear()
 	radii.clear()
-	for i in range(pts.size()):
+	for i in range(mini(pts.size(), MAX_HOLES)):
 		holes.append(Vector2(pts[i]) * 0.001)
 		kinds.append(i + 1 if i < TARGETS else 0)
 		radii.append(rads[i] * 0.001)
+
+## Ten targets climbing the board: ZIGZAG swings wide from side to side,
+## WANDER drifts, SIDES visits left, right and middle thirds in turn.
+func _targets_v2(rng: RandomNumberGenerator, pts: Array[Vector2i], rads: Array[int], d: int) -> void:
+	var swing := 110 + 16 * d
+	var prev_x := rng.randi_range(120, 340)
+	var thirds: Array[int] = [0, 2, 1]
+	if rng.randi_range(0, 1) == 1:
+		thirds = [2, 0, 1]
+	for k in range(1, TARGETS + 1):
+		var y := 168 + (k - 1) * 77 + rng.randi_range(-12, 12)
+		var x := 230
+		for _try in range(80):
+			match pattern:
+				1:
+					var step := rng.randi_range(60, 110 + 12 * d)
+					x = prev_x + (step if rng.randi_range(0, 1) == 1 else -step)
+					if x < 48 or x > 412:
+						x = prev_x - (x - prev_x)
+				2:
+					var third := thirds[(k - 1) % 3]
+					x = 48 + third * 121 + rng.randi_range(0, 121)
+				_:
+					x = rng.randi_range(48, 412)
+					if absi(x - prev_x) < swing:
+						continue
+			x = clampi(x, 48, 412)
+			if _fits(pts, rads, Vector2i(x, y), TARGET_R_MM, 95 - 2 * TARGET_R_MM):
+				break
+		pts.append(Vector2i(x, y))
+		rads.append(TARGET_R_MM)
+		prev_x = x
+
+## Is a hole of radius r at p clear (rim to rim, at least `edge` mm) of all
+## holes so far, and inside the hole area?
+static func _fits(pts: Array[Vector2i], rads: Array[int], p: Vector2i, r: int, edge: int, near_target := -1) -> bool:
+	if p.x < HOLE_X_MIN or p.x > HOLE_X_MAX or p.y < HOLE_Y_MIN or p.y > HOLE_Y_MAX:
+		return false
+	for i in range(pts.size()):
+		var need := (near_target if i < TARGETS and near_target >= 0 else edge) + r + rads[i]
+		if _d2(p, pts[i]) < need * need:
+			return false
+	return true
+
+static func _size(rng: RandomNumberGenerator, big: int) -> int:
+	var roll := rng.randi_range(0, 99)
+	return PLAIN_R_MM[2] if roll < big else (PLAIN_R_MM[1] if roll < big + 30 else PLAIN_R_MM[0])
+
+func _add(pts: Array[Vector2i], rads: Array[int], p: Vector2i, r: int, edge: int, near_target := -1) -> bool:
+	if pts.size() >= MAX_HOLES or not _fits(pts, rads, p, r, edge, near_target):
+		return false
+	pts.append(p)
+	rads.append(r)
+	return true
+
+## Blue noise up to `want` plain holes (the whole of SCATTER, the fill of the rest).
+func _scatter(rng: RandomNumberGenerator, pts: Array[Vector2i], rads: Array[int], edge: int, big: int, want: int) -> void:
+	# Buckets of 80 mm (more than the widest spacing, 32 + 21 + 21): a
+	# candidate only checks the holes in its own and the eight next buckets.
+	const B := 80
+	var bw := W_MM / B + 1
+	var buckets: Array[PackedInt32Array] = []
+	for _i in range(bw * (H_MM / B + 1)):
+		buckets.append(PackedInt32Array())
+	for i in range(pts.size()):
+		buckets[(pts[i].y / B) * bw + pts[i].x / B].append(i)
+	var misses := 0
+	for _try in range(4000):
+		if pts.size() - TARGETS >= want or misses > 350 or pts.size() >= MAX_HOLES:
+			return
+		var p := Vector2i(rng.randi_range(HOLE_X_MIN, HOLE_X_MAX), rng.randi_range(HOLE_Y_MIN, HOLE_Y_MAX))
+		var r := _size(rng, big)
+		var ok := true
+		var bx := p.x / B
+		var by := p.y / B
+		for yy in range(maxi(by - 1, 0), by + 2):
+			for xx in range(maxi(bx - 1, 0), mini(bx + 2, bw)):
+				var bi := yy * bw + xx
+				if bi >= buckets.size():
+					continue
+				for i in buckets[bi]:
+					var need := edge + r + rads[i]
+					if _d2(p, pts[i]) < need * need:
+						ok = false
+						break
+				if not ok:
+					break
+			if not ok:
+				break
+		if ok:
+			buckets[by * bw + bx].append(pts.size())
+			pts.append(p)
+			rads.append(r)
+			misses = 0
+		else:
+			misses += 1
+
+## LANES: four or five columns of holes up the board, with gates: climbing
+## is easy, crossing over to another lane means threading a gate.
+func _lanes(rng: RandomNumberGenerator, pts: Array[Vector2i], rads: Array[int], edge: int, big: int, d: int) -> void:
+	var near := maxi(edge - 12, 18)
+	var cols := rng.randi_range(3, 4) + (1 if d >= 3 else 0)
+	var span := HOLE_X_MAX - HOLE_X_MIN - 40
+	var gate := 16 - d
+	for c in range(cols):
+		var x0 := HOLE_X_MIN + 20 + c * span / (cols - 1) + rng.randi_range(-8, 8)
+		var y := HOLE_Y_MIN + rng.randi_range(0, 40)
+		while y < HOLE_Y_MAX:
+			var r := _size(rng, big)
+			if rng.randi_range(0, 99) < gate:
+				y += 2 * r + 46
+			else:
+				_add(pts, rads, Vector2i(x0 + rng.randi_range(-2, 2), y), r, WALL_MM, near)
+			y += 2 * r + WALL_MM + rng.randi_range(0, 3)
+
+## SHELVES: sloping rows of holes across the board, each with a door or two
+## that never line up with the row below: the climb zigzags.
+func _shelves(rng: RandomNumberGenerator, pts: Array[Vector2i], rads: Array[int], edge: int, big: int, d: int) -> void:
+	var near := maxi(edge - 12, 18)
+	var y0 := HOLE_Y_MIN + 30 + rng.randi_range(0, 30) - 4 * d
+	var left_door := rng.randi_range(0, 1) == 1
+	while y0 < HOLE_Y_MAX - 20:
+		var slope := rng.randi_range(-50, 50)
+		var door_x := rng.randi_range(70, 200) if left_door else rng.randi_range(260, 390)
+		var door_w := rng.randi_range(66, 90)
+		var x := HOLE_X_MIN + rng.randi_range(0, 16)
+		while x <= HOLE_X_MAX:
+			var r := _size(rng, big)
+			if absi(x - door_x) > door_w / 2 + r:
+				_add(pts, rads, Vector2i(x, y0 + slope * (x - 230) / 230), r, WALL_MM, near)
+			x += 2 * r + WALL_MM + rng.randi_range(0, 3)
+		left_door = not left_door
+		y0 += rng.randi_range(112 - 6 * d, 146 - 8 * d)
+
+## MOATS: most targets sit in a ring of holes with one opening, mostly from
+## below, sideways on later boards.
+func _moats(rng: RandomNumberGenerator, pts: Array[Vector2i], rads: Array[int], edge: int, big: int, d: int) -> void:
+	var near := maxi(edge - 12, 18)
+	for k in range(TARGETS):
+		if rng.randi_range(0, 99) >= 70 + 6 * d:
+			continue
+		var c := pts[k]
+		var r := _size(rng, big)
+		var ring := TARGET_R_MM + r + 22 + rng.randi_range(0, 6)
+		var gap := deg_to_rad(float(rng.randi_range(75, 100)))
+		var open := deg_to_rad(float(-90 + rng.randi_range(-35 - 10 * d, 35 + 10 * d)))
+		var step := float(2 * r + WALL_MM + 1) / float(ring)
+		var a := open + gap * 0.5
+		while a < open + TAU - gap * 0.5:
+			var p := c + Vector2i(roundi(cos(a) * ring), roundi(sin(a) * ring))
+			_add(pts, rads, p, r, WALL_MM, near)
+			a += step
+
+## CHEVRONS: slanted lines of holes from the side walls, in a herringbone:
+## each one is a ramp the ball must get round at its open end.
+func _chevrons(rng: RandomNumberGenerator, pts: Array[Vector2i], rads: Array[int], edge: int, big: int) -> void:
+	var near := maxi(edge - 12, 18)
+	var y0 := HOLE_Y_MIN + rng.randi_range(10, 50)
+	var from_left := rng.randi_range(0, 1) == 1
+	while y0 < HOLE_Y_MAX - 30:
+		var length := rng.randi_range(170, 270)
+		var rise := rng.randi_range(-70, 90)
+		var r := _size(rng, big)
+		var steps := length / (2 * r + WALL_MM + 1)
+		for s in range(steps + 1):
+			var x := HOLE_X_MIN + s * length / maxi(steps, 1)
+			if not from_left:
+				x = HOLE_X_MAX - (x - HOLE_X_MIN)
+			_add(pts, rads, Vector2i(x, y0 + s * rise / maxi(steps, 1)), r, WALL_MM, near)
+		from_left = not from_left
+		y0 += rng.randi_range(105, 140)
+
+## CLUSTERS: tight clumps of holes with open ground between them.
+func _clusters(rng: RandomNumberGenerator, pts: Array[Vector2i], rads: Array[int], edge: int, big: int, d: int) -> void:
+	var near := maxi(edge - 12, 18)
+	var count := rng.randi_range(6, 8) + d / 2
+	for _c in range(count):
+		var c := Vector2i(rng.randi_range(70, 390), rng.randi_range(HOLE_Y_MIN + 40, HOLE_Y_MAX - 30))
+		var spread := rng.randi_range(36, 60)
+		for _try in range(40):
+			var p := c + Vector2i(rng.randi_range(-spread, spread), rng.randi_range(-spread, spread))
+			if _d2(p, c) <= spread * spread:
+				_add(pts, rads, p, _size(rng, big), WALL_MM, near)
 
 static func _d2(a: Vector2i, b: Vector2i) -> int:
 	var dx := a.x - b.x
@@ -123,28 +540,37 @@ static func _d2(a: Vector2i, b: Vector2i) -> int:
 
 # --- Reachability -------------------------------------------------------------
 
-func _make_reachable(pts: Array[Vector2i], rads: Array[int]) -> void:
-	for _round in range(60):
-		var res := reach_all(pts, rads)
+## Take plain holes out until every target has a route keeping `extra` mm
+## of room from every other rim. Returns how many went.
+func _make_reachable(pts: Array[Vector2i], rads: Array[int], extra := -CLEAR_IN, g := GRID) -> int:
+	var removed := 0
+	for _round in range(80):
+		var res := scan(pts, rads, extra, g)
 		var bad: int = res.bad
 		if bad < 0:
-			return
-		# Take out the plain hole nearest to the gap between the furthest
-		# point reached and the target.
-		var from: Vector2i = res.closest
-		var to: Vector2i = pts[bad]
-		var best := -1
-		var best_d := 1 << 30
-		for i in range(TARGETS, pts.size()):
-			var d := _seg_d2(pts[i], from, to)
-			if d < best_d:
-				best_d = d
-				best = i
-		if best < 0:
-			return
-		pts.remove_at(best)
-		rads.remove_at(best)
-		cleared += 1
+			return removed
+		if not _open_gap(pts, rads, res):
+			return removed
+		removed += 1
+	return removed
+
+## Take out the plain hole nearest to the gap between the furthest point a
+## search reached and the target it missed (`res` from reach_all).
+static func _open_gap(pts: Array[Vector2i], rads: Array[int], res: Dictionary) -> bool:
+	var from: Vector2i = res.closest
+	var to: Vector2i = pts[int(res.bad)]
+	var best := -1
+	var best_d := 1 << 30
+	for i in range(TARGETS, pts.size()):
+		var d := _seg_d2(pts[i], from, to)
+		if d < best_d:
+			best_d = d
+			best = i
+	if best < 0:
+		return false
+	pts.remove_at(best)
+	rads.remove_at(best)
+	return true
 
 ## Squared distance from p to the segment a-b (integer mm, rounded).
 static func _seg_d2(p: Vector2i, a: Vector2i, b: Vector2i) -> int:
@@ -161,47 +587,65 @@ static func _cols() -> int:
 static func _rows() -> int:
 	return (H_MM - START_MM.y) / GRID + 1
 
-## One search from the start over the space clear of every hole. A target
-## counts as reached when the search gets next to its own ring (from there
-## the ball rolls straight in). Returns {bad: first unreached target index
-## or -1, closest: Vector2i, the reached cell nearest that target (mm)}.
-static func reach_all(pts: Array[Vector2i], rads: Array[int]) -> Dictionary:
-	var cols := _cols()
-	var rows := _rows()
-	var blocked := _blocked(pts, rads, -1, -CLEAR_IN)
-	var seen := _flood(blocked, cols, rows, _cell(START_MM, cols, rows))
+## One search from the start over the space clear of every hole (by
+## `extra` mm more than its rim; on a `g` mm grid). A target counts as
+## reached when the search gets next to its own ring (from there the ball
+## rolls straight in). Returns {reached: how many targets, bad: the first
+## unreached target index or -1, closest: Vector2i, the reached cell nearest
+## that target (mm)}.
+static func scan(pts: Array[Vector2i], rads: Array[int], extra := -CLEAR_IN, g := GRID) -> Dictionary:
+	var cols := (W_MM - 2 * BALL_R_MM) / g + 1
+	var rows := (H_MM - START_MM.y) / g + 1
+	var blocked := _blocked(pts, rads, -1, extra, 0, g)
+	var start := clampi((START_MM.x - BALL_R_MM) / g, 0, cols - 1)
+	var seen := _flood(blocked, cols, rows, start)
+	var reached := 0
+	var bad := -1
 	for k in range(mini(TARGETS, pts.size())):
 		var t := pts[k]
-		var near := rads[k] - CLEAR_IN + GRID * 2
+		var near := rads[k] + extra + g * 2
 		var near2 := near * near
 		# Any reached cell next to the target's ring?
-		var cx0 := maxi(0, (t.x - near - BALL_R_MM) / GRID)
-		var cx1 := mini(cols - 1, (t.x + near - BALL_R_MM) / GRID + 1)
-		var cy0 := maxi(0, (t.y - near - START_MM.y) / GRID)
-		var cy1 := mini(rows - 1, (t.y + near - START_MM.y) / GRID + 1)
+		var cx0 := maxi(0, (t.x - near - BALL_R_MM) / g)
+		var cx1 := mini(cols - 1, (t.x + near - BALL_R_MM) / g + 1)
+		var cy0 := maxi(0, (t.y - near - START_MM.y) / g)
+		var cy1 := mini(rows - 1, (t.y + near - START_MM.y) / g + 1)
 		var ok := false
 		for cy in range(cy0, cy1 + 1):
 			for cx in range(cx0, cx1 + 1):
 				var c := cy * cols + cx
-				if seen[c] == 1 and _d2(_mm(c, cols), t) <= near2:
+				var mm := Vector2i(BALL_R_MM + cx * g, START_MM.y + cy * g)
+				if seen[c] == 1 and _d2(mm, t) <= near2:
 					ok = true
 					break
 			if ok:
 				break
 		if ok:
+			reached += 1
+		elif bad < 0:
+			bad = k
+	if bad < 0:
+		return {"reached": reached, "bad": -1, "closest": Vector2i.ZERO}
+	var best := START_MM
+	var best_d := 1 << 30
+	var tb := pts[bad]
+	for c in range(cols * rows):
+		if seen[c] == 0:
 			continue
-		var best := START_MM
-		var best_d := 1 << 30
-		for c in range(cols * rows):
-			if seen[c] == 0:
-				continue
-			var mm := _mm(c, cols)
-			var d := _d2(mm, t)
-			if d < best_d:
-				best_d = d
-				best = mm
-		return {"bad": k, "closest": best}
-	return {"bad": -1, "closest": Vector2i.ZERO}
+		var mm := Vector2i(BALL_R_MM + (c % cols) * g, START_MM.y + (c / cols) * g)
+		var d := _d2(mm, tb)
+		if d < best_d:
+			best_d = d
+			best = mm
+	return {"reached": reached, "bad": bad, "closest": best}
+
+static func reach_all(pts: Array[Vector2i], rads: Array[int], extra := -CLEAR_IN) -> Dictionary:
+	return scan(pts, rads, extra)
+
+## How many targets have a route keeping `extra` mm of room from every
+## other rim (one search from the start).
+static func count_reached(pts: Array[Vector2i], rads: Array[int], extra: int, g := GRID) -> int:
+	return int(scan(pts, rads, extra, g).reached)
 
 ## Kept for tests: is target k (index) reachable?
 static func reach(pts: Array[Vector2i], rads: Array[int], k: int) -> Dictionary:
@@ -252,9 +696,9 @@ static func _flood(blocked: PackedByteArray, cols: int, rows: int, start: int) -
 ## Cells the ball's centre cannot cross: within (radius + extra) mm of any
 ## hole but `skip`. With weight > 0 the cells near holes get a cost instead
 ## (path planning).
-static func _blocked(pts: Array[Vector2i], rads: Array[int], skip: int, extra: int, weight := 0) -> PackedByteArray:
-	var cols := _cols()
-	var rows := _rows()
+static func _blocked(pts: Array[Vector2i], rads: Array[int], skip: int, extra: int, weight := 0, g := GRID) -> PackedByteArray:
+	var cols := (W_MM - 2 * BALL_R_MM) / g + 1
+	var rows := (H_MM - START_MM.y) / g + 1
 	var out := PackedByteArray()
 	out.resize(cols * rows)
 	for i in range(pts.size()):
@@ -263,14 +707,14 @@ static func _blocked(pts: Array[Vector2i], rads: Array[int], skip: int, extra: i
 		var r := rads[i] + extra
 		var r2 := r * r
 		var p := pts[i]
-		var cx0 := maxi(0, (p.x - r - BALL_R_MM) / GRID)
-		var cx1 := mini(cols - 1, (p.x + r - BALL_R_MM) / GRID + 1)
-		var cy0 := maxi(0, (p.y - r - START_MM.y) / GRID)
-		var cy1 := mini(rows - 1, (p.y + r - START_MM.y) / GRID + 1)
+		var cx0 := maxi(0, (p.x - r - BALL_R_MM) / g)
+		var cx1 := mini(cols - 1, (p.x + r - BALL_R_MM) / g + 1)
+		var cy0 := maxi(0, (p.y - r - START_MM.y) / g)
+		var cy1 := mini(rows - 1, (p.y + r - START_MM.y) / g + 1)
 		for cy in range(cy0, cy1 + 1):
-			var py := START_MM.y + cy * GRID - p.y
+			var py := START_MM.y + cy * g - p.y
 			for cx in range(cx0, cx1 + 1):
-				var px := BALL_R_MM + cx * GRID - p.x
+				var px := BALL_R_MM + cx * g - p.x
 				var d2 := px * px + py * py
 				if d2 < r2:
 					var c := cy * cols + cx

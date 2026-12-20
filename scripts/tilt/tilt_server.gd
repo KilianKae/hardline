@@ -25,7 +25,7 @@ const EV_OVER := 3
 const EV_FIX := 4
 
 const WARMUP_TIME := 30.0
-const WARMUP_SOLO := 5.0
+const WARMUP_SOLO := 15.0
 const JOIN_EXTEND := 10.0
 const COUNTDOWN_TIME := 4.0
 const RESULTS_TIME := 12.0
@@ -68,12 +68,13 @@ var phase := Phase.WARMUP
 var left := WARMUP_TIME
 var round := 0
 var seed := 1
+## The classic board set (BOARDS in the menu), or fresh boards every round.
+var classic := false
 var minutes := 3
 var setup := {}
 var _seq := 0
 var _snap_in := 0.0
 var _flow_in := 0.0
-var _boards := {}
 var _rng := RandomNumberGenerator.new()
 var stats := {"rounds": 0, "targets": 0, "misses": 0, "clears": 0, "rejected": 0, "fixes": 0, "clamped": 0}
 
@@ -81,22 +82,50 @@ func _init(s: Node) -> void:
 	scene = s
 	_rng.randomize()
 	minutes = clampi(Settings.tilt_minutes, 1, 10)
-	seed = Settings.tilt_seed if Settings.tilt_seed != 0 else _rng.randi_range(1, 999999)
+	classic = boards_classic()
+	seed = _pick_seed()
 	setup = _make_setup()
 
 static func now() -> float:
 	return Net.now()
 
+## The setup every peer builds the round from: the board seed and the
+## generator version (TiltBoard.GEN fresh boards, 1 for the classic set).
 func _make_setup() -> Dictionary:
-	return {"seed": seed, "round": round, "minutes": minutes}
+	return {"seed": seed, "round": round, "minutes": minutes, "gen": 1 if classic else TiltBoard.GEN}
+
+## Fresh boards: a new seed every round (--tilt-seed fixes the first one).
+## Classic: always the same.
+func _pick_seed() -> int:
+	if classic:
+		return TiltBoard.CLASSIC_SEED
+	if round <= 1 and Settings.tilt_seed != 0:
+		return Settings.tilt_seed
+	return _rng.randi_range(1, 999999)
+
+func gen() -> int:
+	return int(setup.get("gen", TiltBoard.GEN))
 
 func board(board_seed: int, number: int) -> TiltBoard:
-	var key := "%d:%d" % [board_seed, number]
-	if not _boards.has(key):
-		if _boards.size() > 24:
-			_boards.clear()
-		_boards[key] = TiltBoard.make(board_seed, number)
-	return _boards[key]
+	return TiltBoard.make(board_seed, number, gen())
+
+## BOARDS in the menu: fresh generated boards (default) or the classic set.
+## Kept in Tiltline's own file; --tilt-classic picks classic for one run.
+const BOARDS_FILE := "user://tilt_boards.cfg"
+
+static func boards_classic() -> bool:
+	if "--tilt-classic" in OS.get_cmdline_user_args():
+		return true
+	var cfg := ConfigFile.new()
+	if cfg.load(BOARDS_FILE) != OK:
+		return false
+	return bool(cfg.get_value("tilt", "classic", false))
+
+static func set_boards_classic(on: bool) -> void:
+	var cfg := ConfigFile.new()
+	cfg.load(BOARDS_FILE)
+	cfg.set_value("tilt", "classic", on)
+	cfg.save(BOARDS_FILE)
 
 # --- Roster --------------------------------------------------------------------------
 
@@ -116,7 +145,8 @@ func _on_hello(from: int, pname: String) -> void:
 	if players.has(from):
 		return
 	if players.size() >= Net.MAX_PLAYERS:
-		_remove_bot(_last_bot())
+		_remove_bot(_spare_bot())
+		_check_round_end()
 	if players.size() >= Net.MAX_PLAYERS:
 		Net.refuse(from, "The arcade is full")
 		return
@@ -134,7 +164,8 @@ func _join(id: int, pname: String, bot: bool) -> void:
 	rec.bot = bot
 	rec.heard = now()
 	rec.color = _free_color(id)
-	rec.in_round = false
+	# Joining during the countdown is joining the round: it has not begun.
+	rec.in_round = phase == Phase.COUNTDOWN
 	rec.target_started = now()
 	rec.free_until = now() + 2.0
 	players[id] = rec
@@ -191,6 +222,14 @@ func _remove_bot(id: int) -> bool:
 	Net.remove_bot(id)
 	Net.broadcast([Proto.LEFT, id])
 	return true
+
+## The bot a newcomer takes the place of: one out of balls, or sitting the
+## round out, before one still playing.
+func _spare_bot() -> int:
+	for r: Rec in players.values():
+		if r.bot and (r.over or not r.in_round):
+			return r.id
+	return _last_bot()
 
 func _last_bot() -> int:
 	var found := -1
@@ -262,7 +301,10 @@ func _on_event(from: int, kind: int, code: int, bonus: int, at: Vector2) -> void
 			stats.rejected += 1
 			_fix(rec)
 			return
-		var ran := now() - rec.target_started - rec.held - 1.0
+		# Slack: the machine's clock is physics time, which a slow frame can
+		# fall behind wall time by a little; claims inside it are honest.
+		var since := now() - rec.target_started
+		var ran := since - rec.held - 1.0 - 0.12 * since
 		var allowed := maxf(TiltSim.BONUS_FLOOR, TiltSim.bonus_start(t) - TiltSim.BONUS_DRAIN * maxf(0.0, ran))
 		var got := int(clampf(float(bonus), TiltSim.BONUS_FLOOR, allowed))
 		if got < bonus:
@@ -309,7 +351,8 @@ func tick(dt: float) -> void:
 	match phase:
 		Phase.WARMUP:
 			if _humans() <= 1 and left > WARMUP_SOLO and not Settings.automated():
-				pass
+				left = WARMUP_SOLO
+				_send_flow()
 			if left <= 0.0:
 				_start_countdown()
 		Phase.COUNTDOWN:
@@ -348,7 +391,7 @@ func _send_flow() -> void:
 func _start_countdown() -> void:
 	round += 1
 	if round > 1:
-		seed = _rng.randi_range(1, 999999)
+		seed = _pick_seed()
 	setup = _make_setup()
 	Lan.tilt_round = round
 	for r: Rec in players.values():
@@ -364,7 +407,7 @@ func _start_countdown() -> void:
 	phase = Phase.COUNTDOWN
 	left = COUNTDOWN_TIME
 	_send_flow()
-	print("[tilt-host] round %d on seed %d (%d players, %d min)" % [round, seed, players.size(), minutes])
+	print("[tilt-host] round %d on seed %d gen %d (%d players, %d min) board1 %s" % [round, seed, gen(), players.size(), minutes, board(seed, 1).geo_hex()])
 
 func _go() -> void:
 	phase = Phase.PLAYING

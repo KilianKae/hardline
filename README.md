@@ -852,8 +852,8 @@ A third game in the same project: a room of upright electromechanical skill mach
 player, up to 8 players over LAN/direct IP or Steam. It is reached from Hardline's main menu
 (**TILTLINE**) and has a way back (**◂ HARDLINE**). Like Skidline, the game you played last opens
 next time. Tiltline is an original game built on the classic "raise each end of a bar" mechanic.
-It has its own name, a constellation theme, its own scoring, and boards generated from a seed, so
-it copies no existing machine's art or layouts.
+It has its own name, a star theme, its own scoring, and boards generated from a seed, so it
+copies no existing machine's art or layouts.
 
 - **The machine:** two motors drive the ends of a chrome rod up and down a 46 × 96 cm playfield
   that leans back 14°. A 25 mm steel ball rests on the rod. Tilt the rod to roll the ball, and
@@ -870,11 +870,28 @@ it copies no existing machine's art or layouts.
 - **Scoring:** star *n* pays *n* × 100 × the board number, plus its bonus, which starts at
   400 + 100 · *n* and counts down 25 a second (never below 100) while the ball is on the rod.
   Clearing all ten stars pays 3000 and an extra ball (at most 5), then a harder board follows. A
-  wrong hole costs one of your 3 balls.
-- **Boards:** `TiltBoard` builds every layout from (seed, board number). Targets are 32 mm
-  holes, plain ones 34, 38 or 42 mm. Later boards have more holes, tighter gaps, more big holes
-  and wider swings between stars. A grid flood fill checks that the ball can reach every star.
-  All players in a round get the same boards. The playtest log is `docs/playtest/tiltline.md`.
+  wrong hole costs one of your 3 balls. Keys drive the motors at full speed (a slower or ramped
+  key drive measured worse with the keyboard model); sticks are proportional.
+- **Boards:** `TiltBoard` builds every layout from (seed, board number, generator) in integer
+  millimetres. Targets are 32 mm holes, plain ones 34, 38 or 42 mm.
+  - **Fresh boards** (generator 2, the default): a new seed every round. Each of the six boards
+    of a game has its own layout style in its own enamel colour: SCATTER, LANES (columns with
+    gates), SHELVES (sloping rows with staggered doors), MOATS (stars ringed by holes with one
+    opening), CHEVRONS (slanted lines from the walls) or CLUSTERS. Each also has its own star
+    pattern (ZIGZAG, WANDER or SIDES). Board 1 is never MOATS or CLUSTERS.
+  - **Checks:** a grid search makes sure every star has a route on which the ball's centre keeps
+    `room_mm()` clear of every other rim: 26 mm on board 1, falling to 16 mm on board 6. Plain
+    holes in the way are taken out until that holds. The human models showed that 16 mm or less
+    is where a person loses five balls or more on one star. The board must also land in its
+    difficulty band (how many stars need a squeeze, `band_for()`). If it doesn't, the board is
+    rebuilt from the next attempt, up to four tries. A build takes about 30 ms, and the next
+    board is prefetched on a worker thread.
+  - **Classic** (BOARDS in SETUP, or `--tilt-classic`): the round-1 generator on one fixed seed,
+    the same six boards every round, to learn and compare.
+  - **Network:** the host sends `seed` and `gen` in the setup, and every peer builds the same
+    geometry. `geo_hash()` (FNV-1a over every hole) proves it, printed as `[tilt-geo]`.
+  - Later boards have more holes, tighter gaps, more big holes and wider swings between stars.
+    All players in a round get the same boards. The playtest log is `docs/playtest/tiltline.md`.
 - **Loop:** practice while friends walk up to a machine (the host presses Enter to start, or it
   starts after 30 s), a 4-second countdown, then a timed round of 2, 3, 5 or 8 minutes. The
   round ends when time runs out or everyone is out of balls. Then come the results and the next
@@ -886,6 +903,10 @@ it copies no existing machine's art or layouts.
 - **Bots:** optional (0-7 in SETUP) and in three skills (about 25, 17 and 13 s a star on the
   first board). A bot plans a path to the lit star around the holes and steers the rod with a
   feedback controller. Each one has its own temperament.
+- **Human models** (`TiltHuman`, for playtests): a person's hands on keys or on a pad. The model
+  sees the machine 0.2 s late and with some error, takes ten looks a second, and plays on a
+  picture in its head that it moves along with its own inputs. `--tilt-human=keys|pad` lets
+  one play your machine through real InputEvents.
 
 **Controls:** W/S left motor up/down · ↑/↓ (or I/K) right motor up/down · both up together to
 lift · C camera · Enter start (host) · Q/E watch · Tab standings · Esc menu. Pad: the left stick
@@ -900,7 +921,9 @@ drives the left motor and the right stick the right motor · Y camera · A start
   and star, sends them back (T_SCORE) and corrects a peer that disagrees.
 - A rod that moves faster than its motors allow is counted as `rejected`. Snapshots go out
   20 times a second.
-- Messages 100-114 are in `scripts/net/proto.gd` (PROTOCOL 15). A WELCOME with game `tilt`
+- Messages 100-114 are in `scripts/net/proto.gd` (PROTOCOL 15). The setup dictionary (T_SETUP,
+  WELCOME) carries `gen` next to `seed`; no message layout changed. A peer that gets no `gen`
+  builds generator 1. A WELCOME with game `tilt`
   routes a joining peer to the Tiltline scene. LAN beacons say `tilt` with the round number, and
   Quick Play joins the best open Tiltline arcade.
 
@@ -910,7 +933,7 @@ clacks, drops, star chime, miss, clear, game over, ball feed, coin; two music lo
 Tests (keep to ports 24880-24899):
 
 ```sh
-$GODOT --headless --path . -s res://tests/tilt_sim_test.gd                   # boards, physics, bots; exit 1 on failure
+$GODOT --headless --path . -s res://tests/tilt_sim_test.gd                   # boards, generator, physics, bots, human models; exit 1 on failure
 $GODOT --headless --path . -- --tilt --host --bot --tilt-bots=3 --port=24880 --quit-after=40
 $GODOT --headless --path . -- --tilt --host --bot --tilt-bots=2 --port=24881 --quit-after=34 &
 $GODOT --headless --path . -- --tilt --join=127.0.0.1 --port=24881 --bot --net-sim=120,20,2 --quit-after=30
@@ -919,12 +942,14 @@ $GODOT --path . --resolution 1600x900 -- --tilt --screenshot=test-output/tilt_me
 ```
 
 Tiltline switches: `--tilt` (open Tiltline), `--tilt-bots=<0..7>`, `--tilt-minutes=<n>`,
-`--tilt-seed=<n>` (the host's first board), `--tilt-camera=<0..2>`. Combine them with `--host`,
+`--tilt-seed=<n>` (the host's first board), `--tilt-camera=<0..2>`, `--tilt-classic` (the
+classic board set), `--tilt-human=keys|pad` (a human model plays your machine). Combine them with `--host`,
 `--join`, `--bot`, `--port`, `--bot-skill`, `--net-sim` and `--screenshot` as for Hardline. In
 automated runs the practice lasts 8 s. `--quit-after` prints `[tilt-summary]` (every peer:
 snapshots, score, star, balls, sunk, missed, dropped), `[tilt-host-summary]` (rounds, targets,
-misses, clears, and `rejected`, `fixes` and `clamped`, which should all stay 0) and
-`[tilt-scores]`.
+misses, clears, and `rejected`, `fixes` and `clamped`, which should all stay 0),
+`[tilt-geo]` (seed, generator, and the style and hash of boards 1-3 and of your current board,
+equal on every peer) and `[tilt-scores]`.
 ## Keepline (four-keep paddle game)
 
 A third game in the same project, for 2-4 players over LAN/direct IP or Steam, with bots in the

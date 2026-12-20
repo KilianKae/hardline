@@ -11,6 +11,13 @@ extends SceneTree
 ## 4. Boards get harder: more and bigger holes, wider swings.
 ## 5. Bots: each skill plays a few seeded games; they must sink targets, and
 ##    the hard bot must not hang where it once did (seed 505, star 1).
+## 6. Generator 2: every target has a route with room_mm() of room, boards
+##    land in their difficulty band, all six styles show up in a game, the
+##    geometry hash is stable and tells seeds and generators apart, the
+##    classic set (generator 1) still builds the round-1 boards, and a
+##    prefetched board equals one built on the spot.
+## 7. Hands: the keyboard and pad human models
+##    (TiltHuman: a reaction time, ten looks a second) clear board 1.
 ## Exit code 1 on any failure.
 
 var fails := 0
@@ -23,6 +30,8 @@ func _init() -> void:
 	_bonus()
 	_curve()
 	_bots()
+	_generator()
+	_humans()
 	print("[tilt-test] %s" % ("OK" if fails == 0 else "%d FAILURES" % fails))
 	quit(1 if fails > 0 else 0)
 
@@ -38,7 +47,7 @@ func _boards() -> void:
 	for s in range(1, 41):
 		for b in range(1, 7):
 			var a := TiltBoard.make(s, b)
-			var a2 := TiltBoard.make(s, b)
+			var a2 := TiltBoard.build(s, b)
 			n += 1
 			holes += a.holes.size()
 			cleared += a.cleared
@@ -49,7 +58,9 @@ func _boards() -> void:
 				if h.x < 0.02 or h.x > TiltSim.W - 0.02 or h.y < 0.1 or h.y > TiltSim.H - 0.02:
 					_fail("seed %d board %d: hole %d outside the playfield at %s" % [s, b, i, h])
 				for j in range(i + 1, a.holes.size()):
-					if h.distance_to(a.holes[j]) < 0.05:
+					# Walls of holes sit WALL_MM rim to rim (a little jitter): any
+					# closer and the wood between them would be too thin to make.
+					if h.distance_to(a.holes[j]) - a.radius(i) - a.radius(j) < 0.006:
 						_fail("seed %d board %d: holes %d and %d overlap" % [s, b, i, j])
 			var mm := a.holes_mm()
 			var rads := a.rads_mm()
@@ -239,3 +250,83 @@ func _bots() -> void:
 			skill, targets, misses, boards, time, games, time / maxf(1.0, targets)])
 		if targets < games * 3:
 			_fail("bot skill %d sank only %d targets in %d games" % [skill, targets, games])
+
+func _generator() -> void:
+	var t0 := Time.get_ticks_msec()
+	var n := 0
+	var out_of_band := 0
+	var hashes := {}
+	for s in range(1, 31):
+		var styles := {}
+		for b in range(1, 7):
+			var a := TiltBoard.make(s, b)
+			n += 1
+			styles[a.style] = true
+			hashes[a.geo_hash()] = true
+			if a.geo_hash() != TiltBoard.build(s, b).geo_hash():
+				_fail("seed %d board %d: geometry hash changes between builds" % [s, b])
+			var mm := a.holes_mm()
+			var rads := a.rads_mm()
+			if TiltBoard.count_reached(mm, rads, TiltBoard.room_mm(b), TiltBoard.VGRID) < TiltBoard.TARGETS:
+				_fail("seed %d board %d: a target has no route with %d mm of room" % [s, b, TiltBoard.room_mm(b)])
+			var band := TiltBoard.band_for(b)
+			if a.tight < band.x or a.tight > band.y:
+				out_of_band += 1
+			if a.holes.size() > TiltBoard.MAX_HOLES:
+				_fail("seed %d board %d: %d holes, the shader holds %d" % [s, b, a.holes.size(), TiltBoard.MAX_HOLES])
+		if styles.size() != TiltBoard.STYLES.size():
+			_fail("seed %d: only %d styles in boards 1-6" % [s, styles.size()])
+		if TiltBoard.make(s, 1).style in [3, 5]:
+			_fail("seed %d: board 1 is one of the busy styles" % s)
+	if hashes.size() != n:
+		_fail("only %d different boards in %d" % [hashes.size(), n])
+	if out_of_band > n / 10:
+		_fail("%d of %d boards outside their band" % [out_of_band, n])
+	# Classic: generator 1, unchanged since round 1 (these hashes are its boards).
+	var classic := {1: "ec7883b8", 2: "fe8bd4fd", 3: "5837ab80", TiltBoard.CLASSIC_SEED: "d74ee73a"}
+	for s: int in classic:
+		var h := TiltBoard.build(s, 1, 1).geo_hex()
+		if h != classic[s]:
+			_fail("classic seed %d board 1 moved: hash %s, was %s" % [s, h, classic[s]])
+	if TiltBoard.build(7, 1, 1).geo_hash() == TiltBoard.build(7, 1, 2).geo_hash():
+		_fail("generators 1 and 2 build the same board")
+	# A board built on a worker thread is the same board.
+	TiltBoard.prefetch(777001, 3)
+	var pre := TiltBoard.make(777001, 3)
+	if pre.geo_hash() != TiltBoard.build(777001, 3).geo_hash():
+		_fail("a prefetched board differs from one built on the spot")
+	print("[tilt-test] generator 2: %d boards, %d outside their band, all styles in every game, %.1f ms each" % [
+		n, out_of_band, float(Time.get_ticks_msec() - t0) / n])
+
+## Board 1 is for newcomers: a keyboard and a pad human must clear it.
+func _humans() -> void:
+	for kind in [TiltHuman.Kind.KEYS, TiltHuman.Kind.PAD]:
+		var stars := 0
+		var misses := 0
+		var secs := 0.0
+		for s in [3, 4]:
+			var sim := TiltSim.new(s)
+			sim.reset(s)
+			sim.balls = 99
+			var hands := TiltHuman.new(sim, kind, s)
+			var t := 0.0
+			var done := false
+			while t < 420.0 and not done:
+				var inp := hands.update(1.0 / 60.0)
+				if kind == TiltHuman.Kind.KEYS:
+					inp *= TiltSim.key_drive
+				sim.step(1.0 / 60.0, inp.x, inp.y)
+				t += 1.0 / 60.0
+				for e: Array in sim.events:
+					match str(e[0]):
+						"target": stars += 1
+						"miss": misses += 1
+						"clear": done = true
+				sim.events.clear()
+			secs += t
+			if not done:
+				_fail("%s human: seed %d board 1 not cleared in 420 s" % ["keys" if kind == TiltHuman.Kind.KEYS else "pad", s])
+		var who := "keys" if kind == TiltHuman.Kind.KEYS else "pad"
+		if misses > 12:
+			_fail("%s human: %d misses over two board 1s" % [who, misses])
+		print("[tilt-test] %s human: %d stars, %d misses, %.0f s over two board 1s" % [who, stars, misses, secs])

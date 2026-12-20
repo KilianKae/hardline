@@ -52,7 +52,7 @@ const LIST := [
 	{"id": "tilt", "title": "TILTLINE", "blurb": "A 3D steel-ball arcade machine: raise the rod, sink the stars.",
 		"win": "Best score when every ball is gone or the clock runs out.",
 		"players": "1-8", "color": "#ffc93a", "menu": "res://scenes/tilt_menu.tscn",
-		"scene": "res://scenes/tilt.tscn", "join_title": "Tiltline arcade"},
+		"scene": "res://scenes/tilt.tscn", "join_title": "Tiltline arcade", "preview": "res://scripts/tilt/tilt_preview.gd"},
 	{"id": "keep", "title": "KEEPLINE", "blurb": "Four keeps, one ward each: catch the spark, fire it back.",
 		"win": "Last keep standing takes the round; best of 3 or 5.",
 		"players": "2-4", "color": "#ff5cf0", "menu": "res://scenes/keep_menu.tscn",

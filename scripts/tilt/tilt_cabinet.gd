@@ -453,6 +453,17 @@ func _build_controls() -> void:
 
 # --- Board --------------------------------------------------------------------------
 
+## Enamel (low, high) per TiltBoard style: SCATTER blue, LANES teal,
+## SHELVES violet, MOATS green, CHEVRONS wine, CLUSTERS slate.
+const ENAMELS := [
+	[Color(0.012, 0.022, 0.06), Color(0.025, 0.05, 0.13)],
+	[Color(0.004, 0.05, 0.055), Color(0.01, 0.12, 0.12)],
+	[Color(0.042, 0.012, 0.08), Color(0.095, 0.028, 0.17)],
+	[Color(0.006, 0.05, 0.022), Color(0.018, 0.115, 0.055)],
+	[Color(0.07, 0.008, 0.024), Color(0.16, 0.022, 0.06)],
+	[Color(0.03, 0.032, 0.04), Color(0.075, 0.08, 0.1)],
+]
+
 func set_board(b: TiltBoard) -> void:
 	board = b
 	var arr := PackedVector4Array()
@@ -462,6 +473,10 @@ func set_board(b: TiltBoard) -> void:
 	_board_mat.set_shader_parameter("holes", arr)
 	_board_mat.set_shader_parameter("hole_count", arr.size())
 	_board_mat.set_shader_parameter("board_tint", clampf(float(b.number - 1) * 0.25, 0.0, 1.0))
+	# Each layout style has its own enamel, so a new board reads as new.
+	var theme: Array = ENAMELS[b.style if b.gen >= 2 else 0]
+	_board_mat.set_shader_parameter("enamel_lo", theme[0])
+	_board_mat.set_shader_parameter("enamel_hi", theme[1])
 	var mm := _holes.multimesh
 	mm.instance_count = b.holes.size()
 	for i in range(b.holes.size()):
