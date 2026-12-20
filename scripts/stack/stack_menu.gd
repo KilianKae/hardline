@@ -61,6 +61,8 @@ func _ready() -> void:
 	if Settings.menu_notice != "":
 		_set_status(Settings.menu_notice, UiTheme.ACCENT)
 		Settings.menu_notice = ""
+	elif Party.active():
+		_set_status("Party of %d: set the rules, then PLAY starts Teeterline for everyone." % Party.get_party().roster.size(), UiTheme.ACCENT_2)
 	_open_page(Settings.menu_page if Settings.menu_page in ["custom", "couch", "join", "howto"] else "home")
 	_play.grab_focus.call_deferred()
 	if Settings.auto_host:
@@ -472,10 +474,10 @@ func _build_howto() -> Control:
 	var f := _page_frame("HOW TO PLAY", "")
 	var v: VBoxContainer = f[1]
 	for line: String in [
-		"Blocks fall onto your own little stone plinth. Slide them, turn them and drop them where they should go. The moment a block touches the tower it is real: it wobbles, slides and topples.",
+		"Blocks fall onto your own little stone plinth. Slide them, turn them and drop them where they should go: the faint outline shows where it will land. The moment a block touches the tower it is real: it wobbles, slides and topples. A block that glows red is sliding loose: steady it or let it go.",
 		"Keyboard: A D or ← → slide, W or ↑ turns (Q or . turns back), S or ↓ drops fast, E or ENTER sends a hex. Gamepad: stick or D-pad slides, A turns, X turns back, down drops, Y sends a hex.",
 		"RACE: build up to the gold ribbon and stay over it for 3 seconds. First one there wins; the rest place by height.",
-		"SURVIVAL: three lives. A collapse (blocks falling off, one after another) costs one. Blocks fall faster as you go. Last tower standing wins.",
+		"SURVIVAL: three lives. A collapse (blocks falling off, one after another) costs one. Everyone gets a new block on the same beat (the bar under NEXT), and the beat quickens. Last tower standing wins.",
 		"HEXES: a clean drop (the block comes to rest flat and nothing falls) fills a pip. Five pips roll a hex: FROST (an icy block), BLOAT (a huge block), GUST (six seconds of wind) or RUSH (three fast blocks). It goes to whoever is leading.",
 		"Everyone gets the same blocks in the same order. Build low and wide before you build tall.",
 	]:
@@ -601,6 +603,9 @@ func _quick() -> void:
 	if _busy or _quick_pending:
 		return
 	_commit_name()
+	if Party.active():
+		_host_quick()  # starts it for the party on the party's connection
+		return
 	if Lan.is_listening() and Lan.listen_age() < QUICK_WAIT and _best_open().is_empty():
 		_quick_pending = true
 		_set_busy("Looking for games on your network…")
@@ -636,6 +641,9 @@ func _join_direct() -> void:
 	_join_address(address, port, "Connecting to %s:%d…" % [address, port])
 
 func _join_address(address: String, port: int, text: String) -> void:
+	if Party.active():
+		_set_status("You're in a party: PLAY or a HOST button starts Teeterline for everyone.", UiTheme.ACCENT)
+		return
 	StackConfig.couch = PackedStringArray()
 	_commit_name()
 	if Net.join_lan(address, port) != OK:
@@ -647,7 +655,7 @@ func _join_address(address: String, port: int, text: String) -> void:
 func _cancel_session() -> void:
 	_quick_pending = false
 	_quick_joining = false
-	if Net.active():
+	if Net.active() and not Party.active():
 		Net.leave()
 	_set_status("Cancelled", UiTheme.MUTED)
 

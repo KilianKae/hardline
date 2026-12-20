@@ -265,8 +265,10 @@ func _events(id: int, t: StackTower, lv: StackLocal) -> void:
 					v.debris(e[2], Color(1, 1, 1, 0.8))
 				if loud:
 					Audio.flat("stack_lost", -4.0, 0.06)
-					if mode() == "survival" and counting:
-						hud.big_for(lv, "-1 ♥" if t.lives > 0 else "NO LIVES LEFT", Color("#ff6b6b"), 1.2)
+					# One life per collapse: the rest of the same collapse is free.
+					if mode() == "survival" and counting and e.size() > 3 and bool(e[3]):
+						var why := "knocked loose" if e.size() > 4 and bool(e[4]) else "slid off"
+						hud.big_for(lv, ("-1 ♥  %s" % why) if t.lives > 0 else "NO LIVES LEFT", Color("#ff6b6b"), 1.4)
 			"finish":
 				if counting:
 					_send(id, [Proto.S_FINISH, float(e[1])])
@@ -420,8 +422,13 @@ static func pane_rects(n_local: int, n_rivals: int, sz: Vector2) -> Array[Rect2]
 		var rows2 := int(ceil(float(n_rivals) / best_cols))
 		var w2 := (aw - g * (best_cols - 1)) / best_cols
 		var h2 := (sz.y - g * (rows2 - 1)) / rows2
+		# A short last row widens its panes to fill it (no black corner).
+		var last_n := n_rivals - (rows2 - 1) * best_cols
+		var w_last := (aw - g * (last_n - 1)) / last_n
 		for i in range(n_rivals):
-			out.append(Rect2(ax + (i % best_cols) * (w2 + g), (i / best_cols) * (h2 + g), w2, h2))
+			var row := i / best_cols
+			var w := w_last if row == rows2 - 1 else w2
+			out.append(Rect2(ax + (i % best_cols) * (w + g), row * (h2 + g), w, h2))
 	return out
 
 func _layout() -> void:
@@ -471,6 +478,7 @@ func _feed_view(id: int, v: StackView) -> void:
 	if t != null:
 		v.mine = is_local(id)
 		v.rows = t.rows()
+		v.ghost = t.ghost() if v.mine else Vector2.INF
 		v.height = t.height
 		v.hold = t.hold_t if not t.practice else 0.0
 		v.gust = t.gust_left
@@ -674,7 +682,7 @@ func _on_board(rows: Array) -> void:
 		var lv := local_by_id(id)
 		if lv != null and int(old.get("curse", -1)) < 0 and int(b.curse) >= 0:
 			Audio.flat("stack_charged", -6.0)
-			hud.big_for(lv, "HEX READY: %s" % StackCurses.name_of(int(b.curse)), StackCurses.color_of(int(b.curse)), 1.6)
+			hud.big_for(lv, "HEX READY: %s  ·  press %s" % [StackCurses.name_of(int(b.curse)), StackLocal.hex_key(lv.device)], StackCurses.color_of(int(b.curse)), 1.6)
 		var t := tower_of(id)
 		if t != null and mode() == "survival" and phase == StackServer.Phase.BUILD and int(b.flags) & StackServer.BF_OUT:
 			t.knock_out()
@@ -695,7 +703,10 @@ func _on_cursed(from: int, to: int, kind: int) -> void:
 			Audio.flat("stack_gust", -6.0)
 	if is_local(from):
 		Audio.flat("stack_hex_send", -5.0)
-	hud.feed("%s hexed %s: %s" % [name_of(from), name_of(to), StackCurses.name_of(kind)], StackCurses.color_of(kind))
+	# A big table sends a hex every couple of seconds: the feed keeps to the
+	# ones you sent or got (rival panes still flash when they are hit).
+	if is_local(from) or is_local(to) or standings().size() <= 4:
+		hud.feed("%s hexed %s: %s" % [name_of(from), name_of(to), StackCurses.name_of(kind)], StackCurses.color_of(kind))
 
 func _on_peer_gone(id: int) -> void:
 	if server != null:

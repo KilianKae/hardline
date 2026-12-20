@@ -5,7 +5,9 @@ extends RefCounted
 ## settings are Teeterline's own and nothing else shares the space. It never
 ## renders (the views draw the towers from their rows).
 
-const SOLVER_ITERATIONS := 24
+## Tall towers of many boxes need a stiff solver (24 let settled blocks creep
+## and shake loose; 48 halves those losses and stays cheap).
+const SOLVER_ITERATIONS := 48
 
 static func make() -> SubViewport:
 	var vp := SubViewport.new()

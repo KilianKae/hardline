@@ -15,7 +15,7 @@ const REACT := [0.2, 0.11, 0.06]
 const SLIP := [0.3, 0.12, 0.03]
 ## A bot's taste: a little noise on every spot's score, so two bots dealt the
 ## same pieces do not build the same tower.
-const TASTE := [1.0, 0.6, 0.3]
+const TASTE := [2.2, 0.9, 0.3]
 const DROP_ABOVE := [99.0, 3.2, 2.4]
 const CURSE_WAIT := [Vector2(2.0, 6.0), Vector2(0.8, 3.0), Vector2(0.3, 1.2)]
 const NAMES := ["Mortar", "Plinth", "Corbel", "Lintel", "Keystone", "Buttress", "Gable", "Cornice"]

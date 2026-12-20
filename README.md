@@ -1217,13 +1217,15 @@ tower it is a real rigid body: it wobbles, slides and topples. Everyone is dealt
 in the same order. Reach it from the GAMES hub (**TEETERLINE**). Its menu has PLAY (joins a LAN
 game with room, else starts one with bots), CUSTOM GAME (bots, skill, mode, match length, hexes,
 HOST LAN GAME / HOST STEAM LOBBY), COUCH PARTY, JOIN GAME, HOW TO PLAY, your records, and
-**◂ HARDLINE** to go back.
+**◂ ALL GAMES** to go back. In a party, PLAY starts Teeterline for the whole party.
 
 - **Race:** build up to the gold ribbon (15 m) and stand over it for 3 seconds. The first one there
   wins and the rest place by height.
 - **Survival:** three lives. A collapse costs one: blocks lost less than 2.5 s apart count as one
-  collapse. Blocks fall a little faster with every one you place. The last tower standing wins.
-  The round ends at 3 minutes.
+  collapse. Every tower gets a new block on **one shared beat**, which quickens from 3.0 s to
+  1.6 s over 150 s, and blocks fall to match it. Dropping fast buys thinking time, not extra
+  height. The bar under NEXT shows the beat. The last tower standing wins, and the round ends at
+  3 minutes.
 - **Mixed** (the default) alternates race and survival rounds. Round wins take the match (first
   to 3).
 - **Hexes:** a clean drop (the block comes to rest flat and nothing fell) fills a pip, and five
@@ -1233,9 +1235,14 @@ HOST LAN GAME / HOST STEAM LOBBY), COUCH PARTY, JOIN GAME, HOW TO PLAY, your rec
   goes to the next leader instead.
 - **Physics:** each tower has its own physics world (`StackWorld`, a SubViewport with its own
   World2D) and runs on its own collision layer, 4000 px from its neighbour. Gravity is 30 cells/s²
-  with 24 solver iterations, friction 0.9 (ice 0.03) and a little angular damping. The block in
-  play is a frozen kinematic body: it steps half a cell, turns by quarter turns with wall kicks,
-  and becomes dynamic when it touches the tower.
+  with 48 solver iterations, friction 0.9 (ice 0.03) and a little angular damping.
+  - Each block's collider is one box per straight run of cells (`StackPieces.boxes`), not four
+    squares. The seams between squares caught and buzzed tall towers apart.
+  - The block in play is a frozen kinematic body: it steps half a cell, turns by quarter turns
+    with wall kicks, and becomes dynamic when it touches the tower.
+  - A faint ghost shows where your block will land.
+  - A steady block that starts sliding or tipping glows red (`F_SLIP`, flag 64), so you can see
+    a collapse coming.
 - **Bots** (easy, normal, hard) read the tower's surface with rays and score each spot and turn.
   They favour low, flat, well-supported placements and keep the whole tower's centre of mass over
   the plinth. A shape cast checks the best spots, so no block snags on a neighbour's edge.
@@ -1262,10 +1269,12 @@ the warm-up, and Enter skips the results.
   here. The LAN beacon advertises `stack`.
 - Messages 180-199 are in `scripts/net/proto.gd` (PROTOCOL 15).
 
-Tests (keep to ports 24950-24969):
+Tests (keep to ports 24950-24969). Add `--fixed-fps 60 --frame-delay 0` to the headless runs
+to simulate as fast as the machine can (30 s of play in about 1.5 s, and deterministic):
 
 ```sh
 $GODOT --headless --path . -s res://tests/stack_sim_test.gd    # geometry, deal, host checks, landing, loss, clean, hexes, bot races and survival; exit 1 on failure
+$GODOT --headless --fixed-fps 60 --frame-delay 0 --path . -s res://tests/stack_feel_test.gd -- --mode=race --runs=6   # model people (novice/casual/expert) on real key events next to the 3 bots; --mode=survival, --profiles=, --log; exit 1 if experts can't finish or casuals die well before easy bots
 $GODOT --headless --path . -- --stack --host --bot --stack-bots=5 --stack-warmup=2 --port=24961 --quit-after=75
 $GODOT --headless --path . -- --stack --host --bot --port=24950 --stack-bots=2 --stack-warmup=6 --quit-after=80 &
 $GODOT --headless --path . -- --stack --join=127.0.0.1 --port=24950 --bot --name=Alice --quit-after=74
@@ -1279,7 +1288,9 @@ to 0), `--stack-skill=<0..2>`, `--stack-mode=mixed|race|survival`, `--stack-wins
 `--stack-warmup=<s>`, `--stack-seed=<n>`, `--menu-page=custom|couch|join|howto`. With `--bot`,
 the local towers build themselves. `--quit-after` prints `[stack-summary]` (towers seen, hexes,
 finishes, outs, rejects, lost), one `[stack-local]` line per local tower and
-`[stack-host-summary]` (round, wins, heights, `rejects`, which should stay 0). Art is drawn in
+`[stack-host-summary]` (round, wins, heights, `rejects`, which should stay 0). Each round end
+prints `[stack-round]`: per player the place, blocks, losses and hexes sent/got. The playtest
+log is `docs/playtest/teeterline.md`. Art is drawn in
 code (`StackArt`), and audio comes from `tools/gen_stack_audio.py`.
 ## Timberline (block-pull tower)
 

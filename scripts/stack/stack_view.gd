@@ -28,6 +28,8 @@ var gust_dir := 1.0
 var big := true
 ## No name bar (the menu's backdrop tower).
 var bare := false
+## The local piece's landing (its pivot, cells), drawn as a ghost; INF: none.
+var ghost := Vector2.INF
 ## A local tower (shows the drop beam and the next piece is yours).
 var mine := false
 var charge := 0
@@ -143,9 +145,15 @@ func _draw() -> void:
 		if flags & StackPieces.F_ACTIVE:
 			if mine and big:
 				_beam(kind, pos, ang, flags)
+				if ghost.x != INF and pos.y - ghost.y > 0.3:
+					# Where it lands: plain to see if it would hang over an edge.
+					StackArt.piece(self, kind, ghost, ang, flags, _ppc, ts, 0.34, Color(1, 1, 1, 0.3))
 			StackArt.piece(self, kind, pos, ang, flags, _ppc, ts, 1.0)
 		elif flags & StackPieces.F_LOST:
 			StackArt.piece(self, kind, pos, ang, flags, _ppc, ts, 0.45, Color(0.1, 0.05, 0.15, 0.4))
+		elif flags & StackPieces.F_SLIP and not out:
+			# Giving way: a pulsing warm glow, so the collapse is seen coming.
+			StackArt.piece(self, kind, pos, ang, flags, _ppc, ts, 1.0, Color(1.0, 0.35, 0.2, 0.35 + 0.2 * sin(t * 18.0)))
 		else:
 			StackArt.piece(self, kind, pos, ang, flags, _ppc, ts, 1.0, Color(0.25, 0.25, 0.3, 0.6) if out else Color.TRANSPARENT)
 		i += StackPieces.ROW
@@ -211,11 +219,13 @@ func _overlay() -> void:
 		_banner("FINISHED" if place <= 0 else _ordinal(place), StackArt.GOLD)
 	elif hold > 0.0 and mode == "race":
 		var left := maxf(0.0, StackTower.HOLD - hold)
-		_banner("HOLD  %.1f" % left, StackArt.GOLD.lerp(Color.WHITE, 0.4))
+		_banner("HOLD ON  %.1f s" % left, StackArt.GOLD.lerp(Color.WHITE, 0.4), 0.6 if big else 0.42)
 
-func _banner(text: String, col: Color) -> void:
+## `at`: how far down the pane (the big pane holds it low, clear of the
+## ribbon and the callouts).
+func _banner(text: String, col: Color, at := 0.42) -> void:
 	var fs := clampf(size.x * 0.11, 16.0, 44.0)
-	var y := size.y * 0.42
+	var y := size.y * at
 	draw_rect(Rect2(0, y - fs, size.x, fs * 1.5), Color(0, 0, 0, 0.45))
 	_text(Vector2(size.x * 0.5, y + fs * 0.2), text, fs, col, UiTheme.display_font(), HORIZONTAL_ALIGNMENT_CENTER)
 

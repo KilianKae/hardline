@@ -508,6 +508,12 @@ func _end_round() -> void:
 		var w: Rec = rk[0]
 		print("[stack-host] round %d (%s): %s wins with %.1f m, %d pieces%s" % [int(setup.round), str(setup.mode), w.name,
 			w.best if str(setup.mode) == "survival" else w.height, w.placed, " — match over" if _match_over else ""])
+		# One line per round for balance runs: length, and per player place,
+		# blocks, losses and hexes sent/got.
+		var parts: Array = []
+		for r: Rec in rk:
+			parts.append("%s p%d %db %df %d/%dh" % [r.name, r.place, r.placed, r.falls, r.hexes_sent, r.hexes_got])
+		print("[stack-round] %d %s %.0fs: %s" % [int(setup.round), str(setup.mode), build_t, ", ".join(parts)])
 
 func _next_round() -> void:
 	if _match_over:

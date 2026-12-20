@@ -8,10 +8,10 @@ extends Node2D
 ## The piece in play is not physical yet: it falls at a steady speed, steps
 ## left and right by half a cell and turns by quarter turns, and only where
 ## it fits. The moment it touches the tower (or the base) it is let go as a
-## rigid body and the next piece comes 0.4 s later. A dropped piece that
-## comes to rest flat with nothing knocked off is a clean placement (the
-## curse meter). A piece that falls past the base is lost: in survival it
-## costs a life.
+## rigid body and the next piece comes 0.4 s later (in survival, on the
+## shared beat). A dropped piece that comes to rest flat with nothing knocked
+## off is a clean placement (the curse meter). A piece that falls past the
+## base is lost: in survival each collapse (losses COLLAPSE apart) costs a life.
 ##
 ## Units outside this file are cells, y up from the top of the base;
 ## physics is in pixels (PX per cell), y down.
@@ -26,7 +26,7 @@ const FALL := 2.4
 const SOFT_FALL := 13.0
 const RUSH_MUL := 2.4
 ## A released piece's speed is capped, so a soft drop lands hard but sane.
-const RELEASE_MAX := 6.0
+const RELEASE_MAX := 3.0
 const NEXT_DELAY := 0.4
 const SPAWN_GAP := 6.5
 const SPAWN_MIN := 8.0
@@ -53,11 +53,20 @@ const GUST_TIME := 6.0
 const GUST_DRIFT := 1.7
 const GUST_FORCE := 6.0
 const LIVES := 3
+## A settled block moving faster than this (cells/s, rad/s) is giving way.
+const SLIP_V := 0.8
+const SLIP_W := 0.8
 ## Blocks lost less than this apart are one collapse, which costs one life.
 const COLLAPSE := 2.5
-## Survival: each piece let go makes the next fall this much faster, up to a cap.
-const SURVIVAL_RAMP := 0.012
-const SURVIVAL_RAMP_MAX := 1.6
+## Survival keeps one beat for every tower: a new block each beat, whoever
+## dropped theirs fast or slow, so nobody gets more blocks (or fewer) than the
+## rest by their pace. The beat quickens with the round clock, from BEAT_START
+## to BEAT_END over BEAT_RAMP seconds, and blocks fall to match it (one lands
+## in about BEAT_FALL of a beat if left alone).
+const BEAT_START := 3.0
+const BEAT_END := 1.6
+const BEAT_RAMP := 150.0
+const BEAT_FALL := 0.85
 
 class Piece:
 	var n := 0
@@ -68,6 +77,8 @@ class Piece:
 	var age := 0.0
 	var still := 0.0
 	var judged := false
+	## Came to rest once (a block lost after that was knocked off, not dropped off).
+	var settled := false
 	var lost := false
 	var lost_t := 0.0
 	var falls_at_release := 0
@@ -108,6 +119,9 @@ var in_move := 0
 var in_turn := 0
 var in_drop := false
 var _next_in := 0.0
+## Survival: time to the next beat, and time run since the start.
+var _beat_in := 0.0
+var _run_t := 0.0
 var _base: StaticBody2D
 var _layer := 1
 var _mat: PhysicsMaterial
@@ -164,6 +178,8 @@ func reset(p_seed: int, p_mode := "race", p_finish := 15.0) -> void:
 	speed_mul = 1.0
 	clock = 0.0
 	_next_in = 0.0
+	_beat_in = 0.0
+	_run_t = 0.0
 
 func clear() -> void:
 	for p in pieces:
@@ -199,15 +215,37 @@ func curse(kind: int) -> void:
 func step(dt: float) -> void:
 	clock += dt
 	gust_left = maxf(0.0, gust_left - dt)
+	var beat_on := on_beat()
+	if running and not out:
+		_run_t += dt
+		if beat_on:
+			_beat_in -= dt
 	if running and not out and active == null:
 		_next_in -= dt
-		if _next_in <= 0.0:
+		if _next_in <= 0.0 and (not beat_on or _beat_in <= 0.0):
+			if beat_on:
+				var b := beat()
+				# Late by more than half a beat (a slow drop): a fresh beat from now.
+				_beat_in = b if _beat_in < -0.5 * b else _beat_in + b
+				speed_mul = maxf(1.0, SPAWN_GAP / (BEAT_FALL * b) / FALL)
 			_spawn()
 	if active != null:
 		_control(dt)
 	_watch(dt)
 	in_move = 0
 	in_turn = 0
+
+## Survival rounds run on the shared beat (not the warm-up).
+func on_beat() -> bool:
+	return mode == "survival" and not practice
+
+## Seconds between blocks now (survival).
+func beat() -> float:
+	return lerpf(BEAT_START, BEAT_END, clampf(_run_t / BEAT_RAMP, 0.0, 1.0))
+
+## Survival: seconds until the next block comes (0 when it is due).
+func beat_left() -> float:
+	return maxf(0.0, _beat_in) if on_beat() else 0.0
 
 func _spawn() -> void:
 	var p := Piece.new()
@@ -282,8 +320,6 @@ func _release(speed: float) -> void:
 	p.falls_at_release = falls
 	pieces.append(p)
 	placed += 1
-	if mode == "survival" and not practice:
-		speed_mul = minf(SURVIVAL_RAMP_MAX, 1.0 + SURVIVAL_RAMP * placed)
 	_next_in = NEXT_DELAY
 	events.append(["drop", p.n, speed])
 
@@ -313,6 +349,8 @@ func _watch(dt: float) -> void:
 			b.apply_central_force(Vector2(gust_dir * GUST_FORCE * PX * b.mass, 0))
 		var at_rest := b.sleeping or (v < SETTLE_V and w < SETTLE_W)
 		p.still = p.still + dt if at_rest else 0.0
+		if p.still >= SETTLE_T:
+			p.settled = true
 		if not p.judged:
 			if falls > p.falls_at_release:
 				p.judged = true
@@ -348,10 +386,13 @@ func _lose(p: Piece) -> void:
 	p.body.collision_layer = 0
 	p.body.collision_mask = 0
 	falls += 1
+	var cost := false
 	if mode == "survival" and not practice and clock - _collapse_at > COLLAPSE:
 		lives = maxi(0, lives - 1)
+		cost = true
 	_collapse_at = clock
-	events.append(["lost", p.n, _cells(p.body.position)])
+	# [n, where, cost a life, had settled (knocked loose, not dropped off)]
+	events.append(["lost", p.n, _cells(p.body.position), cost, p.settled])
 
 ## Within FLAT_TOL of a quarter turn.
 static func _flat(rot: float) -> bool:
@@ -393,16 +434,16 @@ func _make_body(kind: int, flags: int) -> RigidBody2D:
 	body.center_of_mass = Vector2(com.x, -com.y) * PX
 	body.continuous_cd = RigidBody2D.CCD_MODE_CAST_SHAPE
 	body.can_sleep = true
-	var size := Vector2.ONE * (s * PX - 0.6)
-	for c in StackPieces.cells(kind):
+	for bx: Array in StackPieces.boxes(kind):
+		var c: Vector2 = bx[0]
 		var cs := CollisionShape2D.new()
-		cs.shape = _rect(size)
+		cs.shape = _rect(bx[1] * s * PX - Vector2.ONE * 0.6)
 		cs.position = Vector2(c.x, -c.y) * s * PX
 		body.add_child(cs)
 	return body
 
 func _rect(size: Vector2) -> RectangleShape2D:
-	var key := "%d" % int(size.x * 10.0)
+	var key := "%d:%d" % [int(size.x * 10.0), int(size.y * 10.0)]
 	if not _shape_cache.has(key):
 		var r := RectangleShape2D.new()
 		r.size = size
@@ -448,6 +489,16 @@ func drop_pivot(x: float, ang: float, from_y: float) -> float:
 		return -INF
 	return from_y - safe * dist
 
+## Where the piece in play would land if it fell straight down from here:
+## its pivot (cells), or Vector2.INF with no piece or nothing under it (the
+## local pane draws a ghost there).
+func ghost() -> Vector2:
+	if active == null:
+		return Vector2.INF
+	var pos := active_cells()
+	var y := drop_pivot(pos.x, active_angle(), pos.y)
+	return Vector2.INF if y == -INF else Vector2(pos.x, y)
+
 ## The wire rows for this tower (see StackPieces.ROW), the piece in play last.
 func rows() -> PackedFloat32Array:
 	var out_rows := PackedFloat32Array()
@@ -462,6 +513,8 @@ func _row(a: PackedFloat32Array, p: Piece, extra: int) -> void:
 	var f := p.flags | extra
 	if gust_left > 0.0:
 		f |= StackPieces.F_GUST
+	if p.settled and not p.lost and (p.body.linear_velocity.length() > SLIP_V * PX or absf(p.body.angular_velocity) > SLIP_W):
+		f |= StackPieces.F_SLIP
 	a.append_array([float(p.n), float(p.kind), c.x, c.y, -p.body.rotation, float(f)])
 
 ## The tower's top surface at x (cells), by a ray down through the tower:
