@@ -49,7 +49,7 @@ func _ready() -> void:
 		get_tree().quit(0)
 		return
 	# A section a script error cuts short never counts itself done.
-	for section: Callable in [_rules, _timeline, _matches, _forged, _skill, _takeover, _round2]:
+	for section: Callable in [_rules, _timeline, _matches, _forged, _skill, _takeover, _round2, _steam_ids]:
 		var before := _sections
 		section.call()
 		_check(_sections == before + 1, "section %s ran to the end" % section.get_method())
@@ -429,3 +429,54 @@ func _balance() -> void:
 				wins += 1 if p == 1 else 0
 			line += "  vs %s: place %.2f, wins %2.0f%%" % [["easy", "normal", "hard"][k], sum / maxf(1.0, places.size()), 100.0 * wins / maxf(1.0, places.size())]
 		print(line)
+
+## Steam peer ids are 64-bit: one must survive seating, every message (sent
+## through var_to_bytes), its own dice, a move, and the bot that takes over.
+func _steam_ids() -> void:
+	const BIG := 76561198012345679  # above 2^53 too: no float may carry it
+	DiceConfig.bots = 2
+	DiceConfig.exact = true
+	DiceConfig.start_dice = 0
+	DiceConfig.warmup = 100.0
+	var net := FakeNet.new()
+	var srv := DiceServer.new(null, 4321, net)
+	srv.add_local(1, "Host")
+	srv.handle(BIG, [Proto.HELLO, Proto.PROTOCOL, "Steam"])
+	_check(srv.seats.has(BIG) and srv.players.has(BIG), "a 64-bit id takes a seat")
+	srv.skip()
+	while srv.phase != DiceServer.Phase.BID:
+		srv.tick(0.1)
+	var rec: DiceServer.Rec = srv.players[BIG]
+	var seen_row := false
+	var own_dice := false
+	for e: Array in net.log:
+		var to: int = e[0]
+		var msg: Array = e[1]
+		if int(msg[0]) == Proto.D_STATE:
+			for row: Array in (msg[1] as Dictionary).seats:
+				if int(row[0]) == BIG:
+					seen_row = true
+		if int(msg[0]) == Proto.D_ROLL and to == BIG:
+			own_dice = msg[3] == rec.dice and rec.dice.size() > 0
+	_check(seen_row, "the 64-bit id arrives whole in the table state")
+	_check(own_dice, "the 64-bit player is sent their own dice")
+	var guard := 0
+	while srv.turn != BIG and guard < 20:
+		var t := srv.turn
+		var m := DiceRules.min_raise(srv.bid_q, srv.bid_f, srv.wild(), srv.total_dice())
+		srv.bid(t, srv.round_no, m.x, m.y)
+		guard += 1
+	_check(srv.turn == BIG, "the turn reaches the 64-bit id")
+	var m2 := DiceRules.min_raise(srv.bid_q, srv.bid_f, srv.wild(), srv.total_dice())
+	var bids_before := srv.history.size()
+	srv.handle(BIG, [Proto.D_BID, srv.round_no, m2.x, m2.y])
+	_check(srv.history.size() == bids_before + 1 and int(srv.history[-1][0]) == BIG, "a bid from the 64-bit id is taken and credited")
+	var dice_before := rec.dice
+	srv.remove_player(BIG)
+	var heir := 0
+	for id: int in srv.seats:
+		if (srv.players[id] as DiceServer.Rec).dice == dice_before and id != BIG:
+			heir = id
+	_check(not srv.players.has(BIG) and heir != 0, "a bot sits down with the 64-bit player's dice")
+	DiceConfig.warmup = -1.0
+	_sections += 1
