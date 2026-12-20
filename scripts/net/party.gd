@@ -89,6 +89,34 @@ static func leave_label(alone: String) -> String:
 static func active() -> bool:
 	return _inst != null and _inst.in_party()
 
+## RESULTS AND REMATCH SCREENS. In a party the host must be able to take
+## everyone back to the party view from the end-of-match screen, not only
+## from the pause menu. Next to REMATCH / NEXT:
+##   if Party.can_end_game():          # this machine hosts the party
+##       add a button Party.BACK_LABEL that calls Party.end_game()
+##   elif Party.active():              # a party member
+##       show Party.wait_note() ("Sam picks what's next")
+## Rematch stays as the game has it. Party.end_game() does what the host's
+## leave hook does (everyone follows to the party view).
+const BACK_LABEL := "BACK TO THE PARTY"
+
+static func can_end_game() -> bool:
+	return active() and _inst.is_host()
+
+static func end_game() -> void:
+	if can_end_game():
+		_inst.back_to_party()
+
+static func wait_note() -> String:
+	if not active() or _inst.is_host():
+		return ""
+	return "%s picks what's next" % _inst.host_name()
+
+## How long "You joined Mia's game…" stays up.
+const JOIN_NOTE_SECONDS := 7.0
+var _note: CanvasLayer
+var _note_text := ""
+
 func _ready() -> void:
 	_inst = self
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -482,6 +510,10 @@ func _on_party_message(from: int, msg: Array) -> void:
 			changed.emit()
 
 func _on_joined() -> void:
+	# Not for the start screen's JOIN (picked on purpose, and maybe a party
+	# already playing): for Quick Play or a menu's JOIN dropping you in.
+	if not member and not _joining and str(Net.welcome_state.get("game", "")) != "party":
+		_show_join_note()
 	if not (_joining or member):
 		return
 	_joining = false
@@ -529,6 +561,38 @@ func _reset() -> void:
 	last_state = {}
 	_joining = false
 	_invite_on_ready = false
+
+## Joined someone's game outside a party (Quick Play found it on the
+## network, or a JOIN): say whose, for a few seconds over whatever opens, and
+## how to get out, so nobody lands in a stranger's game without noticing.
+func _show_join_note() -> void:
+	var who := Net.join_host if Net.join_host != "" else ("a friend" if Net.is_steam() else "someone")
+	var game := str(Net.welcome_state.get("game", ""))
+	var title := str(Games.by_id(game if game != "" else "shooter").get("title", "")).capitalize()
+	var where := "on Steam" if Net.is_steam() else "on your network"
+	_note_text = "You joined %s's %s game %s  ·  Esc: leave" % [who, title, where]
+	print("[party] %s" % _note_text)
+	if DisplayServer.get_name() == "headless":
+		return
+	if _note == null:
+		_note = CanvasLayer.new()
+		_note.layer = 95
+		add_child(_note)
+		var lbl := UiTheme.bold("", 16, Color.WHITE)
+		lbl.add_theme_stylebox_override("normal", UiTheme.box(Color(0.03, 0.035, 0.05, 0.9), Color(UiTheme.ACCENT_2, 0.8), 8, 1, 10))
+		lbl.set_anchors_preset(Control.PRESET_CENTER_TOP)
+		lbl.grow_horizontal = Control.GROW_DIRECTION_BOTH
+		lbl.offset_top = 128  # below the games' top HUD lines
+		lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_note.add_child(lbl)
+	var l := _note.get_child(0) as Label
+	l.text = "  %s  " % _note_text
+	l.modulate.a = 1.0
+	_note.visible = true
+	var tw := create_tween()
+	tw.tween_interval(JOIN_NOTE_SECONDS)
+	tw.tween_property(l, "modulate:a", 0.0, 0.8)
+	tw.tween_callback(func() -> void: _note.visible = false)
 
 func _leave_game_now() -> void:
 	if is_host():

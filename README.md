@@ -126,7 +126,8 @@ own menu, whose **◂ ALL GAMES** comes back here; the HARDLINE card opens the s
   or a LAN / direct-IP ENet host, that is never torn down between games. INVITE STEAM FRIENDS
   starts a Steam party and opens the overlay's invite dialog; the FRIENDS list (Y) invites one
   friend at a time or joins a friend's party; HOST A LAN PARTY is the same over ENet, and LAN
-  friends see it in their PARTY panel (beacon mode `party`) or join by address. Steam invites
+  friends see it in their PARTY panel (beacon mode `party`) or join by address. A plain game
+  someone hosts without a party is listed apart, under "NOT A PARTY: JOIN THEIR GAME". Steam invites
   accepted in the overlay, and "Join game" (rich presence `connect`), always land on the start
   screen, whatever was open.
 - **The party view** is the start screen with the party in it: who is in (host, ready, each
@@ -160,11 +161,19 @@ if Party.leave_game():
     return
 ```
 
+and its results / rematch screen adds the shared way back (the party host gets ◂ BACK TO THE
+PARTY, also Backspace or the pad's View button; members see who picks next; outside a party it
+never shows):
+
+```gdscript
+PartyExitBar.attach(self, func() -> bool: return phase == Phase.RESULTS)
+```
+
 Nothing else: game scenes already host only `if not Net.active()` and answer HELLO with WELCOME,
 and `Net.host_lan` / `host_steam` while hosting a party reuse its connection (so a game's menu,
-opened from the party view, starts the game for everyone). Each of the six games has exactly that
-one line. `scripts/app/games.gd` documents the registry fields (`win`, `preview` are new and
-optional) and the hook for new games.
+opened from the party view, starts the game for everyone). `scripts/app/games.gd` documents the
+registry fields (`win`, `preview` are optional) and both hooks for new games. Alone, each card
+shows the bot level its QUICK PLAY starts at (`SkillLadder.label`, "EASY BOTS").
 
 Tested headless: `tests/party_test.gd` runs a LAN party of a host and spawned client processes
 through every game (one started from its own menu, or all of them with `--party-setup-all`, a late
@@ -175,6 +184,13 @@ friend who does not have the game running is started as Spacewar, so invites and
 reach players who already run Hardline until it has its own app id.
 
 ## Menus and Quick Play
+
+Every game's Quick Play may join a game someone else hosts on the same network. When it does (or
+a menu's JOIN does), a notice names whose game you are in for a few seconds, with "Esc: leave"
+(`Party._show_join_note`); the start screen's own JOIN shows none. Menu pages that may outgrow the
+1280x720 canvas (the default 1600x900 window) go in a `FitBox` (`scripts/ui/fit_box.gd`), which
+scales a page down (to 0.72 at most) instead of letting it run off an edge;
+`tests/menu_fit_test.gd` checks every page of every game menu and what a FitBox makes of it.
 
 Hardline's own menu (`scripts/ui/main_menu.gd`, the HARDLINE card) works with mouse, keyboard and gamepad (D-pad/stick
 to move, A/Enter to select, B/Esc to go back; left/right change a `‹ value ›` picker).
@@ -646,6 +662,8 @@ $GODOT --path . -s res://tests/arsenal_showcase.gd -- --perf --map=arena --port=
 # start each from its own menu), and the start screen by keyboard only (exit code 1 on failure;
 # windowed with --start-shots=<prefix> it saves four screenshots of a pad walk)
 $GODOT --headless --path . -s res://tests/party_test.gd -- --port=25410 --discovery-port=25419
+# Every game menu page on a 1600x900 window, as is and inside a FitBox (--fit-shots=<prefix>)
+$GODOT --path . --resolution 1600x900 -s res://tests/menu_fit_test.gd
 $GODOT --headless --path . -s res://tests/start_screen_test.gd -- --port=25450 --discovery-port=25459
 # A party to look at: a windowed host with three headless members (or --party-role=demo-client
 # --party-port=<host port> for a member's view)
