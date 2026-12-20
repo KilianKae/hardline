@@ -56,6 +56,7 @@ func _initialize() -> void:
 	_mini_turbos()
 	_spin_outs()
 	_bot_laps()
+	_catch_up()
 	_oil_dodge()
 	_reference_lap()
 	_legacy_records()
@@ -193,6 +194,27 @@ func _bot_laps() -> void:
 	_check(turbos[1] >= TRACKS.size() and turbos[2] >= TRACKS.size(), "normal and hard bots fire mini-turbos (%d, %d)" % [turbos[1], turbos[2]])
 
 ## An oil slick right where a hard bot would drive: it steers round it.
+## Keeping a race: easy and normal bots well behind the best human speed
+## up, all the way to the line; inside CATCH_GAP they get no help, and hard
+## bots keep their old small catch-up.
+func _catch_up() -> void:
+	var rubber := func(skill: int, gap: float, progress: float) -> float:
+		var car: Node2D = _car_s.new()
+		var bot: Object = _bot_s.new(car, skill)
+		for _i in range(600):
+			bot.update_rubber(gap, progress)
+		car.free()
+		return float(bot.rubber)
+	var far: float = _bot_s.CATCH_GAP + _bot_s.CATCH_SPAN
+	var easy: float = rubber.call(0, far, 0.95)
+	var normal: float = rubber.call(1, far, 0.95)
+	_check(is_equal_approx(easy, 1.0 + _bot_s.CATCH_BOOST[0]), "an easy bot far behind speeds up, even on the last lap (x%.2f)" % easy)
+	_check(easy * _bot_s.SKILL_SPEED[0] < normal * _bot_s.SKILL_SPEED[1], "a normal bot far behind is still quicker than an easy one")
+	_check(is_equal_approx(rubber.call(0, float(_bot_s.CATCH_GAP) * 0.9, 0.5), 1.0), "no help for an easy bot within CATCH_GAP of you")
+	_check(rubber.call(0, -3000.0, 0.5) < 1.0, "an easy bot well ahead still eases off")
+	var hard: float = rubber.call(2, 3000.0, 0.5)
+	_check(is_equal_approx(hard, 1.045), "hard bots keep their old catch-up (x%.3f)" % hard)
+
 func _oil_dodge() -> void:
 	var track := TrackDefs.build("greenhill")
 	var race := TestRace.new()
