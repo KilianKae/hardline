@@ -99,13 +99,44 @@ var _picker: PitPicker = null
 var _picker_new: PitPicker = null
 var _fresh_log: Array[String] = []
 
+## A search for round 1's board the menu starts while you look at it, so
+## the board you warm up on is the one you race (PitServer takes it over).
+static var head_start: PitPicker
+
+## The menu: start looking for a first board (tier 0, a random seed).
+static func start_head_start() -> void:
+	stop_head_start()
+	head_start = PitPicker.new(PitMazes.tier_for(1, 1), randi_range(1, 999999))
+
+## The menu closed without starting a game: stop looking.
+static func stop_head_start() -> void:
+	if head_start != null:
+		head_start.stop()
+		head_start = null
+
 func _init(g: Node) -> void:
 	game = g
 	_rng.randomize()
 	PitConfig.ensure()
 	fresh = PitConfig.maze == PitMazes.FRESH
 	setup = {"maze": PitConfig.maze, "round": 1, "match": 1, "wins": PitConfig.wins, "jolts": PitConfig.jolts}
-	if fresh:
+	var hs := head_start
+	head_start = null
+	if hs != null and (not fresh or PitConfig.seed >= 0 or hs.tier != tier_for(1)):
+		hs.stop()
+		hs = null
+	if fresh and hs != null and (hs.done() or hs.take().maze != null):
+		# The menu already looked for the first board: warm up on the race
+		# board (if the search is still going, it may yet find a better one).
+		if hs.done():
+			maze = _settle(hs)
+		else:
+			maze = hs.take().maze
+			_picker = hs
+		PitMazes.put(maze)
+	elif fresh:
+		if hs != null:
+			hs.stop()
 		# The first board is built now (the game is loading anyway) and
 		# judged during the warm-up; if it is out of its band, the
 		# countdown starts on the best of a few more.
@@ -179,12 +210,12 @@ func fill_bots() -> void:
 	for r: Rec in players.values():
 		if r.bot:
 			have += 1
-	while have < PitConfig.bots and players.size() < MAX_PLAYERS:
+	while have < PitConfig.race_bots() and players.size() < MAX_PLAYERS:
 		var id := Net.free_bot_id()
 		Net.add_bot(id)
 		_join(id, _free_bot_name(id + _rng.randi() % 3), true)
 		have += 1
-	while have > PitConfig.bots:
+	while have > PitConfig.race_bots():
 		for r: Rec in players.values():
 			if r.bot:
 				remove_player(r.id)

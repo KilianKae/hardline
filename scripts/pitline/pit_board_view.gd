@@ -34,6 +34,8 @@ var _knob_pitch: Node3D
 var _hold_ring: MeshInstance3D
 var _next_ring: MeshInstance3D
 var _ghosts := {}  # id -> MeshInstance3D
+## Size of the rivals' name tags (pitline.gd grows them on split screen).
+var tag_scale := 1.0
 var _spin := Basis.IDENTITY
 var _rng := RandomNumberGenerator.new()
 var _t := 0.0
@@ -370,12 +372,12 @@ func _spread_tags() -> void:
 		var tag := g.get_node_or_null("Tag") as Label3D
 		if tag == null or not g.visible:
 			continue
-		var p := g.position + Vector3(0.0, TAG_UP, -TAG_BACK)
+		var p := g.position + Vector3(0.0, TAG_UP, -TAG_BACK * tag_scale)
 		for _pass in range(placed.size()):
 			var moved := false
 			for q: Vector3 in placed:
-				if absf(p.x - q.x) < TAG_W and absf(p.z - q.z) < TAG_H:
-					p.z = q.z - TAG_H * 1.05
+				if absf(p.x - q.x) < TAG_W * tag_scale and absf(p.z - q.z) < TAG_H * tag_scale:
+					p.z = q.z - TAG_H * tag_scale * 1.05
 					moved = true
 			if not moved:
 				break
@@ -442,13 +444,13 @@ func _make_ghost(col: Color, who := "") -> MeshInstance3D:
 		tag.font = bold
 		tag.font_size = 40
 		tag.outline_size = 14
-		tag.pixel_size = 0.00018
+		tag.pixel_size = 0.00018 * tag_scale
 		tag.modulate = col.lightened(0.35)
 		tag.outline_modulate = Color(0, 0, 0, 0.75)
 		tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		tag.no_depth_test = true
 		tag.render_priority = 10
-		tag.position = Vector3(0.0, TAG_UP, -TAG_BACK)
+		tag.position = Vector3(0.0, TAG_UP, -TAG_BACK * tag_scale)
 		tag.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		g.add_child(tag)
 	board.add_child(g)

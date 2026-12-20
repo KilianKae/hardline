@@ -319,3 +319,72 @@ Re-run after the merge with main (52830e3), at most two Godot processes at a tim
 - `pitline_sim_test` and `pitline_input_test`.
 - A LAN host and client on 127.0.0.1: 4/4 `[pit-geo] … match`, 0 refused, 0 resets, 0 dropped.
 - `party_test --party-games=pitline,tilt,pitline --party-clients=1`.
+
+# Round 3 (2026-12-20): quick play, the first seconds, robustness
+
+Merged main a1086cb (PROTOCOL 16). Main's shorter card win line is kept: "Roll through 1, 2, 3,
+then into the cup. First in wins." It fits on 2 lines.
+
+## Changes
+
+- **SkillLadder (QUICK PLAY only).**
+  - PLAY hosts with `PitConfig.quick` set. Bots use `SkillLadder.quick_skill("pitline")`, where
+    0/1/2 map to PitBot easy, normal and hard, and quick play always races at least one bot.
+  - Under PLAY, the menu says "VS EASY BOTS · A FRESH MAZE EVERY ROUND".
+  - At the match's end, `SkillLadder.report("pitline", won)` runs once. It never runs for a
+    custom game, a couch race, a party, a joined game or a match with other people in it.
+  - Check: `--pit-quick --pit-wins=1 --bot` printed "quick match won: next quick play uses
+    normal", then "hard". `skill_ladder_test` passes.
+- **The start-screen card.** "FRESH MAZE · EASY" sat on the bottom of the maze drawing. The tag
+  now has a column of its own on the left (FRESH / MAZE / tier in gold), and the board is drawn
+  full height on the right, about 40 % bigger than before. See `test-output/r3/hub_1.png`.
+- **Name tags on split screen.** They are 1.8× larger on a split pane (`pitline.gd TAG_SPLIT`,
+  one constant to tune on a TV). See `test-output/r3/couch2_1.png`.
+- **You warm up on the board you race.**
+  - Before, the first fresh board was built at load and judged during the 2.5 s warm-up. If it
+    fell outside the band (it did in my first timing run: "hard"), the countdown swapped it.
+  - Now the menu starts that search as soon as it opens (`PitServer.head_start`). The game takes
+    it over and the swap no longer happens.
+  - The search stops if you leave the menu for anything but a hosted Pitline game.
+- **Round-2 leftovers.**
+  - "N s LEFT" has a dark backing.
+  - In a party, the results footer adds "ESC: back to the party". ESC on the results focuses the
+    pause menu's BACK TO THE PARTY button, which is labelled by `Party.leave_label`.
+  - Things to tune by hand, one constant each:
+    - Damping: `PitSim.AIR` (1.8).
+    - Difficulty bands: `PitGen.BAND`, with hole counts in `PitGen.HOLES`.
+    - Late-start allowance: `PitServer.START_MAX` (3 s).
+    - Split-screen tags: `TAG_SPLIT`.
+
+## The first 30 seconds (measured)
+
+`--quick-play` from the Pitline menu, on a private discovery port, `[pit-time]` lines:
+
+| Step | Time |
+| --- | --- |
+| Card click to Pitline menu ready | ~0.3 s (menu built in 236-260 ms) |
+| PLAY to board on screen | 1.36 s (mostly QUICK_WAIT 1.2 s, the LAN look for open games; only if PLAY comes in the menu's first 1.2 s) |
+| Board on screen to ball under your control | 0 s: the warm-up is free rolling |
+| Board on screen to the race's GO | 6.0 s (2.5 s solo warm-up + 3 s countdown) |
+
+So the first fun moment, tilting the ball around the board, comes about 2 s after the card click
+plus the human's PLAY click. The first race moment comes about 8 s after the click, well under
+15 s. I kept the 3 s countdown: it shows the maze name and its one-line hint.
+
+## Robustness
+
+- **10 minutes solo**, a host with autopilot and 3 bots: 17 rounds over 6 matches, 0 refused
+  claims, no ERROR, SCRIPT ERROR or leak lines.
+- **3-player LAN** (host + bot + Leaver, then Late), at most 2 Godot processes:
+  - Leaver quit mid-match at 85 s, and Late joined after.
+  - 7/7 `[pit-geo] … match`, 0 refused claims, 0 resets, 0 dropped, no errors.
+- **Party:** `party_test --party-games=pitline,tilt,pitline --party-clients=1` passed.
+- `pitline_sim_test` and `pitline_input_test` pass.
+
+## Still needs human hands
+
+- Is `TAG_SPLIT` 1.8 right on a real TV from the couch?
+- Damping feel, `PitSim.AIR`.
+- Does the easy → hard climb feel fair over a full match (`PitGen.BAND`)?
+- Does the ladder's step-up after one quick-match win feel right? (That's SkillLadder's shared
+  rule.)

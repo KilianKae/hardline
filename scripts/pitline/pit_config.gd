@@ -17,6 +17,8 @@ extends RefCounted
 ##   --pit-no-jolts         checkpoints do not shake the rivals' boards
 ##   --pit-couch=<devs>     split screen: keys_a,keys_b,pad:0,... (2-4)
 ##   --pit-warmup=<sec>     warm-up length (tests)
+##   --pit-quick            host as QUICK PLAY does (SkillLadder bots, a
+##                          report at the match's end; tests)
 
 const PATH := "user://pitline.cfg"
 
@@ -28,6 +30,9 @@ static var seed := -1
 static var wins := 3
 static var jolts := true
 static var warmup := -1.0
+## This session is QUICK PLAY (the menu's PLAY hosting): bots are at least
+## one and their level comes from SkillLadder, not from `skill`.
+static var quick := false
 ## Couch race on this machine: one device per local player, P1 first.
 static var couch := PackedStringArray()
 static var _loaded := false
@@ -62,6 +67,7 @@ static func ensure() -> void:
 			"--pit-skill": skill = clampi(value.to_int(), 0, 2)
 			"--pit-maze": maze = value
 			"--pit-seed": seed = maxi(1, value.to_int())
+			"--pit-quick": quick = true
 			"--pit-wins": wins = clampi(value.to_int(), 1, 9)
 			"--pit-no-jolts": jolts = false
 			"--pit-couch": couch = value.split(",", false)
@@ -112,3 +118,12 @@ static func time_text(t: float) -> String:
 		return "--:--.--"
 	var m := int(t / 60.0)
 	return "%d:%05.2f" % [m, t - m * 60.0]
+
+## The bot level this session uses: quick play follows SkillLadder (0 easy,
+## 1 normal, 2 hard, the same as PitBot's skills), a custom game its pick.
+static func race_skill() -> int:
+	return SkillLadder.quick_skill("pitline") if quick else skill
+
+## Bots this session wants: quick play always races at least one.
+static func race_bots() -> int:
+	return maxi(1, bots) if quick else bots

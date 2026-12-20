@@ -12,6 +12,8 @@ const SHOOTER_MENU := "res://scenes/main.tscn"
 const Stepper = preload("res://scripts/ui/stepper.gd")
 const PAGES := ["home", "custom", "couch", "join", "howto"]
 const QUICK_WAIT := 1.2
+## The game scene is next (the head-start search goes with it).
+var _to_game := false
 const QUICK_JOIN_TIMEOUT := 5.0
 const PORT_TRIES := 10
 const WOOD := Color("#e0b97a")
@@ -43,6 +45,7 @@ var _cam: Camera3D
 var _t := 0.0
 
 func _ready() -> void:
+	var t0 := Time.get_ticks_msec()
 	PitConfig.ensure()
 	Settings.last_game = "pitline"
 	theme = UiTheme.get_theme()
@@ -51,6 +54,9 @@ func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_HIDDEN if Pad.using_pad else Input.MOUSE_MODE_VISIBLE
 	Audio.play_music("pit_menu_loop")
 	_build_backdrop()
+	# Look for round 1's fresh board now, so PLAY warms up on the race board.
+	if PitConfig.maze == PitMazes.FRESH:
+		PitServer.start_head_start()
 	_build()
 	Net.session_started.connect(_go_to_game)
 	Net.joined.connect(_go_to_game)
@@ -65,13 +71,14 @@ func _ready() -> void:
 	# --menu-page=<home|custom|couch|join|howto> opens that page.
 	var start := Settings.menu_page if _pages.has(Settings.menu_page) else "home"
 	_open_page(start)
+	print("[pit-time] menu ready at %d ms (built in %d ms)" % [Time.get_ticks_msec(), Time.get_ticks_msec() - t0])
 	if start == "home":
 		_play.grab_focus.call_deferred()
 	else:
 		_open_page.call_deferred(start, true)
 	if Settings.auto_host:
 		Settings.auto_host = false
-		_host.call_deferred(PitConfig.couch)
+		_host.call_deferred(PitConfig.couch, PitConfig.quick)
 	elif Settings.auto_join != "":
 		var address := Settings.auto_join
 		Settings.auto_join = ""
@@ -81,6 +88,8 @@ func _ready() -> void:
 		_quick.call_deferred()
 
 func _exit_tree() -> void:
+	if not _to_game:
+		PitServer.stop_head_start()
 	Lan.listen(false)
 	PitConfig.save()
 	Settings.save()
@@ -217,6 +226,9 @@ func _build_left() -> Control:
 		Audio.flat("ui_click", -4.0)
 		_quick())
 	col.add_child(_play)
+	# Quick play's bot level (SkillLadder: it steps up after a win).
+	var level := UiTheme.label("VS %s  ·  A FRESH MAZE EVERY ROUND" % SkillLadder.label("pitline"), 13, Color("#d9c7a6"))
+	col.add_child(level)
 	var gap2 := Control.new()
 	gap2.custom_minimum_size.y = 8
 	col.add_child(gap2)
@@ -345,7 +357,7 @@ func _build_home() -> Control:
 	_home_list = VBoxContainer.new()
 	_home_list.add_theme_constant_override("separation", 6)
 	v.add_child(_home_list)
-	var note := UiTheme.label("PLAY joins one of these if it has room, otherwise it starts yours with %s." % bots_text(PitConfig.bots).to_lower(), 14, UiTheme.MUTED)
+	var note := UiTheme.label("PLAY joins one of these if it has room, otherwise it starts a race against %s." % SkillLadder.label("pitline").to_lower(), 14, UiTheme.MUTED)
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(note)
 	var wrap := VBoxContainer.new()
@@ -590,11 +602,13 @@ func _host_on_free_port() -> bool:
 	return false
 
 ## Hosts a LAN game on a free port (couch: the devices of the local players).
-func _host(couch: PackedStringArray) -> void:
+func _host(couch: PackedStringArray, quick := false) -> void:
 	_commit_name()
+	PitConfig.quick = quick
 	PitConfig.couch = couch
 	if not _host_on_free_port():
 		PitConfig.couch = PackedStringArray()
+		PitConfig.quick = false
 		_set_status("Could not host: the ports are busy.", UiTheme.ACCENT)
 
 func _host_custom() -> void:
@@ -607,6 +621,7 @@ func _host_custom() -> void:
 
 func _host_steam() -> void:
 	_commit_name()
+	PitConfig.quick = false
 	PitConfig.couch = PackedStringArray()
 	if Net.host_steam() != OK:
 		_set_status("Steam is not available (is Steam running?)", UiTheme.ACCENT)
@@ -635,7 +650,7 @@ func _quick_decide() -> void:
 
 func _host_quick() -> void:
 	_quick_joining = false
-	_host(PackedStringArray())
+	_host(PackedStringArray(), true)
 
 func _join_direct() -> void:
 	var text := _address_edit.text.strip_edges()
@@ -653,6 +668,7 @@ func _join_direct() -> void:
 
 func _join_address(address: String, port: int, text: String) -> void:
 	PitConfig.couch = PackedStringArray()
+	PitConfig.quick = false
 	_commit_name()
 	if Net.join_lan(address, port) != OK:
 		_quick_joining = false
@@ -688,12 +704,15 @@ func _on_session_ended(reason: String) -> void:
 ## Hosting or welcomed: the welcome says which game the host plays.
 func _go_to_game() -> void:
 	set_process(false)
+	_to_game = true
 	var game := str(Net.welcome_state.get("game", "pitline")) if Net.is_client() else "pitline"
 	var scene := GAME
 	if game == "race":
 		scene = RACE
 	elif game != "pitline":
 		scene = ARENA
+	if scene != GAME or Net.is_client():
+		PitServer.stop_head_start()
 	get_tree().change_scene_to_file.call_deferred(scene)
 
 func _switch_to_shooter() -> void:
