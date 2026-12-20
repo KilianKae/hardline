@@ -358,16 +358,24 @@ func _tree(n: Node2D, p: Vector2, r: float, f: float, dark: Color, light: Color)
 	n.draw_circle(p + Vector2(-r * 0.25, -r * 0.25), r * 0.7, light)
 	n.draw_circle(p + Vector2(-r * 0.4, -r * 0.4), r * 0.3, light.lightened(0.15 + f * 0.1))
 
-func _pine(n: Node2D, p: Vector2, r: float, _f: float) -> void:
-	n.draw_circle(p + Vector2(r * 0.4, r * 0.5), r * 0.9, Color(0.2, 0.3, 0.45, 0.22))
+func _pine(n: Node2D, p: Vector2, r: float, f: float) -> void:
+	# A conifer from above: stacked rings of needle points (many, short, so
+	# it reads as a fir and not a flower), darkest at the rim, with snow
+	# lying on the sunny upper-left side.
+	n.draw_circle(p + Vector2(r * 0.4, r * 0.5), r * 0.95, Color(0.2, 0.3, 0.45, 0.24))
+	var greens := [Color("#1c4230"), Color("#245539"), Color("#2f6a46")]
 	for k in range(3):
-		var rr := r * (1.0 - k * 0.28)
+		var rr := r * (1.0 - k * 0.27)
+		var spikes := 14 - k * 2
+		var twist := f * TAU + k * 0.4
 		var pts := PackedVector2Array()
-		for j in range(8):
-			var a := TAU * j / 8.0
-			pts.append(p + Vector2.from_angle(a) * (rr if j % 2 == 0 else rr * 0.62))
-		n.draw_colored_polygon(pts, Color("#2a5a3e").lightened(k * 0.12))
-	n.draw_circle(p, r * 0.18, Color("#f4f8fc"))
+		for j in range(spikes * 2):
+			var a := twist + TAU * j / (spikes * 2.0)
+			pts.append(p + Vector2.from_angle(a) * (rr if j % 2 == 0 else rr * 0.8))
+		n.draw_colored_polygon(pts, greens[k])
+	for k in range(3):
+		var q := p + Vector2.from_angle(PI * 1.25 + (k - 1) * 0.7) * r * (0.32 + 0.1 * k)
+		n.draw_circle(q, r * (0.2 - 0.04 * k), Color(0.95, 0.97, 1.0, 0.9))
 
 func _desert_thing(n: Node2D, p: Vector2, r: float, v: int, _f: float) -> void:
 	if v < 2:

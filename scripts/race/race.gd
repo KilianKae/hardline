@@ -77,6 +77,9 @@ func _ready() -> void:
 	_make_locals()
 	_paints_had = RaceRecords.unlocked_paints()
 	_build_world(str(setup.get("track", "greenhill")))
+	var tags := TagLayer.new()
+	tags.race = self
+	add_child(tags)
 	camera = RaceCamera.new()
 	add_child(camera)
 	camera.make_current()
@@ -869,6 +872,10 @@ func _on_spin(victim: int, by: int, kind: int) -> void:
 		var lv := local_of(who)
 		if lv != null:
 			hud.big_for(lv, "GOTCHA!", UiTheme.ACCENT_2)
+		# The one who spun hears who did it.
+		var hit_lv := local_of(car)
+		if hit_lv != null:
+			hud.big_for(hit_lv, "%s BY %s" % [what.to_upper(), who.pname.to_upper()], who.color.lightened(0.2), 2.0)
 
 func _on_out(id: int, value: int) -> void:
 	if id < 0:
@@ -987,7 +994,39 @@ func fx_explosion(pos: Vector2) -> void:
 
 # --- Per frame ---------------------------------------------------------------------------
 
+## Name tags in a pack: the lower car's tag keeps its place, a tag that
+## would overlap one already placed moves up a row (up to three), then fades.
+func _layout_tags() -> void:
+	var list: Array = []
+	for car: RaceCar in cars.values():
+		if car.visible:
+			list.append(car)
+	list.sort_custom(func(a: RaceCar, b: RaceCar) -> bool: return a.position.y > b.position.y)
+	var placed: Array[Rect2] = []
+	for car: RaceCar in list:
+		var w := 8.0 * car.tag_text().length() + 6.0
+		var lift := 0.0
+		var alpha := 1.0
+		var r := Rect2(car.position.x - w * 0.5, car.position.y - 50.0, w, 16.0)
+		for step in range(4):
+			var hit := false
+			for q: Rect2 in placed:
+				if q.intersects(r):
+					hit = true
+					break
+			if not hit:
+				break
+			if step == 3:
+				alpha = 0.3
+				break
+			lift += 16.0
+			r.position.y -= 16.0
+		car.tag_lift = lift
+		car.tag_alpha = alpha
+		placed.append(r)
+
 func _process(delta: float) -> void:
+	_layout_tags()
 	if phase in [RaceServer.Phase.WARMUP, RaceServer.Phase.COUNTDOWN, RaceServer.Phase.RESULTS, RaceServer.Phase.VOTE]:
 		phase_left = maxf(0.0, phase_left - delta)
 	elif phase == RaceServer.Phase.RACING and (mode == "trial" or phase_left > 0.0):
@@ -1061,6 +1100,18 @@ func _quit_summary() -> void:
 		rows.append("%s walls %d resets %d offroad %.1fs spins %d" % [car.pname, car.stats.walls, car.stats.resets, car.stats.offroad, car.stats.spins])
 	print("[race-driving] " + ", ".join(rows))
 	Audio.quit_game()
+
+## Name tags and the own-car chevron, above every car, bridge and tree.
+class TagLayer extends Node2D:
+	var race: Node
+	func _ready() -> void:
+		z_index = 40
+		z_as_relative = false
+	func _process(_d: float) -> void:
+		queue_redraw()
+	func _draw() -> void:
+		for car: RaceCar in race.cars.values():
+			car.draw_tag(self)
 
 ## The translucent best-lap car in Time Trial.
 class GhostCar extends Node2D:

@@ -90,6 +90,10 @@ var _slip_vis := 0.0
 var _bump_cool := 0.0
 var _slip_was := false
 var _font: Font
+## Set by the race each frame so name tags in a pack do not overlap: how
+## far this tag is lifted (px) and how strongly it shows.
+var tag_lift := 0.0
+var tag_alpha := 1.0
 
 func setup(r: Node, car_id: int, car_name: String, col: int, body_kind: int, is_bot: bool) -> RaceCar:
 	race = r
@@ -417,15 +421,33 @@ func _draw() -> void:
 		var pulse := 0.5 + 0.5 * sin(_t * 8.0)
 		draw_circle(Vector2.ZERO, 34.0, Color(0.4, 0.8, 1.0, 0.12 + 0.06 * pulse))
 		draw_arc(Vector2.ZERO, 34.0, 0, TAU, 32, Color(0.6, 0.9, 1.0, 0.7), 3.0)
-	# Name tag (others only; split screen tags every car).
-	if race != null and (local_slot < 0 or race.is_split()) and _font != null and flags & F_OUT == 0:
-		var tag := pname
-		var w := _font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
-		var at := Vector2(-w * 0.5, -36.0)
-		draw_string_outline(_font, at, tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 4, Color(0, 0, 0, 0.7))
-		draw_string(_font, at, tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, color.lightened(0.25))
-	elif local_slot >= 0 and ghost_time > 0.0:
+	# Name tags and your own car's chevron: race.gd's TagLayer, over everything.
+	if local_slot >= 0 and ghost_time > 0.0:
 		draw_arc(Vector2.ZERO, 30.0, 0, TAU * ghost_time / 1.5, 24, Color(1, 1, 1, 0.6), 3.0)
+
+## Draws this car's name tag (others; every car in split screen, its own
+## players as P1-P4) or, solo, the chevron over your own car, onto `n`
+## (the race's tag layer, above every car and tree).
+func draw_tag(n: Node2D) -> void:
+	if not visible or flags & F_OUT != 0 or _font == null or race == null:
+		return
+	var p := position + Vector2(0, -_hop * 10.0)
+	if local_slot < 0 or race.is_split():
+		var tag := tag_text()
+		var w := _font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+		var at := p + Vector2(-w * 0.5, -36.0 - tag_lift)
+		n.draw_string_outline(_font, at, tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 4, Color(0, 0, 0, 0.7 * tag_alpha))
+		n.draw_string(_font, at, tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(color.lightened(0.25), tag_alpha))
+	else:
+		# Your own car: a chevron in your colour, so you find yourself in a pack.
+		var y := p.y - 34.0
+		var tri := PackedVector2Array([Vector2(p.x - 9, y - 10), Vector2(p.x + 9, y - 10), Vector2(p.x, y)])
+		n.draw_polyline(PackedVector2Array([tri[0], tri[1], tri[2], tri[0]]), Color(0, 0, 0, 0.75), 4.0)
+		n.draw_colored_polygon(tri, color.lightened(0.35))
+
+## What this car's name tag says.
+func tag_text() -> String:
+	return "P%d" % (local_slot + 1) if local_slot >= 0 else pname
 
 func _rounded(r: Rect2, radius: float, col: Color) -> void:
 	var sb := StyleBoxFlat.new()
