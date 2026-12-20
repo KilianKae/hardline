@@ -221,3 +221,39 @@ being satisfying, fix it, and measure the result.
   hot sparks and BREACH correctly.
 - `keep_local.gd`: `track_move` shares the screen-to-track projection between the scene and
   the test.
+
+## Evidence after the fixes
+
+- **Screenshots** (windowed):
+  - The start-screen card shows the diamond.
+  - The menu picture is the diamond.
+  - 4 keeps at 0:40: Shale's plate says BREACH with 10 of 13 bricks, one hot hit from its heart.
+  - 2 keeps at 0:35: "SPARKS BURN HOT" with the subtitle under it, readable over play.
+- **Party re-test** (subagent):
+  - ESC after QUICK GAME in the host's setup only opens pause; the party stays up.
+  - With a stranger's Keepline host on the LAN, QUICK GAME still starts the party's own game
+    on the party's port, and both clients follow.
+  - The pause button reads BACK TO THE PARTY or LEAVE THE PARTY.
+  - `party_test.gd --party-games=keep,keep,keep,race --party-clients=2` passes.
+- **`keep_human_test.tscn -- --rounds=8`:** all checks pass.
+  - Casual keys beats easy bots 7/8.
+  - A novice beats easy bots 8/8.
+  - At most 1 too-late press per model and opponent.
+- **Other tests:**
+  - `keep_sim_test` passes, with a new check: a line with one brick left is a breach only once
+    sparks burn hot.
+  - `proto_test` passes.
+  - `qa_run.py proto cycle leave --ports=25414-25419` passes.
+- **Gotcha:** game flags only work after `--` (`Godot --path . -- --keep --host ...`).
+  Without it the default scene runs and never quits.
+
+## Still needs a human hand (round 2)
+
+- The human model stands in for hands but isn't hands. Play a few rounds on a real pad and keys:
+  does the 0.15 s late-catch grace ever feel like a catch you didn't mean?
+- Wards shrinking is announced but hard to see (5 % a few seconds in). A short outline flash
+  while they shrink may help; I didn't add one.
+- The party view with real mouse clicks and gamepad Start/B, windowed. The subagent's party
+  runs were headless, with keyboard events only.
+- When the host quits mid-match, clients land in Keepline's menu with "The party is over".
+  This matches race, tilt, golf and sumo.
