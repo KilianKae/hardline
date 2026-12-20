@@ -9,7 +9,7 @@ extends RefCounted
 
 ## Per skill: [mean reaction s, spread of bot means, per-card spread, miss chance, mistake chance].
 const SKILL := [
-	[0.78, 0.08, 0.16, 0.22, 0.008],  # easy
+	[0.74, 0.08, 0.15, 0.20, 0.012],  # easy
 	[0.56, 0.06, 0.11, 0.10, 0.004],  # normal
 	[0.40, 0.04, 0.07, 0.04, 0.002],  # hard
 ]
@@ -50,7 +50,7 @@ func react(up: Array, rules: int, sudden := false) -> float:
 		var think := 0.0
 		if not hit & (SlapRules.JACK | SlapRules.PAIR):
 			think = 0.06 + 0.04 * float(skill == 0)
-		return _sample() + think - (0.03 if sudden else 0.0)
+		return _sample() + think - (0.08 if sudden else 0.0)  # everyone leans in
 	var near := SlapRules.lookalike(up, rules)
 	var p := mistake * (1.0 + 4.0 * near) * (1.4 if sudden else 1.0)
 	if rng.randf() < p:

@@ -36,7 +36,8 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets")
 LOUD = {
     "slap_hit": -1.0, "slap_hit2": -1.0, "slap_hit3": -1.0, "slap_flip": -9.0, "slap_deal": -11.0,
     "slap_take": -4.0, "slap_wrong": -5.0, "slap_late": -12.0, "slap_call": -4.0, "slap_sudden": -4.0,
-    "slap_out": -6.0, "slap_win": -3.0, "slap_tick": -12.0, "slap_join": -9.0,
+    "slap_out": -6.0, "slap_win": -3.0, "slap_tick": -12.0, "slap_join": -9.0, "slap_close": -6.0,
+    "slap_near": -10.0,
 }
 
 
@@ -128,6 +129,20 @@ def slap_sfx():
     for k, m in enumerate((84, 88, 91, 96)):
         place(win, bell(hz(m), 1.2, 0.5, 0.8), 0.5 + k * 0.06, 0.4)
     s["slap_win"] = fade_tail(reverb(win, 0.55, 0.35, 0.22, tail=0.0), 0.3)
+    # The game is over and you did not win: a warm "so close" (rising, then a
+    # soft fall onto the sixth), not a sad trombone; it says "again!".
+    L = 1.6
+    close = zeros(L)
+    for k, (m, d) in enumerate(((67, 0.18), (72, 0.18), (74, 0.22), (69, 1.0))):
+        place(close, ga.brass([hz(m), hz(m - 7)], d, attack=0.01, tau=0.35, hold=0.04), k * 0.15, 0.4)
+    place(close, bell(hz(81), 0.9, 0.4, 0.7), 0.45, 0.25)
+    s["slap_close"] = fade_tail(reverb(close, 0.5, 0.35, 0.2, tail=0.0), 0.3)
+    # A near miss (your slap was in, a hair behind): a quick falling pair of ticks.
+    L = 0.35
+    near = zeros(L)
+    for k, m in enumerate((88, 83)):
+        place(near, bell(hz(m), 0.2, 0.08, 0.9), k * 0.07, 0.6)
+    s["slap_near"] = fade_tail(near, 0.08)
     s["slap_tick"] = mix_shares((nz(0.08, 5701, "bp", 3200.0, 2.0, attack=0.0002, tau=0.01), 0.6),
                                 (tone2(1800.0, 0.08, "sine", 0.001, 0.02), 0.4))
     L = 0.5

@@ -216,9 +216,12 @@ class HudCanvas extends Control:
 		var y := 30.0
 		for f: Dictionary in hud._feed:
 			var a := clampf(7.0 - float(f.t), 0.0, 1.0)
-			draw_string_outline(_bold, Vector2(size.x - 600, y), str(f.text), HORIZONTAL_ALIGNMENT_RIGHT, 580, 15, 5, Color(0, 0, 0, a * 0.7))
+			# Each line on a solid dark plate: the feed can reach over the table's rail.
+			var w := _bold.get_string_size(str(f.text), HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 20.0
+			draw_style_box(UiTheme.box(Color(0.03, 0.04, 0.06, 0.92 * a), Color(0, 0, 0, 0), 6, 0, 0),
+				Rect2(Vector2(size.x - 20 - w + 10, y - 16), Vector2(w, 22)))
 			draw_string(_bold, Vector2(size.x - 600, y), str(f.text), HORIZONTAL_ALIGNMENT_RIGHT, 580, 15, Color(f.color, a))
-			y += 22.0
+			y += 25.0
 
 	func _lobby(g: Node) -> void:
 		var ph: int = g.phase
@@ -288,7 +291,7 @@ class HudCanvas extends Control:
 		if sub != "":
 			# A dark pill keeps the line readable over hands and table text.
 			var sw := _bold.get_string_size(sub, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x + 36.0
-			draw_style_box(UiTheme.box(Color(0.03, 0.04, 0.06, 0.78 * a), Color(0, 0, 0, 0), 16, 0, 0),
+			draw_style_box(UiTheme.box(Color(0.03, 0.04, 0.06, 0.94 * a), Color(0, 0, 0, 0), 16, 0, 0),
 				Rect2(c + Vector2(-sw * 0.5, sub_y - 26), Vector2(sw, 36)))
 			draw_string_outline(_bold, c + Vector2(-600, sub_y), sub, HORIZONTAL_ALIGNMENT_CENTER, 1200, 22, 8, Color(0, 0, 0, 0.8 * a))
 			draw_string(_bold, c + Vector2(-600, sub_y), sub, HORIZONTAL_ALIGNMENT_CENTER, 1200, 22, Color(b.sub_color, a))
@@ -307,8 +310,27 @@ class HudCanvas extends Control:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.02, 0.04, 0.9 * k))
 		var rows: Array = g.results
 		var cx := size.x * 0.5
-		draw_string(_font, Vector2(0, 92), "%s WINS!" % str(rows[0][1]).to_upper(), HORIZONTAL_ALIGNMENT_CENTER, size.x, 54,
-			Color(g.color_of(int(rows[0][0])), k))
+		var win_id := int(rows[0][0])
+		var you_won: bool = g.is_you(win_id)
+		var wcol: Color = g.color_of(win_id)
+		if you_won:
+			# Your win: gold, bigger, a burst of rays behind it.
+			var pulse := 1.0 + 0.06 * sin(hud._results_t * 5.0)
+			_rays(Vector2(cx, 74), UiTheme.ACCENT_2, k)
+			var ws := int(72 * pulse * (1.0 + 0.5 * maxf(0.0, 1.0 - hud._results_t / 0.2)))
+			draw_string_outline(_font, Vector2(0, 74 + ws * 0.36), "YOU WIN!", HORIZONTAL_ALIGNMENT_CENTER, size.x, ws, 14, Color(0, 0, 0, k))
+			draw_string(_font, Vector2(0, 74 + ws * 0.36), "YOU WIN!", HORIZONTAL_ALIGNMENT_CENTER, size.x, ws, Color(UiTheme.ACCENT_2, k))
+			var r0: Array = rows[0]
+			var line := "1st of %d  ·  %d pile%s" % [rows.size(), int(r0[5]), "" if int(r0[5]) == 1 else "s"]
+			if int(r0[7]) > 0:
+				line += "  ·  best %.2f s" % (int(r0[7]) / 1000.0)
+			_plate_line(Vector2(cx, 134), line, Color(1, 1, 1, k))
+		else:
+			draw_string_outline(_font, Vector2(0, 92), "%s WINS!" % str(g.who(win_id)).to_upper(), HORIZONTAL_ALIGNMENT_CENTER, size.x, 54, 12, Color(0, 0, 0, k))
+			draw_string(_font, Vector2(0, 92), "%s WINS!" % str(g.who(win_id)).to_upper(), HORIZONTAL_ALIGNMENT_CENTER, size.x, 54, Color(wcol, k))
+			var close: String = g.close_line
+			if close != "":
+				_plate_line(Vector2(cx, 134), close, Color(UiTheme.TEXT, k))
 		# The podium: 2nd left, 1st middle, 3rd right.
 		var spots := [[1, Vector2(cx - 220, 0), 150.0], [0, Vector2(cx, 0), 210.0], [2, Vector2(cx + 220, 0), 110.0]]
 		var base := 470.0
@@ -322,7 +344,9 @@ class HudCanvas extends Control:
 			var r := Rect2(Vector2(sp[1].x - 95, base - hgt), Vector2(190, hgt))
 			draw_style_box(UiTheme.box(col.darkened(0.62), col, 8, 2, 0), r)
 			draw_string(_font, Vector2(r.position.x, base - 16), str(i + 1), HORIZONTAL_ALIGNMENT_CENTER, 190, 52, Color(col, 0.8))
-			draw_string(_font, Vector2(r.position.x - 30, r.position.y - 46), str(row[1]), HORIZONTAL_ALIGNMENT_CENTER, 250, 26, Color.WHITE)
+			var nm := "YOU" if g.is_you(int(row[0])) else str(row[1])
+			draw_string(_font, Vector2(r.position.x - 30, r.position.y - 46), nm, HORIZONTAL_ALIGNMENT_CENTER, 250, 26,
+				UiTheme.ACCENT_2 if nm == "YOU" else Color.WHITE)
 			var piles := "1 pile" if int(row[5]) == 1 else "%d piles" % int(row[5])
 			var stat := "%s · best %.2f s" % [piles, int(row[7]) / 1000.0] if int(row[7]) > 0 else piles
 			draw_string(_bold, Vector2(r.position.x - 30, r.position.y - 20), stat, HORIZONTAL_ALIGNMENT_CENTER, 250, 14, UiTheme.MUTED)
@@ -337,7 +361,7 @@ class HudCanvas extends Control:
 		y += 22.0
 		for row: Array in rows:
 			var col: Color = g.color_of(int(row[0]))
-			var cells := [_ord(int(row[3])), str(row[1]), str(row[5]), _secs(int(row[7])), _secs(int(row[8])), str(row[6]), str(row[9])]
+			var cells := [_ord(int(row[3])), "YOU" if g.is_you(int(row[0])) else str(row[1]), str(row[5]), _secs(int(row[7])), _secs(int(row[8])), str(row[6]), str(row[9])]
 			for j in range(cells.size()):
 				draw_string(_bold, Vector2(cx - 275 + xs[j], y), cells[j], HORIZONTAL_ALIGNMENT_LEFT, 170, 15,
 					col if j == 1 else (Color.WHITE if g.is_local(int(row[0])) else UiTheme.TEXT))
@@ -346,6 +370,21 @@ class HudCanvas extends Control:
 				break
 		var again := "Rematch in %d  ·  SLAP to deal now" % int(ceil(float(g.left))) if g.get("server") != null else "Rematch in %d" % int(ceil(float(g.left)))
 		draw_string(_bold, Vector2(0, size.y - 18), again, HORIZONTAL_ALIGNMENT_CENTER, size.x, 18, UiTheme.ACCENT_2)
+
+	## A line of text on a solid dark plate, centred on `c` (its baseline).
+	func _plate_line(c: Vector2, text: String, col: Color, fs := 20) -> void:
+		var w := _bold.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 36.0
+		draw_style_box(UiTheme.box(Color(0.03, 0.04, 0.06, 0.95 * col.a), Color(1, 1, 1, 0.12 * col.a), 14, 1, 0),
+			Rect2(c + Vector2(-w * 0.5, -fs - 6), Vector2(w, fs + 18)))
+		draw_string(_bold, c + Vector2(-w * 0.5, 0), text, HORIZONTAL_ALIGNMENT_CENTER, w, fs, col)
+
+	## Gold rays turning slowly behind YOU WIN.
+	func _rays(c: Vector2, col: Color, k: float) -> void:
+		var spin := hud._results_t * 0.4
+		for i in range(14):
+			var a := spin + i * TAU / 14.0
+			var pts := PackedVector2Array([c, c + Vector2(cos(a - 0.09), sin(a - 0.09)) * 420.0, c + Vector2(cos(a + 0.09), sin(a + 0.09)) * 420.0])
+			draw_colored_polygon(pts, Color(col, 0.10 * k))
 
 	func _crown(c: Vector2, col: Color) -> void:
 		var pts := PackedVector2Array([c + Vector2(-34, 20), c + Vector2(-34, -8), c + Vector2(-17, 6), c + Vector2(0, -20),

@@ -75,7 +75,7 @@ func _ready() -> void:
 	_shadow = StyleBoxFlat.new()
 	_shadow.bg_color = Color(0, 0, 0, 0.32)
 	_shadow.set_corner_radius_all(10)
-	_plate = UiTheme.box(Color(0.04, 0.05, 0.07, 0.78), Color(1, 1, 1, 0.1), 9, 1, 0)
+	_plate = UiTheme.box(Color(0.04, 0.05, 0.07, 0.92), Color(1, 1, 1, 0.1), 9, 1, 0)
 	cam = Camera2D.new()
 	cam.position = Vector2(640, 360)
 	add_child(cam)
@@ -264,9 +264,14 @@ func knocked(s: int, reason: int) -> void:
 
 func seat_text(s: int, text: String, col: Color, size := 26.0) -> void:
 	var p := seat_pos(s) + Vector2(0, -64)
-	if (seat_pos(s) - CENTER).y > RY * 0.8:
+	var dy := (seat_pos(s) - CENTER).y
+	if dy > RY * 0.8:
 		# The home seat: beside its stack, clear of the callout over the pile.
 		p = seat_pos(s) + Vector2(190, -6)
+	elif dy < -RY * 0.8:
+		# The far seat: beside its stack too (above it, the text and the
+		# incoming hand ran off the top of the screen).
+		p = seat_pos(s) + Vector2(-200, 4)
 	# Stack over a fresh one at the same seat ("WRONG!" then "-1").
 	for x: Dictionary in texts:
 		if int(x.get("seat", -1)) == s and float(x.t) < 0.6:
@@ -431,7 +436,10 @@ func _draw() -> void:
 		var p: Vector2 = (x.pos as Vector2) + Vector2(0, -40.0 * k)
 		var a := 1.0 if k < 0.6 else 1.0 - (k - 0.6) / 0.4
 		var sz := int(float(x.size) * (1.0 + 0.4 * maxf(0.0, 1.0 - k * 6.0)))
-		draw_string_outline(_font, p + Vector2(-200, 0), str(x.text), HORIZONTAL_ALIGNMENT_CENTER, 400, sz, 8, Color(0, 0, 0, a * 0.8))
+		# On a solid dark plate, so it reads over felt, cards and hands.
+		var w := _font.get_string_size(str(x.text), HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x + 26.0
+		draw_style_box(UiTheme.box(Color(0.03, 0.04, 0.06, 0.92 * a), Color(x.color, 0.55 * a), 8, 2, 0), Rect2(p + Vector2(-w * 0.5, -sz * 0.86), Vector2(w, sz * 1.14)))
+		draw_string_outline(_font, p + Vector2(-200, 0), str(x.text), HORIZONTAL_ALIGNMENT_CENTER, 400, sz, 6, Color(0, 0, 0, a))
 		draw_string(_font, p + Vector2(-200, 0), str(x.text), HORIZONTAL_ALIGNMENT_CENTER, 400, sz, Color(x.color, a))
 
 func _pile_shade(e: Dictionary) -> float:
@@ -484,9 +492,12 @@ func _draw_seat(s: int) -> void:
 		draw_circle(p, 64.0 + 4.0 * pulse, Color(col, 0.16 + 0.1 * pulse))
 		draw_arc(p, 64.0 + 4.0 * pulse, 0.0, TAU, 48, Color(col, 0.75), 3.0, true)
 		if int(game.flip) - int(game.deal_flip) < 12:
-			# Early in a game, say what the glow means.
-			draw_string_outline(_bold, p + Vector2(-40, -70), "NEXT", HORIZONTAL_ALIGNMENT_CENTER, 80, 13, 4, Color(0, 0, 0, 0.7))
-			draw_string(_bold, p + Vector2(-40, -70), "NEXT", HORIZONTAL_ALIGNMENT_CENTER, 80, 13, col.lightened(0.3))
+			# Early in a game, say what the glow means. The home seat's goes
+			# beside the ring: above it sits the take line.
+			var at := p + (Vector2(-122, 5) if (p - CENTER).y > RY * 0.8 else Vector2(-40, -70))
+			var nr := Rect2(at + Vector2(10, -14), Vector2(60, 19))
+			draw_style_box(UiTheme.box(Color(0.03, 0.04, 0.06, 0.9), Color(col, 0.8), 5, 1, 0), nr)
+			draw_string(_bold, at, "NEXT", HORIZONTAL_ALIGNMENT_CENTER, 80, 13, col.lightened(0.3))
 	if fl != 0.0:
 		var fc := col if fl > 0.0 else UiTheme.ACCENT
 		draw_circle(p, 70.0, Color(fc, absf(fl) * 0.35))
