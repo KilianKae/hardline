@@ -260,8 +260,8 @@ func _bots_picker() -> Stepper:
 	return s
 
 func _rules_text() -> String:
-	var parts := ["%d dice each" % DiceConfig.start_dice if DiceConfig.start_dice > 0 else "5 dice each (4 at a big table)", "1s wild" if DiceConfig.wild else "1s plain",
-		"SPOT ON on" if DiceConfig.exact else "no SPOT ON", "%s bots" % SKILLS[DiceConfig.skill].to_lower()]
+	var parts := ["%d dice each" % DiceConfig.start_dice if DiceConfig.start_dice > 0 else "5 dice each (4 at a big table)", "1s are wild (they count as any face)" if DiceConfig.wild else "no wild dice",
+		"SPOT ON allowed (call a bid exactly right)" if DiceConfig.exact else "no SPOT ON calls", "%s bots" % SKILLS[DiceConfig.skill].to_lower()]
 	return "  ·  ".join(parts) + ".  (CUSTOM GAME changes these.)"
 
 func _sync_rules() -> void:
@@ -321,7 +321,7 @@ func _build_custom() -> Control:
 	v.add_child(_row("Dice", _stepper(starts, start_i, func(i: int) -> void:
 		DiceConfig.start_dice = 0 if i == 0 else 6 - i
 		_sync_rules())))
-	v.add_child(_row("1s", _stepper(["1s are plain", "1s are wild"], 1 if DiceConfig.wild else 0, func(i: int) -> void: DiceConfig.wild = i == 1)))
+	v.add_child(_row("1s", _stepper(["1s are just 1s", "1s are wild"], 1 if DiceConfig.wild else 0, func(i: int) -> void: DiceConfig.wild = i == 1)))
 	v.add_child(_row("Spot on", _stepper(["SPOT ON call on", "SPOT ON call off"], 0 if DiceConfig.exact else 1, func(i: int) -> void: DiceConfig.exact = i == 0)))
 	_port_edit = LineEdit.new()
 	_port_edit.text = str(Settings.port)

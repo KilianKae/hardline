@@ -128,6 +128,19 @@ SPOT ON at full dice, other resolutions, a start-screen card, and the party flow
     - Easy bots give a newcomer a winnable table.
     - Hard stays hard; it still beats easy 73 % of the time heads-up.
 
+14. **Independent audit** (`docs/playtest/audit/bluffline.md`, run on main before this round):
+    - Your opening turn showed "Player017 opens" with your own generated name. It now shows a
+      pulsing gold YOUR TURN and "open the bidding" (in pass the pad: "YOUR TURN, NAME").
+    - The menu line "1s plain · SPOT ON on" was jargon. It now reads "no wild dice · SPOT ON
+      allowed (call a bid exactly right)", and the custom stepper says "1s are just 1s".
+    - "Bid sent…" floated over the rim when a local seat had no picker, although nothing had been
+      sent. A pass-the-pad player now sees "NAME's turn: take the pad", and the autopilot shows
+      nothing.
+    - Already fixed on this branch: the idle opening (the hint strip over the picker) and the
+      placeholder card (dice_preview.gd).
+    - Not changed: the bid panel covers your cup's dice, but the same dice show in the YOUR DICE
+      strip.
+
 ## Evidence looked at
 
 - `test-output/r7_3.png`: a 1280×720 reveal with the count running.
@@ -136,6 +149,7 @@ SPOT ON at full dice, other resolutions, a start-screen card, and the party flow
 - `test-output/r_2560x1080_4.png`: 8 seats, auto 4 dice.
 - `test-output/r_1024x768_3.png`: 4:3 with wild 1s.
 - `test-output/shake_3.png`: the new round banner.
+- `test-output/a_open_1.png`: YOUR TURN on the opening bid; `test-output/a_home_1.png`: the menu rules line.
 - `test-output/m_hotseat_1.png`: the name fields on the PASS THE PAD page.
 - `test-output/m_howto_1.png`: HOW TO PLAY.
 - `test-output/hub_*.png`: the hub card.

@@ -429,8 +429,15 @@ func _draw_bid_banner(vp: Vector2) -> void:
 	if game.bid_q <= 0:
 		if game.phase == DiceServer.Phase.BID and game.turn != 0:
 			var who := absi(game.turn)
-			_center_text(c + Vector2(0, -6), "NO BID YET", 16, Color(1, 1, 1, 0.45), _bold)
-			_center_text(c + Vector2(0, 22), "%s opens" % game.name_of(who), 22, Color(game.color_of(who), 0.95), _heavy, 3)
+			if game.my_turn() != 0:
+				# Never just "<your own generated name> opens": say it is you.
+				var pulse := 0.85 + 0.15 * sin(_t * 5.0)
+				var top := "YOUR TURN" if not game.hotseat() else "YOUR TURN, %s" % game.name_of(who).to_upper()
+				_center_text(c + Vector2(0, -2), top, 28, Color(GOLD, pulse), _heavy, 4)
+				_center_text(c + Vector2(0, 26), "open the bidding", 17, Color(1, 1, 1, 0.85), _bold, 3)
+			else:
+				_center_text(c + Vector2(0, -6), "NO BID YET", 16, Color(1, 1, 1, 0.45), _bold)
+				_center_text(c + Vector2(0, 22), "%s opens" % game.name_of(who), 22, Color(game.color_of(who), 0.95), _heavy, 3)
 		return
 	var pop := 1.0 + 0.25 * maxf(0.0, 1.0 - _bid_t * 4.0)
 	var col: Color = game.color_of(game.bidder)
@@ -511,8 +518,13 @@ func _draw_dock(vp: Vector2) -> void:
 		_draw_picker(Vector2(cx, dock_y), vp)
 	elif game.phase == DiceServer.Phase.BID and game.turn != 0 and game.reveal.is_empty():
 		var who := absi(int(game.turn))
-		var msg := "%s is thinking…" % game.name_of(who) if not game.is_local(who) else "Bid sent…"
-		_center_text(Vector2(cx, dock_y - 6), msg, 18, Color(game.color_of(who), 0.95), _bold, 4)
+		# A local seat with no picker is a pass-the-pad player still behind the
+		# curtain (or the test autopilot): nothing has been sent yet.
+		var msg := "%s is thinking…" % game.name_of(who)
+		if game.is_local(who):
+			msg = "%s's turn: take the pad" % game.name_of(who) if game.hotseat() else ""
+		if msg != "":
+			_center_text(Vector2(cx, dock_y - 6), msg, 18, Color(game.color_of(who), 0.95), _bold, 4)
 
 func _draw_picker(bottom: Vector2, vp: Vector2) -> void:
 	var w := 600.0
