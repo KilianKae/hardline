@@ -244,7 +244,7 @@ func _build_left() -> Control:
 	_cancel.visible = false
 	status_row.add_child(_cancel)
 	col.add_child(status_row)
-	var back := _nav_button("◂  BACK TO THE PARTY" if Party.active() else "◂  HARDLINE  (SHOOTER)", "", _switch_to_shooter)
+	var back := _nav_button("◂  BACK TO THE PARTY" if Party.active() else "◂  ALL GAMES", "", _switch_to_shooter)
 	back.add_theme_color_override("font_color", UiTheme.ACCENT)
 	col.add_child(back)
 	col.add_child(_nav_button("QUIT", "", func() -> void: Audio.quit_game()))
@@ -635,6 +635,6 @@ func _switch_to_shooter() -> void:
 		# Opened from the party view to change the setup: back to the party.
 		get_tree().change_scene_to_file.call_deferred(Party.START)
 		return
-	Settings.last_game = "shooter"
+	# "◂ ALL GAMES": the start screen, which focuses this game's card.
 	Settings.save()
-	get_tree().change_scene_to_file.call_deferred(SHOOTER_MENU)
+	get_tree().change_scene_to_file.call_deferred(Games.START)

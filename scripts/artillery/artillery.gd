@@ -31,7 +31,7 @@ var hud: ArcHud
 var cam: Camera2D
 ## id -> {name, color, bot, wins, seat, local}
 var roster := {}
-var seat_ids := PackedInt32Array()
+var seat_ids := PackedInt64Array()
 var local_ids: Array[int] = []
 var phase := ArcServer.Phase.WARMUP
 var phase_left := 0.0
@@ -485,7 +485,7 @@ func _on_setup(s: Dictionary) -> void:
 		roster[id] = {"name": str(row[1]), "color": int(row[2]), "bot": bool(row[3]), "wins": int(row[4]), "seat": int(row[5]), "local": bool(row[6])}
 		if not had.has(id) and not bool(row[3]) and not local_ids.has(id) and not had.is_empty():
 			hud.feed("%s joined" % str(row[1]), Player.COLORS[clampi(int(row[2]), 0, 7)])
-	seat_ids = s.get("seats", PackedInt32Array())
+	seat_ids = s.get("seats", PackedInt64Array())
 	round = int(s.get("round", round))
 	need = int(s.get("need", need))
 	match_no = int(s.get("match", match_no))

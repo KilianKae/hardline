@@ -306,13 +306,15 @@ func kicker(length: float, rise: float) -> void:
 	ramp(length, -rise)
 
 ## A platform with a spinning bar across it (and the post it turns on).
-func sweeper(length: float, w := -1.0, omega := 1.3, phase := 0.0) -> void:
+## `arm`: the bar's half length (-1: it reaches the platform's ends).
+func sweeper(length: float, w := -1.0, omega := 1.3, phase := 0.0, arm := -1.0) -> void:
 	if w > 0.0:
 		_w = w
 	var mid := _pos + _dir * (length * 0.5)
 	_slab(length, _w, SOLID, T_ALT if _alt else T_FLOOR)
 	_alt = not _alt
-	var arm := maxf(length, _w) * 0.5 - 0.3
+	if arm <= 0.0:
+		arm = maxf(length, _w) * 0.5 - 0.3
 	var from := path.size()
 	for i in range(from - int(length / STEP) - 1, from):
 		if i >= 0:
@@ -321,8 +323,9 @@ func sweeper(length: float, w := -1.0, omega := 1.3, phase := 0.0) -> void:
 	boxes.append(Box.new(mid + Vector3(0, 0.6, 0), Basis.IDENTITY, Vector3(0.4, 0.6, 0.4), SOLID, T_POST))
 	obstacles.append([Vector2(mid.x, mid.z), 0.6])
 
-## A platform with staggered posts to weave through.
-func posts(length: float, w := -1.0, rows := 3) -> void:
+## A platform with staggered posts to weave through. `inset`: how far in
+## from the edges (share of the width) the outer posts of a 3-post row stand.
+func posts(length: float, w := -1.0, rows := 3, inset := 0.12) -> void:
 	if w > 0.0:
 		_w = w
 	var a := _pos
@@ -331,7 +334,7 @@ func posts(length: float, w := -1.0, rows := 3) -> void:
 	var right := _right()
 	for r in range(rows):
 		var along := length * (r + 1.0) / (rows + 1.0)
-		var offsets: Array = [-0.25, 0.25] if r % 2 == 0 else [-0.5 + 0.12, 0.0, 0.5 - 0.12]
+		var offsets: Array = [-0.25, 0.25] if r % 2 == 0 else [-0.5 + inset, 0.0, 0.5 - inset]
 		for o: float in offsets:
 			var p := a + _dir * along + right * (o * _w)
 			boxes.append(Box.new(p + Vector3(0, 0.55, 0), basis_along(_dir), Vector3(0.35, 0.55, 0.35), SOLID, T_POST))
@@ -511,6 +514,22 @@ func grid(slot: int) -> Vector3:
 
 func floor_at(i: int) -> float:
 	return path[clampi(i, 0, path.size() - 1)].y
+
+## A short hash of everything the physics touches (boxes, sweepers, gates,
+## centre line), rounded to the millimetre: two peers with the same hash
+## race on the same course.
+func geometry_hash() -> String:
+	var parts := PackedStringArray()
+	var q := func(v: Vector3) -> String: return "%d,%d,%d" % [roundi(v.x * 1000.0), roundi(v.y * 1000.0), roundi(v.z * 1000.0)]
+	for b: Box in boxes:
+		parts.append("%s|%s|%s|%s|%s|%d" % [q.call(b.center), q.call(b.basis.x), q.call(b.basis.y), q.call(b.basis.z), q.call(b.half), b.surface])
+	for s: Sweeper in sweepers:
+		parts.append("S%s|%s|%d|%d" % [q.call(s.pivot), q.call(s.half), roundi(s.omega * 1000.0), roundi(s.phase * 1000.0)])
+	for g: Gate in checkpoints + [start, finish]:
+		parts.append("G%s|%s|%d|%d" % [q.call(g.pos), q.call(g.dir), roundi(g.width * 1000.0), g.path_i])
+	for i in range(0, path.size(), 4):
+		parts.append("P%s|%d" % [q.call(path[i]), roundi(widths[i] * 1000.0)])
+	return "|".join(parts).md5_text().substr(0, 12)
 
 ## Course summary for tests.
 func describe() -> String:

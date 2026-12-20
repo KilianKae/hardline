@@ -173,9 +173,9 @@ func back_to_party() -> void:
 func host_from_menu() -> bool:
 	if not is_host():
 		return false
-	var id := Settings.last_game
-	if Games.by_id(id).is_empty():
-		id = pick
+	# The game whose setup the host opened; not Settings.last_game, which
+	# several menus never set (it would start the previous game).
+	var id := setting_up if setting_up != "" else pick
 	if roster.size() > Games.max_players(id):
 		# The game would refuse the extra players (and they would lose the
 		# party): back to the party view instead.
@@ -199,6 +199,21 @@ func open_setup(id: String) -> void:
 	setting_up = id
 	_dirty = true
 	get_tree().change_scene_to_file.call_deferred(str(g.menu))
+
+## Net.join_* / Net.leave() from a game's menu the party host opened for its
+## setup (Quick Play finding another game nearby, JOIN, the menu's Cancel):
+## refused, so the party survives. END PARTY is on the start screen.
+func blocks_join() -> bool:
+	return _setup_guard("join")
+
+func blocks_leave() -> bool:
+	return _setup_guard("leave")
+
+func _setup_guard(what: String) -> bool:
+	if is_host() and setting_up != "":
+		print("[party] a %s from %s's menu was refused: the party host is setting it up" % [what, setting_up])
+		return true
+	return false
 
 func _go(id: String) -> void:
 	setting_up = ""
@@ -263,9 +278,9 @@ func join_lan(address: String, port: int) -> Error:
 
 ## Joins a Steam lobby (a friend's party or game) from the start screen.
 func join_steam(lobby: int, from_invite := false) -> Error:
+	_reset()
 	if Net.active():
 		Net.leave()
-	_reset()
 	notice = ""
 	_joining = true
 	if from_invite and _current_scene() != START:
@@ -279,6 +294,7 @@ func join_steam(lobby: int, from_invite := false) -> Error:
 
 ## Leaves the party (the host's leaving ends it for everyone).
 func leave() -> void:
+	setting_up = ""
 	Net.leave()
 	_reset()
 	changed.emit()

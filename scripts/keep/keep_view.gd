@@ -69,6 +69,10 @@ func _process(delta: float) -> void:
 			_trails.erase(id)
 	queue_redraw()
 
+## The seat's keep still stands (from the latest snapshot).
+func alive(seat: int) -> bool:
+	return seat < seats.size() and not (seats[seat] as Array).is_empty() and int(seats[seat][2]) & KeepServer.S_ALIVE != 0
+
 ## Bricks the spark in this row still breaks through.
 static func pierce_of(b: Array) -> int:
 	return int(b[6]) if b.size() > 6 else 0
@@ -227,7 +231,7 @@ func _draw_keep(i: int) -> void:
 				ring_i += 1
 			var sh := KeepSim.brick_shape(i, ring_i, j)
 			_sector(c, sh[0], sh[1], sh[2], sh[3], Color(1, 1, 1, 0.7 * a))
-	_draw_heart(i, col, KeepSim.breached(bricks))
+	_draw_heart(i, col, KeepSim.breached(bricks, 1 if round_time >= KeepSim.HOT_AT else 0))
 	_draw_ward(i, row, col)
 
 ## A crystal heart: a slowly turning gem with a pulsing glow; a breached
