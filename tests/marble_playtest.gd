@@ -28,6 +28,10 @@ const MODELS := [
 
 var _runs := 12
 var _verbose := false
+## --fast-lanes: the models take every shortcut plank (its risk).
+var _fast_lanes := false
+## --bot-risk=X: the chance a field bot takes each shortcut (default: by skill).
+var _bot_risk := -1.0
 var _only := ""
 var _gen := []
 var _csv := ""
@@ -68,6 +72,10 @@ func _init() -> void:
 			_sweep_l = Array(arg.substr(10).split(",")).map(func(x: String) -> float: return x.to_float())
 		elif arg == "--verbose":
 			_verbose = true
+		elif arg == "--fast-lanes":
+			_fast_lanes = true
+		elif arg.begins_with("--bot-risk="):
+			_bot_risk = arg.substr(11).to_float()
 	var rows: Array = []
 	if OS.get_cmdline_user_args().has("--plank-sweep"):
 		_plank_sweep()
@@ -141,6 +149,12 @@ static func pieces_of(d: Dictionary) -> PackedStringArray:
 func run_course(id: String) -> Dictionary:
 	var d := CourseDefs.def(id)
 	var c := CourseDefs.build(id)
+	if _fast_lanes:
+		d = d.duplicate(true)
+		for piece: Array in d.pieces:
+			if str(piece[0]) == "corner_cut":
+				piece[6] = true
+		c = CourseDefs.make(d, id)
 	return run_def(c, d, id)
 
 func run_def(c: MarbleCourse, d: Dictionary, id: String) -> Dictionary:
@@ -262,6 +276,9 @@ func _write_csv(rows: Array) -> void:
 ## One human-model marble alone on the course.
 func solo(c: MarbleCourse, m: Array, seed: int, pieces: PackedStringArray) -> Dictionary:
 	var bot := MarbleBot.new(int(m[4]), seed)
+	# A player model keeps to the centre line (with --fast-lanes, that runs
+	# over every shortcut plank); only the bot fields pick shortcuts.
+	bot.risk = 0.0
 	var st := P.MarbleState.new()
 	P.place(st, c, c.grid(seed % 8), seed % 8)
 	var delay := int(m[1])
@@ -390,7 +407,9 @@ func _field(c: MarbleCourse, count: int, skill: int, seed: int, pieces: PackedSt
 		var st := P.MarbleState.new()
 		P.place(st, c, c.grid(i), i)
 		states.append(st)
-		bots.append(MarbleBot.new(skill, seed + i))
+		var b := MarbleBot.new(skill, seed + i)
+		b.risk = _bot_risk
+		bots.append(b)
 	var finished := 0
 	var first := 0.0
 	var last := 0.0

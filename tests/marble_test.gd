@@ -60,8 +60,8 @@ func _courses() -> void:
 ## geometry: if it changes, bump CourseGen.VERSION (old clients would
 ## otherwise build a different course from the same id) and update it.
 const GOLDEN_SEED := 4242
-const GOLDEN_HASH := "c5f67a438cdb"
-const HAZARD_PIECE := {"plank": "bridge", "hops": "bridge", "sweeper": "sweeper", "posts": "posts", "ice": "ice", "jump": "gap", "narrows": "funnel", "steps": "drop"}
+const GOLDEN_HASH := "dd4e064d7ca9"
+const HAZARD_PIECE := {"plank": "bridge", "hops": "bridge", "sweeper": "sweeper", "posts": "posts", "ice": "ice", "jump": "gap", "narrows": "funnel", "steps": "drop", "cut": "corner_cut", "leap": "corner_cut"}
 
 func _generated() -> void:
 	print("[marble-test] generated courses")
@@ -146,7 +146,7 @@ func _generated() -> void:
 				stand = stand and _settles(c, c.respawn(cp, slot))
 		_check(stand, "%s: grid and respawns stand on the course" % id)
 		var field := _race(c, 1, 8, 5)
-		_check(field.finished == 8 and field.last < c.par * 2.5, "%s (%s): 8 normal bots finish inside the time limit (first %.1f, last %.1f of %.0f s, %d falls)" % [id, c.name, field.time, field.last, c.par * 2.5, field.falls])
+		_check(field.finished == 8 and field.last < c.par * 2.5, "%s (%s): 8 normal bots finish inside the time limit (%d finish, first %.1f, last %.1f of %.0f s, %d falls, progress %s)" % [id, c.name, field.finished, field.time, field.last, c.par * 2.5, field.falls, str(field.progress)])
 
 ## A marble dropped here comes to rest on the course (does not fall).
 ## Quick races follow SkillLadder: easy first, a win steps up, a pick stays.
