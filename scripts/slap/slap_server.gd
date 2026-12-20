@@ -46,9 +46,18 @@ const FIRST_FLIP := 0.7
 ## The first game at a table: this flip (1-based) is a jack, so the first
 ## slap comes within seconds of sitting down, not after a lucky run of cards.
 const FIRST_JACK_AT := 3
+## Seconds a card. Even sudden death leaves a 0.6 s player time to slap a
+## pattern before the next card buries it (0.62 s left 82% of sudden-death
+## patterns unclaimed, nobody at an easy table could keep up).
 const TEMPO_START := 1.15
-const TEMPO_END := 0.78
-const TEMPO_SUDDEN := 0.62
+const TEMPO_END := 0.92
+const TEMPO_SUDDEN := 0.85
+## Easy bots warm up: on a table's first WARM_PATTERNS patterns they are
+## this much slower and the card stays this much longer, so a newcomer who
+## sees it gets the first take (and its +N) in seconds; if they miss it, a
+## bot still takes it (it is never left lying).
+const WARM_UP := 0.35
+const WARM_PATTERNS := 2
 const TAKE_PAUSE := 1.45
 const CUT_EVERY := 20.0
 const PENALTY := 1
@@ -127,6 +136,7 @@ var host_id := 1
 var quiet := false
 var rng := RandomNumberGenerator.new()
 var bot_slaps: Array = []  # [due, id, flip]
+var _warm_left := WARM_PATTERNS  # easy tables: first patterns still to warm up on
 ## Lobby time comes from SlapConfig.lobby when >= 0.
 var lobby_override := -1.0
 var bot_skill := 3
@@ -537,10 +547,16 @@ func _flip() -> void:
 	turn = (s + 1) % seats.size()
 	next_flip = t + tempo()
 	var hot := sudden(phase)
+	var warm := match_no == 1 and _warm_left > 0 and bot_skill == 0 and int(flip_hit[flip_no]) != 0 and not hot
+	if warm:
+		_warm_left -= 1
+		next_flip += WARM_UP
 	for r: Rec in players.values():
 		if r.bot and r.seat >= 0 and not out[r.seat]:
 			var d := r.brain.react(pile_up, rules, hot)
 			if d >= 0.0:
+				if warm:
+					d += WARM_UP
 				bot_slaps.append([t + BOT_SEE + d, r.id, flip_no])
 
 func _decide() -> void:

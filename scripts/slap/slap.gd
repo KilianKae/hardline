@@ -66,6 +66,14 @@ var _hit_bits := 0
 var _hit_claimed := false
 ## Players who left during this game: their seat keeps their name and colour.
 var _gone := {}
+## One player at this screen: your slaps that were in, per flip (ms), so a
+## take you lost by a hair can say so.
+var _my_in := {}
+var _my_out_ms := -1
+var _final_behind := -1
+## The results' line about you when you did not win ("lost the final slap by
+## 40 ms", "out 12 s before the end"); empty when you won or on a couch.
+var close_line := ""
 
 func _ready() -> void:
 	SlapConfig.ensure()
@@ -173,6 +181,15 @@ func color_of(id: int) -> Color:
 
 func name_of(id: int) -> String:
 	return str(roster.get(id, _gone.get(id, {})).get("name", "?"))
+
+## True when `id` is the one player at this screen (a couch keeps names).
+func is_you(id: int) -> bool:
+	return is_local(id) and not is_split()
+
+## A name for the feed, the podium and the results: "You" for the one
+## player at this screen.
+func who(id: int) -> String:
+	return "You" if is_you(id) else name_of(id)
 
 func playing() -> bool:
 	return phase == SlapServer.Phase.PLAY or SlapServer.sudden(phase)
@@ -416,6 +433,8 @@ func _on_message(from: int, msg: Array) -> void:
 			_gone.clear()
 			_take_setup(msg[1])
 			results.clear()
+			close_line = ""
+			_reset_close()
 			for lv in locals:
 				lv.slapped_flip = -1
 			table.deal()
@@ -438,8 +457,10 @@ func _on_message(from: int, msg: Array) -> void:
 				out[s] = true
 				places[s] = int(msg[2])
 				var id := id_at(s)
-				var why: String = ["ran out of cards", "slapped with nothing left", "was cut", "left", "lost the final slap"][clampi(int(msg[3]), 0, 4)]
-				hud.feed("%s %s · %s" % [name_of(id), why, _ordinal(int(msg[2]))], color_of(id))
+				var why: String = ["ran out of cards", "slapped with nothing left", "were cut" if is_you(id) else "was cut", "left", "lost the final slap"][clampi(int(msg[3]), 0, 4)]
+				hud.feed("%s %s · %s" % [who(id), why, _ordinal(int(msg[2]))], color_of(id))
+				if is_you(id):
+					_my_out_ms = Time.get_ticks_msec()
 				table.knocked(s, int(msg[3]))
 				if playing():
 					Audio.flat("slap_out", -4.0)
@@ -451,13 +472,49 @@ func _on_message(from: int, msg: Array) -> void:
 				if roster.has(int(row[0])):
 					roster[int(row[0])].wins = int(row[9])
 			var winner := int(results[0][0]) if not results.is_empty() else 0
-			Audio.flat("slap_win" if is_local(winner) or not is_split() else "slap_win", -2.0)
+			close_line = _close_line(results, winner)
+			# Your win gets the fanfare; a loss a warm "so close" (a couch: the fanfare for its winner).
+			var lost := not is_split() and not is_local(winner) and _in_results(locals[0].id)
+			Audio.flat("slap_close" if lost else "slap_win", -2.0)
 			if not Settings.bot and not is_split():
 				for row: Array in results:
 					if int(row[0]) == locals[0].id:
 						SlapConfig.record(int(row[3]) == 1, int(row[7]))
 			_ladder(results)
 			hud.show_results()
+
+## How close you came, for the results (empty if you won, or on a couch).
+func _close_line(rows: Array, winner: int) -> String:
+	if is_split() or locals.is_empty() or is_local(winner):
+		_reset_close()
+		return ""
+	var line := ""
+	for row: Array in rows:
+		if int(row[0]) != locals[0].id:
+			continue
+		var place := int(row[3])
+		line = "You were %s of %d" % [_ordinal(place), rows.size()]
+		if _final_behind >= 0:
+			line = "You lost the final slap by %d ms" % _final_behind if _final_behind < 1000 else "You lost the final slap"
+		elif _my_out_ms >= 0:
+			var secs := int(round((Time.get_ticks_msec() - _my_out_ms) / 1000.0))
+			line += "  ·  out %s before the end" % ("%d s" % secs if secs < 90 else "%d:%02d" % [secs / 60, secs % 60]) if secs >= 1 else "  ·  out at the very end"
+		var piles := int(row[5])
+		if piles > 0:
+			line += "  ·  %d pile%s" % [piles, "" if piles == 1 else "s"]
+	_reset_close()
+	return line
+
+func _in_results(id: int) -> bool:
+	for row: Array in results:
+		if int(row[0]) == id:
+			return true
+	return false
+
+func _reset_close() -> void:
+	_my_out_ms = -1
+	_final_behind = -1
+	_my_in.clear()
 
 ## A quick game against bots ended: move the ladder once for the local
 ## player, and deal the rematch at the new level. Not with anyone else at the
@@ -535,6 +592,8 @@ func _on_slapped(s: int, k: int, result: int, ms: int) -> void:
 		table.mark_hand(s, result)
 	if result == SlapServer.Res.IN and k == _hit_flip:
 		_hit_claimed = true
+	if result == SlapServer.Res.IN and is_you(id):
+		_my_in[k] = ms
 	match result:
 		SlapServer.Res.WRONG:
 			_wrong_seen += 1
@@ -566,9 +625,18 @@ func _on_take(msg: Array) -> void:
 	var id := id_at(s)
 	var col := color_of(id)
 	if rule != 0:
-		var who := "You take" if is_local(id) and not is_split() else "%s takes" % name_of(id)
-		var sub := "%s %d  ·  in %.2f s" % [who, pile, ms / 1000.0]
-		if margin >= 0 and margin < 100:
+		var taker := "You take" if is_you(id) else "%s takes" % name_of(id)
+		var sub := "%s %d  ·  in %.2f s" % [taker, pile, ms / 1000.0]
+		var behind := -1
+		if not is_local(id) and _my_in.has(int(msg[2])):
+			behind = maxi(0, int(_my_in[int(msg[2])]) - ms)
+		if behind >= 0:
+			# Your slap was in, a hair late: the near miss is the news.
+			sub += "  ·  you: %d ms behind" % behind if behind < 1000 else "  ·  you were in, too late"
+			Audio.flat("slap_near", -6.0)
+			if phase == SlapServer.Phase.FINAL:
+				_final_behind = behind
+		elif margin >= 0 and margin < 100:
 			sub += "  ·  by %d ms!" % margin
 		if phase == SlapServer.Phase.FINAL:
 			sub += "  ·  WINS THE GAME!"
@@ -576,8 +644,9 @@ func _on_take(msg: Array) -> void:
 			SlapRules.proof(_up_at(int(msg[2])), rule))
 		Audio.flat("slap_call", -2.0)
 	else:
-		hud.big("KEPT", UiTheme.MUTED, 1.2, "Nobody could flip: %s keeps the pile" % name_of(id), col)
+		hud.big("KEPT", UiTheme.MUTED, 1.2, "Nobody could flip: %s the pile" % ("you keep" if is_you(id) else "%s keeps" % name_of(id)), col)
 	table.take(s, pile)
+	_my_in.clear()
 	up.clear()
 	down = 0
 	turn = s

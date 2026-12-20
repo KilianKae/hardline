@@ -197,3 +197,14 @@ Brief: `docs/playtest/ROUND3.md`. No message layout changed and no new message i
   the final slap and the rematch countdown.
 - **Your stack read "Player647".** When you are the only player at this screen, your plate reads
   YOU. Couch games keep the names.
+
+## Round 4 (audit 3 follow-up)
+- Easy bots and tempo (`tests/slap_first30_test.gd`, 3 easy bots, 30 seeds). Tempo now goes from 1.15 to 0.92 s a card (0.85 s in sudden death; it was 0.78/0.62). Easy bots warm up: on a table's first 2 patterns they are 0.35 s slower and the card stays 0.35 s longer. They react a little quicker overall (0.74 s), slap wrong more often, and lean in during sudden death.
+  - Unclaimed sudden-death patterns: 90% → 23% for a slow newcomer (0.78 s), and 82% → 8% for a 0.6 s player.
+  - First take: 29.6 s → 11.3 s for the newcomer, and 10.2 s → 4.9 s for the player.
+  - The first 30 s stay busy (≤1% of patterns unclaimed). Bot game lengths are 189–226 s.
+- The take line no longer covers NEXT: the home seat's NEXT sits beside the turn ring, on a plate.
+- The far seat's WRONG!/TOO LATE text sits beside its stack, so it no longer runs off the top of the screen. Every seat text is on a solid dark plate, and so are the feed lines. The take pill is now almost opaque.
+- Win moment (`tests/slap_results_look.gd [--win]`): YOU WIN! in gold with rays, a "1st of 4 · piles · best" plate and the fanfare. A loss shows "<NAME> WINS!" with a line about you ("You were 4th of 4 · out 6 s before the end · 1 pile", or "You lost the final slap by N ms") and a new generated "so close" sting (`slap_close`).
+- YOU everywhere: podium, results table, feed ("You were cut", "you keep the pile"). A take you lost by a hair says "you: N ms behind" with a small `slap_near` tick.
+- Not done yet: the near-miss line was not caught in a screenshot (needs a take where your autopilot is second); there is no themes check (Slapline has one table look).
