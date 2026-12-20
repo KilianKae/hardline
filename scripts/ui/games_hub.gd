@@ -13,7 +13,7 @@ extends Control
 const CFG := "user://start.cfg"
 const PANEL_W := 360.0
 const CARD_MIN_W := 252.0
-const CARD_H := 236.0
+const CARD_H := 252.0
 const PIC_H := 88.0
 const GAP := 14
 const SteamTransport = preload("res://scripts/net/transport_steam.gd")
@@ -56,11 +56,24 @@ var _friends: PanelContainer
 var _friends_list: VBoxContainer
 var _friends_note: Label
 var _friends_close: Button
+var _friends_overlay: Button
+var _friends_sig := ""
 var _join_sig := ""
+## The card to focus: the game whose menu or scene we just came back from,
+## else the one pressed last (start.cfg); a pressed card replaces it.
+var _last_id := ""
+## The first start screen of a launch focuses the game played last, not
+## main.tscn's (the boot scene).
+static var _opened_before := false
 
 func _ready() -> void:
 	theme = UiTheme.get_theme()
 	_party = Party.get_party()
+	if _opened_before:
+		_last_id = _came_back_from()
+	_opened_before = true
+	if _last_id != "":
+		_remember(_last_id)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	Audio.play_music("menu_loop")
 	_build()
@@ -120,6 +133,8 @@ func _build() -> void:
 	_name_edit.text = Settings.player_name
 	_name_edit.max_length = 16
 	_name_edit.custom_minimum_size = Vector2(180, 40)
+	# Click to rename: arrows / pad never land in a text box they can't type in.
+	_name_edit.focus_mode = Control.FOCUS_CLICK
 	_name_edit.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_name_edit.text_submitted.connect(func(_t2: String) -> void:
 		_commit_name()
@@ -219,7 +234,7 @@ func _card(g: Dictionary) -> Button:
 	row.add_child(who)
 	var blurb := UiTheme.label(str(g.blurb), 14, UiTheme.TEXT)
 	blurb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	blurb.max_lines_visible = 2
+	blurb.max_lines_visible = 3
 	blurb.custom_minimum_size.y = 40
 	v.add_child(blurb)
 	var win := str(g.get("win", ""))
@@ -445,8 +460,8 @@ func _build_friends() -> void:
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 10)
 	v.add_child(h)
-	var overlay := UiTheme.button("Steam overlay…", func() -> void: _party.invite_steam(), 200)
-	h.add_child(overlay)
+	_friends_overlay = UiTheme.button("Steam overlay…", func() -> void: _party.invite_steam(), 200)
+	h.add_child(_friends_overlay)
 	_friends_close = UiTheme.button("Close", _toggle_friends, 120)
 	h.add_child(_friends_close)
 
@@ -503,6 +518,14 @@ func _host(steam: bool) -> void:
 
 func _invite() -> void:
 	_commit_name()
+	if Net.steam_available() and not SteamTransport.overlay_enabled() and not (_party.in_party() and not Net.is_steam()):
+		# No overlay (started outside Steam, some Macs): invite from our own list.
+		if not _party.in_party():
+			_host(true)
+		if not _friends.visible:
+			_toggle_friends()
+		_sync_party()
+		return
 	if not _party.invite_steam():
 		_party.notice = "Steam is not running: friends on your network join from their PARTY panel." \
 			if not Net.steam_available() else "This party is on LAN: friends join it from their PARTY panel."
@@ -546,6 +569,7 @@ func _commit_name() -> void:
 func _toggle_friends() -> void:
 	_friends.visible = not _friends.visible
 	if _friends.visible:
+		_friends_sig = ""
 		_sync_friends()
 		var first := _first_button(_friends_list)
 		(first if first != null else _friends_close).grab_focus()
@@ -554,7 +578,16 @@ func _toggle_friends() -> void:
 
 ## The card opened last comes back focused (never read or written in
 ## automated runs, like Settings: reproducible).
+## The Games id whose menu or game scene was open before this screen.
+func _came_back_from() -> String:
+	var path := _party.came_from(Games.START)
+	for g: Dictionary in Games.LIST:
+		if path != "" and (str(g.menu) == path or str(g.get("scene", "")) == path):
+			return str(g.id)
+	return ""
+
 func _remember(id: String) -> void:
+	_last_id = id
 	if Settings.automated():
 		return
 	var cfg := ConfigFile.new()
@@ -566,7 +599,7 @@ func _focus_last() -> void:
 	var cfg := ConfigFile.new()
 	if not Settings.automated():
 		cfg.load(CFG)
-	var id := str(cfg.get_value("start", "last", Settings.last_game))
+	var id := _last_id if _last_id != "" else str(cfg.get_value("start", "last", Settings.last_game))
 	if _party.in_party() and _party.pick != "":
 		id = _party.pick
 	var b: Button = _cards.get(id, {}).get("button") if _cards.has(id) else (_buttons[0] if not _buttons.is_empty() else null)
@@ -788,11 +821,21 @@ func _sync_join() -> void:
 	if had_focus:
 		_first_button(_join_list).grab_focus.call_deferred()
 
+## Rebuilt only when the list changes (it is polled every second), keeping
+## pad focus on the same friend's button.
 func _sync_friends() -> void:
-	for c in _friends_list.get_children():
-		c.queue_free()
 	var friends := SteamTransport.online_friends()
 	var in_steam_party := _party.in_party() and Net.is_steam()
+	var sig := "%s|%s|%s" % [in_steam_party, _party.in_party(), friends]
+	if sig == _friends_sig:
+		return
+	_friends_sig = sig
+	_friends_overlay.visible = SteamTransport.overlay_enabled()
+	var focused := get_viewport().gui_get_focus_owner()
+	var keep := str(focused.get_meta("friend")) if focused != null and focused.has_meta("friend") else ""
+	for c in _friends_list.get_children():
+		_friends_list.remove_child(c)
+		c.queue_free()
 	_friends_note.text = "Invite sends a Steam invite: they land in this party." if in_steam_party \
 		else "Join a friend's party, or invite: that starts your Steam party first."
 	if friends.is_empty():
@@ -809,12 +852,24 @@ func _sync_friends() -> void:
 		var fid := int(f.id)
 		if int(f.lobby) != 0 and not _party.in_party():
 			var lobby := int(f.lobby)
-			row.add_child(UiTheme.button("JOIN", func() -> void:
+			var join := UiTheme.button("JOIN", func() -> void:
 				_toggle_friends()
-				_party.join_steam(lobby), 90))
+				_party.join_steam(lobby), 90)
+			join.set_meta("friend", "%d:join" % fid)
+			row.add_child(join)
 		var inv := UiTheme.button("INVITE", func() -> void: _invite_one(fid, str(f.name)), 100)
+		inv.set_meta("friend", "%d:invite" % fid)
 		row.add_child(inv)
 		_friends_list.add_child(row)
+	if keep != "" or focused == null or not focused.is_inside_tree():
+		var again: Control = null
+		for row in _friends_list.get_children():
+			for b in row.get_children():
+				if b.has_meta("friend") and str(b.get_meta("friend")) == keep:
+					again = b
+		if again == null:
+			again = _first_button(_friends_list)
+		(again if again != null else _friends_close).grab_focus()
 
 func _invite_one(fid: int, fname: String) -> void:
 	if not (_party.in_party() and Net.is_steam()):
@@ -823,10 +878,19 @@ func _invite_one(fid: int, fname: String) -> void:
 			_sync_party()
 			return
 		_host(true)
-	_party.notice = ("Invited %s." % fname) if _party.invite_friend(fid) else "Inviting %s once the lobby is up…" % fname
+		if not (_party.in_party() and Net.is_steam()):
+			_sync_party()
+			return
 	if Net.steam_lobby() == 0:
-		# The lobby comes a moment later: invite then.
-		Net.steam_lobby_ready.connect(func(_l: int) -> void: _party.invite_friend(fid), CONNECT_ONE_SHOT)
+		# The lobby comes a moment later: invite then, if it is still this
+		# party's lobby (not one hosted later after this one failed).
+		_party.notice = "Inviting %s once the lobby is up…" % fname
+		var t: Object = Net.transport
+		Net.steam_lobby_ready.connect(func(_l: int) -> void:
+			if Net.transport == t:
+				_party.invite_friend(fid), CONNECT_ONE_SHOT)
+	else:
+		_party.notice = ("Invited %s." % fname) if _party.invite_friend(fid) else "Steam did not send the invite to %s." % fname
 	_sync_party()
 
 ## A rebuilt member list or a hidden button must not strand pad focus.

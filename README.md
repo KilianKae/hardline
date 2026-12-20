@@ -114,9 +114,10 @@ for every entry of `Games.LIST` (`scripts/app/games.gd`), Hardline first, each w
 vignette drawn from code (`scripts/ui/game_preview.gd`; a game without its own gets a generated one
 in its colour), what you do, how to win and the player count, beside the **PARTY** panel. The grid
 takes as many columns as fit and scrolls; mouse, keyboard and pad (arrows / stick, Enter / A,
-X ready or start, Y friends, Esc / B twice to quit or leave). The card opened last comes back
-focused. Alone, a card opens that game's own menu, whose "back" (to `main.tscn`) lands here again;
-the HARDLINE card opens the shooter's menu (below), whose **◂ ALL GAMES** comes back. Launch flags
+X ready or start, Y friends, Esc / B twice to quit or leave). Coming back from a game or its
+menu focuses that game's card (at launch, the card opened last). Alone, a card opens that game's
+own menu, whose **◂ ALL GAMES** comes back here; the HARDLINE card opens the shooter's menu
+(below), which has the same button. Launch flags
 (`--race`, `--tilt`, ...) and automated runs still open a game's menu or the shooter menu directly.
 
 **The party** (`scripts/net/party.gd`, a child node of the `Net` autoload: `Party.get_party()`):
@@ -133,6 +134,8 @@ the HARDLINE card opens the shooter's menu (below), whose **◂ ALL GAMES** come
   pressing a card suggests it, X toggles ready. The host's press picks the game (press again, X or
   START to play); START is refused when the game seats fewer than the party (`players` upper
   bound). CHANGE SETUP opens the pick's own menu; its host button then starts it for the party.
+  While the host is in that menu, `Net.leave()` and `Net.join_*` are refused (the menu's Cancel,
+  JOIN, or Quick Play finding another game would end the party): END PARTY is on the start screen.
 - **Moving the party.** The host's machine runs one authority at a time. In the party view
   `Party` answers every HELLO with a WELCOME whose state has `game: "party"`. To start a game the
   host broadcasts `P_GO <game>` and calls `Net.regroup()`: every peer goes back to "awaiting
@@ -164,9 +167,12 @@ one line. `scripts/app/games.gd` documents the registry fields (`win`, `preview`
 optional) and the hook for new games.
 
 Tested headless: `tests/party_test.gd` runs a LAN party of a host and spawned client processes
-through every game (one started from its own menu, a late joiner who follows into a running game,
-a member leaving mid-game), and `tests/start_screen_test.gd` drives the start screen with arrow
-keys and Enter only. Real Steam invites need two Steam accounts and are untested here.
+through every game (one started from its own menu, or all of them with `--party-setup-all`, a late
+joiner who follows into a running game, a member leaving mid-game), and `tests/start_screen_test.gd`
+walks the start screen's focus graph with arrow keys and Enter only (every card and the party panel
+reachable). Real Steam invites need two Steam accounts and are untested here; under app 480 a
+friend who does not have the game running is started as Spacewar, so invites and "Join game" only
+reach players who already run Hardline until it has its own app id.
 
 ## Menus and Quick Play
 
@@ -296,6 +302,12 @@ friendly fire, spawns, pickups and respawn time); every peer mirrors them in `Mo
 | **Gun Game** (`gun`) | a kill with the last gun (19 tiers) | three laps of SMG → burst → shotgun → rifle → launcher → pistol, then the rocket launcher (`ModeGun.LAP`, `LAPS`; guns this build lacks are skipped); you hold only your tier's gun, endless reserve; every kill is a tier up (LEVEL UP), a suicide a tier down; floor guns are off, fog is off, 2 s respawns; the HUD shows your tier in stars and the leader's |
 | **King of the Hill** (`koth`) | 30 points or most at 5:00 | one of the map's zones is live; alone inside it you score a point a second, with company it is contested and nobody scores; it moves every 45 s, the next one blinks 10 s ahead; 2 s respawns; the live zone shows through the fog, with an arrow at the screen edge when it is off screen |
 
+**Overtime (all modes).** When the clock runs out with the top score shared (two players, or the
+two teams, above zero), the match plays on for 30 s of sudden death: "OVERTIME" is called out, the
+goal line turns gold ("Next frag wins", "Next hill point wins", ...), and the first score that
+breaks the tie ends the match. Still tied after that: most frags, then fewest deaths, win (Team
+Deathmatch: a draw).
+
 **Kill events (all modes).** The host tags every kill (`KILL_EVENT`) and every peer shows the same
 callouts: FIRST BLOOD, REVENGE (killing whoever last killed you), kill streaks (ON FIRE 3, RAMPAGE
 5, UNSTOPPABLE 8, LEGENDARY 12), and **bounties**: three kills without dying puts a flaming bounty
@@ -330,7 +342,8 @@ scales with the window (`canvas_items` stretch, `expand` aspect): 1.5x at 1920x1
   (red when low, flashing when empty) and the reserve, a reload bar, the seven weapon slots with
   their keys (ghosted until you carry the gun), the dash meter and your grenades. Gun icons are
   light silhouettes of the pickup sprites (`assets/shaders/hud_icon.gdshader`).
-- **Death card**: who fragged you (in their colour), with what, and a respawn bar.
+- **Death card**: who fragged you (in their colour), with what, how much health and armor they had
+  left ("SO CLOSE" in red at 25 or less), and a respawn bar.
 - **Scoreboard** (Tab): the mode, map and time left, players by score (by team in TDM), your row
   highlighted. **Pause** (Esc): resume, HOW TO PLAY, Steam invite, music/effects/shake sliders,
   leave. The match keeps running behind it.
@@ -629,8 +642,9 @@ $GODOT --path . -s res://tests/arsenal_showcase.gd -- --map=reactor --port=24753
   --screenshot=test-output/showcase.png --screenshot-times=5,7 --quit-after=13
 $GODOT --path . -s res://tests/arsenal_showcase.gd -- --perf --map=arena --port=24753 --bots=7 --bot
 # The party (tests keep to ports 25410-25459): a LAN host and spawned clients through every game
-# (--party-games=race,tilt --party-clients=3 --party-play=5 to narrow it), and the start screen
-# by keyboard only (exit code 1 on failure)
+# (--party-games=race,tilt --party-clients=3 --party-play=5 to narrow it, --party-setup-all to
+# start each from its own menu), and the start screen by keyboard only (exit code 1 on failure;
+# windowed with --start-shots=<prefix> it saves four screenshots of a pad walk)
 $GODOT --headless --path . -s res://tests/party_test.gd -- --port=25410 --discovery-port=25419
 $GODOT --headless --path . -s res://tests/start_screen_test.gd -- --port=25450 --discovery-port=25459
 # A party to look at: a windowed host with three headless members (or --party-role=demo-client
@@ -675,7 +689,7 @@ match ends, results, maps and phases. Logs go to `test-output/qa_<suite>/`; exit
 failure. Suite notes and options are at the top of the script.
 
 ```sh
-python3 tests/qa_run.py proto leave fuzz cycle   # quick: ~3 minutes
+python3 tests/qa_run.py proto leave overtime fuzz cycle   # quick: ~4 minutes
 python3 tests/qa_run.py full phases export       # joins/leaves in every phase, 9th player, exported build
 python3 tests/qa_run.py modes net --jobs=4       # every mode x map, 2 cycles; 3 clients at 150 / 250 ms
 python3 tests/qa_run.py soak --soak-minutes=12   # memory and node counts across map changes
@@ -684,6 +698,7 @@ python3 tests/qa_run.py soak --soak-minutes=12   # memory and node counts across
 | Suite | What it checks |
 |---|---|
 | `proto` | `tests/proto_test.gd`: every honest client message passes the host's byte-layout check (`Proto.client_layout`) and `Proto.valid`; objects, dictionaries, typed arrays, truncations, byte flips and broken UTF-8 are dropped before the decoder; NaN/INF anywhere fails |
+| `overtime` | `tests/overtime_test.gd` in every mode: a tie at the top when time runs out plays on, the first score ends it, a tie through the overtime ends at its end, a clear leader gets none |
 | `leave` | `tests/leave_test.gd`: a bot holding the rocket launcher, a power-up, a bounty and the hill leaves; the host forgets it everywhere, the power weapon countdown restarts, a bot takes the seat (often the same id) without inheriting anything; a voter leaves mid-vote and the vote still closes |
 | `fuzz` | `tests/net_fuzz_test.gd`: a raw ENet client sends junk, schema-breaking shapes, host-only kinds, look/emote/vote/hit floods and forged gameplay; it must stay connected and keep getting snapshots, the host log stays clean |
 | `cycle` | `tests/session_cycle_test.gd`: host, leave to the menu (playing, slow motion, results, countdown), host again, five times in one process: autoload state, signal connections, music, time scale, no orphan nodes, menu node counts flat after the first match |
@@ -946,13 +961,14 @@ the round, and a match is best of 3 or 5 rounds. It is reached from Hardline's m
   the spark leaves as a **power shot**: 18 % faster, and it breaks through the first brick it
   meets. The catch needs 3 s to recharge (CATCH READY on your name plate).
 - **Who is hurt:** each name plate has a bar with one segment per brick left. A keep with a
-  straight path open to its heart is **breached**: its plate flashes BREACH and its heart pulses
-  red.
+  straight path open to its heart is **breached** (once sparks burn hot, a single brick left on
+  a line to the heart is enough, since a hot spark smashes through it): its plate flashes BREACH
+  and its heart pulses red.
 - **Power-ups (optional):** an orb drifts in near the middle. The last ward to touch the spark
   that flies through it gets **WIDE WARD** (55 % longer for 10 s) or **MEND** (4 bricks back).
 - **No stalling, decided by play:** sparks speed up all round (up to 1.85x). A second spark joins
-  at 0:12 and a third at 0:28. From 0:35 they **burn hot**: a spark that slips past a ward breaks
-  through a brick (two lost per miss). With three or four keeps a fourth spark joins at 0:48;
+  at 0:05 (one spark alone is dull) and a third at 0:20. From 0:35 they **burn hot**: a spark that slips past a ward breaks
+  through a brick (two lost per miss). With three or four keeps a fourth spark joins at 0:40;
   from 1:05 the wards shrink, and only from 1:40 do the keeps crumble a brick at a time (a
   backstop: it settles 6-20 % of normal-bot rounds). Normal-bot rounds last 70-90 s.
 - **Loop:** warm-up (wards already move, friends drop in, the host presses Enter to start), the
@@ -1007,6 +1023,7 @@ Tests:
 ```sh
 $GODOT --headless --path . -s res://tests/keep_sim_test.gd    # geometry, no tunnelling, one-way wards, catch (and late catch), pierce, breach, remote grace, power-ups, 90 bot rounds; exit 1 on failure
 $GODOT --headless --path . -s res://tests/keep_balance.gd -- --rounds=30   # balance report: round lengths, crumble share, power-ups, seat wins, lag
+$GODOT --headless --path . res://tests/keep_human_test.tscn -- --rounds=8   # model people on real key/pad events vs easy/normal/hard bots: win rates, blocks, catch timing; exit 1 if a casual player can't beat easy bots
 $GODOT --headless --path . -- --keep --host --bot --port=24791 --quit-after=70 &
 $GODOT --headless --path . -- --keep --join=127.0.0.1 --bot --port=24791 --quit-after=60
 $GODOT --path . -- --keep --host --bot --couch=keys_a,keys_b,pad:0 --screenshot=test-output/k.png --screenshot-times=12
@@ -1137,12 +1154,21 @@ time.
 - **Rolling:** you push your marble with the stick or keys, and it keeps its momentum like a
   heavy ball on a trackball. Pushing against the roll brakes. In the air you only steer a little.
   "Up" is always up the screen: the camera's yaw never turns.
-- **Courses:** 4 short tilted tracks high above the ground, with ramps, banked chutes, funnels,
-  narrow planks, drops and jumps over gaps. None of the edges have rails. Meadow Steps is the easy
-  warm-up. Copper Works has spinning sweeper arms and a forest of posts. On Glacier Run's ice,
-  pushing barely steers. Dusk Spires has planks over the void, a sweeper and ice at the end. Each
-  course has 3 or 4 checkpoint arches, placed just before the planks and sweepers, and a
-  chequered finish.
+- **Courses:** short tilted tracks high above the ground, with ramps, banked chutes, funnels,
+  narrow planks, drops and jumps over gaps. None of the edges have rails. By default every race
+  is a **fresh course** from a seeded generator (`scripts/marble/course_gen.gd`). It picks one of
+  six themes, each with its own palette, names and favourite hazards: meadow terraces (gentle,
+  narrows and staircases), copper machinery (sweepers, post forests), glacier ice (ice sheets and
+  jumps), dusk spires (planks), canyon (jumps and staircases) and lagoon boardwalks (planks and
+  posts). A course gets 3 or 4 hazards between easy ramps, chutes and corners, and the countdown
+  names them ("Two planks, a sweeper and an ice sheet."). There is a checkpoint arch on a wide
+  flat just before every hazard. Hazard sizes are capped by measurement with the human models
+  (see [docs/playtest/dropline.md](docs/playtest/dropline.md)): planks 2.8-3.2 m wide and at most
+  7-8.5 m long, sweeper arms that stop 1.5 m short of the edges, post forests with lanes of
+  1.4 m or more. The four hand-made **classic** courses stay as a menu pick (**Tracks: Classic
+  four**). Meadow Steps is the easy warm-up. Copper Works has spinning sweeper arms and a forest
+  of posts. On Glacier Run's ice, pushing barely steers. Dusk Spires has planks over the void, a
+  sweeper and ice at the end. Every course ends at a chequered finish.
 - **Falling:** roll off an edge and you respawn at your last checkpoint about a second later. You
   blink for a moment after a respawn and can't be knocked.
 - **Knocks:** marbles collide with real momentum transfer, so a fast marble sends a slow one
@@ -1151,7 +1177,8 @@ time.
 - **Match:** 3 or 4 courses, a warm-up where friends drop in, a 3-2-1 countdown, a 14 s grace
   timer after the winner, then results. Points (10-8-6-5-4-3-2-1, half for a DNF) carry across the
   courses, and the grid for each course is reversed by points. The menu keeps your best time on
-  each course and your match wins (`user://dropline_records.cfg`).
+  each classic course and your match wins (`user://dropline_records.cfg`). A new match brings
+  new fresh courses.
 - **Bots** fill every empty seat by default, or pick 0-7, at three skills. They read the course
   ahead, slow down for planks, ice and bends, carry speed into jumps, steer round posts, time
   their run past the sweeper arms (they play each choice ahead with the physics) and shoulder
@@ -1173,6 +1200,11 @@ correction into the drawing. Other marbles are dead-reckoned to the present mome
 predicted marble knocks one of them, the client kicks it right away (and sparks the knock) until a
 snapshot that includes the knock arrives, so a rival you hit flies at once. Couch guests
 are host-owned ids, like Skidline's. Messages 140-158 are in `scripts/net/proto.gd` (PROTOCOL 15).
+A fresh course travels as its id (`g1.48213`: generator version 1, seed 48213) in MB_SETUP's
+dictionary, which also carries `gen` (the version) and `geo`, the host's geometry hash. The client
+builds the course from the id and logs `[marble] course ... geometry <hash>, host <hash>:
+match`. A mismatch (a different generator build) puts a warning in the feed. The message layout
+is unchanged: it is still one dictionary.
 A WELCOME with game `marble` routes a joining peer to the marble scene, and LAN beacons say
 `marble` so each menu lists only its own games.
 
@@ -1184,6 +1216,8 @@ Tests (keep to ports 24880-24889):
 ```sh
 $GODOT --headless --path . -s res://tests/marble_test.gd                     # courses, physics, knocks, prediction, bot races; exit 1 on failure
 $GODOT --headless --path . -s res://tests/marble_playtest.gd                 # human-model playtest: falls per piece, times, bot-field stalls (-- --course=dusk --runs=20)
+$GODOT --headless --path . -s res://tests/marble_playtest.gd -- --gen=0..199 --runs=3 --csv=test-output/gen.csv   # generated courses: falls per feature, targets met
+$GODOT --headless --path . -s res://tests/marble_playtest.gd -- --plank-sweep  # plank length x width x approach: falls per model (sets CourseGen's plank caps)
 $GODOT --headless --path . -- --marble --host --bot --marble-bots=7 --port=24880 --quit-after=60
 $GODOT --headless --path . -- --marble --host --bot --marble-bots=5 --port=24881 --quit-after=60 &
 $GODOT --headless --path . -- --marble --join=127.0.0.1 --bot --port=24881 --net-sim=120,20,2 --quit-after=54
@@ -1192,8 +1226,9 @@ $GODOT --path . --resolution 1600x900 -- --marble --host --bot --couch=keys_a,ke
 $GODOT --path . --resolution 1600x900 -- --marble --menu-page=home|join|couch|marble|howto --screenshot=test-output/mbm.png --screenshot-times=3
 ```
 
-Marble switches: `--marble` (open Dropline), `--course=meadow|copper|glacier|dusk` (the first
-course), `--marble-courses=3|4`, `--marble-bots=<-1..7>` (-1 fills every seat; automated runs have
+Marble switches: `--marble` (open Dropline), `--course=meadow|copper|glacier|dusk|g1.<seed>`
+(the first course; a classic name means a classic match), `--marble-tracks=fresh|classic`,
+`--marble-seed=<n>` (the match's first generated seed), `--marble-courses=3|4`, `--marble-bots=<-1..7>` (-1 fills every seat; automated runs have
 none unless asked), `--pattern=<0..3>`, `--warmup=<sec>`. Combine them with `--host`, `--join`,
 `--bot`, `--port`, `--bot-skill`, `--couch`, `--net-sim` and `--screenshot` as for Hardline.
 `--quit-after` prints `[marble-summary]` (snapshots, corrections, average and worst prediction
@@ -1378,22 +1413,30 @@ LAN, direct IP or a Steam lobby. Open it from Hardline's main menu (**BLUFFLINE*
 QUICK GAME, CUSTOM GAME, PASS THE PAD, JOIN GAME, HOW TO PLAY and **◂ HARDLINE** to go back.
 
 - **Rules** (the traditional public-domain ones, in `dice_rules.gd`): everyone shakes 5 dice under
-  a leather cup and peeks at their own. In turn, players bid on how many dice on the *whole table*
+  a leather cup and peeks at their own (4 each at a table of 7-8, see below). In turn, players bid on how many dice on the *whole table*
   show a face ("four 5s"). Each bid must be more dice, or the same number on a higher face. Instead
   of raising you can call **LIAR**. The cups lift and the dice are counted one by one. If there are
   at least as many as bid, the caller loses a die; otherwise the bidder does. A player with no
   dice left is out, and the last cup with dice under it wins the match. The loser of a challenge
   opens the next round.
 - **Options:** **SPOT ON** (on by default) lets you call that the bid is exactly right. If it is,
-  you win a die back (up to the starting count); if not, you lose one. **1s wild** (off by
-  default) counts 1s as every face, and nobody may bid on 1s. You can also start with 2-5 dice for
-  shorter matches.
+  you win a die back; if you are already at full dice, the bidder pays a die instead, so a right
+  call always costs someone. If it is off by any number, you lose a die. **1s wild** (off by
+  default) counts 1s as every face, and nobody may bid on 1s. **Dice each:** auto (the default:
+  5, or 4 at a table of 7-8), or 5, 4, 3 or 2 for shorter matches.
+- **Reading the table:** the bid in the middle always spells itself out ("at least 3 fives under
+  ALL the cups", the dice in play, and a blue "1s WILD" pill when they are). A line over the
+  picker says what raising, LIAR and SPOT ON mean; on the opening bid it says how to guess. The
+  verdict says who called what and why someone pays ("Hettie called LIAR and was wrong: loses a
+  die", "only 2 fives on the table, the bid was 4"). HOW TO PLAY covers SPOT ON, wild 1s and a
+  rule of thumb (one die in six shows any face).
 - **Table:** cups shake and slam in turn. Your own dice tumble onto the felt, then your cup tips
   back so you can see them. Bots wobble their cups while they think. At the reveal, the cups are
   laid on their side, and the count runs from the bidder around the table: real faces first, then
   wilds, slower near the bid. The last die before the bid gets a pause. Then comes the verdict
   (THE BID HOLDS / CAUGHT BLUFFING / SPOT ON!). The losing die flies off the table, a won die drops
-  in, and a player who is out has their cup toppled. Each seat's plate shows its name, how many
+  in, and a player who is out has their cup knocked over on its side (mouth away from the camera,
+its colour band dark). Each seat's plate shows its name, how many
   dice are left, a ★ per match won, its last bid and its turn clock. The left panel holds the
   round's bid history, and quick emotes appear as bubbles over the cups.
 - **Bid picker:** it opens on the smallest legal raise on the face you hold most of. Change the
@@ -1407,11 +1450,16 @@ QUICK GAME, CUSTOM GAME, PASS THE PAD, JOIN GAME, HOW TO PLAY and **◂ HARDLINE
   hard beats easy about 73% of the time and normal beats easy about 68%.
 - **Pass the pad:** 2-6 players share one screen and controller. When it is your turn the screen
   goes dark ("hand the pad to X"); press A to peek, then bid. Your dice hide again when the turn
-  passes. Bots and network friends can fill the other seats.
+  passes. Each player types a name on the PASS THE PAD page (kept in `user://dice.cfg`; blank
+  ones are "Player 2" and so on). Bots and network friends can fill the other seats; in a party
+  the menu refuses a pass-the-pad count that would push the table past 8.
 - **Arcade pacing:** a 10 s warm-up (2 s solo) where friends sit down, about 2.4 s of shaking, a
   40 s turn clock (8 s once a player has timed out and been marked away; an easy-bot move is played
   for them), the reveal, a 14 s podium, and a quick rematch. When every human is out, the bots
-  finish the match at 2.5× speed.
+  finish the match at 2.5× speed. A round takes about 22 s with a person thinking ~6 s a move.
+  Measured (real minutes at the table, with the `--dice-think=6` autopilot): QUICK GAME, which is
+  you plus 5 bots, 11-12 min; 8 players with auto dice 10-12 min (14 min with 5 dice each); 4
+  players about 6 min. A quicker player who is knocked out early sees 8-9 min.
 
 **Controls:** ←/→ (A/D) change the face, ↑/↓ (W/S) the count, Enter/Space bid, L or C calls LIAR, E or
 X calls SPOT ON, 1-6 send emotes, Esc pauses. On a pad: the D-pad or left stick moves the picker, A
@@ -1424,10 +1472,16 @@ die and sends each player only their own dice (D_ROLL), per recipient. Everyone 
 counts until D_REVEAL lifts the cups for all. Every client checks the states it receives for
 leaks. Bids and calls are numbered by round, and the host refuses any that are late, out of turn
 or not a raise. A joiner takes a bot's seat, dice and all, even mid-round, or else waits as a
-spectator until the next match. A player who leaves mid-round has the round re-rolled. Bots and
+spectator until the next match; during the podium a joiner watches and sits down for the
+rematch. A network player who leaves mid-match hands their seat, dice and all, to a new bot, so the
+round goes on; one who leaves the warm-up gets their seat refilled by one bot. In a party, the
+menu's QUICK GAME starts Bluffline for the whole party and Cancel never ends the party. Bots and
 pass-the-pad guests are host-owned ids. Messages 220-237 are in `scripts/net/proto.gd` (PROTOCOL
-14). A WELCOME with game `dice` routes a joining peer to the Bluffline scene. The LAN beacon
+15; no layout changed in round 2). A WELCOME with game `dice` routes a joining peer to the Bluffline scene. The LAN beacon
 advertises `dice`. Options are kept in `user://dice.cfg`.
+
+The start-screen card is `scripts/dice/dice_preview.gd`: three cups shake, a bid, LIAR!, the cups lift
+and the matching dice glow (any game entry can name a `preview` script; `game_preview.gd` loads it).
 
 Sounds and music come from `python3 tools/gen_dice_audio.py` (`assets/sfx/dice_*.wav`,
 `assets/music/dice_loop.wav`, `assets/music/dice_menu_loop.wav`). The die meshes, pip atlas, felt,
@@ -1436,7 +1490,10 @@ wood, leather and brass are generated at runtime in `dice_art.gd`.
 Tests (keep to ports 24830-24849):
 
 ```sh
-$GODOT --headless --path . -s res://tests/dice_rules_test.gd          # rules, timeline, 2-8 player bot matches, forged moves, privacy, skill, seat takeover; exit 1 on failure
+$GODOT --headless --path . -s res://tests/dice_rules_test.gd          # rules, timeline, 2-8 player bot matches, forged moves, privacy, skill, seat takeover, round-2 rules; exit 1 on failure
+$GODOT --headless --path . -s res://tests/dice_balance_test.gd -- --balance   # a model of a person vs easy/normal/hard bots, 80 matches each: average place, win rate
+$GODOT --headless --path . -- --dice --host --port=24832 --dice-human=1 --dice-bots=4 --dice-skill=1 --dice-speed=8 --dice-matches=4 --quit-after=420
+$GODOT --headless --path . -- --dice --host --bot --port=24833 --dice-bots=7 --dice-speed=8 --dice-think=6 --dice-matches=2 --quit-after=400
 $GODOT --headless --path . -- --dice --host --bot --port=24830 --dice-bots=3 --dice-speed=6 --quit-after=60
 $GODOT --headless --path . -- --dice --host --bot --port=24840 --dice-bots=2 --dice-speed=3 --quit-after=70 &
 $GODOT --headless --path . -- --dice --join=127.0.0.1 --port=24840 --bot --quit-after=62
@@ -1446,12 +1503,18 @@ $GODOT --path . --resolution 1600x900 -- --dice --menu-page=home|custom|hotseat|
 ```
 
 Bluffline switches: `--dice` (open Bluffline), `--dice-bots=<0..7>`, `--dice-skill=<0..2>`,
-`--dice-start=<1..5>` (dice each), `--dice-wild` / `--dice-no-wild`, `--dice-exact` /
+`--dice-start=<0..5>` (dice each, 0 = auto), `--dice-wild` / `--dice-no-wild`, `--dice-exact` /
 `--dice-no-exact`, `--dice-hotseat=<2..6>` (pass-the-pad players), `--dice-warmup=<s>`,
 `--dice-speed=<x>` (everything faster, for tests), `--dice-matches=<n>` (quit after n matches).
-With `--bot`, the local player plays itself with a hard bot's brain. `--quit-after` prints
+`--dice-think=<s>` (seconds the `--bot` autopilot sits on a move: 6 is a person's pace),
+`--dice-human=<0..2>` (a model of a newcomer, a casual or a sharp player plays the local seat with
+real key presses at human reaction times; it prints `[dice-human] … place N of M`). Every match
+prints `[dice-match]` (players, rounds, real minutes at the table). With `--bot`, the local
+player plays itself with a hard bot's brain. `--quit-after` prints
 `[dice-summary]` (states, rolls, bids, reveals, own moves, `leaks` and `dropped`, which should stay
-0) and, on the host, `[dice-host-summary]` (`bad moves` should stay 0).
+0) and, on the host, `[dice-host-summary]` (`bad moves` should stay 0). Round-2 playtest notes:
+`docs/playtest/dice.md`.
+
 ## Slapline (card slapping)
 
 A real-time card-slapping game in the Slapjack / Egyptian Ratscrew family for 2-8 players. Play it
@@ -1470,20 +1533,30 @@ your record, and **◂ HARDLINE** to go back.
   **Jacks only** is the third set. The active rules are always on screen at the left, with example
   cards.
 - **Pace:**
+  - A table hosted for others (HOST LAN, HOST STEAM, a party) waits 9 s in the lobby for friends
+    (and at least 6 s after anyone joins); solo and quick play deal after 2 s.
   - The flip tempo speeds up from 1.15 s to 0.78 s a card over the round (3 minutes by default).
   - Then **sudden death** starts: cards come every 0.62 s, a wrong slap costs 2 cards, and every
     20 s the player with the fewest cards is cut.
+  - Once only two are left, the cut is replaced by the **final slap**: the next pile taken wins the
+    game, so a slap always decides it (bot games: 3-5.5 s of final slap on average).
   - Bot games last 2-4 minutes of play, or about 3.5-4.5 minutes with the lobby, deal and results.
-  - Results show a podium and each player's takes, wrong slaps, and best and average reaction. A
-    rematch is dealt 11 s later.
+  - Results show a podium (after a 1.6 s beat for the winning slap's callout) and each player's
+    takes, wrong slaps, and best and average reaction. A rematch is dealt 11 s later, or the table
+    goes back to the lobby if everyone else left.
 - **Bots:** each bot gets a personal speed from its skill: easy, normal or hard (about 0.78 / 0.56 /
   0.40 s on average), or mixed by default.
   - Every card it reacts to gets its own log-normal delay, and a bot is sometimes distracted.
   - Bots sometimes miss a pattern.
   - Now and then a bot slaps a card that only looks like a pattern: a near-pair, or a queen
     mistaken for a jack. This happens more often in sudden death.
-- **Feel:** big card flips with an arc, and hands that slam onto the pile, stacked in slap order
-  with the winner's on top. You get a screen shake (it follows the Screen shake setting), sparks,
+- **Why, on screen:** every callout (**PAIR!**) lifts the cards that made the pattern over the
+  hands, so everyone sees why the pile went. Your own wrong slap says what was wrong ("NO SLAP: a
+  queen is not a jack · 1 card under the pile", with the cards), other players' wrong slaps and
+  patterns nobody slapped ("Nobody slapped: pair (7 7)") go to the feed, and HOW TO PLAY shows each
+  pattern and two look-alikes as cards. A player who joins mid-game sees "WATCHING".
+- **Feel:** big card flips with an arc, and hands that slam onto their own side of the pile,
+  stacked in slap order with the winner's on top. You get a screen shake (it follows the Screen shake setting), sparks,
   callouts like **PAIR!**, and a sub line saying who took how many cards and by how many
   milliseconds. The pile sweeps to the winner, and TOO LATE / WRONG markers appear at the seats.
   All the art is generated by `python3 tools/gen_slap_cards.py`: an original deck with four suits
@@ -1518,8 +1591,12 @@ not when their packet happened to arrive.
    that player before they slapped.
 9. Each player gets one slap per card.
 
-Local players count a 1/60 s display delay and bots none. Hidden stacks never leave the host:
-clients only receive card counts and the face-up cards.
+Local players count a 1/60 s display delay. Bots react from when a player could first *read* the
+card (`BOT_SEE`, 0.125 s after the flip: its face shows half way through the 0.15 s flight, then a
+frame each to draw, display and read the key). Measured with the human model below: an equal-skill
+human took 0 of 95 piles from three bots before, 63 of 255 (24.7%, fair is 25%) after.
+
+Hidden stacks never leave the host: clients only receive card counts and the face-up cards.
 
 **Netcode:** the host runs `SlapServer` (a `RefCounted` with no nodes and no autoloads, so the tests
 drive it directly). It runs the lobby, deal, flips, slap decisions, cuts and results. Couch guests
@@ -1538,13 +1615,20 @@ $GODOT --headless --path . -- --slap --join=127.0.0.1 --port=24843 --bot --net-s
 $GODOT --path . --resolution 1600x900 -- --slap --host --bot --slap-couch=z,m,q,pad:0 --slap-bots=2 --port=24845 --screenshot=test-output/slap.png --screenshot-times=20
 $GODOT --path . --resolution 1600x900 -- --slap --menu-page=home|custom|couch|join|howto --screenshot=test-output/slapm.png --screenshot-times=4
 $GODOT --path . -s res://tests/slap_look.gd -- --shot=test-output/slap_deck.png   # the whole deck on one sheet
+$GODOT --path . -s res://tests/slap_look.gd -- --preview --shot=test-output/slap_preview.png   # the start-screen card picture
+$GODOT --path . --resolution 1600x900 -s res://tests/slap_couch_look.gd -- --port=24844   # COUCH GAME by real key and pad events; exit 1 on failure
+$GODOT --headless --max-fps 60 --path . -- --slap --host --slap-human=2 --slap-bots=3 --slap-skill=2 --slap-minutes=5 --port=24841 --quit-after=200   # fairness: human model vs equal bots
+$GODOT --headless --path . -s res://tests/party_test.gd -- --port=24847 --discovery-port=24848 --party-games=pitline,slap --party-clients=2
 ```
 
 Slapline switches: `--slap` (open Slapline), `--slap-bots=<0..7>` (automated runs default to 0),
 `--slap-skill=<0..3>` (3 is mixed), `--slap-rules=classic|wild|jacks`, `--slap-minutes=<1..5>`,
 `--slap-couch=<key>,<key>[,…]` (`z`, `m`, `q`, `p`, `pad:<n>`), `--slap-lobby=<s>`,
-`--slap-seed=<n>`. With `--bot`, the local players slap by themselves. `--quit-after` prints
-`[slap-summary]` (flips, takes and slaps seen, the clock offset, round trip and samples, dropped)
+`--slap-seed=<n>`, `--slap-human=<0..2>` (the human model: each local player presses its real
+key, via `Input.parse_input_event`, a bot-like reaction after the card's face reaches the screen;
+every bot then gets its skill's exact mean). With `--bot`, the local players slap by themselves. `--quit-after` prints
+`[slap-summary]` (flips, takes and slaps seen, the clock offset, round trip and samples, dropped,
+and the human model's presses and pipeline lag)
 and `[slap-host-summary]` (flips, takes, contested and late slaps, wrong slaps, cuts, and wins,
 takes and wrong slaps per player).
 ## Crownline (climbing card game)

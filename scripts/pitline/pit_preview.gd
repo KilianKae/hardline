@@ -9,7 +9,8 @@ const HOLD := 6.0
 
 var game := {}
 var color := Color("#e0b97a")
-## The card is focused or hovered: the ball rolls faster.
+## The card is focused or hovered: the ball rolls faster (the parent
+## GamePreview's own `hot` counts too).
 var hot := false
 var _t := 0.0
 var _task := -1
@@ -46,7 +47,9 @@ func _process(delta: float) -> void:
 		_t = 0.0
 	if not is_visible_in_tree():
 		return
-	_t += delta * (1.0 if hot else 0.6)
+	var p := get_parent()
+	var lit := hot or (p != null and bool(p.get("hot")))
+	_t += delta * (1.0 if lit else 0.6)
 	queue_redraw()
 
 func _draw() -> void:

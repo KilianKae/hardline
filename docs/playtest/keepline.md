@@ -131,3 +131,157 @@ being satisfying, fix it, and measure the result.
   game. And whether 35 s is the right moment for the hot phase.
 - Mend vs Wide feel; Wide may want 12 s in 4-keep games.
 - The hub colour proposal, once the hub session applies it.
+
+# Round 2 (after the merge with main, PROTOCOL 15, magenta #ff5cf0)
+
+## How it was tested
+
+- **People through real input** — `tests/keep_human_test.tscn` (new). Model players push
+  `InputEventKey`, `InputEventJoypadMotion` and `InputEventJoypadButton` into Godot's `Input`.
+  `KeepLocal` reads them, and `KeepLocal.track_move` (now shared with the scene) turns the
+  screen direction into the ward's move, with the view turned so your keep is at the bottom.
+  - Each model sees sparks one reaction time late (0.26 / 0.21 / 0.16 s), feels its own ward
+    60 ms late, and misjudges where a spark lands.
+  - Keys are held at least 70 ms; the stick moves in proportion.
+  - On some sparks it presses CATCH at the expected contact, give or take 50-90 ms, steers the
+    aim at the opponent's heart, then lets go.
+  - A perfect-reaction "oracle" (`--oracle`) blocks 93-95 % of sparks, which shows the model
+    itself isn't the bottleneck.
+- **Party** (subagent) — `tests/party_test.gd --party-games=keep,keep,keep,race --party-clients=2`,
+  plus a driver pressing real ESC / arrow / ENTER keys from the hub: host and 2 clients, START,
+  ESC → pause, LEAVE, the host quitting mid-match, a stranger's Keepline host on the LAN.
+- **First-time player** (subagent) — windowed screenshots of the start screen, menu, How to
+  Play, a 2-keep match and a 4-keep match through every phase, judged as a newcomer.
+
+## Findings
+
+1. **Catching works at human timing.**
+   - Almost no tried catch fails because the press came too late (0-3 per 6 rounds per model).
+   - The 0.15 s late-press grace saves 15-25 % of all catches.
+   - Failed catches are positioning misses (the ward wasn't there), not timing.
+   - A press any time before contact counts, so "hold early" is a safe habit.
+2. **The difficulty ladder makes sense for people** (2 keeps, 10 rounds each):
+
+   | model | vs easy | vs normal | vs hard | blocked |
+   |---|---|---|---|---|
+   | novice keys | 10/10 | 4/10 | 1/10 | 73-80 % |
+   | casual keys | 9/10 | 3/10 | 3/10 | 75-81 % |
+   | expert keys | 9/10 | 5/10 | 2/10 | 78-88 % |
+   | casual pad | 9/10 | 6/10 | 5/10 | 82-86 % |
+
+   - With 4 keeps against 3 easy bots, a novice wins 8/10 and a casual player 8/10 (even odds
+     2.5). Against 3 normal bots they win 3/10 and 6/10.
+   - Rounds last 60-100 s.
+   - The pad is a little easier than keys, because the stick can stop the ward gently.
+3. **Pressing right moves the ward right on screen, and steers a held shot right.** This is
+   checked through the real input path for keys and stick.
+4. **Party bugs, both in `keep_menu.gd`:**
+   - ESC (or Cancel) during QUICK GAME's LAN search called `Net.leave()` and ended the party
+     for everyone.
+   - In a party, QUICK GAME joined a stranger's Keepline game when one was on the LAN, which
+     also broke the party.
+   - Otherwise every peer landed back in the party view together on every path.
+5. **Newcomer readability:**
+   - Two callouts at your keep drew over each other ("KEEP FALLEN" over "BREACH!" read as
+     "KEEREFAULLEN").
+   - After 0:35 your keep could fall with no warning: hot sparks smash through a brick, but
+     BREACH only lit when a path was already open.
+   - Once your keep fell, nothing said you were out; the hint still said "slide your ward".
+   - "A miss now breaks through a brick" sat alone in the corner feed, far from the banner.
+   - "WARDS SHRINK" was red, so it read as news about the red player.
+   - The start-screen card and the menu picture showed a square with corner keeps, but the
+     match is a diamond with keeps at the tips. The card's picture was a narrow brown square.
+   - Praised: your keep is always at the bottom, plates and brick bars are clear, and the pace
+     line ("sparks burn hot in 6", "4th spark in 13") is easy to follow.
+6. **Magenta:**
+   - The title, card name, WIN label and HUD title are #ff5cf0.
+   - The QUICK GAME button and the card frame use a darker plum of it (the shared theme
+     darkens accent fills). It reads as the same family, so I left it.
+
+## Changes
+
+- `keep_menu.gd`:
+  - In a party, QUICK GAME goes straight to hosting, which `Net.host_lan` hands to
+    `Party.host_from_menu`.
+  - Cancel no longer calls `Net.leave()` while `Party.active()`.
+- `keep_hud.gd`:
+  - The pause menu's leave button uses `Party.leave_label("LEAVE GAME")`, so it says BACK TO
+    THE PARTY or LEAVE THE PARTY in a party.
+  - One callout per keep: a new one replaces the old.
+  - Big callouts can carry a subtitle: SPARKS BURN HOT gets "every spark now smashes through a
+    brick", and WARDS SHRINK (now white) gets "every ward gets shorter from now on".
+  - Once sparks burn hot, BREACH lights when a single brick stands between a spark and the
+    heart, using `KeepSim.breached(bricks, depth)`, now with a depth.
+  - When your keep is out, the hint line says so ("YOUR KEEP FELL · watching till the round
+    ends"); on the couch, that player's line says OUT.
+- `game_preview.gd` `_keep()` (Keepline's own card picture): redrawn as the diamond. It fills
+  the card, shows the keep colours at the tips, and the wards slide to meet one spark passed
+  keep to keep.
+- `keep_menu.gd` KeepPreview: turned to the same diamond. How to Play and the tips now describe
+  hot sparks and BREACH correctly.
+- `keep_local.gd`: `track_move` shares the screen-to-track projection between the scene and
+  the test.
+
+## Evidence after the fixes
+
+- **Screenshots** (windowed):
+  - The start-screen card shows the diamond.
+  - The menu picture is the diamond.
+  - 4 keeps at 0:40: Shale's plate says BREACH with 10 of 13 bricks, one hot hit from its heart.
+  - 2 keeps at 0:35: "SPARKS BURN HOT" with the subtitle under it, readable over play.
+- **Party re-test** (subagent):
+  - ESC after QUICK GAME in the host's setup only opens pause; the party stays up.
+  - With a stranger's Keepline host on the LAN, QUICK GAME still starts the party's own game
+    on the party's port, and both clients follow.
+  - The pause button reads BACK TO THE PARTY or LEAVE THE PARTY.
+  - `party_test.gd --party-games=keep,keep,keep,race --party-clients=2` passes.
+- **`keep_human_test.tscn -- --rounds=8`:** all checks pass.
+  - Casual keys beats easy bots 7/8.
+  - A novice beats easy bots 8/8.
+  - At most 1 too-late press per model and opponent.
+- **Other tests:**
+  - `keep_sim_test` passes, with a new check: a line with one brick left is a breach only once
+    sparks burn hot.
+  - `proto_test` passes.
+  - `qa_run.py proto cycle leave --ports=25414-25419` passes.
+- **Gotcha:** game flags only work after `--` (`Godot --path . -- --keep --host ...`).
+  Without it the default scene runs and never quits.
+
+## Still needs a human hand (round 2)
+
+- The human model stands in for hands but isn't hands. Play a few rounds on a real pad and keys:
+  does the 0.15 s late-catch grace ever feel like a catch you didn't mean?
+- Wards shrinking is announced but hard to see (5 % a few seconds in). A short outline flash
+  while they shrink may help; I didn't add one.
+- The party view with real mouse clicks and gamepad Start/B, windowed. The subagent's party
+  runs were headless, with keyboard events only.
+- When the host quits mid-match, clients land in Keepline's menu with "The party is over".
+  This matches race, tilt, golf and sumo.
+
+## Round 2b: the independent audit (docs/playtest/audit/keepline.md, ranked 12th of 13)
+
+| Audit point | Change |
+|---|---|
+| The first ~20 s is one spark in an empty arena | The 2nd spark joins at 0:05 (was 0:12), the 3rd at 0:20 (was 0:28), and with 3-4 keeps the 4th at 0:40 (was 0:48). The hot (0:35), shrink (1:05) and crumble (1:40) times are unchanged. |
+| How to Play is a wall of timings | Now three numbered rules (BLOCK, CATCH, SURVIVE) under the controls, plus one grey line: "the round heats up… the line under the clock says what comes next". No timings. |
+| "Basalt: WIDE WARD" floats in the corner | Power-ups are named at the keep that got them: 30 px for you, 20 px for others. The corner feed line is gone. |
+| The card is all invented nouns | The blurb is now "Paddle-ball: guard your heart, smash the other keeps open." (own Games.LIST entry; `win` unchanged) |
+
+Balance after the change (`keep_balance.gd -- --rounds=20`):
+
+- Rounds average 68-90 s.
+- The first brick falls at 8-30 s, so it's busy from the start.
+- Crumble-decided rounds: 0-15 % with normal bots, 25-30 % with hard bots (13-36 % before).
+- Seat wins are even.
+
+`keep_human_test`: all checks pass.
+
+- Casual keys: 8/8 vs easy, 5/8 vs normal.
+- Novice: 8/8 vs easy.
+- Pad: 8/8 vs easy and normal.
+
+`keep_sim_test` passes. Screenshots:
+
+- Two sparks in play at 0:07.
+- The new How to Play fits the panel.
+- The card shows the new blurb.
