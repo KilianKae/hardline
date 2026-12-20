@@ -465,11 +465,10 @@ func _build_howto() -> Control:
 	flow.add_child(_example([6, 20], "NOT A PAIR", "7 then 8 is close, not a pair", UiTheme.MUTED))
 	v.add_child(flow)
 	for line: String in [
-		"Nobody plays a card: each stack flips on its own, in turn (the glowing ring marks who is NEXT). You only SLAP, with Space, Enter, a click or a pad's A. The first good slap takes the whole pile. A wrong slap puts a card of yours under the pile.",
-		"Out of cards? You can still slap your way back in until someone else takes a pile. The last player holding cards wins.",
-		"When the clock runs out, SUDDEN DEATH: faster cards, wrong slaps cost two, the smallest stack is cut every 20 s. With two left, the FINAL SLAP: the next pile wins it all.",
-		"Wild rules add TENS (top two make 10), RUNS (three in a row) and ROYALS (king and queen). The table always lists the rules in play.",
-		"Online, the host judges slaps by reaction time with your lag taken out, so the fastest hand wins, not the nearest computer.",
+		"Nobody plays a card: the stacks flip on their own, in turn (the glowing ring is NEXT). You only SLAP: Space, Enter, a click or a pad's A. The first good slap takes the pile; a wrong one puts a card of yours under it.",
+		"Out of cards? Slap your way back in before anyone else takes a pile. The last one holding cards wins.",
+		"Clock out: SUDDEN DEATH, with faster cards, wrong slaps costing two, and the smallest stack cut every 20 s. Two left: the FINAL SLAP, where the next pile wins.",
+		"Wild rules (CUSTOM GAME) add TENS, RUNS and ROYALS. Online, slaps are judged by reaction time with lag taken out.",
 	]:
 		var l := UiTheme.label("•  " + line, 15, UiTheme.TEXT)
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

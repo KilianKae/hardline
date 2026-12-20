@@ -1715,6 +1715,8 @@ $GODOT --path . -s res://tests/slap_look.gd -- --preview --shot=test-output/slap
 $GODOT --path . --resolution 1600x900 -s res://tests/slap_couch_look.gd -- --port=24844   # COUCH GAME by real key and pad events; exit 1 on failure
 $GODOT --path . --resolution 1600x900 -s res://tests/slap_hub_look.gd   # the Slapline card on the start screen; exit 1 if its picture is missing
 $GODOT --path . --resolution 1280x720 --disable-vsync --max-fps 60 -s res://tests/slap_first_fun.gd -- --port=24846   # click the card -> first slappable card, timed
+$GODOT --path . --resolution 1600x900 -s res://tests/slap_menu_look.gd   # every menu page; exit 1 if one overflows the window
+$GODOT --path . --resolution 1600x900 --disable-vsync --max-fps 60 -s res://tests/slap_take_look.gd -- --bot --slap-bots=3 --port=24846   # shots 0.15 s / 0.6 s after each take
 $GODOT --headless --max-fps 60 --path . -s res://tests/slap_ladder_test.gd -- --bot --slap-minutes=1 --port=24843   # quick play moves SkillLadder once per game
 $GODOT --headless --path . -s res://tests/slap_party_results.gd -- --port=24845 --discovery-port=24849   # Esc on the results: back to the party view
 $GODOT --headless --max-fps 60 --path . -- --slap --host --slap-human=2 --slap-bots=3 --slap-skill=2 --slap-minutes=5 --port=24841 --quit-after=200   # fairness: human model vs equal bots

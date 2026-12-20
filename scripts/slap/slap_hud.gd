@@ -135,10 +135,15 @@ class HudCanvas extends Control:
 	func _panel(r: Rect2, edge := UiTheme.HUD_EDGE) -> void:
 		draw_style_box(UiTheme.box(UiTheme.HUD_PANEL, edge, 10, 1, 0), r)
 
+	const CLOCK_SHOW := 30.0
+
 	func _clock(g: Node, top: float) -> void:
 		var ph: int = g.phase
 		var sudden := SlapServer.sudden(ph)
-		# In the main round it is only a reminder; it grows once it matters.
+		# Hidden in most of the main round (the rules lead); it shows for the
+		# last CLOCK_SHOW seconds, small, and grows for the last 10.
+		if ph == SlapServer.Phase.PLAY and float(g.left) > CLOCK_SHOW:
+			return
 		var quiet := ph == SlapServer.Phase.PLAY and float(g.left) > 10.0
 		var r := Rect2(16, top, 226, 54 if quiet else 70)
 		_panel(r, UiTheme.ACCENT if sudden else UiTheme.HUD_EDGE)

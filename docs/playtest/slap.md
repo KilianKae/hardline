@@ -181,3 +181,19 @@ Brief: `docs/playtest/ROUND3.md`. No message layout changed and no new message i
   challenge. Bot speeds are in `SlapBot.SKILL`, one row per level.
 - `FIRST_JACK_AT` (3): whether an early free jack feels like a welcome or like a set-up. Set it to
   0 to turn it off.
+
+## Audit 2 (main 5bad114), folded in
+
+- **HOW TO PLAY overflowed** at 1600x900: the last bullet ran past the panel. The bullets are
+  shorter now and fit with room to spare. New `tests/slap_menu_look.gd` screenshots every menu
+  page and exits 1 if one reaches past the window ("all pages fit").
+- **The take line, caught on purpose:** new `tests/slap_take_look.gd` screenshots 0.15 s and
+  0.6 s after each take. In all six shots "You take 5 · in 0.45 s · by 44 ms!" reads cleanly on
+  its pill under the pattern cards, with the hands landing beside them (`slap_take_1_a.png`,
+  `slap_take_3_b.png`).
+- **The sudden-death box was always on screen.** It's hidden for most of the main round now and
+  appears only for its last 30 s (`CLOCK_SHOW` in `slap_hud.gd`): small and grey until the last
+  10 s, then big, and red in sudden death. It still shows in the lobby, the deal, sudden death,
+  the final slap and the rematch countdown.
+- **Your stack read "Player647".** When you are the only player at this screen, your plate reads
+  YOU. Couch games keep the names.
