@@ -304,3 +304,29 @@ Done (cut short by the usage limit):
 - **Errors the logger can't see.** A test script's own compile errors come before the logger exists. `tests/stack_tests.sh` greps the whole output for SCRIPT ERROR, Compile Error, Parse Error, Failed to load script and leaks, and fails on any of them. Checked with a scratch script that named `StackHud`: it prints "Identifier not found: Net".
 - **Result.** `tests/stack_tests.sh --quick` passes: sim, feel race (idle, novice, casual, expert), feel survival, first30 and first30 --drop, with no error lines.
 
+
+## Round 5 (audit 4: 8/10)
+
+Shots (quiet launcher, git-ignored `test-output/`): `r5/q_*` (1600x900, seed 11, mixed, 240 s, `--verbose`), `r5c/s_*` (1280x720, seed 11, 175 s), `r5d/v_*` (1600x900, seed 4242, survival), `r5g/c_2` (countdown), `r5g/howto_1`, `r5h/h_26` (rival holding). Each callout is now logged as `[stack-callout] <s> P<n> <text>` so a shot can be matched to what was on screen.
+
+- **Up to four callouts over your tower at the finish (top 1): fixed.**
+  - Callouts now sit in a column beside the tower, on whichever side has more room. The column keeps clear of every piece at those heights, with the edge eased, and it moves below the ribbon when the ribbon crosses it.
+  - At most 2 show at once, and the newest replaces the oldest. Each explanation is on the same plate as its headline, so HEX READY and its blurb are one plate.
+  - HOLD ON is one of those plates now; the full-width band across your tower is gone.
+  - `r5c/s_64` is the decisive moment: HOLD ON 2.4 s plus SENT BLOAT → GABLE, both left of the tower and under the ribbon, and nothing else on the pane.
+- **The "1ST" plate over a rival's pane: fixed.** Rival state (OUT, HOLD, place) is a small solid tab under the name, top right. Your own pane gets a band only once your round is over. Shots: `r5d/v_79` (two OUT tabs) and `r5h/h_26` ("HOLD 1.0 s" on Gable, whose tower stays clear).
+- **HEX READY lingered after sending (top 2): fixed.** It carries a tag and comes down when the hex is sent, or when the meter's hex goes away. SENT takes its place (`r5c/s_63` → `s_64`). The sim test checks the cap, tag replacement and the drop.
+- **HEX READY spanning the pane over the spawn area: fixed.** The column has a width limit, and text wraps to it.
+- **Translucent "-1 ♥" (top 3): fixed.** Every plate is opaque and fades only in its last 0.25 s. The "-1 ♥" plate now reads "-1 ♥" with "slid off" under it (`r5d/v_79`).
+- **Key hint over the plinth at the countdown: fixed.** It's a KEYS plate in the column (`r5g/c_2`).
+- **After you're OUT, nothing to do.** The OUT band now says "3 towers still standing: watch who lasts" (`r5c/s_156`).
+- **Podium "4. Gable" far from its numbers: fixed.** It's one centred row: "4. Plinth 5.0 m · 17 pieces · 0 wins" (`r5c/s_71`).
+- **"0.1 m short" while showing 16.3 m: fixed.** That tower was over the 15 m ribbon without holding it for 3 s, and the line clamped to 0.1. It now reads "YOU: 2ND, over the ribbon but not for 3 s".
+- **How to Play wall:** cut from about 190 to about 110 words (6 short bullets, `r5g/howto_1`).
+- **Cut text:** I checked at 1600x900 and 1280x720. Headlines take one line if they fit at three quarters size, otherwise two. No clipped words; "HOLD ON 2.4 s" keeps its "s" with a no-break space.
+- **Also:** I removed a stray Timberline "Calling it" bullet from the Teeterline README section.
+- **Exit leaks (brief item 6).**
+  - **Long run: clean.** A 240 s windowed run of 3 full rounds plus a 4th countdown (`--verbose`, quiet launcher, 1600x900, seed 11) logged no "ObjectDB instances leaked" and no "resources still in use".
+  - **The one leak.** One run of six windowed ones leaked "2 ObjectDB instances" and "1 resources still in use": `r5d`, seed 4242, survival-only, quit 3 s into round 2, 2.7 s after a hex was sent. That run had no `--verbose`, so there are no details.
+  - **No repeat.** The same config again plus 7 more quit times (116-124 s) were all clean: 9 windowed `--verbose` runs, 8 of them with `--disable-vsync --fixed-fps 60`. So were 12 headless `--verbose` runs (quit at 112-130 s). That's 1 leak in about 26 exits.
+  - **Likely cause: shared audio, not Teeterline code.** Teeterline makes no players, tweens, threads or timers of its own, and its quit goes through `Audio.quit_game()` → `release_all()`. The count matches the Tiltline note (party_test: "2 ObjectDB instances leaked", an `AudioStreamPlaybackWAV`). My best guess is that `release_all()`'s 120 ms wall-clock wait is sometimes too short for the Dummy mixer to let go of a stopped playback on a busy machine. `scripts/app/audio.gd` is shared, so I left it for its owner.

@@ -294,11 +294,11 @@ func _events(id: int, t: StackTower, lv: StackLocal) -> void:
 						if blame != "":
 							why = "the %s hex did it" % blame
 							lv.hex_blamed = true
-						hud.big_for(lv, ("-1 ♥  %s" % why) if t.lives > 0 else "NO LIVES LEFT", Color("#ff6b6b"), 1.8)
+						hud.big_for(lv, "-1 ♥" if t.lives > 0 else "NO LIVES LEFT", Color("#ff6b6b"), 1.8, why, "life")
 					elif counting and blame != "" and not lv.hex_blamed:
 						# Race: once per hex, so a newcomer knows why the tower fell.
 						lv.hex_blamed = true
-						hud.big_for(lv, "%s HEX KNOCKED BLOCKS OFF" % blame, StackCurses.color_of(lv.hex_kind), 2.2)
+						hud.big_for(lv, "%s HEX" % blame, StackCurses.color_of(lv.hex_kind), 2.2, "knocked blocks off your tower")
 			"finish":
 				if counting:
 					_send(id, [Proto.S_FINISH, float(e[1])])
@@ -542,6 +542,14 @@ func _feed_view(id: int, v: StackView) -> void:
 		v.height = 0.0
 	if phase != StackServer.Phase.BUILD:
 		v.hold = 0.0
+	v.banner_sub = ""
+	if v.out and is_local(id) and mode() == "survival" and phase == StackServer.Phase.BUILD:
+		var left := 0
+		for row: Array in standings():
+			if not (int(row[3]) & StackServer.BF_OUT) and int(row[0]) != id:
+				left += 1
+		if left > 0:
+			v.banner_sub = "%d %s still standing: watch who lasts" % [left, "tower" if left == 1 else "towers"]
 
 ## A relayed tower between its last two reports.
 func _interp(r: Dictionary) -> PackedFloat32Array:
@@ -650,6 +658,7 @@ func _on_message(from: int, msg: Array) -> void:
 				t.stop()
 			var lv := local_by_id(id)
 			if lv != null:
+				lv.bigs.clear()
 				hud.big_for(lv, "YOU HOLD THE RIBBON!" if int(msg[2]) == 1 else "FINISHED %s" % StackView._ordinal(int(msg[2])), StackArt.GOLD, 2.4)
 				Audio.flat("stack_finish", -2.0)
 			else:
@@ -669,6 +678,7 @@ func _on_message(from: int, msg: Array) -> void:
 			hud.feed(("%s are out!" if who_out == "YOU" else "%s is out!") % who_out, UiTheme.MUTED)
 			var lv := local_by_id(id)
 			if lv != null:
+				lv.bigs.clear()
 				hud.big_for(lv, "OUT OF LIVES", Color("#ff6b6b"), 2.0)
 		Proto.S_REJECT: _on_reject(int(msg[1]), int(msg[2]))
 		Proto.S_RESULTS:
@@ -759,11 +769,14 @@ func _on_board(rows: Array) -> void:
 			Audio.flat("stack_charged", -6.0)
 			var kind := int(b.curse)
 			var first := not lv.told_kinds.has(kind)
-			hud.big_for(lv, "HEX READY: %s  ·  press %s" % [StackCurses.name_of(kind), StackLocal.hex_key(lv.device)], StackCurses.color_of(kind), 3.2 if first else 1.6)
+			# The first time a newcomer holds each hex, what sending it does.
+			var how := "press %s" % StackLocal.hex_key(lv.device)
 			if first:
-				# The first time a newcomer holds each hex: what sending it does.
 				lv.told_kinds[kind] = true
-				hud.big_for(lv, "%s %s" % [StackCurses.name_of(kind), StackCurses.SEND_BLURBS[kind]], Color.WHITE, 3.2, true)
+				how += ": " + StackCurses.SEND_BLURBS[kind]
+			hud.big_for(lv, "HEX READY: %s" % StackCurses.name_of(kind), StackCurses.color_of(kind), 3.2 if first else 1.6, how, "ready")
+		elif lv != null and int(old.get("curse", -1)) >= 0 and int(b.curse) < 0:
+			lv.drop_big("ready")
 		var t := tower_of(id)
 		if t != null and mode() == "survival" and phase == StackServer.Phase.BUILD and int(b.flags) & StackServer.BF_OUT:
 			t.knock_out()
@@ -782,17 +795,19 @@ func _on_cursed(from: int, to: int, kind: int) -> void:
 		lv.hex_kind = kind
 		lv.hex_t = hud.now()
 		lv.hex_blamed = false
-		hud.big_for(lv, "%s FROM %s!  %s" % [StackCurses.name_of(kind), name_of(from).to_upper(), StackCurses.BLURBS[kind]], StackCurses.color_of(kind), 2.6 if lv.told_got else 3.6)
+		var what: String = StackCurses.BLURBS[kind]
 		if not lv.told_got:
 			# The first hex a newcomer gets: where they come from.
 			lv.told_got = true
-			hud.big_for(lv, "Rivals earn hexes with clean drops, and so do you", Color.WHITE, 3.6, true)
+			what += ". Rivals earn hexes with clean drops, and so do you"
+		hud.big_for(lv, "%s FROM %s!" % [StackCurses.name_of(kind), name_of(from).to_upper()], StackCurses.color_of(kind), 3.6 if what.length() > 30 else 2.6, what, "hit")
 		if kind == StackCurses.GUST:
 			Audio.flat("stack_gust", -6.0)
 	var by := local_by_id(from)
 	if by != null:
 		Audio.flat("stack_hex_send", -5.0)
-		hud.big_for(by, "SENT %s → %s" % [StackCurses.name_of(kind), name_of(to).to_upper()], StackCurses.color_of(kind), 1.6)
+		by.drop_big("ready")
+		hud.big_for(by, "SENT %s → %s" % [StackCurses.name_of(kind), name_of(to).to_upper()], StackCurses.color_of(kind), 1.6, "", "sent")
 	# A big table sends a hex every couple of seconds: the feed keeps to the
 	# ones you sent or got (rival panes still flash when they are hit).
 	if is_local(from) or is_local(to) or standings().size() <= 4:

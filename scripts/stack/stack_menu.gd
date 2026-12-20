@@ -486,12 +486,12 @@ func _build_howto() -> Control:
 	var f := _page_frame("HOW TO PLAY", "")
 	var v: VBoxContainer = f[1]
 	for line: String in [
-		"Blocks fall onto your own little stone plinth. Slide them, turn them and drop them where they should go: the faint outline shows where it will land. The moment a block touches the tower it is real: it wobbles, slides and topples. A block that glows red is sliding loose: steady it or let it go.",
-		"Keyboard: A D or ← → slide, W or ↑ turns (Q or . turns back), S or ↓ drops fast, E or ENTER sends a hex. Gamepad: stick or D-pad slides, A turns, X turns back, down drops, Y sends a hex.",
-		"RACE: build up to the gold ribbon and stay over it for 3 seconds. First one there wins; the rest place by height. After 2 minutes the tallest tower wins.",
-		"SURVIVAL: three lives. A collapse (blocks falling off close together, within 2.5 s) costs one. Everyone gets a new block on the same beat (the bar under NEXT), and the beat quickens. Last tower standing wins.",
-		"HEXES: a clean drop (the block comes to rest flat and nothing falls) fills a pip. Five pips roll a hex: FROST (an icy block), BLOAT (a huge block), GUST (six seconds of wind) or RUSH (three fast blocks). It goes to whoever is leading.",
-		"Everyone gets the same blocks in the same order. Build low and wide before you build tall.",
+		"Slide, turn and drop each block onto your plinth. The faint outline shows where it lands; a red glow means it is sliding loose.",
+		"Keys: A D / ← → slide · W / ↑ turn (Q / . back) · S / ↓ drop · E / ENTER hex. Pad: stick slides, A turns, X back, down drops, Y hex.",
+		"RACE: stand over the gold ribbon for 3 s to win. After 2 minutes the tallest tower wins.",
+		"SURVIVAL: 3 lives, and a collapse costs one. New blocks come on a shared beat that speeds up. Last tower standing wins.",
+		"HEXES: 5 clean drops (it lands flat, nothing falls) earn one, sent at the leader: FROST ice, BLOAT huge, GUST wind, RUSH fast blocks.",
+		"Everyone gets the same blocks. Build wide before you build tall.",
 	]:
 		var l := UiTheme.label("•  " + line, 16, UiTheme.TEXT)
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

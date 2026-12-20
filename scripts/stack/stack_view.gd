@@ -34,6 +34,8 @@ var bare := false
 var ghost := Vector2.INF
 ## A local tower (shows the drop beam and the next piece is yours).
 var mine := false
+## Under the OUT band on your own pane: who is left to watch.
+var banner_sub := ""
 var charge := 0
 var curse_ready := -1
 ## Last hex that hit this tower and when (for a flash).
@@ -218,21 +220,80 @@ func _overlay() -> void:
 		for k in range(StackCurses.PIPS):
 			var on := k < charge or curse_ready >= 0
 			draw_circle(Vector2(12 + k * 10, fs + 20.0), 3.5, StackCurses.color_of(curse_ready) if curse_ready >= 0 else (Color(1, 1, 1, 0.85) if on else Color(1, 1, 1, 0.2)))
+	var state := ""
+	var scol := Color.WHITE
 	if out:
-		_banner("OUT", Color("#ff6b6b"))
+		state = "OUT"
+		scol = Color("#ff6b6b")
 	elif finished:
-		_banner("FINISHED" if place <= 0 else _ordinal(place), StackArt.GOLD)
-	elif hold > 0.0 and mode == "race":
-		var left := maxf(0.0, StackTower.HOLD - hold)
-		_banner("HOLD ON  %.1f s" % left, StackArt.GOLD.lerp(Color.WHITE, 0.4), 0.6 if big else 0.42)
+		state = "FINISHED" if place <= 0 else _ordinal(place)
+		scol = StackArt.GOLD
+	elif hold > 0.0 and mode == "race" and not big:
+		# Your own HOLD ON is in the HUD's callout column, beside the tower.
+		state = "HOLD  %.1f s" % maxf(0.0, StackTower.HOLD - hold)
+		scol = StackArt.GOLD.lerp(Color.WHITE, 0.4)
+	if state == "":
+		return
+	if big:
+		# Your own tower: only once your round is over (out, or finished).
+		_banner(state, scol)
+	else:
+		# A rival still building: a tab under the name, never across the tower.
+		_tab(state, scol, fs + 12.0)
 
-## `at`: how far down the pane (the big pane holds it low, clear of the
-## ribbon and the callouts).
 func _banner(text: String, col: Color, at := 0.42) -> void:
 	var fs := clampf(size.x * 0.11, 16.0, 44.0)
 	var y := size.y * at
-	draw_rect(Rect2(0, y - fs, size.x, fs * 1.5), Color(0.04, 0.03, 0.08, 0.82))
+	var h := fs * 1.5 + (fs * 0.5 if banner_sub != "" else 0.0)
+	draw_rect(Rect2(0, y - fs, size.x, h), Color(0.04, 0.03, 0.08, 1.0))
 	_text(Vector2(size.x * 0.5, y + fs * 0.2), text, fs, col, _font(true), HORIZONTAL_ALIGNMENT_CENTER)
+	if banner_sub != "":
+		_text(Vector2(size.x * 0.5, y + fs * 0.75), banner_sub, maxf(12.0, fs * 0.36), Color(1, 1, 1, 0.85), null, HORIZONTAL_ALIGNMENT_CENTER)
+
+## A small solid tab at the top right of a rival's pane, under the name bar.
+func _tab(text: String, col: Color, y: float) -> void:
+	var fs := clampf(size.x * 0.055, 12.0, 20.0)
+	var f := _font(true)
+	var w := f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, int(fs)).x + 16.0
+	var r := Rect2(size.x - w - 6.0, y + 4.0, w, fs * 1.35)
+	draw_rect(r, Color(0.04, 0.03, 0.08, 1.0))
+	draw_rect(r, Color(col, 0.6), false, 1.0)
+	draw_string_outline(f, Vector2(r.position.x + 8.0, r.position.y + fs * 1.05), text, HORIZONTAL_ALIGNMENT_LEFT, -1, int(fs), 4, Color(0, 0, 0, 0.6))
+	draw_string(f, Vector2(r.position.x + 8.0, r.position.y + fs * 1.05), text, HORIZONTAL_ALIGNMENT_LEFT, -1, int(fs), col)
+
+## The screen x span (this view's pixels) of every piece, settled or in
+## play, with any part between screen heights y0 and y1, and the plinth.
+## The HUD keeps its callouts outside it.
+func play_span(y0: float, y1: float) -> Vector2:
+	var lo := size.x * 0.5 - StackTower.BASE_W * 0.5 * _ppc
+	var hi := size.x * 0.5 + StackTower.BASE_W * 0.5 * _ppc
+	var i := 0
+	while i + StackPieces.ROW <= rows.size():
+		var flags := int(rows[i + 5])
+		if not flags & StackPieces.F_LOST:
+			var cs := StackPieces.corners(int(rows[i + 1]), Vector2(rows[i + 2], rows[i + 3]), rows[i + 4], flags)
+			var plo := INF
+			var phi := -INF
+			var ytop := INF
+			var ybot := -INF
+			for c in cs:
+				var p := Vector2(size.x * 0.5 + c.x * _ppc, size.y - (c.y - _bottom) * _ppc)
+				plo = minf(plo, p.x)
+				phi = maxf(phi, p.x)
+				ytop = minf(ytop, p.y)
+				ybot = maxf(ybot, p.y)
+			if ybot >= y0 and ytop <= y1:
+				lo = minf(lo, plo)
+				hi = maxf(hi, phi)
+		i += StackPieces.ROW
+	return Vector2(lo, hi)
+
+## Where the ribbon is on screen (this view's pixels), and a cell's size.
+func ribbon_y() -> float:
+	return size.y - (finish - _bottom) * _ppc
+
+func cell_px() -> float:
+	return _ppc
 
 ## UiTheme's fonts, loaded by path at run time: naming UiTheme here would
 ## compile ui_theme.gd (which names the Audio autoload) into every test that
