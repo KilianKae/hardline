@@ -1,5 +1,132 @@
 # Puttline playtest log
 
+## Round 3 (2026-12-21): newcomer defaults, the first seconds, robustness
+
+### SkillLadder in quick play
+
+- QUICK GAME sets `GolfConfig.quick_play`. A hosted quick game then takes its bots' level from
+  `SkillLadder.quick_skill("golf")` (`GolfConfig.bot_skill()`); custom games keep the picked level.
+  The level shows under the QUICK GAME button ("vs EASY BOTS · they step up when you win").
+- `SkillLadder.report("golf", won)` is called once per match from the podium. It only fires for a
+  quick game this machine hosts, with no other person in it, no couch guests and no party. A tie
+  for first counts as a win.
+- **EASY bots were too strong for a newcomer.** In 4 live quick games the good human model never
+  beat three easy bots. So I measured each bot level against the human models over 45 generated
+  holes (`tests/golf_ladder_probe.tscn`):
+
+| strokes vs par per hole | before | after |
+|---|---|---|
+| easy bot | +0.45 | **+0.79** |
+| normal bot | -0.12 | -0.12 |
+| hard bot | -0.47 | -0.47 |
+| casual human model | +0.52 | |
+| good human model | -0.10 | |
+
+| wins a 3-hole quick game against 3 bots | easy before | easy after | normal |
+|---|---|---|---|
+| casual player | 32% | **49%** | 12% |
+| good player | 66% | **80%** | 38% |
+
+  Easy noise went from 0.06 rad / 11% power to 0.085 rad / 16%. A casual player now hovers on
+  easy and a good one on normal. This is the one tuning knob for later: `GolfBot.ANGLE_NOISE` and
+  `GolfBot.POWER_NOISE` (index 0 is easy).
+- **Live check:** a good human model played quick games through real key presses. Match 1 was
+  lost (`[golf-ladder] match 1 lost: easy -> easy`), match 2 won (`match 2 won: easy -> normal`).
+  Custom and LAN runs printed no ladder line.
+
+### The first seconds
+
+`tests/golf_first_fun.tscn` plays it like a person, with real mouse events:
+1. On the start screen it scrolls to the Puttline card with the wheel (3-14 notches at
+   1280×720) and clicks it.
+2. It looks at the menu for `--fun-read` seconds and clicks QUICK GAME.
+3. The casual human model putts with keys.
+
+The timings below are from the card click.
+
+| | before | after |
+|---|---|---|
+| menu shown | 0.1 s | 0.1 s |
+| QUICK GAME clicked (1.0 s to find it) | 1.1 s | 1.1 s |
+| game scene | 1.5 s | 1.5 s |
+| hole 1 playable | 7.6-8.5 s | **4.8 s** |
+| first putt rolls (casual player, keys) | 12.1-13.7 s | **7.9 s** |
+| same with 2.5 s to find QUICK GAME | | 10.1-10.8 s (hole 1 at 6.1 s) |
+
+The cuts:
+- While the menu is open, the first hole of the next generated course is judged in the
+  background (`GolfConfig.warm_up_course`, `GolfPlan.just_first`), and the host takes that course
+  over. Judging takes a median of 1.2 s, so the hole is usually ready before the click. It used
+  to be judged after the click, behind the practice green.
+- Solo warm-up dropped from 3.0 s to 1.0 s (`GolfServer.WARMUP_SOLO`); it is only a glimpse of the
+  green now. The intro card dropped from 3.2 s to 2.4 s (`INTRO_TIME`).
+- What remains after "hole 1 playable" is the player looking, aiming and charging (about 3-4 s for
+  a casual player). Nothing stands in the way.
+- For the start-screen session: Puttline's card sits below the fold at 1280×720.
+
+### Round-2 leftovers
+
+- **The 2-client party with a late joiner** (sumo, golf from its own menu, golf, golf) passed.
+  Everyone was in after 0.4 / 1.3 / 0.1 / 0.1 s, the late joiner followed into golf, and client 0
+  went through 9 scenes and client 1 through 5, all as expected.
+- **Couch gamepads without hardware:** GolfHands now drives a pad seat with
+  `InputEventJoypadMotion` / `InputEventJoypadButton` events through `Input.parse_input_event`.
+  Run: `--couch=keys_a,pad:0,pad:1` with casual hands. Both pad guests putted: 14 putts each,
+  aim error 0.010 / 0.013 rad, power error 0.022 / 0.035. P1 kept working beside them, so the
+  round-2 fix (a guest's pad no longer takes P1's mouse) holds. Real thumbs on real pads are
+  still for humans.
+- **Fixed from screenshots:**
+  - the intro card cut long hints off (it wraps to two lines now and the card grows);
+  - the warm-up line ran past its panel and lost "tee off in N" (the panel now fits the line);
+  - on the tee, each "P1 / P2" marker sat on the next ball (on the tee they now stand behind each
+    ball).
+- **Clients' podium** says "the party host picks" in a party.
+- **The client podium while the host lays out the next course** still reads "Rematch in 0" for a
+  moment; the host's own podium says "Laying out the next course". Left as is: it would need a
+  G_FLOW change, so it isn't worth a protocol change.
+
+### Robustness
+
+- **Solo, 10 minutes** (headless, quick games, a good human model and 3 bots): 7 matches, 21
+  holes, 270 putts, 82 knocks, `geo_ok 21 geo_bad 0`. No ERROR, SCRIPT ERROR or leak line.
+- **LAN, 3 people:**
+  - Setup: a host with a casual human model, client A with casual hands (leaves at 100 s), and
+    client B with good hands (joins 60 s in).
+  - B took over a bot's ball and card. A's ball went to a bot that kept A's name and card.
+  - The 9-hole match finished and the rematch started.
+  - `geo_bad 0` on every process, no errors, `dropped 0`.
+  - No `[golf-ladder]` line, because other people were in the game.
+- **Party:** `party_test` with sumo + golf + 2 clients + a late joiner passed (see above).
+- **Party podium:** the host sees a **BACK TO THE PARTY** button under the podium, which calls
+  the game's leave hook (`Party.leave_game()`). The pause menu's leave button now reads BACK TO THE
+  PARTY (host) or LEAVE THE PARTY (member). Screenshot: `test-output/partypod_4.png`. If the
+  session ends under a client, golf now sends it to the party view instead of the golf menu.
+- **"1 resources still in use at exit":** every process, every game (sumo too). It isn't Puttline's.
+
+### Second first-time-player audit (docs/playtest/audit2/puttline.md, main a1086cb)
+
+- **"YOU ▼" pointed at a rival's ball on a crowded tee:** fixed. The marker goes over the ball
+  when that is clear of other balls, else to the clearest side (`LiveLayer._clear_side`). Checked
+  with 6 balls in two tee rows (`test-output/dunes_1.png`).
+- **The HURRY banner showed through the scorecard:** fixed. The callouts (HURRY, PAR!, shouts)
+  are no longer drawn during the scorecard or podium. The pill itself reads on the felt
+  (`test-output/couch2_1.png`).
+- **Gold callouts on the sand-coloured Dune theme:** fixed. The side feed lines and the top shout
+  now sit on dark strips (`test-output/dunes_2.png`).
+- **"Bumper Cars" with one bumper:** fixed. Holes with only 1-2 bumpers take singular names (Boing,
+  Kickback, The Bumper, Ricochet). Names come from the host, so geometry and hashes are unchanged
+  (the LAN check matched every hole after the change).
+- **Jungle Ruins barely showed:** jade felt, sandstone rails and a dark pool now
+  (`test-output/ruins_1.png`). These are colours only, so the generator is still v2.
+- "Sandbar" for a single bunker: left as is.
+
+### Still needs real hands
+
+- Whether 49% wins against easy feels right to a real newcomer. Tune with `GolfBot.ANGLE_NOISE[0]`
+  and `POWER_NOISE[0]`, then re-measure with `tests/golf_ladder_probe.tscn`.
+- Real gamepads on the couch: the events path is now tested; thumbs and feel are not.
+- Fun over many rematches.
+
 ## Round 2 (2026-12-20/21): a fresh course every match
 
 Goal (from the user, via ROUND2.md): the ball games always generate new levels that a human can

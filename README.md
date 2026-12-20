@@ -2011,7 +2011,11 @@ A mini golf game for 1-8 players where nobody waits for a turn: everyone putts o
 the same time, and the balls knock each other about. Open it from the **GAMES** hub (**PUTTLINE**).
 Its menu has quick game (joins a Puttline game on your network, or starts one with bots), custom
 game (bots 0-7, skill, 9 holes or a quick 3, the course, LAN host or a Steam lobby), couch game,
-join and how to play. **◂ ALL GAMES** goes back.
+join and how to play. **◂ ALL GAMES** goes back. Quick game takes its bots' level from
+`SkillLadder` (easy at first, a step up after a win, a step down after two losses in a row; the
+level shows under the button). Only a quick game alone with bots moves it, never a custom, LAN,
+couch or party game. While the menu is open, the first hole of the next course is laid out in the
+background, so a quick game tees off about 3 s after the click.
 
 - **Why 2D top-down:** all eight balls, every aim line and the cup are on screen at once, with no
   camera to fight and nothing hidden behind scenery. The mouse aims 1:1 on the green. Height is
@@ -2068,7 +2072,8 @@ join and how to play. **◂ ALL GAMES** goes back.
   each hole an intro card, the hole itself, and a scorecard. A podium follows, with a rematch in
   15 s (Enter or pad X skips). Fewest strokes wins. Late joiners take over a bot's ball and card.
   A player who leaves is replaced by a bot that keeps their card. The menu keeps your best round
-  (`user://golf.cfg`).
+  (`user://golf.cfg`). In a party, the podium shows the host a **BACK TO THE PARTY** button,
+  and the pause menu's leave button takes everyone back too.
 - **Bots** fill the empty seats and come in three skills. Each one rolls about 80 candidate putts
   through the real physics: a fan around the path to the cup, bank shots and waypoints. The path
   comes from a grid Dijkstra that knows about sand, water, pipes and the loop. A bot takes the
@@ -2098,6 +2103,8 @@ Tests (ports 25100-25149):
 $GODOT --headless --path . -s res://tests/golf_sim_test.gd                    # holes, physics, cup, water, knocks, pieces, proto, bot rounds; exit 1 on failure
 $GODOT --headless --path . -s res://tests/golf_sim_test.gd -- --golf-report   # per-hole bot strokes by skill only
 $GODOT --headless --path . -s res://tests/golf_gen_test.gd                    # generator: determinism, client rebuild hash, par mix, 540 layouts, a judged course
+$GODOT --path . --resolution 1600x900 res://tests/golf_first_fun.tscn -- --golf-human=casual   # start-screen card -> first putt, timed ([golf-fun])
+$GODOT --headless --path . res://tests/golf_ladder_probe.tscn               # bot levels vs human models: strokes, quick-game win chances
 $GODOT --headless --path . -- --golf --host --bot --golf-bots=3 --port=25131 --quit-after=95 &
 $GODOT --headless --path . -- --golf --join=127.0.0.1 --port=25131 --bot --quit-after=90
 $GODOT --path . --resolution 1600x900 -- --golf --host --bot --golf-bots=7 --golf-hole=8 --golf-warmup=0.5 --screenshot=test-output/golf.png --screenshot-times=6,9.5
@@ -2106,9 +2113,10 @@ $GODOT --path . --resolution 1600x900 -- --golf --menu-page=home|custom|join|how
 
 Golf switches: `--golf` (open Puttline), `--golf-bots=<0..7>` (automated runs have none unless
 asked), `--golf-skill=0|1|2`, `--golf-course=pier`, `--golf-quick` (3 holes),
-`--golf-hole=<1..9>` (start there), `--golf-warmup=<sec>`, `--golf-course=gen|pier` (the default
+`--golf-hole=<1..9>` (start there), `--golf-warmup=<sec>`, `--golf-quick-play` (bots from
+SkillLadder, as the menu's quick game; prints `[golf-ladder]`), `--golf-course=gen|pier` (the default
 is gen), `--golf-seed=<n>` (the first generated course), `--couch=keys_a,keys_b,keys_c,pad:0`.
-`--golf-human=casual|good` makes a human model play the local ball (and couch guests on keys)
+`--golf-human=casual|good` makes a human model play the local ball (and couch guests, on their keys or as pad events)
 through real key presses at human reaction times; add `--golf-hands=mouse` to play by mouse. It prints
 `[golf-human]` with aim and power error at quit. Combine them with `--host`, `--join`,
 `--bot`, `--port` and `--screenshot` as for Hardline. `--quit-after` prints `[golf-summary]`

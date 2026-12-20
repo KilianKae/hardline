@@ -398,6 +398,25 @@ class StaticLayer extends Node2D:
 class LiveLayer extends Node2D:
 	var view: GolfView
 
+	## Where a "YOU" marker goes: straight up if that is clear of the other
+	## balls, else the side farthest from them.
+	static func _clear_side(p: Vector2, rows: Array, id: int) -> Vector2:
+		var best := Vector2(0, -1)
+		var best_d := -1.0
+		for dir: Vector2 in [Vector2(0, -1), Vector2(1, 0), Vector2(-1, 0), Vector2(0, 1),
+				Vector2(0.7071, -0.7071), Vector2(-0.7071, -0.7071)]:
+			var at := p + dir * 30.0
+			var near := 1e9
+			for r: Array in rows:
+				if int(r[0]) != id and int(r[3]) != GolfPhysics.State.SUNK:
+					near = minf(near, (r[1] as Vector2).distance_to(at))
+			if near >= 34.0:
+				return dir  # the first clear side, up first
+			if near > best_d:
+				best_d = near
+				best = dir
+		return best
+
 	func _draw() -> void:
 		var v := view
 		var g: Node = v.golf
@@ -477,12 +496,19 @@ class LiveLayer extends Node2D:
 			var mine: bool = g.is_local(id)
 			if mine:
 				var bob := sin(v._t * 5.0) * 2.0
-				var tip := p + Vector2(0, -20 + bob)
-				draw_colored_polygon(PackedVector2Array([tip, tip + Vector2(-7, -10), tip + Vector2(7, -10)]), Color.WHITE)
+				# Over the ball, or whichever side is clear: on a crowded tee a
+				# marker over the ball sat on the next one (first-time audit).
+				var up := _clear_side(p, rows, id)
+				var across := Vector2(-up.y, up.x)
+				var tip := p + up * (20.0 + bob)
+				draw_colored_polygon(PackedVector2Array([tip, tip + up * 10.0 - across * 7.0, tip + up * 10.0 + across * 7.0]), Color.WHITE)
 				if st == GolfPhysics.State.REST:
 					var tag: String = g.local_tag(id)
-					draw_string_outline(font, p + Vector2(-40, -33 + bob), tag, HORIZONTAL_ALIGNMENT_CENTER, 80, 13, 4, Color(0, 0, 0, 0.6))
-					draw_string(font, p + Vector2(-40, -33 + bob), tag, HORIZONTAL_ALIGNMENT_CENTER, 80, 13, Color.WHITE if g.is_me(id) else g.color_of(id).lightened(0.5))
+					var at := p + up * (36.0 + bob) + Vector2(-40, 5)
+					if absf(up.x) > 0.5:
+						at += Vector2(up.x * 18.0, 0)  # beside the ball: clear of the arrow
+					draw_string_outline(font, at, tag, HORIZONTAL_ALIGNMENT_CENTER, 80, 13, 4, Color(0, 0, 0, 0.6))
+					draw_string(font, at, tag, HORIZONTAL_ALIGNMENT_CENTER, 80, 13, Color.WHITE if g.is_me(id) else g.color_of(id).lightened(0.5))
 			elif st == GolfPhysics.State.REST:
 				# Names only where they read: not on the crowded tee (the board has them),
 				# not over another ball or another name.

@@ -30,6 +30,13 @@ static var quick := false
 ## keys_c or pad:<n>). Set by the menu's COUCH page or --couch; the game
 ## clears it on leaving, so a party launch never inherits one.
 static var couch := PackedStringArray()
+## This machine hosts a QUICK GAME: bots take their level from SkillLadder
+## (easy for a newcomer, a step up after a win), not from `skill`. Set by the
+## menu's quick play (or --golf-quick-play); the game clears it on leaving.
+static var quick_play := false
+## A new course whose first hole the menu lays out while you read it, so a
+## QUICK GAME starts on hole 1 at once (see warm_up_course).
+static var warm_plan: GolfPlan
 static var start_hole := 0
 static var warmup := -1.0
 static var _loaded := false
@@ -67,10 +74,45 @@ static func ensure() -> void:
 			"--golf-hole": start_hole = maxi(0, value.to_int() - 1)
 			"--golf-warmup": warmup = value.to_float()
 			"--couch": couch = value.split(",", false)
+			"--golf-quick-play": quick_play = true
 	if course != "gen" and not GolfCourses.has(course):
 		course = "gen"
 
 ## The courses the menu offers: [id, label].
+## Starts laying out the first hole of the next generated course in the
+## background (menu open). Cheap: one hole, then the plan rests.
+static func warm_up_course() -> void:
+	if course != "gen" or seed > 0 or start_hole > 0:
+		return
+	if warm_plan != null and warm_plan.quick == quick:
+		return
+	drop_warm_course()
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	warm_plan = GolfPlan.generated((rng.randi() & 0x3fffffff) + 1, quick)
+	warm_plan.just_first = true
+	warm_plan.start()
+
+## The warmed-up course for a host starting now (null if none fits).
+static func take_warm_course() -> GolfPlan:
+	var p := warm_plan
+	warm_plan = null
+	if p == null or course != "gen" or seed > 0 or start_hole > 0 or p.quick != quick:
+		if p != null:
+			p.stop()
+		return null
+	p.just_first = false
+	return p
+
+static func drop_warm_course() -> void:
+	if warm_plan != null:
+		warm_plan.stop()
+		warm_plan = null
+
+## The bots' level for the game this machine hosts.
+static func bot_skill() -> int:
+	return SkillLadder.quick_skill("golf") if quick_play else clampi(skill, 0, 2)
+
 static func course_choices() -> Array:
 	var out: Array = [["gen", "New every match"]]
 	for cid: String in GolfCourses.ORDER:

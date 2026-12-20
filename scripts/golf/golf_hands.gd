@@ -44,6 +44,8 @@ var _shift := false
 var _held := false
 var _mouse := Vector2.ZERO
 var _sim_seen := -1.0
+## A couch guest on a gamepad: its device, driven with joypad events.
+var pad_dev := -1
 ## Totals for the summary line.
 var putts := 0
 var aim_err := 0.0
@@ -57,7 +59,10 @@ func _init(g: Node, p_style: String, p_device: String, p_seat: GolfSeat = null) 
 	me = g if seat == null else seat
 	style = p_style if STYLES.has(p_style) else "casual"
 	device = p_device if p_device in ["keys", "mouse"] and seat == null else "keys"
-	if seat != null:
+	if seat != null and seat.pad() >= 0:
+		device = "pad"
+		pad_dev = seat.pad()
+	elif seat != null:
 		keys = GolfSeat.KEYS[seat.device]
 	rng.seed = hash(style + device) + 11 + (seat.slot * 7 if seat != null else 0)
 
@@ -94,13 +99,16 @@ func tick(delta: float) -> void:
 		Step.TURN:
 			if device == "keys":
 				_turn_keys()
+			elif device == "pad":
+				_turn_pad()
 			else:
 				_turn_mouse(delta)
 			var err := absf(angle_difference(float(me.aim), _want_angle))
-			if err <= float(sp[2]) * 0.6 or (device == "mouse" and err <= float(sp[2])):
-				_key(keys[0], false)
-				_key(keys[1], false)
-				_key(keys[4], false)
+			if err <= float(sp[2]) * 0.6 or (device != "keys" and err <= float(sp[2])):
+				if device != "pad":
+					_key(keys[0], false)
+					_key(keys[1], false)
+					_key(keys[4], false)
 				_turn_key = 0
 				# Press and start watching the meter.
 				_charge(true)
@@ -154,9 +162,31 @@ func _turn_mouse(delta: float) -> void:
 	Input.parse_input_event(ev)
 	golf.get_viewport().warp_mouse(_mouse)
 
+## The left stick held toward the line, a thumb's wobble off it.
+func _turn_pad() -> void:
+	var a := _want_angle + rng.randfn(0.0, 0.015)
+	_axis(JOY_AXIS_LEFT_X, cos(a) * 0.9)
+	_axis(JOY_AXIS_LEFT_Y, sin(a) * 0.9)
+
+func _axis(axis: JoyAxis, v: float) -> void:
+	var ev := InputEventJoypadMotion.new()
+	ev.device = pad_dev
+	ev.axis = axis
+	ev.axis_value = v
+	Input.parse_input_event(ev)
+
 func _charge(down: bool) -> void:
 	_held = down
-	if device == "mouse":
+	if device == "pad":
+		var jb := InputEventJoypadButton.new()
+		jb.device = pad_dev
+		jb.button_index = JOY_BUTTON_A
+		jb.pressed = down
+		Input.parse_input_event(jb)
+		if not down:
+			_axis(JOY_AXIS_LEFT_X, 0.0)
+			_axis(JOY_AXIS_LEFT_Y, 0.0)
+	elif device == "mouse":
 		var ev := InputEventMouseButton.new()
 		ev.button_index = MOUSE_BUTTON_LEFT
 		ev.pressed = down
@@ -170,8 +200,12 @@ func _let_go_all() -> void:
 	if _held:
 		cancels += 1
 		_charge(false)
-	for k in [keys[0], keys[1], keys[4]]:
-		_key(k, false)
+	if device == "pad":
+		_axis(JOY_AXIS_LEFT_X, 0.0)
+		_axis(JOY_AXIS_LEFT_Y, 0.0)
+	else:
+		for k in [keys[0], keys[1], keys[4]]:
+			_key(k, false)
 	_turn_key = 0
 	_shift = false
 
