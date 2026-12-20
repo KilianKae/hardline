@@ -315,7 +315,7 @@ func _on_kill_event(msg: Array) -> void:
 		return
 	var mine := killer == me and victim != me
 	var kname := killer.player_name.to_upper()
-	var vname := victim.player_name.to_upper() if victim != null else "?"
+	var vname := victim.shown_name().to_upper() if victim != null else "?"
 	var kcolor := killer.color.lerp(Color.WHITE, 0.3)
 	if ev & GameMode.EV_FIRST_BLOOD:
 		if mine:
