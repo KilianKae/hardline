@@ -16,6 +16,16 @@ extends RefCounted
 ## win); the others get FINISH_GRACE to finish for places, counted from the
 ## first person's finish (bots alone don't start it while people race). First to `wins`
 ## round wins takes the match, and a new match starts on the next maze.
+##
+## Mazes: fresh by default (PitConfig.maze "fresh"): a new generated board
+## every round (PitGen), easy at the start of a match and harder as it goes
+## (`tier_for`). The next board is searched for on a worker thread while
+## the current round is raced (PitPicker: built, then raced by the human
+## models, kept only inside its tier's band). setup carries the maze id
+## (generator version, tier, seed), its rows and their hash ("geo"): a
+## client races the host's rows and rebuilds them from the seed to prove
+## the generator gives the same board everywhere ([pit-geo] lines).
+## Classic: the three handmade mazes in turn.
 
 enum Phase { WARMUP, COUNTDOWN, RACE, RESULTS }
 
@@ -74,14 +84,63 @@ var _snap_in := 0.0
 var _match_over := false
 var _rejects := 0
 var _rng := RandomNumberGenerator.new()
+## Fresh mazes: the search for the next round's board, and for round 1 of
+## the next match in case this round ends it (a different tier).
+var fresh := false
+var _picker: PitPicker = null
+var _picker_new: PitPicker = null
+var _fresh_log: Array[String] = []
 
 func _init(g: Node) -> void:
 	game = g
 	_rng.randomize()
 	PitConfig.ensure()
+	fresh = PitConfig.maze == PitMazes.FRESH
 	setup = {"maze": PitConfig.maze, "round": 1, "match": 1, "wins": PitConfig.wins, "jolts": PitConfig.jolts}
-	maze = PitMazes.get_maze(PitConfig.maze)
+	if fresh:
+		# The first board is built now (the game is loading anyway) and
+		# judged during the warm-up; if it is out of its band, the
+		# countdown starts on the best of a few more.
+		var seed := PitConfig.seed if PitConfig.seed >= 0 else _rng.randi_range(1, 999999)
+		maze = PitMazes.get_maze(PitMazes.fresh_id(tier_for(1), seed))
+		_picker = PitPicker.new(tier_for(1), seed)
+	else:
+		maze = PitMazes.get_maze(PitConfig.maze)
+	_stamp()
 	left = _warmup_time()
+
+## The tier of a round's fresh maze (PitMazes.tier_for).
+func tier_for(round: int) -> int:
+	return PitMazes.tier_for(round, int(setup.get("wins", PitConfig.wins)))
+
+## Puts the maze, its rows and their hash in setup.
+func _stamp() -> void:
+	setup.maze = maze.id
+	setup.geo = maze.geo
+	if maze.fresh:
+		setup.rows = Array(maze.rows)
+	else:
+		setup.erase("rows")
+	print("[pit-geo] host %s geo %08x" % [maze.id, maze.geo])
+
+## The search's pick (null: none judged yet), stopped; logged.
+func _settle(p: PitPicker) -> PitMaze:
+	if p == null:
+		return null
+	var r := p.take()
+	p.stop()
+	print("[pit-host] fresh maze search, tier %d: %s%s" % [p.tier, "; ".join(r.log), "" if r.done else " (still going: took the best so far)"])
+	for l: String in r.log:
+		_fresh_log.append(l)
+	return r.maze
+
+## Stops any search (the game is going away).
+func shutdown() -> void:
+	for p in [_picker, _picker_new]:
+		if p != null:
+			p.stop()
+	_picker = null
+	_picker_new = null
 
 func _warmup_time() -> float:
 	if PitConfig.warmup >= 0.0:
@@ -304,6 +363,7 @@ func tick(dt: float) -> void:
 	match phase:
 		Phase.WARMUP:
 			if left <= 0.0:
+				_first_board()
 				_start_countdown()
 		Phase.COUNTDOWN:
 			if left <= 0.0:
@@ -355,11 +415,32 @@ func _start_countdown() -> void:
 		r.heard = false
 	_send_flow()
 
+## Round 1 of a fresh game: the board judged during the warm-up, or a
+## better one if it fell outside its band.
+func _first_board() -> void:
+	if not fresh or _picker == null:
+		return
+	var m := _settle(_picker)
+	_picker = null
+	if m != null and m.id != maze.id:
+		maze = m
+		PitMazes.put(m)
+		_stamp()
+		Net.broadcast([Proto.M_SETUP, setup.duplicate()])
+		game.call("change_maze", maze.id)
+
 func _go() -> void:
 	phase = Phase.RACE
 	left = ROUND_LIMIT
 	race_t = 0.0
 	_send_flow()
+	if fresh:
+		# Look for the next board while this one is raced.
+		shutdown()
+		var next := tier_for(int(setup.round) + 1)
+		_picker = PitPicker.new(next, _rng.randi_range(1, 999999))
+		if tier_for(1) != next:
+			_picker_new = PitPicker.new(tier_for(1), _rng.randi_range(1, 999999))
 
 func _check_round_end() -> void:
 	if phase != Phase.RACE:
@@ -419,8 +500,17 @@ func _next_round() -> void:
 		setup.round = 1
 	else:
 		setup.round = int(setup.round) + 1
-	setup.maze = PitMazes.next_id(str(setup.maze))
-	maze = PitMazes.get_maze(str(setup.maze))
+	if fresh:
+		var use := _picker_new if _match_over and _picker_new != null else _picker
+		var m := _settle(use)
+		shutdown()
+		if m == null:
+			m = PitMazes.build_fresh(PitMazes.fresh_id(tier_for(int(setup.round)), _rng.randi_range(1, 999999)))
+		PitMazes.put(m)
+		maze = m
+	else:
+		maze = PitMazes.get_maze(PitMazes.next_id(str(setup.maze)))
+	_stamp()
 	Net.broadcast([Proto.M_SETUP, setup.duplicate()])
 	game.call("change_maze", str(setup.maze))
 	_start_countdown()

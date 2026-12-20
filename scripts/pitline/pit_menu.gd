@@ -95,7 +95,7 @@ func _build_backdrop() -> void:
 	var root := Node3D.new()
 	svp.add_child(root)
 	PitStage.build(root)
-	var m := PitMazes.get_maze(PitMazes.ORDER[randi() % PitMazes.ORDER.size()])
+	var m := PitMazes.get_maze(PitMazes.fresh_id(randi() % 3, randi_range(1, 999999)))
 	_view = PitBoardView.new()
 	root.add_child(_view)
 	_view.build(m, Player.COLORS[1])
@@ -319,7 +319,7 @@ static func bots_text(n: int) -> String:
 # --- Pages ---------------------------------------------------------------------------
 
 func _build_home() -> Control:
-	var f := _page_frame("BEST TIMES", "")
+	var f := _page_frame("BEST TIMES (CLASSIC MAZES)", "")
 	var v: VBoxContainer = f[1]
 	for id: String in PitMazes.ids():
 		var m := PitMazes.get_maze(id)
@@ -342,17 +342,19 @@ func _build_home() -> Control:
 	return wrap
 
 func _build_custom() -> Control:
-	var f := _page_frame("CUSTOM GAME", "Everyone races the same maze on their own board. Rounds cycle through the mazes; the first to win enough rounds takes the match.")
+	var f := _page_frame("CUSTOM GAME", "Everyone races the same maze on their own board; the first to win enough rounds takes the match. Fresh: a new maze every round, harder as the match goes on. Classic: the three handmade mazes in turn.")
 	var v: VBoxContainer = f[1]
 	var bots: Array = []
 	for n in range(4):
 		bots.append(bots_text(n))
 	v.add_child(_row("Bots", _stepper(bots, clampi(PitConfig.bots, 0, 3), func(i: int) -> void: PitConfig.bots = i)))
 	v.add_child(_row("Bot skill", _stepper(["Easy", "Normal", "Hard"], PitConfig.skill, func(i: int) -> void: PitConfig.skill = i)))
-	var names: Array = []
+	var picks: Array = [PitMazes.FRESH]
+	var names: Array = ["Fresh every round"]
 	for id: String in PitMazes.ids():
-		names.append(PitMazes.display_name(id))
-	v.add_child(_row("First maze", _stepper(names, maxi(0, PitMazes.ORDER.find(PitConfig.maze)), func(i: int) -> void: PitConfig.maze = PitMazes.ORDER[i])))
+		picks.append(id)
+		names.append("Classic, from %s" % PitMazes.display_name(id))
+	v.add_child(_row("Mazes", _stepper(names, maxi(0, picks.find(PitConfig.maze)), func(i: int) -> void: PitConfig.maze = picks[i])))
 	v.add_child(_row("Match", _stepper(["First to 1", "First to 2", "First to 3", "First to 4", "First to 5"], clampi(PitConfig.wins - 1, 0, 4), func(i: int) -> void: PitConfig.wins = i + 1)))
 	v.add_child(_row("Jolts", _stepper(["On: checkpoints shake rivals", "Off"], 0 if PitConfig.jolts else 1, func(i: int) -> void: PitConfig.jolts = i == 0)))
 	_name_edit = LineEdit.new()
@@ -480,6 +482,7 @@ func _build_howto() -> Control:
 		"The board follows the knobs through gearing: it lags. Lean gently and let go early: on a level board the ball soon rolls to a stop. To stop quickly, lean the other way for a moment.",
 		"Roll through every numbered checkpoint in order, then drop the ball in the brass cup. A ball in a hole goes back to your last checkpoint, and that costs about two seconds.",
 		"A ball on a rim's edge gets pulled in. Give holes room, or hug a wall to slip past one: lean a little into the wall and it guides you.",
+		"Every round is a fresh maze, built for that round: the first one of a match is gentle, the last ones are tight. (Custom game: pick Classic for the three handmade mazes.)",
 		"Everyone races the same maze on their own board: rivals roll as ghost balls on yours. With jolts on, each checkpoint a rival passes nudges your ball a little, never straight into a hole.",
 		"First ball in the cup wins the round, and everyone gets to finish: once the first player is in, the rest have 10 seconds. First to the round target takes the match.",
 	]:

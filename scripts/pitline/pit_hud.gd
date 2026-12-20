@@ -150,7 +150,9 @@ class HudCanvas extends Control:
 		_text(Vector2(x, r.position.y + 98 * k), cps, 16 * k, UiTheme.TEXT.lerp(UiTheme.ACCENT_2, flash))
 		var best := PitConfig.best(m.id)
 		var line := "falls %d" % s.falls
-		if best > 0.0:
+		if m.fresh:
+			line += "   ·   fresh maze, %s" % PitGen.TIER_NAMES[m.difficulty - 1]
+		elif best > 0.0:
 			line += "   ·   best %s" % PitConfig.time_text(best)
 		if lv.new_best:
 			line = "NEW BEST!   falls %d" % s.falls
@@ -287,5 +289,10 @@ class HudCanvas extends Control:
 			_text(Vector2(x + 420 * k, y), str(int(row[5])), 18 * k, UiTheme.TEXT)
 			_text(Vector2(x + 500 * k, y), str(int(row[6])), 18 * k, UiTheme.ACCENT_2)
 			y += 34 * k
-		var next := PitMazes.display_name(PitMazes.next_id((g.get("maze") as PitMaze).id))
+		var cur := g.get("maze") as PitMaze
+		var next := PitMazes.display_name(PitMazes.next_id(cur.id))
+		if cur.fresh:
+			var setup: Dictionary = g.get("setup")
+			var tier := PitMazes.tier_for(1 if over else int(setup.get("round", 1)) + 1, int(setup.get("wins", 3)))
+			next = "a fresh %s maze" % PitGen.TIER_NAMES[tier]
 		_text(Vector2(r.position.x, r.end.y - 18 * k), "%s  ·  next: %s in %d  ·  %s" % ["new match" if over else "next round", next, int(ceil(float(g.get("phase_left")))), "ENTER to start it now" if g.get("server") != null else "ENTER to hide"], 14 * k, UiTheme.MUTED, null, HORIZONTAL_ALIGNMENT_CENTER, w)

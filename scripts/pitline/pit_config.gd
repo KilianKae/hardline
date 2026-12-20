@@ -9,7 +9,10 @@ extends RefCounted
 ##   --pitline              open Pitline instead of Hardline
 ##   --pit-bots=<0..7>      AI rivals (automated runs default to 0)
 ##   --pit-skill=<0..2>     bot skill: easy, normal, hard
-##   --pit-maze=<id>        first maze (maple_run, switchback, whirlpool)
+##   --pit-maze=<id>        fresh (a new generated maze every round, the
+##                          default) or the first classic maze (maple_run,
+##                          switchback, whirlpool; rounds then cycle them)
+##   --pit-seed=<n>         the first fresh maze's seed (tests, screenshots)
 ##   --pit-wins=<1..9>      round wins that take the match
 ##   --pit-no-jolts         checkpoints do not shake the rivals' boards
 ##   --pit-couch=<devs>     split screen: keys_a,keys_b,pad:0,... (2-4)
@@ -19,7 +22,9 @@ const PATH := "user://pitline.cfg"
 
 static var bots := 1
 static var skill := 0
-static var maze := "maple_run"
+## "fresh" (PitMazes.FRESH) or the classic maze to start from.
+static var maze := "fresh"
+static var seed := -1
 static var wins := 3
 static var jolts := true
 static var warmup := -1.0
@@ -41,7 +46,9 @@ static func ensure() -> void:
 			skill = clampi(int(cfg.get_value("pitline", "skill", skill)), 0, 2)
 			wins = clampi(int(cfg.get_value("pitline", "wins", wins)), 1, 9)
 			jolts = bool(cfg.get_value("pitline", "jolts", jolts))
-			maze = str(cfg.get_value("pitline", "maze", maze))
+			# "mazes", not round 1's "maze": a classic pick saved before
+			# fresh mazes existed does not hide them.
+			maze = str(cfg.get_value("pitline", "mazes", maze))
 			for k in cfg.get_section_keys("records") if cfg.has_section("records") else PackedStringArray():
 				_records[k] = float(cfg.get_value("records", k))
 	else:
@@ -54,12 +61,13 @@ static func ensure() -> void:
 			"--pit-bots": bots = clampi(value.to_int(), 0, 7)
 			"--pit-skill": skill = clampi(value.to_int(), 0, 2)
 			"--pit-maze": maze = value
+			"--pit-seed": seed = maxi(1, value.to_int())
 			"--pit-wins": wins = clampi(value.to_int(), 1, 9)
 			"--pit-no-jolts": jolts = false
 			"--pit-couch": couch = value.split(",", false)
 			"--pit-warmup": warmup = value.to_float()
-	if not PitMazes.has(maze):
-		maze = PitMazes.ORDER[0]
+	if maze != PitMazes.FRESH and not PitMazes.DEFS.has(maze):
+		maze = PitMazes.FRESH
 
 ## --pitline on the command line: true once (the main menu routes here).
 ## Whether --pitline was given, without using it up (see `take_launch`).
@@ -81,7 +89,7 @@ static func save() -> void:
 	cfg.set_value("pitline", "skill", skill)
 	cfg.set_value("pitline", "wins", wins)
 	cfg.set_value("pitline", "jolts", jolts)
-	cfg.set_value("pitline", "maze", maze)
+	cfg.set_value("pitline", "mazes", maze)
 	for k: String in _records:
 		cfg.set_value("records", k, _records[k])
 	cfg.save(PATH)

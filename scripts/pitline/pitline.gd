@@ -42,6 +42,11 @@ var _cps_seen := 0
 var _finishes_seen := 0
 var _rounds_seen := 0
 var _resets_seen := 0
+## Client: fresh mazes rebuilt from their seed on a worker thread, to check
+## against the host's hash ([task id, job]); and how those checks went.
+var _geo_checks: Array = []
+var _geo_ok := 0
+var _geo_bad := 0
 
 func _ready() -> void:
 	PitConfig.ensure()
@@ -62,6 +67,7 @@ func _ready() -> void:
 	hud = PitHud.new()
 	hud.game = self
 	add_child(hud)
+	_adopt(str(setup.get("maze", PitMazes.ORDER[0])))
 	_build_world(str(setup.get("maze", PitMazes.ORDER[0])))
 	_build_views()
 	Audio.play_music("pit_loop")
@@ -87,6 +93,11 @@ func _ready() -> void:
 	print("[pitline] %s on %s (%d local player%s)" % ["hosting" if Net.is_host() else "joined", maze.id, locals.size(), "" if locals.size() == 1 else "s"])
 
 func _exit_tree() -> void:
+	if server != null:
+		server.shutdown()
+	for c: Array in _geo_checks:
+		WorkerThreadPool.wait_for_task_completion(int(c[0]))
+	_geo_checks.clear()
 	Lan.game_tag = ""
 	Lan.game_map = ""
 	Net.set_dispatch(false)
@@ -158,10 +169,43 @@ func _build_world(id: String) -> void:
 ## The host moves everyone to the next maze (PitServer calls this; clients
 ## follow M_SETUP).
 func change_maze(id: String) -> void:
+	_adopt(id)
 	if maze == null or id != maze.id:
 		_build_world(id)
 		_recolor()
 	hud.maze_changed()
+
+## A client meeting a fresh maze it has not built: it races the host's rows
+## (setup.rows) at once, and rebuilds the board from the seed on a worker
+## thread to check the generator gave the same geometry (`_check_geo`).
+func _adopt(id: String) -> void:
+	if server != null or not PitMazes.is_fresh(id) or PitMazes.cached(id):
+		return
+	var rows := PackedStringArray(setup.get("rows", [])) if str(setup.get("maze", "")) == id else PackedStringArray()
+	var m := PitMazes.build_fresh(id, rows)
+	PitMazes.put(m)
+	var job := {"id": id, "host": int(setup.get("geo", 0)), "mine": 0}
+	var task := WorkerThreadPool.add_task(func() -> void: job.mine = PitMazes.build_fresh(str(job.id)).geo, false, "pitline geo")
+	_geo_checks.append([task, job])
+	if m.geo != int(setup.get("geo", m.geo)):
+		print("[pit-geo] client %s: the rows sent do not match the hash sent (%08x vs %08x)" % [id, m.geo, int(setup.get("geo", 0))])
+
+func _check_geo() -> void:
+	var i := 0
+	while i < _geo_checks.size():
+		var task := int(_geo_checks[i][0])
+		if not WorkerThreadPool.is_task_completed(task):
+			i += 1
+			continue
+		WorkerThreadPool.wait_for_task_completion(task)
+		var job: Dictionary = _geo_checks[i][1]
+		_geo_checks.remove_at(i)
+		var same := int(job.mine) == int(job.host)
+		if same:
+			_geo_ok += 1
+		else:
+			_geo_bad += 1
+		print("[pit-geo] client %s host %08x rebuilt %08x %s" % [job.id, int(job.host), int(job.mine), "match" if same else "MISMATCH (racing the host's rows)"])
 
 func _recolor() -> void:
 	for lv in locals:
@@ -399,6 +443,8 @@ func _enter_phase(p: int) -> void:
 
 func _process(delta: float) -> void:
 	_elapsed += delta
+	if not _geo_checks.is_empty():
+		_check_geo()
 	if Settings.quit_after > 0.0 and _elapsed >= Settings.quit_after:
 		_quit_summary()
 	phase_left = maxf(0.0, phase_left - delta)
@@ -556,7 +602,7 @@ func _on_message(from: int, msg: Array) -> void:
 			var lv := local_by_id(id)
 			if lv != null:
 				lv.finish_text = PitConfig.time_text(t)
-				lv.new_best = not Settings.bot and PitConfig.record(maze.id, t)
+				lv.new_best = not Settings.bot and not maze.fresh and PitConfig.record(maze.id, t)
 				hud.big_for(lv, "FINISHED  " + lv.finish_text, UiTheme.ACCENT_2, 2.4)
 			hud.feed("%s finished  %s" % [name_of(id), PitConfig.time_text(t)], color_of(id))
 		Proto.M_RESULTS:
@@ -672,9 +718,9 @@ static func _is_level_key(event: InputEvent) -> bool:
 
 func _quit_summary() -> void:
 	Settings.quit_after = 0.0
-	print("[pit-summary] id %d maze %s phase %d snaps %d ghosts %d cps_seen %d finishes_seen %d rounds_seen %d resets %d roster %d locals %d dropped %d fps %d" % [
+	print("[pit-summary] id %d maze %s phase %d snaps %d ghosts %d cps_seen %d finishes_seen %d rounds_seen %d resets %d roster %d locals %d dropped %d fps %d geo_ok %d geo_bad %d" % [
 		Net.local_id, maze.id, phase, _snaps, ghosts.size(), _cps_seen, _finishes_seen, _rounds_seen, _resets_seen,
-		roster.size(), locals.size(), Net.dropped_messages, Engine.get_frames_per_second()])
+		roster.size(), locals.size(), Net.dropped_messages, Engine.get_frames_per_second(), _geo_ok, _geo_bad])
 	for lv in locals:
 		print("[pit-local] P%d %s id %d cp %d falls %d state %d progress %.2f" % [lv.slot + 1, lv.device, lv.id, lv.sim.cp, lv.sim.falls, lv.sim.state, lv.sim.progress()])
 	if server != null:
