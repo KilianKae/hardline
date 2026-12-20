@@ -132,6 +132,17 @@ func _build_left() -> Control:
 	_play.pressed.connect(func() -> void:
 		Audio.flat("ui_click", -4.0)
 		_quick_game())
+	# The quick game's bot level (SkillLadder): it rises as you win.
+	var lvl := UiTheme.label(SkillLadder.label("dice"), 15, GOLD)
+	lvl.add_theme_font_override("font", _heavy)
+	lvl.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	lvl.offset_left = -170
+	lvl.offset_right = -22
+	lvl.offset_top = -30
+	lvl.offset_bottom = -8
+	lvl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	lvl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_play.add_child(lvl)
 	col.add_child(_play)
 	_nav.home = _play
 	var gap := Control.new()
@@ -261,8 +272,8 @@ func _bots_picker() -> Stepper:
 
 func _rules_text() -> String:
 	var parts := ["%d dice each" % DiceConfig.start_dice if DiceConfig.start_dice > 0 else "5 dice each (4 at a big table)", "1s are wild (they count as any face)" if DiceConfig.wild else "no wild dice",
-		"SPOT ON allowed (call a bid exactly right)" if DiceConfig.exact else "no SPOT ON calls", "%s bots" % SKILLS[DiceConfig.skill].to_lower()]
-	return "  ·  ".join(parts) + ".  (CUSTOM GAME changes these.)"
+		"SPOT ON allowed (call a bid exactly right)" if DiceConfig.exact else "no SPOT ON calls"]
+	return "  ·  ".join(parts) + ".  QUICK GAME starts with %s; win and they step up. (CUSTOM GAME picks your own.)" % SkillLadder.label("dice").to_lower()
 
 func _sync_rules() -> void:
 	if _rules_label != null:
@@ -527,12 +538,14 @@ func _host_on_free_port() -> bool:
 	return false
 
 func _host_auto() -> void:
+	# --host (command line only): a quick table only with --dice-quick.
 	if Net.host_lan(Settings.port) != OK:
 		_set_status("Could not host on port %d" % Settings.port, UiTheme.ACCENT)
 
 func _quick_game() -> void:
 	if _busy or _quick_pending:
 		return
+	DiceConfig.quick_pressed_ms = Time.get_ticks_msec()
 	DiceConfig.hotseat = 1
 	if DiceConfig.bots == 0:
 		DiceConfig.bots = 5
@@ -564,10 +577,12 @@ func _quick_decide() -> void:
 
 func _host_quick() -> void:
 	_quick_joining = false
+	DiceConfig.quick = not Party.active()  # the bots play at the SkillLadder level
 	if not _host_on_free_port():
 		_set_status("Could not host: the ports are busy.", UiTheme.ACCENT)
 
 func _host_custom_lan() -> void:
+	DiceConfig.quick = false
 	DiceConfig.hotseat = 1
 	_commit_name()
 	var port := _port_edit.text.strip_edges().to_int()
@@ -580,6 +595,7 @@ func _host_custom_lan() -> void:
 		_set_status("Port %d is busy. Try another port." % port, UiTheme.ACCENT)
 
 func _host_steam() -> void:
+	DiceConfig.quick = false
 	DiceConfig.hotseat = 1
 	_commit_name()
 	if Net.host_steam() != OK:
@@ -598,6 +614,7 @@ func _start_hotseat() -> void:
 		_set_status("The party and %d players here make more than 8 seats." % _hot_count, UiTheme.ACCENT)
 		return
 	DiceConfig.hotseat = _hot_count
+	DiceConfig.quick = false
 	DiceConfig.save()
 	if not _host_on_free_port():
 		_set_status("Could not host: the ports are busy.", UiTheme.ACCENT)
@@ -617,6 +634,7 @@ func _join_direct() -> void:
 	_join_address(address, port, "Connecting to %s:%d…" % [address, port])
 
 func _join_address(address: String, port: int, text: String) -> void:
+	DiceConfig.quick = false
 	DiceConfig.hotseat = 1
 	_commit_name()
 	if Net.join_lan(address, port) != OK:

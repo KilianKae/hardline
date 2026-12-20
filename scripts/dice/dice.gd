@@ -64,6 +64,8 @@ var _my_moves := 0
 
 func _ready() -> void:
 	DiceConfig.ensure()
+	if Party.active():
+		DiceConfig.quick = false  # a party table is never a ladder game
 	Settings.last_game = "dice"
 	if not Net.active():
 		Net.host_lan(Settings.port)
@@ -334,6 +336,8 @@ func _on_turn(rnd: int, id: int, left: float) -> void:
 	turn = id
 	turn_left = left
 	turn_max = left
+	if my_turn() != 0:
+		_first_moment("your first move")
 	view.set_thinking(id)
 	if hotseat():
 		# The pad goes round: hide the dice, turn to whoever is next here.
@@ -381,6 +385,7 @@ func _on_bid(rnd: int, id: int, q: int, f: int) -> void:
 		view.show_viewer_dice(false)
 
 func _on_reveal(rv: Dictionary) -> void:
+	_first_moment("first reveal")
 	_reveals_seen += 1
 	reveal = rv
 	_reveal_applied = false
@@ -535,8 +540,9 @@ func peek() -> void:
 
 func _sync_bots() -> void:
 	for s: Dictionary in seats:
-		if bool(s.bot) and not bots.has(int(s.id)):
-			bots[int(s.id)] = {"brain": DiceBot.new(int(server.rules.skill), int(s.id) * 977 + randi() % 1000), "think": -1.0}
+		var want := int(server.rules.skill)
+		if bool(s.bot) and (not bots.has(int(s.id)) or (bots[int(s.id)].brain as DiceBot).skill != want):
+			bots[int(s.id)] = {"brain": DiceBot.new(want, int(s.id) * 977 + randi() % 1000), "think": -1.0}
 	for id: int in bots.keys():
 		if seat_of(id).is_empty():
 			bots.erase(id)
@@ -615,6 +621,7 @@ func match_finished(n: int) -> void:
 		_match_clock / 60.0, _match_clock / maxf(1.0, rounds)])
 	_match_clock = 0.0
 	_match_round0 = int(round_no)
+	_report_ladder()
 	if DiceConfig.matches > 0 and n >= DiceConfig.matches:
 		_quit_matches = n
 		get_tree().create_timer(1.5).timeout.connect(_quit_summary)
@@ -655,3 +662,38 @@ func _quit_summary() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST and server != null:
 		print("[dice-host] ", server.summary())
+
+## QUICK GAME against bots only: tell the SkillLadder how this player did
+## (once a match). Never for custom tables, pass the pad, other people at
+## the table, or a party.
+func _report_ladder() -> void:
+	if server == null or not DiceConfig.quick or Party.active() or hotseat():
+		return
+	for id: int in server.seats:
+		var r: DiceServer.Rec = server.players[id]
+		if not r.bot and id != Net.local_id:
+			return
+	var me: DiceServer.Rec = server.players.get(Net.local_id)
+	if me == null or not server.seats.has(Net.local_id):
+		return
+	var before := SkillLadder.quick_skill("dice")
+	var after := SkillLadder.report("dice", me.place == 1)
+	print("[dice-ladder] place %d: quick-game bots %d -> %d" % [me.place, before, after])
+	if after > before:
+		hud.feed("You beat the table: the next game has %s" % SkillLadder.label("dice").to_lower(), UiTheme.ACCENT_2)
+	elif after < before:
+		hud.feed("The next game has %s" % SkillLadder.label("dice").to_lower(), UiTheme.MUTED)
+
+## The first 30 seconds: log when this player first gets to move and when
+## the first cups lift, from QUICK GAME (or the process start) and from
+## this scene opening.
+var _firsts := {}
+var _scene_ms := Time.get_ticks_msec()
+func _first_moment(what: String) -> void:
+	if _firsts.has(what):
+		return
+	_firsts[what] = true
+	var now := Time.get_ticks_msec()
+	var from := DiceConfig.quick_pressed_ms if DiceConfig.quick_pressed_ms > 0 else 0
+	print("[dice-first] %s: %.1f s after %s, %.1f s after the table opened" % [what, (now - from) / 1000.0,
+		"QUICK GAME" if from > 0 else "launch", (now - _scene_ms) / 1000.0])

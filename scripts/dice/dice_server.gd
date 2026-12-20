@@ -20,7 +20,8 @@ extends RefCounted
 enum Phase { WAIT, ROLL, BID, REVEAL, RESULTS }
 
 const WAIT_TIME := 10.0
-const WAIT_SOLO := 2.0
+## A table with nobody else on the network: just long enough to see it.
+const WAIT_SOLO := 1.0
 const WAIT_REMATCH := 2.5
 const JOIN_EXTEND := 6.0
 const ROLL_TIME := 2.4
@@ -92,7 +93,7 @@ func _init(g: Object, seed_value := 0, p_net: Object = null) -> void:
 		_rng.randomize()
 	_auto = DiceBot.new(0, _rng.randi() | 1)
 	DiceConfig.ensure()
-	rules = {"wild": DiceConfig.wild, "exact": DiceConfig.exact, "start": DiceConfig.dice_for(1), "skill": DiceConfig.skill}
+	rules = {"wild": DiceConfig.wild, "exact": DiceConfig.exact, "start": DiceConfig.dice_for(1), "skill": DiceConfig.bot_skill()}
 	left = _wait_time()
 
 func _wait_time() -> float:
@@ -515,6 +516,7 @@ func _start_match() -> void:
 	_out_order.clear()
 	results = []
 	rules.start = DiceConfig.dice_for(seats.size())
+	rules.skill = DiceConfig.bot_skill()  # a quick game's ladder may have moved at the podium
 	_match_round0 = rounds_done
 	for id: int in seats:
 		var r: Rec = players[id]
@@ -525,8 +527,12 @@ func _start_match() -> void:
 		r.good_calls = 0
 		r.caught = 0
 	starter = seats[_rng.randi() % seats.size()]
-	print("[dice-host] match %d: %d players, %d dice each%s%s" % [match_no, seats.size(), int(rules.start),
-		", 1s wild" if wild() else "", ", spot on" if bool(rules.exact) else ""])
+	if DiceConfig.quick and match_no == 1 and seats.has(net.local_id):
+		# A quick game's first round: you open, so the first thing you see
+		# after the shake is your own move, not a wait on the bots.
+		starter = net.local_id
+	print("[dice-host] match %d: %d players, %d dice each%s%s, %s bots" % [match_no, seats.size(), int(rules.start),
+		", 1s wild" if wild() else "", ", spot on" if bool(rules.exact) else "", ["easy", "normal", "hard"][clampi(int(rules.skill), 0, 2)]])
 	_start_roll()
 
 func _start_roll() -> void:
@@ -605,7 +611,7 @@ func _reveal(caller: int, kind: int) -> void:
 
 func _finish_match() -> void:
 	phase = Phase.RESULTS
-	left = RESULTS_TIME
+	left = RESULTS_TIME if DiceConfig.podium <= 0.0 else DiceConfig.podium * DiceConfig.speed
 	var alive := _alive()
 	if alive.size() == 1:
 		var w: Rec = players[alive[0]]

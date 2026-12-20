@@ -1619,7 +1619,14 @@ its colour band dark). Each seat's plate shows its name, how many
   passes. Each player types a name on the PASS THE PAD page (kept in `user://dice.cfg`; blank
   ones are "Player 2" and so on). Bots and network friends can fill the other seats; in a party
   the menu refuses a pass-the-pad count that would push the table past 8.
-- **Arcade pacing:** a 10 s warm-up (2 s solo) where friends sit down, about 2.4 s of shaking, a
+- **QUICK GAME adapts** (`SkillLadder`, id `dice`): your first quick game has easy bots; win a
+  match and the next steps up (to hard), lose two in a row and it steps back. The level is shown on
+  the QUICK GAME button and in the rules line under it, and the podium feed says when it moves.
+  Only a quick table with you alone against bots reports to the ladder: never a custom table,
+  pass the pad, a table someone joined, or a party. In a quick game's first round you open, so
+  your first move comes right after the shake: measured 5.0 s from clicking the BLUFFLINE card
+  (`tests/dice_first_fun_test.gd`), and the first reveal 11-25 s.
+- **Arcade pacing:** a 10 s warm-up (1 s solo) where friends sit down, about 2.4 s of shaking, a
   40 s turn clock (8 s once a player has timed out and been marked away; an easy-bot move is played
   for them), the reveal, a 14 s podium, and a quick rematch. When every human is out, the bots
   finish the match at 2.5× speed. A round takes about 22 s with a person thinking ~6 s a move.
@@ -1641,9 +1648,11 @@ or not a raise. A joiner takes a bot's seat, dice and all, even mid-round, or el
 spectator until the next match; during the podium a joiner watches and sits down for the
 rematch. A network player who leaves mid-match hands their seat, dice and all, to a new bot, so the
 round goes on; one who leaves the warm-up gets their seat refilled by one bot. In a party, the
-menu's QUICK GAME starts Bluffline for the whole party and Cancel never ends the party. Bots and
+menu's QUICK GAME starts Bluffline for the whole party and Cancel never ends the party. The
+podium has a BACK TO THE PARTY button for the host (B / Backspace; LEAVE THE PARTY for members),
+which is also the pause menu's last item. Bots and
 pass-the-pad guests are host-owned ids. Messages 220-237 are in `scripts/net/proto.gd` (PROTOCOL
-15; no layout changed in round 2). A WELCOME with game `dice` routes a joining peer to the Bluffline scene. The LAN beacon
+16; no Bluffline layout changed since round 1). A WELCOME with game `dice` routes a joining peer to the Bluffline scene. The LAN beacon
 advertises `dice`. Options are kept in `user://dice.cfg`.
 
 The start-screen card is `scripts/dice/dice_preview.gd`: three cups shake, a bid, LIAR!, the cups lift
@@ -1658,6 +1667,7 @@ Tests (keep to ports 24830-24849):
 ```sh
 $GODOT --headless --path . -s res://tests/dice_rules_test.gd          # rules, timeline, 2-8 player bot matches, forged moves, privacy, skill, seat takeover, round-2 rules; exit 1 on failure
 $GODOT --headless --path . -s res://tests/dice_balance_test.gd -- --balance   # a model of a person vs easy/normal/hard bots, 80 matches each: average place, win rate
+$GODOT --path . -s res://tests/dice_first_fun_test.gd -- --dice-human=1 --discovery-port=24847 --port=24838   # start screen > card > QUICK GAME > first move / reveal, timed
 $GODOT --headless --path . -- --dice --host --port=24832 --dice-human=1 --dice-bots=4 --dice-skill=1 --dice-speed=8 --dice-matches=4 --quit-after=420
 $GODOT --headless --path . -- --dice --host --bot --port=24833 --dice-bots=7 --dice-speed=8 --dice-think=6 --dice-matches=2 --quit-after=400
 $GODOT --headless --path . -- --dice --host --bot --port=24830 --dice-bots=3 --dice-speed=6 --quit-after=60
@@ -1675,7 +1685,9 @@ Bluffline switches: `--dice` (open Bluffline), `--dice-bots=<0..7>`, `--dice-ski
 `--dice-think=<s>` (seconds the `--bot` autopilot sits on a move: 6 is a person's pace),
 `--dice-human=<0..2>` (a model of a newcomer, a casual or a sharp player plays the local seat with
 real key presses at human reaction times; it prints `[dice-human] … place N of M`). Every match
-prints `[dice-match]` (players, rounds, real minutes at the table). With `--bot`, the local
+prints `[dice-match]` (players, rounds, real minutes at the table). `--dice-podium=<s>` holds the podium that many real seconds (tests). `--dice-quick` makes a
+`--host` table a QUICK GAME one (ladder bots, `[dice-ladder]` lines), and `[dice-first]` logs your
+first move and the first reveal. With `--bot`, the local
 player plays itself with a hard bot's brain. `--quit-after` prints
 `[dice-summary]` (states, rolls, bids, reveals, own moves, `leaks` and `dropped`, which should stay
 0) and, on the host, `[dice-host-summary]` (`bad moves` should stay 0). Round-2 playtest notes:

@@ -35,6 +35,12 @@ var _heavy: Font
 var _bold: Font
 
 const PLATE := Vector2(176, 56)
+## How far a far-side plate moves out past the rim (a fraction of its height),
+## so it sits above its cup, not on it. Tune here.
+const PLATE_LIFT := 0.6
+## The dock (picker, your dice) from the last frame: near-side plates step
+## aside from it.
+var _dock_rect := Rect2()
 const GOLD := Color("#ffcf4a")
 const WILD := Color("#5ad2ff")
 const RED := Color("#ff5a4a")
@@ -122,6 +128,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		if _is_accept(event):
 			game.peek()
 			_handled()
+		return
+	if _results_open and Party.active() and ((key != null and key.pressed and not key.echo and key.physical_keycode == KEY_BACKSPACE) \
+			or (btn != null and btn.pressed and btn.button_index == JOY_BUTTON_B)):
+		game.leave_game()  # back to the party view (everyone, from the host)
+		_handled()
 		return
 	if _results_open or game.phase == DiceServer.Phase.WAIT:
 		if _is_accept(event):
@@ -214,7 +225,7 @@ func _pause_items() -> Array:
 	var items := ["RESUME"]
 	if game.server != null and game.phase == DiceServer.Phase.WAIT:
 		items.append("START NOW")
-	items.append("LEAVE TABLE")
+	items.append(Party.leave_label("LEAVE TABLE"))
 	return items
 
 func _pause_pick(i: int) -> void:
@@ -225,7 +236,7 @@ func _pause_pick(i: int) -> void:
 		"START NOW":
 			toggle_pause()
 			game.press_continue()
-		"LEAVE TABLE": game.leave_game()
+		_ when i == _pause_items().size() - 1: game.leave_game()
 
 # --- Frame -------------------------------------------------------------------------------
 
@@ -349,10 +360,47 @@ func _draw_plates() -> void:
 		var is_viewer: bool = id == game.viewer and game.is_local(id)
 		if is_viewer and not game.shown_dice().is_empty() and rv.is_empty():
 			continue
+		var vp := get_viewport_rect().size
+		var tc := _canvas(game.view.camera.unproject_position(Vector3.ZERO))
+		if c.y < tc.y - 20.0:
+			c.y -= PLATE.y * PLATE_LIFT * clampf((tc.y - c.y) / maxf(1.0, tc.y), 0.0, 1.0) * 1.4
 		var r := Rect2(c - PLATE * 0.5, PLATE)
 		# The reveal's camera push must not shove a plate off the screen.
-		var vp := get_viewport_rect().size
 		r.position = r.position.clamp(Vector2(14, 8), vp - PLATE - Vector2(14, 8))
+		# A far-side plate pinned to the top edge can still sit on its cup
+		# (the reveal pushes the camera in): then it moves beside the cup.
+		if c.y < tc.y - 20.0:
+			var cup := _canvas(game.view.screen_pos(id, "cup"))
+			var base := _canvas(game.view.screen_pos(id, "cup_base"))
+			var hit := r.grow_individual(0, 0, 0, 30)
+			if hit.has_point(base):
+				cup = base
+			if hit.has_point(cup):
+				var right := cup.x >= tc.x - 4.0
+				r.position.x = cup.x + 34.0 if right else cup.x - 34.0 - PLATE.x
+				# Never onto a neighbour's plate (8 seats): stop just short of it.
+				for o: Dictionary in game.seats:
+					if int(o.id) == id:
+						continue
+					var oc := _canvas(game.view.screen_pos(int(o.id), "plate"))
+					var orr := Rect2(oc - PLATE * 0.5, PLATE)
+					if absf(orr.get_center().y - r.get_center().y) > PLATE.y + 30.0:
+						continue
+					if right and orr.position.x > c.x and r.end.x > orr.position.x - 4.0:
+						r.position.x = orr.position.x - 4.0 - PLATE.x
+					elif not right and orr.end.x < c.x and r.position.x < orr.end.x + 4.0:
+						r.position.x = orr.end.x + 4.0
+				r.position = r.position.clamp(Vector2(14, 8), vp - PLATE - Vector2(14, 8))
+		# A near-side plate under the picker steps aside (at 8 seats the picker
+		# used to hide two names), or above it when there is no room.
+		if _dock_rect.size.x > 0.0 and r.intersects(_dock_rect.grow(6.0)):
+			if r.get_center().x < _dock_rect.get_center().x:
+				r.position.x = _dock_rect.position.x - PLATE.x - 12.0
+			else:
+				r.position.x = _dock_rect.end.x + 12.0
+			if r.position.x < 14.0 or r.end.x > vp.x - 14.0:
+				r.position.x = clampf(r.position.x, 14.0, vp.x - PLATE.x - 14.0)
+				r.position.y = _dock_rect.position.y - PLATE.y - 8.0
 		var col: Color = s.color
 		var out := bool(s.out)
 		var on_turn: bool = int(game.turn) == id and game.phase == DiceServer.Phase.BID
@@ -445,7 +493,7 @@ func _draw_bid_banner(vp: Vector2) -> void:
 	var h := 160.0 if wild_on else 132.0
 	var r := Rect2(c.x - 150, c.y - 74, 300, h)
 	_panel(r, Color(0.03, 0.06, 0.04, 0.8), Color(col, 0.85), 14, 2)
-	_center_text(Vector2(c.x, r.position.y + 20), "%s BIDS" % game.name_of(game.bidder).to_upper(), 13, Color(col.lightened(0.3), 0.95), _bold)
+	_center_text(Vector2(c.x, r.position.y + 20), ("YOU BID" if _is_you(game.bidder) else "%s BIDS" % game.name_of(game.bidder).to_upper()), 13, Color(col.lightened(0.3), 0.95), _bold)
 	_text(Vector2(c.x - 128, c.y + 10), str(game.bid_q), int(58 * pop), Color.WHITE, _heavy, HORIZONTAL_ALIGNMENT_RIGHT, 100, 2)
 	_text(Vector2(c.x - 18, c.y), "×", 28, Color(1, 1, 1, 0.6), _heavy)
 	DiceArt.draw_die(self, Vector2(c.x + 54, c.y - 12), 52.0 * pop, game.bid_f, Color.WHITE)
@@ -475,7 +523,7 @@ func _draw_history(vp: Vector2) -> void:
 		var col: Color = game.color_of(int(row[0]))
 		_panel(Rect2(x - 6, y, 196, 26), Color(0.05, 0.045, 0.04, 0.8 if newest else 0.55), Color(col, 0.6) if newest else Color(0, 0, 0, 0), 6, 1)
 		draw_circle(Vector2(x + 6, y + 13), 5, col)
-		_text(Vector2(x + 18, y + 19), game.name_of(int(row[0])), 14, Color(1, 1, 1, 0.95 if newest else 0.6), _bold, HORIZONTAL_ALIGNMENT_LEFT, 100)
+		_text(Vector2(x + 18, y + 19), "You" if _is_you(int(row[0])) else game.name_of(int(row[0])), 14, Color(1, 1, 1, 0.95 if newest else 0.6), _bold, HORIZONTAL_ALIGNMENT_LEFT, 100)
 		_text(Vector2(x + 122, y + 20), "%d ×" % int(row[1]), 16, Color.WHITE if newest else Color(1, 1, 1, 0.6), _heavy)
 		DiceArt.draw_die(self, Vector2(x + 172, y + 13), 19, int(row[2]), Color.WHITE, 1.0 if newest else 0.85)
 	if vp.x < 0:
@@ -489,15 +537,26 @@ func _draw_feed(vp: Vector2) -> void:
 		y += 22.0
 
 func _draw_dock(vp: Vector2) -> void:
+	_dock_rect = Rect2()
 	var mine: PackedInt32Array = game.shown_dice()
 	var me: int = game.my_turn()
 	var cx := vp.x * 0.5
 	var face: int = game.pick_f if me != 0 else int(game.bid_f)
 	var dock_y := vp.y - 18.0
+	var pick_x := cx
+	var strip := Rect2()
 	if not mine.is_empty() and game.reveal.is_empty():
 		var sz := 44.0
 		var w := mine.size() * (sz + 10) + 140
 		var r := Rect2(cx - w * 0.5, dock_y - sz - 22, w, sz + 22)
+		if me != 0:
+			# Picking: your dice sit beside the picker, not under it, so the
+			# picker (and its rules line) stays low, clear of the dice you
+			# spilled by your cup.
+			var total := PICK_W + 12.0 + w
+			r.position.x = cx - total * 0.5
+			pick_x = r.position.x + w + 12.0 + PICK_W * 0.5
+			strip = r
 		_panel(r, Color(0.05, 0.04, 0.035, 0.85), Color(1, 1, 1, 0.1), 12, 1)
 		_text(r.position + Vector2(14, 26), "YOUR", 13, Color(1, 1, 1, 0.5))
 		_text(r.position + Vector2(14, 42), "DICE", 13, Color(1, 1, 1, 0.5))
@@ -511,11 +570,14 @@ func _draw_dock(vp: Vector2) -> void:
 		if face > 0:
 			_text(r.position + Vector2(r.size.x - 50, 30), "%d" % held, 24, GOLD, _heavy)
 			_text(r.position + Vector2(r.size.x - 54, 46), "of %ds" % face, 13, Color(1, 1, 1, 0.55))
-		dock_y = r.position.y - 10
+		if me == 0:
+			dock_y = r.position.y - 10
 	elif game.reveal.is_empty() and not game.seat_of(game.viewer).is_empty():
 		dock_y -= 66.0  # the viewer's own plate sits at the bottom
 	if me != 0:
-		_draw_picker(Vector2(cx, dock_y), vp)
+		_draw_picker(Vector2(pick_x, dock_y), vp)
+		if strip.size.x > 0.0:
+			_dock_rect = _dock_rect.merge(strip)
 	elif game.phase == DiceServer.Phase.BID and game.turn != 0 and game.reveal.is_empty():
 		var who := absi(int(game.turn))
 		# A local seat with no picker is a pass-the-pad player still behind the
@@ -526,10 +588,13 @@ func _draw_dock(vp: Vector2) -> void:
 		if msg != "":
 			_center_text(Vector2(cx, dock_y - 6), msg, 18, Color(game.color_of(who), 0.95), _bold, 4)
 
+const PICK_W := 600.0
+
 func _draw_picker(bottom: Vector2, vp: Vector2) -> void:
-	var w := 600.0
+	var w := PICK_W
 	var h := 122.0
 	var r := Rect2(bottom.x - w * 0.5, bottom.y - h, w, h)
+	_dock_rect = r.grow_individual(0, 34, 0, 0)  # and the hint strip above it
 	var glow := 0.5 + 0.5 * sin(_t * 4.0)
 	_panel(r, Color(0.06, 0.05, 0.04, 0.94), Color(GOLD, 0.5 + 0.4 * glow), 14, 2)
 	_text(r.position + Vector2(16, 20), "YOUR BID", 13, GOLD)
@@ -585,6 +650,10 @@ func _arrow(c: Vector2, dir: int, cb: Callable) -> void:
 		3: pts = [c + Vector2(s * 0.6, -s), c + Vector2(s * 0.6, s), c + Vector2(-s * 0.7, 0)]
 	draw_colored_polygon(pts, Color(1, 1, 1, 0.75))
 	_hits.append([Rect2(c - Vector2(18, 18), Vector2(36, 36)), cb])
+
+## The one person at this screen (not pass the pad, where names matter).
+func _is_you(id: int) -> bool:
+	return game.is_local(id) and not game.hotseat()
 
 func _move_button(r: Rect2, label: String, keys: String, col: Color, enabled: bool, cb: Callable) -> void:
 	var a := 1.0 if enabled else 0.3
@@ -810,4 +879,9 @@ func _draw_results(vp: Vector2) -> void:
 		_center_text(Vector2(cx, y), "   ".join(rest), 15, Color(1, 1, 1, 0.6))
 	var left := ceili(float(game.phase_left))
 	var foot := ("ENTER / A: rematch now  ·  next match in %d" % left) if game.server != null else ("next match in %d  ·  ENTER / A hides this" % left)
+	if Party.active():
+		# In a party the podium is where the host takes everyone back.
+		var pad := Pad.using_pad
+		var br := Rect2(cx - 160, vp.y - 108, 320, 42)
+		_move_button(br, Party.leave_label("LEAVE TABLE"), "B" if pad else "BKSP", UiTheme.ACCENT_2, true, func() -> void: game.leave_game())
 	_center_text(Vector2(cx, vp.y - 30), foot, 18, Color(GOLD, 0.8 + 0.2 * sin(_t * 3.0)), _bold, 3)
