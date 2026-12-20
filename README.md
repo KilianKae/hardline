@@ -1381,14 +1381,21 @@ time.
   still rolling then get the time their pace projects (shown as `~0:33.94`, full points), not a
   DNF. Results, standings and the feed call you **YOU** (a couch race keeps names); winning a
   course or the match is a gold **YOU WIN!** with a fanfare, and losing says by how much
-  ("Agate won · you were 4th, 2.45 s behind"). Points (10-8-6-5-4-3-2-1, half for a DNF) carry across the
+  ("Agate won · you were 4th, 2.45 s behind"). A rival going over the edge near you is a
+  "SHALE FELL!" callout; out of your view, a small **fall cam** in the bottom-right corner shows
+  it dropping off ("SHALE GOES OVER!", 2.6 s). At most two callouts show at once, above the
+  play, and the newest replaces the oldest. Before a race the side panel shows the MATCH SO FAR
+  (hidden before the first course); during one, THIS RACE with the points each place earns. Points (10-8-6-5-4-3-2-1, half for a DNF) carry across the
   courses, and the grid for each course is reversed by points. The menu keeps your best time on
   each classic course and your match wins (`user://dropline_records.cfg`). A new match brings
   new fresh courses.
 - **Bots** fill every empty seat by default, or pick 0-7. Their skill **adapts** by default:
   a newcomer's first QUICK RACE is against easy bots, each quick match won against bots alone
   steps them up (to hard), and two lost in a row step them down (`SkillLadder`). The level shows
-  under the QUICK RACE button. Or pick Easy, Normal or Hard, which stays put. They read the course
+  under the QUICK RACE button. Or pick Easy, Normal or Hard, which stays put. Easy and normal
+  bots **keep a race**: one more than 6 m behind the leading player rolls up to 30% (normal 15%)
+  faster, and one that far ahead of every player eases off, so a newcomer has marbles to pass
+  and be passed by (`MarbleBot.pace_for`; hard bots race flat out). They read the course
   ahead, slow down for planks, ice and bends, carry speed into jumps, steer round posts, time
   their run past the sweeper arms (they play each choice ahead with the physics) and shoulder
   rivals.
@@ -1436,13 +1443,16 @@ $GODOT --headless --path . -- --marble --join=127.0.0.1 --bot --port=24891 --net
 $GODOT --path . --resolution 1600x900 -- --marble --host --bot --marble-bots=7 --course=copper --screenshot=test-output/mb.png --screenshot-times=10
 $GODOT --path . --resolution 1600x900 -- --marble --host --bot --couch=keys_a,keys_b,pad:0 --marble-bots=4 --screenshot=test-output/mbs.png --screenshot-times=10
 $GODOT --path . --resolution 1600x900 -- --marble --menu-page=home|join|couch|marble|howto --screenshot=test-output/mbm.png --screenshot-times=3
+$GODOT --path . --resolution 1600x900 -- --marble --host --bot --marble-bots=7 --course=g3.19 --marble-shove=9 --screenshot=test-output/fc.png --screenshot-times=15.2   # the fall cam
 ```
 
 Marble switches: `--marble` (open Dropline), `--course=meadow|copper|glacier|dusk|g3.<seed>`
 (the first course; a classic name means a classic match), `--marble-tracks=fresh|classic`,
 `--marble-seed=<n>` (the match's first generated seed), `--marble-courses=3|4`, `--marble-bots=<-1..7>` (-1 fills every seat; automated runs have
 none unless asked), `--marble-skill=adapt|0|1|2` (automated runs otherwise use `--bot-skill`),
-`--pattern=<0..3>`, `--warmup=<sec>`. Combine them with `--host`, `--join`,
+`--pattern=<0..3>`, `--warmup=<sec>`, `--marble-shove=<sec>` (the host shoves the bot farthest
+from you off the side at that race time: the fall cam on a screenshot). Windowed runs go through
+`tools/godot_quiet.sh` (muted, and the window stays behind). Combine them with `--host`, `--join`,
 `--bot`, `--port`, `--bot-skill`, `--couch`, `--net-sim` and `--screenshot` as for Hardline.
 `--quit-after` prints `[marble-summary]` (snapshots, corrections, average and worst prediction
 error, dropped), `[marble-host-summary]` (courses, finishes, falls, knocks, starved and skipped

@@ -1,5 +1,94 @@
 # Dropline playtest log
 
+## Round 5 (2026-12-20): bots keep a race, rival falls in view, a short How to Play
+
+Audit 4 (`docs/playtest/audit4/dropline.md`, 7/10): easy bots finished 7-10 s behind, so a
+solo race was a time trial after the first chute; the falls happened to bots out of view; How
+to Play was 9 dense bullets; and the countdown panel showed a grid order with "points now".
+
+### Bots keep a race (`MarbleBot.pace_for`)
+
+The host sets each bot's `pace` every tick. A bot more than 6 m behind the leading human rolls
+faster, by up to 30% (normal 15%) at 24 m behind; one more than 6 m ahead of every human eases
+off, by up to 25% (normal 12%). Hard bots race flat out, and with no human in the race nothing
+changes.
+
+The harness measured this in fields with 7 easy bots: 12 generated courses (g3.1-12), 3 runs per
+model, `--in-field=0`. "Gap" is the bots' median finish time minus the model's. The course
+range runs to +25, the harness's stop, when bots were still out 25 s after the model finished.
+
+| model | gap, round 4 (`--no-pace`) | gap, round 5 | bots within 3 s at the finish (of 7) |
+|---|---|---|---|
+| kid-mash | +2.7 s (-6.6..+25.0) | +1.6 s (-4.9..+3.9) | 2.3 -> 4.4 |
+| casual-tap | +2.6 s (-2.5..+25.0) | +2.1 s (-0.5..+5.1) | 2.9 -> 3.8 |
+| casual-stick | +3.4 s (-1.7..+25.0) | +2.4 s (-1.4..+4.3) | 3.1 -> 3.8 |
+| good-stick | +3.1 s (-1.2..+25.0) | +2.1 s (-2.8..+4.7) | 3.8 -> 4.6 |
+
+Falls barely moved (casual-tap 0.67 -> 0.53 a race). Place changes stayed at 7-8 a race.
+
+In live matches the hard-skill autopilot raced easy bots:
+
+- Seed 11 (the audit's seed), 5 bots: it won by 4.7 s, 2.5 s and 0.6 s. Audit 4 had 7-10 s.
+- Seed 19, 7 bots, at 1600x900: it placed 1st, 5th and 2nd, losing course 3 by 0.11 s.
+- Seed 19 at 1280x720: 1st (by 6.9 s), 2nd (0.13 s behind) and 1st (0.42 s ahead).
+
+### Rival falls are visible
+
+`marble.gd _watch_falls` catches a rival going over: either over the side and 0.8 m under the
+deck, or 2 m under the line anywhere (a jump never dips that far).
+
+- **Near you (within 14 m):** a "SHALE FELL!" callout and a feed line.
+- **Out of view:** the fall cam, a picture-in-picture in the bottom-right corner (24% of the
+  width) with a "SHALE GOES OVER!" plate. It frames the edge the marble left and the marble
+  dropping, zooming out as it falls, for 2.6 s. A newer fall replaces it, and it closes when the
+  race ends. It is single-view only; split screen has no room for it.
+- **Test switch:** `--marble-shove=<s>` shoves the bot farthest from you off the side at that race
+  time, for a screenshot.
+- **Logged:** each fall prints `[marble] X went over (near you|fall cam) at T s`. The 1600x900
+  match logged 9 rival falls in 3 courses, all near you, plus 1 on the fall cam as the next
+  match began. The 720p match logged 7 (6 near you, 1 on the fall cam).
+
+### Nothing covers play, no cut text
+
+- **Callouts:** at most 2 at once (was 3), and the newest replaces the oldest. They sit in the
+  upper third, above your marble. A plate is at full strength on its first frame: the fade-in
+  is gone, which fixes audit 4's see-through first frame of YOU WIN!.
+- **YOU WIN!:** sits above the finish pad, clear of the marble (m720/m_12).
+- **Event feed:** no longer drawn over the results panel. At 1280x720 it ran into the panel's
+  corner (m720/m_44, before the fix).
+- **Side panel:** before a race it now shows MATCH SO FAR / PTS, and nothing before the first
+  course. During a race it shows THIS RACE / PTS NOW.
+- **Name tags:** a thicker, near-opaque dark outline (12 px, 0.95 alpha) for pale skies.
+- **How to Play:** 5 short bullets at 18 px instead of 9 at 16 px; they fit at 1280x720 with
+  room to spare.
+- **Menu backdrop:** the marbles fade out behind the button column.
+- **Checked at 1600x900 and 1280x720:** intro plate, countdown, callouts, fall-cam plate, YOU
+  WIN!, results, final standings and How to Play. No clipped words, and no text over text after
+  the feed fix.
+
+### No exit leaks
+
+A windowed 3-course `--verbose` match through `tools/godot_quiet.sh` ended with "2 ObjectDB
+instances were leaked at exit": an AudioStreamWAV and an AudioStreamPlaybackWAV. The cause was
+the race's own looping roll sound: `Audio.release_all()` stops only Audio's pool, so the
+scene's roll players kept playing through the quit. Dropline now stops them (`_stop_roll`)
+before the quit, on a window close, and on leaving the race. The same match at 1600x900 then
+logged no "leaked" and no "resources still in use".
+
+### Shots (test-output/r5, not committed)
+
+- `fc_2.png`: the fall cam with Taw dropping into the void.
+- `g3.19_33.png`: the "AGATE FELL!" callout.
+- `m720/m_12.png` (YOU WIN!), `m_16.png` (countdown, MATCH SO FAR), `m_26.png` (callout plus
+  fall cam at 720p) and `m_44.png` (the feed over the results, before the fix).
+- `m900/m_1.png` and `m_10.png` (final standings).
+- `howto_1600x900_1.png` and `howto_1280x720_1.png`.
+
+### Left
+
+- Two copper courses can still get similar names (Piston Works, Piston Shop).
+- Casual players still fall about 0.5-0.7 times a course (the round 4 target was 1).
+
 ## Round 4 (2026-12-20): danger on the main line, the win moment, readable callouts
 
 Audit 3 (`docs/playtest/audit3/dropline.md`, 6/10) found 0 falls in 5 courses: the shortcuts
