@@ -334,7 +334,7 @@ func _stepper(opts: Array, current: int, cb: Callable) -> Stepper:
 	return s
 
 func _build_home() -> Control:
-	var f := _frame("YOUR ARCADE", "QUICK PLAY joins a Tiltline arcade on your network, or opens your own. Friends walk up to a machine during practice; Enter starts the round. AI players only play if you add them.")
+	var f := _frame("YOUR ARCADE", "QUICK PLAY joins a Tiltline arcade on your network, or opens your own. Friends walk up to a machine during practice; Enter starts the round. Two AI players join unless you set none.")
 	var v: VBoxContainer = f[1]
 	var bots: Array = []
 	for n in range(8):
@@ -345,7 +345,7 @@ func _build_home() -> Control:
 	for m: int in MINUTES:
 		mins.append("%d minute rounds" % m)
 	v.add_child(_row("Round length", _stepper(mins, maxi(0, MINUTES.find(Settings.tilt_minutes)), func(i: int) -> void: Settings.tilt_minutes = MINUTES[i])))
-	var sets := ["Fresh boards every round", "Classic: the same boards"]
+	var sets := ["Fresh each round", "Classic boards"]
 	v.add_child(_row("Boards", _stepper(sets, 1 if TiltServer.boards_classic() else 0, func(i: int) -> void: TiltServer.set_boards_classic(i == 1))))
 	var name_edit := LineEdit.new()
 	name_edit.text = Settings.player_name

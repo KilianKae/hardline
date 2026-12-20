@@ -474,15 +474,17 @@ func _build_controls() -> void:
 
 # --- Board --------------------------------------------------------------------------
 
-## Enamel (low, high) per TiltBoard style: SCATTER blue, LANES teal,
-## SHELVES violet, MOATS green, CHEVRONS wine, CLUSTERS slate.
-const ENAMELS := [
-	[Color(0.012, 0.022, 0.06), Color(0.025, 0.05, 0.13)],
-	[Color(0.004, 0.05, 0.055), Color(0.01, 0.12, 0.12)],
-	[Color(0.042, 0.012, 0.08), Color(0.095, 0.028, 0.17)],
-	[Color(0.006, 0.05, 0.022), Color(0.018, 0.115, 0.055)],
-	[Color(0.07, 0.008, 0.024), Color(0.16, 0.022, 0.06)],
-	[Color(0.03, 0.032, 0.04), Color(0.075, 0.08, 0.1)],
+## The playfield's art per TiltBoard style (enamel low, high, paint), drawn
+## by tilt_board.gdshader: STARFIELD navy, RACEWAY teal lanes, TERRACES wood
+## planks, LAGOON water, HERRINGBONE wine chevrons, ARCHIPELAGO sea chart.
+## Classic boards are always STARFIELD.
+const THEMES := [
+	[Color(0.012, 0.022, 0.06), Color(0.03, 0.06, 0.16), Color(0.9, 0.92, 1.0)],
+	[Color(0.008, 0.08, 0.08), Color(0.025, 0.19, 0.18), Color(0.95, 0.93, 0.82)],
+	[Color(0.15, 0.065, 0.025), Color(0.29, 0.14, 0.055), Color(1.0, 0.8, 0.42)],
+	[Color(0.0, 0.04, 0.07), Color(0.015, 0.15, 0.17), Color(0.45, 1.0, 0.95)],
+	[Color(0.1, 0.008, 0.028), Color(0.23, 0.025, 0.065), Color(1.0, 0.55, 0.5)],
+	[Color(0.02, 0.06, 0.1), Color(0.04, 0.1, 0.15), Color(0.9, 0.75, 0.48)],
 ]
 
 func set_board(b: TiltBoard) -> void:
@@ -495,9 +497,12 @@ func set_board(b: TiltBoard) -> void:
 	_board_mat.set_shader_parameter("hole_count", arr.size())
 	_board_mat.set_shader_parameter("board_tint", clampf(float(b.number - 1) * 0.25, 0.0, 1.0))
 	# Each layout style has its own enamel, so a new board reads as new.
-	var theme: Array = ENAMELS[b.style if b.gen >= 2 else 0]
+	var style := b.style if b.gen >= 2 else 0
+	var theme: Array = THEMES[style]
 	_board_mat.set_shader_parameter("enamel_lo", theme[0])
 	_board_mat.set_shader_parameter("enamel_hi", theme[1])
+	_board_mat.set_shader_parameter("art", theme[2])
+	_board_mat.set_shader_parameter("theme", style)
 	var mm := _holes.multimesh
 	mm.instance_count = b.holes.size()
 	for i in range(b.holes.size()):

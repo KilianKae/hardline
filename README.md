@@ -910,10 +910,15 @@ copies no existing machine's art or layouts.
 - **Boards:** `TiltBoard` builds every layout from (seed, board number, generator) in integer
   millimetres. Targets are 32 mm holes, plain ones 34, 38 or 42 mm.
   - **Fresh boards** (generator 2, the default): a new seed every round. Each of the six boards
-    of a game has its own layout style in its own enamel colour: SCATTER, LANES (columns with
-    gates), SHELVES (sloping rows with staggered doors), MOATS (stars ringed by holes with one
-    opening), CHEVRONS (slanted lines from the walls) or CLUSTERS. Each also has its own star
-    pattern (ZIGZAG, WANDER or SIDES). Board 1 is never MOATS or CLUSTERS.
+    of a game has its own layout style, and its own name and painted playfield art
+    (`TiltBoard.NAMES`, `TiltCabinet.THEMES`, drawn by `tilt_board.gdshader`): SCATTER is
+    STARFIELD, LANES (columns with gates) RACEWAY, SHELVES (sloping rows with staggered doors)
+    TERRACES, MOATS (stars ringed by holes with one opening) LAGOON, CHEVRONS (slanted lines
+    from the walls) HERRINGBONE, CLUSTERS ARCHIPELAGO. Each board of a game also has its own
+    route shape for the ten stars: ZIGZAG, WANDER, SIDES, SNAKE (rows of three, across and
+    back), TOWER (a narrow climb up the middle) or U-TURN (up one side, down the other; never
+    board 1). Board 1 is never MOATS or CLUSTERS. The name is called out when a board starts
+    and stays in the HUD panel. `tests/tilt_board_sheet.tscn` renders 12 boards side by side.
   - **Checks:** a grid search makes sure every star has a route on which the ball's centre keeps
     `room_mm()` clear of every other rim: 26 mm on board 1, falling to 16 mm on board 6. Plain
     holes in the way are taken out until that holds. The human models showed that 16 mm or less
@@ -971,6 +976,7 @@ Tests (keep to ports 24880-24899):
 
 ```sh
 $GODOT --headless --path . -s res://tests/tilt_sim_test.gd                   # boards, generator, physics, bots, human models; exit 1 on failure
+$GODOT --path . --resolution 1280x860 res://tests/tilt_board_sheet.tscn          # windowed: 12 boards side by side -> test-output/tilt_boards.png
 $GODOT --headless --path . -- --tilt --host --bot --tilt-bots=3 --port=24880 --quit-after=40
 $GODOT --headless --path . -- --tilt --host --bot --tilt-bots=2 --port=24881 --quit-after=34 &
 $GODOT --headless --path . -- --tilt --join=127.0.0.1 --port=24881 --bot --net-sim=120,20,2 --quit-after=30

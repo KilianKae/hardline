@@ -145,11 +145,13 @@ func _ready() -> void:
 	_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_toast.modulate.a = 0.0
 	_root.add_child(_toast)
-	_banner = UiTheme.bold("", 18, UiTheme.ACCENT_2, 5)
+	_banner = UiTheme.bold("", 16, UiTheme.ACCENT_2, 5)
 	_banner.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	# Between the two corner panels at any width: it wraps, never runs under them.
 	_banner.offset_top = 26
-	_banner.offset_left = -360
-	_banner.offset_right = 360
+	_banner.offset_left = -250
+	_banner.offset_right = 250
+	_banner.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_banner.modulate.a = 0.0
 	_root.add_child(_banner)
@@ -211,10 +213,10 @@ func _process(delta: float) -> void:
 			if Net.is_host():
 				_phase.text = "PRACTICE  ·  Enter starts the round"
 			if _banner_t <= 0.0:
-				_banner.text = "PRACTICE: nothing counts. Lift the ball into the glowing star. Round in %d s" % ceili(left)
+				_banner.text = "PRACTICE: nothing counts. Round in %d s\nLift the ball into the glowing star." % ceili(left)
 				_banner.modulate.a = 0.85
 		TiltServer.Phase.COUNTDOWN:
-			_phase.text = "ROUND %d" % int(scene.setup.get("round", 1))
+			_phase.text = _round_line()
 			_clock.text = "--:--"
 			var n := ceili(left)
 			if n >= 1 and n <= 3:
@@ -222,7 +224,7 @@ func _process(delta: float) -> void:
 				_big.modulate.a = 1.0
 				_big_t = 0.4
 		TiltServer.Phase.PLAYING:
-			_phase.text = "ROUND %d" % int(scene.setup.get("round", 1))
+			_phase.text = _round_line()
 			var s := ceili(scene.round_left)
 			_clock.text = "%d:%02d" % [s / 60, s % 60]
 			_clock.add_theme_color_override("font_color", UiTheme.ACCENT if s <= 30 else UiTheme.TEXT)
@@ -236,13 +238,19 @@ func _process(delta: float) -> void:
 			_clock.text = "%d s" % ceili(left)
 			_results_next.text = ("Next round in %d s" % ceili(left)) + ("  ·  Enter: now" if Net.is_host() else "")
 
+## "ROUND 2  ·  BOARD 3": the round, and the board your machine is on.
+func _round_line() -> String:
+	var sim: TiltSim = scene.local_sim()
+	var r := "ROUND %d" % int(scene.setup.get("round", 1))
+	return r if sim == null else r + "  ·  BOARD %d" % sim.board.number
+
 ## Star, balls and bonus of the machine at this screen.
 func _sync_mine() -> void:
 	var sim: TiltSim = scene.local_sim()
 	_mine.visible = sim != null and sim.ball != TiltSim.Ball.OVER and scene.phase != TiltServer.Phase.RESULTS
 	if not _mine.visible:
 		return
-	_star.text = "BOARD %d  ·  STAR %d / 10" % [sim.board.number, sim.target]
+	_star.text = "%s  ·  STAR %d / 10" % [sim.board.board_name(), sim.target]
 	_balls.text = "practice" if sim.practice else "●".repeat(clampi(sim.balls, 0, TiltSim.MAX_BALLS))
 	var full := TiltSim.bonus_start(sim.target)
 	var f := clampf((sim.bonus - TiltSim.BONUS_FLOOR) / (full - TiltSim.BONUS_FLOOR), 0.0, 1.0)

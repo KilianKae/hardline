@@ -57,7 +57,14 @@ const VGRID := 6
 ## and play as walls, with doors and gates that keep the full route room.
 const WALL_MM := 10
 const STYLES := ["SCATTER", "LANES", "SHELVES", "MOATS", "CHEVRONS", "CLUSTERS"]
-const PATTERNS := ["ZIGZAG", "WANDER", "SIDES"]
+## How the ten stars are laid out (each board of a game has its own):
+## ZIGZAG wide swings, WANDER a random walk, SIDES along the walls, SNAKE
+## rows of three across and back, TOWER a narrow climb up the middle,
+## U-TURN up the left half and back down the right.
+const PATTERNS := ["ZIGZAG", "WANDER", "SIDES", "SNAKE", "TOWER", "U-TURN"]
+## What the player sees: one name per style, painted to match
+## (TiltCabinet.THEMES). Classic boards are CLASSIC.
+const NAMES := ["STARFIELD", "RACEWAY", "TERRACES", "LAGOON", "HERRINGBONE", "ARCHIPELAGO"]
 
 var seed := 0
 var number := 1
@@ -157,6 +164,10 @@ static func _store(key: String, b: TiltBoard) -> void:
 
 func target_pos(k: int) -> Vector2:
 	return holes[clampi(k, 1, TARGETS) - 1]
+
+## The board's name for players ("RACEWAY"), CLASSIC for generator 1.
+func board_name() -> String:
+	return NAMES[style] if gen >= 2 else "CLASSIC"
 
 func style_name() -> String:
 	return STYLES[style]
@@ -280,10 +291,8 @@ func _generate_v2() -> void:
 	for attempt in range(4):
 		var rng := RandomNumberGenerator.new()
 		rng.seed = absi(seed) * 7919 + n * 104729 + attempt * 15485863 + 29
-		if attempt == 0:
-			pattern = (absi(seed) + n * 2) % PATTERNS.size()
-		else:
-			pattern = rng.randi_range(0, PATTERNS.size() - 1)
+		# The route shape is part of the board's look: the same on every try.
+		pattern = _pattern_order()[(n - 1) % PATTERNS.size()]
 		var pts: Array[Vector2i] = []
 		var rads: Array[int] = []
 		_targets_v2(rng, pts, rads, d)
@@ -370,6 +379,22 @@ static func _tighten(rng: RandomNumberGenerator, pts: Array[Vector2i], rads: Arr
 			rads.resize(before)
 	return t
 
+## The six route shapes in a seeded order, board 1 never U-TURN (it asks
+## you to bring the ball back down, not a first lesson).
+func _pattern_order() -> Array[int]:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = absi(seed) * 48611 + 17
+	var order: Array[int] = [0, 1, 2, 3, 4, 5]
+	for i in range(order.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var tmp := order[i]
+		order[i] = order[j]
+		order[j] = tmp
+	if order[0] == 5:
+		order[0] = order[1]
+		order[1] = 5
+	return order
+
 ## The six styles in a seeded order: every game shows them in another order,
 ## board 1 never one of the two busiest (MOATS, CLUSTERS).
 func _style_order() -> Array[int]:
@@ -412,6 +437,27 @@ func _targets_v2(rng: RandomNumberGenerator, pts: Array[Vector2i], rads: Array[i
 		var x := 230
 		for _try in range(80):
 			match pattern:
+				3:
+					# SNAKE: rows of three, left to right, then back.
+					var row := (k - 1) / 3
+					var col := (k - 1) % 3
+					if row % 2 == 1:
+						col = 2 - col
+					if k == TARGETS:
+						col = 1
+					x = 85 + col * 145 + rng.randi_range(-22, 22)
+					y = 180 + row * 238 + rng.randi_range(-14, 14)
+				4:
+					# TOWER: a narrow climb up the middle.
+					x = (182 if k % 2 == 1 else 278) + rng.randi_range(-14, 14)
+				5:
+					# U-TURN: up the left half, over the top, down the right.
+					if k <= 5:
+						x = rng.randi_range(55, 150)
+						y = 175 + (k - 1) * 160 + rng.randi_range(-12, 12)
+					else:
+						x = rng.randi_range(310, 405)
+						y = 860 - (k - 6) * 160 + rng.randi_range(-12, 12)
 				1:
 					var step := rng.randi_range(60, 110 + 12 * d)
 					x = prev_x + (step if rng.randi_range(0, 1) == 1 else -step)

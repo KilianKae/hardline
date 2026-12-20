@@ -8,7 +8,9 @@ extends Node3D
 
 const MENU := "res://scenes/tilt_menu.tscn"
 const STATE_INTERVAL := 1.0 / 30.0
-const SPACING := 0.8
+## Machines stand this far apart: the neighbours sit just outside your own
+## view (they were half cut off under the HUD), and the arcade view shows the row.
+const SPACING := 1.5
 const MUSIC := "tilt_loop"
 
 enum Cam { PLAYER, CLOSE, ARCADE }
@@ -239,6 +241,8 @@ func _add_player(id: int, info: Dictionary) -> void:
 		var in_round := bool(info.get("in_round", false)) and phase != TiltServer.Phase.WARMUP
 		sim.reset(seed if in_round else practice_seed, not in_round, gen)
 		machines[id] = sim
+		if id == Net.local_id:
+			_name_board(0.8)
 		if id == Net.local_id and _human_kind != "":
 			human = TiltHuman.new(sim, TiltHuman.Kind.PAD if _human_kind == "pad" else TiltHuman.Kind.KEYS, id + seed)
 		elif id != Net.local_id or Settings.bot:
@@ -409,7 +413,7 @@ func _handle_events(id: int, sim: TiltSim) -> void:
 				if heard:
 					Audio.flat("tilt_clear", -1.0)
 				if mine:
-					var nb := "board %d: %s" % [int(e[1]), sim.board.style_name()]
+					var nb := "next: board %d, %s" % [int(e[1]), sim.board.board_name()]
 					hud.callout("BOARD CLEAR!", "+%s  ·  extra ball  ·  %s" % [TiltHud.thousands(TiltSim.CLEAR_BONUS), nb] if not sim.practice else nb, TiltHud.GOLD, 3.0)
 				(cabinets[id] as TiltCabinet).set_board(sim.board)
 			"over":
@@ -501,9 +505,11 @@ func _update_camera(delta: float) -> void:
 			pos = f + n * 0.62 + Vector3(0, 0.06, 0) + breathe
 			fov = 46.0
 		Cam.ARCADE:
-			look = origin + Vector3(0.0, 1.35, -0.1)
-			pos = origin + Vector3(-1.1, 1.85, 2.4) + breathe
-			fov = 52.0
+			# Back from the row and a little to the side: your machine in the
+			# middle, the neighbours (SPACING apart) whole on either side.
+			look = origin + Vector3(0.0, 1.3, -0.1)
+			pos = origin + Vector3(-0.45, 1.9, 3.4) + breathe
+			fov = 50.0
 	if not _cam_ready:
 		_cam_pos = pos
 		_cam_look = look
@@ -676,6 +682,21 @@ func _on_setup(s: Dictionary) -> void:
 	Audio.flat("tilt_coin", -3.0)
 	hud.big("ROUND %d" % int(s.get("round", 1)), TiltHud.GOLD)
 	hud.rebuild()
+	_name_board(1.3)
+
+## The board's name in the middle of the screen, after `delay` seconds.
+func _name_board(delay := 0.0) -> void:
+	var sim := local_sim()
+	if sim == null:
+		return
+	var b := sim.board
+	var sub := "board %d  ·  %s stars%s" % [b.number, TiltBoard.PATTERNS[b.pattern].to_lower() if b.gen >= 2 else "classic", "  ·  practice" if sim.practice else ""]
+	if delay <= 0.0:
+		hud.callout(b.board_name(), sub, TiltHud.GOLD, 2.6)
+		return
+	get_tree().create_timer(delay).timeout.connect(func() -> void:
+		if is_inside_tree() and local_sim() == sim:
+			hud.callout(b.board_name(), sub, TiltHud.GOLD, 2.6))
 
 func _on_score(msg: Array) -> void:
 	var id := int(msg[1])

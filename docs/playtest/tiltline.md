@@ -515,6 +515,54 @@ about 10 s to the first star. There was no dead time to cut.
     the start screen's music (`res://assets/music/menu_loop.wav`, an `AudioStreamPlaybackWAV`),
     not Tiltline. This is a follow-up for the start screen or audio owner.
 
+## R3-6. Audit 2: every board looked the same
+
+Audit 2 (main 5bad114) ranked Tiltline 12th of 13. To a newcomer every fresh board was the
+same: a zigzag of ten rings on navy. The styles differed in the data but not to the eye.
+
+- **Each style is now its own machine.** `tilt_board.gdshader` takes a `theme` and an `art`
+  colour and paints each style's playfield: STARFIELD (SCATTER, navy and stars), RACEWAY (LANES,
+  teal lanes with pinstripes and a chequered finish), TERRACES (SHELVES, wooden planks),
+  LAGOON (MOATS, water with moving caustics), HERRINGBONE (CHEVRONS, wine chevrons pointing
+  up) and ARCHIPELAGO (CLUSTERS, a sea chart with contour lines). The colours are in
+  `TiltCabinet.THEMES`. The menu card picture uses the same colours. Classic boards stay
+  STARFIELD.
+- **Each board of a game has its own route shape.** There are three new star patterns:
+  SNAKE (rows of three, across and back), TOWER (a narrow climb up the middle) and U-TURN (up
+  the left half, down the right). There are now six patterns, dealt out in a seeded order so a
+  game's six boards use all six. The pattern no longer changes between rebuild attempts.
+  Board 1 is never U-TURN. This changes the generator-2 layouts; the classic hashes are the same.
+- **The name is shown.** A callout names the board (RACEWAY, "board 1 · snake stars") when you
+  walk up, at each round start and after each clear. The clear callout says "next: board 4,
+  LAGOON". The HUD panel reads "RACEWAY · STAR 3 / 10" and "ROUND 1 · BOARD 1".
+- **The PRACTICE banner** now fits between the two corner panels at 16 px over two lines
+  (500 px wide, word-wrapped). It no longer runs under STANDINGS.
+- **The side cabinets** were half cut off under the HUD panels. `SPACING` went from 0.8 to
+  1.5 m, so the player and close views show only your own machine. The arcade view moved back
+  (3.4 m, fov 50) and shows three whole machines.
+- **Menu copy:** the setup frame said "AI players only play if you add them", which contradicts
+  the default of 2. It now says "Two AI players join unless you set none". The Boards stepper
+  reads "Fresh each round" / "Classic boards", which no longer get cut off.
+
+Contact sheet: 12 boards, seeds 301 and 302, boards 1-6, drawn by the game's own shader
+(`tests/tilt_board_sheet.tscn`):
+
+![12 boards](tiltline/boards_r3.jpg)
+
+Numbers after the change:
+
+| check | result |
+|---|---|
+| 200 seeds × 6 boards | 1200 distinct hashes, 0 unreachable, 0 over band, 27 under (b4 6, b5 8, b6 13; 4.5%) |
+| build | 17.2 ms average, worst 101 ms |
+| keys model, seeds 60-63, boards 1-6, 400 s | 0.93 lost a star, 20 / 24 cleared |
+| pad model, same | 0.26 lost a star, 23 / 24 cleared |
+| lost a star by route (keys and pad) | ZIGZAG 0.97, WANDER 0.60, SNAKE 0.59, SIDES 0.57, TOWER 0.49, U-TURN 0.35 |
+| tilt_sim_test | OK: 180 boards, 3 outside their band; keys 7 misses in 436 s, pad 1 in 366 s |
+
+ZIGZAG is still the hardest shape. U-TURN is the easiest by the model, because the second half
+rolls downhill; a person may find it the hardest.
+
 ## Not fixed / for a human (round 3)
 
 - **Keyboard feel** is still the main question: in the model, keys now lose 0.9-1.0 balls a
@@ -522,5 +570,10 @@ about 10 s to the first star. There was no dead time to cut.
   `tilt_sim.gd`; whether auto-levelling feels helpful or like the machine fighting back needs
   hands.
 - 4.8% of boards 4-6 still come out under their band, all on the easy side.
+- **Whether the six looks read as six machines** to a newcomer, and whether LAGOON's moving
+  caustics distract from the holes, needs eyes. The strengths are the `art` colours in
+  `TiltCabinet.THEMES` and the mix factors in each `theme` branch of `tilt_board.gdshader`.
+- The arcade view now shows three whole machines out of four or more; with 6+ players the
+  far ends are off screen (Q / E still visit them).
 - The open items from round 2's list (the arcade view's size, the attract cabinet, "1079" vs
   "1,079", BONUS after the round) are unchanged.
