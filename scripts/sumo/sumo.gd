@@ -28,6 +28,9 @@ var balls := {}          # id -> SumoBall
 var roster := {}         # id -> {name, color, pattern, bot, wins, kos}
 var locals: Array[SumoLocal] = []
 var setup := {}
+var _hash_ok := 0
+var _hash_bad := 0
+var _gen_ms_max := 0.0
 var phase := SumoServer.Phase.WARMUP
 var phase_left := 0.0
 var round_time := 0.0
@@ -68,6 +71,7 @@ var _rounds_seen := 0
 var _dashes_sent := 0
 
 func _ready() -> void:
+	_party = Party.active()
 	Settings.last_game = "sumo"
 	SumoConfig.ensure()
 	if not Net.active():
@@ -85,7 +89,7 @@ func _ready() -> void:
 	else:
 		setup = welcome.get("setup", {})
 		var p := int(welcome.get("phase", 0))
-		_set_arena(SumoArena.make(str(setup.get("arena", "stone")), int(setup.get("seed", 0)), p != SumoServer.Phase.WARMUP))
+		_set_arena(_arena_from(setup, p != SumoServer.Phase.WARMUP))
 	hud = SumoHud.new()
 	hud.game = self
 	add_child(hud)
@@ -135,10 +139,15 @@ func _local_by_id(id: int) -> SumoLocal:
 	return null
 
 func _exit_tree() -> void:
+	if server != null:
+		server.shutdown()
 	_set_lan(false)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	Net.set_dispatch(false)
 	Settings.save()
+
+## Whether this match is a party's.
+var _party := false
 
 ## LAN discovery: a hosting sumo scene says so in its beacon.
 func _set_lan(on: bool) -> void:
@@ -146,7 +155,7 @@ func _set_lan(on: bool) -> void:
 		return
 	if "game_tag" in Lan:
 		Lan.set("game_tag", "sumo" if on else "")
-		Lan.set("game_map", arena.variant if on and arena != null else "")
+		Lan.set("game_map", (arena.name if arena.variant == SumoArena.GEN else arena.variant) if on and arena != null else "")
 
 # --- World ----------------------------------------------------------------------------
 
@@ -193,6 +202,8 @@ func _physics_process(delta: float) -> void:
 		_quit_summary()
 		return
 	_seq += 1
+	if SumoConfig.human != "":
+		_human_drive()
 	for lv: SumoLocal in locals:
 		var inp := _input_for(lv)
 		var msg := _input_msg(lv, inp)
@@ -237,6 +248,112 @@ func _autopilot(lv: SumoLocal) -> Array:
 	if int(out[1]) != 0:
 		_dashes_sent += 1
 	return out
+
+# --- --sumo-human: a person-like player through real input events ---------------
+
+const HUMAN_LATE := 12
+var _human: SumoBot
+var _human_seen: Array = []
+var _human_down := {}
+var _human_dash := 0
+var _human_rng := RandomNumberGenerator.new()
+var human_events := 0
+var human_rolled := 0.0
+var human_secs := 0.0
+
+## Sees the ring HUMAN_LATE ticks late, wants what a normal bot wants, and
+## says so with keys (8 ways, all or nothing) or a stick (a little shaky),
+## through Input.parse_input_event: the game reads it like anyone's input.
+func _human_drive() -> void:
+	if locals.is_empty():
+		return
+	var lv: SumoLocal = locals[0]
+	if _human == null:
+		_human = SumoBot.new(1, 4242)
+		_human.lag = 0.0
+		_human_rng.seed = 99
+		if SumoConfig.human == "pad":
+			lv.device = "pad:0"
+	var push := Vector2.ZERO
+	var dash := false
+	var st := state_of(lv.id)
+	if st != null and st.alive() and not st.frozen:
+		human_rolled += Vector2(st.vel.x, st.vel.z).length() * P.DT
+		human_secs += P.DT
+	if st != null and st.alive() and arena != null and not paused:
+		var snap := {}
+		for id: int in fighters:
+			var o := state_of(id)
+			if o != null:
+				var c := P.SumoState.new()
+				c.copy_from(o)
+				snap[id] = c
+		_human_seen.append(snap)
+		while _human_seen.size() > HUMAN_LATE + 1:
+			_human_seen.pop_front()
+		var seen: Dictionary = _human_seen[0]
+		if seen.has(lv.id):
+			var me: P.SumoState = seen[lv.id]
+			me.dash_cd = st.dash_cd
+			me.frozen = st.frozen
+			var rivals := {}
+			for id: int in seen:
+				if id != lv.id:
+					rivals[id] = seen[id]
+			var out: Array = _human.think(me, arena, rivals, arena_clock() - HUMAN_LATE * P.DT, P.DT)
+			push = out[0]
+			dash = int(out[1]) != 0
+	var sx := push.dot(_axes[0])
+	var sy := push.dot(_axes[1])
+	if SumoConfig.human == "pad":
+		var j := Vector2(_human_rng.randf_range(-0.06, 0.06), _human_rng.randf_range(-0.06, 0.06))
+		_human_axis(JOY_AXIS_LEFT_X, clampf(sx + j.x, -1.0, 1.0))
+		_human_axis(JOY_AXIS_LEFT_Y, clampf(-sy + j.y, -1.0, 1.0))
+	else:
+		_human_key(KEY_D, sx > 0.38)
+		_human_key(KEY_A, sx < -0.38)
+		_human_key(KEY_W, sy > 0.38)
+		_human_key(KEY_S, sy < -0.38)
+	# A tap: down for 4 ticks, then up (the game wants a fresh press).
+	if dash and _human_dash == 0:
+		_human_dash = 8
+	if _human_dash > 0:
+		_human_dash -= 1
+	var held := _human_dash > 4
+	if SumoConfig.human == "pad":
+		_human_button(JOY_BUTTON_A, held)
+	else:
+		_human_key(KEY_SPACE, held)
+
+func _human_key(k: int, down: bool) -> void:
+	if bool(_human_down.get(k, false)) == down:
+		return
+	_human_down[k] = down
+	var e := InputEventKey.new()
+	e.keycode = k as Key
+	e.physical_keycode = k as Key
+	e.pressed = down
+	Input.parse_input_event(e)
+	human_events += 1
+
+func _human_axis(axis: int, v: float) -> void:
+	var e := InputEventJoypadMotion.new()
+	e.device = 0
+	e.axis = axis as JoyAxis
+	e.axis_value = v
+	Input.parse_input_event(e)
+	human_events += 1
+
+func _human_button(b: int, down: bool) -> void:
+	if bool(_human_down.get(-b - 1, false)) == down:
+		return
+	_human_down[-b - 1] = down
+	var e := InputEventJoypadButton.new()
+	e.device = 0
+	e.button_index = b as JoyButton
+	e.pressed = down
+	Input.parse_input_event(e)
+	human_events += 1
 
 func _input_msg(lv: SumoLocal, inp: Array) -> Array:
 	var list: Array = _sent_by.get(lv.slot, [])
@@ -465,11 +582,33 @@ func _on_flow(p: int, left: float) -> void:
 		SumoServer.Phase.COUNTDOWN:
 			hud.hide_podium()
 
+## Client: rebuilds the host's ring from its setup (variant, seed, size, generator
+## version) and checks the geometry hash the host sent.
+func _arena_from(s: Dictionary, crumble: bool) -> SumoArena:
+	var id := str(s.get("arena", "stone"))
+	var ver := int(s.get("gen", SumoGen.VERSION))
+	if id == SumoArena.GEN and ver != SumoGen.VERSION:
+		push_warning("[sumo] the host's ring generator is v%d, ours is v%d" % [ver, SumoGen.VERSION])
+	var t0 := Time.get_ticks_usec()
+	# The host says which generator attempt passed: build it straight away.
+	var a := SumoArena.make(id, int(s.get("seed", 0)), crumble, int(s.get("size", 1)), int(s.get("attempt", -1)) if ver == SumoGen.VERSION else -1)
+	_gen_ms_max = maxf(_gen_ms_max, (Time.get_ticks_usec() - t0) / 1000.0)
+	var want := int(s.get("hash", -1))
+	if want >= 0:
+		var got := a.geometry_hash()
+		if got == want:
+			_hash_ok += 1
+		else:
+			_hash_bad += 1
+			push_warning("[sumo] ring hash MISMATCH: host %d, here %d (%s seed %d)" % [want, got, id, int(s.get("seed", 0))])
+		print("[sumo] ring \"%s\" seed %d hash %d %s" % [a.name, a.arena_seed, got, "ok" if got == want else "MISMATCH"])
+	return a
+
 ## A new round: the ring, the round number, the start order.
 func _on_setup(s: Dictionary) -> void:
 	setup = s
 	if server == null:
-		change_arena(SumoArena.make(str(s.get("arena", "stone")), int(s.get("seed", 0)), bool(s.get("crumble", true))))
+		change_arena(_arena_from(s, bool(s.get("crumble", true))))
 	outs.clear()
 	last_winner = -1
 	for lv: SumoLocal in locals:
@@ -544,7 +683,9 @@ func _on_peer_gone(id: int) -> void:
 
 func _on_session_ended(reason: String) -> void:
 	Settings.menu_notice = reason
-	get_tree().change_scene_to_file.call_deferred(MENU)
+	# From a party, back to the party view (the party has already closed
+	# itself by now, so ask what it was when the match began).
+	get_tree().change_scene_to_file.call_deferred(Party.START if _party else MENU)
 
 func leave_match() -> void:
 	if Party.leave_game():
@@ -711,9 +852,12 @@ func _quit_summary() -> void:
 	Settings.quit_after = 0.0
 	var avg := _err_sum / maxf(1.0, _reconciles)
 	var lv := locals[0]
-	print("[sumo-summary] id %d arena %s phase %d snaps %d outs_seen %d rounds_seen %d dashes_sent %d out %s corrections %d/%d avg_err %.3f worst %.2f dropped %d fps %d" % [
+	print("[sumo-summary] id %d arena %s phase %d snaps %d outs_seen %d rounds_seen %d dashes_sent %d out %s corrections %d/%d avg_err %.3f worst %.2f dropped %d fps %d rings_hash_ok %d/%d gen_ms_max %.0f" % [
 		Net.local_id, arena.variant, phase, _snaps, _outs_seen, _rounds_seen, _dashes_sent, str(lv.out), _corrections, _reconciles, avg, _worst,
-		Net.dropped_messages, Engine.get_frames_per_second()])
+		Net.dropped_messages, Engine.get_frames_per_second(), _hash_ok, _hash_ok + _hash_bad, _gen_ms_max])
+	if SumoConfig.human != "":
+		print("[sumo-human] %s: %d input events sent, %d dashes reached the game, rolled %.0f m in %.0f s on the ring (%.1f m/s)" % [
+			SumoConfig.human, human_events, _dashes_sent, human_rolled, human_secs, human_rolled / maxf(1.0, human_secs)])
 	if server != null:
 		print("[sumo-host-summary] " + server.summary())
 		var line := []

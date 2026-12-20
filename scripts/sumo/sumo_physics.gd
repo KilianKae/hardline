@@ -15,23 +15,23 @@ const DT := MarblePhysics.DT
 const RADIUS := MarblePhysics.RADIUS
 const GRAVITY := MarblePhysics.GRAVITY
 ## Dash: new horizontal velocity = old * KEEP + stick * SPEED (m/s).
-const DASH_SPEED := 9.6
+const DASH_SPEED := 8.4
 const DASH_KEEP := 0.35
 const DASH_COOLDOWN := 3.2
 ## Seconds after a dash during which a knock is a ram.
 const RAM_TIME := 0.32
 ## A ram: the rival takes this share of the knock's impulse on top, the
 ## rammer gets back this share of what it lost.
-const RAM_BONUS := 0.12
+const RAM_BONUS := 0.35
 const RAM_KEEP := 0.5
 ## Bracing: a marble pushing into a knock acts heavier; it takes this share
 ## less of the impulse and the other side takes it back.
-const BRACE := 0.35
+const BRACE := 0.5
 ## Every knock: this share of the impulse again, both ways.
-const KNOCK_BOOST := 0.0
+const KNOCK_BOOST := -0.12
 ## Extra grip on stone (share of ground speed per second, on top of
 ## Dropline's rolling drag): a knocked marble can dig in and recover.
-const GRIP := 0.9
+const GRIP := 1.4
 ## Turntable grip (per second, towards the table's own motion).
 const CARRY := 1.4
 ## Bumpers: the least speed they send you off at, and the gain on the speed you hit them with.
@@ -140,7 +140,7 @@ static func step(st: SumoState, push: Vector2, dt: float, arena: SumoArena, t: f
 		var g := maxf(0.0, 1.0 - GRIP * dt)
 		st.vel.x *= g
 		st.vel.z *= g
-	if st.grounded and arena.spin != 0.0:
+	if st.grounded and arena.spin != 0.0 and arena.table_r > 0.0:
 		_carry(st, arena, t, dt)
 	if not arena.bumpers.is_empty():
 		_bumpers(st, arena)
@@ -151,7 +151,7 @@ static func step(st: SumoState, push: Vector2, dt: float, arena: SumoArena, t: f
 ## On the turntable: grip drags the marble towards the table's own motion.
 static func _carry(st: SumoState, arena: SumoArena, t: float, dt: float) -> void:
 	var r2 := st.pos.x * st.pos.x + st.pos.z * st.pos.z
-	if r2 > SumoArena.TABLE_R * SumoArena.TABLE_R or not arena.table_alive(t):
+	if r2 > arena.table_r * arena.table_r or not arena.table_alive(t):
 		return
 	var surf := Vector3(0.0, arena.spin, 0.0).cross(Vector3(st.pos.x, 0.0, st.pos.z))
 	var k := minf(1.0, CARRY * dt)

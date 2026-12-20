@@ -1572,8 +1572,9 @@ makes you President in round 1). With `--bot` a hard bot plays your seat through
 `[pres-host-summary]` (rounds, tricks, timeouts, swaps, `rejected`, which should stay 0).
 ## Edgeline (sumo marbles)
 
-Sumo with marbles for 2-8 players: everyone rolls on a round ring of tiles floating over a sea of
-clouds, and the last marble on the ring takes the round. Solo against bots, on one screen for
+Sumo with marbles for 2-8 players: everyone rolls on a ring of tiles floating over a sea of
+clouds, and the last marble on the ring takes the round. Every round is on a freshly generated
+ring. Solo against bots, on one screen for
 2-4, or over LAN/direct IP (or a Steam lobby). Open it from Hardline's GAMES hub (**EDGELINE**);
 its menu has a way back (**◂ HARDLINE**).
 
@@ -1584,12 +1585,36 @@ its menu has a way back (**◂ HARDLINE**).
   fills and flashes when it's ready.
 - **Bracing:** push into a knock and you stand heavier (you take less, they take more). Get hit
   side-on and you fly.
-- **The edge crumbles:** after 13 s the rim tiles glow red, crack, shake and drop, ring by ring
-  (with a little noise), until nothing is left at about 82 s, so every round ends.
-- **Rings** (a new one each round, in a shuffled order): **Stone Ring** (plain), **Bumper Garden**
-  (nine bumpers that fling whatever touches them), **Frost Ring** (a band of ice with no grip),
-  **Lotus Plates** (four plates that tilt into a bowl, then a dome), **Turntable** (the middle
-  spins under a sweeping bar round a post, until it drops).
+- **The ring crumbles:** after 9-12 s tiles glow red, crack, shake and drop until nothing is left
+  at about 85-94 s, so every round ends. How it goes depends on the ring: from the edge in, petals
+  first, a spiral, whole bands at once, or the middle at half time.
+- **Generated rings** (the default; Rings: *Fresh each round*). `SumoGen` (`scripts/sumo/sumo_gen.gd`)
+  builds a ring from a seed. It picks:
+  - a **shape**: round, a clover or flower (3-6 lobes), a hex or octagon, a ring round a hole, or
+    a round with bays bitten out;
+  - a **middle**: tilting plates (3, 4 or 6, breathing or in a wave), a turntable with one or two
+    bars, a long sweeping bar, a big bumper, or nothing;
+  - a **field**: ice (a band, the rim, spokes, patches or the core) or a ring of bumpers;
+  - a **crumble pattern**, a **theme** (ten palettes), and a name and one-line blurb that show in the
+    countdown ("Ember Clover", "Night Halo: bumpers round the field, a hole in the middle, whole
+    rings drop at once.").
+
+  Each plan is then checked, and rejected and drawn again (up to 24 times) if:
+  - the ring is too small, or more than 38% of it is ice;
+  - the bar tips or the turntable's rim are too fast to read;
+  - a bumper is off the floor or too near the edge;
+  - nothing is left to stand on near the end;
+  - it can't seat **fair, equal starts** for every player count of its size. Each start spot has
+    the same room to the edge (within 0.7 m), is the same distance from the middle (within 3.2 m)
+    and gets crumbled at about the same time (within 16 s). None is on or beside ice, under the
+    bars or by a bumper, and all are on plates or all off them.
+
+  Ring size follows the player count: 2-3, 4-5 or 6-8.
+- **Classic rings** (Rings: *Classic five*), in a shuffled order: **Stone Ring** (plain), **Bumper
+  Garden** (nine bumpers that fling whatever touches them), **Frost Ring** (a band of ice with no
+  grip), **Lotus Plates** (four plates that tilt into a bowl, then a dome), **Turntable** (the
+  middle spins under a sweeping bar round a post, until it drops). They are built from SumoGen
+  plans too.
 - **Match:** a warm-up where friends drop in (falling just puts you back), a 3-2-1 countdown, then
   rounds; first to 3, 5 or 7 round wins. A knock that sends someone off within 3 s is your
   knockout. The results podium shows rounds, knockouts and falls, and the rematch starts by
@@ -1611,7 +1636,15 @@ numbered inputs with the dash as a button (each packet repeats the last 4). The 
 snapshots a second, each carrying your last used input; your client predicts your own marble,
 rewinds and replays on each snapshot, and smooths the rest. The arena (tile drops, plate tilt,
 turntable angle) is a pure function of the variant, the round's seed and the round clock, so it
-is never sent. Messages 280-294 are in `scripts/net/proto.gd`. A WELCOME with game `sumo` routes a
+is never sent. For a generated ring the host sends, in the round's SU_SETUP dictionary:
+- the seed, the size and `SumoGen.VERSION`;
+- which attempt passed the checks, so a client builds it at once without running them;
+- `geometry_hash()`, which the client checks against its own build. `[sumo] ring "<name>" seed N
+  hash H ok|MISMATCH` is printed for every ring, and `rings_hash_ok N/N` in `[sumo-summary]`.
+
+The message layout is unchanged; only new dictionary keys were added. The host builds the next
+ring on a worker thread during the results (or the end of the warm-up), so a new round starts
+without a hitch; only the first warm-up ring is built in place. Messages 280-294 are in `scripts/net/proto.gd`. A WELCOME with game `sumo` routes a
 joining peer to the sumo scene, and LAN beacons say `sumo`.
 
 Sounds and music come from `python3 tools/gen_sumo_audio.py` (`assets/sfx/sumo_*.wav`,
@@ -1621,7 +1654,9 @@ Dropline's.
 Tests (keep to ports 24950-24959):
 
 ```sh
-$GODOT --headless --path . -s res://tests/sumo_sim_test.gd                   # arenas, seams, dash, knocks, bumpers, crumble, prediction, bot rounds; exit 1 on failure
+$GODOT --headless --path . -s res://tests/sumo_sim_test.gd                   # arenas, seams, dash, knocks, bumpers, crumble, prediction, 600 generated rings, bot rounds; exit 1 on failure
+$GODOT --headless --path . -s res://tests/sumo_playtest.gd -- --config=party --seeds=200   # human models + bots: round length, causes of outs, win rates (also duel, duel-pad, full, classic, bots; --fair)
+$GODOT --headless --path . -- --sumo --host --sumo-human=keys --sumo-bots=3 --port=24954 --quit-after=120   # a human model plays through real key (or pad) events
 $GODOT --headless --path . -- --sumo --host --bot --sumo-bots=7 --port=24950 --quit-after=60
 $GODOT --headless --path . -- --sumo --host --bot --sumo-bots=5 --port=24951 --quit-after=70 &
 $GODOT --headless --path . -- --sumo --join=127.0.0.1 --bot --port=24951 --net-sim=120,20,2 --quit-after=62
@@ -1630,8 +1665,9 @@ $GODOT --path . --resolution 1600x900 -- --sumo --host --couch=keys_a,keys_b,pad
 $GODOT --path . --resolution 1600x900 -- --sumo --menu-page=home|join|couch|marble|howto --screenshot=test-output/sum.png --screenshot-times=2.5 --quit-after=5
 ```
 
-Sumo switches: `--sumo` (open Edgeline), `--sumo-arena=stone|garden|frost|lotus|turntable` (the
-first ring), `--sumo-wins=3|5|7`, `--sumo-bots=<-1..7>` (-1 fills every seat; automated runs have
+Sumo switches: `--sumo` (open Edgeline), `--sumo-rings=gen|classic`, `--sumo-seed=<n>` (the first
+generated ring's seed), `--sumo-arena=stone|garden|frost|lotus|turntable` (the first classic
+ring; implies classic), `--sumo-human=keys|pad`, `--sumo-wins=3|5|7`, `--sumo-bots=<-1..7>` (-1 fills every seat; automated runs have
 none unless asked), `--sumo-pattern=<0..3>`, `--sumo-warmup=<sec>`. Combine them with `--host`,
 `--join`, `--bot`, `--port`, `--bot-skill`, `--couch`, `--net-sim` and `--screenshot` as for
 Hardline. `--quit-after` prints `[sumo-summary]` (snapshots, corrections, average and worst

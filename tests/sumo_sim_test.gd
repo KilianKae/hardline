@@ -26,6 +26,7 @@ func _init() -> void:
 	_crumble()
 	_determinism()
 	_prediction()
+	_generator()
 	_bot_rounds()
 	print("[sumo-test] %s (%d failures)" % ["PASS" if _fails == 0 else "FAIL", _fails])
 	quit(1 if _fails > 0 else 0)
@@ -295,6 +296,55 @@ func _prediction() -> void:
 				break
 		_check(worst < 1e-4, "%s: replayed prediction matches the host (worst %.6f m)" % [id, worst])
 		_check(dashes > 0, "%s: and it dashed on the way (%d)" % [id, dashes])
+
+# --- Generated rings ---------------------------------------------------------------
+
+## 200 seeds at every size: each builds a valid ring (or the stone fallback,
+## rarely), the same twice, the same straight from the host's attempt, with
+## fair spawns that stand still, in real variety, quickly.
+func _generator() -> void:
+	print("[sumo-test] generated rings")
+	var combos := {}
+	var names := {}
+	var fallbacks := 0
+	var times: Array = []
+	var bad_spawn := 0
+	var spawn_checks := 0
+	for s in range(1, 201):
+		for size in [0, 1, 2]:
+			var t0 := Time.get_ticks_usec()
+			var a := SumoArena.make(SumoArena.GEN, s, true, size)
+			times.append((Time.get_ticks_usec() - t0) / 1000.0)
+			if a.gen_attempt < 0:
+				fallbacks += 1
+				continue
+			var p := a.plan
+			combos[[p.shape.type, p.shape.has("hole"), p.mid, p.field, p.crumble.type]] = true
+			names[a.name] = true
+			_check(SumoGen.problems(a, size).is_empty(), "seed %d size %d passes its own checks" % [s, size])
+			if s <= 3:
+				var again := SumoArena.make(SumoArena.GEN, s, true, size)
+				_check(again.geometry_hash() == a.geometry_hash(), "seed %d size %d builds the same twice" % [s, size])
+				var direct := SumoArena.make(SumoArena.GEN, s, true, size, a.gen_attempt)
+				_check(direct.geometry_hash() == a.geometry_hash(), "seed %d size %d: the host's attempt rebuilds the same ring" % [s, size])
+			if s % 10 == 0:
+				for n: int in SumoGen.SIZE_COUNTS[size]:
+					for slot in range(n):
+						spawn_checks += 1
+						var st := _marble(a, a.spawn(slot, n))
+						_run(st, a, 0.0, 60)
+						# (A tilting plate may lift it off for a tick: still there.)
+						if not (st.alive() and a.tile_index(Vector2(st.pos.x, st.pos.z)) >= 0):
+							bad_spawn += 1
+	times.sort()
+	_check(fallbacks <= 6, "at most 1%% of rings fall back to stone (%d of 600)" % fallbacks)
+	_check(combos.size() >= 60, "real variety: %d different shape/middle/field/crumble mixes, %d names" % [combos.size(), names.size()])
+	_check(bad_spawn == 0, "every checked spawn stands on its ring (%d of %d failed)" % [bad_spawn, spawn_checks])
+	_check(float(times[times.size() / 2]) < 60.0, "a ring builds quickly (median %.0f ms, p95 %.0f, max %.0f)" % [times[times.size() / 2], times[times.size() * 95 / 100], times[-1]])
+	print("  600 rings: %d mixes, %d names, %d fallbacks; build median %.0f ms, p95 %.0f ms, max %.0f ms" % [
+		combos.size(), names.size(), fallbacks, times[times.size() / 2], times[times.size() * 95 / 100], times[-1]])
+	# A different generator version would build different rings: it is in the seed.
+	_check(SumoGen.plan(5, 1, 0).hash() != SumoGen.plan(6, 1, 0).hash(), "different seeds, different plans")
 
 # --- Bots ----------------------------------------------------------------------------
 
