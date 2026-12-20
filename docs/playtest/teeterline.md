@@ -297,3 +297,10 @@ Done (cut short by the usage limit):
 
 **Test exits.** `stack_feel_test`, `stack_sim_test`, `stack_first30_test` and `stack_look` quit through `_quit()`, which awaits `Audio.release_all()`. Per-frame callbacks stop while that runs; first30 no longer returns true from `_process`, which would quit at once. The sim test also frees its host `Node`. Fast fixed-fps runs of all four now end with no leaked instance and no resource still in use.
 
+**SCRIPT ERRORs in `-s` runs** (parent's report, main 70c7850):
+- **Cause.** `stack_feel_test` logged "Identifier not found: Audio" (ui_theme.gd:182) and "Failed to compile depended scripts" before its first line, yet still exited 0. The chain was `StackLocal` (an unused `var view: StackView`) → `StackView` (fonts from `UiTheme`) → `UiTheme` (`Audio` in a button callback). A `-s` script compiles before the autoloads are registered.
+- **Fix.** The unused field is gone, and `StackView` loads `ui_theme.gd` by path at run time for its fonts. `ui_theme.gd` itself is shared, so I left it alone. The feel test now logs no SCRIPT ERROR.
+- **Catching them.** `tests/stack_error_watch.gd` is a `Logger` added by all four Teeterline test scripts; `_quit()` fails the test, exit 1 with a FAIL line, when a script or engine error was logged. Checked with a scratch test that raised a script error mid-run: "FAIL: 1 script error(s) ...", exit 1.
+- **Errors the logger can't see.** A test script's own compile errors come before the logger exists. `tests/stack_tests.sh` greps the whole output for SCRIPT ERROR, Compile Error, Parse Error, Failed to load script and leaks, and fails on any of them. Checked with a scratch script that named `StackHud`: it prints "Identifier not found: Net".
+- **Result.** `tests/stack_tests.sh --quick` passes: sim, feel race (idle, novice, casual, expert), feel survival, first30 and first30 --drop, with no error lines.
+

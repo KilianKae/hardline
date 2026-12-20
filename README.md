@@ -1511,9 +1511,17 @@ the warm-up, and Enter skips the results.
 - Messages 180-199 are in `scripts/net/proto.gd` (PROTOCOL 16).
 
 Tests (keep to ports 24960-24979). Add `--fixed-fps 60 --frame-delay 0` to the headless runs
-to simulate as fast as the machine can (30 s of play in about 1.5 s, and deterministic):
+to simulate as fast as the machine can (30 s of play in about 1.5 s, and deterministic).
+`tests/stack_tests.sh [--quick]` runs the sim, feel (race and survival) and first-30 tests one
+after another. It fails on a non-zero exit or any SCRIPT ERROR, compile error or leak in the
+output. Each test also fails itself when a script or engine error is logged while it runs
+(`tests/stack_error_watch.gd`, a `Logger`), and releases audio before quitting. In a `-s` run
+the test script compiles before the autoloads exist, so the scripts these tests load
+(`StackTower`, `StackBot`, `StackLocal`, `StackView`, ...) never name an autoload, or a class
+that names one: `StackView` loads `UiTheme` (which names `Audio`) by path at run time.
 
 ```sh
+tests/stack_tests.sh --quick
 $GODOT --headless --path . -s res://tests/stack_sim_test.gd    # geometry, deal, host checks, landing, loss, clean, hexes, bot races and survival; exit 1 on failure
 $GODOT --headless --fixed-fps 60 --frame-delay 0 --path . -s res://tests/stack_feel_test.gd -- --mode=race --runs=6   # model people (novice/casual/expert) on real key events next to the 3 bots; --mode=survival, --profiles=, --log; exit 1 if experts can't finish, casuals die well before easy bots, or an idle player (--profiles=idle) beats easy bots in more than 15% of runs
 $GODOT --headless --path . -s res://tests/stack_first30_test.gd -- --drop   # start-screen card → menu → PLAY → first block landing, real time; exit 1 over 15 s (leave out --drop to let the block fall alone)

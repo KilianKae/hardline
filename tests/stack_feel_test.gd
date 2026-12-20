@@ -193,6 +193,8 @@ class Human:
 			print("  %s n%d kind %d -> x %.1f ang %.2f" % [who, a.n, a.kind, target_x, target_ang])
 
 var _quitting := false
+## Script and engine errors during the run fail the test.
+var _watch = preload("res://tests/stack_error_watch.gd").new()
 var world: SubViewport
 var mode := "race"
 var runs := 4
@@ -212,6 +214,7 @@ var _control := {}  # profile -> [align seconds, pieces aligned, reversals]
 var _vs := {}  # profile -> [runs won against the easy bot, runs]
 
 func _initialize() -> void:
+	OS.add_logger(_watch)
 	for a in OS.get_cmdline_user_args():
 		var v := a.get_slice("=", 1)
 		match a.get_slice("=", 0):
@@ -431,4 +434,7 @@ func _quit(code := 0) -> void:
 	var a := root.get_node_or_null("Audio")
 	if a != null:
 		await a.release_all()
+	OS.remove_logger(_watch)
+	if _watch.report("[stack-feel]"):
+		code = 1
 	quit(code)

@@ -10,6 +10,8 @@ extends SceneTree
 ## race finished in time. Exit code 1 on any failure.
 
 var _quitting := false
+## Script and engine errors during the run fail the test.
+var _watch = preload("res://tests/stack_error_watch.gd").new()
 var failures: Array[String] = []
 var world: SubViewport
 var _steps: Array = []
@@ -18,6 +20,7 @@ var _wait := 0
 var _phase_t := 0.0
 
 func _initialize() -> void:
+	OS.add_logger(_watch)
 	_geometry()
 	_deal()
 	world = StackWorld.make()
@@ -433,4 +436,7 @@ func _quit(code := 0) -> void:
 	var a := root.get_node_or_null("Audio")
 	if a != null:
 		await a.release_all()
+	OS.remove_logger(_watch)
+	if _watch.report("[stack-test]"):
+		code = 1
 	quit(code)

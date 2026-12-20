@@ -137,7 +137,7 @@ func _draw() -> void:
 		if big:
 			# Centred under the line: the HUD panels sit in the top corners.
 			var lfs := maxf(11.0, _ppc * 0.36)
-			var lw := UiTheme.bold_font().get_string_size("FINISH  %d m" % int(round(finish)), HORIZONTAL_ALIGNMENT_LEFT, -1, int(lfs)).x + 14.0
+			var lw := _font().get_string_size("FINISH  %d m" % int(round(finish)), HORIZONTAL_ALIGNMENT_LEFT, -1, int(lfs)).x + 14.0
 			draw_rect(Rect2((size.x - lw) * 0.5, fy + _ppc * 0.75 - lfs, lw, lfs * 1.3), Color(0.04, 0.03, 0.08, 0.85))
 			_text(Vector2(0, fy + _ppc * 0.75), "FINISH  %d m" % int(round(finish)), lfs, StackArt.GOLD, null, HORIZONTAL_ALIGNMENT_CENTER)
 	# Pieces (the one in play last, with its drop beam).
@@ -205,7 +205,7 @@ func _wind() -> void:
 ## Name, height and the pane's state, on the pane itself.
 func _overlay() -> void:
 	var fs := 15.0 if big else 12.0
-	var font := UiTheme.bold_font()
+	var font := _font()
 	draw_rect(Rect2(0, 0, size.x, fs + 12.0), Color(0, 0, 0, 0.35))
 	draw_rect(Rect2(0, 0, 4, fs + 12.0), color)
 	_text(Vector2(10, fs + 4.0), player_name, fs, Color.WHITE, font)
@@ -232,13 +232,23 @@ func _banner(text: String, col: Color, at := 0.42) -> void:
 	var fs := clampf(size.x * 0.11, 16.0, 44.0)
 	var y := size.y * at
 	draw_rect(Rect2(0, y - fs, size.x, fs * 1.5), Color(0.04, 0.03, 0.08, 0.82))
-	_text(Vector2(size.x * 0.5, y + fs * 0.2), text, fs, col, UiTheme.display_font(), HORIZONTAL_ALIGNMENT_CENTER)
+	_text(Vector2(size.x * 0.5, y + fs * 0.2), text, fs, col, _font(true), HORIZONTAL_ALIGNMENT_CENTER)
+
+## UiTheme's fonts, loaded by path at run time: naming UiTheme here would
+## compile ui_theme.gd (which names the Audio autoload) into every test that
+## draws a tower, and a `-s` test script compiles before autoloads exist.
+static var _ui: Script
+
+static func _font(display := false) -> Font:
+	if _ui == null:
+		_ui = load("res://scripts/ui/ui_theme.gd")
+	return _ui.display_font() if display else _ui.bold_font()
 
 static func _ordinal(n: int) -> String:
 	return "%d%s" % [n, "ST" if n == 1 else ("ND" if n == 2 else ("RD" if n == 3 else "TH"))]
 
 func _text(p: Vector2, s: String, fs: float, col: Color, font: Font = null, align := HORIZONTAL_ALIGNMENT_LEFT) -> void:
-	var f := font if font != null else UiTheme.bold_font()
+	var f := font if font != null else _font()
 	var w := -1.0
 	var at := p
 	if align != HORIZONTAL_ALIGNMENT_LEFT:

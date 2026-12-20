@@ -12,12 +12,15 @@ const HUB := "res://scenes/games_hub.tscn"
 const LIMIT := 15.0
 
 var _quitting := false
+## Script and engine errors during the run fail the test.
+var _watch = preload("res://tests/stack_error_watch.gd").new()
 var _t0 := 0.0
 var _stage := 0
 var _marks := {}
 var _drop := false
 
 func _initialize() -> void:
+	OS.add_logger(_watch)
 	_drop = "--drop" in OS.get_cmdline_user_args()
 	change_scene_to_file(HUB)
 
@@ -88,4 +91,7 @@ func _quit(code := 0) -> void:
 	var a := root.get_node_or_null("Audio")
 	if a != null:
 		await a.release_all()
+	OS.remove_logger(_watch)
+	if _watch.report("[stack-first30]"):
+		code = 1
 	quit(code)

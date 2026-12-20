@@ -3,6 +3,8 @@ extends SceneTree
 ## side, screenshots at the given times.
 ##   $GODOT --path . -s res://tests/stack_look.gd -- --n=3 --mode=race --shot=test-output/stack_look.png --times=20,40
 var _quitting := false
+## Script and engine errors during the run fail the test.
+var _watch = preload("res://tests/stack_error_watch.gd").new()
 var vp: SubViewport
 var towers: Array = []
 var bots: Array = []
@@ -15,6 +17,7 @@ var speed := 1
 var seed := 1234
 
 func _initialize() -> void:
+	OS.add_logger(_watch)
 	var n := 3
 	seed = 1234
 	var mode := "race"
@@ -112,4 +115,7 @@ func _quit(code := 0) -> void:
 	var a := root.get_node_or_null("Audio")
 	if a != null:
 		await a.release_all()
+	OS.remove_logger(_watch)
+	if _watch.report("[stack-look]"):
+		code = 1
 	quit(code)
