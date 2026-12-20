@@ -337,6 +337,15 @@ func _scoring() -> void:
 	a.score = 19
 	b.score = 18
 	_check(srv._champion() == null, "19-18: under the target")
+	a.score = 24
+	b.score = 23
+	_check(srv._champion() == a, "24-23: four past the target, any lead wins")
+	a.score = 23
+	b.score = 22
+	_check(srv._champion() == null, "23-22: not yet")
+	a.score = 24
+	b.score = 24
+	_check(srv._champion() == null, "24-24: a tie never wins")
 	host.free()
 
 # --- Mirror --------------------------------------------------------------------------------------

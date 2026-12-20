@@ -343,7 +343,7 @@ func _bullets(v: VBoxContainer, lines: Array) -> void:
 # --- Pages ---------------------------------------------------------------------------------
 
 func _build_home() -> Control:
-	var f := _page_frame("THE GRID", "Your line never stops: steer left and right and touch no trail, not even your own. Last line moving takes the round.")
+	var f := _page_frame("THE GRID", "Your line never stops: steer left and right and touch no trail, not even your own. Every rival out before you is a point.")
 	var v: VBoxContainer = f[1]
 	# The live round stays visible above this panel.
 	var wrap: VBoxContainer = f[0]
@@ -373,7 +373,7 @@ func _build_custom() -> Control:
 		bots.append(SwerveConfig.bots_text(n))
 	v.add_child(_row("Bots", _stepper(bots, clampi(SwerveConfig.bots, 0, 7), func(i: int) -> void: SwerveConfig.bots = i)))
 	v.add_child(_row("Bot skill", _stepper(["Easy", "Normal", "Hard"], SwerveConfig.skill, func(i: int) -> void: SwerveConfig.skill = i)))
-	var targets: Array = ["Short (5 per rival)", "Standard (10 per rival)", "Long (15 per rival)"]
+	var targets: Array = ["Short · 5 per rival", "Normal · 10 per rival", "Long · 15 per rival"]
 	v.add_child(_row("Match", _stepper(targets, maxi(0, SwerveConfig.TARGETS.find(SwerveConfig.target)), func(i: int) -> void: SwerveConfig.target = SwerveConfig.TARGETS[i])))
 	_name_edit = LineEdit.new()
 	_name_edit.text = Settings.player_name
@@ -445,14 +445,11 @@ func _build_howto() -> Control:
 	var f := _page_frame("HOW TO PLAY", "")
 	var v: VBoxContainer = f[1]
 	_bullets(v, [
-		"Your head always moves forward. A / D or ← / → turn it (a pad: stick, d-pad or LB / RB). Before GO, an arrow shows where you start and which way you face, marked YOU.",
-		"You leave a solid trail. Touch any trail (yours too), an obstacle or the wall and you're out for the round.",
-		"Every couple of seconds your trail leaves a short gap, and so does everyone else's: thread through them to escape a trap.",
-		"Points: one for every rival who crashes before you. First to the target (5, 10 or 15 per rival) with a 2-point lead wins the match.",
-		"Orbs: GREEN helps you (speed up, slow down for tight turns, thin trail, ghost through trails, wrap through the walls). RED hits everyone else (fast, fat trails, reversed controls). WHITE wipes every trail.",
-		"Every round is a new arena: shapes and obstacles change, and every start spot is as open as the others.",
-		"When two are left it's a DUEL: the pace picks up until someone cracks. After 26 seconds the pace rises anyway.",
-		"The final crash of each round plays again. ENTER skips it (the host).",
+		"STEER: your line never stops. A / D, ← / → or a pad's stick turn it. Before GO an arrow marked YOU shows your start.",
+		"DON'T TOUCH: any trail (yours too), an obstacle or the wall puts you out of the round. Slip through the short gaps every trail leaves.",
+		"SCORE: a point for every rival out before you. First to the target with a 2-point lead wins (any lead, once well past it).",
+		"ORBS: round GREEN ones help you (speed, slow, thin, ghost, wrap). Spiked RED ones hit everyone else. The WHITE hexagon wipes all trails.",
+		"Last two left? It's a DUEL and the pace picks up. Each round's final crash plays again (ENTER skips).",
 	])
 	return f[0]
 

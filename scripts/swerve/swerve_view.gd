@@ -199,6 +199,8 @@ class Floor extends Node2D:
 			var dir := Vector2.from_angle(float(o[4])) * float(o[2])
 			var w := float(o[3])
 			draw_line(c - dir, c + dir, Color(wall, 0.15), w * 2.0 + 12.0)
+			for e: Vector2 in [c - dir, c + dir]:
+				draw_circle(e, w + 6.0, Color(wall, 0.15))
 			draw_line(c - dir, c + dir, floor_col.darkened(0.6), w * 2.0)
 			for e: Vector2 in [c - dir, c + dir]:
 				draw_circle(e, w, floor_col.darkened(0.6))
@@ -304,9 +306,28 @@ class Top extends Node2D:
 		if SwerveSim.ORB_LIFE - age < 2.0 and int(view.t * 8.0) % 2 == 0:
 			fade *= 0.5
 		var r := SwerveSim.ORB_R * grow
-		draw_circle(o.pos, r, Color(0.02, 0.03, 0.06, 0.92 * fade))
-		draw_arc(o.pos, r, 0.0, TAU, 40, Color(c, fade), 2.6, true)
-		draw_arc(o.pos, r + 3.5, view.t * 2.0, view.t * 2.0 + PI * 1.2, 24, Color(c, 0.6 * fade), 1.4, true)
+		# The shape says who it's for, whatever the players' colours: a round
+		# orb helps you, a spiked diamond hits everyone else, a hexagon wipes.
+		var forwho := int(SwerveSim.ORB_FOR[o.kind])
+		if forwho == 0:
+			draw_circle(o.pos, r, Color(0.02, 0.03, 0.06, 0.92 * fade))
+			draw_arc(o.pos, r, 0.0, TAU, 40, Color(c, fade), 2.6, true)
+			draw_arc(o.pos, r + 3.5, view.t * 2.0, view.t * 2.0 + PI * 1.2, 24, Color(c, 0.6 * fade), 1.4, true)
+			draw_arc(o.pos, r + 1.2, 0.0, TAU, 40, Color(1, 1, 1, 0.35 * fade), 1.0, true)
+		else:
+			var sides := 4 if forwho == 1 else 6
+			var spin := view.t * 0.8
+			var poly := PackedVector2Array()
+			for k in range(sides):
+				poly.append(o.pos + Vector2.from_angle(spin + k * TAU / sides) * r * (1.25 if forwho == 1 else 1.1))
+			draw_colored_polygon(poly, Color(0.02, 0.03, 0.06, 0.92 * fade))
+			var ring := poly.duplicate()
+			ring.append(poly[0])
+			draw_polyline(ring, Color(c, fade), 2.6, true)
+			if forwho == 1:
+				for k in range(sides):
+					var d := Vector2.from_angle(spin + k * TAU / sides)
+					draw_line(o.pos + d * r * 1.25, o.pos + d * (r * 1.25 + 5.0), Color(c, fade), 2.0, true)
 		SwerveView.icon(self, o.kind, o.pos, r * 0.62, Color(c.lightened(0.3), fade))
 		# Its label on a plate under it.
 		var label: String = SwerveSim.ORB_SHORT[o.kind]
@@ -331,10 +352,24 @@ class Top extends Node2D:
 			draw_line(p + Vector2(-k, k), p + Vector2(k, -k), Color(c.darkened(0.2), 0.9), 2.0)
 			return
 		var ghost := flags & SwerveServer.F_GHOST != 0
-		var a := 0.45 + 0.25 * sin(view.t * 20.0) if ghost else 1.0
+		var mine := view.locals.has(slot)
+		# Your own head never fades: a ghost of yours flickers between bright and white.
+		var a := (0.45 + 0.25 * sin(view.t * 20.0) if not mine else 1.0) if ghost else 1.0
 		var r := maxf(3.2, w * 0.75)
+		if mine:
+			# Always findable: a white ring round your head and its tag above.
+			draw_arc(p, r + 7.0 + sin(view.t * 5.0), 0.0, TAU, 28, Color(1, 1, 1, 0.75), 1.6, true)
+			if view.you_label and view.markers < 0.01:
+				var label: String = str(view.names.get(slot, "YOU"))
+				var fs := 11
+				var lw := view._font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+				var at := p + Vector2(-lw * 0.5 - 4.0, -r - 26.0)
+				var plate := Rect2(at, Vector2(lw + 8.0, fs + 5.0))
+				draw_rect(plate, Color(0.02, 0.03, 0.06, 0.85))
+				draw_rect(plate, Color(c, 0.9), false, 1.2)
+				draw_string(view._font, at + Vector2(4.0, fs + 1.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, c.lightened(0.5))
 		if flags & SwerveServer.F_GAP != 0 or ghost:
-			draw_arc(p, r, 0.0, TAU, 20, Color(c.lightened(0.3), a), 1.8, true)
+			draw_arc(p, r, 0.0, TAU, 20, Color(c.lightened(0.3) if not (mine and ghost) else Color.WHITE, a), 1.8 if not mine else 2.6, true)
 		else:
 			draw_circle(p, r, Color(c.lightened(0.4), a))
 			draw_circle(p, r * 0.5, Color(1, 1, 1, a))

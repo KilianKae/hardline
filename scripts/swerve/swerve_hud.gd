@@ -95,6 +95,11 @@ func go() -> void:
 
 func replay(on: bool) -> void:
 	_replay = on
+	if on:
+		# The live round's callouts are old news by now.
+		_bigs.clear()
+		_pops.clear()
+		_duel_born = -10.0
 
 func phase_changed(_old: int, now: int) -> void:
 	if now == SwerveServer.Phase.WARMUP:
@@ -122,7 +127,7 @@ func round_over(rows: Array, winner: int) -> void:
 	if not mine.is_empty() and not game.is_couch():
 		var place := int(mine[3])
 		var n := rows.size()
-		_round_sub = "you were %s of %d  ·  +%d" % [RaceHud.ordinal(place), n, int(mine[1])]
+		_round_sub = "you were %s of %d  ·  +%d" % [RaceHud.ordinal(place).to_lower(), n, int(mine[1])]
 		if place == 2:
 			_round_sub = "so close: you were the last one out  ·  +%d" % int(mine[1])
 	else:
@@ -335,7 +340,23 @@ class Canvas extends Control:
 		var h := 70.0 + ids.size() * (row_h + 6.0) + 8.0
 		_panel(Rect2(x, top, w, h), 0.9)
 		_text("SWERVELINE", Vector2(x + 16, top + 28), 20, Color("#7cf8ff"), true, HORIZONTAL_ALIGNMENT_LEFT, -1, 4)
-		_text("first to %d  ·  win by 2" % g.target, Vector2(x + 16, top + 52), 15, UiTheme.MUTED, false, HORIZONTAL_ALIGNMENT_LEFT, -1, 3)
+		var top_score := 0
+		var second_score := 0
+		for id2: int in ids:
+			var sc := int((g.roster[id2] as Dictionary).score)
+			if sc > top_score:
+				second_score = top_score
+				top_score = sc
+			elif sc > second_score:
+				second_score = sc
+		var rule := "first to %d  ·  win by 2" % g.target
+		var rule_col := UiTheme.MUTED
+		if top_score >= g.target:
+			# Past the target: say what still decides it.
+			var sudden: int = int(g.target) + maxi(4, ids.size() - 1)
+			rule = "MATCH POINT  ·  2 ahead, or any lead at %d" % sudden
+			rule_col = SwerveHud.GOLD
+		_text(rule, Vector2(x + 16, top + 52), 15 if top_score < g.target else 13, rule_col, top_score >= g.target, HORIZONTAL_ALIGNMENT_LEFT, w - 24, 3)
 		var y := top + 66.0
 		var sim: SwerveSim = g.view.sim
 		var leader := -1
@@ -356,15 +377,16 @@ class Canvas extends Control:
 			if sim != null and slot >= 0 and slot < sim.heads.size() and g.phase in [SwerveServer.Phase.COUNTDOWN, SwerveServer.Phase.PLAY, SwerveServer.Phase.ROUND_END]:
 				var hd := sim.head(slot)
 				alive = hd != null and hd.alive
-				status = "" if alive else "OUT"
+				# At the round's end the points just won take that spot.
+				status = "" if alive or g.phase == SwerveServer.Phase.ROUND_END else "OUT"
 			elif not bool(info.in_round) and g.phase == SwerveServer.Phase.PLAY:
 				status = "WATCHING"
 			var nm: String = g.name_of(id)
 			if g.is_couch() and mine:
 				nm = "P%d %s" % [g._local_index(id) + 1, str(info.name)]
-			_text(nm, Vector2(r.position.x + 16, r.position.y + row_h * 0.5 + 2), 19 if mine else 17, SwerveHud.GOLD if nm == "YOU" else UiTheme.TEXT, true, HORIZONTAL_ALIGNMENT_LEFT, w - 120, 3)
+			_text(nm, Vector2(r.position.x + 16, r.position.y + row_h * 0.5 + 2), 19 if mine else 17, col.lightened(0.45) if mine else UiTheme.TEXT, true, HORIZONTAL_ALIGNMENT_LEFT, w - 150, 3)
 			if status != "":
-				_text(status, Vector2(r.position.x + 16, r.position.y + row_h - 5), 11, SwerveView.RIVAL_COL if status == "OUT" else UiTheme.MUTED, false, HORIZONTAL_ALIGNMENT_LEFT, -1, 2)
+				_text(status, Vector2(r.end.x - 150, r.position.y + row_h * 0.5 + 5), 11, SwerveView.RIVAL_COL if status == "OUT" else UiTheme.MUTED, true, HORIZONTAL_ALIGNMENT_RIGHT, 60, 2)
 			elif alive and g.phase == SwerveServer.Phase.PLAY:
 				draw_circle(Vector2(r.end.x - 74, r.position.y + row_h * 0.5), 4.0, Color(col.lightened(0.4), 0.6 + 0.4 * sin(hud._t * 6.0)))
 			# Score and its bar towards the target.
@@ -442,9 +464,17 @@ class Canvas extends Control:
 				var row: Array = rows[i]
 				if g.is_you(int(row[0])):
 					var short := int((rows[0] as Array)[4]) - int(row[4])
-					sub = "you finished %s  ·  %d point%s behind" % [RaceHud.ordinal(i + 1), short, "" if short == 1 else "s"]
+					sub = "you finished %s  ·  %d point%s behind" % [RaceHud.ordinal(i + 1).to_lower(), short, "" if short == 1 else "s"]
 					if short <= 2:
-						sub = "so close: %s, only %d point%s behind" % [RaceHud.ordinal(i + 1), short, "" if short == 1 else "s"]
+						sub = "so close: %s, only %d point%s behind" % [RaceHud.ordinal(i + 1).to_lower(), short, "" if short == 1 else "s"]
+			if g.is_couch():
+				# One line for the whole sofa: where each of you finished.
+				var bits: Array = []
+				for i in range(rows.size()):
+					var cid := int((rows[i] as Array)[0])
+					if g.is_local_id(cid) and cid != champ:
+						bits.append("P%d %s, %d behind" % [g._local_index(cid) + 1, RaceHud.ordinal(i + 1).to_lower(), int((rows[0] as Array)[4]) - int((rows[i] as Array)[4])])
+				sub = "  ·  ".join(bits)
 			_callout("%s WINS THE MATCH" % nm.to_upper(), cx, 120, 48, g.color_of_id(champ), a, sub)
 		var w := 560.0
 		var top := 200.0

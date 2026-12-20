@@ -128,6 +128,18 @@ func humans() -> int:
 			n += 1
 	return n
 
+## People on other machines.
+func _remote_humans() -> int:
+	var n := 0
+	for r: Rec in players.values():
+		if not r.bot and not r.guest and r.id != Net.local_id:
+			n += 1
+	return n
+
+## The target this roster would play to.
+func planned_target() -> int:
+	return SwerveConfig.per_rival() * maxi(1, players.size() - 1)
+
 func _on_hello(from: int, pname: String) -> void:
 	if players.has(from):
 		return
@@ -351,7 +363,8 @@ func set_local_turn(id: int, v: float) -> void:
 func tick_once() -> void:
 	match phase:
 		Phase.WARMUP:
-			if humans() <= 1 and SwerveConfig.warmup <= 0.0:
+			# Nobody to wait for (alone, or a full couch): start now.
+			if _remote_humans() == 0 and SwerveConfig.warmup <= 0.0:
 				left = minf(left, WARMUP_SOLO)
 			left -= DT
 			if left <= 0.0:
@@ -662,7 +675,9 @@ func _end_round() -> void:
 	_send_roster()
 	_send_flow()
 
-## The target reached with a LEAD-point lead over everyone else.
+## The target reached with a LEAD-point lead over everyone else. So a big
+## field can't chase a 2-point gap for ever, the lead stops mattering once
+## the leader is a full round's points past the target (and still ahead).
 func _champion() -> Rec:
 	var order := _standings()
 	if order.is_empty():
@@ -671,7 +686,13 @@ func _champion() -> Rec:
 	var second := (order[1] as Rec).score if order.size() > 1 else 0
 	if top.score >= target and top.score - second >= LEAD:
 		return top
+	if top.score >= target + overtime() and top.score > second:
+		return top
 	return null
+
+## Points past the target after which any lead wins.
+func overtime() -> int:
+	return maxi(4, players.size() - 1)
 
 func _standings() -> Array:
 	var list: Array = players.values()

@@ -305,6 +305,8 @@ func _predict_step(v: float) -> void:
 		_pred_pos = mirror._wrap_point(_pred_pos, dir)
 
 func _process(delta: float) -> void:
+	if server != null and phase == SwerveServer.Phase.WARMUP:
+		target = server.planned_target()
 	if phase in [SwerveServer.Phase.WARMUP, SwerveServer.Phase.COUNTDOWN, SwerveServer.Phase.ROUND_END, SwerveServer.Phase.MATCH_END]:
 		phase_left = maxf(0.0, phase_left - delta)
 	_shake = maxf(0.0, _shake - delta * 2.2)
@@ -383,10 +385,14 @@ func _update_camera(delta: float) -> void:
 	var want := center
 	if _replay_t >= 0.0:
 		want_z = z * 1.7
-		want = _focus
+		# The crash in the middle of the open screen, left of the sidebar.
+		want = _focus + Vector2(PANEL_W * 0.5 + 10.0, 0.0) / want_z
 		var half := vp / (2.0 * want_z)
-		want.x = clampf(want.x, half.x - 40.0, a.x - half.x + 40.0 + PANEL_W / want_z) if a.x > half.x * 2.0 else center.x
-		want.y = clampf(want.y, half.y - 40.0, a.y - half.y + 40.0) if a.y > half.y * 2.0 else center.y
+		# A crash by the edge may pull a little dark floor into view: better
+		# than leaving it in a corner of the screen.
+		var slack := 150.0 / want_z
+		want.x = clampf(want.x, half.x - 40.0 - slack, a.x - half.x + 40.0 + PANEL_W / want_z) if a.x > half.x * 2.0 else center.x
+		want.y = clampf(want.y, half.y - 40.0 - slack, a.y - half.y + 40.0 + slack) if a.y > half.y * 2.0 else center.y
 	var k := minf(1.0, delta * 4.0)
 	_zoom = lerpf(_zoom if _zoom > 0.01 else z, want_z, k)
 	_focus_zoom = _zoom
@@ -668,8 +674,9 @@ func _on_event(kind: int, slot: int, arg: int, pos: Vector2, tk: int) -> void:
 			Audio.flat("sw_duel", -2.0)
 			_shot("duel", 0.4)
 		SwerveSim.Ev.NEAR:
-			if local_slots().has(slot) and not is_couch():
-				hud.pop_at(pos, "CLOSE!", Color("#ffd24a"))
+			var nh: SwerveSim.Head = view.sim.head(slot) if view != null and view.sim != null else null
+			if local_slots().has(slot) and not is_couch() and nh != null and nh.alive:
+				hud.pop_at(pos, "CLOSE SHAVE!", Color("#ffd24a"))
 				Audio.flat("sw_near", -8.0, 0.08)
 		SwerveSim.Ev.SQUEEZE:
 			if local_slots().has(slot):
@@ -726,7 +733,7 @@ func _on_crash(slot: int, by: int, pos: Vector2, tk: int) -> void:
 		var h := view.sim.head(slot)
 		if h != null:
 			pts = h.points
-		var sub := "%s  ·  %s of %d  ·  +%d" % ["into " + what if what != "" else "", RaceHud.ordinal(place), alive_at_start, pts]
+		var sub := "%s  ·  %s of %d  ·  +%d" % ["into " + what if what != "" else "", RaceHud.ordinal(place).to_lower(), alive_at_start, pts]
 		hud.big("CRASHED!" if not is_couch() else "P%d CRASHED" % (local_slots().find(slot) + 1), SwerveView.RIVAL_COL, 1.8, sub.trim_prefix("  ·  "))
 		Audio.flat("sw_out", -4.0)
 	elif by >= 0 and by != slot and local_slots().has(by) and not is_couch():

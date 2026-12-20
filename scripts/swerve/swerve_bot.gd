@@ -9,8 +9,9 @@ extends RefCounted
 ##
 ## Skills differ in how far ahead they look, how often they think, how
 ## noisy their judgement is and what they go for:
-##   easy   looks 0.55 s ahead, thinks 4 times a second, wanders when the
-##          floor is open and grabs orbs on a whim (beatable, never idle);
+##   easy   looks 0.55 s ahead for trails (1.1 s for walls, so it loses
+##          to people, not to the arena), thinks 4 times a second, wanders
+##          when the floor is open and grabs orbs on a whim;
 ##   normal looks 0.85 s ahead with two-step plans, 8 times a second;
 ##   hard   looks 1.3 s ahead, 12 times a second, likes open floor, takes
 ##          every orb it safely can, treats the road just ahead of every
@@ -25,6 +26,8 @@ const ORB_WANT := [0.7, 0.8, 1.0]
 const WANDER := [0.9, 0.35, 0.0]
 const CUT := [0.0, 0.25, 1.0]
 const ROOM := [0.25, 0.7, 1.0]
+## How far ahead walls and obstacles are seen (trails only to HORIZON).
+const WALL_LOOK := [1.1, 1.1, 1.3]
 ## Rivals' roads ahead count as trail (hard).
 const AWARE := [false, false, true]
 const STEPS_PER_S := 24.0
@@ -43,6 +46,7 @@ var cut := 0.25
 var room_k := 0.7
 var fine := false
 var aware := false
+var wall_look := 1.0
 var turn := 0.0
 var _cool := 0.0
 var _wander := 0.0
@@ -63,6 +67,7 @@ func _init(p_skill := 1, seed := 0) -> void:
 	room_k = ROOM[skill]
 	fine = skill == 2
 	aware = AWARE[skill]
+	wall_look = WALL_LOOK[skill]
 	_cool = rng.randf() * beat
 
 ## The turn for this tick (-1..1).
@@ -186,6 +191,16 @@ func _rollout(sim: SwerveSim, h: SwerveSim.Head, a: float, t1: float, b: float, 
 			var along := rel.dot(rdir)
 			if along > 25.0 and along < 160.0 and absf(rel.cross(rdir)) < 10.0 and t < along / maxf(1.0, rsp):
 				bonus += 30.0 * cut
+	# Past the horizon, walls and obstacles still count (on the last turn).
+	var wall_steps := int(ceil(maxf(0.0, wall_look - total) * STEPS_PER_S * 0.5))
+	var wp := p
+	var wa := ang
+	for i in range(wall_steps):
+		wa += b * rev * SwerveSim.TURN * dt * 2.0
+		wp += Vector2.from_angle(wa) * sp * dt * 2.0
+		var v := sim.probe(h.slot, wp, wa, w, grace, true, wrap)
+		if v == SwerveSim.OUT or v == SwerveSim.OBST:
+			return score - 300.0 + i * 4.0 + bonus * 0.2
 	# Room left at the end of the plan.
 	var room := 0.0
 	var fwd := Vector2.from_angle(ang)
