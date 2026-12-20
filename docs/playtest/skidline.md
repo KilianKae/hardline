@@ -286,3 +286,63 @@ misses an oil slick on its line. With oil dodging switched off it fails (closest
   round-3 fixes. The feed now has a backing strip, and the car seen at the minimap's corner was
   outside the panel.
 - "1 laps" now reads "1 lap".
+
+## Round 4 (audit 3: from "works" to "fun")
+
+**The win moment.**
+- Crossing the line 1st shows a huge **YOU WIN!** on a dark plate and plays `race_win`: the
+  finish fanfare, then a held chord over a crowd cheer (new, from `tools/gen_race_audio.py`;
+  the other race sounds came out byte-identical).
+- Any other place shows "YOU FINISHED 6TH" with a smaller "0.13 s behind Dune" line under it.
+  The finish clears earlier callouts, so NEW BEST LAP no longer piles on top. Callouts are
+  hidden on the results and vote screens, where they had shown through the panel.
+- The results headline was "RESULTS". It is now:
+  - when you win: "YOU WIN!" and "Won by 5.63 s over Taz.";
+  - otherwise: your place with "0.13 s behind Dune in 5TH. Ziggy won, 0.70 s ahead." (or
+    DID NOT FINISH / KNOCKED OUT);
+  - with nobody local, e.g. spectating: "<NAME> WINS!".
+- A SkillLadder line says what comes next: "You beat them: NORMAL BOTS next race".
+- The one local player is **YOU** in results, standings, the feed and cup lines. Couch races keep
+  real names. Shots: win on Dune (the brightest theme), loss on Neon Eight (the darkest).
+
+**Callouts you can read.**
+- Every callout over the track sits on a solid dark plate (88 %): the GO/lap/finish callouts, the
+  banner, the track name under the lights, WRONG WAY, ROCKET!, SHIELD UP, spectating, the item
+  name, and the split/finish line under the clock.
+- Text outlines fade with their text, and feed lines fade out in 0.35 s (was 1 s, with the
+  outline left behind).
+
+**An exciting first 30 s against easy bots.**
+- Cars were ghosts for 2.5 s after lights out, so the player passed through the pack. Now it is
+  1.0 s (`Race.START_GHOST`). Autopilot vs 5 easy bots: the first bump came 1.1-1.8 s after
+  lights out (was 62-72 s), and the first place gained 1.2-1.8 s after. 0 walls and 0 resets
+  from the extra contact.
+- Easy bots alongside a human in the first 12 s lean into them (`RaceBot.ELBOWS` 60/45/30 px).
+- Easy bots no longer get lapped. Behind the best human they speed up by up to 32 %
+  (`RaceBot.RUBBER_BEHIND` [0.32, 0.1, 0.045], was 4.5 % for all), until the release near the
+  end. Autopilot on Greenhill and Random #907, 5 laps:
+  - before: 2-3 of 5 bots LAPPED, the rest 19-27 s behind;
+  - after: none lapped, 7-21 s behind.
+- The human models still win, by 3-7 s: keys:casual on Harbor 1st by 6.4 s, pad:novice on
+  Random #77 1st by 3.0 s. The models start last and never touched the pack, so the start
+  contact above is from autopilot runs.
+
+**Variety on first look.**
+- The start-screen card opens on a fresh circuit, different every launch; today's daily comes
+  second. Its caption has its own strip at the top, so the track can't overdraw it.
+- The first Quick Race of a launch is always a generated circuit (`QUICK_FRESH` 75 % after
+  that).
+- The generator has a fourth layout: a lopsided figure eight over its own bridge. Over 300
+  seeds: 109 eights, 0 fallbacks, 0 problems, 91 ms each.
+- `TrackDefs.GEN_VERSION` 2: generated layouts changed, so bests and ghosts saved on
+  `random:`/`daily:` ids from older layouts are dropped. Medals and wins stay.
+
+**Other audit-3 items.**
+- How to Drive now opens with laps and how to win.
+- The item name has a plate on every ground.
+- "Item box under the race timer" on Random #907 was one camera position: boxes are in the
+  world and the timer is screen-fixed, so any box can pass under it. Not changed.
+
+**Still needs real hands.** Whether START_GHOST 1.0 s feels like a fair scrap or a pile-up with
+a full grid of humans. Whether the `race_win` cheer is too long or too loud on speakers. Whether
+easy bots at 32 % catch-up feel like they "cheat" to a newcomer watching the minimap.

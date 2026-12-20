@@ -118,8 +118,8 @@ func big(text: String, col: Color, _sound := true, life := 1.6) -> void:
 		lv.big(text, col, _t, life)
 
 ## A callout for one local player.
-func big_for(lv: RaceLocal, text: String, col: Color, life := 1.6) -> void:
-	lv.big(text, col, _t, life)
+func big_for(lv: RaceLocal, text: String, col: Color, life := 1.6, small := false) -> void:
+	lv.big(text, col, _t, life, small)
 
 ## "YOU" for the one local player; couch races keep real names.
 func who(id: int, pname: String) -> String:
@@ -195,6 +195,8 @@ func finished(lv: RaceLocal, place: int, time: float) -> void:
 	lv.finished_text = "%s  ·  %s" % [ordinal(place), clock(time)]
 	var solo: bool = race.locals.size() == 1
 	var me := "YOU" if solo else lv.car.pname.to_upper()
+	# The finish owns the screen: no lap or best-lap callout piled on top.
+	lv.bigs.clear()
 	if race.mode == "trial":
 		big_for(lv, "FINISHED %s" % ordinal(place), UiTheme.ACCENT_2, 2.5)
 	elif place == 1:
@@ -207,8 +209,7 @@ func finished(lv: RaceLocal, place: int, time: float) -> void:
 				ahead = c
 		if ahead != null and ahead.finish_time > 0.0:
 			var gap := maxf(0.0, time - ahead.finish_time)
-			lv.finished_text += "  ·  %.2f s behind %s" % [gap, who(ahead.id, ahead.pname)]
-			big_for(lv, "%.2f S BEHIND %s" % [gap, who(ahead.id, ahead.pname).to_upper()], UiTheme.MUTED.lightened(0.3), 3.0)
+			big_for(lv, "%.2f s behind %s" % [gap, who(ahead.id, ahead.pname)], Color("#d4d9e2"), 3.0, true)
 
 func item_rolling(lv: RaceLocal) -> void:
 	lv.roll_until = _t + 1.1
@@ -472,7 +473,9 @@ class HudCanvas extends Control:
 				var hint := "   ◂ ▸ switch" if not split else ""
 				_plated("SPECTATING %s%s" % [who.to_upper(), hint], sz.y - 40, 18, Color("#d4d9e2"), false)
 			_draw_rocket_warning(sz)
-			_draw_bigs(sz)
+			# The results and vote panels own the screen.
+			if phase != RaceServer.Phase.RESULTS and phase != RaceServer.Phase.VOTE:
+				_draw_bigs(sz)
 		if pane:
 			return
 		if phase != RaceServer.Phase.COUNTDOWN:
@@ -830,7 +833,9 @@ class HudCanvas extends Control:
 			var pop := clampf(age / 0.12, 0.0, 1.0)
 			var a := clampf((life - age) / 0.3, 0.0, 1.0)
 			var fs := int(lerpf(80.0, 56.0, pop))
-			if str(e[0]) == "YOU WIN!" or str(e[0]).ends_with(" WINS!"):
+			if e.size() > 4 and bool(e[4]):
+				fs = 28
+			elif str(e[0]) == "YOU WIN!" or str(e[0]).ends_with(" WINS!"):
 				fs = int(lerpf(120.0, 92.0, pop) * (1.0 + 0.03 * sin(age * 6.0)))
 			# Clear of the clock and the line under it.
 			y = maxf(y, 146.0 + fs * 0.92)

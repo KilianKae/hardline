@@ -937,8 +937,9 @@ Race switches: `--race` (open Skidline), `--race-mode=race|knockout|trial`,
 `--couch=<dev>,<dev>[,…]` (a split-screen race; devices `keys_a`, `keys_b`, `pad:<n>`),
 `--race-ladder` (race as a quick race on the SkillLadder; automated runs never save it, and each
 report prints `[race] ladder: won, level 0 -> 1`). Automated runs print `[race-soak]` once a minute
-(nodes, objects, orphans, memory) and `[race] timing:` lines (scene opened, lights out, first
-mini-turbo).
+(nodes, objects, orphans, memory), `[race] timing:` lines (scene opened, lights out, first
+mini-turbo, first place gained, first bump) and, when you finish, `[race] at your finish, behind
+you:` with every other car's gap (LAPPED when a lap down).
 With `--couch`, every guest prints a `[race-guest]` line too. Combine them with `--host`,
 `--join`, `--bot`, `--port`, `--bot-skill`, `--net-sim` and `--screenshot` as for Hardline.
 `--quit-after` prints `[race-summary]` (every peer: snapshots, laps, finishes, place, best lap,

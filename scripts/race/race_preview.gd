@@ -15,7 +15,7 @@ const CARS := [Color("#ff5a4a"), Color("#3ae0d8"), Color("#ffc93a"), Color("#b06
 ## Seconds a circuit stays before the next one (its pack does about two laps).
 const SHOW_TIME := 9.0
 ## Height of the caption strip above the circuit.
-const CAPTION_H := 24.0
+const CAPTION_H := 30.0
 
 var game := {}
 var color := Color.WHITE
@@ -134,5 +134,6 @@ func _draw() -> void:
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	var cap := "TODAY'S DAILY TRACK" if _daily else "FRESH CIRCUIT"
 	var cw := _font.get_string_size(cap, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
-	draw_rect(Rect2(4, 4, cw + 14, CAPTION_H - 6), Color(0.02, 0.03, 0.05, 0.85))
-	draw_string(_font, Vector2(11, 18), cap, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.92))
+	# (Same place and plate as GamePreview.caption(), which replaces this on main.)
+	draw_rect(Rect2(6, 6, cw + 8, 21), Color(0, 0, 0, 0.62))
+	draw_string(_font, Vector2(10, 21), cap, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.9))

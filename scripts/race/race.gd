@@ -12,6 +12,9 @@ extends Node2D
 const MENU := "res://scenes/race_menu.tscn"
 const STATE_INTERVAL := 1.0 / 30.0
 const RESET_GHOST := 1.5
+## Cars pass through each other for this long after lights out (no grid
+## pile-up), then the pack is solid: the first corner is a scrap.
+const START_GHOST := 1.0
 ## How long a reset keeps its flag on the state messages (s).
 const RESET_RESEND := 0.25
 const MUSIC := ["race_loop_a", "race_loop_b"]
@@ -757,7 +760,7 @@ func _on_flow(p: int, left: float) -> void:
 				lv.lap_clock = 0.0
 			_rec.clear()
 			for car: RaceCar in owned_cars():
-				car.ghost_time = 2.5 if collisions else 9999.0
+				car.ghost_time = START_GHOST if collisions else 9999.0
 		RaceServer.Phase.RESULTS:
 			# The race ended before P1 crossed the line: a loss.
 			if not locals.is_empty() and locals[0].car != null and not locals[0].car.finished:
@@ -855,6 +858,12 @@ func _on_finish(id: int, place: int, time: float, best: float) -> void:
 			fx.confetti(car.position - Vector2(60, 0))
 		hud.finished(lv, place, time)
 		if lv.slot == 0:
+			if Settings.automated():
+				var gaps: Array = []
+				for c: RaceCar in cars.values():
+					if c != car:
+						gaps.append("%s %.1f s%s" % [c.pname, (car.tracker.distance() - c.dist) / 480.0, " LAPPED" if car.tracker.distance() - c.dist > track.length else ""])
+				print("[race] at your finish, behind you: " + ", ".join(gaps))
 			_ladder_result(place == 1)
 			var old := RaceRecords.best_race(track_id)
 			if old > 0.0 and time < old:

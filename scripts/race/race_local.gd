@@ -152,7 +152,8 @@ static func device_help(dev: String) -> String:
 		return "W S gas/brake · A D steer\nSPACE drift · E item · R reset"
 	return "↑ ↓ gas/brake · ← → steer\n/ drift · . item · , reset"
 
-func big(text: String, col: Color, t: float, life := 1.6) -> void:
-	bigs.append([text, col, t, life])
+## `small`: a sub-line under the callout above it, at half the size.
+func big(text: String, col: Color, t: float, life := 1.6, small := false) -> void:
+	bigs.append([text, col, t, life, small])
 	if bigs.size() > 3:
 		bigs.pop_front()
