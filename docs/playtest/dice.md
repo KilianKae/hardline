@@ -141,6 +141,15 @@ SPOT ON at full dice, other resolutions, a start-screen card, and the party flow
     - Not changed: the bid panel covers your cup's dice, but the same dice show in the YOUR DICE
       strip.
 
+15. **3D dice pips merged into shapes** (the 6 read as two bars and the 4 as an X). This was a
+    layout bug, not blur: the pip spots are laid out on a ±1 square, but the atlas scaled them
+    by 0.62 around the centre. The 6's columns were 22 px apart with 33 px pips, so they
+    overlapped. The pips now spread over the face (35 px apart, 29 px wide). Compare
+    `test-output/pips_3.png` with `test-output/r_1920x1080_4.png`.
+16. **Steam ids (64-bit):** every `PackedInt32Array` in Bluffline holds dice faces; ids travel as
+    plain ints. `_steam_ids` in the rules test seats id 76561198012345679 and follows it through
+    the state, its own dice, a bid and the bot takeover.
+
 ## Evidence looked at
 
 - `test-output/r7_3.png`: a 1280×720 reveal with the count running.
@@ -162,7 +171,5 @@ SPOT ON at full dice, other resolutions, a start-screen card, and the party flow
   the reveal.
 - **Pass the pad with a real controller:** the dark screen between turns, peeking with A, and
   whether players can find the name fields.
-- **3D dice pips** merge into blobs at a distance. This is not fixed; it needs a pip-atlas or
-  mesh pass.
 - **Ultrawide:** a seat plate sits close to its cup. It is readable but tight.
 - **Steam lobby:** not tested this round, only LAN and party over loopback.

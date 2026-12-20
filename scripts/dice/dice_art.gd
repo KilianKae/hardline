@@ -37,10 +37,13 @@ static func atlas() -> ImageTexture:
 				# A faint warm shading towards the edges of each face.
 				var e := maxf(absf(x - TILE * 0.5), absf(y - TILE * 0.5)) / (TILE * 0.5)
 				img.set_pixel(ox + x, oy + y, IVORY.darkened(0.06 * pow(e, 3.0)))
-		var r := TILE * (0.13 if v != 1 else 0.19)
+		# Pips spread over the face with a clear gap between them: the 6's
+		# columns are 35 px apart, the pips 29 px wide. (They used to sit 22
+		# px apart and 33 px wide, so a 6 or 5 read as one blob.)
+		var r := TILE * (0.115 if v != 1 else 0.19)
 		var col := PIP_ONE if v == 1 else PIP
 		for p: Vector2 in PIPS[v]:
-			var c := Vector2(ox, oy) + (p * 0.62 + Vector2.ONE) * TILE * 0.5
+			var c := Vector2(ox, oy) + (p + Vector2.ONE) * TILE * 0.5
 			for y in range(int(c.y - r - 2), int(c.y + r + 3)):
 				for x in range(int(c.x - r - 2), int(c.x + r + 3)):
 					var d := Vector2(x + 0.5, y + 0.5).distance_to(c)
