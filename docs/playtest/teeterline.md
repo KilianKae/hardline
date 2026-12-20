@@ -137,3 +137,101 @@ bot (83.6 s) in survival, within its 0.8× bar.
   need a real pad.
 - **Speed under load.** The shared audit saw fps 5 with about 90 Godot processes running. On a
   quiet machine an 8-player host ran at about 145 fps headless.
+
+# Round 3 (2026-12-20)
+
+Brief: `docs/playtest/ROUND3.md`. Main (a1086cb, PROTOCOL 16) merged in first.
+
+## Changes
+
+1. **Quick play follows the `SkillLadder`.**
+   - PLAY starts the bots at `SkillLadder.quick_skill("stack")`, and the button shows the level
+     ("EASY BOTS").
+   - Quick play never runs without bots: with 0 picked in CUSTOM GAME it brings 3
+     (`StackConfig.bot_count`).
+   - The local player's match result is reported once per match, only for a quick game hosted
+     here with nobody but this player and bots (no couch, no LAN guests, no party). It prints
+     `[stack-ladder]`.
+   - CUSTOM GAME keeps the picked skill.
+   - `stack_sim_test` checks the ladder: easy first, a step up after a win, custom untouched.
+   - This answers round 2's "beginners lose to normal bots": a newcomer's first quick match is
+     against easy bots, whose race median is 84-98 s, against the novice model's 90-118 s.
+2. **The survival beat was too fast early for beginners. Measured, then changed.**
+   - The feel test now reports the share of pieces each model player lines up before the piece
+     lands, for the first 60 s and after.
+   - Before: the novice lined up **65%** in the first minute and 38% after (casual 95% / 79%).
+     Early blocks fell from spawn in 2.7 s whatever the beat, because the fall speed is clamped
+     at `FALL`.
+   - Now: `FALL` 2.4 → 2.0 cells/s, `BEAT_START` 3.0 → 3.6 s, and `BEAT_FALL` 0.85 → 1.0, so a
+     block falls for the whole beat.
+
+     | Survival | Lined up in time, first 60 s / after | Median time alive |
+     |---|---|---|
+     | Novice | 88% / 67% | 85.6 s (was 60.6 s) |
+     | Casual | 99% / 88% | 101.8 s (was 82.7 s) |
+     | Expert | 100% / 97% | 105.7 s |
+     | Easy bot | | 117.6 s |
+     | Normal bot | | 122.9 s |
+     | Hard bot | | 112.5 s |
+
+   - The bar holds: casual is 0.87× the easy bot (the test fails below 0.8×).
+   - Race is not hurt. Experts hold DROP, so on a fresh deal set (`--seed=9300`) they finish in
+     55.6 s with `FALL` 2.0 against 58.3 s with 2.4, at 0.11 lost per block both.
+   - Novices line up 88-93% of race pieces in time (72-80% before). A novice who never presses
+     DROP builds a little slower on some deals (90-118 s across the two deal sets).
+3. **The first 30 seconds.** `tests/stack_first30_test.gd` is new. On the real path it goes start
+   screen → Teeterline card → menu → PLAY (quick) → game, then times your first block landing.
+   - Before: the first block landed untouched at **10.3 s**.
+     - The solo warm-up (3 s) was shorter than one fall from the 8-cell spawn (3.3 s).
+     - The 3-2-1 then wiped the practice tower and left an empty plinth for 3 s.
+   - Now:
+     - Blocks spawn 6.5 cells above the top (`SPAWN_MIN` 8 → 6.5).
+     - The practice tower keeps building through the 3-2-1, resetting to the round's deal at GO.
+     - The controls line stays up through the count.
+   - Result: the first landing comes **3.9 s** after the card press, untouched, or **1.9 s**
+     holding DROP. The game scene is up at 1.4 s.
+   - With a person's reading time on the menu, that is well under 15 s.
+4. **Party.** On the match results, the party host's ESC / B takes everyone back to the party
+   view, and the footer says so ("Rematch in 11 · ENTER / A: rematch now · ESC / B: back to the
+   party"). The pause menu's BACK TO THE PARTY works there too.
+   - `party_test --party-games=stack`: everyone in after 0.2 s, and everyone back after leaving.
+
+## Robustness
+
+- **10 minutes solo**, host with 5 bots, `--verbose`, real time:
+  - 7 rounds over 2 matches; 0 ERROR or SCRIPT ERROR lines; no ObjectDB leaks (only the engine's
+    usual orphan-StringName lines at exit); 145 fps.
+  - A stranger's client from another session found the game on the shared LAN beacon and joined
+    mid-match. It was a real late joiner and played on fine.
+  - 3 hex or finish claims were refused over the run. They were races with targets going out,
+    not bugs.
+- **LAN host + a leaver + a late joiner**, on a private discovery port, never more than 2
+  processes:
+  - Alice played round 1 and left. Bob joined between rounds and played the survival round.
+  - 0 errors, 0 rejects, and every peer reported `rejects 0`.
+- `stack_sim_test` (now with the ladder checks), `proto_test` and `skill_ladder_test` all pass.
+
+## Still needs real hands (and the knob to turn)
+
+- **Collapse fairness:** the slip glow's thresholds `SLIP_V` / `SLIP_W` and the one-life window
+  `COLLAPSE` (2.5 s), in `stack_tower.gd`.
+- **Beat pace:** `BEAT_START` 3.6, `BEAT_END` 1.6, `BEAT_RAMP` 150 and the base fall `FALL` 2.0,
+  in `stack_tower.gd`.
+- **Gamepad stick feel:** `REPEAT_DELAY` 0.20 and `REPEAT` 0.09 in `stack_local.gd`, shared with
+  the keys.
+- **Ladder steps:** whether one match win is the right step up. That's SkillLadder's
+  `STEP_DOWN_AFTER`, shared by all games.
+
+## Audit 2 (main 5bad114)
+
+- **FROST callouts were low contrast and printed over the ribbon.**
+  - Hex callouts now sit on a dark strip in a lighter tint of the hex's colour.
+  - The "ICY PIECE NEXT" / "RUSH ×n" / "GUST" note moved off the ribbon onto its own dark tab
+    under the NEXT box it describes.
+  - Checked by forcing FROST and RUSH onto the local tower in a windowed race.
+- **The collapse rule's wording differed between screens.** The round intro, How to Play and the
+  README now all say "blocks falling off close together" (How to Play adds "within 2.5 s").
+- **Race rounds could run long.** `RACE_LIMIT` 150 → 120 s: after 2 minutes the tallest tower
+  wins (How to Play and the README say so).
+  - The models: easy bots finish in 84-98 s and novices in 90-118 s, so a slow table now ends a
+    little sooner and is ranked by height.

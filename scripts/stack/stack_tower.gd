@@ -22,14 +22,14 @@ const BASE_H := 3.0
 ## Gravity on the blocks (cells/s²): lighter than a real toy block so a
 ## wobble is something you can watch and react to.
 const GRAVITY := 30.0
-const FALL := 2.4
+const FALL := 2.0
 const SOFT_FALL := 13.0
 const RUSH_MUL := 2.4
 ## A released piece's speed is capped, so a soft drop lands hard but sane.
 const RELEASE_MAX := 3.0
 const NEXT_DELAY := 0.4
 const SPAWN_GAP := 6.5
-const SPAWN_MIN := 8.0
+const SPAWN_MIN := 6.5
 const STEP := 0.5
 ## How far from the centre the piece in play may go.
 const REACH := 7.0
@@ -63,10 +63,10 @@ const COLLAPSE := 2.5
 ## rest by their pace. The beat quickens with the round clock, from BEAT_START
 ## to BEAT_END over BEAT_RAMP seconds, and blocks fall to match it (one lands
 ## in about BEAT_FALL of a beat if left alone).
-const BEAT_START := 3.0
+const BEAT_START := 3.6
 const BEAT_END := 1.6
 const BEAT_RAMP := 150.0
-const BEAT_FALL := 0.85
+const BEAT_FALL := 1.0
 
 class Piece:
 	var n := 0
