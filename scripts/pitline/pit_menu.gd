@@ -493,7 +493,7 @@ func _build_howto() -> Control:
 		"The board lags behind the knobs: tap, don't hold. Let go and the ball soon rolls to a stop. A hole sends you back to your last checkpoint (about two seconds).",
 		"Every round is a fresh maze: gentle at the start of a match, tight by the end. (Custom game: Classic plays the three handmade mazes instead.)",
 		"Holes pull in a ball on their rim: give them room, or lean gently into a wall and let it guide you past.",
-		"Everyone races the same maze on their own board; rivals are ghost balls on yours. With jolts on, a rival's checkpoint nudges your ball a little, never straight into a hole. Once the first player is in, the rest have 10 seconds.",
+		"Everyone races the same maze on their own board; rivals roll on yours as coloured balls with their names, and the top left shows your place. With jolts on, a rival's checkpoint nudges your ball a little, never straight into a hole. Once the first player is in, the rest have 10 seconds.",
 	]:
 		var l := UiTheme.label("•  " + line, 16, UiTheme.TEXT)
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

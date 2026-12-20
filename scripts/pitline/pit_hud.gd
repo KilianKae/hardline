@@ -159,7 +159,7 @@ class HudCanvas extends Control:
 			var n := (g.get("roster") as Dictionary).size()
 			var pc := UiTheme.ACCENT_2 if lv.place == 1 else UiTheme.TEXT
 			_text(Vector2(r.end.x - 116 * k, r.position.y + 70 * k), ordinal(lv.place), 38 * k, pc, UiTheme.display_font(), HORIZONTAL_ALIGNMENT_RIGHT, 100 * k)
-			_text(Vector2(r.end.x - 176 * k, r.position.y + 26 * k), "PLACE · %d RACING" % n, 12 * k, UiTheme.MUTED, null, HORIZONTAL_ALIGNMENT_RIGHT, 160 * k)
+			_text(Vector2(r.end.x - 116 * k, r.position.y + 96 * k), "OF %d" % n, 13 * k, UiTheme.MUTED, null, HORIZONTAL_ALIGNMENT_RIGHT, 100 * k)
 		var cps := "NEXT: CHECKPOINT %d OF %d" % [s.cp + 1, m.checkpoints.size()]
 		if s.state == PitSim.State.DONE:
 			cps = "IN THE CUP"

@@ -286,7 +286,7 @@ fixes. The other points:
 - **The "duel" played like a time trial: rivals were faint ghosts.** Fixed:
   - Rivals are now nearly solid coloured balls with a floor ring and their name floating over
     them. Names that would overlap stack one line apart, so a pack at the start stays readable.
-  - The top-left panel shows your place ("1ST", "PLACE · 4 RACING").
+  - The top-left panel shows your place ("1ST", "OF 4").
   - Every checkpoint gives you a split: "FIRST TO 2", or "+0.8 s · AMY WAS FIRST".
   - The feed tells you where each rival stands against you ("Pinion at 2, 6.8 s behind you").
   - "YOU TAKE THE LEAD" and "AMY TAKES THE LEAD" callouts, held 0.6 s against flicker and at
