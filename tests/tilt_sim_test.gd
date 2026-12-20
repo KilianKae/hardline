@@ -5,7 +5,12 @@ extends SceneTree
 ##    holes apart and inside the playfield, and every target is reachable.
 ## 2. Physics: a level rod holds the ball still; a tilted one rolls it
 ##    downhill at about 5/7 g sin(theta); walls bounce it back.
-## 3. Bots: each skill plays a few seeded games; they must sink targets.
+## 3. Rims, motors, bonus: no pull before the ball is over a hole, a pull
+##    toward it once it is; a key tap moves a rod end about a centimetre and
+##    the rod stops at once; the bonus waits while a ball is returned.
+## 4. Boards get harder: more and bigger holes, wider swings.
+## 5. Bots: each skill plays a few seeded games; they must sink targets, and
+##    the hard bot must not hang where it once did (seed 505, star 1).
 ## Exit code 1 on any failure.
 
 var fails := 0
@@ -13,6 +18,10 @@ var fails := 0
 func _init() -> void:
 	_boards()
 	_physics()
+	_rims()
+	_motors()
+	_bonus()
+	_curve()
 	_bots()
 	print("[tilt-test] %s" % ("OK" if fails == 0 else "%d FAILURES" % fails))
 	quit(1 if fails > 0 else 0)
@@ -43,8 +52,9 @@ func _boards() -> void:
 					if h.distance_to(a.holes[j]) < 0.05:
 						_fail("seed %d board %d: holes %d and %d overlap" % [s, b, i, j])
 			var mm := a.holes_mm()
+			var rads := a.rads_mm()
 			for k in range(TiltBoard.TARGETS):
-				if not TiltBoard.reach(mm, k).ok:
+				if not TiltBoard.reach(mm, rads, k).ok:
 					_fail("seed %d board %d: target %d unreachable" % [s, b, k + 1])
 	print("[tilt-test] boards: %d built, %.1f holes each, %d plain holes taken out for reachability, %.1f ms each" % [
 		n, float(holes) / n, cleared, float(Time.get_ticks_msec() - t0) / n])
@@ -85,7 +95,123 @@ func _physics() -> void:
 	if sim.u > TiltSim.W - TiltSim.BALL_R + 0.0001:
 		_fail("the ball went through the wall")
 
+## A sim with one plain hole of radius r just above the ball, the rod level.
+func _rim_sim(r_mm: int, gap_mm: float) -> TiltSim:
+	var sim := TiltSim.new(3)
+	sim.reset(3)
+	var b := TiltBoard.new()
+	b.holes = PackedVector2Array([Vector2(0.3, 0.5)])
+	b.kinds = PackedInt32Array([0])
+	b.radii = PackedFloat32Array([r_mm * 0.001])
+	sim.board = b
+	sim.target = 1
+	sim.left = 0.3
+	sim.right = 0.3
+	# Ball centre `gap_mm` from the rim, to the hole's left at the same height.
+	var cy := 0.3 + TiltSim.BALL_R + TiltSim.ROD_R
+	b.holes[0] = Vector2(0.3, cy)
+	sim.u = 0.3 - (r_mm + gap_mm) * 0.001
+	sim.vs = 0.0
+	return sim
+
+func _rims() -> void:
+	# Outside the rim (1 mm short of it): nothing pulls, the ball stays.
+	var s1 := _rim_sim(19, 1.0)
+	for i in range(240):
+		s1._tick(TiltSim.STEP, 0.0, 0.0)
+	if s1.ball != TiltSim.Ball.ON_BAR or absf(s1.u - (0.3 - 0.020)) > 0.0003:
+		_fail("a ball 1 mm outside a rim moved (u %.4f, state %d)" % [s1.u, s1.ball])
+	# Just over the rim: tipped in, it is drawn toward the hole and drops.
+	var s2 := _rim_sim(19, -1.0)
+	var dropped := false
+	for i in range(480):
+		s2._tick(TiltSim.STEP, 0.0, 0.0)
+		if s2.ball != TiltSim.Ball.ON_BAR:
+			dropped = true
+			break
+	if not dropped:
+		_fail("a ball 1 mm inside a rim did not drop (u %.4f)" % s2.u)
+	# The pull is the rim geometry's: weak enough that a 2° slope away wins.
+	# (Tilted about the ball, so it stays at the hole's height, and away
+	# from the hole: the left end lower.)
+	var s3 := _rim_sim(19, -0.4)
+	var d := TiltSim.W * tan(deg_to_rad(2.0))
+	s3.left = 0.3 - d * s3.u / TiltSim.W
+	s3.right = s3.left + d
+	var escaped := false
+	for i in range(480):
+		s3._tick(TiltSim.STEP, 0.0, 0.0)
+		if s3.u < 0.3 - 0.026:
+			escaped = true
+			break
+	if not escaped or s3.ball != TiltSim.Ball.ON_BAR:
+		_fail("a 2° slope could not roll a ball off a rim it barely touched")
+	print("[tilt-test] rims: no pull outside, drops 1 mm inside, a 2° slope rolls it off the edge")
+
+func _motors() -> void:
+	var sim := TiltSim.new(3)
+	sim.reset(3)
+	var l0 := sim.left
+	var t := 0.0
+	while t < 0.6:
+		sim._tick(TiltSim.STEP, 1.0 if t < 0.06 else 0.0, 0.0)
+		t += TiltSim.STEP
+	var moved := (sim.left - l0) * 1000.0
+	if moved < 6.0 or moved > 12.0:
+		_fail("a 60 ms tap moved the rod end %.1f mm (want 6-12)" % moved)
+	print("[tilt-test] motors: a 60 ms tap moves an end %.1f mm" % moved)
+
+func _bonus() -> void:
+	var sim := TiltSim.new(3)
+	sim.reset(3)
+	sim.ball = TiltSim.Ball.RETURNING
+	sim.return_t = 0.0
+	sim.left = 0.5
+	sim.right = 0.5
+	var b0 := sim.bonus
+	for i in range(240):
+		sim._tick(TiltSim.STEP, 0.0, 0.0)
+	if sim.bonus != b0:
+		_fail("the bonus drained while the ball was being returned")
+	sim.ball = TiltSim.Ball.ON_BAR
+	for i in range(240):
+		sim._tick(TiltSim.STEP, 0.0, 0.0)
+	if absf((b0 - sim.bonus) - TiltSim.BONUS_DRAIN) > 1.0:
+		_fail("the bonus drained %.1f in a second on the rod" % (b0 - sim.bonus))
+	if TiltSim.bonus_start(10) <= TiltSim.bonus_start(1):
+		_fail("star 10's bonus is no bigger than star 1's")
+
+func _curve() -> void:
+	var big := [0, 0]
+	var count := [0, 0]
+	for s in range(1, 21):
+		for j in range(2):
+			var b := TiltBoard.make(s, 1 if j == 0 else 6)
+			count[j] += b.holes.size()
+			for r: float in b.radii:
+				if r > 0.0205:
+					big[j] += 1
+	if count[1] <= count[0] or big[1] <= big[0] * 2:
+		_fail("board 6 is not denser than board 1 (%d vs %d holes, %d vs %d big)" % [count[1], count[0], big[1], big[0]])
+	print("[tilt-test] boards 1 vs 6: %.1f vs %.1f holes, %.1f vs %.1f big ones" % [count[0] / 20.0, count[1] / 20.0, big[0] / 20.0, big[1] / 20.0])
+
 func _bots() -> void:
+	# The hard bot once rocked the ball beside the left wall for ever here.
+	var hs := TiltSim.new(505)
+	hs.reset(505)
+	var hb := TiltBot.new(hs, 2, 82)
+	var ht := 0.0
+	var sank := false
+	while ht < 60.0 and not sank:
+		var hi := hb.update(1.0 / 60.0)
+		hs.step(1.0 / 60.0, hi.x, hi.y)
+		ht += 1.0 / 60.0
+		for e: Array in hs.events:
+			if e[0] == "target" or e[0] == "miss":
+				sank = true
+		hs.events.clear()
+	if not sank:
+		_fail("the hard bot hung on seed 505 star 1 (ball at %s)" % hs.ball_pos())
 	for skill in range(3):
 		var targets := 0
 		var misses := 0

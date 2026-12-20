@@ -9,9 +9,8 @@ shader_type spatial;
 render_mode cull_disabled;
 
 uniform vec2 size = vec2(0.46, 0.96);
-uniform float hole_r = 0.017;
 uniform int hole_count = 0;
-// xy: centre (m); z: 0 plain, k target k.
+// xy: centre (m); z: 0 plain, k target k; w: radius (m).
 uniform vec4 holes[96];
 uniform int target = 1;
 uniform float pulse = 1.0;
@@ -47,17 +46,18 @@ float seg_dist(vec2 p, vec2 a, vec2 b) {
 
 void fragment() {
 	vec2 p = vec2(UV.x * size.x, (1.0 - UV.y) * size.y);
-	float dmin = 1e9;
+	// The nearest rim (holes differ in size), and the distance to its centre.
+	float emin = 1e9;
 	int imin = -1;
 	for (int i = 0; i < hole_count; i++) {
-		vec2 d = p - holes[i].xy;
-		float dd = dot(d, d);
-		if (dd < dmin) {
-			dmin = dd;
+		float e = length(p - holes[i].xy) - holes[i].w;
+		if (e < emin) {
+			emin = e;
 			imin = i;
 		}
 	}
-	float d = sqrt(dmin);
+	float hole_r = imin >= 0 ? holes[imin].w : 0.016;
+	float d = emin + hole_r;
 	if (d < hole_r) {
 		discard;
 	}
@@ -81,8 +81,7 @@ void fragment() {
 		if (k + 1 >= hole_count) break;
 		float sd = seg_dist(p, holes[k].xy, holes[k + 1].xy);
 		// Keep the lines off the target rings.
-		float cut = min(length(p - holes[k].xy), length(p - holes[k + 1].xy));
-		if (cut < hole_r + 0.011) sd = 1e9;
+		if (length(p - holes[k].xy) < holes[k].w + 0.011 || length(p - holes[k + 1].xy) < holes[k + 1].w + 0.011) sd = 1e9;
 		if (k + 2 <= target) {
 			line_done = min(line_done, sd);
 		} else {
@@ -113,7 +112,7 @@ void fragment() {
 		float on;
 		if (abs(k - float(target)) < 0.5) {
 			ring_col = lit_color;
-			on = (0.45 + 0.55 * pulse) * 5.0;
+			on = (0.45 + 0.55 * pulse) * 3.0;
 		} else if (k < float(target)) {
 			ring_col = done_color;
 			on = 0.9;

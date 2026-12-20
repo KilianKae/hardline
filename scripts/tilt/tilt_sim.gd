@@ -5,15 +5,22 @@ extends RefCounted
 ## it leans back against the playfield. Units are metres and seconds.
 ##
 ## The physics, step by step (240 Hz):
-## - Each motor follows its stick with a short spin-up (MOTOR_ACCEL) up to
-##   MOTOR_SPEED; the rod's ends may differ by at most MAX_DIFF (its pivots).
+## - Each motor follows its stick with a very short spin-up (MOTOR_ACCEL)
+##   up to MOTOR_SPEED, and stops quicker still (MOTOR_BRAKE: a geared DC
+##   motor's gearbox holds the load); the rod's ends may differ by at most
+##   MAX_DIFF (its pivots).
 ## - The playfield leans back LEAN from vertical, so gravity in its plane is
 ##   g·cos(LEAN). A solid ball rolling without slipping on the tilted rod
 ##   accelerates at 5/7·g·sin(θ). The rod's own vertical acceleration under
 ##   the ball adds to g (lifting hard presses the ball on, dropping lightens it).
 ## - Rolling resistance and a little air drag; the side walls bounce it back.
-## - Over a hole's rim the ball dips toward the hole (a pull along the rod);
-##   once its centre is inside the capture ring it falls in.
+## - Over a hole the ball tips into it: the board no longer holds it up
+##   behind its centre, and the rim edge it now rests on pushes it toward
+##   the hole's middle. Pressed onto the board by g·sin(LEAN), a ball whose
+##   centre is e inside the rim feels g·sin(LEAN)·e/sqrt(r² - e²) toward the
+##   hole's centre (r: the ball's radius); the part along the rod rolls it.
+##   Nothing pulls before its centre is over the hole, and once it is
+##   CAPTURE_IN inside the rim it drops in.
 ## - A sunk ball returns along the tray under the playfield while both
 ##   motors run the rod back down, then rolls in from the left feeder.
 ##
@@ -26,13 +33,21 @@ enum Ball { ON_BAR, SINKING, RETURNING, OVER }
 const W := 0.46
 const H := 0.96
 const BALL_R := 0.0127
-const HOLE_R := 0.017
+## A target hole's radius (plain holes are 17-21 mm: TiltBoard.radii).
+const HOLE_R := 0.016
 const ROD_R := 0.004
 const BAR_MIN := 0.03
 const BAR_MAX := 0.93
 const MAX_DIFF := 0.2
 const MOTOR_SPEED := 0.17
-const MOTOR_ACCEL := 2.4
+## Geared DC motors: up to speed in about 20 ms, stopped in about 19 ms (the
+## gearbox holds the load). The brake stays just under gravity along the
+## board (G_PLANE), so stopping a lift never throws the ball off the rod.
+## Crisp motors matter for the keyboard, whose keys are on/off like the real
+## machine's microswitch sticks: with a soft 70 ms spin-up, a key-driven
+## player missed 8 times as often (docs/playtest/tiltline.md).
+const MOTOR_ACCEL := 8.0
+const MOTOR_BRAKE := 9.0
 ## Playfield lean back from vertical (14°), and gravity in its plane.
 const LEAN := 0.2443
 const G_PLANE := 9.519
@@ -40,11 +55,14 @@ const ROLL := 5.0 / 7.0
 const ROLL_DRAG := 0.035
 const AIR := 0.12
 const WALL_E := 0.32
-## The ball falls in once its centre is this close to a hole's centre.
-const CAPTURE := HOLE_R - 0.3 * BALL_R
-## Over the rim (from CAPTURE out to RIM) the ball dips toward the hole.
-const RIM := HOLE_R + 0.15 * BALL_R
-const RIM_PULL := 2.2
+## The ball falls in once its centre is this far inside a hole's rim. It
+## only takes a little: tipping back into the hole, it rolls off the back
+## of the rod (which sits in front of the board), and nothing then holds it.
+const CAPTURE_IN := 0.15 * BALL_R
+## The rims are turned with a small bevel: the tip starts this far out.
+const RIM_OUT := 0.0005
+## Gravity pressing the ball onto the leaning board: g·sin(LEAN).
+const G_NORMAL := 2.373
 const SINK_TIME := 0.42
 ## The ball's trip down the return tray before it can roll in again.
 const RETURN_TIME := 1.3
@@ -53,9 +71,15 @@ const STEP := 1.0 / 240.0
 
 const BALLS := 3
 const MAX_BALLS := 5
-const BONUS_START := 1000.0
+## Scoring: star n on board b pays n·100·b plus its bonus. The bonus of
+## star n starts at BONUS_BASE + BONUS_STEP·n (the higher stars are harder,
+## and take longer to climb to) and drains BONUS_DRAIN a second down to
+## BONUS_FLOOR, but only while the ball is on the rod: it waits while the
+## machine winds the rod down and feeds a ball back.
+const BONUS_BASE := 400.0
+const BONUS_STEP := 100.0
 const BONUS_FLOOR := 100.0
-const BONUS_DRAIN := 30.0
+const BONUS_DRAIN := 25.0
 const CLEAR_BONUS := 3000
 
 var board: TiltBoard
@@ -81,7 +105,7 @@ var rim_hole := -1
 ## Ball spin about its axis, for drawing (radians).
 var spin := 0.0
 var target := 1
-var bonus := BONUS_START
+var bonus := bonus_start(1)
 var balls := BALLS
 var score := 0
 ## Practice (warm-up): a lost ball is given straight back, nothing scores.
@@ -110,7 +134,7 @@ func reset(board_seed: int, is_practice := false) -> void:
 	ball = Ball.ON_BAR
 	sink_hole = -1
 	target = 1
-	bonus = BONUS_START
+	bonus = bonus_start(1)
 	balls = BALLS
 	score = 0
 	rim_depth = 0.0
@@ -122,6 +146,17 @@ func board_number() -> int:
 ## Target and board in one int for the wire: board * 16 + target.
 func code() -> int:
 	return board.number * 16 + target
+
+static func bonus_start(star: int) -> float:
+	return BONUS_BASE + BONUS_STEP * star
+
+static func star_points(star: int, board_no: int) -> int:
+	return star * 100 * maxi(1, board_no)
+
+## How long the bonus waits after a ball drops at `at`: the drop, then the
+## rod winding down from there (at least the tray's roll) before the feed.
+static func hold_time(at: Vector2) -> float:
+	return SINK_TIME + maxf(RETURN_TIME, maxf(0.0, at.y - BAR_MIN) / MOTOR_SPEED + 0.15)
 
 static func slope_sin(l: float, r: float) -> float:
 	var d := r - l
@@ -156,7 +191,7 @@ func _tick(dt: float, in_l: float, in_r: float) -> void:
 		# The machine runs the rod back down by itself.
 		in_l = -1.0 if ball == Ball.RETURNING else 0.0
 		in_r = in_l
-	if ball != Ball.OVER:
+	if ball == Ball.ON_BAR:
 		bonus = maxf(BONUS_FLOOR, bonus - BONUS_DRAIN * dt)
 	_motors(dt, in_l, in_r)
 	match ball:
@@ -177,8 +212,8 @@ func _tick(dt: float, in_l: float, in_r: float) -> void:
 func _motors(dt: float, in_l: float, in_r: float) -> void:
 	var old_l := v_left
 	var old_r := v_right
-	v_left = move_toward(v_left, in_l * MOTOR_SPEED, MOTOR_ACCEL * dt)
-	v_right = move_toward(v_right, in_r * MOTOR_SPEED, MOTOR_ACCEL * dt)
+	v_left = _motor_toward(v_left, in_l * MOTOR_SPEED, dt)
+	v_right = _motor_toward(v_right, in_r * MOTOR_SPEED, dt)
 	var nl := left + v_left * dt
 	var nr := right + v_right * dt
 	if nl < BAR_MIN or nl > BAR_MAX:
@@ -201,6 +236,16 @@ func _motors(dt: float, in_l: float, in_r: float) -> void:
 	left = nl
 	right = nr
 
+## Spin up at MOTOR_ACCEL; slow down (or reverse through zero) at MOTOR_BRAKE.
+static func _motor_toward(v: float, want: float, dt: float) -> float:
+	var slowing := absf(want) < absf(v) or signf(want) != signf(v)
+	if slowing and v != 0.0:
+		var stopped := move_toward(v, 0.0 if signf(want) != signf(v) else want, MOTOR_BRAKE * dt)
+		if stopped != 0.0 or signf(want) == signf(v):
+			return stopped
+		return move_toward(0.0, want, MOTOR_ACCEL * dt)
+	return move_toward(v, want, MOTOR_ACCEL * dt)
+
 func _roll(dt: float) -> void:
 	var d := right - left
 	var rod_len := sqrt(W * W + d * d)
@@ -215,26 +260,31 @@ func _roll(dt: float) -> void:
 	rim_depth = 0.0
 	rim_hole = -1
 	var holes := board.holes
+	var radii := board.radii
 	for i in range(holes.size()):
 		var h := holes[i]
+		var rim := radii[i] + RIM_OUT
 		var dy := h.y - c.y
-		if dy > RIM or dy < -RIM:
+		if dy > rim or dy < -rim:
 			continue
 		var dx := h.x - c.x
-		if dx > RIM or dx < -RIM:
+		if dx > rim or dx < -rim:
 			continue
 		var dist := sqrt(dx * dx + dy * dy)
-		if dist < CAPTURE:
+		var capture := radii[i] - CAPTURE_IN
+		if dist < capture:
 			_capture(i)
 			return
-		if dist < RIM:
-			var depth := (RIM - dist) / (RIM - CAPTURE)
-			a += RIM_PULL * depth * Vector2(dx, dy).dot(tangent) / maxf(dist, 0.0001)
+		if dist < rim:
+			var depth := (rim - dist) / (rim - capture)
+			var e := rim - dist
+			var pull := G_NORMAL * e / sqrt(BALL_R * BALL_R - e * e)
+			a += pull * Vector2(dx, dy).dot(tangent) / maxf(dist, 0.0001)
 			if depth > rim_depth:
 				rim_depth = depth
 				rim_hole = i
 	# Rolling resistance (more while dipped into a rim) and air.
-	var drag := ROLL_DRAG * (1.0 + 2.0 * rim_depth)
+	var drag := ROLL_DRAG * (1.0 + 1.5 * rim_depth)
 	if absf(vs) < 0.004 and absf(a) <= drag * g / G_PLANE * 1.2:
 		vs = 0.0
 	else:
@@ -265,12 +315,12 @@ func _sunk() -> void:
 	var code_then := code()
 	if kind == target:
 		var b := int(bonus)
-		var pts := target * 100 + b
+		var pts := star_points(target, board.number) + b
 		if not practice:
 			score += pts
 		_event(["target", target, b, pts, code_then, return_from])
 		target += 1
-		bonus = BONUS_START
+		bonus = bonus_start(mini(target, TiltBoard.TARGETS))
 		if target > TiltBoard.TARGETS:
 			if not practice:
 				score += CLEAR_BONUS
@@ -278,6 +328,7 @@ func _sunk() -> void:
 			var next := board.number + 1
 			board = TiltBoard.make(seed, next)
 			target = 1
+			bonus = bonus_start(1)
 			_event(["clear", next])
 	else:
 		if not practice:

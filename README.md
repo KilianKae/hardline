@@ -828,16 +828,21 @@ it copies no existing machine's art or layouts.
   raise both ends to carry it up the board. The playfield is full of holes. Ten of them are
   numbered stars that light up in order, and the lit one is your target. Every other hole
   swallows the ball.
-- **Physics** (`TiltSim`, 240 Hz substeps, metres): each motor has a speed and acceleration
-  limit, and the two ends can differ by at most 20 cm. The ball rolls as a solid sphere
-  (5/7 · g · sin θ along the rod), and the rod's own acceleration feeds in. It has rolling and
-  air drag, bounces off the side walls, and is pulled by the rim of a hole before it drops in. A
-  missed ball rattles back through the cabinet, and the rod drives down to collect it.
-- **Scoring:** star *n* pays *n* × 100 plus the bonus, which counts down from 1000 (30 a second,
-  never below 100). Clearing all ten stars pays 3000 and an extra ball (at most 5), then a
-  harder board follows with more, tighter holes. A wrong hole costs one of your 3 balls.
-- **Boards:** `TiltBoard` builds every layout from (seed, board number). A grid flood fill
-  checks that the ball can reach every star. All players in a round get the same boards.
+- **Physics** (`TiltSim`, 240 Hz substeps, metres): each motor is a geared DC motor (17 cm/s,
+  up to speed in ~20 ms, stopped in ~19 ms), and the two ends can differ by at most 20 cm. The
+  ball rolls as a solid sphere (5/7 · g · sin θ along the rod), and the rod's own acceleration
+  feeds in. It has rolling and air drag and bounces off the side walls. Once its centre is over
+  a hole it tips in (pushed toward the hole's middle by g · sin(lean) · e/√(r²−e²)), and 1.9 mm
+  past the rim it drops. A missed ball rattles back through the cabinet, and the rod drives
+  down to collect it.
+- **Scoring:** star *n* pays *n* × 100 × the board number, plus its bonus, which starts at
+  400 + 100 · *n* and counts down 25 a second (never below 100) while the ball is on the rod.
+  Clearing all ten stars pays 3000 and an extra ball (at most 5), then a harder board follows. A
+  wrong hole costs one of your 3 balls.
+- **Boards:** `TiltBoard` builds every layout from (seed, board number). Targets are 32 mm
+  holes, plain ones 34, 38 or 42 mm. Later boards have more holes, tighter gaps, more big holes
+  and wider swings between stars. A grid flood fill checks that the ball can reach every star.
+  All players in a round get the same boards. The playtest log is `docs/playtest/tiltline.md`.
 - **Loop:** practice while friends walk up to a machine (the host presses Enter to start, or it
   starts after 30 s), a 4-second countdown, then a timed round of 2, 3, 5 or 8 minutes. The
   round ends when time runs out or everyone is out of balls. Then come the results and the next
@@ -846,9 +851,9 @@ it copies no existing machine's art or layouts.
   its player's colour with their name on the marquee. Three camera views (C): standing at the
   machine, close on the playfield, or the whole arcade. When you are out, in practice or on the
   results screen, Q/E walk over to watch another machine.
-- **Bots:** optional (0-7 in SETUP) and in three skills. A bot plans a path to the lit star
-  around the holes and steers the rod with a feedback controller. In tests, the hard bot clears
-  most boards without missing.
+- **Bots:** optional (0-7 in SETUP) and in three skills (about 25, 17 and 13 s a star on the
+  first board). A bot plans a path to the lit star around the holes and steers the rod with a
+  feedback controller. Each one has its own temperament.
 
 **Controls:** W/S left motor up/down · ↑/↓ (or I/K) right motor up/down · both up together to
 lift · C camera · Enter start (host) · Q/E watch · Tab standings · Esc menu. Pad: the left stick
@@ -886,7 +891,8 @@ Tiltline switches: `--tilt` (open Tiltline), `--tilt-bots=<0..7>`, `--tilt-minut
 `--join`, `--bot`, `--port`, `--bot-skill`, `--net-sim` and `--screenshot` as for Hardline. In
 automated runs the practice lasts 8 s. `--quit-after` prints `[tilt-summary]` (every peer:
 snapshots, score, star, balls, sunk, missed, dropped), `[tilt-host-summary]` (rounds, targets,
-misses, clears, `rejected` and `fixes`, which should both stay 0) and `[tilt-scores]`.
+misses, clears, and `rejected`, `fixes` and `clamped`, which should all stay 0) and
+`[tilt-scores]`.
 ## Keepline (four-keep paddle game)
 
 A third game in the same project, for 2-4 players over LAN/direct IP or Steam, with bots in the
