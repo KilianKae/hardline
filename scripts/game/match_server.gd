@@ -79,6 +79,14 @@ class Rec:
 	## When its last LOOK was taken (clients send one after the welcome).
 	var look_at := -10.0
 
+## True while the host runs a QUICK PLAY bot match: its end moves the local
+## player's SkillLadder (set by the menu, cleared with every other setup).
+static var ladder_match := false
+const LADDER_ID := "shooter"
+
+## Another person joined during this match (SkillLadder ignores it then).
+var _ladder_crowd := false
+
 var arena: Node
 var map: MapData
 var players := {}
@@ -177,6 +185,8 @@ func _on_hello(from: int, pname: String) -> void:
 	fill_bots()
 
 func _join(id: int, pname: String, bot := false) -> void:
+	if not bot and id != Net.local_id:
+		_ladder_crowd = true  # another person played: no ladder step this match
 	var rec := Rec.new()
 	rec.id = id
 	rec.name = pname
@@ -445,14 +455,31 @@ func _on_reload(from: int, msg: Array) -> void:
 	if rec.ammo[w] >= 0:
 		rec.ammo[w] -= n
 
+## How far a shot or a throw may start from the host's last position for the
+## player: ORIGIN_SLACK plus as far as their next state could legally move
+## them (the movement budget _on_state checks). On a high-ping, jittery link a
+## shot can overtake the states of a dash or a jump-pad hop (tests/qa_run.py
+## net, sim250); a fixed slack refused those honest shots, and since a state
+## may move the player that far anyway, a cheat gains nothing from this.
+func origin_slack(rec: Rec) -> float:
+	var walk := MOVE_RATE * arsenal.move_scale(rec)
+	var link := rec.air_link
+	var rate := maxf(walk, Traversal.air_rate(map, link)) if link >= 0 else walk
+	var cap := maxf(MOVE_CAP, Traversal.air_cap(map, link)) if link >= 0 else MOVE_CAP
+	return ORIGIN_SLACK + minf(cap, rec.budget + (now() - rec.last_state_time) * rate)
+
 func _on_throw(from: int, msg: Array) -> void:
 	var rec: Rec = players.get(from)
 	if rec == null or not rec.alive or int(msg[1]) != rec.life or phase != Phase.PLAYING:
 		return
 	var origin: Vector2 = msg[3]
 	var vel: Vector2 = msg[4]
-	if rec.grenades <= 0 or origin.distance_to(rec.pos) > ORIGIN_SLACK or vel.length() > Weapons.GRENADE_THROW_SPEED * 1.05:
-		_reject("throw: no grenade, origin or speed")
+	if rec.grenades <= 0 or vel.length() > Weapons.GRENADE_THROW_SPEED * 1.05:
+		_reject("throw: no grenade (%d) or too fast (%.0f)" % [rec.grenades, vel.length()])
+		return
+	if origin.distance_to(rec.pos) > origin_slack(rec):
+		_reject("throw: origin %.0f from the player (slack %.0f, state %.2fs old)" % [
+			origin.distance_to(rec.pos), origin_slack(rec), now() - rec.last_state_time])
 		return
 	if not _clear(rec.pos, origin):
 		origin = rec.pos
@@ -731,7 +758,24 @@ func _end_match() -> void:
 	balance.match_over()
 	Net.broadcast([Proto.MATCH, phase, 0.0, frag_limit, winner])
 	print("[host] match over at %.1fs, winner %d" % [Time.get_ticks_msec() / 1000.0, winner])
+	_report_ladder()
 	flow.match_over()
+
+## QUICK PLAY against bots only: the local player's result moves the ladder,
+## and the next match (and the next quick play) uses the new level.
+func _report_ladder() -> void:
+	var crowd := _ladder_crowd
+	_ladder_crowd = false
+	for r: Rec in players.values():
+		crowd = crowd or (r.id != Net.local_id and not Net.is_bot(r.id))
+	if not ladder_match or crowd or Party.active() or not players.has(Net.local_id):
+		return
+	var me := Net.local_id
+	var modes: ModeView = arena.get("modes")
+	var won := winner == me or (winner >= 0 and modes != null and modes.allies(winner, me))
+	var before := SkillLadder.quick_skill(LADDER_ID)
+	Settings.bot_skill = SkillLadder.report(LADDER_ID, won)
+	print("[ladder] %s: %s, bots %d -> %d" % [LADDER_ID, "won" if won else "lost", before, Settings.bot_skill])
 
 ## A fresh match (MatchFlow, after the vote and the map change): it opens
 ## with the countdown.

@@ -197,7 +197,10 @@ to move, A/Enter to select, B/Esc to go back; left/right change a `‹ value ›
 
 - **PLAY** (focused at start) gets you into a match in a second or two: if LAN discovery has heard
   a compatible game with a free slot it joins the fullest one, otherwise it hosts a LAN match with
-  the quick rules (Deathmatch, random map, 5 bots at your bot skill, fog on). A busy port moves on
+  the quick rules (Deathmatch, random map, 5 bots, fog on). The bots' level comes from
+  `SkillLadder` (id `shooter`): easy for a new profile, one up after a win, one down after two
+  losses in a row, shown on the chip ("5 easy bots"). Only a quick match against bots alone counts
+  (`MatchServer._report_ladder`), never with another person in it or in a party. A busy port moves on
   to the next one (up to 10). A found game that does not let you in within 5 s: it hosts instead.
 - **CUSTOM GAME**: mode, map (`maps/*.txt` + Random; a map file may start with `; name:`,
   `; players:` and `; modes:` lines), bots 0-7, bot skill, time and score limit, fog, LAN port, then
@@ -555,7 +558,9 @@ the shooter's colour (`scripts/ui/gunfire_indicator.gd`).
   clock.
 - **Projectiles** (`projectiles.gd`, host rules in `arsenal_server.gd`): at fire time the owner sends
   SHOT `[life, weapon, shot id, origin, pellet angles]` (ids count up per player, never reused). The
-  host checks life, weapon, pellet count and spread, origin (near the player, not through a wall),
+  host checks life, weapon, pellet count and spread, origin (near the player: 120 px plus the movement
+  budget the next STATE could still use, since at high ping a shot can overtake a dash's states; not
+  through a wall),
   a per-weapon rate bucket (bursts included), the magazine and, for the sniper, a charge it saw in
   the STATE flags; it records the shot (time, origin, angles, unused pellets, damage multiplier)
   and relays SHOT_FX so every peer draws the bullets. The owner steps its bullets every physics

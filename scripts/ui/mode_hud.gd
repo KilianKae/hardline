@@ -9,6 +9,9 @@ extends Control
 
 const BAR_WIDTH := 120.0
 const ARROW_MARGIN := 46.0
+## Gun Game tier stars: size and gap in px (a hand-tuning knob, see docs/playtest/hardline.md).
+const STAR_SIZE := 20.0
+const STAR_GAP := 2
 
 var arena: Node  # arena.gd
 var hud: Node  # hud.gd (its scoreboard rows are reused)
@@ -109,7 +112,7 @@ func _build_info() -> void:
 	_info_head = UiTheme.display("", 18, UiTheme.ACCENT_2, 3)
 	v.add_child(_info_head)
 	_stars = HBoxContainer.new()
-	_stars.add_theme_constant_override("separation", 2)
+	_stars.add_theme_constant_override("separation", STAR_GAP)
 	_stars.visible = _mode == "gun"
 	v.add_child(_stars)
 	_info_body = UiTheme.label("", 13, UiTheme.TEXT, 3)
@@ -231,7 +234,7 @@ func _sync_stars(total: int, tier: int) -> void:
 		s.texture = _star_tex
 		s.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		s.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		s.custom_minimum_size = Vector2(20, 20)
+		s.custom_minimum_size = Vector2(STAR_SIZE, STAR_SIZE)
 		_stars.add_child(s)
 	for i in range(_stars.get_child_count()):
 		var s := _stars.get_child(i) as TextureRect

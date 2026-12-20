@@ -194,7 +194,8 @@ func change_map(id: String, new_mode: String) -> bool:
 	# Fresh brains: no paths, props or pickups of the old map.
 	for p: Player in players.values():
 		if p.bot != null:
-			p.bot = BotBrain.new((p.bot as BotBrain).skill)
+			# Quick play: the ladder may have moved the level at the last match's end.
+			p.bot = BotBrain.new(Settings.bot_skill if MatchServer.ladder_match and not p.is_local else (p.bot as BotBrain).skill)
 	print("[loop] id=%d map %s (%s) props=%d pickups=%d" % [Net.local_id, map_id, map.name, props.size(), pickups.size()])
 	map_changed.emit()
 	_soak_map()

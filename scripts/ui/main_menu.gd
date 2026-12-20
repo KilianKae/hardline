@@ -544,7 +544,7 @@ func _update_quick_chips() -> void:
 	for c in _quick_chips.get_children():
 		c.queue_free()
 	for text: String in [Settings.MODE_NAMES.get("ffa", "Deathmatch"), "Random arena",
-			"%d bots · %s" % [QUICK_BOTS, SKILLS[clampi(Settings.bot_skill, 0, 2)]], "Fog of war"]:
+			"%d %s" % [QUICK_BOTS, SkillLadder.label(MatchServer.LADDER_ID).to_lower()], "Fog of war"]:
 		var chip := PanelContainer.new()
 		chip.add_theme_stylebox_override("panel", UiTheme.box(Color(1, 1, 1, 0.06), Color(1, 1, 1, 0.14), 14, 1, 5))
 		var l := UiTheme.label(text, 14, UiTheme.TEXT)
@@ -1347,12 +1347,14 @@ func _commit_name() -> void:
 ## Setup fields a session may change (Quick Play rules, a resolved random
 ## map) are kept in Settings.saved_setup and come back with the menu.
 func _begin_setup() -> void:
+	MatchServer.ladder_match = false
 	var saved := {}
 	for k: String in Settings.SETUP_KEYS:
 		saved[k] = Settings.get(k)
 	Settings.saved_setup = saved
 
 func _restore_setup() -> void:
+	MatchServer.ladder_match = false
 	if Settings.saved_setup.is_empty():
 		return
 	for k: String in Settings.saved_setup:
@@ -1402,6 +1404,8 @@ func _host_quick() -> void:
 	Settings.game_mode = "ffa"
 	Settings.apply_mode_defaults()
 	Settings.bot_count = QUICK_BOTS
+	Settings.bot_skill = SkillLadder.quick_skill(MatchServer.LADDER_ID)
+	MatchServer.ladder_match = true
 	Settings.fog = true
 	Settings.map_name = MapList.pick_random("ffa")
 	var base := Settings.port
