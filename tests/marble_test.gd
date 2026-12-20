@@ -24,6 +24,7 @@ func _init() -> void:
 	_knocks()
 	_sweeper_and_ice()
 	_pusher_and_tilt()
+	_bot_pace()
 	_determinism()
 	_prediction()
 	_bot_races()
@@ -364,6 +365,16 @@ func _inputs(n: int, seed: int) -> Array:
 ## Round 4's main-line hazards: a pusher block shoves a parked marble,
 ## a tilted deck rolls one to its low side, the edge test sees the edge,
 ## and a plain sweeper still reaches what it did.
+## Bots keep a race: an easy bot well behind the leading player speeds up,
+## one well ahead eases off; close by, and for hard bots, their own pace.
+func _bot_pace() -> void:
+	_check(MarbleBot.pace_for(0, 50.0, []) == 1.0, "no players: own pace")
+	_check(MarbleBot.pace_for(0, 50.0, [53.0]) == 1.0, "close behind: own pace")
+	_check(MarbleBot.pace_for(0, 10.0, [60.0]) > 1.2, "far behind: faster")
+	_check(MarbleBot.pace_for(0, 90.0, [40.0, 60.0]) < 0.8, "far ahead of every player: eases off")
+	_check(MarbleBot.pace_for(0, 70.0, [40.0, 68.0]) == 1.0, "near the leading player: own pace")
+	_check(MarbleBot.pace_for(2, 10.0, [60.0]) == 1.0, "hard bots race flat out")
+
 func _pusher_and_tilt() -> void:
 	print("[marble-test] pusher, tilted deck, edges")
 	var c := _lab([["flat", 4.0], ["pusher", 10.0, 5.0, 1, 2.0, 0.0], ["checkpoint"], ["flat", 6.0], ["checkpoint"], ["flat", 10.0]])

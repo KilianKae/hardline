@@ -18,6 +18,9 @@ extends RefCounted
 ##   --marble-seed=<n>        host: the match's first generated seed (tests)
 ##   --pattern=<0..3>         marble pattern for this run
 ##   --warmup=<sec>           host: warm-up length (tests)
+##   --marble-shove=<sec>     host: at that race time, the bot farthest from
+##                            the players is shoved off the side (tests: the
+##                            fall cam on a screenshot)
 ##   --marble-skill=<adapt|0|1|2>  bot skill (automated runs otherwise use
 ##                            --bot-skill, so tests stay reproducible)
 
@@ -34,6 +37,7 @@ static var bots := FILL
 static var first_course := ""
 static var pattern := 0
 static var warmup := -1.0
+static var shove_at := -1.0
 static var launch := false
 static var _loaded := false
 static var _args_bots := false
@@ -75,6 +79,7 @@ static func ensure() -> void:
 			"--marble-seed": seed = maxi(0, value.to_int())
 			"--pattern": pattern = clampi(value.to_int(), 0, PATTERNS.size() - 1)
 			"--warmup": warmup = maxf(0.5, value.to_float())
+			"--marble-shove": shove_at = value.to_float()
 			"--marble-skill":
 				skill_pick = ADAPT if value == "adapt" else clampi(value.to_int(), 0, 2)
 				_args_skill = true
