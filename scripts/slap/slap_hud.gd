@@ -315,7 +315,7 @@ class HudCanvas extends Control:
 		# Everyone, in order.
 		var y := base + 34.0
 		var xs := [0, 66, 236, 302, 370, 440, 506]
-		var head := ["PLACE", "PLAYER", "PILES", "BEST", "AVG", "WRONG", "WINS"]
+		var head := ["PLACE", "PLAYER", "PILES", "BEST s", "AVG s", "WRONG", "WINS"]
 		for j in range(head.size()):
 			draw_string(_bold, Vector2(cx - 275 + xs[j], y), head[j], HORIZONTAL_ALIGNMENT_LEFT, 170, 13, UiTheme.MUTED)
 		y += 22.0

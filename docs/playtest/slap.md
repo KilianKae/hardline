@@ -75,9 +75,10 @@ newcomer can tell why a slap was right or wrong, the start-screen picture and th
    "2n"). The BEATEN stamp fits. Feed lines no longer get cut off.
 7. **Start-screen picture:** `scripts/slap/slap_preview.gd` (`extends GamePreview`, `preview` in
    the Games.LIST entry): cards flip, a hand slams JACK / PAIR / SANDWICH, the callout pops.
-   **Note:** `scripts/ui/games_hub.gd` does not read `preview` yet (it always makes a plain
-   `GamePreview`), so the card still shows the placeholder until the hub instantiates the entry's
-   script. Checked with `tests/slap_look.gd --preview`.
+   Since the hub change on main (52830e3), `GamePreview` adds the entry's script as a full-size
+   child. `tests/slap_hub_look.gd` opens `games_hub.tscn`, scrolls to the card and checks that
+   the picture is there (`slap_hub_1-3.png`). The picture now follows the card's hover speed-up,
+   and the callout sits clear of the strip's top edge.
 
 8. **From the independent audit on main** (`docs/playtest/audit/slapline.md`):
    - The take line ("X takes 2 · 0.28 s") was unreadable over the banner. It now sits under the
@@ -86,6 +87,18 @@ newcomer can tell why a slap was right or wrong, the start-screen picture and th
      under it as a small grey "SUDDEN DEATH IN" until the last 10 s, then grows (red in sudden
      death).
    - The SANDWICH chip is wider.
+
+9. **Follow-up on main 52830e3:**
+   - **64-bit Steam ids:** Slapline's messages carry seat indices (0-7). Ids only travel in the
+     SETUP seats, RESULTS rows and the welcome, all plain `Array`s or `Dictionary`s. There's no
+     `PackedInt32Array`, and `var_to_bytes` writes 64-bit ints. New test `_steam_ids`: a seat
+     with id 76561198012345678 plays a whole game, every message survives
+     `Proto.encode`/`decode`, and the id comes back intact in the setup, the results and the
+     welcome (table, roster, `you`).
+   - **Seat ring explained:** it marks whose stack flips next. It reads "NEXT" for a game's first
+     12 flips (`slap_next_3.png`), and HOW TO PLAY says nobody plays a card.
+   - **Units:** the take line reads "takes 5 · in 0.69 s", and the results headers read "BEST s"
+     and "AVG s".
 
 ## Evidence (screenshots looked at)
 

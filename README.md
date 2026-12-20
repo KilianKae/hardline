@@ -1591,6 +1591,7 @@ $GODOT --path . --resolution 1600x900 -- --slap --menu-page=home|custom|couch|jo
 $GODOT --path . -s res://tests/slap_look.gd -- --shot=test-output/slap_deck.png   # the whole deck on one sheet
 $GODOT --path . -s res://tests/slap_look.gd -- --preview --shot=test-output/slap_preview.png   # the start-screen card picture
 $GODOT --path . --resolution 1600x900 -s res://tests/slap_couch_look.gd -- --port=24844   # COUCH GAME by real key and pad events; exit 1 on failure
+$GODOT --path . --resolution 1600x900 -s res://tests/slap_hub_look.gd   # the Slapline card on the start screen; exit 1 if its picture is missing
 $GODOT --headless --max-fps 60 --path . -- --slap --host --slap-human=2 --slap-bots=3 --slap-skill=2 --slap-minutes=5 --port=24841 --quit-after=200   # fairness: human model vs equal bots
 $GODOT --headless --path . -s res://tests/party_test.gd -- --port=24847 --discovery-port=24848 --party-games=pitline,slap --party-clients=2
 ```

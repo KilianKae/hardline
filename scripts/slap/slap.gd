@@ -348,6 +348,8 @@ func _take_welcome(state: Dictionary) -> void:
 
 ## A welcome during RESULTS carries the podium; the HUD shows it once built.
 var hud_results_pending := false
+## The flip number when this game was dealt (flip numbers run on across games).
+var deal_flip := 0
 
 func _take_setup(st: Dictionary) -> void:
 	rules = int(st.get("rules", rules))
@@ -362,6 +364,7 @@ func _take_setup(st: Dictionary) -> void:
 	up = []
 	down = 0
 	flip = int(st.get("flip", flip))
+	deal_flip = flip
 	turn = int(st.get("turn", 0))
 
 func _on_message(from: int, msg: Array) -> void:
@@ -537,7 +540,7 @@ func _on_take(msg: Array) -> void:
 	var col := color_of(id)
 	if rule != 0:
 		var who := "You take" if is_local(id) and not is_split() else "%s takes" % name_of(id)
-		var sub := "%s %d  ·  %.2f s" % [who, pile, ms / 1000.0]
+		var sub := "%s %d  ·  in %.2f s" % [who, pile, ms / 1000.0]
 		if margin >= 0 and margin < 100:
 			sub += "  ·  by %d ms!" % margin
 		if phase == SlapServer.Phase.FINAL:
