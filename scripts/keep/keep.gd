@@ -154,11 +154,13 @@ func solo_id() -> int:
 ## that moment (2: the last to fall), or 0.
 var my_fell_with := 0
 var _falls := 0
-## A newcomer who hasn't caught a spark by CATCH_HINT_AT in the first round
-## gets one big hint at their keep.
+## A newcomer who hasn't caught a spark gets a big hint at their keep at
+## CATCH_HINT_AT into the first two rounds, then every CATCH_HINT_EVERY
+## while their keep stands, until they catch one.
 var _caught_once := false
-var _catch_hinted := false
-const CATCH_HINT_AT := 6.0
+var _hint_at := CATCH_HINT_AT
+const CATCH_HINT_AT := 4.0
+const CATCH_HINT_EVERY := 12.0
 
 func local_seat(lv: KeepLocal) -> int:
 	var info: Dictionary = roster.get(lv.id, {})
@@ -389,6 +391,7 @@ func _on_flow(p: int, left: float) -> void:
 			_crumbling = false
 			my_fell_with = 0
 			_falls = 0
+			_hint_at = CATCH_HINT_AT
 			hud.countdown(left)
 		KeepServer.Phase.PLAY:
 			hud.go()
@@ -460,7 +463,13 @@ func _play_event(ev: Array) -> void:
 			if not _crumbling:
 				_crumbling = true
 				Audio.flat("keep_rumble", -3.0)
-				hud.big("THE KEEPS CRUMBLE", UiTheme.ACCENT)
+				var anyone := false
+				for lv: KeepLocal in locals:
+					anyone = anyone or (local_seat(lv) >= 0 and view.alive(local_seat(lv)))
+				if round_time < KeepSim.CRUMBLE_AT and not anyone:
+					hud.big("THE KEEPS CRUMBLE", UiTheme.ACCENT, 3.0, "everyone's out: fast finish")
+				else:
+					hud.big("THE KEEPS CRUMBLE", UiTheme.ACCENT)
 		KeepSim.Ev.HEART:
 			_kos_seen += 1
 			Audio.flat("keep_heart", -1.0)
@@ -536,8 +545,8 @@ func _process(delta: float) -> void:
 	_shake = maxf(0.0, _shake - delta * 2.5)
 	_rot = lerp_angle(_rot, _rot_target, minf(1.0, delta * 4.0))
 	_place_view()
-	if not _catch_hinted and not _caught_once and phase == KeepServer.Phase.PLAY and locals.size() == 1 and self.round == 1 and round_time > CATCH_HINT_AT:
-		_catch_hinted = true
+	if not _caught_once and phase == KeepServer.Phase.PLAY and locals.size() == 1 and self.round <= 2 and round_time > _hint_at:
+		_hint_at = round_time + CATCH_HINT_EVERY
 		var s := local_seat(locals[0])
 		if s >= 0 and view.alive(s):
 			hud.big_at(s, "HOLD %s TO CATCH" % ("A" if Pad.using_pad else "SPACE"), UiTheme.ACCENT_2, 3.5, 28)

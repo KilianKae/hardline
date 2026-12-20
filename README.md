@@ -1151,8 +1151,13 @@ the round, and a match is best of 3 or 5 rounds. It is reached from Hardline's m
 - **You:** alone at the screen you are "YOU" on the round banner, the podium, the table and
   the feed. Your round win is a gold YOU WIN ROUND n! with a screen flash, rings and a cheer; a
   loss says how close it was ("So close: you were the last keep to fall · Ember had 2 bricks
-  left"). In your first round, if you haven't caught by 0:06, HOLD SPACE TO CATCH shows at your
-  keep. Callouts sit on solid dark plates.
+  left"). In your first two rounds, until you catch a spark, HOLD SPACE TO CATCH shows beside
+  your plate at 0:04 and every 12 s. Callouts never cover the courtyard: the round's news (two
+  at most) sits on solid plates in the left margin, a keep's own news beside its plate.
+- **Out, but still playing:** a person whose keep falls keeps a see-through **ghost ward** on
+  their track. It bounces sparks (no catching) and gets the credit, so you can still break a
+  keep. Once every person is out, the keeps crumble at once, twice as fast (`KeepSim.rush`), so
+  nobody watches bots for long: an idle player out at 0:31 saw the round end at 0:34.
 - **Power-up orb:** its name and effect are written under it ("MEND · 4 bricks back: send a spark
   through it").
 - **Loop:** warm-up (wards already move, friends drop in, the host presses Enter to start), the

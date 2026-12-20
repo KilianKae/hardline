@@ -137,14 +137,12 @@ func _build_left() -> Control:
 		Audio.flat("ui_click", -4.0)
 		_quick_game())
 	col.add_child(_play)
-	# What QUICK GAME plays against, on the button's right edge.
-	var tag := UiTheme.label("vs " + SkillLadder.label("keep"), 15, UiTheme.ACCENT_2)
+	# What QUICK GAME plays against: a line of its own under the button (on
+	# the button it ran into the word GAME).
+	var tag := UiTheme.label("   vs " + SkillLadder.label("keep") + "  ·  win a match to step up", 15, UiTheme.ACCENT_2)
 	tag.add_theme_font_override("font", _heavy)
-	tag.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
-	tag.position.x -= 24
-	tag.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_play.add_child(tag)
+	col.add_child(tag)
 	_nav.home = _play
 	var gap := Control.new()
 	gap.custom_minimum_size.y = 8

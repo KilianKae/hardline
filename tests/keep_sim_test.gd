@@ -24,6 +24,7 @@ func _init() -> void:
 	_geometry()
 	_no_tunnel()
 	_knockout()
+	_ghost_and_rush()
 	_catch_release()
 	_late_catch()
 	_one_way()
@@ -126,6 +127,54 @@ func _knockout() -> void:
 	sim.seats[0].alive = false
 	sim._check_end()
 	_check(sim.over and sim.winner == 2, "last keep standing wins")
+
+## A fallen person's ghost ward bounces a spark and steers it (b.last is
+## theirs) but can't catch; a fallen bot's corner is plain stone. With
+## every person out, `rush` starts the crumble at once.
+func _ghost_and_rush() -> void:
+	var sim := KeepSim.new(21)
+	sim.powerups = false
+	sim.start_round([0, 1, 2, 3])
+	sim.balls.clear()
+	sim.running = true
+	var g := sim.seats[0]
+	g.ghost = true
+	g.alive = false
+	g.bricks = 0
+	g.hold = true
+	var a := sim.ward_angle(0) + sim.ward_half(0) * 0.6
+	var b := KeepSim.Ball.new()
+	b.pos = KeepSim.corner(0) + Vector2.from_angle(a) * 330.0
+	b.vel = -Vector2.from_angle(a) * 500.0
+	b.last = 2
+	sim.balls.append(b)
+	for f in range(40):
+		sim.step(DT)
+	_check(b.last == 0 and b.held_by < 0, "a ghost ward bounces a spark as its own (and can't catch it): last %d held %d" % [b.last, b.held_by])
+	_check(b.pos.distance_to(KeepSim.corner(0)) > KeepSim.WARD_R, "the spark stays out of the fallen corner")
+	# A fallen bot: no ghost, the stone seal bounces it and it stays someone else's.
+	var s3 := sim.seats[3]
+	s3.alive = false
+	s3.bricks = 0
+	sim.balls.clear()
+	var a3 := sim.ward_angle(3)
+	var b3 := KeepSim.Ball.new()
+	b3.pos = KeepSim.corner(3) + Vector2.from_angle(a3) * 330.0
+	b3.vel = -Vector2.from_angle(a3) * 500.0
+	b3.last = 2
+	sim.balls.append(b3)
+	for f in range(40):
+		sim.step(DT)
+	_check(b3.last == 2, "a fallen bot's corner has no ghost ward")
+	# Rush: bricks crumble now, long before CRUMBLE_AT.
+	var before := sim.seats[1].bricks
+	sim.balls.clear()
+	sim.rush = true
+	for f in range(int(2.0 / DT)):
+		sim._multi_done = 99
+		sim.step(DT)
+		sim.balls.clear()
+	_check(sim.time < KeepSim.CRUMBLE_AT and KeepSim._bits(sim.seats[1].bricks) < KeepSim._bits(before), "with everyone out the keeps crumble at once (%d -> %d bricks at %.1fs)" % [KeepSim._bits(before), KeepSim._bits(sim.seats[1].bricks), sim.time])
 
 func _catch_release() -> void:
 	var sim := KeepSim.new(11)

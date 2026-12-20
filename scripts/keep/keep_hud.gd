@@ -71,8 +71,10 @@ func banner(text: String, col: Color, secs := 5.0) -> void:
 ## what it means.
 func big(text: String, col: Color, life := 1.8, sub := "") -> void:
 	_bigs.append([text, col, _t, life, -1, sub])
-	if _bigs.size() > 3:
-		_bigs.pop_front()
+	# Two round callouts at most: the newest replaces the oldest.
+	var round_news := _bigs.filter(func(b: Array) -> bool: return int(b[4]) < 0)
+	if round_news.size() > 2:
+		_bigs.erase(round_news[0])
 
 ## A callout next to a keep (the local player's own news). One per keep: a
 ## new one replaces the last (KEEP FALLEN over BREACH!).
@@ -305,13 +307,13 @@ class HudCanvas extends Control:
 	## A solid dark plate behind a callout whose baseline sits at `at`
 	## (centred on at.x), edged in its colour, so it reads over any spark,
 	## ward or brick (and a sub line under it).
-	func _plate_for(t: String, at: Vector2, size_px: int, heavy: bool, col: Color, a: float, sub := "") -> void:
+	func _plate_for(t: String, at: Vector2, size_px: int, heavy: bool, col: Color, a: float, sub := "", sub_px := 19) -> void:
 		var f: Font = hud._heavy if heavy else hud._bold
 		var w := f.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px).x
 		var h := float(size_px)
 		if sub != "":
-			w = maxf(w, hud._bold.get_string_size(sub, HORIZONTAL_ALIGNMENT_LEFT, -1, 19).x)
-		var r := Rect2(at.x - w * 0.5 - 22.0, at.y - h * 0.95, w + 44.0, h * 1.3 + (32.0 if sub != "" else 0.0))
+			w = maxf(w, hud._bold.get_string_size(sub, HORIZONTAL_ALIGNMENT_LEFT, -1, sub_px).x)
+		var r := Rect2(at.x - w * 0.5 - 16.0, at.y - h * 0.95, w + 32.0, h * 1.3 + (sub_px * 1.9 if sub != "" else 0.0))
 		draw_style_box(UiTheme.box(Color(0.03, 0.035, 0.05, 0.92 * a), Color(col, 0.75 * a), 10, 2, 0), r)
 
 	func _panel(r: Rect2, alpha := 0.74) -> void:
@@ -362,6 +364,8 @@ class HudCanvas extends Control:
 			steps.append([KeepSim.EXTRA_AT, "%s spark" % ["", "", "2nd", "3rd", "4th"][clampi(active + 1, 0, 4)]])
 		steps.append([KeepSim.SHRINK_AT, "wards shrink"])
 		steps.append([KeepSim.CRUMBLE_AT, "keeps crumble"])
+		if k._crumbling:
+			return "sudden death"
 		for s: Array in steps:
 			if t < float(s[0]):
 				return "%s in %d" % [s[1], ceili(float(s[0]) - t)]
@@ -379,11 +383,33 @@ class HudCanvas extends Control:
 		var col: Color = KeepView.ORB_COLORS[kind % KeepView.ORB_COLORS.size()]
 		var at: Vector2 = k.to_screen(orb[1])
 		_text(KeepSim.POWER_NAMES[kind % 2], at + Vector2(-100, 36), 15, col, true, HORIZONTAL_ALIGNMENT_CENTER, 200.0, 5)
-		var what := "a longer ward for %d s" % int(KeepSim.WIDE_TIME) if kind == KeepSim.Power.WIDE else "%d bricks back" % KeepSim.MEND_BRICKS
-		_text(what + ": send a spark through it", at + Vector2(-140, 52), 12, Color(1, 1, 1, 0.75), false, HORIZONTAL_ALIGNMENT_CENTER, 280.0, 4)
+		# Short lines: the label stays clear of the wards around the middle.
+		var what := "longer ward %d s" % int(KeepSim.WIDE_TIME) if kind == KeepSim.Power.WIDE else "%d bricks back" % KeepSim.MEND_BRICKS
+		_text(what, at + Vector2(-100, 52), 12, Color(1, 1, 1, 0.8), false, HORIZONTAL_ALIGNMENT_CENTER, 200.0, 4)
+		_text("hit it with a spark", at + Vector2(-100, 66), 12, Color(1, 1, 1, 0.6), false, HORIZONTAL_ALIGNMENT_CENTER, 200.0, 4)
+
+	## Where a seat's name plate sits: beside its corner, never over the
+	## courtyard.
+	func plate_rect(k: Node, seat: int, sz: Vector2) -> Rect2:
+		var corner: Vector2 = k.to_screen(KeepSim.corner(seat))
+		var out := (corner - sz * 0.5).normalized()
+		var w := 200.0
+		var h := 76.0
+		var pos := corner + out * 26.0
+		if absf(out.x) > 0.6:
+			pos.x += 12.0 * signf(out.x) + (0.0 if out.x > 0 else -w)
+			pos.y -= h * 0.5
+		else:
+			# Top and bottom keeps: clear of the brick rows that run down
+			# the courtyard's edges from the tip.
+			var reach: float = (k.to_screen(KeepSim.corner(seat) + Vector2.from_angle(KeepSim.base_angle(seat)) * float(KeepSim.RINGS[2][1])) - corner).length()
+			pos.x += reach * 0.72 + 18.0
+			pos.y += -h * 0.5
+		pos.x = clampf(pos.x, 8.0, sz.x - w - 8.0)
+		pos.y = clampf(pos.y, 8.0, sz.y - h - 8.0)
+		return Rect2(pos, Vector2(w, h))
 
 	func _draw_plates(k: Node, sz: Vector2) -> void:
-		var center := sz * 0.5
 		for seat in range(KeepSim.SEATS):
 			var id: int = k.seat_ids[seat]
 			if id == 0:
@@ -391,27 +417,13 @@ class HudCanvas extends Control:
 			var info: Dictionary = k.roster.get(id, {})
 			if info.is_empty():
 				continue
-			var corner: Vector2 = k.to_screen(KeepSim.corner(seat))
-			var out := (corner - center).normalized()
 			var col: Color = Player.COLORS[clampi(int(info.color), 0, 7)]
 			var row: Array = k.view.seats[seat] if seat < k.view.seats.size() else [0.0, 0, 0, 1.0, 0.0, 0.0]
 			var alive: bool = int(row[2]) & KeepServer.S_ALIVE != 0 or k.phase == KeepServer.Phase.WARMUP
-			var w := 200.0
-			var h := 76.0
-			# Beside the corner: left or right of it, never over the courtyard.
-			var pos := corner + out * 26.0
-			if absf(out.x) > 0.6:
-				pos.x += 12.0 * signf(out.x) + (0.0 if out.x > 0 else -w)
-				pos.y -= h * 0.5
-			else:
-				# Top and bottom keeps: clear of the brick rows that run down
-				# the courtyard's edges from the tip.
-				var reach: float = (k.to_screen(KeepSim.corner(seat) + Vector2.from_angle(KeepSim.base_angle(seat)) * float(KeepSim.RINGS[2][1])) - corner).length()
-				pos.x += reach * 0.72 + 18.0
-				pos.y += -h * 0.5
-			pos.x = clampf(pos.x, 8.0, sz.x - w - 8.0)
-			pos.y = clampf(pos.y, 8.0, sz.y - h - 8.0)
-			var r := Rect2(pos, Vector2(w, h))
+			var r := plate_rect(k, seat, sz)
+			var pos := r.position
+			var w := r.size.x
+			var h := r.size.y
 			draw_style_box(UiTheme.box(Color(col.darkened(0.75), 0.82 if alive else 0.45), Color(col, 0.9 if alive else 0.3), 8, 2, 0), r)
 			var tag := ""
 			for lv: KeepLocal in k.locals:
@@ -441,7 +453,7 @@ class HudCanvas extends Control:
 			elif breach:
 				_text("BREACH", pos + Vector2(w - 110, 52), 13, KeepView.BREACH, true, HORIZONTAL_ALIGNMENT_RIGHT, 100.0, 4)
 			elif k.phase == KeepServer.Phase.PLAY and float(row[5]) <= 0.0 and k.is_local_seat(seat):
-				_text("CATCH READY", pos + Vector2(w - 110, 52), 11, UiTheme.DASH, false, HORIZONTAL_ALIGNMENT_RIGHT, 100.0, 4)
+				_text("CATCH READY", pos + Vector2(w - 130, 53), 14, UiTheme.DASH, true, HORIZONTAL_ALIGNMENT_RIGHT, 120.0, 4)
 			_draw_bricks(pos + Vector2(12, h - 14), w - 24.0, int(row[1]), alive, col, hud._t - float(hud._hurt_at[seat]), breach)
 
 	## The keep's health: one segment per brick (inner ring first), flashing
@@ -475,7 +487,7 @@ class HudCanvas extends Control:
 		var lines: Array = []
 		var play: bool = k.phase == KeepServer.Phase.PLAY
 		if k.locals.size() == 1 and play and k.locals[0].seat >= 0 and not k.view.alive(k.locals[0].seat):
-			_text("YOUR KEEP FELL  ·  watching till the round ends: the next one starts fresh", Vector2(18, sz.y - 22.0), 15, Color(KeepView.BREACH, 0.9), false, HORIZONTAL_ALIGNMENT_LEFT, -1, 4)
+			_text("YOUR KEEP FELL  ·  your ghost ward still bounces sparks", Vector2(18, sz.y - 22.0), 15, Color(KeepView.BREACH, 0.9), false, HORIZONTAL_ALIGNMENT_LEFT, -1, 4)
 			return
 		if k.locals.size() == 1:
 			var pad := Pad.using_pad
@@ -484,35 +496,72 @@ class HudCanvas extends Control:
 		else:
 			for lv: KeepLocal in k.locals:
 				var out: bool = play and lv.seat >= 0 and not k.view.alive(lv.seat)
-				lines.append("P%d  %s" % [lv.slot + 1, "OUT: watching till the round ends" if out else KeepLocal.device_help(lv.device)])
+				lines.append("P%d  %s" % [lv.slot + 1, "OUT: your ghost ward still bounces sparks" if out else KeepLocal.device_help(lv.device)])
 		var y := sz.y - 22.0 - (lines.size() - 1) * 20.0
 		for l: String in lines:
 			_text(l, Vector2(18, y), 13, Color(1, 1, 1, 0.55), false, HORIZONTAL_ALIGNMENT_LEFT, -1, 4)
 			y += 20.0
 
+	## Callouts never cover the courtyard: the round's news stacks in the
+	## left margin under the clock (two at most, newest on top), a keep's
+	## own news sits beside its name plate.
 	func _draw_bigs(k: Node, sz: Vector2) -> void:
-		var stack := 0
-		for b: Array in hud._bigs:
+		var stack := 0.0
+		var margin := _margin_width(k, sz)
+		var list: Array = hud._bigs.duplicate()
+		list.reverse()
+		for b: Array in list:
 			var age: float = hud._t - float(b[2])
 			var life := float(b[3])
 			var a := clampf((life - age) / 0.4, 0.0, 1.0)
-			var pop := 1.0 + 0.4 * maxf(0.0, 1.0 - age / 0.18)
+			var pop := 1.0 + 0.12 * maxf(0.0, 1.0 - age / 0.18)
 			var seat := int(b[4])
 			var col: Color = b[1]
 			if seat >= 0:
-				var at: Vector2 = k.to_screen(KeepSim.heart_pos(seat)).lerp(sz * 0.5, 0.35)
-				var px: int = int(b[6]) if b.size() > 6 else 30
-				_plate_for(str(b[0]), at, int(px * pop), true, col, a)
-				_text(str(b[0]), at + Vector2(-300, 0), int(px * pop), Color(col, a), true, HORIZONTAL_ALIGNMENT_CENTER, 600.0, 8)
+				var pr := plate_rect(k, seat, sz)
+				var px: int = mini(int(b[6]) if b.size() > 6 else 30, 22)
+				var size_px := int(px * pop)
+				var tw: float = hud._heavy.get_string_size(str(b[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, size_px).x
+				# Clear of the courtyard: right of a top or bottom keep's plate
+				# (those sit beside the diamond's tips), under a side plate.
+				var x := 0.0
+				var y := 0.0
+				if absf(pr.get_center().x - sz.x * 0.5) < sz.x * 0.3:
+					x = pr.end.x + 16.0
+					y = pr.get_center().y + size_px * 0.35
+				else:
+					var right_side := pr.get_center().x > sz.x * 0.5
+					x = pr.position.x if right_side else pr.end.x - tw
+					y = pr.end.y + 18.0 + size_px
+				x = clampf(x, 28.0, sz.x - tw - 28.0)
+				_plate_for(str(b[0]), Vector2(x + tw * 0.5, y), size_px, true, col, a)
+				_text(str(b[0]), Vector2(x, y), size_px, Color(col, a), true, HORIZONTAL_ALIGNMENT_LEFT, -1, 8)
 			else:
-				var y := sz.y * 0.34 + stack * 54.0
 				var sub := str(b[5]) if b.size() > 5 else ""
-				_plate_for(str(b[0]), Vector2(sz.x * 0.5, y), int(44 * pop), true, col, a, sub)
-				_text(str(b[0]), Vector2(0, y), int(44 * pop), Color(col, a), true, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 10)
-				stack += 1
+				# Both lines shrink to fit the margin (plate padding included).
+				var room := margin - 40.0
+				var size_px := 30
+				while size_px > 18 and hud._heavy.get_string_size(str(b[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, int(size_px * 1.12)).x > room:
+					size_px -= 2
+				var sub_px := 15
+				while sub != "" and sub_px > 10 and hud._bold.get_string_size(sub, HORIZONTAL_ALIGNMENT_LEFT, -1, sub_px).x > room:
+					sub_px -= 1
+				var y := 186.0 + stack
+				var cx := 18.0 + margin * 0.5
+				_plate_for(str(b[0]), Vector2(cx, y), int(size_px * pop), true, col, a, sub, sub_px)
+				_text(str(b[0]), Vector2(cx - 300.0, y), int(size_px * pop), Color(col, a), true, HORIZONTAL_ALIGNMENT_CENTER, 600.0, 8)
+				stack += size_px * 1.3 + 22.0
 				if sub != "":
-					_text(sub, Vector2(0, y + 32.0), 19, Color(1, 1, 1, a), false, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 6)
-					stack += 1
+					_text(sub, Vector2(cx - 300.0, y + sub_px * 1.7), sub_px, Color(1, 1, 1, a), false, HORIZONTAL_ALIGNMENT_CENTER, 600.0, 4)
+					stack += sub_px * 1.6
+
+	## The free strip left of the courtyard (from the screen edge to the
+	## diamond's left tip, less a gap).
+	func _margin_width(k: Node, sz: Vector2) -> float:
+		var left := sz.x
+		for seat in range(KeepSim.SEATS):
+			left = minf(left, k.to_screen(KeepSim.corner(seat)).x)
+		return clampf(left - 36.0, 220.0, 520.0)
 
 	func _draw_warmup(k: Node, sz: Vector2) -> void:
 		var r := Rect2(sz.x * 0.5 - 220, sz.y * 0.5 - 92, 440, 184)
@@ -582,8 +631,16 @@ class HudCanvas extends Control:
 			for i in range(rows.size()):
 				if me != 0 and int(rows[i][0]) == me:
 					var off: int = int(champ[4]) - int(rows[i][4])
-					line = "You came %s  ·  %s  ·  next match in %d" % [["1st", "2nd", "3rd", "4th"][clampi(i, 0, 3)],
-						("one round off the win" if off == 1 else "%d rounds off the win" % off), ceili(k.phase_left)]
+					var how := ""
+					if k.need > 1 and off == 1:
+						how = "one round off the win"
+					elif int(rows[i][5]) > 0:
+						how = "you broke %d keep%s" % [int(rows[i][5]), "" if int(rows[i][5]) == 1 else "s"]
+						if int(rows[i][6]) > 0:
+							how += " and %d brick%s" % [int(rows[i][6]), "" if int(rows[i][6]) == 1 else "s"]
+					else:
+						how = "you smashed %d brick%s" % [int(rows[i][6]), "" if int(rows[i][6]) == 1 else "s"]
+					line = "You came %s of %d  ·  %s  ·  next match in %d" % [["1st", "2nd", "3rd", "4th"][clampi(i, 0, 3)], rows.size(), how, ceili(k.phase_left)]
 			_text(line, Vector2(0, 132), 18, Color(UiTheme.TEXT, a), false, HORIZONTAL_ALIGNMENT_CENTER, sz.x)
 		# Podium: 2nd, 1st, 3rd.
 		var order := [1, 0, 2]

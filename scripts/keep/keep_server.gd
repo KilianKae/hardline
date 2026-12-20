@@ -34,6 +34,8 @@ const S_ACTIVE := 1
 const S_ALIVE := 2
 const S_HOLD := 4
 const S_WIDE := 8
+## A fallen keep whose player's ghost ward still plays.
+const S_GHOST := 16
 const LAYOUTS := {2: [0, 2], 3: [0, 1, 2], 4: [0, 1, 2, 3]}
 const BOT_NAMES := ["Flint", "Moss", "Cobble", "Slate", "Basalt", "Quartz", "Ember", "Gravel", "Shale", "Onyx", "Tuff", "Marble"]
 ## Slack on a reported ward move (network jitter), radians.
@@ -119,6 +121,17 @@ func add_local(id: int, pname: String, guest_names := PackedStringArray()) -> Ar
 	_seat_warmup()
 	_send_setup()
 	return ids
+
+## Someone played this round and every person's keep has fallen (bots
+## still fighting).
+func _people_out() -> bool:
+	var any := false
+	for s: KeepSim.Seat in sim.seats:
+		if s.ghost and s.active:
+			any = true
+			if s.alive:
+				return false
+	return any and sim.alive_count() >= 2
 
 func humans() -> int:
 	var n := 0
@@ -280,6 +293,7 @@ func _take_seat(rec: Rec, seat: int) -> void:
 	rec.seat = seat
 	seat_ids[seat] = rec.id
 	sim.seats[seat].remote = not rec.bot and not rec.local
+	sim.seats[seat].ghost = not rec.bot
 	sim.seats[seat].grace = _grace_of(rec) if sim.seats[seat].remote else 0.0
 	sim.seats[seat].move = 0.0
 	sim.seats[seat].hold = false
@@ -415,6 +429,9 @@ func tick(dt: float) -> void:
 				sim.running = true
 				_send_flow()
 		Phase.PLAY:
+			if not sim.rush and not sim.over and _people_out():
+				sim.rush = true
+				print("[keep-host] every person is out at %.1fs: the keeps crumble" % sim.time)
 			if sim.over:
 				_round_over()
 		Phase.ROUND_OVER:
@@ -477,6 +494,9 @@ func _start_round() -> void:
 	sim.powerups = powerups
 	sim.first_at = _solo_seat() if quick else -1
 	sim.start_round(active)
+	for i: int in active:
+		var rec: Rec = players.get(seat_ids[i])
+		sim.seats[i].ghost = rec != null and not rec.bot
 	sim.running = false
 	for seat: int in ai:
 		ai[seat] = KeepBot.new(seat, bot_skill(), _rng.randi())
@@ -583,6 +603,8 @@ func view_rows() -> Array:
 			f |= S_HOLD
 		if s.wide > 0.0:
 			f |= S_WIDE
+		if s.ghost and s.active and not s.alive:
+			f |= S_GHOST
 		seats.append([s.off, s.bricks, f, sim.ward_mul(s.index), s.aim, s.catch_cd])
 	var balls: Array = []
 	for b: KeepSim.Ball in sim.balls:

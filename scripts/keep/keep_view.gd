@@ -231,6 +231,8 @@ func _draw_keep(i: int) -> void:
 	var col := color_of(i)
 	if not active or not alive:
 		_draw_sealed(i, active)
+		if active and flags & KeepServer.S_GHOST != 0:
+			_draw_ghost_ward(i, row, col)
 		return
 	# A soft glow of the owner's colour in the corner.
 	for k in range(5):
@@ -292,6 +294,19 @@ func _draw_heart(i: int, col: Color, breached := false) -> void:
 	pts.append(pts[0])
 	draw_polyline(pts, Color.WHITE, 2.0, true)
 	draw_circle(h + Vector2(-8, -8).rotated(spin * 0.2), 5.0, Color(1, 1, 1, 0.65))
+
+## A fallen player's ghost ward: see-through, with a pulsing outline. It
+## still bounces sparks (it can't catch).
+func _draw_ghost_ward(i: int, row: Array, col: Color) -> void:
+	var c := KeepSim.corner(i)
+	var a := KeepSim.mid_angle(i) + float(row[0])
+	var half := KeepSim.WARD_LEN * float(row[3]) * 0.5 / KeepSim.WARD_R
+	var r0 := KeepSim.WARD_R - KeepSim.WARD_T * 0.5
+	var r1 := KeepSim.WARD_R + KeepSim.WARD_T * 0.5
+	var pulse := 0.5 + 0.5 * sin(_t * 4.0)
+	_sector(c, r0 - 6.0, r1 + 6.0, a - half - 0.02, a + half + 0.02, Color(col, 0.1 + 0.08 * pulse))
+	_sector(c, r0, r1, a - half, a + half, Color(col.lightened(0.3), 0.38))
+	_sector_outline(c, r0, r1, a - half, a + half, Color(col.lightened(0.5), 0.6 + 0.3 * pulse), 2.0)
 
 func _draw_ward(i: int, row: Array, col: Color) -> void:
 	var c := KeepSim.corner(i)
