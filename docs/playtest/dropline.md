@@ -1,5 +1,95 @@
 # Dropline playtest log
 
+## Audit 2 (2026-12-20): tension, name tags, the start pad
+
+Audit 2 of main (`docs/playtest/audit2/dropline.md`, main 5bad114) found the races low on
+tension: courses took 18-21 s and nobody fell in three of them. It also found that name tags
+still mushed together in the pack, the place label had no backing, and the start pad was
+chequered like the finish.
+
+### Longer courses with risk lines (CourseGen version 2, ids `g2.<seed>`)
+
+- Courses are **215-275 m** (were 140-195), with 4-5 hazards (were 3-4). On 100 seeds the
+  median is 232 m and the first bot home takes a median of 27.8 s (23.2-35.2), against 18-21 s
+  before.
+- Every course has one or two **risk lines**:
+  - A **shortcut** (`MarbleCourse.corner_cut`): a corner with a plank 2.4-2.8 m wide, no
+    rails, straight across the void inside it. It runs from 10-13 m before the corner to the
+    same distance after it, and saves about 8 m.
+  - A **gap shortcut**: the same plank, 3.0-3.4 m wide, with a 1.25-1.5 m gap halfway. The
+    track after the corner (and the plank beyond the gap) is 0.3-0.45 m lower, so a marble
+    lands on a lip and doesn't hit the far plank's end face.
+  - Going round is an ordinary corner, and the centre line (bots, respawns) goes round.
+- **What didn't work first.** A forked lane (a wide safe lane with posts beside a narrow fast
+  one) had casual players falling 30-60 times a run:
+  - The path's jog onto the safe lane overshot.
+  - Two-post rows bounced marbles into the void.
+  - A respawn just before the fork restarted them into it.
+  - The corner shortcut has none of these problems.
+  - Two smaller bugs were found and fixed along the way:
+    - A 0.85 m gap wedged a 1 m marble for good (gaps now 1.25 m or more).
+    - The player models were sharing the bots' "take a shortcut" dice (models now keep to
+      their line: `MarbleBot.risk = 0`).
+- **Bots** take a shortcut by skill: easy never, normal 30%, hard 55%. After a fall they go
+  round for the rest of that course. On a plank they don't brake for the corner they are
+  cutting.
+
+### Measured (`tests/marble_playtest.gd`, 2 Godot processes at most)
+
+The safe line (going round), on 100 seeds, 2 runs per model, plus a field of 8 normal bots:
+
+| model | falls/run | courses over 1 fall/run | DNF |
+| --- | --- | --- | --- |
+| casual-tap (keyboard taps) | 0.03 | 0 | 0 |
+| casual-stick | 0.04 | 0 | 0 |
+| kid-mash | 0.71 | 16 | 0 |
+
+- **Bot fields: 100 of 100 had all 8 finish.** 16 of 100 fields had at least one fall (mostly
+  a bot on a gap shortcut), 0.20 falls a field.
+
+Always taking every shortcut (`--fast-lanes`), on 16 seeds, 2 runs:
+
+| model | falls/run on shortcuts |
+| --- | --- |
+| good-stick | 0.00 |
+| casual-tap | about 2.5 (worst course 19, 1 DNF in 16) |
+| kid-mash | about 21 (DNF on 13 of 16) |
+
+- So the shortcut rewards a steady hand and punishes a masher.
+- **Fields of bots that always cut** (`--bot-risk=1`, against `--bot-risk=0`) on 32 fields:
+  - The first finisher is **1.8 s faster** on average, and faster on every field (by 0.5 to
+    4.6 s).
+  - There are 0.25 falls a field (against 0.09), and all 8 finish on all 32.
+  - Before a fix found in review, a bot left the plank about 3.7 m before its end and rolled
+    off the side. It judged the plank's end from the centre line, not from where it was.
+- `tests/marble_test.gd`:
+  - 200 seeds build in the length band, with a checkpoint before every shortcut.
+  - Seeds 0-5 race 8 normal bots home.
+  - The golden seed 4242 is pinned again for version 2.
+- **LAN**: host and client over `--net-sim=120,20,2` on g2.900-902. The geometry matched on all
+  three courses, with 0 errors.
+
+### HUD and look
+
+- **Name tags** now draw over every marble (`render_priority`). Other balls in the pack had
+  cut the names in half: that was most of the mush. The overlap test is also a bit roomier. A
+  start grid now shows two or three whole names, not eight broken ones.
+- **The place** ("3RD / OF 8") sits on a panel like the course box opposite. The panel is sized
+  for "8TH", so it doesn't jitter.
+- **The start pad** is striped in the theme's gate colour and cream. Only the finish is
+  chequered.
+
+### Not done
+
+- The menu panel running off a 1600x900 window in the classic-course list, and decorative
+  marbles behind the menu labels (low priority in the audit).
+
+### Still needs a human hand-test
+
+- Whether a shortcut feels worth it for a real player (about 1 s each at full tilt), and whether
+  a casual player sees the plank as a choice and not as the track.
+- Whether 25-35 s courses feel long enough, or now too long, for a 4-course match.
+
 ## Round 3 (2026-12-20): newcomer defaults, leftovers, robustness
 
 ### Adaptive quick play (SkillLadder)

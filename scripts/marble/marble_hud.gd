@@ -187,6 +187,11 @@ class Pane extends Control:
 		if me_in and lv.place > 0:
 			var place_text := MarbleHud.ordinal(lv.place).to_upper()
 			var w := font.get_string_size(place_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 54).x
+			# On a panel like the course box opposite (audit 2: the bare
+			# place read poorly over sky and track). Sized for "8TH" so it
+			# doesn't jitter as the place changes.
+			var bw := maxf(w, font.get_string_size("8TH", HORIZONTAL_ALIGNMENT_LEFT, -1, 54).x) + 34.0
+			draw_style_box(UiTheme.box(UiTheme.HUD_PANEL, UiTheme.HUD_EDGE, 10, 1), Rect2(sz.x - 18 - bw, 16, bw, 96))
 			draw_string_outline(font, Vector2(sz.x - 34 - w, 70), place_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 54, 8, Color(0, 0, 0, 0.6))
 			draw_string(font, Vector2(sz.x - 34 - w, 70), place_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 54, UiTheme.ACCENT_2 if lv.place == 1 else UiTheme.TEXT)
 			var of := "OF %d" % int(r.call("racer_count"))

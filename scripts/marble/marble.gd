@@ -879,8 +879,8 @@ func _declutter_tags(shown: Dictionary) -> void:
 			continue
 		var p := cam.unproject_position(at)
 		# With a gap round it: tags that just touch read as one word.
-		var w := letter * (b.pname.length() + 1.5)
-		var r := Rect2(p.x - w * 0.5, p.y - line * 0.7, w, line * 1.4)
+		var w := letter * (b.pname.length() + 2.5)
+		var r := Rect2(p.x - w * 0.5, p.y - line * 0.8, w, line * 1.6)
 		# A tag that's already hidden waits until it's clear by a margin, so
 		# a shuffling pack doesn't blink its names on and off.
 		var test := r.grow_individual(w * 0.25, line * 0.3, w * 0.25, line * 0.3) if b.crowded else r

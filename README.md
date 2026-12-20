@@ -1200,21 +1200,26 @@ time.
 - **Rolling:** you push your marble with the stick or keys, and it keeps its momentum like a
   heavy ball on a trackball. Pushing against the roll brakes. In the air you only steer a little.
   "Up" is always up the screen: the camera's yaw never turns.
-- **Courses:** short tilted tracks high above the ground, with ramps, banked chutes, funnels,
-  narrow planks, drops and jumps over gaps. None of the edges have rails. By default every race
+- **Courses:** tilted tracks high above the ground (a fresh one is 215-275 m, about 25-35 s),
+  with ramps, banked chutes, funnels, narrow planks, drops and jumps over gaps. None of the edges have rails. By default every race
   is a **fresh course** from a seeded generator (`scripts/marble/course_gen.gd`). It picks one of
   six themes, each with its own palette, names and favourite hazards: meadow terraces (gentle,
   narrows and staircases), copper machinery (sweepers, post forests), glacier ice (ice sheets and
   jumps), dusk spires (planks), canyon (jumps and staircases) and lagoon boardwalks (planks and
-  posts). A course gets 3 or 4 hazards between easy ramps, chutes and corners, and the countdown
-  names them ("Two planks, a sweeper and an ice sheet."). There is a checkpoint arch on a wide
-  flat just before every hazard. Hazard sizes are capped by measurement with the human models
+  posts). A course gets 4 or 5 hazards between easy ramps, chutes and corners, and the countdown
+  names them ("Two planks, a sweeper and a shortcut."). There is a checkpoint arch on a wide
+  flat just before every hazard. One or two of them are **risk lines**: a corner with a
+  **shortcut** plank straight across the void inside it (no rails, about 8 m shorter than going
+  round), or a **gap shortcut**, whose plank has a 1.25-1.5 m gap halfway and a lower lip beyond
+  (at speed you clear it, slow you drop in). Going round is an ordinary corner, as safe as any,
+  so taking the plank is always your choice. Bots take them too, sometimes (hard bots more
+  often), and now and then one drops off. Hazard sizes are capped by measurement with the human models
   (see [docs/playtest/dropline.md](docs/playtest/dropline.md)): planks 2.8-3.2 m wide and at most
   7-8.5 m long, sweeper arms that stop 1.5 m short of the edges, post forests with lanes of
   1.4 m or more. The four hand-made **classic** courses stay as a menu pick (**Tracks: Classic
   four**). Meadow Steps is the easy warm-up. Copper Works has spinning sweeper arms and a forest
   of posts. On Glacier Run's ice, pushing barely steers. Dusk Spires has planks over the void, a
-  sweeper and ice at the end. Every course ends at a chequered finish.
+  sweeper and ice at the end. Every course starts on a striped pad and ends at a chequered finish.
 - **Falling:** roll off an edge and you respawn at your last checkpoint about a second later. You
   blink for a moment after a respawn and can't be knocked.
 - **Knocks:** marbles collide with real momentum transfer, so a fast marble sends a slow one
@@ -1249,7 +1254,7 @@ correction into the drawing. Other marbles are dead-reckoned to the present mome
 predicted marble knocks one of them, the client kicks it right away (and sparks the knock) until a
 snapshot that includes the knock arrives, so a rival you hit flies at once. Couch guests
 are host-owned ids, like Skidline's. Messages 140-158 are in `scripts/net/proto.gd` (PROTOCOL 16).
-A fresh course travels as its id (`g1.48213`: generator version 1, seed 48213) in MB_SETUP's
+A fresh course travels as its id (`g2.48213`: generator version 2, seed 48213) in MB_SETUP's
 dictionary, which also carries `gen` (the version) and `geo`, the host's geometry hash. The client
 builds the course from the id and logs `[marble] course ... geometry <hash>, host <hash>:
 match`. A mismatch (a different generator build) puts a warning in the feed. The message layout
@@ -1266,6 +1271,7 @@ Tests (keep to ports 24880-24889):
 $GODOT --headless --path . -s res://tests/marble_test.gd                     # courses, physics, knocks, prediction, bot races; exit 1 on failure
 $GODOT --headless --path . -s res://tests/marble_playtest.gd                 # human-model playtest: falls per piece, times, bot-field stalls (-- --course=dusk --runs=20)
 $GODOT --headless --path . -s res://tests/marble_playtest.gd -- --gen=0..199 --runs=3 --csv=test-output/gen.csv   # generated courses: falls per feature, targets met
+$GODOT --headless --path . -s res://tests/marble_playtest.gd -- --gen=0..15 --fast-lanes  # the models take every shortcut plank (its risk); --bot-risk=0|1 sets the bot fields' choice
 $GODOT --headless --path . -s res://tests/marble_playtest.gd -- --plank-sweep  # plank length x width x approach: falls per model (sets CourseGen's plank caps)
 $GODOT --headless --path . -- --marble --host --bot --marble-bots=7 --port=24880 --quit-after=60
 $GODOT --headless --path . -- --marble --host --bot --marble-bots=5 --port=24881 --quit-after=60 &
@@ -1275,7 +1281,7 @@ $GODOT --path . --resolution 1600x900 -- --marble --host --bot --couch=keys_a,ke
 $GODOT --path . --resolution 1600x900 -- --marble --menu-page=home|join|couch|marble|howto --screenshot=test-output/mbm.png --screenshot-times=3
 ```
 
-Marble switches: `--marble` (open Dropline), `--course=meadow|copper|glacier|dusk|g1.<seed>`
+Marble switches: `--marble` (open Dropline), `--course=meadow|copper|glacier|dusk|g2.<seed>`
 (the first course; a classic name means a classic match), `--marble-tracks=fresh|classic`,
 `--marble-seed=<n>` (the match's first generated seed), `--marble-courses=3|4`, `--marble-bots=<-1..7>` (-1 fills every seat; automated runs have
 none unless asked), `--marble-skill=adapt|0|1|2` (automated runs otherwise use `--bot-skill`),
