@@ -55,6 +55,8 @@ var target := -1
 ## `target_seat` that lands NEAR_MISS units short, so the first thing a
 ## newcomer sees is a shell landing next to them (no damage, a big jolt).
 var opener := false
+## The opener's second choice: just past the target (a peak can hide the near side).
+var _goal2 := Vector2.INF
 const NEAR_MISS := 58.0
 
 func _init(p_seat: int, p_skill: int, seed_v := 0) -> void:
@@ -90,10 +92,11 @@ func begin(sim: ArcSim) -> void:
 		return
 	_goal = _target.center()
 	var right := _target.x > _me.x
+	_goal2 = Vector2.INF
 	if opener:
-		var gx := _target.x + (-NEAR_MISS if right else NEAR_MISS)
-		_goal = Vector2(gx, _sim.surface(gx))
-	for a in range(12, 87, 3):
+		_goal = _near_spot(-1.0 if right else 1.0)
+		_goal2 = _near_spot(1.0 if right else -1.0)
+	for a in range(12, 88 if opener else 87, 3):
 		var ang := float(a) if right else 180.0 - a
 		for pw in range(18, 101, 4):
 			_cands.append([ang, float(pw)])
@@ -115,6 +118,8 @@ func _pick_target() -> ArcSim.Cannon:
 
 ## Where this aim lands (distance to the goal; a hit on yourself is the worst).
 func _score(ang: float, pw: float) -> float:
+	if opener:
+		return _score_opener(ang, pw)
 	var p := ArcSim.Proj.new()
 	p.p0 = _me.muzzle(ang)
 	p.v0 = ArcSim.launch_velocity(ang, pw)
@@ -131,10 +136,43 @@ func _score(ang: float, pw: float) -> float:
 			return 0.0 if int(h.seat) == _target.seat else 25.0
 		ArcSim.Hit.TERRAIN:
 			var d := at.distance_to(_goal)
+			if _goal2 != Vector2.INF:
+				d = minf(d, at.distance_to(_goal2) + 6.0)
 			if at.distance_to(_me.center()) < 60.0:
 				d += 2000.0
 			return d
 	return 5000.0
+
+## The first ground point to one side (`dir`) that is NEAR_MISS from the
+## target in a straight line: on a steep slope that is closer sideways.
+func _near_spot(dir: float) -> Vector2:
+	var c := _target.center()
+	var p := Vector2(c.x + dir * NEAR_MISS, _sim.surface(c.x + dir * NEAR_MISS))
+	for k in range(4, 160, 4):
+		var x := clampf(c.x + dir * k, 4.0, _sim.width - 4.0)
+		p = Vector2(x, _sim.surface(x))
+		if p.distance_to(c) >= NEAR_MISS:
+			break
+	return p
+
+## The opener, judged by really firing it on a copy (one shot a match, so
+## the cost is fine): the blast nearest either near-miss spot, no damage.
+func _score_opener(ang: float, pw: float) -> float:
+	var s := _sim.clone()
+	var rec := s.fire(seat, ang, pw, ArcSim.Shell.STANDARD)
+	if rec.is_empty():
+		return 9999.0
+	if int(rec.self) > 0:
+		return 9999.0
+	var d := 5000.0
+	for e: Array in rec.events:
+		if int(e[1]) == ArcSim.Ev.BOOM:
+			var at: Vector2 = e[4]
+			d = minf(at.distance_to(_goal), at.distance_to(_goal2) + 6.0)
+			break
+	if int(rec.dealt) > 0:
+		d += 400.0
+	return d
 
 ## Called every frame of the bot's turn; `ready` turns true with the shot.
 func think(dt: float) -> void:

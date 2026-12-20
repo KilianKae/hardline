@@ -2183,8 +2183,10 @@ PARTY**).
   (Enter starts it at once on the host).
 - **Quick play** (PLAY) starts against EASY bots and follows the shared `SkillLadder`: win a
   match and the next quick game steps up a level, lose two in a row and it steps down. The button
-  shows the level. Custom games keep the skill you pick. A quick game opens with a bot's shot, so
-  the first blast comes about 8 s after PLAY.
+  shows the level. Custom games keep the skill you pick. Alone against bots, a match opens with a
+  bot's deliberate near miss on you (CLOSE ONE!), so the first blast lands next to you 6-9 s after
+  PLAY. Your own cannon is called YOU everywhere (pass-the-pad keeps the names), and the first
+  terrain theme is random per launch.
 - **Bots** fill seats (0-7, three skills). Each one searches angle and power on a copy of the sim,
   wind, terrain and all. It then tries every shell it has left, scored over a near miss either
   side, and keeps the one that does the most harm to rivals and the least to itself. Easy bots
@@ -2234,7 +2236,8 @@ for one of its pages), `--arc-bots=<0..7>` (automated runs default to 1),
 `--arc-skill=<0..2>`, `--arc-wins=<1..5>`, `--arc-timer=<8..60>` (seconds per turn),
 `--arc-hotseat=<1..8>` (players passing this pad), `--arc-warmup=<sec>`, `--arc-seed=<n>` (first
 round's terrain), `--arc-flood=<n>` (turns per cannon before the flood),
-`--arc-force-shell=<0..3>` (bots use only that special when they can),
+`--arc-force-shell=<0..3>` (bots use only that special when they can), `--arc-style=<0..3>`
+(every round on one theme: Ochre Downs, Red Mesa, Frost Valley, Twin Peaks), `--arc-no-opener`,
 `--arc-boomshots=<path>` (saves frames 0.05, 0.25 and 0.6 s after every blast and at round end
 and results, for tuning impacts). Combine them with `--host`, `--join`, `--bot`, `--port`,
 `--name`, `--net-sim` and `--screenshot` as for Hardline. `--quit-after` prints `[arc-summary]`

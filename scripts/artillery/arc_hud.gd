@@ -58,6 +58,9 @@ func banner(text: String, col: Color, secs := 5.0) -> void:
 	_banner_col = col
 	_banner_until = _t + secs
 
+func drop_big(prefix: String) -> void:
+	_bigs = _bigs.filter(func(b: Array) -> bool: return not str(b[0]).begins_with(prefix))
+
 func big(text: String, col: Color, life := 1.3) -> void:
 	_bigs.append([text, col, _t, life])
 	if _bigs.size() > 2:
@@ -509,20 +512,24 @@ class Canvas extends Control:
 		if won:
 			_confetti(sz, age)
 			var pop := 1.0 + maxf(0.0, 0.3 - age) * 1.2
-			_text("YOU WIN THE MATCH!", Vector2(0, 96), int(58 * pop), ArcHud.GOLD, true, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 12)
+			_text("YOU WIN THE MATCH!", Vector2(0, 84), int(58 * pop), ArcHud.GOLD, true, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 12)
 			_text("1ST  ·  %d round%s  ·  %d knockout%s" % [int(champ[4]), "" if int(champ[4]) == 1 else "s", int(champ[5]), "" if int(champ[5]) == 1 else "s"],
-				Vector2(0, 134), 20, UiTheme.TEXT, false, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 5)
+				Vector2(0, 118), 20, UiTheme.TEXT, false, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 5)
 		else:
-			_text("%s WINS THE MATCH" % g.name_of(int(champ[0])).to_upper(), Vector2(0, 92), 44, cc.lightened(0.15), true, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 10)
+			_text("%s WINS THE MATCH" % g.name_of(int(champ[0])).to_upper(), Vector2(0, 80), 44, cc.lightened(0.15), true, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 10)
 			for i in range(1, rows.size()):
 				if g.is_you(int(rows[i][0])):
 					var mine := int(rows[i][4])
 					var short := int(g.need) - mine
 					var place: String = ["", "2ND", "3RD"][i] if i < 3 else "%dTH" % (i + 1)
-					var how := "one round short: so close!" if short == 1 else "%d round%s of %d" % [mine, "" if mine == 1 else "s", int(g.need)]
-					_text("YOU CAME %s  ·  %s" % [place, how], Vector2(0, 128), 20, UiTheme.TEXT, false, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 5)
+					var how := ""
+					if short == 1 and int(g.need) > 1:
+						how = "  ·  one round short: so close!"
+					elif mine > 0:
+						how = "  ·  %d of %d rounds" % [mine, int(g.need)]
+					_text("YOU CAME %s%s" % [place, how], Vector2(0, 112), 20, UiTheme.TEXT, false, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 5)
 		# Podium blocks: 2nd, 1st, 3rd.
-		var base := sz.y * 0.58
+		var base := sz.y * 0.62
 		var order := [1, 0, 2]
 		var heights := [150.0, 210.0, 110.0]
 		for k in range(3):

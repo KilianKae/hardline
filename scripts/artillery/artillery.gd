@@ -850,6 +850,10 @@ func _play_event(e: Array, quiet := false) -> void:
 			var c := view.sim.cannon(seat)
 			if c != null:
 				c.hp = maxi(0, c.hp - dmg)
+			if is_local_seat(seat) and dmg > 0:
+				# Hurt after all (a bomblet, a fall): no "close one".
+				_close_shown = true
+				hud.drop_big("CLOSE ONE")
 			if not quiet and c != null:
 				var at := Vector2(c.x, view.cannon_y(seat, _shot_t) - 30.0)
 				hud.pop_damage(seat, at, dmg, float(e[6]) > 0.5)

@@ -196,5 +196,43 @@ so). The pause menu's leave button reads BACK TO THE PARTY / LEAVE THE PARTY.
 - **The LAST SHOT label** moves below the cross when the cross is on a cannon (the audit's X over
   "Drake").
 
-Not done yet: screenshots of the round-over and results callouts, the four themes checked against
-their names (brightest and darkest), and re-runs of the balance, human, party and proto tests.
+### Round 4, part 2
+
+- **An opener a peak can't block:** the bot now has two near-miss spots, one on each side of you.
+  Each is the first ground point that is NEAR_MISS (58) from your cannon in a straight line, which
+  is closer sideways on a steep slope. It judges each candidate by really firing it on a copy of
+  the field, and it searches steeper lobs (up to 87°). Over 16 seeds across all four themes, with
+  2 and 4 cannons: before, 61-139 units with 6 over 100. After, 47-77, all outside the 42-unit
+  blast, and CLOSE ONE! fired every time. Seed 21 on Twin Peaks went from 127 (a peak in the way)
+  to 69.
+- **CLOSE ONE! never shows with a hit on you:** a shot that also hurts you (a bomblet, a fall)
+  drops it. One cluster shot had shown DIRECT HIT! and CLOSE ONE! together.
+- **Results text:** "one round short: so close!" only when the match needs more than one round
+  (in a first-to-1 match everyone was "one round short"). The title moved up and the podium down,
+  so the "YOU CAME 3RD" line no longer runs into the winner's name.
+- **Twin Peaks looks like its name:** its rolling ground is at 45%, so both peaks stand out (before,
+  one peak often swamped the other). Balance: 240 maps, 0 rerolls (was 5), 0 unfair.
+
+**Screenshots checked** (1600x900):
+- Round over, both ways: "SAKER TAKES THE ROUND · Saker held on with 100 HP" over the Red Mesa
+  flood. "YOU TAKE THE ROUND! · Still standing with 77 HP" on Frost Valley, the darkest theme.
+  "MORTIMER TAKES THE ROUND · only 20 HP: so close!" on Ochre Downs, the brightest.
+- Results: "YOU WIN THE MATCH! · 1ST · 1 round · 1 knockout" with confetti on Frost Valley, and
+  "MORTIMER WINS THE MATCH · YOU CAME 2ND".
+- The ROUND 1 plate on all four themes. The CLOSE ONE! and DIRECT HIT! plates on the brightest and
+  darkest themes. The feed ("YOU knocked out Drake") on its plate.
+- The camera: 30 frames of a 4-cannon match on Red Mesa, 1.5 s apart, through 10 bot shots. Your
+  tank is in frame in every one, including the zoomed blast frames next to a bot.
+- The four themes: Ochre Downs (warm dusk, ochre dunes), Red Mesa (red stepped mesas), Frost Valley
+  (a night valley with snow edges), Twin Peaks (green hills with two peaks).
+
+**Tests:**
+- `artillery_balance_test` and `artillery_sim_test` pass. `proto_test`: 1235 checks pass.
+- `party_test --party-games=artillery`, with and without `--party-setup-all`: passes.
+- A 90 s `--verbose` 4-cannon run: 0 errors, 0 leak warnings, 0 resyncs.
+- Human model against easy bots, newcomer hands, rounds: keys 6-2 (34% hits), pad 6-3 (53%).
+  Experienced hands against normal bots, over 4 runs: 9-25 in rounds, 18-42% hits. The round-3
+  runs were 4-4 and 3-5. Twin Peaks (3-5) and Red Mesa (4-7) are alike, so it is map variance and
+  normal being a real step up. The ladder starts quick play on easy.
+- Quick play: the opener landed 72 from you, and the first blast came 9.4 s after PLAY. When
+  another LAN game is open, quick play joins it instead, as designed.
