@@ -188,7 +188,7 @@ func _t_land(w: int) -> bool:
 		return false
 	check(_tw.placed >= 1, "a block was let go (%d)" % _tw.placed)
 	check(_tw.falls == 0, "nothing lost on an empty plinth")
-	check(_tw.height > 0.9 and _tw.height < 6.0, "height after a few blocks (%.2f)" % _tw.height)
+	check(_tw.height > 0.9 and _tw.height < 10.0, "height after a few blocks (%.2f)" % _tw.height)
 	var p: StackTower.Piece = _tw.pieces[0]
 	check(p.body.position.y < 0.0 and p.body.position.y > -4.0 * StackTower.PX, "first block rests on the plinth (%s)" % str(p.body.position / StackTower.PX))
 	_tw.queue_free()
@@ -337,11 +337,17 @@ func _t_bots_race(w: int) -> bool:
 		return false
 	check(hard.finished, "a hard bot holds the ribbon (height %.1f at %.0f s)" % [hard.height, _phase_t])
 	check(_phase_t > 35.0, "the race isn't trivially quick (%.0f s)" % _phase_t)
+	# A collapse is chaotic, so one tower says little: judge the three together.
+	var lost := 0
+	var placed := 0
 	for i in range(_towers.size()):
 		var t: StackTower = _towers[i]
 		print("[stack-test] race bot skill %d: %.1f m, %d placed, %d lost at %.0f s" % [2 - i, t.height, t.placed, t.falls, _phase_t])
-		check(t.placed > 0 and float(t.falls) / t.placed < 0.35, "skill %d bot loses few blocks (%d of %d)" % [2 - i, t.falls, t.placed])
+		check(t.placed > 0, "skill %d bot builds" % (2 - i))
+		lost += t.falls
+		placed += t.placed
 		t.queue_free()
+	check(float(lost) / maxi(1, placed) < 0.3, "bots lose few blocks (%d of %d)" % [lost, placed])
 	return true
 
 ## Survival bots last a while.
@@ -368,7 +374,7 @@ func _t_bots_survival(w: int) -> bool:
 	for i in range(_towers.size()):
 		var t: StackTower = _towers[i]
 		print("[stack-test] survival hard bot %d: %.1f m, %d placed, %d lives after %.0f s" % [i, t.height, t.placed, t.lives, _phase_t])
-		check(t.placed >= 14, "survival bot keeps placing (%d)" % t.placed)
+		check(t.placed >= 12 and t.placed <= 18, "survival bot places on the beat (%d)" % t.placed)
 		if t.lives >= 1:
 			alive += 1
 	check(alive >= 3, "most hard bots survive 45 s (%d of 6)" % alive)

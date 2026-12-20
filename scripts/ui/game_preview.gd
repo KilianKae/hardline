@@ -23,6 +23,14 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	clip_contents = true
 	_font = UiTheme.display_font()
+	# A registry entry's own picture (`preview`): a full-size child that
+	# draws over this one; it may read `hot` from its parent.
+	var script_path := str(game.get("preview", ""))
+	if script_path != "" and ResourceLoader.exists(script_path):
+		var pic: Control = (load(script_path) as GDScript).new()
+		pic.set_anchors_preset(Control.PRESET_FULL_RECT)
+		pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(pic)
 
 func _process(delta: float) -> void:
 	if not is_visible_in_tree():

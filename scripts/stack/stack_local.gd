@@ -8,8 +8,8 @@ extends RefCounted
 ## delay), TURN gives it a quarter turn clockwise (TURN BACK the other way),
 ## DROP holds a fast fall, HEX sends a ready curse at the leading rival.
 
-const REPEAT_DELAY := 0.17
-const REPEAT := 0.065
+const REPEAT_DELAY := 0.2
+const REPEAT := 0.09
 const DEAD := 0.5
 const KEYS_A := {"left": [KEY_A], "right": [KEY_D], "turn": [KEY_W], "back": [KEY_Q], "drop": [KEY_S],
 	"hex": [KEY_E]}
@@ -112,7 +112,7 @@ static func device_help(dev: String) -> String:
 		return "A D move · W turn · Q back · S drop · E hex"
 	if dev == "keys_b":
 		return "← → move · ↑ turn · . back · ↓ drop · ENTER hex"
-	return "A D / ← → move · W / ↑ turn · S / ↓ drop · E / ENTER hex · pad: stick, A, Y"
+	return "A D / ← → move · W / ↑ turn · Q / . back · S / ↓ drop · E / ENTER hex"
 
 func big(text: String, col: Color, t: float, life := 1.6) -> void:
 	bigs.append([text, col, t, life])

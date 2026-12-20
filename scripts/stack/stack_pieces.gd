@@ -38,6 +38,9 @@ const F_ACTIVE := 8
 const F_GUST := 16
 ## Fell off (drawn falling away for a moment).
 const F_LOST := 32
+## Had come to rest and is now sliding or tipping: the tower is giving way
+## there (drawn with a warning glow, so a collapse is seen coming).
+const F_SLIP := 64
 
 const ROW := 6
 ## How much bigger a bloated piece is.
@@ -50,6 +53,47 @@ static func cells(kind: int) -> PackedVector2Array:
 	var out := PackedVector2Array()
 	for c: Vector2 in def[0]:
 		out.append(c + Vector2(0.5, 0.5) - pivot)
+	return out
+
+## The piece as few rectangles as cover it ([centre, size] in cells, centre
+## relative to the pivot): runs of cells in a row, and equal runs stacked.
+## One body of fewer, larger boxes has no seams inside it for a neighbour's
+## corner to catch on, so towers stand steadier.
+static func boxes(kind: int) -> Array:
+	var def: Array = SHAPES[clampi(kind, 0, COUNT - 1)]
+	var pivot: Vector2 = def[1]
+	var rows := {}
+	for c: Vector2 in def[0]:
+		var y := int(c.y)
+		if not rows.has(y):
+			rows[y] = []
+		rows[y].append(int(c.x))
+	var runs: Array = []  # [x0, x1, y0, y1] in cells
+	var ys := rows.keys()
+	ys.sort()
+	for y: int in ys:
+		var xs: Array = rows[y]
+		xs.sort()
+		var x0: int = xs[0]
+		var prev: int = xs[0]
+		for i in range(1, xs.size() + 1):
+			if i < xs.size() and int(xs[i]) == prev + 1:
+				prev = xs[i]
+				continue
+			var merged := false
+			for r: Array in runs:
+				if r[0] == x0 and r[1] == prev + 1 and r[3] == y:
+					r[3] = y + 1
+					merged = true
+			if not merged:
+				runs.append([x0, prev + 1, y, y + 1])
+			if i < xs.size():
+				x0 = xs[i]
+				prev = xs[i]
+	var out: Array = []
+	for r: Array in runs:
+		var size := Vector2(r[1] - r[0], r[3] - r[2])
+		out.append([Vector2(r[0], r[2]) + size * 0.5 - pivot, size])
 	return out
 
 ## The centre of mass relative to the pivot.
