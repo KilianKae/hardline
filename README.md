@@ -1625,3 +1625,74 @@ none unless asked), `--sumo-pattern=<0..3>`, `--sumo-warmup=<sec>`. Combine them
 Hardline. `--quit-after` prints `[sumo-summary]` (snapshots, corrections, average and worst
 prediction error), `[sumo-host-summary]` (rounds, outs, knockouts, dashes, rams, starved and
 skipped inputs) and `[sumo-standings]`.
+## Puttline (mini golf, everyone at once)
+
+A mini golf game for 1-8 players where nobody waits for a turn: everyone putts on the same hole at
+the same time, and the balls knock each other about. Open it from the **GAMES** hub (**PUTTLINE**).
+Its menu has quick game (joins a Puttline game on your network, or starts one with bots), custom
+game (bots 0-7, skill, 9 holes or a quick 3, LAN host or a Steam lobby), join and how to play.
+**◂ HARDLINE** goes back.
+
+- **Why 2D top-down:** all eight balls, every aim line and the cup are on screen at once, with no
+  camera to fight and nothing hidden behind scenery. The mouse aims 1:1 on the green. Height is
+  faked (ball scale and shadow) for the kicker jumps and the loop. Slopes are shaded bands with
+  chevrons pointing downhill.
+- **Putting:** aim with the mouse, A/D or arrows (Shift: fine) or the stick. Hold click, Space,
+  W/Up, pad A or RT to charge (the meter swings up and down), and let go to putt. Right click,
+  S, Backspace or pad B cancels. The guide shows the line to the first bounce. Power maps linearly
+  to roll distance on flat felt.
+- **Holes:** each hole has a par, a stroke limit and a time limit. A ball that comes to rest on
+  its last stroke is picked up, and so is every ball still out when the clock runs out. A
+  picked-up ball scores strokes + 2, at most the limit + 1. Once more than half the field is in,
+  the clock drops to 20 s (**HURRY!**). Water, or knocking a ball off the felt, puts it back where
+  it was putted from: +1 stroke if it was your own putt, free if a rival knocked you in. A ball
+  knocked in before its first putt counts 1.
+- **The cup:** a slow ball near the centre drops. A fast one rattles round the rim and lips out.
+  A holed ball plays a lip-in animation and a rattle-and-clunk sound, and a callout names the
+  score (ace, eagle, birdie, par, bogey, ...) and your finishing place on the hole.
+- **Sunset Pier**, 9 holes on a boardwalk over the bay. First Light (a warm-up), The Pinwheel
+  (a 3-arm spinner), Sandbar (Z-shape with bunkers), Tide Gates (two sliding gates), Under the
+  Pier (crossing pipes), Camelback (humps with water beyond), Lagoon Leap (a kicker over a
+  lagoon, or the plank path), The Big Wheel (a loop: fast enough and it throws you up the hole)
+  and The Lighthouse (spinner, ramp, sliding wall, bumpers). Quick play is Pinwheel, Under the
+  Pier and Big Wheel. Holes are data in `scripts/golf/golf_courses.gd`.
+- **Match:** a warm-up on hole 1 where practice putts don't count and friends drop in. Then for
+  each hole an intro card, the hole itself, and a scorecard. A podium follows, with a rematch in
+  15 s (Enter or pad X skips). Fewest strokes wins. Late joiners take over a bot's ball and card.
+  A player who leaves is replaced by a bot that keeps their card. The menu keeps your best round
+  (`user://golf.cfg`).
+- **Bots** fill the empty seats and come in three skills. Each one rolls about 80 candidate putts
+  through the real physics: a fan around the path to the cup, bank shots and waypoints. The path
+  comes from a grid Dijkstra that knows about sand, water, pipes and the loop. A bot takes the
+  best putt, then adds aim and power noise for its skill. Bots share a time budget per tick.
+
+**Netcode:** the host simulates every ball (`GolfSim` and `GolfPhysics`: plain `RefCounted`, a
+fixed 120 Hz step, speed-sized substeps, capsule rails in a grid broadphase). Clients send only
+`G_SHOT [hole, stroke, angle, power]`, which the host checks against the hole and stroke count,
+plus their aim at 10 Hz so others see where you're lining up. The host sends 30 snapshots a
+second. Clients draw them 0.1 s behind and interpolate. Events (rails, knocks, cups, splashes)
+are stamped with host time and play at their moment. Spinners and gates are posed from the
+interpolated hole clock, so they match the balls. Messages 300-314 are in `scripts/net/proto.gd`,
+and PROTOCOL is unchanged. LAN beacons say `golf`, and a WELCOME with game `golf` routes a
+joining peer here.
+
+Sounds and music come from `python3 tools/gen_golf_audio.py` (`assets/sfx/golf_*.wav`,
+`assets/music/golf_loop.wav`, `golf_menu_loop.wav`).
+
+Tests (ports 25100-25149):
+
+```sh
+$GODOT --headless --path . -s res://tests/golf_sim_test.gd                    # holes, physics, cup, water, knocks, pieces, proto, bot rounds; exit 1 on failure
+$GODOT --headless --path . -s res://tests/golf_sim_test.gd -- --golf-report   # per-hole bot strokes by skill only
+$GODOT --headless --path . -- --golf --host --bot --golf-bots=3 --port=25131 --quit-after=95 &
+$GODOT --headless --path . -- --golf --join=127.0.0.1 --port=25131 --bot --quit-after=90
+$GODOT --path . --resolution 1600x900 -- --golf --host --bot --golf-bots=7 --golf-hole=8 --golf-warmup=0.5 --screenshot=test-output/golf.png --screenshot-times=6,9.5
+$GODOT --path . --resolution 1600x900 -- --golf --menu-page=home|custom|join|howto --screenshot=test-output/gm.png --screenshot-times=4
+```
+
+Golf switches: `--golf` (open Puttline), `--golf-bots=<0..7>` (automated runs have none unless
+asked), `--golf-skill=0|1|2`, `--golf-course=pier`, `--golf-quick` (3 holes),
+`--golf-hole=<1..9>` (start there), `--golf-warmup=<sec>`. Combine them with `--host`, `--join`,
+`--bot`, `--port` and `--screenshot` as for Hardline. `--quit-after` prints `[golf-summary]`
+(snapshots, events, putts sent, dropped) and `[golf-host-summary]` (holes, putts, sunk, aces,
+splashes, knocks, timeouts, rejected putts).

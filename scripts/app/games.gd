@@ -83,6 +83,9 @@ const LIST := [
 	{"id": "sumo", "title": "EDGELINE", "blurb": "Sumo marbles: shove rivals off a crumbling ring. Last one on wins.",
 		"players": "2-8", "color": "#ff7a4a", "menu": "res://scenes/sumo_menu.tscn",
 		"scene": "res://scenes/sumo.tscn", "join_title": "Edgeline sumo", "flag": "--sumo"},
+	{"id": "golf", "title": "PUTTLINE", "blurb": "Mini golf where everyone putts at once. Knock rivals off line.",
+		"players": "1-8", "color": "#5fd38a", "menu": "res://scenes/golf_menu.tscn",
+		"scene": "res://scenes/golf.tscn", "join_title": "Puttline golf", "flag": "--golf"},
 ]
 
 ## Message id blocks in `Proto`, by game id. New games take the next free one.

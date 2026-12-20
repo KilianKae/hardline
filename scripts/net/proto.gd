@@ -279,6 +279,23 @@ const SU_LOOK_SET := 291 # [id:int, color:int, pattern:int]
 const SU_BUMP := 292   # [a:int, b:int, speed:float, rammer:int]  a hard knock (rammer -1: none)
 const SU_BOING := 293  # [bumper:int, id:int]  a bumper flung a marble
 const SU_DASH := 294   # [id:int]
+# Puttline mini golf (300-319; scripts/golf/). A Puttline host's WELCOME
+# state has game "golf". The host rolls every ball (balls knock each other),
+# clients send their putts as angle and power and draw the host's snapshots.
+# Client -> host
+## A putt from rest on hole `hole_no` (0-based); `stroke` = strokes taken
+## before it (a repeat is ignored).
+const G_SHOT := 300    # [hole_no:int, stroke:int, angle:float, power:float]
+const G_AIM := 301     # [seq:int, angle:float, power:float, charging:int]  10 Hz while aiming: others see the line
+const G_LOOK := 302    # [color:int]  colour wish (-1 any), right after the welcome
+# Host -> client
+## rows: [id, pos:Vector2, z:float, state:int, strokes:int, aim:float, power:float, flags:int]
+const G_SNAP := 310    # [seq:int, time:float, hole_time:float, rows:Array]  30 Hz
+const G_FLOW := 311    # [phase:int, left:float, hurried:int]  GolfServer.Phase, its seconds left, clock cut
+const G_SETUP := 312   # [setup:Dictionary]  course, holes, hole no, roster with scorecards
+## GolfPhysics.Ev at host time `time` (clients play it when their view gets there).
+const G_EVENT := 313   # [kind:int, id:int, arg:int, pos:Vector2, time:float]
+const G_RESULTS := 314 # [rows:Array]  [id, name, color, bot, total, to_par, sunk] in final order
 
 const FROM_CLIENT := [HELLO, STATE, SHOT, THROW, BYE, PING, RELOAD, HIT,
 	VOTE, LOOK, EMOTE, R_STATE, R_GRAB, R_USE, R_HIT, R_VOTE, R_LOOK, R_HORN,
@@ -293,6 +310,7 @@ const FROM_CLIENT := [HELLO, STATE, SHOT, THROW, BYE, PING, RELOAD, HIT,
 	SL_SLAP, SL_SYNC]
 	PR_PLAY, PR_GIVE, PR_LOOK, PR_READY, PR_TAUNT]
 	SU_INPUT, SU_LOOK]
+	G_SHOT, G_AIM, G_LOOK]
 
 const SCHEMA := {
 	HELLO: [TYPE_INT, TYPE_STRING],
@@ -467,6 +485,14 @@ const SCHEMA := {
 	SU_BUMP: [TYPE_INT, TYPE_INT, TYPE_FLOAT, TYPE_INT],
 	SU_BOING: [TYPE_INT, TYPE_INT],
 	SU_DASH: [TYPE_INT],
+	G_SHOT: [TYPE_INT, TYPE_INT, TYPE_FLOAT, TYPE_FLOAT],
+	G_AIM: [TYPE_INT, TYPE_FLOAT, TYPE_FLOAT, TYPE_INT],
+	G_LOOK: [TYPE_INT],
+	G_SNAP: [TYPE_INT, TYPE_FLOAT, TYPE_FLOAT, TYPE_ARRAY],
+	G_FLOW: [TYPE_INT, TYPE_FLOAT, TYPE_INT],
+	G_SETUP: [TYPE_DICTIONARY],
+	G_EVENT: [TYPE_INT, TYPE_INT, TYPE_INT, TYPE_VECTOR2, TYPE_FLOAT],
+	G_RESULTS: [TYPE_ARRAY],
 }
 
 ## Snapshot player row: [id, pos, aim, weapon, flags, hp, armor]
