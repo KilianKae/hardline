@@ -12,6 +12,10 @@ const SHOOTER_MENU := "res://scenes/main.tscn"
 const Stepper = preload("res://scripts/ui/stepper.gd")
 const PAGES := ["home", "custom", "couch", "join", "howto"]
 const QUICK_WAIT := 1.2
+## SkillLadder's id for Slapline (the registry id).
+const QUICK_ID := "slap"
+## Bots quick play deals in (the game's QUICK_BOTS; the scene script has no class name).
+const QUICK_BOTS := 3
 const QUICK_JOIN_TIMEOUT := 5.0
 const PORT_TRIES := 10
 const ACCENT := Color("#ff4d6d")
@@ -177,6 +181,14 @@ func _build_left() -> Control:
 		Audio.flat("ui_click", -4.0)
 		_quick())
 	col.add_child(_play)
+	# The bot level quick play deals you in with (it adapts as you win and lose).
+	if not Party.active():
+		var lvl := UiTheme.label(SkillLadder.label(QUICK_ID), 16, Color(1, 1, 1, 0.85))
+		lvl.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
+		lvl.position.x -= 22
+		lvl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		lvl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_play.add_child(lvl)
 	var gap2 := Control.new()
 	gap2.custom_minimum_size.y = 8
 	col.add_child(gap2)
@@ -295,7 +307,9 @@ func _build_home() -> Control:
 	_home_list = VBoxContainer.new()
 	_home_list.add_theme_constant_override("separation", 6)
 	v.add_child(_home_list)
-	var note := UiTheme.label("PLAY joins one of these if it has a seat, otherwise it deals you in with %s." % bots_text(SlapConfig.bots).to_lower(), 14, UiTheme.MUTED)
+	var lvl_bots := SkillLadder.label(QUICK_ID).to_lower()  # "easy bots"
+	var deal_in := "%d %s" % [QUICK_BOTS, lvl_bots]
+	var note := UiTheme.label("PLAY joins one of these if it has a seat, otherwise it deals you in with %s (they get harder when you win, easier after two losses)." % deal_in, 14, UiTheme.MUTED)
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(note)
 	var wrap := VBoxContainer.new()
@@ -451,11 +465,10 @@ func _build_howto() -> Control:
 	flow.add_child(_example([6, 20], "NOT A PAIR", "7 then 8 is close, not a pair", UiTheme.MUTED))
 	v.add_child(flow)
 	for line: String in [
-		"Nobody plays a card: each stack flips on its own, in turn (the glowing ring marks who is NEXT). You only SLAP, with Space, Enter, a click or a pad's A. The first good slap takes the whole pile. A wrong slap puts a card of yours under the pile.",
-		"Out of cards? You can still slap your way back in until someone else takes a pile. The last player holding cards wins.",
-		"When the clock runs out, SUDDEN DEATH: faster cards, wrong slaps cost two, the smallest stack is cut every 20 s. With two left, the FINAL SLAP: the next pile wins it all.",
-		"Wild rules add TENS (top two make 10), RUNS (three in a row) and ROYALS (king and queen). The table always lists the rules in play.",
-		"Online, the host judges slaps by reaction time with your lag taken out, so the fastest hand wins, not the nearest computer.",
+		"Nobody plays a card: the stacks flip on their own, in turn (the glowing ring is NEXT). You only SLAP: Space, Enter, a click or a pad's A. The first good slap takes the pile; a wrong one puts a card of yours under it.",
+		"Out of cards? Slap your way back in before anyone else takes a pile. The last one holding cards wins.",
+		"Clock out: SUDDEN DEATH, with faster cards, wrong slaps costing two, and the smallest stack cut every 20 s. Two left: the FINAL SLAP, where the next pile wins.",
+		"Wild rules (CUSTOM GAME) add TENS, RUNS and ROYALS. Online, slaps are judged by reaction time with lag taken out.",
 	]:
 		var l := UiTheme.label("•  " + line, 15, UiTheme.TEXT)
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -578,9 +591,10 @@ func _host_on_free_port() -> bool:
 	return false
 
 ## Hosts a LAN game on a free port (couch: the devices of the local players).
-func _host(couch: PackedStringArray) -> void:
+func _host(couch: PackedStringArray, quick := false) -> void:
 	_commit_name()
 	SlapConfig.couch = couch
+	SlapConfig.quick = quick and not Party.active()
 	if not _host_on_free_port():
 		SlapConfig.couch = PackedStringArray()
 		_set_status("Could not host: the ports are busy.", UiTheme.ACCENT)
@@ -629,7 +643,7 @@ func _quick_decide() -> void:
 
 func _host_quick() -> void:
 	_quick_joining = false
-	_host(PackedStringArray())
+	_host(PackedStringArray(), true)
 
 func _join_direct() -> void:
 	var text := _address_edit.text.strip_edges()

@@ -81,9 +81,12 @@ func _ready() -> void:
 			return
 	_make_locals()
 	SlapBot.even = SlapConfig.human >= 0
+	quick = SlapConfig.quick and not Party.active() and Net.is_host()
+	SlapConfig.quick = false
 	if Net.is_host():
 		server = SlapServer.new(Net.local_id, {"rules": SlapConfig.rules, "minutes": SlapConfig.minutes,
-			"skill": SlapConfig.skill, "bots": SlapConfig.bots, "lobby": SlapConfig.lobby, "seed": SlapConfig.seed,
+			"skill": SkillLadder.quick_skill(LADDER_ID) if quick else SlapConfig.skill,
+			"bots": QUICK_BOTS if quick else SlapConfig.bots, "lobby": SlapConfig.lobby, "seed": SlapConfig.seed,
 			"open": SlapConfig.open or Party.active()})
 		SlapConfig.open = false
 		server.use_net(Net, Settings)
@@ -348,6 +351,12 @@ func _take_welcome(state: Dictionary) -> void:
 
 ## A welcome during RESULTS carries the podium; the HUD shows it once built.
 var hud_results_pending := false
+## A QUICK PLAY table: bots at SkillLadder's level, solo games move it.
+var quick := false
+const LADDER_ID := "slap"
+## Quick play always deals in this many bots (CUSTOM GAME's count is its own:
+## a couch setup with no bots must not leave quick play waiting alone).
+const QUICK_BOTS := 3
 ## The flip number when this game was dealt (flip numbers run on across games).
 var deal_flip := 0
 
@@ -447,7 +456,25 @@ func _on_message(from: int, msg: Array) -> void:
 				for row: Array in results:
 					if int(row[0]) == locals[0].id:
 						SlapConfig.record(int(row[3]) == 1, int(row[7]))
+			_ladder(results)
 			hud.show_results()
+
+## A quick game against bots ended: move the ladder once for the local
+## player, and deal the rematch at the new level. Not with anyone else at the
+## table (a LAN friend joined), on a couch, or in a party.
+func _ladder(rows: Array) -> void:
+	if not quick or server == null or Party.active() or locals.size() != 1:
+		return
+	var won := false
+	for row: Array in rows:
+		var id := int(row[0])
+		if id == locals[0].id:
+			won = int(row[3]) == 1
+		elif not bool(row[10]):
+			return
+	var level := SkillLadder.report(LADDER_ID, won)
+	server.set_bot_skill(level)
+	print("[slap] quick game %s: bots now %s" % ["won" if won else "lost", SkillLadder.label(LADDER_ID).to_lower()])
 
 func _on_flow(p: int, l: float) -> void:
 	var old := phase
@@ -585,6 +612,11 @@ func leave_game() -> void:
 	get_tree().change_scene_to_file.call_deferred(MENU)
 
 func _unhandled_input(event: InputEvent) -> void:
+	# In a party the results screen's Esc / Start is the way back to the party.
+	if event.is_action_pressed("pause") and Party.active() and phase == SlapServer.Phase.RESULTS and hud._results_t >= 0.0:
+		get_viewport().set_input_as_handled()
+		leave_game()
+		return
 	if event.is_action_pressed("pause"):
 		hud.toggle_pause()
 		get_viewport().set_input_as_handled()

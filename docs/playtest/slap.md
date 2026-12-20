@@ -117,3 +117,83 @@ newcomer can tell why a slap was right or wrong, the start-screen picture and th
   casual player; the model says yes at equal skill, but nobody has tried it.
 - Steam lobbies were not tested (no Steam here).
 - Couch play with four people on one keyboard (Z, M, Q, P): key rollover on cheap keyboards.
+
+# Round 3 (2026-12-20, main a1086cb, PROTOCOL 16)
+
+Brief: `docs/playtest/ROUND3.md`. No message layout changed and no new message ids.
+
+## Changes
+
+1. **Quick play uses `SkillLadder`** (id `slap`, levels 0-2 = Slapline's easy/normal/hard).
+   - PLAY reads "PLAY · EASY BOTS" (`SkillLadder.label`), and the home page says it deals you in
+     with "3 easy bots (they get harder when you win, easier after two losses)".
+   - A quick table's bots start at `SkillLadder.quick_skill("slap")`.
+   - When a quick game ends, the host calls `SkillLadder.report("slap", won)` once, and only when
+     every other result row is a bot. That rules out a LAN friend joining, couch games and
+     parties. The rematch is then dealt at the new level (`SlapServer.set_bot_skill`).
+   - Custom games keep their own skill.
+   - `tests/slap_ladder_test.gd` checks: 3 bots at the ladder's level, one report per game, and
+     the rematch's bots at the new level.
+2. **Quick play always has 3 bots (`QUICK_BOTS`).** It used to take CUSTOM GAME's saved count, so
+   anyone who had set 0 bots, for a couch game say, got a quick-play table that waited forever for
+   a second player. Found by the time-to-first-fun test.
+3. **The leftover "table full" refusal.** Joins were refused at 12 *players*, bots included.
+   Seated bots can't give up their seat mid-game, so a full bot table refused the fifth person to
+   arrive, and unseated bots kept counting after the next deal.
+   - Only people count now (`MAX_PEOPLE` = 12).
+   - Bots that lose their seat to people at a deal leave the table.
+   - Test `_full_table`: 11 people join a full bot table mid-game, the 13th person is refused, and
+     the next deal seats eight people with no bot left over.
+4. **The first 30 seconds**, timed by `tests/slap_first_fun.gd` with real input: a mouse click
+   on the start-screen card, then Enter on PLAY 0.8 s after the menu shows.
+   - Before: menu 0.09 s, table 1.36 s, first card 6.74 s, **first slappable card 13.6 s**
+     (flip 7, and luck-dependent; about 17% of flips can be slapped).
+   - Cuts: solo lobby 2.0 → 0.8 s, deal 2.4 → 1.8 s (the deal animation scales with it), first
+     flip 1.0 → 0.7 s. The first game at a table also always flips a jack third
+     (`FIRST_JACK_AT` = 3, swapped in from someone's hand so the deck is unchanged, and no jack
+     before it). Test `_early_jack` covers 2, 3, 4 and 8 players.
+   - After: first card 4.62 s, **first slappable card 6.92 s**, in 3 of 3 runs.
+5. **Party return from the results screen.** In a party, the podium shows **BACK TO THE PARTY
+   (ESC)**. It's mouse only and never takes focus, because Space is the slap key. Esc or Start
+   does the same, and the pause menu's leave button uses `Party.leave_label`.
+   `tests/slap_party_results.gd` hosts a party, ends a game, checks the button, presses Esc (a
+   real key event) and lands in the party view with the party still up.
+
+## Robustness
+
+- **10 minutes solo with 3 mixed bots** (`--quit-after=600`, headless): 0 ERROR or SCRIPT ERROR
+  lines and no leak lines. 3 full games plus a 4th underway, 475 flips, 0 dropped messages.
+- **3-player LAN with a leaver and a late joiner**, never more than 2 Godot processes at once
+  (script in the session scratchpad):
+  - The host had a person and a bot. Guest Ava joined with 160 ms simulated lag and was seated
+    in game 1, then left mid-game at 49 s.
+  - Guest Ben (80 ms) then joined during game 1, watched it end, was dealt into game 2 and
+    slapped 7 times.
+  - All three logs show 0 ERROR or SCRIPT ERROR lines, 0 dropped messages and no leak lines.
+    The clock synced on both guests (52 and 121 samples).
+- **Party:** `tests/party_test.gd` (`pitline,slap`, 2 clients) passes, and so does
+  `tests/slap_party_results.gd`.
+
+## Still needs human hands
+
+- `BOT_SEE` (0.125 s, `slap_server.gd`) on real keyboards and displays.
+- Whether the `SkillLadder` steps feel right: EASY should be winnable by a first-timer, HARD a
+  challenge. Bot speeds are in `SlapBot.SKILL`, one row per level.
+- `FIRST_JACK_AT` (3): whether an early free jack feels like a welcome or like a set-up. Set it to
+  0 to turn it off.
+
+## Audit 2 (main 5bad114), folded in
+
+- **HOW TO PLAY overflowed** at 1600x900: the last bullet ran past the panel. The bullets are
+  shorter now and fit with room to spare. New `tests/slap_menu_look.gd` screenshots every menu
+  page and exits 1 if one reaches past the window ("all pages fit").
+- **The take line, caught on purpose:** new `tests/slap_take_look.gd` screenshots 0.15 s and
+  0.6 s after each take. In all six shots "You take 5 · in 0.45 s · by 44 ms!" reads cleanly on
+  its pill under the pattern cards, with the hands landing beside them (`slap_take_1_a.png`,
+  `slap_take_3_b.png`).
+- **The sudden-death box was always on screen.** It's hidden for most of the main round now and
+  appears only for its last 30 s (`CLOCK_SHOW` in `slap_hud.gd`): small and grey until the last
+  10 s, then big, and red in sudden death. It still shows in the lobby, the deal, sudden death,
+  the final slap and the rematch countdown.
+- **Your stack read "Player647".** When you are the only player at this screen, your plate reads
+  YOU. Couch games keep the names.

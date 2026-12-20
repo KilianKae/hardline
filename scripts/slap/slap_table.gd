@@ -499,6 +499,8 @@ func _draw_seat(s: int) -> void:
 		draw_style_box(_outline_box(col), Rect2(p - STACK * 0.5, STACK))
 	# Name plate under the stack, count big.
 	var name: String = game.name_of(id)
+	if game.is_local(id) and not game.is_split():
+		name = "YOU"  # one player at this screen: no need to read a generated name
 	var w := 150.0
 	var plate := Rect2(p + Vector2(-w * 0.5, 48), Vector2(w, 34))
 	draw_style_box(_plate, plate)

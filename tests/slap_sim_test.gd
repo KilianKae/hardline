@@ -21,6 +21,8 @@ func _initialize() -> void:
 	_hidden_cards()
 	_left_alone()
 	_steam_ids()
+	_full_table()
+	_early_jack()
 	var games := 12
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--games="):
@@ -419,6 +421,51 @@ func _steam_ids() -> void:
 	for row: Array in w["roster"]:
 		in_roster = in_roster or int(row[0]) == steam
 	check(in_roster, "the welcome roster keeps the 64-bit id")
+
+func _full_table() -> void:
+	# A full bot table mid-game still takes people in: they watch, and seated
+	# bots make way at the next deal. Only people count toward the limit.
+	var s := table(["local"], {"skill": 1})
+	s.bot_target = 7
+	s.fill_bots()
+	run(s, 6.0)
+	check(s._running() and s.seats.size() == 8, "eight seated and playing")
+	var refused := []
+	s.refuse = func(id: int, _why: String) -> void: refused.append(id)
+	for i in range(SlapServer.MAX_PEOPLE - 1):
+		s.handle(500 + i, [Proto.HELLO, Proto.PROTOCOL, "P%d" % i])
+	check(refused.is_empty(), "%d people join a full bot table mid-game (refused %d)" % [SlapServer.MAX_PEOPLE - 1, refused.size()])
+	s.handle(900, [Proto.HELLO, Proto.PROTOCOL, "One too many"])
+	check(refused == [900], "the 13th person is refused")
+	# The next deal seats people first; bots that lost their seat leave.
+	s._deal()
+	var bots := 0
+	for r: SlapServer.Rec in s.players.values():
+		bots += int(r.bot)
+	check(s.seats.size() == 8 and bots == 0, "the next deal seats eight people, no bot left holding a place (%d bots)" % bots)
+	check(s.players.size() == SlapServer.MAX_PEOPLE, "the others watch")
+
+func _early_jack() -> void:
+	# The first game at a table: the third card flipped is a jack, none before.
+	for n in [2, 3, 4, 8]:
+		for seed in range(6):
+			var kinds: Array = ["local"]
+			for i in range(n - 1):
+				kinds.append("bot")
+			var s := table(kinds, {"seed": 300 + seed * 7 + n})
+			while s.phase != SlapServer.Phase.PLAY and t < 120.0:
+				t += 1.0 / 60.0
+				s.tick(1.0 / 60.0)
+			var total := 0
+			for h: Array in s.hands:
+				total += h.size()
+			check(total == 52 * SlapRules.decks_for(n), "%d players: every card is still dealt (%d)" % [n, total])
+			var got := []
+			for k in range(SlapServer.FIRST_JACK_AT):
+				s.next_flip = t
+				s.tick(0.0)
+				got.append(SlapRules.rank(int(s.pile_up[-1])))
+			check(got[-1] == 11 and not got.slice(0, -1).has(11), "%d players: flips %s, a jack third" % [n, str(got)])
 
 func _hidden_cards() -> void:
 	# Nothing a peer receives carries a face-down card's value.
