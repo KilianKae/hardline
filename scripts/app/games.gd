@@ -52,7 +52,7 @@ const LIST := [
 		"win": "Best score when every ball is gone or the clock runs out.",
 		"players": "1-8", "color": "#ffc93a", "menu": "res://scenes/tilt_menu.tscn",
 		"scene": "res://scenes/tilt.tscn", "join_title": "Tiltline arcade"},
-	{"id": "keep", "title": "KEEPLINE", "blurb": "Four keeps, one ward each: catch the spark, fire it back.",
+	{"id": "keep", "title": "KEEPLINE", "blurb": "Paddle-ball: guard your heart, smash the other keeps open.",
 		"win": "Last keep standing takes the round; best of 3 or 5.",
 		"players": "2-4", "color": "#ff5cf0", "menu": "res://scenes/keep_menu.tscn",
 		"scene": "res://scenes/keep.tscn", "join_title": "Keepline"},

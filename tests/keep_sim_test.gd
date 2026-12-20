@@ -235,6 +235,12 @@ func _pierce_and_breach() -> void:
 	_check(KeepSim.breached(open), "a keep with a column cleared is breached")
 	var one := KeepSim.full_bricks() & ~(1 << KeepSim.brick_bit(2, 3))
 	_check(not KeepSim.breached(one), "one missing outer brick is no breach")
+	# Hot sparks smash through one brick: a line with one brick left is open.
+	var two := KeepSim.full_bricks()
+	for ring in range(2):
+		two &= ~(1 << KeepSim.brick_bit(ring, int(KeepSim.RINGS[ring][2]) / 2))
+	_check(not KeepSim.breached(two) and KeepSim.breached(two, 1), "one brick left on a line: breached only once sparks burn hot")
+	_check(not KeepSim.breached(one, 1), "one missing outer brick is no breach, hot or not")
 	var sim := KeepSim.new(15)
 	sim.powerups = false
 	sim.start_round([0, 2])

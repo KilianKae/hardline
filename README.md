@@ -953,13 +953,14 @@ the round, and a match is best of 3 or 5 rounds. It is reached from Hardline's m
   the spark leaves as a **power shot**: 18 % faster, and it breaks through the first brick it
   meets. The catch needs 3 s to recharge (CATCH READY on your name plate).
 - **Who is hurt:** each name plate has a bar with one segment per brick left. A keep with a
-  straight path open to its heart is **breached**: its plate flashes BREACH and its heart pulses
-  red.
+  straight path open to its heart is **breached** (once sparks burn hot, a single brick left on
+  a line to the heart is enough, since a hot spark smashes through it): its plate flashes BREACH
+  and its heart pulses red.
 - **Power-ups (optional):** an orb drifts in near the middle. The last ward to touch the spark
   that flies through it gets **WIDE WARD** (55 % longer for 10 s) or **MEND** (4 bricks back).
 - **No stalling, decided by play:** sparks speed up all round (up to 1.85x). A second spark joins
-  at 0:12 and a third at 0:28. From 0:35 they **burn hot**: a spark that slips past a ward breaks
-  through a brick (two lost per miss). With three or four keeps a fourth spark joins at 0:48;
+  at 0:05 (one spark alone is dull) and a third at 0:20. From 0:35 they **burn hot**: a spark that slips past a ward breaks
+  through a brick (two lost per miss). With three or four keeps a fourth spark joins at 0:40;
   from 1:05 the wards shrink, and only from 1:40 do the keeps crumble a brick at a time (a
   backstop: it settles 6-20 % of normal-bot rounds). Normal-bot rounds last 70-90 s.
 - **Loop:** warm-up (wards already move, friends drop in, the host presses Enter to start), the
@@ -1014,6 +1015,7 @@ Tests:
 ```sh
 $GODOT --headless --path . -s res://tests/keep_sim_test.gd    # geometry, no tunnelling, one-way wards, catch (and late catch), pierce, breach, remote grace, power-ups, 90 bot rounds; exit 1 on failure
 $GODOT --headless --path . -s res://tests/keep_balance.gd -- --rounds=30   # balance report: round lengths, crumble share, power-ups, seat wins, lag
+$GODOT --headless --path . res://tests/keep_human_test.tscn -- --rounds=8   # model people on real key/pad events vs easy/normal/hard bots: win rates, blocks, catch timing; exit 1 if a casual player can't beat easy bots
 $GODOT --headless --path . -- --keep --host --bot --port=24791 --quit-after=70 &
 $GODOT --headless --path . -- --keep --join=127.0.0.1 --bot --port=24791 --quit-after=60
 $GODOT --path . -- --keep --host --bot --couch=keys_a,keys_b,pad:0 --screenshot=test-output/k.png --screenshot-times=12
