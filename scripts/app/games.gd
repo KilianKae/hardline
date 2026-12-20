@@ -10,9 +10,8 @@ extends RefCounted
 ## - title, blurb (what you do, one sentence), win (how to win, one line),
 ##   players ("1-8": the party will not start it with more people than the
 ##   upper number), color: the start screen card.
-## - menu: the game's own menu scene. Its "back" goes to
-##   `res://scenes/main.tscn` (after `Settings.last_game = "shooter"`); coming
-##   from a game menu, that lands on the start screen.
+## - menu: the game's own menu scene. Its "◂  ALL GAMES" goes to `START`,
+##   which focuses that game's card (the one whose menu or scene was open).
 ## - scene: the game scene. A party host opens it directly (with the setup
 ##   last chosen in the game's menu), and every client joining that game's
 ##   host opens it from its WELCOME's `game`.

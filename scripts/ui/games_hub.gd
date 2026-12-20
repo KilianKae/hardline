@@ -59,10 +59,21 @@ var _friends_close: Button
 var _friends_overlay: Button
 var _friends_sig := ""
 var _join_sig := ""
+## The card to focus: the game whose menu or scene we just came back from,
+## else the one pressed last (start.cfg); a pressed card replaces it.
+var _last_id := ""
+## The first start screen of a launch focuses the game played last, not
+## main.tscn's (the boot scene).
+static var _opened_before := false
 
 func _ready() -> void:
 	theme = UiTheme.get_theme()
 	_party = Party.get_party()
+	if _opened_before:
+		_last_id = _came_back_from()
+	_opened_before = true
+	if _last_id != "":
+		_remember(_last_id)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	Audio.play_music("menu_loop")
 	_build()
@@ -567,7 +578,16 @@ func _toggle_friends() -> void:
 
 ## The card opened last comes back focused (never read or written in
 ## automated runs, like Settings: reproducible).
+## The Games id whose menu or game scene was open before this screen.
+func _came_back_from() -> String:
+	var path := _party.came_from(Games.START)
+	for g: Dictionary in Games.LIST:
+		if path != "" and (str(g.menu) == path or str(g.get("scene", "")) == path):
+			return str(g.id)
+	return ""
+
 func _remember(id: String) -> void:
+	_last_id = id
 	if Settings.automated():
 		return
 	var cfg := ConfigFile.new()
@@ -579,7 +599,7 @@ func _focus_last() -> void:
 	var cfg := ConfigFile.new()
 	if not Settings.automated():
 		cfg.load(CFG)
-	var id := str(cfg.get_value("start", "last", Settings.last_game))
+	var id := _last_id if _last_id != "" else str(cfg.get_value("start", "last", Settings.last_game))
 	if _party.in_party() and _party.pick != "":
 		id = _party.pick
 	var b: Button = _cards.get(id, {}).get("button") if _cards.has(id) else (_buttons[0] if not _buttons.is_empty() else null)

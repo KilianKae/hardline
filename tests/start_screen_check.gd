@@ -122,7 +122,9 @@ func _run() -> void:
 	party.leave()
 	await _wait(0.3)
 	# Alone: Enter opens the focused card's menu.
-	var target: Button = cards["race"].button if cards.has("race") else cards.values()[0].button
+	# The last card: far down, so coming back must scroll to it too.
+	var back_id := str(Games.LIST[-1].id)
+	var target: Button = cards[back_id].button
 	target.grab_focus()
 	await get_tree().process_frame
 	var want := str(Games.by_id(buttons[target]).menu)
@@ -133,15 +135,25 @@ func _run() -> void:
 		failures.append("Enter opened %s, not %s" % [now, want])
 	else:
 		notes.append("Enter opens %s" % want.get_file())
-	# A game menu's "back" goes to main.tscn: that lands on the start screen.
-	Settings.last_game = "shooter"
-	get_tree().change_scene_to_file("res://scenes/main.tscn")
+	# The menu's own "◂  ALL GAMES": the start screen, on that game's card.
+	var back_btn: Button = null
+	for n in get_tree().current_scene.find_children("*", "Button", true, false):
+		if (n as Button).text.contains("ALL GAMES"):
+			back_btn = n
+	if back_btn == null:
+		failures.append("%s has no ◂  ALL GAMES button" % want.get_file())
+	else:
+		back_btn.pressed.emit()
 	await _wait(1.0)
 	now = get_tree().current_scene.scene_file_path
+	var back_hub := get_tree().current_scene
+	var back_cards: Dictionary = back_hub.get("_cards") if now == Games.START else {}
 	if now != Games.START:
 		failures.append("back from a game menu landed on %s" % now)
+	elif not back_cards.has(back_id) or _focus() != back_cards[back_id].button:
+		failures.append("back from %s focused %s, not its card" % [back_id, _focus()])
 	else:
-		notes.append("back from a game menu: start screen")
+		notes.append("back from a game menu: start screen, on the %s card" % back_id)
 	# The HARDLINE card opens the shooter's own menu, which stays.
 	var hub2 := get_tree().current_scene
 	var shooter: Button = (hub2.get("_cards") as Dictionary)["shooter"].button
