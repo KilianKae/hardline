@@ -1,5 +1,112 @@
 # Dropline playtest log
 
+## Round 4 (2026-12-20): danger on the main line, the win moment, readable callouts
+
+Audit 3 (`docs/playtest/audit3/dropline.md`, 6/10) found 0 falls in 5 courses: the shortcuts
+were optional, so nothing put the safe line at risk. Bots were marked DNF 5 s after you
+finished, and the course intro was translucent text on a pale sky.
+
+### Main-line hazards (CourseGen version 3, ids `g3.<seed>`)
+
+All of these are on the one way through. Taking them slowly and carefully is safe; taking them
+fast is a gamble.
+
+- **Sweepers** now reach past the side edges of an 8 m platform (arm 4.4 m; it was 1.5 m short
+  of the edges), so meeting the arm near an edge shoves you off.
+- **Pushers** (new, `MarbleCourse.pusher`): three red blocks slide from edge to edge across a
+  5 m platform (2.2-2.6 rad/s), 0.35 m past each edge. Slip by behind one. Each is a
+  `MarbleCourse.PushBlock`, a `Sweeper` subclass, so `MarblePhysics` handles it unchanged
+  (it only asks `box_at(t)` and `velocity_at`).
+- **Tilted decks** (new, `MarbleCourse.tilt_deck`): 12-15° sideways, 4.0-4.6 m wide and
+  9-12 m long, with a 7.5 m wide run-out. You roll to the low edge unless you push uphill.
+  (It isn't called `tilt` because Edgeline's `SumoArena` has a member of that name.)
+- **Jumps** have 2.3-2.9 m gaps (were 1.6-2.2), so you need a run at them, and a 7.5 m landing.
+- **Narrows** are 2.8-3.2 m wide (were 3.4-4.0).
+- Pushers and sweepers are hazard red on every theme. A canyon pusher in the post colour read
+  as part of the track.
+- **Tried and backed out:**
+  - 2.6 m narrows: the key-masher model fell 20 times a run on one course, and casual players
+    no more often.
+  - 14-17° decks: 32 masher falls on one course.
+
+### Measured (24 seeds, 3 runs per model, `--in-field=0`: each model also races 7 easy bots)
+
+| | Round 3 (v2) | Round 4 (v3) |
+|---|---|---|
+| Casual (tap) falls per course, solo | 0.03 | 0.43 |
+| Casual (stick) falls per course, solo | 0.04 | 0.68 |
+| Casual (tap / stick) falls per course in a field | not measured | 0.68 / 0.68 (median 0.67; none on 6-7 of 24 courses) |
+| Close calls per course, casual in a field | not measured | 1.1-1.4 |
+| Key masher falls in a field (worst course) | not measured | 1.08 (3.67), no DNFs |
+| Good stick falls in a field | not measured | 0.60 |
+| Bot field (8 normal bots) falls | 0.20 | 1.27 (29 of 48 fields had a fall) |
+| First bot home | 27.8 s | 26.9 s (23.1-33.8) |
+| All 8 bots finish inside the time limit | 100/100 | 24/24 |
+
+- **Which hazards cause the falls:** sweepers and pushers carry most of them, about 0.4-0.8
+  per course for a casual player. Jumps cause about 0.4 in a field, when a rival bumps you
+  before the kicker. Tilted decks cause few falls but many close calls. Shortcuts stay optional.
+- **The first 30 s:** the first thing that happens to a casual player (a hard knock after the
+  start's jostle, a close call, a shove or a fall) comes at a median of 2.8 s.
+- **Short of the target:** the brief asked for about 1 casual fall a course; I stopped at about
+  0.7. A real player has more rivals about and less precision than the model, and the hazards'
+  dials are listed above in `course_gen.gd`.
+- **Close calls** (`MarbleCloseCall`, shared by the game and the harness): a rolling marble's
+  centre comes within 0.3 m of a side edge, and it is back on safe ground 0.25 s later
+  without falling.
+- **Bump drama:** casual players take about 16 hard knocks (2.5 m/s or more) per course in a
+  field.
+- **LAN:** a host plus a client with `--net-sim=120,20,2`, on g3.22 (a pusher course) and the
+  next course, built matching geometry with no errors. The host log showed 3 falls; audit 3
+  saw 0.
+
+### The finish, results and callouts
+
+- **No more cheap DNFs.** Once every human is home the bots still get 5 s. Any still rolling
+  then get the time their pace so far projects (`~0:33.94`, muted) and full points
+  (`MarbleServer._project_bots`).
+  - Host log: `2.Glint(bot) ~33.94 +8`.
+  - MB_RESULTS rows gained an 11th field (projected). PROTOCOL is unchanged; older clients
+    ignore the field.
+- **YOU:** results, match standings, live standings, the feed and the win banner call the one
+  local player YOU. Couch races keep everyone's names (`display_name`).
+- **The win moment:** winning a course is a gold "YOU WIN!" on a plate, with a fanfare
+  (`marble_win`, new in `tools/gen_marble_audio.py`), confetti and a camera kick. Otherwise it
+  shows "4TH PLACE" and "4.87 s behind Jasper".
+- **Results headline:** "YOU WON THIS COURSE · 9.79 s ahead of Glint" in gold, or "Agate won ·
+  you were 4th, 2.45 s behind". The final standings say "YOU WIN THE MATCH!" or "X wins the
+  match · you're 2nd, 3 points behind", and play the fanfare on a win.
+- **CLOSE ONE!** comes with a swish (`marble_close`). Log: `[marble] close call 1 at 3.7 s`.
+- **Plates:**
+  - The course intro (name and blurb) is on one solid dark plate, and the name is gold.
+  - Every callout (CHECKPOINT, FELL OFF!, CLOSE ONE!, places, YOU WIN!) has a plate.
+  - Countdown numbers and GO! have a thicker, near-opaque outline.
+  - Checked on the brightest theme (glacier) and the darkest (dusk).
+- **Standings:** the right-hand column is now "PTS NOW", the points that place earns if the
+  race ended now (+10, +8, ...). It used to be match totals beside a race order.
+- **Name tags** fade when they would sit on another marble. Audit 3 saw "Glint" on the purple
+  marble and "Cobalt" on your own.
+- **How to Play** names pushers, tilted decks and shortcut planks.
+- **First look:** QUICK RACE seeds each match afresh (`CourseGen.random_seed`), so a
+  newcomer's first course differs between launches.
+- **Screenshots** (`test-output/r4/shots/`):
+  - `a_1`: the intro plate on canyon.
+  - `a_6`: results after a loss.
+  - `b_7`: YOU WIN.
+  - `b_8`: projected bot times.
+  - `d_1`: the intro on dusk.
+  - `d_9`: pushers.
+  - `e_6`: CLOSE ONE! on glacier.
+  - `e_34`: 4TH PLACE and the margin.
+
+### Still needs a human hand-test (round 4)
+
+- Do pushers and edge-reaching sweepers feel fair? You should be able to see the gap and time
+  it.
+- Does one fall a course or so feel dramatic rather than punishing?
+- Does a tilted deck read as tilted from the isometric camera?
+- Do the projected "~" times read as estimates?
+
 ## Audit 2 (2026-12-20): tension, name tags, the start pad
 
 Audit 2 of main (`docs/playtest/audit2/dropline.md`, main 5bad114) found the races low on

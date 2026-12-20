@@ -30,6 +30,7 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets")
 LOUD_MARBLE = {
     "marble_roll_loop": -10.0, "marble_knock": -5.0, "marble_land": -8.0, "marble_fall": -7.0,
     "marble_respawn": -9.0, "marble_checkpoint": -7.0, "marble_finish": -4.0,
+    "marble_win": -3.0, "marble_close": -11.0,
 }
 gr.LOUD_RACE.update(LOUD_MARBLE)  # gr.master_loop looks its targets up there
 
@@ -97,6 +98,24 @@ def marble_sfx():
     place(fin, brass((329.63, 493.88, 659.25, 987.77), 1.1, attack=0.03, tau=0.5, hold=0.3, bright=3000.0), 0.32, 0.7)
     s["marble_finish"] = fade_tail(fit(reverb(fin, 0.6, 0.35, 0.25, tail=0.4), L), 0.12)
 
+    # Winning (the race or the match): the finish's arpeggio climbing an
+    # octave higher, then a full held chord with a shimmer on top.
+    L = 2.6
+    win = zeros(L)
+    for t, f in ((0.0, 659.25), (0.07, 783.99), (0.14, 987.77), (0.21, 1318.5), (0.28, 1567.98), (0.35, 1975.53)):
+        place(win, ding(f, 0.7), t, 0.75)
+    place(win, brass((329.63, 415.30, 493.88, 659.25, 987.77), 1.9, attack=0.04, tau=0.9, hold=0.6, bright=3400.0), 0.42, 0.8)
+    for t, f in ((0.5, 2637.0), (0.62, 3135.96), (0.74, 2637.0), (0.86, 3951.07)):
+        place(win, bell(f, 0.9, 0.35, 0.5), t, 0.25)
+    s["marble_win"] = fade_tail(fit(reverb(win, 0.7, 0.35, 0.3, tail=0.5), L), 0.2)
+
+    # A close call (teetering on an edge and saved): a short rising swish.
+    L = 0.4
+    swf = curve(L, [(0.0, 700.0), (L, 2600.0)])
+    swish = nz(L, 941, "bp", swf, 1.2, attack=0.05, tau=0.18)
+    tone = mul(osc(curve(L, [(0.0, 520.0), (L, 1040.0)]), shape="triangle"), env_pts(L, [(0.0, 0.0), (0.06, 1.0), (0.25, 0.5), (L, 0.0)]))
+    s["marble_close"] = fade_tail(fit(mix_shares((swish, 0.7), (tone, 0.3)), L), 0.08)
+
     for k in list(s):
         s[k] = master_to(s[k], SHOT_LUFS + LOUD_MARBLE[k])
     return s
@@ -144,9 +163,17 @@ def main():
     os.makedirs(os.path.join(ROOT, "sfx"), exist_ok=True)
     os.makedirs(os.path.join(ROOT, "music"), exist_ok=True)
     rows = []
+    # --only=a,b: just those effects (no loops or music).
+    only = [a.split("=", 1)[1].split(",") for a in sys.argv[1:] if a.startswith("--only=")]
     for nm, x in marble_sfx().items():
+        if only and nm not in only[0]:
+            continue
         write_wav(os.path.join(ROOT, "sfx", nm + ".wav"), x, ga.RATE)
         rows.append(gr.report_row(nm, x, ga.RATE, False))
+    if only:
+        for name, ln, pk, l200, integ, loop in rows:
+            print("%-22s %6.2f %7.2f %7.2f %7s" % (name, ln, pk, l200, "%.2f" % integ if integ is not None else "-"))
+        return
     x = roll_loop()
     write_wav(os.path.join(ROOT, "sfx", "marble_roll_loop.wav"), x, ga.RATE, loop=True)
     rows.append(gr.report_row("marble_roll_loop", x, ga.RATE, True))

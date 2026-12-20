@@ -40,6 +40,12 @@ var _fields := [77, 5, 13, 21]
 ## Over all courses run: falls per model per feature, courses per feature.
 var _feat_falls := {}
 var _feat_seen := {}
+## --in-field=S: each model also races in a field of 7 bots of skill S
+## (0 easy, as QUICK RACE starts): falls with rivals about, close calls
+## (teetering at an edge and saved), hard knocks, the first thing that
+## happens to it. -1: not run. --no-solo skips the solo runs.
+var _in_field := -1
+var _solo := true
 var _sweep_w := [2.2, 2.6, 3.0]
 var _sweep_l := [6.0, 8.0, 10.0, 13.0]
 
@@ -76,6 +82,10 @@ func _init() -> void:
 			_fast_lanes = true
 		elif arg.begins_with("--bot-risk="):
 			_bot_risk = arg.substr(11).to_float()
+		elif arg.begins_with("--in-field="):
+			_in_field = arg.substr(11).to_int()
+		elif arg == "--no-solo":
+			_solo = false
 	var rows: Array = []
 	if OS.get_cmdline_user_args().has("--plank-sweep"):
 		_plank_sweep()
@@ -107,6 +117,19 @@ func _summary(rows: Array) -> void:
 			mean += f
 		print("  %-14s falls/run mean %.2f, median %.2f, worst %.2f; courses with <=0.5 falls/run %d/%d; courses with a dnf %d" % [
 			k, mean / falls.size(), falls[falls.size() / 2], falls[falls.size() - 1], rare, rows.size(), dnf])
+	if _in_field >= 0:
+		for m: Array in _models:
+			var k := str(m[0])
+			var ff: Array = rows.map(func(r: Dictionary) -> float: return float(r[k + "_ff"]))
+			var fc: Array = rows.map(func(r: Dictionary) -> float: return float(r[k + "_fc"]))
+			var fk: Array = rows.map(func(r: Dictionary) -> float: return float(r[k + "_fk"]))
+			var first: Array = rows.map(func(r: Dictionary) -> float: return float(r[k + "_first"]))
+			var dnfc := rows.filter(func(r: Dictionary) -> bool: return int(r[k + "_fdnf"]) > 0).size()
+			ff.sort()
+			first.sort()
+			var zero := ff.filter(func(f: float) -> bool: return f == 0.0).size()
+			print("  %-14s in fields: falls/run mean %.2f median %.2f worst %.2f (courses with none %d/%d); close calls/run %.2f; hard knocks/run %.1f; first thing median %.1f s; courses with a dnf %d" % [
+				k, _mean(ff), ff[ff.size() / 2], ff[ff.size() - 1], zero, rows.size(), _mean(fc), _mean(fk), first[first.size() / 2], dnfc])
 	if not _fields.is_empty():
 		var bots_ok := rows.filter(func(r: Dictionary) -> bool: return int(r.bot_dnf) == 0 and float(r.bot_last) <= float(r.limit)).size()
 		var slack: Array = rows.map(func(r: Dictionary) -> float: return float(r.bot_last) / float(r.limit))
@@ -119,10 +142,18 @@ func _summary(rows: Array) -> void:
 	for f: String in feats:
 		var line := "    %-16s %4d " % [f, int(_feat_seen[f])]
 		for m: Array in _models:
-			var k := str(m[0])
-			var n := float((_feat_falls.get(k, {}) as Dictionary).get(f, 0))
-			line += "  %s %.2f" % [k, n / (float(_feat_seen[f]) * _runs)]
+			for k: String in [str(m[0]), str(m[0]) + "@field"]:
+				if not _feat_falls.has(k):
+					continue
+				var n := float((_feat_falls.get(k, {}) as Dictionary).get(f, 0))
+				line += "  %s %.2f" % [k, n / (float(_feat_seen[f]) * _runs)]
 		print(line)
+
+static func _mean(a: Array) -> float:
+	var t := 0.0
+	for x: float in a:
+		t += x
+	return t / maxf(1.0, a.size())
 
 ## Path sample -> the piece it belongs to ("ramp#3"), from a course def.
 static func pieces_of(d: Dictionary) -> PackedStringArray:
@@ -177,8 +208,10 @@ func run_def(c: MarbleCourse, d: Dictionary, id: String) -> Dictionary:
 		if not _feat_falls.has(str(m[0])):
 			_feat_falls[str(m[0])] = {}
 		var ff: Dictionary = _feat_falls[str(m[0])]
-		for run in range(_runs):
+		var close := 0
+		for run in range(_runs if _solo else 0):
 			var r := solo(c, m, 101 + run * 7, pieces)
+			close += int(r.close)
 			falls += int(r.falls)
 			resets += int(r.resets)
 			for f: String in r.where:
@@ -197,8 +230,12 @@ func run_def(c: MarbleCourse, d: Dictionary, id: String) -> Dictionary:
 		var top := []
 		for sp: String in spots.slice(0, 5):
 			top.append("%s x%d" % [sp, falls_at[sp]])
-		print("  %-16s falls/run %.2f  median %.1f s  worst %.1f s  dnf %d  stuck-resets %d  | %s" % [
-			m[0], float(falls) / _runs, med, worst, dnf, resets, ", ".join(top)])
+		if _solo:
+			print("  %-16s falls/run %.2f  close/run %.2f  median %.1f s  worst %.1f s  dnf %d  stuck-resets %d  | %s" % [
+				m[0], float(falls) / _runs, float(close) / _runs, med, worst, dnf, resets, ", ".join(top)])
+		row[str(m[0]) + "_close"] = float(close) / _runs
+		if _in_field >= 0:
+			_field_runs(c, m, pieces, row)
 		row[str(m[0]) + "_falls"] = float(falls) / _runs
 		row[str(m[0]) + "_med"] = med
 		row[str(m[0]) + "_dnf"] = dnf
@@ -227,6 +264,49 @@ func run_def(c: MarbleCourse, d: Dictionary, id: String) -> Dictionary:
 	row.bot_falls = float(bot_falls) / maxf(1.0, _fields.size() * 8.0)
 	row.limit = c.par * TIME_LIMIT
 	return row
+
+## The model in fields of 7 bots (--in-field): prints and fills row's
+## <model>_ff (falls/run), _fc (close calls/run), _fk (hard knocks/run),
+## _first (median s to the first thing that happened), _place (median).
+func _field_runs(c: MarbleCourse, m: Array, pieces: PackedStringArray, row: Dictionary) -> void:
+	var k := str(m[0])
+	var falls := 0
+	var close := 0
+	var knocks := 0
+	var dnf := 0
+	var firsts: Array = []
+	var places: Array = []
+	var where := {}
+	for run in range(_runs):
+		var r := in_field(c, m, 211 + run * 11, pieces, _in_field)
+		falls += int(r.falls)
+		close += int(r.close)
+		knocks += int(r.knocks)
+		firsts.append(float(r.first) if float(r.first) >= 0.0 else 999.0)
+		if float(r.time) < 0.0:
+			dnf += 1
+		else:
+			places.append(int(r.place))
+		for f: String in r.where:
+			var tag := f.get_slice(":", 0) if f.contains(":") else "classic"
+			where[tag] = int(where.get(tag, 0)) + 1
+			if not _feat_falls.has(k + "@field"):
+				_feat_falls[k + "@field"] = {}
+			_feat_falls[k + "@field"][tag] = int((_feat_falls[k + "@field"] as Dictionary).get(tag, 0)) + 1
+	firsts.sort()
+	places.sort()
+	var parts := PackedStringArray()
+	for tg: String in where:
+		parts.append("%s=%d" % [tg, where[tg]])
+	row[k + "_ff"] = float(falls) / _runs
+	row[k + "_fc"] = float(close) / _runs
+	row[k + "_fk"] = float(knocks) / _runs
+	row[k + "_first"] = firsts[firsts.size() / 2]
+	row[k + "_place"] = places[places.size() / 2] if not places.is_empty() else 9
+	row[k + "_fdnf"] = dnf
+	print("  %-16s in a field (skill %d): falls/run %.2f  close/run %.2f  hard knocks/run %.1f  first thing at %.1f s (median)  place %s  dnf %d | %s" % [
+		k, _in_field, float(falls) / _runs, float(close) / _runs, float(knocks) / _runs, firsts[firsts.size() / 2],
+		str(places[places.size() / 2]) if not places.is_empty() else "-", dnf, ", ".join(parts)])
 
 ## Planks alone: one plank of each length x width, reached from a standing
 ## start at a checkpoint ("rest") or straight off a ramp ("fast"); falls on
@@ -273,47 +353,68 @@ func _write_csv(rows: Array) -> void:
 		f.store_line(",".join(cells))
 	f.close()
 
-## One human-model marble alone on the course.
-func solo(c: MarbleCourse, m: Array, seed: int, pieces: PackedStringArray) -> Dictionary:
-	var bot := MarbleBot.new(int(m[4]), seed)
-	# A player model keeps to the centre line (with --fast-lanes, that runs
-	# over every shortcut plank); only the bot fields pick shortcuts.
-	bot.risk = 0.0
-	var st := P.MarbleState.new()
-	P.place(st, c, c.grid(seed % 8), seed % 8)
-	var delay := int(m[1])
-	var hands := str(m[2])
-	var greed := float(m[3])
+## A human model's hands: a MarbleBot's push seen through a reaction
+## delay (it thinks on a state `delay` ticks old), greed and keys or a stick.
+class Human:
+	var bot: MarbleBot
+	var delay := 0
+	var hands := ""
+	var greed := 1.0
 	var hist: Array = []
 	var rng := RandomNumberGenerator.new()
-	rng.seed = seed
+	var tap := Tapper.new()
+	var axes: Array
+	var keys8: Callable
+
+	func _init(m: Array, seed: int, p_axes: Array, p_keys8: Callable) -> void:
+		keys8 = p_keys8
+		bot = MarbleBot.new(int(m[4]), seed)
+		# A player model keeps to the centre line (with --fast-lanes, that
+		# runs over every shortcut plank); only the bot fields pick shortcuts.
+		bot.risk = 0.0
+		delay = int(m[1])
+		hands = str(m[2])
+		greed = float(m[3])
+		rng.seed = seed
+		axes = p_axes
+
+	func push(st: P.MarbleState, c: MarbleCourse, others: Array, t: float) -> Vector2:
+		hist.append(st.copy())
+		if hist.size() > delay + 1:
+			hist.pop_front()
+		if st.falling():
+			return Vector2.ZERO
+		var saved: P.MarbleState = (hist[0] as P.MarbleState).copy()
+		# Greedy players push harder along their roll than the bot would.
+		saved.vel *= 1.0 / greed
+		var seen: Array = [saved]
+		for o: P.MarbleState in others:
+			if o != st:
+				seen.append(o)
+		var out := bot.think(saved, c, seen, DT, t - delay * DT).limit_length(1.0)
+		# Hands are jittery.
+		out = (out + Vector2(rng.randf_range(-0.08, 0.08), rng.randf_range(-0.08, 0.08))).limit_length(1.0)
+		if hands == "mash":
+			out = keys8.call(out, axes)
+		elif hands == "tap":
+			out = tap.keys(out, axes)
+		return out
+
+## One human-model marble alone on the course.
+func solo(c: MarbleCourse, m: Array, seed: int, pieces: PackedStringArray) -> Dictionary:
+	var human := Human.new(m, seed, _screen_axes(), _keys)
+	var st := P.MarbleState.new()
+	P.place(st, c, c.grid(seed % 8), seed % 8)
 	var t := 0.0
 	var falls := 0
 	var resets := 0
 	var where: Array = []
 	var still := 0
-	var axes := _screen_axes()
-	var tap := Tapper.new()
+	var cc := MarbleCloseCall.new()
 	var last_v := Vector3.ZERO
 	var last_i := 0
 	while t < c.par * 3.0:
-		# The human sees the past: think on a copy of the state `delay` ticks old.
-		hist.append(st.copy())
-		if hist.size() > delay + 1:
-			hist.pop_front()
-		var seen: P.MarbleState = hist[0]
-		var push := Vector2.ZERO
-		if not st.falling():
-			var saved := seen.copy()
-			# Greedy players push harder along their roll than the bot would.
-			saved.vel *= 1.0 / greed
-			push = bot.think(saved, c, [saved], DT, t - delay * DT).limit_length(1.0)
-			# Hands are jittery.
-			push = (push + Vector2(rng.randf_range(-0.08, 0.08), rng.randf_range(-0.08, 0.08))).limit_length(1.0)
-			if hands == "mash":
-				push = _keys(push, axes)
-			elif hands == "tap":
-				push = tap.keys(push, axes)
+		var push := human.push(st, c, [], t)
 		var buttons := 0
 		if st.grounded and st.vel.length() < 0.3 and not st.finished:
 			still += 1
@@ -324,6 +425,7 @@ func solo(c: MarbleCourse, m: Array, seed: int, pieces: PackedStringArray) -> Di
 		else:
 			still = 0
 		P.step(st, push, DT, c, t, buttons)
+		cc.step(st, c, t)
 		if st.events & P.EV_FALL and buttons == 0:
 			falls += 1
 			where.append(pieces[clampi(st.idx, 0, pieces.size() - 1)])
@@ -335,13 +437,82 @@ func solo(c: MarbleCourse, m: Array, seed: int, pieces: PackedStringArray) -> Di
 			last_v = st.vel
 			last_i = st.idx
 		if st.events & P.EV_RESPAWN:
-			hist.clear()
+			human.hist.clear()
 		if st.finished:
-			return {"time": t, "falls": falls, "where": where, "resets": resets}
+			return {"time": t, "falls": falls, "where": where, "resets": resets, "close": cc.count}
 		t += DT
 	if _verbose:
 		print("    dnf: ended at %s (sample %d/%d, %s) vel %s" % [st.pos, st.idx, c.path.size(), pieces[clampi(st.idx, 0, pieces.size() - 1)], st.vel])
-	return {"time": -1.0, "falls": falls, "where": where, "resets": resets}
+	return {"time": -1.0, "falls": falls, "where": where, "resets": resets, "close": cc.count}
+
+## One human model racing 7 bots of `skill` (from slot seed % 8): its falls
+## (and where), close calls, hard knocks it took (>= 2.5 m/s), when the
+## first thing happened to it (a hard knock, a close call, a fall, a shove
+## by a sweeper or pusher) and its place.
+func in_field(c: MarbleCourse, m: Array, seed: int, pieces: PackedStringArray, skill: int) -> Dictionary:
+	var me := seed % 8
+	var states: Array = []
+	var bots: Array = []
+	for i in range(8):
+		var st := P.MarbleState.new()
+		P.place(st, c, c.grid(i), i)
+		states.append(st)
+		var b := MarbleBot.new(skill, seed * 13 + i)
+		b.risk = _bot_risk
+		bots.append(b)
+	var human := Human.new(m, seed, _screen_axes(), _keys)
+	var mine: P.MarbleState = states[me]
+	var cc := MarbleCloseCall.new()
+	var falls := 0
+	var where: Array = []
+	var knocks := 0
+	var first := -1.0
+	var place := 0
+	var done := 0
+	var still := 0
+	var t := 0.0
+	while t < c.par * 3.0 and not mine.finished:
+		var pushes: Array = []
+		for i in range(8):
+			if i == me:
+				pushes.append(human.push(mine, c, states, t))
+			else:
+				pushes.append((bots[i] as MarbleBot).think(states[i], c, states, DT, t))
+		var buttons := 0
+		if mine.grounded and mine.vel.length() < 0.3:
+			still += 1
+			if still > 180:
+				buttons = P.BTN_RESET
+				still = 0
+		else:
+			still = 0
+		for i in range(8):
+			var st: P.MarbleState = states[i]
+			P.step(st, pushes[i], DT, c, t, buttons if i == me else 0)
+			if st.events & P.EV_FINISH:
+				done += 1
+				if i == me:
+					place = done
+		var saved := cc.step(mine, c, t)
+		if mine.events & P.EV_FALL and buttons == 0:
+			falls += 1
+			where.append(pieces[clampi(mine.idx, 0, pieces.size() - 1)])
+			if first < 0.0:
+				first = t
+		# The first thing after the start's jostle (2 s in).
+		if mine.events & P.EV_SWEPT and first < 0.0:
+			first = t
+		if saved and first < 0.0:
+			first = t
+		if mine.events & P.EV_RESPAWN:
+			human.hist.clear()
+		for h: Array in P.knock_all(states):
+			if float(h[2]) >= 2.5 and (int(h[0]) == me or int(h[1]) == me):
+				knocks += 1
+				if first < 0.0 and t > 2.0:
+					first = t
+		t += DT
+	return {"time": t if mine.finished else -1.0, "falls": falls, "where": where, "close": cc.count, "knocks": knocks, "first": first, "place": place}
 
 ## Keys tapped to steer: per screen axis a key is up, down or off, held at
 ## least MIN_TAP ticks, chosen so that on average it pushes as meant

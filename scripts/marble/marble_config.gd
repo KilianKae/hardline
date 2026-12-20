@@ -12,7 +12,7 @@ extends RefCounted
 ##   --marble-courses=<3|4>   courses per match
 ##   --marble-bots=<-1..7>    host: bots (-1 fills every empty seat)
 ##   --course=<id>            the first course (meadow, copper, glacier, dusk:
-##                            a classic match; or a generated id like g2.48213)
+##                            a classic match; or a generated id like g3.48213)
 ##   --marble-tracks=<fresh|classic>  fresh generated courses (default) or the
 ##                            four hand-made ones
 ##   --marble-seed=<n>        host: the match's first generated seed (tests)

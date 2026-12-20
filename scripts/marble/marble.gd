@@ -72,6 +72,8 @@ var _last_beep := -1
 ## at your first knock).
 var _went := false
 var _first_knock := false
+## This course's winner: [id, time] ([] until someone is home).
+var _winner: Array = []
 
 func _ready() -> void:
 	print("[marble-time] race scene at %.1f s" % (Time.get_ticks_msec() / 1000.0))
@@ -423,6 +425,10 @@ func _host_local_events() -> void:
 
 func _local_events(lv: MarbleLocal, st: MarblePhysics.MarbleState) -> void:
 	var ev := st.events
+	if phase == MarbleServer.Phase.RACING and lv.close.step(st, course, _elapsed):
+		Audio.flat("marble_close", -3.0, 0.06)
+		hud.big_for(lv, "CLOSE ONE!", Color("#ffd166"), 1.0, 0.75)
+		print("[marble] close call %d at %.1f s" % [lv.close.count, race_time])
 	if ev == 0:
 		return
 	if ev & P.EV_FALL:
@@ -635,6 +641,7 @@ func _on_setup(s: Dictionary) -> void:
 	change_course(str(s.get("course", course_id)))
 	_check_geometry()
 	view.mark_passed(0)
+	_winner = []
 	for lv: MarbleLocal in locals:
 		lv.reset_course()
 		if lv.camera != null:
@@ -671,17 +678,34 @@ func _check_geometry() -> void:
 
 func _on_finish(id: int, place: int, time: float) -> void:
 	_finishes_seen += 1
-	var name_s := str(roster.get(id, {}).get("name", "?"))
+	var name_s := display_name(id)
 	var col: Color = Player.COLORS[clampi(int(roster.get(id, {}).get("color", 0)), 0, 7)]
 	hud.feed("%s finished %s" % [name_s, MarbleHud.ordinal(place)], col)
+	if place == 1:
+		_winner = [id, time]
 	var lv := _local_by_id(id)
 	if lv == null:
 		return
 	lv.finish = time
 	lv.finish_place = place
 	lv.cp = course.gate_count()
-	Audio.flat("marble_finish" if place <= 3 else "race_finish_lose", -2.0)
-	hud.big_for(lv, "%s PLACE!" % MarbleHud.ordinal(place).to_upper(), UiTheme.ACCENT_2, 2.2)
+	if place == 1:
+		# The win: loud, gold, with confetti on the marble.
+		Audio.flat("marble_win", -1.0)
+		hud.big_for(lv, "YOU WIN!" if name_s == "YOU" else "%s WINS!" % name_s.to_upper(), UiTheme.ACCENT_2, 3.0, 1.5)
+		if balls.has(id):
+			var b: MarbleBall = balls[id]
+			view.burst(b.position, Color("#ffd166"), 12.0)
+			view.burst(b.position + Vector3(0, 0.6, 0), b.color, 9.0)
+		if lv.camera != null:
+			lv.camera.add_trauma(0.3)
+	else:
+		Audio.flat("marble_finish" if place <= 3 else "race_finish_lose", -2.0)
+		hud.big_for(lv, "%s PLACE" % MarbleHud.ordinal(place).to_upper(), UiTheme.ACCENT_2, 2.4)
+		# How close it was.
+		if not _winner.is_empty():
+			hud.big_for(lv, "%.2f s behind %s" % [time - float(_winner[1]), display_name(int(_winner[0]))], UiTheme.TEXT, 2.4, 0.6)
+		print("[marble] you finished %s, %.2f s behind the winner" % [MarbleHud.ordinal(place), time - float(_winner[1]) if not _winner.is_empty() else 0.0])
 	# Personal bests on the classic courses only (a fresh course is raced once).
 	if lv.slot == 0 and CourseDefs.is_classic(course_id) and MarbleConfig.submit_time(course_id, time):
 		hud.big_for(lv, "NEW BEST %s" % MarbleHud.clock(time), Color("#5ee06a"), 2.2)
@@ -695,7 +719,7 @@ func _on_results(rows: Array, standings: Array, final: bool) -> void:
 	if final and not standings.is_empty():
 		var winner := int(standings[0][0])
 		var lv := _local_by_id(winner)
-		Audio.flat("marble_finish" if lv != null else "race_final_lap", -2.0)
+		Audio.flat("marble_win" if lv != null else "race_final_lap", -1.0 if lv != null else -2.0)
 		if lv != null and lv.slot == 0:
 			MarbleConfig.add_match_win()
 		print("[marble] match winner %s" % str(standings[0][1]))
@@ -836,6 +860,44 @@ func _draw_state(id: int, delta: float) -> Array:
 	rm.shown = shown
 	return [shown, st.vel, st.ghost, st.falling()]
 
+## A marble's name as this screen shows it: "YOU" for the one local
+## player (couch races keep everyone's names). `fallback`: the name to use
+## when the roster has none.
+func display_name(id: int, fallback := "?") -> String:
+	if locals.size() == 1 and is_local_id(id):
+		return "YOU"
+	return str(roster.get(id, {}).get("name", fallback))
+
+## The results' headline: [text, it's good news for this screen]. Who won,
+## and for the one local player how close it was.
+func verdict(rows: Array, standings: Array, final: bool) -> Array:
+	var solo := locals.size() == 1
+	if final and not standings.is_empty():
+		var top: Array = standings[0]
+		if is_local_id(int(top[0])):
+			return ["YOU WIN THE MATCH!" if solo else "%s WINS THE MATCH!" % str(top[1]).to_upper(), true]
+		if solo:
+			for i in range(standings.size()):
+				if is_local_id(int(standings[i][0])):
+					var behind := int(top[3]) - int(standings[i][3])
+					return ["%s wins the match · you're %s, %d point%s behind" % [str(top[1]), MarbleHud.ordinal(i + 1).to_lower(), behind, "" if behind == 1 else "s"], false]
+		return ["%s wins the match" % str(top[1]), false]
+	if rows.is_empty():
+		return ["", false]
+	var first: Array = rows[0]
+	if is_local_id(int(first[0])):
+		var gap := ""
+		if rows.size() > 1 and not bool(rows[1][6]):
+			gap = " · %.2f s ahead of %s" % [float(rows[1][5]) - float(first[5]), str(rows[1][1])]
+		return [("YOU WON THIS COURSE" if solo else "%s WON THIS COURSE" % str(first[1]).to_upper()) + gap, true]
+	if solo:
+		for rw: Array in rows:
+			if is_local_id(int(rw[0])):
+				if bool(rw[6]):
+					return ["%s won · you didn't make it home" % str(first[1]), false]
+				return ["%s won · you were %s, %.2f s behind" % [str(first[1]), MarbleHud.ordinal(int(rw[4])).to_lower(), float(rw[5]) - float(first[5])], false]
+	return ["%s won this course" % str(first[1]), false]
+
 func _spectate(lv: MarbleLocal) -> int:
 	if places.has(lv.spectate_id) and balls.has(lv.spectate_id):
 		return lv.spectate_id
@@ -870,6 +932,18 @@ func _declutter_tags(shown: Dictionary) -> void:
 		var ka := _tag_rank(a)
 		var kc := _tag_rank(c)
 		return ka < kc if ka != kc else a < c)
+	# Every marble on screen, as a square round its disc: a tag over some
+	# other marble reads as that marble's name (audit 3: "Glint" sat on the
+	# purple marble, "Cobalt" on your own), so such a tag fades too.
+	var discs := {}
+	var cam_right := cam.global_basis.x
+	for id: int in balls:
+		var b: MarbleBall = balls[id]
+		if not b.visible or cam.is_position_behind(b.global_position):
+			continue
+		var c := cam.unproject_position(b.global_position)
+		var rr := c.distance_to(cam.unproject_position(b.global_position + cam_right * MarblePhysics.RADIUS))
+		discs[id] = Rect2(c - Vector2(rr, rr), Vector2(rr, rr) * 2.0)
 	var drawn: Array[Rect2] = []
 	for id: int in order:
 		var b: MarbleBall = balls[id]
@@ -890,6 +964,11 @@ func _declutter_tags(shown: Dictionary) -> void:
 				if o.intersects(test):
 					hit = true
 					break
+			if not hit:
+				for oid: int in discs:
+					if oid != id and (discs[oid] as Rect2).intersects(test):
+						hit = true
+						break
 		b.crowded = hit
 		if not hit:
 			drawn.append(r)
@@ -931,7 +1010,7 @@ func live_rows() -> Array:
 		if info.is_empty():
 			continue
 		var st := _state_of(id)
-		rows.append([int(places[id]), str(info.name), int(info.color), int(info.get("points", 0)), is_local_id(id), st != null and st.finished])
+		rows.append([int(places[id]), display_name(id), int(info.color), int(info.get("points", 0)), is_local_id(id), st != null and st.finished])
 	return rows
 
 # --- Sound ----------------------------------------------------------------------------------

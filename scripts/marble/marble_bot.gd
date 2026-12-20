@@ -208,9 +208,9 @@ func _sweep_speed(course: MarbleCourse, st: MarblePhysics.MarbleState, vmax: flo
 	var outside := true
 	for sw: MarbleCourse.Sweeper in course.sweepers:
 		var d := Vector2(sw.pivot.x - st.pos.x, sw.pivot.z - st.pos.z).length()
-		if d < sw.half.x + 8.0 and absf(sw.pivot.y - st.pos.y) < 2.5:
+		if d < sw.reach() + 8.0 and absf(sw.pivot.y - st.pos.y) < 2.5:
 			near = true
-			if d < sw.half.x + MarblePhysics.RADIUS + 0.8:
+			if d < sw.reach() + MarblePhysics.RADIUS + 0.8:
 				outside = false
 	if not near:
 		_plan_v = -1.0

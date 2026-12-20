@@ -23,6 +23,7 @@ func _init() -> void:
 	_fall_and_respawn()
 	_knocks()
 	_sweeper_and_ice()
+	_pusher_and_tilt()
 	_determinism()
 	_prediction()
 	_bot_races()
@@ -60,8 +61,8 @@ func _courses() -> void:
 ## geometry: if it changes, bump CourseGen.VERSION (old clients would
 ## otherwise build a different course from the same id) and update it.
 const GOLDEN_SEED := 4242
-const GOLDEN_HASH := "dd4e064d7ca9"
-const HAZARD_PIECE := {"plank": "bridge", "hops": "bridge", "sweeper": "sweeper", "posts": "posts", "ice": "ice", "jump": "gap", "narrows": "funnel", "steps": "drop", "cut": "corner_cut", "leap": "corner_cut"}
+const GOLDEN_HASH := "766b49ca36e8"
+const HAZARD_PIECE := {"plank": "bridge", "hops": "bridge", "sweeper": "sweeper", "posts": "posts", "ice": "ice", "jump": "gap", "narrows": "funnel", "steps": "drop", "cut": "corner_cut", "leap": "corner_cut", "pusher": "pusher", "tilt": "tilt_deck"}
 
 func _generated() -> void:
 	print("[marble-test] generated courses")
@@ -359,6 +360,59 @@ func _inputs(n: int, seed: int) -> Array:
 			cur = Vector2(rng.randf_range(-1, 1), rng.randf_range(-1, 0.3)).limit_length(1.0)
 		out.append(cur)
 	return out
+
+## Round 4's main-line hazards: a pusher block shoves a parked marble,
+## a tilted deck rolls one to its low side, the edge test sees the edge,
+## and a plain sweeper still reaches what it did.
+func _pusher_and_tilt() -> void:
+	print("[marble-test] pusher, tilted deck, edges")
+	var c := _lab([["flat", 4.0], ["pusher", 10.0, 5.0, 1, 2.0, 0.0], ["checkpoint"], ["flat", 6.0], ["checkpoint"], ["flat", 10.0]])
+	var pb: MarbleCourse.Sweeper = c.sweepers[0]
+	_check(pb is MarbleCourse.PushBlock, "a pusher is a PushBlock")
+	var b0 := pb.box_at(0.0).center
+	var b1 := pb.box_at(PI / 4.0).center
+	_check(absf(b0.distance_to(b1) - (pb as MarbleCourse.PushBlock).amp) < 0.01 and absf(b0.y - b1.y) < 0.001, "its block slides sideways by its amplitude")
+	var st := P.MarbleState.new()
+	var spot := pb.pivot + (pb as MarbleCourse.PushBlock).axis * 1.6 + Vector3(0, 0.12, 0)
+	P.place(st, c, spot, 0)
+	st.idx = c.nearest(spot, 0, 0, c.path.size())
+	var swept := false
+	var t := 0.0
+	for _i in range(60 * 4):
+		P.step(st, Vector2.ZERO, DT, c, t)
+		t += DT
+		if st.events & P.EV_SWEPT:
+			swept = true
+	_check(swept and (st.pos.distance_to(spot) > 1.0 or st.falling()), "the block shoves a parked marble (%.1f m)" % st.pos.distance_to(spot))
+	var plain := _lab([["flat", 4.0], ["sweeper", 10.0, 8.0, 2.0], ["checkpoint"], ["flat", 6.0], ["checkpoint"], ["flat", 10.0]])
+	_check(is_equal_approx(plain.sweepers[0].reach(), plain.sweepers[0].half.x), "a sweeper's reach is its arm")
+	# Tilted deck (+14: right side low), heading -Z: the right is +X.
+	var d := _lab([["flat", 4.0], ["checkpoint"], ["flat", 4.0], ["checkpoint"], ["tilt_deck", 14.0, 14.0, 5.0], ["flat", 6.0]])
+	var mid := 0
+	for i in range(d.path.size()):
+		if absf(d.dist[i] - (d.dist[d.checkpoints[1].path_i] + 7.0)) < 0.6:
+			mid = i
+	var m := P.MarbleState.new()
+	var at := d.path[mid] + Vector3(0, 0.52, 0)
+	P.place(m, d, at, 0)
+	m.idx = mid
+	m.cp = 2
+	for _i in range(40):
+		P.step(m, Vector2.ZERO, DT, d, 0.0)
+	_check(m.pos.x - at.x > 0.2 and not m.falling(), "a marble on a tilted deck rolls to the low side (%.2f m)" % (m.pos.x - at.x))
+	_check(d.floor_under(at) and not d.floor_under(at + Vector3(2.9, 0, 0)), "floor_under: floor mid-deck, none past its edge")
+	# A close call: rolling along with the edge 0.2 m beside, then back to the middle.
+	var e := _lab([["flat", 4.0], ["checkpoint"], ["flat", 4.0], ["checkpoint"], ["flat", 30.0, 4.0]])
+	var cc := MarbleCloseCall.new()
+	var r := P.MarbleState.new()
+	r.grounded = true
+	r.vel = Vector3(0, 0, -5)
+	var base := e.checkpoints[1].pos + Vector3(0, 0.5, -3.0)
+	var got := false
+	for k in range(60):
+		r.pos = base + Vector3(1.85 if k < 20 else 0.0, 0, -k * 0.08)
+		got = cc.step(r, e, k * DT) or got
+	_check(got and cc.count == 1, "a marble saved at the edge is one close call")
 
 func _determinism() -> void:
 	print("[marble-test] determinism")

@@ -68,7 +68,9 @@ func _ready() -> void:
 		var m := BoxMesh.new()
 		m.size = s.half * 2.0
 		bar.mesh = m
-		bar.material_override = _mat("sweeper", Color(theme.post).lerp(Color("#ff5a4a"), 0.55), 0.35)
+		# Hazard red on every theme: a pusher block in the canyon's post
+		# colour read as part of the track.
+		bar.material_override = _mat("sweeper", Color(theme.post).lerp(Color("#ff4a3a"), 0.85), 0.35)
 		add_child(bar)
 		bar.position = s.pivot
 		_bars.append(bar)
@@ -79,7 +81,9 @@ func _ready() -> void:
 ## Turns the sweepers to the course clock (seconds).
 func update_clock(t: float) -> void:
 	for i in range(_bars.size()):
-		_bars[i].rotation = Vector3(0.0, course.sweepers[i].angle(t), 0.0)
+		# Sweeper arms turn, pusher blocks slide: where the physics has them.
+		var b := course.sweepers[i].box_at(t)
+		_bars[i].transform = Transform3D(b.basis, b.center)
 
 ## Checkpoints the local player has passed glow green.
 func mark_passed(cp: int) -> void:

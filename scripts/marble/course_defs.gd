@@ -3,7 +3,7 @@ extends RefCounted
 ## Dropline's courses as data: a start, then pieces in order (each starts
 ## where the last ended; MarbleCourse's cursor methods by name). The four
 ## hand-made "classic" courses are below; fresh courses come from CourseGen
-## (ids like "g2.48213": generator version and seed) and are built the same
+## (ids like "g3.48213": generator version and seed) and are built the same
 ## way. A classic match runs IDS in order (the first 3 or 4).
 ##
 ## Pieces: [flat, len, w?] [bridge, len, w] [ice, len, w?] [ramp, len, drop, w?]
