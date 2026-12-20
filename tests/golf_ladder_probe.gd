@@ -58,7 +58,7 @@ func _ready() -> void:
 				if mine <= bots.min():
 					wins += 1
 			print("[golf-ladder-probe] %s vs 3 %s bots: wins %.0f%%" % [human, lvl, 100.0 * wins / games])
-	get_tree().quit()
+	preload("res://tests/test_quit.gd").now(get_tree())
 
 func _play(h: GolfHole, field: GolfField, who: String, seed_v: int) -> int:
 	var sim := GolfSim.new(h)

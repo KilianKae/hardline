@@ -41,7 +41,7 @@ func _run() -> void:
 	await _phase(arena, server, "spray")
 	Net.leave()
 	await get_tree().process_frame
-	get_tree().quit()
+	preload("res://tests/test_quit.gd").now(get_tree())
 
 func _phase(arena: Node, server: MatchServer, label: String) -> void:
 	var arsenal: Arsenal = arena.get("arsenal")

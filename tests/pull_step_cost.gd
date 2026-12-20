@@ -34,4 +34,4 @@ func _run() -> void:
 		sum += t
 		worst = maxf(worst, t)
 	print("[pull-step] %d steps: mean %.3f ms, worst %.3f ms per physics frame (stage %d)" % [times.size(), sum / times.size(), worst, turn.stage])
-	quit(0)
+	preload("res://tests/test_quit.gd").now(self, 0)

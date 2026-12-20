@@ -39,7 +39,7 @@ func _init() -> void:
 		print("[ladder] skill %d vs %d, %d seats: %.2f vs %.2f points per seat per round" % [pair[0], pair[1], seats,
 			float(tot[0]) / (matches * 5.0 * seats * 0.5), float(tot[1]) / (matches * 5.0 * seats * 0.5)])
 	print("[ladder] %.0f s" % ((Time.get_ticks_msec() - t0) / 1000.0))
-	quit(0)
+	preload("res://tests/test_quit.gd").now(self, 0)
 
 ## Ladder switches: the swap memory and the dethrone rule.
 static var use_known := true

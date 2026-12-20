@@ -202,5 +202,5 @@ func _finish() -> void:
 	# Quit like the game does (sounds stopped and drained first).
 	var audio := get_node("/root/Audio")
 	if not failures.is_empty():
-		get_tree().quit(1)  # the exit code of the first quit call wins
+		preload("res://tests/test_quit.gd").now(get_tree(), 1)  # the exit code of the first quit call wins
 	audio.call("quit_game")

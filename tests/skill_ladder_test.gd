@@ -21,4 +21,4 @@ func _init() -> void:
 	if SkillLadder.quick_skill(g) != SkillLadder.HARD: fails.append("a win resets the loss count and steps up")
 	if SkillLadder.quick_skill("other") != SkillLadder.EASY: fails.append("per game")
 	print("[ladder] passed=%s failed=%d %s" % [fails.is_empty(), fails.size(), "; ".join(fails)])
-	quit(0 if fails.is_empty() else 1)
+	preload("res://tests/test_quit.gd").now(self, 0 if fails.is_empty() else 1)

@@ -29,7 +29,7 @@ func _initialize() -> void:
 	for sc: GDScript in [_car_s, _bot_s, _records_s, _items_s]:
 		if sc == null or not sc.can_instantiate():
 			print("[race-sim-test] FAIL: %s does not compile" % (sc.resource_path if sc != null else "a race script"))
-			quit(1)
+			preload("res://tests/test_quit.gd").now(self, 1)
 			return
 	_boost()
 	_mini_turbos()
@@ -39,7 +39,7 @@ func _initialize() -> void:
 	_reference_lap()
 	_legacy_records()
 	print("[race-sim-test] %s (%d failures)" % ["PASS" if _fails == 0 else "FAIL", _fails])
-	quit(1 if _fails > 0 else 0)
+	preload("res://tests/test_quit.gd").now(self, 1 if _fails > 0 else 0)
 
 func _check(ok: bool, what: String) -> void:
 	if not ok:

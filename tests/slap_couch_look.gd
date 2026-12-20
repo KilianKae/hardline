@@ -80,5 +80,5 @@ func _process(_d: float) -> bool:
 				print("[slap-couch] FAIL: ", _fail)
 			else:
 				print("[slap-couch] passed: 3 couch players seated by key and pad")
-			quit(1 if _fail != "" else 0)
+			preload("res://tests/test_quit.gd").now(self, 1 if _fail != "" else 0)
 	return false

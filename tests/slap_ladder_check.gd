@@ -45,7 +45,7 @@ func _process(_d: float) -> void:
 				_check(r.brain.skill == server.bot_skill, "%s plays at the new level" % r.name)
 		print("[slap-ladder] level %d -> %d after one quick game" % [_start_level, server.bot_skill])
 		print("[slap-ladder] %s" % ("passed" if _fails == 0 else "FAILED (%d)" % _fails))
-		get_tree().quit(0 if _fails == 0 else 1)
+		preload("res://tests/test_quit.gd").now(get_tree(), 0 if _fails == 0 else 1)
 
 var _fails := 0
 

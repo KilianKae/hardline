@@ -43,4 +43,4 @@ func _run() -> void:
 		await get_tree().process_frame
 	print("[first-fun] first reveal %.1f s after the card" % ((Time.get_ticks_msec() - t0) / 1000.0))
 	await _wait(0.5)
-	get_tree().quit(0)
+	preload("res://tests/test_quit.gd").now(get_tree(), 0)

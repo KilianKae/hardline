@@ -338,7 +338,7 @@ func _ready() -> void:
 	if "--hard-only" in OS.get_cmdline_user_args():
 		for m: Model in [models[1], models[3]]:
 			_duel(m, 2)
-		get_tree().quit(0)
+		preload("res://tests/test_quit.gd").now(get_tree(), 0)
 		return
 	var results := {}
 	for m: Model in models:
@@ -350,7 +350,7 @@ func _ready() -> void:
 			_four(m, skill)
 	# The floor: people must be able to play this.
 	if not results.has("casual keys/0"):
-		get_tree().quit(0)
+		preload("res://tests/test_quit.gd").now(get_tree(), 0)
 		return
 	var casual_easy: Dictionary = results["casual keys/0"]
 	_check(float(casual_easy.won) / rounds >= 0.6, "a casual keyboard player beats easy bots in most rounds (%d of %d)" % [casual_easy.won, rounds])
@@ -364,7 +364,7 @@ func _ready() -> void:
 		if timed >= 10:
 			_check(float((r.late as Array).size()) / timed <= 0.15, "%s: CATCH at human timing works (%d of %d too late)" % [k, (r.late as Array).size(), timed])
 	print("[keep-human] %s" % ("all passed" if _fails == 0 else "%d FAILED" % _fails))
-	get_tree().quit(1 if _fails > 0 else 0)
+	preload("res://tests/test_quit.gd").now(get_tree(), 1 if _fails > 0 else 0)
 
 func _check(ok: bool, what: String) -> void:
 	if not ok:

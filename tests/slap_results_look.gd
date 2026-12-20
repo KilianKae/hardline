@@ -18,6 +18,8 @@ func _initialize() -> void:
 	change_scene_to_file("res://scenes/slap.tscn")
 
 func _process(delta: float) -> bool:
+	if preload("res://tests/test_quit.gd").going():
+		return false
 	var sc := current_scene
 	if sc == null or sc.get("server") == null:
 		return false
@@ -26,8 +28,8 @@ func _process(delta: float) -> bool:
 		_t += delta
 	if _t > 80.0:
 		print("[slap-results] FAIL: stuck at stage %d" % _stage)
-		quit(1)
-		return true
+		preload("res://tests/test_quit.gd").now(self, 1)
+		return false
 	var me: int = sc.get("locals")[0].id
 	var my_seat := (s.players[me] as SlapServer.Rec).seat
 	match _stage:
@@ -59,8 +61,8 @@ func _process(delta: float) -> bool:
 			elif _shots == 1 and rt >= 1.6:
 				_shot("b")
 				print("[slap-results] %s: title for %s, line: \"%s\"" % ["win" if _win else "loss", sc.call("who", int((sc.get("results") as Array)[0][0])), sc.get("close_line")])
-				quit(0)
-				return true
+				preload("res://tests/test_quit.gd").now(self, 0)
+				return false
 	return false
 
 func _shot(tag: String) -> void:

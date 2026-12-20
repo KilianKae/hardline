@@ -101,7 +101,7 @@ func _init() -> void:
 		_write_csv(rows)
 	if rows.size() > 1:
 		_summary(rows)
-	quit(0)
+	preload("res://tests/test_quit.gd").now(self, 0)
 
 ## Across courses: how many meet the targets, and falls per feature.
 func _summary(rows: Array) -> void:

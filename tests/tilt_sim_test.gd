@@ -34,7 +34,7 @@ func _init() -> void:
 	_generator()
 	_humans()
 	print("[tilt-test] %s" % ("OK" if fails == 0 else "%d FAILURES" % fails))
-	quit(1 if fails > 0 else 0)
+	preload("res://tests/test_quit.gd").now(self, 1 if fails > 0 else 0)
 
 func _fail(text: String) -> void:
 	fails += 1

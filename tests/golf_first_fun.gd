@@ -108,7 +108,7 @@ func _process(_delta: float) -> void:
 					float(marks.get("first", -1)), str(marks.get("first_where", "none")), float(marks.get("hole", -1)), float(marks.get("hole_first", -1))])
 				print("[golf-fun] phases (P practice / H hole; 0 warm-up 1 intro 2 play): ", " ".join(_timeline))
 				stage = 0
-				get_tree().quit()
+				preload("res://tests/test_quit.gd").now(get_tree())
 
 func _find_button(n: Node, text: String, exact := false) -> Button:
 	if n is Button:

@@ -21,6 +21,8 @@ func _initialize() -> void:
 	change_scene_to_file("res://scenes/slap.tscn")
 
 func _process(delta: float) -> bool:
+	if preload("res://tests/test_quit.gd").going():
+		return false
 	var sc := current_scene
 	if sc == null or sc.get("hud") == null:
 		return false
@@ -29,8 +31,8 @@ func _process(delta: float) -> bool:
 	_waited += delta
 	if _near and _waited > 240.0:
 		print("[slap-take] FAIL: no near miss in 4 minutes")
-		quit(1)
-		return true
+		preload("res://tests/test_quit.gd").now(self, 1)
+		return false
 	var wanted := sub.contains(" behind") if _near else (sub.contains(" takes ") or sub.contains("You take "))
 	if sub != _last_sub and wanted:
 		_takes += 1
@@ -46,5 +48,5 @@ func _process(delta: float) -> bool:
 				root.get_texture().get_image().save_png(ProjectSettings.globalize_path("res://test-output/slap_%s_%d_%s.png" % ["near" if _near else "take", _takes, tag]))
 				print("[slap-take] take %d +%.2f s: %s" % [_takes, at, sub])
 	if _shots >= (2 if _near else 6):
-		quit(0)
+		preload("res://tests/test_quit.gd").now(self, 0)
 	return false

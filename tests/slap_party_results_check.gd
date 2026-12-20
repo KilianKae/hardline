@@ -63,4 +63,4 @@ func _done(fails: Array) -> void:
 	for f: String in fails:
 		print("[slap-party] FAIL: " + f)
 	print("[slap-party] results -> party view: %s" % ("passed" if fails.is_empty() else "FAILED"))
-	get_tree().quit(0 if fails.is_empty() else 1)
+	preload("res://tests/test_quit.gd").now(get_tree(), 0 if fails.is_empty() else 1)

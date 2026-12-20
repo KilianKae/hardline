@@ -31,7 +31,7 @@ func _initialize() -> void:
 	_expect(U.current() != "0.0.0", "application/config/version missing")
 	print("[updater] checked=%d passed=%s failed=%d %s" % [checked, str(failures.is_empty()), failures.size(),
 		"; ".join(failures)])
-	quit(0 if failures.is_empty() else 1)
+	preload("res://tests/test_quit.gd").now(self, 0 if failures.is_empty() else 1)
 
 func _expect(ok: bool, what: String) -> void:
 	checked += 1

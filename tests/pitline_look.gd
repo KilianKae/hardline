@@ -41,6 +41,8 @@ func _initialize() -> void:
 	cam.make_current()
 
 func _process(delta: float) -> bool:
+	if preload("res://tests/test_quit.gd").going():
+		return false
 	t += delta
 	sim.input = bot.drive(delta)
 	sim.advance(delta)
@@ -52,5 +54,6 @@ func _process(delta: float) -> bool:
 		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://test-output"))
 		root.get_viewport().get_texture().get_image().save_png(shot)
 		print("[look] saved ", shot)
-		return true
+		preload("res://tests/test_quit.gd").now(self)
+		return false
 	return false

@@ -11,8 +11,11 @@ extends Container
 ##     var host := FitBox.new()        # was Control.new()
 ## or, around one page root:
 ##     add_child(FitBox.wrap(margin))
-## A page that is simply too long to shrink well (MIN_SCALE) should scroll
-## instead: put it in a ScrollContainer.
+## A page that is simply too long to shrink well (MIN_SCALE) may also scroll:
+## a ScrollContainer inside the page is counted at its content's full size, so
+## FitBox shrinks first and the scroll box only takes over below MIN_SCALE.
+## (A scroll box reports a tiny minimum size whatever it holds; measured
+## plainly, a page in one always "fits" and scrolls instead of shrinking.)
 ##
 ## How it measures: a page's minimum size is only right once its wrapped
 ## labels have been laid out at their real width, which takes a frame or two
@@ -80,11 +83,14 @@ func _layout() -> void:
 		_place(c, s)
 		fit_scale = minf(fit_scale, s)
 		# The page's content changed since it was fitted (a list filled in, a
-		# page rebuilt): fit it again.
+		# page rebuilt): fit it again. Any growth past the box counts, however
+		# small; other changes from 6 px (wrapped text jitters by a pixel or two).
 		if not _fitting and _after.has(id):
-			var now := c.get_combined_minimum_size()
+			var now := need_of(c)
 			var was: Vector2 = _after[id]
-			if absf(now.x - was.x) > 6.0 or absf(now.y - was.y) > 6.0:
+			# (At the floor a page may overflow or scroll by design.)
+			var over := s > MIN_SCALE + 0.001 and (now.x * s > size.x + 0.5 or now.y * s > size.y + 0.5)
+			if over or absf(now.x - was.x) > 6.0 or absf(now.y - was.y) > 6.0:
 				_after.erase(id)
 				refit()
 
@@ -111,7 +117,7 @@ func _fit() -> void:
 	for c in kids:
 		if not is_instance_valid(c):
 			continue
-		var need := c.get_combined_minimum_size()
+		var need := need_of(c)
 		var s := 1.0
 		if size.x > 0.0 and need.x > size.x + 0.5:
 			s = minf(s, size.x / need.x)
@@ -124,11 +130,54 @@ func _fit() -> void:
 	await _settle()
 	for c in kids:
 		if is_instance_valid(c):
-			_after[c.get_instance_id()] = c.get_combined_minimum_size()
+			_after[c.get_instance_id()] = need_of(c)
 	_fitting = false
 	if _again:
 		_again = false
 		refit()
+
+## What `c` needs to show whole, laid out as it is now: its minimum size,
+## or, when a scroll box in it hides content, its size plus the most any one
+## scroll box hides (per axis; a scroll box inside another counts through
+## the outer one).
+static func need_of(c: Control) -> Vector2:
+	var need := c.get_combined_minimum_size()
+	var extra := Vector2.ZERO
+	for n in c.find_children("*", "ScrollContainer", true, false):
+		var sc := n as ScrollContainer
+		if not sc.is_visible_in_tree() or _inside_scroll(sc, c):
+			continue
+		var hid := hidden(sc)
+		extra = Vector2(maxf(extra.x, hid.x), maxf(extra.y, hid.y))
+	# A scroll box stretches to fill the page, so the page needs its laid-out
+	# size plus what the box hides (its minimum size knows nothing of either).
+	if extra.x > 0.0:
+		need.x = maxf(need.x, c.size.x + extra.x)
+	if extra.y > 0.0:
+		need.y = maxf(need.y, c.size.y + extra.y)
+	return need
+
+## How much of a scroll box's content it hides (0 on an axis it doesn't scroll).
+static func hidden(sc: ScrollContainer) -> Vector2:
+	var out := Vector2.ZERO
+	for k in sc.get_children():
+		var content := k as Control
+		if content == null or not content.visible or k is ScrollBar:
+			continue
+		var m := content.get_combined_minimum_size()
+		if sc.vertical_scroll_mode != ScrollContainer.SCROLL_MODE_DISABLED:
+			out.y = maxf(out.y, m.y - sc.size.y)
+		if sc.horizontal_scroll_mode != ScrollContainer.SCROLL_MODE_DISABLED:
+			out.x = maxf(out.x, m.x - sc.size.x)
+	return Vector2(maxf(out.x, 0.0), maxf(out.y, 0.0))
+
+static func _inside_scroll(n: Node, stop: Node) -> bool:
+	var p := n.get_parent()
+	while p != null and p != stop:
+		if p is ScrollContainer:
+			return true
+		p = p.get_parent()
+	return false
 
 func _settle() -> void:
 	for i in range(2):

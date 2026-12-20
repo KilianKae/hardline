@@ -134,7 +134,7 @@ func _finish() -> void:
 	else:
 		for f in failures.slice(0, 40):
 			print("[pitline-gen] FAIL: ", f)
-	quit(0 if failures.is_empty() else 1)
+	preload("res://tests/test_quit.gd").now(self, 0 if failures.is_empty() else 1)
 
 ## Every model `runs` times on the maze: per model {done (share), falls (per
 ## run), time (average of finishes, 0 if none)}.

@@ -100,4 +100,4 @@ func _run() -> void:
 	await _wait(2.0)
 	await _shot("newmap")
 	print("[ux] tour done")
-	get_tree().quit()
+	preload("res://tests/test_quit.gd").now(get_tree())

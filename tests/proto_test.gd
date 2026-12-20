@@ -30,7 +30,7 @@ func _initialize() -> void:
 	_non_finite()
 	print("[proto] checked=%d passed=%s failed=%d %s" % [checked, str(failures.is_empty()), failures.size(),
 		"; ".join(failures.slice(0, 8))])
-	quit(0 if failures.is_empty() else 1)
+	preload("res://tests/test_quit.gd").now(self, 0 if failures.is_empty() else 1)
 
 func _honest() -> Array:
 	var out: Array = []

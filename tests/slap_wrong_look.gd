@@ -28,5 +28,5 @@ func _process(_d: float) -> bool:
 		var path := ProjectSettings.globalize_path("res://test-output/slap_wrong_%d.png" % _n)
 		root.get_texture().get_image().save_png(path)
 	if _n >= 8:
-		quit(0)
+		preload("res://tests/test_quit.gd").now(self, 0)
 	return false

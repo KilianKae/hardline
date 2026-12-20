@@ -97,4 +97,4 @@ func _frame() -> void:
 			print("  T%d height %.2f placed %d falls %d" % [i, tw.height, tw.placed, tw.falls])
 		taken += 1
 		if taken >= shots.size():
-			quit()
+			preload("res://tests/test_quit.gd").now(self)

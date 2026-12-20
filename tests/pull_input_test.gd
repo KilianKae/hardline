@@ -118,4 +118,4 @@ func _run() -> void:
 	print("[pull-input] pulled block %d out in %.1f s" % [loose, t0])
 	if failures.is_empty():
 		print("[pull-input] all passed")
-	quit(0 if failures.is_empty() else 1)
+	preload("res://tests/test_quit.gd").now(self, 0 if failures.is_empty() else 1)

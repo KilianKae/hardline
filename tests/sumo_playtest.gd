@@ -144,7 +144,7 @@ func _init() -> void:
 	if _csv != "":
 		var f := FileAccess.open(_csv, FileAccess.WRITE)
 		f.store_string("\n".join(_rows) + "\n")
-	quit(0)
+	preload("res://tests/test_quit.gd").now(self, 0)
 
 ## Who plays in each config: ["human", model] or ["bot", skill].
 func _entrants(config: String) -> Array:

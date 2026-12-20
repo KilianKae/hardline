@@ -102,8 +102,11 @@ func quit_game(code := 0) -> void:
 ## mixed a buffer, and every playing stream showed up "still in use at exit".
 func release_all() -> void:
 	_quitting = true
-	for m: AudioStreamPlayer in [_music, _music_out]:
-		m.stop()
+	if not is_inside_tree():
+		return  # before the tree runs (a test quitting in _initialize): nothing plays
+	for m in [_music, _music_out]:  # null before _ready (a test quitting in _initialize)
+		if m != null:
+			(m as AudioStreamPlayer).stop()
 	if _fade != null and _fade.is_valid():
 		_fade.kill()
 	for p in _pool_2d:

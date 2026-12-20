@@ -7,7 +7,9 @@ extends SceneTree
 ## - a menu without one: reports what overflows as is, then slips a FitBox
 ##   into the holder (what `var host := FitBox.new()` would do) and checks
 ##   the same.
-## Every page is also checked for text or buttons past the screen's edge.
+## Every page is also checked for text or buttons past the screen's edge, and
+## for a scroll box that still hides content while FitBox could shrink the
+## page further (a page in a scroll box scrolls, or is cut, instead of fitting).
 ##
 ##   $GODOT --path . --resolution 1600x900 -s res://tests/menu_fit_test.gd [-- --fit-games=race,marble]
 ##   (--fit-shots=<prefix>: a screenshot of every page; --fit-verbose)
@@ -57,7 +59,7 @@ func _run() -> void:
 				scene.call("_open_page", key)
 				await _wait(0.3)
 				var over := _overflow(scene)
-				var need := (pages[key] as Control).get_combined_minimum_size()
+				var need := FitBox.need_of(pages[key] as Control)  # a scroll box's hidden part counts
 				if over == "" and (need.x > host.size.x + SLACK or need.y > host.size.y + SLACK):
 					over = "needs %dx%d in %dx%d" % [need.x, need.y, host.size.x, host.size.y]
 				if over != "":
@@ -89,6 +91,15 @@ func _run() -> void:
 			var over := _overflow(scene)
 			if over != "" and s > FitBox.MIN_SCALE + 0.001:
 				bad.append("%s still off screen: %s" % [key, over])
+			# A scroll box on the page that still hides content while FitBox
+			# could shrink further: the page scrolls (or is cut) instead of fitting.
+			if s > FitBox.MIN_SCALE + 0.001:
+				for n in page.find_children("*", "ScrollContainer", true, false):
+					var sc := n as ScrollContainer
+					var hid := FitBox.hidden(sc)
+					if sc.is_visible_in_tree() and (hid.y > SLACK or hid.x > SLACK):
+						bad.append("%s scrolls (%dx%d px hidden in %s) at scale %.2f: FitBox could shrink it" % [
+							key, hid.x, hid.y, sc.name, s])
 			results.append("%s %s" % [key, "1.00" if s >= 0.999 else "x%.2f" % s])
 			if _verbose:
 				print("[fit]     %s need=%s box=%s scale=%.3f" % [key, need, box.size, s])
