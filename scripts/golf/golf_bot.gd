@@ -53,6 +53,9 @@ var _scored: Array = []
 var _refined := false
 var _field: GolfField
 var _start := Vector2.ZERO
+## Snapshot of resting rival balls: [pos: Vector2, hazard_dir: Vector2, hazard_kind: int (0=none, 1=sand, 2=water)]
+var _rivals: Array = []
+var _want_bump := false
 
 func _init(p_id: int, p_skill: int, seed_v := 0) -> void:
 	id = p_id
@@ -110,6 +113,25 @@ func _begin(sim: GolfSim, field: GolfField, b: GolfPhysics.Ball) -> void:
 	_best = []
 	_scored = []
 	_refined = false
+	_rivals.clear()
+	_want_bump = skill == 2 and sim.collisions and rng.randf() < 0.35
+	if sim.collisions:
+		for o: GolfPhysics.Ball in sim.balls.values():
+			if o.id != id and o.state == GolfPhysics.State.REST and o.solid():
+				var hdir := Vector2.ZERO
+				var hkind := 0
+				if _want_bump:
+					for k in range(8):
+						var hvec := Vector2.from_angle(TAU * k / 8.0)
+						var probe := o.pos + hvec * 52.0
+						if sim.hole.in_water(probe) or not sim.hole.on_green(probe):
+							hdir = hvec
+							hkind = 2
+							break
+						elif hkind == 0 and sim.hole.in_sand(probe):
+							hdir = hvec
+							hkind = 1
+				_rivals.append([o.pos, hdir, hkind])
 	_cands = _candidates(sim.hole, field, b.pos)
 	aim = (sim.hole.cup - b.pos).angle() if aim == 0.0 else aim
 
@@ -139,8 +161,37 @@ func _candidates(hole: GolfHole, field: GolfField, from: Vector2) -> Array:
 			out.append([dir.angle(), GolfPhysics.power_for(dir.length() + rest * 0.5 * k)])
 	# Straight at the cup: just enough, firm, and a lot.
 	var to_cup := hole.cup - from
+	var cup_dist := to_cup.length()
+	var cup_blocked := false
+	if cup_dist > 10.0 and not _rivals.is_empty():
+		var cup_dir := to_cup / cup_dist
+		for rv: Array in _rivals:
+			var rel: Vector2 = (rv[0] as Vector2) - from
+			var proj := rel.dot(cup_dir)
+			if proj > GolfPhysics.R and proj < cup_dist - GolfPhysics.R:
+				var perp := (rel - cup_dir * proj).length()
+				if perp < GolfPhysics.R * 2.4:
+					cup_blocked = true
+					break
+	if cup_blocked:
+		for da: float in [-0.16, -0.09, 0.09, 0.16]:
+			out.append([to_cup.angle() + da, GolfPhysics.power_for(cup_dist * 1.05 + 30.0)])
+	if _want_bump:
+		for rv: Array in _rivals:
+			if int(rv[2]) <= 0:
+				continue
+			var rpos: Vector2 = rv[0]
+			var to_r := rpos - from
+			var rdist := to_r.length()
+			if rdist > GolfPhysics.R * 2.5 and rdist < 340.0 and hole.raycast(from, to_r / rdist, rdist).is_empty():
+				var hdir: Vector2 = rv[1]
+				var contact := rpos - hdir * (GolfPhysics.R * 1.5)
+				var cdir := contact - from
+				if cdir.length() > 8.0:
+					out.append([cdir.angle(), GolfPhysics.power_for(rdist + 180.0)])
+				out.append([to_r.angle(), GolfPhysics.power_for(rdist + 220.0)])
 	for k in [1.0, 1.12, 1.3, 0.9]:
-		out.append([to_cup.angle(), GolfPhysics.power_for(to_cup.length() * k + 30.0)])
+		out.append([to_cup.angle(), GolfPhysics.power_for(cup_dist * k + 30.0)])
 	return out
 
 func _try(sim: GolfSim, b: GolfPhysics.Ball, cand: Array) -> void:
@@ -158,8 +209,29 @@ func _roll(hole: GolfHole, from: GolfPhysics.Ball, angle: float, pw: float, t0: 
 	var ev: Array = []
 	var t := t0
 	var elapsed := 0.0
+	var rhit := PackedByteArray()
+	if not _rivals.is_empty():
+		rhit.resize(_rivals.size())
+	var hit_bonus := 0.0
+	var reach2 := (GolfPhysics.R * 2.0) * (GolfPhysics.R * 2.0)
 	while elapsed < SIM_MAX:
 		GolfPhysics.step_ball(b, hole, t, SIM_DT, ev)
+		if not _rivals.is_empty() and b.solid():
+			for ri in range(_rivals.size()):
+				if rhit[ri] != 0:
+					continue
+				var rpos: Vector2 = _rivals[ri][0]
+				if b.pos.distance_squared_to(rpos) < reach2:
+					var rb := GolfPhysics.Ball.new()
+					rb.pos = rpos
+					rb.state = GolfPhysics.State.REST
+					var closing := GolfPhysics.knock(b, rb, true)
+					if closing > 0.0:
+						rhit[ri] = 1
+						if _want_bump and int(_rivals[ri][2]) > 0 and rb.vel.length() > 100.0:
+							var hdir: Vector2 = _rivals[ri][1]
+							if rb.vel.normalized().dot(hdir) > 0.35:
+								hit_bonus -= 55.0 if int(_rivals[ri][2]) == 2 else 25.0
 		t += SIM_DT
 		elapsed += SIM_DT
 		match b.state:
@@ -175,7 +247,7 @@ func _roll(hole: GolfHole, from: GolfPhysics.Ball, angle: float, pw: float, t0: 
 	if hole.in_sand(b.pos):
 		score += 25.0
 	# Close to the cup: being near is worth more than the path says.
-	return score
+	return score + hit_bonus
 
 func _refine() -> void:
 	_refined = true

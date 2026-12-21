@@ -128,6 +128,8 @@ var time := 0.0
 var last_hit := {}
 ## The flood as drawn (eases up to sim.tide).
 var _tide_shown := ArcSim.NO_TIDE
+## Brief screen flash intensity on heavy ordnance impacts (decays quickly).
+var screen_flash := 0.0
 
 class Look:
 	var y := 0.0
@@ -318,6 +320,7 @@ func _process(delta: float) -> void:
 				if c != null:
 					fx.smoke(Vector2(c.x + randf_range(-6, 6), l.y - 10.0), 0.6, Color(0.12, 0.11, 0.11, 0.55), sim.wind)
 	aim_alpha = move_toward(aim_alpha, 1.0 if not aim.is_empty() else 0.0, delta * 5.0)
+	screen_flash = maxf(0.0, screen_flash - delta * 2.2)
 	if sim.tide < ArcSim.NO_TIDE:
 		_tide_shown = minf(_tide_shown, ArcSim.H + 60.0)
 		_tide_shown = move_toward(_tide_shown, sim.tide, delta * 40.0)
@@ -438,6 +441,25 @@ class UnitLayer extends Node2D:
 			x += 12.0
 		draw_polyline(pts, Color(0.75, 0.92, 1.0, 0.85), 3.0)
 		draw_rect(Rect2(-200, ty + 6, w + 400, 10), Color(0.4, 0.7, 0.9, 0.25))
+		# Animated surface foam crests and subtle underwater caustic ribbons.
+		var fx := -160.0 + fmod(t * 18.0, 64.0)
+		while fx <= w + 160.0:
+			var wy := ty + sin(fx * 0.03 + t * 2.4) * 3.0 + sin(fx * 0.011 - t * 1.3) * 2.0
+			var fa := 0.28 + 0.18 * sin(fx * 0.05 + t * 3.1)
+			draw_line(Vector2(fx, wy + 2.5), Vector2(fx + 18.0, wy + 2.5), Color(0.92, 0.98, 1.0, fa), 2.0, true)
+			fx += 64.0
+		for layer in range(3):
+			var depth := 22.0 + layer * 28.0
+			if ty + depth > ArcSim.H + 40.0:
+				break
+			var cpts := PackedVector2Array()
+			var cx := -200.0
+			var spd := (1.4 + layer * 0.45) * (1.0 if layer % 2 == 0 else -1.0)
+			while cx <= w + 200.0:
+				var cy := ty + depth + sin(cx * (0.018 + layer * 0.006) + t * spd + layer * 2.1) * (4.5 - layer * 0.8)
+				cpts.append(Vector2(cx, cy))
+				cx += 24.0
+			draw_polyline(cpts, Color(0.7, 0.94, 1.0, 0.14 - layer * 0.03), 2.5 - layer * 0.5, true)
 
 	## Drawn in local units scaled by K around the ground point under it.
 	const K := 1.45
@@ -448,6 +470,15 @@ class UnitLayer extends Node2D:
 			var pulse := 0.5 + 0.5 * sin(view.time * 6.0)
 			draw_arc(Vector2(x, y - 12), 34.0 + pulse * 4.0, 0, TAU, 40, Color(col, 0.3 + pulse * 0.3), 2.5)
 		draw_set_transform(Vector2(x, y), 0.0, Vector2(K, K))
+		# Subtle curved ground-contact shadow grounding the cannon on the slope.
+		var sh_outer := PackedVector2Array()
+		var sh_inner := PackedVector2Array()
+		for k in range(16):
+			var ang := TAU * k / 16.0
+			sh_outer.append(Vector2(cos(ang) * 16.5, sin(ang) * 3.2 + 0.6))
+			sh_inner.append(Vector2(cos(ang) * 12.5, sin(ang) * 1.8 + 0.3))
+		draw_colored_polygon(sh_outer, Color(0, 0, 0, 0.28))
+		draw_colored_polygon(sh_inner, Color(0, 0, 0, 0.24))
 		if l.dead:
 			# A wreck: a scorched hull, the barrel askew.
 			var wreck := Color(0.16, 0.14, 0.13)
@@ -556,13 +587,13 @@ class UnitLayer extends Node2D:
 			var fade := (1.0 - float(k - 1) / dots) * v.aim_alpha
 			var flow := 0.75 + 0.25 * sin(view.time * 7.0 - k * 0.6)
 			var r := 4.2 - k * 0.2
-			draw_circle(p, r + 1.6, Color(0, 0, 0, 0.45 * fade))
+			draw_circle(p, r + 2.4, Color(0, 0, 0, 0.72 * fade))
 			draw_circle(p, r, Color(col.lightened(0.55), fade * flow))
 		# A power gauge arc around the cannon.
 		var pf := clampf(power / 100.0, 0.0, 1.0)
 		var base := Vector2(c.x, y - 10)
-		draw_arc(base, 40.0, -a - 0.5, -a + 0.5, 12, Color(0, 0, 0, 0.4 * v.aim_alpha), 6.0)
-		draw_arc(base, 40.0, -a - 0.5, -a - 0.5 + pf, 12, Color(col.lightened(0.3), 0.95 * v.aim_alpha), 4.0)
+		draw_arc(base, 40.0, -a - 0.5, -a + 0.5, 16, Color(0, 0, 0, 0.68 * v.aim_alpha), 8.5)
+		draw_arc(base, 40.0, -a - 0.5, -a - 0.5 + pf, 16, Color(col.lightened(0.35), 0.98 * v.aim_alpha), 4.2)
 
 	func _shell(kind: int, p: Vector2, vel: Vector2, bomblet: bool, t: float) -> void:
 		var d := vel.normalized() if vel.length() > 1.0 else Vector2.RIGHT
@@ -651,6 +682,11 @@ class Sparks extends Node2D:
 		flash(at, r * 1.6, Color(1.0, 0.75, 0.3), 0.22)
 		ring(at, r * 0.4, r * 3.0, 0.38, Color(1.0, 0.9, 0.7, 0.85), 6.0 * big)
 		ring(at, r * 0.2, r * 1.8, 0.55, Color(dirt.lightened(0.3), 0.5), 10.0 * big)
+		# Heavy ordnance impact: extra crisp shockwave ring + brief screen flash.
+		if r >= 35.0 or kind == ArcSim.Shell.DIGGER or kind == 9:
+			ring(at, r * 0.55, r * 4.3, 0.44, Color(1.0, 0.97, 0.9, 0.92), 3.6 * big)
+			if view != null:
+				view.screen_flash = maxf(view.screen_flash, clampf(0.14 + big * 0.12, 0.14, 0.30))
 		var n := int(22 + r * 0.7)
 		for i in range(n):
 			var ang := randf_range(PI * 1.05, PI * 1.95) if i % 3 != 0 else randf() * TAU
@@ -763,3 +799,5 @@ class Sparks extends Node2D:
 				var rr := r * (1.0 - k * 0.17)
 				draw_circle(fl[0], rr, Color(col, f * (0.12 + k * 0.07)))
 			draw_circle(fl[0], r * 0.22, Color(1, 1, 1, f * 0.8))
+		if view != null and view.screen_flash > 0.005:
+			draw_rect(Rect2(-400.0, -600.0, view.sim.width + 800.0, ArcSim.H + 1000.0), Color(1.0, 0.96, 0.88, view.screen_flash))

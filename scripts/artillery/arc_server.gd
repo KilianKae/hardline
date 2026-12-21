@@ -28,6 +28,7 @@ const FLOW_INTERVAL := 1.0
 const AIM_INTERVAL := 1.0 / 15.0
 ## Pass-the-pad: extra seconds when the pad changes hands.
 const PASS_TIME := 3.0
+const ACTIVE_ALL := -2
 const MAX_CANNONS := 8
 const BOT_NAMES := ["Mortimer", "Howitz", "Bertha", "Petard", "Culver", "Falconet", "Basilisk", "Saker",
 	"Bombard", "Minion", "Drake", "Robinet"]
@@ -57,8 +58,10 @@ var round := 0
 var match_no := 1
 var need := 3
 var timer := 20.0
+var simultaneous := false
 var turn := 0
 var active := -1
+var _locked := {}
 var last_winner := 0
 var style := 0
 var _style_base := -1
@@ -82,6 +85,7 @@ func _init(g: Node) -> void:
 	_rng.randomize()
 	need = ArcConfig.wins
 	timer = float(ArcConfig.timer)
+	simultaneous = ArcConfig.simultaneous and ArcConfig.hotseat <= 1
 	if ArcConfig.warmup >= 0.0:
 		left = ArcConfig.warmup
 
@@ -284,7 +288,7 @@ func setup() -> Dictionary:
 	for r: Rec in players.values():
 		roster.append([r.id, r.name, r.color, r.bot, r.wins, r.seat, r.local])
 	return {"round": round, "need": need, "seats": PackedInt64Array(seat_ids), "roster": roster,
-		"match": match_no, "last_winner": last_winner, "timer": timer}
+		"match": match_no, "last_winner": last_winner, "timer": timer, "simultaneous": simultaneous}
 
 func _send_setup() -> void:
 	Net.broadcast([Proto.A_SETUP, setup()])
@@ -299,24 +303,40 @@ func round_info() -> Dictionary:
 
 # --- Aim and fire --------------------------------------------------------------------------
 
+func _can_act(seat: int) -> bool:
+	if phase != Phase.AIM or _fired or seat < 0 or not _alive(seat):
+		return false
+	if simultaneous and active == ACTIVE_ALL:
+		return not _locked.has(seat)
+	return seat == active
+
 func _on_aim(from: int, msg: Array) -> void:
 	var rec: Rec = players.get(from)
-	if rec == null or rec.bot or rec.local or rec.seat != active or phase != Phase.AIM or _fired:
+	if rec == null or rec.bot or rec.local or not _can_act(rec.seat):
 		return
 	var seq := int(msg[1])
 	if seq <= rec.seq:
 		return
 	rec.seq = seq
-	aims[active] = [clampf(float(msg[2]), 0.0, 180.0), clampf(float(msg[3]), 0.0, 100.0), _shell_ok(active, int(msg[4]))]
+	aims[rec.seat] = [clampf(float(msg[2]), 0.0, 180.0), clampf(float(msg[3]), 0.0, 100.0), _shell_ok(rec.seat, int(msg[4]))]
+	if msg.size() > 5:
+		var c := sim.cannon(rec.seat)
+		if c != null:
+			var want_x := float(msg[5])
+			if absf(want_x - c.x) > 0.1:
+				sim.move_cannon(rec.seat, want_x - c.x)
 
 func _on_fire(from: int, msg: Array) -> void:
 	var rec: Rec = players.get(from)
 	if rec == null or rec.bot or rec.local:
 		return
-	if rec.seat != active or phase != Phase.AIM or _fired or int(msg[1]) != turn:
+	if not _can_act(rec.seat) or int(msg[1]) != turn:
 		stats.rejected += 1
 		return
-	fire(active, float(msg[2]), float(msg[3]), int(msg[4]))
+	if simultaneous and active == ACTIVE_ALL:
+		_lock_shot(rec.seat, float(msg[2]), float(msg[3]), int(msg[4]))
+	else:
+		fire(active, float(msg[2]), float(msg[3]), int(msg[4]))
 
 func _shell_ok(seat: int, kind: int) -> int:
 	var c := sim.cannon(seat)
@@ -326,13 +346,71 @@ func _shell_ok(seat: int, kind: int) -> int:
 
 ## The scene: this machine's player whose turn it is moves its aim.
 func local_aim(seat: int, angle: float, power: float, shell: int) -> void:
-	if seat == active and phase == Phase.AIM and not _fired:
+	if _can_act(seat):
 		aims[seat] = [clampf(angle, 0.0, 180.0), clampf(power, 0.0, 100.0), _shell_ok(seat, shell)]
+
+## The scene: this machine's player rolls their cannon along the slope.
+func local_move(seat: int, dx: float) -> float:
+	if not _can_act(seat):
+		return 0.0
+	return sim.move_cannon(seat, dx)
 
 func local_fire(seat: int, angle: float, power: float, shell: int) -> void:
 	var rec := rec_at(seat)
-	if rec != null and rec.local and seat == active and phase == Phase.AIM and not _fired:
-		fire(seat, angle, power, shell)
+	if rec != null and rec.local and _can_act(seat):
+		if simultaneous and active == ACTIVE_ALL:
+			_lock_shot(seat, angle, power, shell)
+		else:
+			fire(seat, angle, power, shell)
+
+func _lock_shot(seat: int, angle: float, power: float, shell: int) -> void:
+	if _fired or _locked.has(seat) or not _alive(seat):
+		return
+	_locked[seat] = [clampf(angle, 0.0, 180.0), clampf(power, 0.0, 100.0), _shell_ok(seat, shell)]
+	aims[seat] = _locked[seat]
+	if _all_locked():
+		_fire_volley()
+
+func _all_locked() -> bool:
+	for c in sim.cannons:
+		if c.alive and not _locked.has(c.seat):
+			return false
+	return true
+
+func _fire_volley() -> void:
+	_fired = true
+	var shots: Array = []
+	for s: int in _order:
+		if not _alive(s):
+			continue
+		var a: Array = _locked.get(s, aims.get(s, [45.0, 50.0, 0]))
+		shots.append([s, float(a[0]), float(a[1]), _shell_ok(s, int(a[2]))])
+	var rec := sim.fire_volley(shots)
+	if rec.is_empty():
+		_next_turn()
+		return
+	stats.shots += shots.size()
+	for e: Array in rec.events:
+		match int(e[1]):
+			ArcSim.Ev.DAMAGE:
+				var by := int(e[3])
+				var shooter := rec_at(by)
+				if shooter != null and int(e[2]) != by:
+					shooter.damage += int(e[5])
+			ArcSim.Ev.DEATH:
+				stats.kills += 1
+				var by := int(e[3])
+				var shooter := rec_at(by)
+				if shooter != null and int(e[2]) != by:
+					shooter.kills += 1
+				var gone := rec_at(int(e[2]))
+				print("[arc-host] %s knocked out %s on volley %d (×%.2f)" % [shooter.name if shooter != null else "?", gone.name if gone != null else "?", turn, sim.heat])
+			ArcSim.Ev.FALL:
+				stats.falls += 1
+	phase = Phase.FLIGHT
+	left = float(rec.duration) + AFTER_SHOT
+	Net.broadcast([Proto.A_SHOT, turn, rec])
+	_send_flow()
 
 func fire(seat: int, angle: float, power: float, shell: int) -> void:
 	_fired = true
@@ -477,6 +555,29 @@ func _next_turn() -> void:
 			_send_turn()
 			_round_over()
 			return
+	if simultaneous:
+		if turn_in_round > 0:
+			sim.roll_wind()
+		active = ACTIVE_ALL
+		turn += 1
+		turn_in_round += maxi(1, _order.size())
+		sim.heat = ArcSim.heat_for(turn_in_round, _order.size())
+		_fired = false
+		_locked.clear()
+		sim.refill_fuel()
+		for c in sim.cannons:
+			if c.alive:
+				aims[c.seat] = [c.angle, c.power, ArcSim.Shell.STANDARD]
+				if ai.has(c.seat):
+					var bot := ai[c.seat] as ArcBot
+					bot.opener = false
+					bot.target_seat = -1
+					bot.begin(sim)
+		left = timer
+		phase = Phase.AIM
+		_send_turn()
+		_send_flow()
+		return
 	var seat := _first_seat
 	if active >= 0:
 		var i := _order.find(active)
@@ -497,6 +598,7 @@ func _next_turn() -> void:
 	turn_in_round += 1
 	sim.heat = ArcSim.heat_for(turn_in_round, _order.size())
 	_fired = false
+	sim.refill_fuel(seat)
 	var c := sim.cannon(seat)
 	aims[seat] = [c.angle, c.power, ArcSim.Shell.STANDARD]
 	left = timer
@@ -596,6 +698,21 @@ func tick(dt: float) -> void:
 				_next_turn()
 		Phase.AIM:
 			left -= dt
+			if simultaneous and active == ACTIVE_ALL:
+				for s: int in ai:
+					if not _alive(s) or _locked.has(s) or _fired:
+						continue
+					var bot: ArcBot = ai[s]
+					bot.think(dt)
+					aims[s] = [bot.angle, bot.power, bot.shell if bot.ready else ArcSim.Shell.STANDARD]
+					if bot.ready:
+						_lock_shot(s, bot.angle, bot.power, bot.shell)
+						if _fired:
+							return
+				if left <= 0.0 and not _fired:
+					stats.timeouts += 1
+					_fire_volley()
+				return
 			var bot: ArcBot = ai.get(active)
 			if bot != null and not _fired:
 				bot.think(dt)
@@ -607,7 +724,9 @@ func tick(dt: float) -> void:
 			if _aim_in <= 0.0 and aims.has(active):
 				_aim_in = AIM_INTERVAL
 				var a: Array = aims[active]
-				Net.broadcast([Proto.A_AIMING, active, float(a[0]), float(a[1]), int(a[2])], false)
+				var ac := sim.cannon(active)
+				var cx := ac.x if ac != null else 0.0
+				Net.broadcast([Proto.A_AIMING, active, float(a[0]), float(a[1]), int(a[2]), cx], false)
 			if left <= 0.0 and not _fired:
 				stats.timeouts += 1
 				var a: Array = aims.get(active, [45.0, 50.0, 0])

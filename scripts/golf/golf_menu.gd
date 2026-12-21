@@ -281,8 +281,9 @@ func _sync_rules() -> void:
 		_best.text = best_text
 		_best.visible = best_text != ""
 	var what := "A new course every match" if GolfConfig.course == "gen" else str(GolfCourses.course(GolfConfig.course).name)
-	_rules.text = "QUICK GAME: %s  ·  %s.  CUSTOM GAME picks your own bots." % [
-		what, "quick 3 holes" if GolfConfig.quick else "9 holes"]
+	var mode_tag := "  ·  Pure Golf" if GolfConfig.pure_golf else ""
+	_rules.text = "QUICK GAME: %s  ·  %s%s.  CUSTOM GAME picks your own bots." % [
+		what, "quick 3 holes" if GolfConfig.quick else "9 holes", mode_tag]
 
 # --- Pages --------------------------------------------------------------------------------
 
@@ -340,6 +341,8 @@ func _build_custom() -> Control:
 	v.add_child(_row("Match", _stepper(["9 holes", "Quick: 3 holes"], 1 if GolfConfig.quick else 0, func(i: int) -> void:
 		GolfConfig.quick = i == 1
 		_sync_rules())))
+	v.add_child(_row("Collisions", _stepper(["Bump on", "No-Collision / Pure Golf"], 1 if GolfConfig.pure_golf else 0, func(i: int) -> void:
+		GolfConfig.pure_golf = i == 1)))
 	var choices := GolfConfig.course_choices()
 	var names: Array = []
 	var at := 0

@@ -477,6 +477,8 @@ class LiveLayer extends Node2D:
 			return
 		var t: float = g.hole_time
 		var rows: Array = g.rows
+		# Lightweight animated backdrop accents per theme.
+		_ambient(v._t)
 		# Water shimmer on lagoons.
 		for poly: PackedVector2Array in h.water:
 			var box := GolfHole._box(poly)
@@ -508,7 +510,7 @@ class LiveLayer extends Node2D:
 			var dir := Vector2.from_angle(float(r[5]))
 			var charging := int(r[7]) & GolfServer.R_CHARGING != 0
 			var len := 34.0 + (float(r[6]) * 110.0 if charging else 0.0)
-			_dots(r[1] + dir * 16.0, r[1] + dir * (16.0 + len), Color(col, 0.55 if charging else 0.3), 2.5)
+			_dots(r[1] + dir * 16.0, r[1] + dir * (16.0 + len), Color(col, 0.28 if charging else 0.15), 1.4)
 		# Own guide.
 		var me: Array = g.my_row()
 		if not me.is_empty() and g.can_putt():
@@ -595,6 +597,50 @@ class LiveLayer extends Node2D:
 			var p: Vector2 = b[0] + (b[1] as Vector2) * age + Vector2(0, 0.5 * float(b[6]) * age * age)
 			var col: Color = b[4]
 			draw_circle(p, float(b[5]) * (1.0 - f * 0.5), Color(col, 1.0 - f))
+
+	func _ambient(t: float) -> void:
+		if view._static == null:
+			return
+		var th := GolfView.theme
+		match th:
+			"pier":
+				# Subtle animated water-ripple arcs around pilings, stakes and boats.
+				for o: RefCounted in view._static.props:
+					var k: String = str(o.get("kind"))
+					if k != "piling" and k != "stake" and k != "boat":
+						continue
+					var c: Vector2 = o.get("p")
+					var r: float = float(o.get("r"))
+					var sd: int = int(o.get("s"))
+					var phase := fmod(t * 0.32 + float(sd % 97) / 97.0, 1.0)
+					var rr := r + 4.0 + phase * 18.0
+					var a := (1.0 - phase) * 0.16
+					var a0 := float(sd % 13) * 0.45
+					draw_arc(c, rr, a0, a0 + PI * 1.15, 16, Color(1, 1, 1, a), 1.5, true)
+			"ruins":
+				# Warm torch flicker on deck-corner torches.
+				for o: RefCounted in view._static.props:
+					if str(o.get("kind")) != "torch":
+						continue
+					var c: Vector2 = o.get("p")
+					var sd: int = int(o.get("s"))
+					var f := 0.5 + 0.35 * sin(t * 9.5 + sd) + 0.15 * sin(t * 17.3 + sd * 1.7)
+					draw_circle(c, 16.0 + f * 9.0, Color("#ff9a3a", 0.09 + f * 0.08))
+					draw_circle(c, 8.0 + f * 3.5, Color("#ffbe55", 0.12 + f * 0.1))
+					var j := Vector2(sin(t * 13.0 + sd) * 1.2, cos(t * 11.0 + sd * 1.3) * 1.2 - 0.8)
+					draw_circle(c + j, 2.4 + f * 1.2, Color("#fff0a8", 0.75 + f * 0.2))
+			"neon":
+				# Breathing neon rail pulse and corner post shimmer.
+				var pulse := 0.5 + 0.5 * sin(t * 2.4)
+				for p: PackedVector2Array in view._static.rails:
+					draw_polyline(StaticLayer._closed(p), Color(GolfView.RAIL, 0.06 + pulse * 0.12), 11.0 + pulse * 4.0, true)
+				for o: RefCounted in view._static.props:
+					if str(o.get("kind")) != "post":
+						continue
+					var c: Vector2 = o.get("p")
+					var sd: int = int(o.get("s"))
+					var pf := 0.5 + 0.5 * sin(t * 3.2 + sd)
+					draw_circle(c, 10.0 + pf * 6.0, Color("#ff5fd2", 0.08 + pf * 0.1))
 
 	func _ball(p: Vector2, z: float, col: Color, mine: bool, st: int) -> void:
 		var lift := Vector2(0, -z)

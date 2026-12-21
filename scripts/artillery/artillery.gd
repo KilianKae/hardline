@@ -40,6 +40,7 @@ var need := 3
 var match_no := 1
 var last_winner := 0
 var timer := 20.0
+var simultaneous := false
 var turn := 0
 var active := -1
 var wind := 0.0
@@ -176,14 +177,25 @@ func seat_color(seat: int) -> Color:
 func is_local_seat(seat: int) -> bool:
 	return seat >= 0 and local_ids.has(seat_id(seat))
 
+func my_seat() -> int:
+	if simultaneous and active == ArcServer.ACTIVE_ALL:
+		return seat_of(Net.local_id)
+	return active
+
 func my_turn() -> bool:
-	return phase == ArcServer.Phase.AIM and is_local_seat(active) and _fired_turn != turn
+	if phase != ArcServer.Phase.AIM or _fired_turn == turn:
+		return false
+	if simultaneous and active == ArcServer.ACTIVE_ALL:
+		var s := seat_of(Net.local_id)
+		var c := view.sim.cannon(s)
+		return s >= 0 and c != null and c.alive
+	return is_local_seat(active)
 
 func hotseat() -> bool:
 	return local_ids.size() > 1
 
 func aim() -> Array:
-	return _aim if is_local_seat(active) else _watch
+	return _aim if (is_local_seat(active) or (simultaneous and active == ArcServer.ACTIVE_ALL)) else _watch
 
 # --- Camera ----------------------------------------------------------------------------------
 
@@ -325,9 +337,10 @@ func _process(delta: float) -> void:
 			_finish_shot()
 	_steer(delta)
 	sky.wind = wind
-	view.active = active if phase == ArcServer.Phase.AIM and _shot.is_empty() else -1
+	var show_seat := my_seat() if (simultaneous and active == ArcServer.ACTIVE_ALL) else active
+	view.active = show_seat if phase == ArcServer.Phase.AIM and _shot.is_empty() and show_seat >= 0 else -1
 	view.aim = [] if view.active < 0 or _pass_left > 0.0 else [float(aim()[0]), float(aim()[1])]
-	var l: ArcView.Look = view.looks.get(active)
+	var l: ArcView.Look = view.looks.get(view.active)
 	if l != null and view.active >= 0:
 		l.angle = float(aim()[0])
 	_update_camera(delta)
@@ -396,9 +409,24 @@ static func _aim_rate(held: float, rates: Vector2, fine_rate: float, fine: bool)
 		return 0.0
 	return lerpf(rates.x, rates.y, clampf((held - AIM_HOLD_DELAY) / AIM_RAMP, 0.0, 1.0))
 
+func _move_axis() -> float:
+	var m := 0.0
+	if Input.is_physical_key_pressed(KEY_Z) or Input.is_physical_key_pressed(KEY_COMMA):
+		m -= 1.0
+	if Input.is_physical_key_pressed(KEY_X) or Input.is_physical_key_pressed(KEY_PERIOD):
+		m += 1.0
+	for p: int in Input.get_connected_joypads():
+		var rx := Input.get_joy_axis(p, JOY_AXIS_RIGHT_X)
+		if absf(rx) > 0.25:
+			m += (absf(rx) - 0.25) / 0.75 * signf(rx)
+	return clampf(m, -1.0, 1.0)
+
+const MOVE_SPEED := 70.0
+
 func _steer(delta: float) -> void:
 	if not my_turn():
 		return
+	var seat := my_seat()
 	if Settings.bot:
 		_autopilot(delta)
 	elif not paused and not hud.blocks_input() and _pass_left <= 0.0:
@@ -421,22 +449,39 @@ func _steer(delta: float) -> void:
 		_aim[1] = clampf(float(_aim[1]) + ax.y * rp * delta, 0.0, 100.0)
 		if int(before_a) != int(_aim[0]):
 			Audio.flat("arc_tick", -24.0, 0.05, 1.4)
-	my_aims[active] = _aim.duplicate()
+		# Per-turn cannon movement along the terrain slope (Z/X, ,/., right stick X).
+		var mv := _move_axis()
+		if absf(mv) > 0.05:
+			var dx := mv * MOVE_SPEED * (0.45 if fine else 1.0) * delta
+			var moved := server.local_move(seat, dx) if server != null else view.sim.move_cannon(seat, dx)
+			if absf(moved) > 0.001:
+				if server != null:
+					view.sim.move_cannon(seat, moved)
+				var vc := view.sim.cannon(seat)
+				var vl: ArcView.Look = view.looks.get(seat)
+				if vc != null and vl != null:
+					vl.y = vc.y
+					if randf() < delta * 12.0:
+						view.fx.dust(Vector2(vc.x, vc.y), view.pal.strata[0])
+	my_aims[seat] = _aim.duplicate()
 	if server != null:
-		server.local_aim(active, float(_aim[0]), float(_aim[1]), int(_aim[2]))
+		server.local_aim(seat, float(_aim[0]), float(_aim[1]), int(_aim[2]))
 	else:
 		_aim_in -= delta
 		if _aim_in <= 0.0:
 			_aim_in = AIM_SEND
 			_aim_seq += 1
-			Net.send_to_host([Proto.A_AIM, _aim_seq, float(_aim[0]), float(_aim[1]), int(_aim[2])], false)
+			var vc := view.sim.cannon(seat)
+			var cx := vc.x if vc != null else 0.0
+			Net.send_to_host([Proto.A_AIM, _aim_seq, float(_aim[0]), float(_aim[1]), int(_aim[2]), cx], false)
 
 ## --bot test runs: a hard bot plays this machine's turns.
 func _autopilot(delta: float) -> void:
+	var seat := my_seat()
 	if _auto == null or _auto_turn != turn:
 		_auto_turn = turn
-		_auto = ArcBot.new(active, 2)
-		var c := view.sim.cannon(active)
+		_auto = ArcBot.new(seat, 2)
+		var c := view.sim.cannon(seat)
 		if c != null:
 			c.angle = float(_aim[0])
 			c.power = float(_aim[1])
@@ -451,7 +496,7 @@ func _autopilot(delta: float) -> void:
 func cycle_shell(dir: int) -> void:
 	if not my_turn():
 		return
-	var c := view.sim.cannon(active)
+	var c := view.sim.cannon(my_seat())
 	if c == null:
 		return
 	var k := int(_aim[2])
@@ -462,7 +507,7 @@ func cycle_shell(dir: int) -> void:
 	_set_shell(k)
 
 func _set_shell(k: int) -> void:
-	var c := view.sim.cannon(active)
+	var c := view.sim.cannon(my_seat())
 	if c == null or k < 0 or k >= ArcSim.Shell.size() or c.ammo[k] == 0:
 		Audio.flat("denied", -10.0)
 		return
@@ -474,9 +519,10 @@ func _set_shell(k: int) -> void:
 func _fire() -> void:
 	if not my_turn():
 		return
+	var seat := my_seat()
 	_fired_turn = turn
 	if server != null:
-		server.local_fire(active, float(_aim[0]), float(_aim[1]), int(_aim[2]))
+		server.local_fire(seat, float(_aim[0]), float(_aim[1]), int(_aim[2]))
 	else:
 		Net.send_to_host([Proto.A_FIRE, turn, float(_aim[0]), float(_aim[1]), int(_aim[2])])
 
@@ -545,8 +591,17 @@ func _on_message(from: int, msg: Array) -> void:
 			else:
 				_apply_turn(msg)
 		Proto.A_AIMING:
-			if int(msg[1]) == active and not is_local_seat(active):
+			var aseat := int(msg[1])
+			if aseat == active and not is_local_seat(active):
 				_watch = [float(msg[2]), float(msg[3]), int(msg[4])]
+				if msg.size() > 5:
+					var ac := view.sim.cannon(aseat)
+					var al: ArcView.Look = view.looks.get(aseat)
+					if ac != null:
+						ac.x = float(msg[5])
+						ac.y = view.sim.rest_y(ac.x)
+						if al != null:
+							al.y = ac.y
 		Proto.A_SHOT: _on_shot(int(msg[1]), msg[2])
 		Proto.A_RESULTS:
 			results = msg[1]
@@ -595,6 +650,7 @@ func _on_setup(s: Dictionary) -> void:
 	match_no = int(s.get("match", match_no))
 	last_winner = int(s.get("last_winner", 0))
 	timer = float(s.get("timer", timer))
+	simultaneous = bool(s.get("simultaneous", simultaneous))
 	for i in range(seat_ids.size()):
 		view.colors[i] = seat_color(i)
 		view.names[i] = seat_name(i)
@@ -678,9 +734,11 @@ func _apply_turn(msg: Array) -> void:
 	if before.size() == (msg[5] as PackedFloat32Array).size() and before != msg[5]:
 		_stats.resyncs += 1
 	view.sim.wind = wind
-	var c := view.sim.cannon(active)
-	if is_local_seat(active):
-		var saved: Array = my_aims.get(active, [])
+	view.sim.refill_fuel()
+	var focus_seat := my_seat()
+	var c := view.sim.cannon(focus_seat)
+	if is_local_seat(focus_seat) and (not simultaneous or (c != null and c.alive)):
+		var saved: Array = my_aims.get(focus_seat, [])
 		if saved.is_empty():
 			_aim = [45.0 if c == null or c.x < view.sim.width * 0.5 else 135.0, 60.0, 0]
 		else:
@@ -689,9 +747,9 @@ func _apply_turn(msg: Array) -> void:
 			_aim[2] = 0
 		_hold_l = 0.0
 		_hold_p = 0.0
-		if hotseat() and _last_local_seat != active:
+		if hotseat() and _last_local_seat != focus_seat:
 			_pass_left = PASS_CARD if _last_local_seat >= 0 else 0.0
-		_last_local_seat = active
+		_last_local_seat = focus_seat
 		Audio.flat("arc_turn", -2.0)
 	else:
 		var l: ArcView.Look = view.looks.get(active)
@@ -716,16 +774,29 @@ func _on_shot(t: int, rec: Dictionary) -> void:
 	_marked = false
 	_close_shown = false
 	turn = t
-	var seat := int(rec.seat)
-	view.muzzle(seat, float(rec.angle))
-	var sh := int(rec.shell)
-	Audio.flat("arc_fire", -1.0 if is_local_seat(seat) else -3.0, 0.06)
-	shake(0.25)
-	_kick = 0.5
-	hud.shot_fired(seat, sh)
-	var c := view.sim.cannon(seat)
-	if c != null and c.ammo[sh] > 0:
-		c.ammo[sh] -= 1
+	if rec.has("volley"):
+		for s: Array in rec.volley:
+			var vseat := int(s[0])
+			var vsh := int(s[3])
+			view.muzzle(vseat, float(s[1]))
+			var vc := view.sim.cannon(vseat)
+			if vc != null and vc.ammo[vsh] > 0:
+				vc.ammo[vsh] -= 1
+		Audio.flat("arc_fire", -1.0, 0.06)
+		shake(0.35)
+		_kick = 0.6
+		hud.shot_fired(int(rec.seat), int(rec.shell))
+	else:
+		var seat := int(rec.seat)
+		view.muzzle(seat, float(rec.angle))
+		var sh := int(rec.shell)
+		Audio.flat("arc_fire", -1.0 if is_local_seat(seat) else -3.0, 0.06)
+		shake(0.25)
+		_kick = 0.5
+		hud.shot_fired(seat, sh)
+		var c := view.sim.cannon(seat)
+		if c != null and c.ammo[sh] > 0:
+			c.ammo[sh] -= 1
 
 func _advance_shot(delta: float) -> void:
 	var speed := 1.0

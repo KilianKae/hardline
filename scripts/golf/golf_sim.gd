@@ -15,6 +15,8 @@ var slots := {}
 var time := 0.0
 ## Balls may be putted (the host holds them during the hole's intro).
 var open := false
+## Ball-to-ball collisions enabled (false in Pure Golf mode).
+var collisions := true
 ## [kind, id, arg, pos] since the last drain.
 var events: Array = []
 var _acc := 0.0
@@ -72,13 +74,14 @@ func step_fixed() -> void:
 			_reset(b)
 		elif b.state == GolfPhysics.State.REST and was != GolfPhysics.State.REST:
 			_rested(b)
-	for i in range(list.size()):
-		for k in range(i + 1, list.size()):
-			var s := GolfPhysics.knock(list[i], list[k])
-			if s > 40.0:
-				var a: GolfPhysics.Ball = list[i]
-				var c: GolfPhysics.Ball = list[k]
-				events.append([GolfPhysics.Ev.KNOCK, a.id, c.id, (a.pos + c.pos) * 0.5])
+	if collisions:
+		for i in range(list.size()):
+			for k in range(i + 1, list.size()):
+				var s := GolfPhysics.knock(list[i], list[k], collisions)
+				if s > 40.0:
+					var a: GolfPhysics.Ball = list[i]
+					var c: GolfPhysics.Ball = list[k]
+					events.append([GolfPhysics.Ev.KNOCK, a.id, c.id, (a.pos + c.pos) * 0.5])
 	time += dt
 
 func _rested(b: GolfPhysics.Ball) -> void:

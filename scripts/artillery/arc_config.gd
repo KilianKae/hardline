@@ -19,6 +19,7 @@ extends RefCounted
 ##   --arc-force-shell=<k>  bots fire this shell whenever they have one (looks)
 ##   --arc-style=<0..3>     every round on this terrain style (looks)
 ##   --arc-no-opener        no opening near miss (tests that time the first hit)
+##   --arc-simultaneous     all cannons aim and fire at once
 
 const PATH := "user://artillery.cfg"
 
@@ -28,6 +29,8 @@ static var skill := 1
 ## 3 rounds, 3-4 minutes); custom games go up to 5.
 static var wins := 2
 static var timer := 20
+## Simultaneous turns: everyone aims concurrently, then all shells fire together.
+static var simultaneous := false
 ## Pass-the-pad players on this machine (1: just you).
 static var hotseat := 1
 static var warmup := -1.0
@@ -67,6 +70,7 @@ static func ensure() -> void:
 			skill = clampi(int(cfg.get_value("artillery", "skill", skill)), 0, 2)
 			wins = clampi(int(cfg.get_value("artillery", "wins", wins)), 1, 5)
 			timer = clampi(int(cfg.get_value("artillery", "timer", timer)), 8, 60)
+			simultaneous = bool(cfg.get_value("artillery", "simultaneous", simultaneous))
 	else:
 		bots = 1
 	for arg in OS.get_cmdline_user_args():
@@ -85,6 +89,7 @@ static func ensure() -> void:
 			"--arc-flood": ArcSim.flood_override = clampi(value.to_int(), 1, 20)
 			"--arc-style": style = clampi(value.to_int(), 0, 3)
 			"--arc-no-opener": opener = false
+			"--arc-simultaneous": simultaneous = true
 
 static func save() -> void:
 	if Settings.automated():
@@ -94,4 +99,5 @@ static func save() -> void:
 	cfg.set_value("artillery", "skill", skill)
 	cfg.set_value("artillery", "wins", wins)
 	cfg.set_value("artillery", "timer", timer)
+	cfg.set_value("artillery", "simultaneous", simultaneous)
 	cfg.save(PATH)

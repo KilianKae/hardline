@@ -183,7 +183,7 @@ func _rollout(sim: SwerveSim, h: SwerveSim.Head, a: float, t1: float, b: float, 
 	var dt := 1.0 / STEPS_PER_S
 	var ghost := h.fx.has(SwerveSim.Orb.GHOST)
 	var wrap := h.fx.has(SwerveSim.Orb.WRAP)
-	var rev := -1.0 if h.fx.has(SwerveSim.Orb.RIVAL_REVERSE) else 1.0
+	var rev := -1.0 if SwerveSim.reverse_active(h) else 1.0
 	var grace := sim.tick - sim.own_grace(h)
 	var total := t1 + t2
 	var n := int(ceil(total * STEPS_PER_S))

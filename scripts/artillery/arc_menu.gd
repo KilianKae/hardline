@@ -368,6 +368,7 @@ func _build_custom() -> Control:
 	for s: int in times:
 		labels.append("%d s per turn" % s)
 	v.add_child(_row("Turn clock", _stepper(labels, maxi(0, times.find(ArcConfig.timer)), func(i: int) -> void: ArcConfig.timer = times[i])))
+	v.add_child(_row("Turns", _stepper(["Turn by turn", "Simultaneous"], 1 if ArcConfig.simultaneous else 0, func(i: int) -> void: ArcConfig.simultaneous = i == 1)))
 	_name_edit = LineEdit.new()
 	_name_edit.text = Settings.player_name
 	_name_edit.max_length = 16
@@ -424,7 +425,7 @@ func _build_howto() -> Control:
 	var f := _page_frame("HOW TO PLAY", "")
 	var v: VBoxContainer = f[1]
 	for line: String in [
-		"On your turn: A / D (or ← →, the left stick) swing the barrel, W / S (↑ ↓) set the power. A tap moves one step, holding keeps it moving and speeds up. Hold SHIFT (pad: LT) to move slowly. SPACE / ENTER / A fires.",
+		"On your turn: A / D (or ← →, the left stick) swing the barrel, W / S (↑ ↓) set the power, Z / X (or , / ., right stick) roll your cannon a short distance along the slope. A tap moves one step, holding keeps it moving and speeds up. Hold SHIFT (pad: LT) to move slowly. SPACE / ENTER / A fires.",
 		"The dotted line shows only the first moment of the flight. The wind gauge at the top (and the clouds) tell you how hard it pushes, and which way.",
 		"Shells: SHELL (unlimited), SCATTER bursts into five bomblets at the top of its arc, AUGER bores into the ground and blows up deep so the ground caves in, SKIPPER bounces up to three times. Q / E (LB / RB, or 1-4) pick one; the specials have 2 rounds each per round.",
 		"Craters are for keeps. Ground left hanging falls into the hole, and a cannon on it falls too: a long drop hurts.",

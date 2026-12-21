@@ -14,6 +14,7 @@ extends RefCounted
 ##   --golf-hands=keys|mouse    which hands the human model uses
 ##   --golf-seed=<n>        the first generated course's seed (tests; later matches roll their own)
 ##   --golf-quick           a quick three-hole match instead of nine
+##   --golf-pure            no ball-to-ball collisions (Pure Golf)
 ##   --golf-hole=<n>        start the match on hole n (1-based; tests)
 ##   --golf-warmup=<sec>    warm-up length (tests)
 
@@ -26,6 +27,8 @@ static var seed := 0
 static var human := ""
 static var hands := "keys"
 static var quick := false
+## Pure Golf: balls pass through each other (no ball-to-ball collisions).
+static var pure_golf := false
 ## Couch: this screen's players' devices, P1 first (keys_a, then keys_b,
 ## keys_c or pad:<n>). Set by the menu's COUCH page or --couch; the game
 ## clears it on leaving, so a party launch never inherits one.
@@ -53,6 +56,7 @@ static func ensure() -> void:
 			bots = clampi(int(cfg.get_value("golf", "bots", bots)), 0, 7)
 			skill = clampi(int(cfg.get_value("golf", "skill", skill)), 0, 2)
 			quick = bool(cfg.get_value("golf", "quick", quick))
+			pure_golf = bool(cfg.get_value("golf", "pure_golf", pure_golf))
 			course = str(cfg.get_value("golf", "course_pick", course))  # round 1 saved "course" (always pier)
 			if cfg.has_section("records"):
 				for k in cfg.get_section_keys("records"):
@@ -71,6 +75,7 @@ static func ensure() -> void:
 			"--golf-human": human = value if value != "" else "casual"
 			"--golf-hands": hands = value
 			"--golf-quick": quick = true
+			"--golf-pure": pure_golf = true
 			"--golf-hole": start_hole = maxi(0, value.to_int() - 1)
 			"--golf-warmup": warmup = value.to_float()
 			"--couch": couch = value.split(",", false)
@@ -134,6 +139,7 @@ static func save() -> void:
 	cfg.set_value("golf", "bots", bots)
 	cfg.set_value("golf", "skill", skill)
 	cfg.set_value("golf", "quick", quick)
+	cfg.set_value("golf", "pure_golf", pure_golf)
 	cfg.set_value("golf", "course_pick", course)
 	for k: String in _records:
 		cfg.set_value("records", k, _records[k])
