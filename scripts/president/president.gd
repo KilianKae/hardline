@@ -115,6 +115,9 @@ func lead_count() -> int:
 func lead_rank() -> int:
 	return int(table.get("lead_rank", -1))
 
+func is_reversed() -> bool:
+	return bool(table.get("reversed", false))
+
 func sizes() -> PackedInt32Array:
 	return table.get("sizes", PackedInt32Array())
 
@@ -141,7 +144,8 @@ func legal(rank: int, count: int) -> bool:
 	var lc := lead_count()
 	if lc == 0:
 		return true
-	return count == lc and rank > lead_rank()
+	var rev := is_reversed()
+	return count == lc and PresRound.strength(rank, rev) > PresRound.strength(lead_rank(), rev)
 
 func group_legal(g: Array) -> bool:
 	var lc := lead_count()
@@ -174,6 +178,7 @@ func suggest() -> void:
 	if gs.is_empty():
 		return
 	var lc := lead_count()
+	var rev := is_reversed()
 	var best := -1
 	var best_score := 1e9
 	for i in range(gs.size()):
@@ -181,8 +186,9 @@ func suggest() -> void:
 		if not group_legal(g):
 			continue
 		var n := (g[1] as Array).size()
-		var score := float(g[0]) + (3.0 * (n - lc) if lc > 0 else 0.0)
-		if int(g[0]) == PresCards.TWO and gs.size() > 1:
+		var sr := PresRound.strength(int(g[0]), rev)
+		var score := float(sr) + (3.0 * (n - lc) if lc > 0 else 0.0)
+		if sr == PresCards.TWO and gs.size() > 1:
 			score += 6.0
 		if score < best_score:
 			best_score = score
@@ -587,7 +593,8 @@ func _autoplay(delta: float) -> void:
 		return
 	_auto_in = 0.9 / PresConfig.speed
 	var view_d := {"seat": my_seat, "hand": hand.duplicate(), "lead_count": lead_count(), "lead_rank": lead_rank(),
-		"gone": table.get("gone", PackedInt32Array()), "sizes": sizes(), "out": _out_flags(), "last": int(table.get("last", -1))}
+		"gone": table.get("gone", PackedInt32Array()), "sizes": sizes(), "out": _out_flags(), "last": int(table.get("last", -1)),
+		"reversed": is_reversed(), "twos_clear": bool(table.get("twos_clear", false)), "revolution": bool(table.get("revolution", false))}
 	var pick := _auto.choose(view_d)
 	if pick.is_empty():
 		if lead_count() > 0:

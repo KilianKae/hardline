@@ -61,7 +61,29 @@ const THEMES := {
 	},
 }
 const WARN_COL := Color("#ff4a1c")
-const WARN_STEPS := 5
+const TILE_SHADER := """
+shader_type spatial;
+uniform sampler2D base_tex : source_color, filter_linear_mipmap;
+uniform sampler2D crack_tex : filter_linear_mipmap;
+uniform vec3 warn_col : source_color = vec3(1.0, 0.29, 0.11);
+uniform float roughness_base = 0.85;
+uniform float specular_base = 0.5;
+instance uniform float warn = 0.0;
+
+void fragment() {
+	vec3 base = texture(base_tex, UV).rgb;
+	float c = texture(crack_tex, UV).r;
+	float g = clamp(warn, 0.0, 1.0);
+	float edge = smoothstep(0.0, 1.0, g);
+	float crack = smoothstep(1.0 - edge * 0.92, 1.0 - edge * 0.92 + 0.18, c) * step(0.005, edge);
+	vec3 col = mix(base, warn_col, edge * 0.45);
+	col = mix(col, warn_col * 0.25, crack * 0.55);
+	ALBEDO = col;
+	ROUGHNESS = mix(roughness_base, 0.65, edge);
+	SPECULAR = specular_base;
+	EMISSION = warn_col * (edge * edge * 0.35 + crack * (0.35 + edge * 1.45));
+}
+"""
 
 var arena: SumoArena
 var theme_d := {}
@@ -77,6 +99,18 @@ var _mats := {}
 var _env: WorldEnvironment
 var _sun: DirectionalLight3D
 var _t := 0.0
+var _tile_shader: Shader
+var _crack_tex: ImageTexture
+var _tremor := 0.0
+## Ring-center pickup visual (Dash Reset / Heavy Iron).
+var _pickup_root: Node3D
+var _pickup_orb: MeshInstance3D
+var _pickup_ring: MeshInstance3D
+var _pickup_orb_mat: StandardMaterial3D
+var _pickup_ring_mat: StandardMaterial3D
+var _pickup_kind := 0
+## Expanding KO radial shockwave rings: [{mi, mat, t, dur}]
+var _waves: Array = []
 ## The edge lip: a thin strip along every tile side that faces the drop (no
 ## neighbour, or one that has gone), light on dark floors and dark on light
 ## ones, so the edge reads on every theme (Lava's brown on red, Teal's mint
@@ -109,15 +143,20 @@ func _plate_color(q: int) -> Color:
 
 func _ready() -> void:
 	_build_environment()
+	_tile_shader = Shader.new()
+	_tile_shader.code = TILE_SHADER
+	_crack_tex = _crack_texture()
 	var top_mesh := BoxMesh.new()
 	top_mesh.size = Vector3(SumoArena.TILE - 0.07, MarbleCourse.THICK, SumoArena.TILE - 0.07)
 	for tile in arena.tiles:
 		var mi := MeshInstance3D.new()
 		mi.mesh = top_mesh
 		mi.material_override = _tile_mat(tile)
+		mi.set_instance_shader_parameter("warn", 0.0)
 		add_child(mi)
 		_tiles.append(mi)
 	_build_lips()
+	_build_pickup()
 	# Bumpers in the accent, unless that is as pale as the floor (lotus).
 	var bump_col := Color(theme_d.accent)
 	if absf(bump_col.get_luminance() - Color(theme_d.floor).get_luminance()) < 0.3:
@@ -225,8 +264,10 @@ func _update_lips() -> void:
 ## Moves everything to arena time t (seconds); dt for the wobble.
 func update_clock(t: float, dt: float) -> void:
 	_t += dt
+	_tremor = maxf(0.0, _tremor - dt * 1.4)
 	arena.update(t)
 	_update_lips()
+	var outer_r := arena.safe_radius(t) - SumoArena.TILE * 1.4
 	for i in range(_tiles.size()):
 		var tile: SumoArena.Tile = arena.tiles[i]
 		var mi := _tiles[i]
@@ -236,18 +277,39 @@ func update_clock(t: float, dt: float) -> void:
 			continue
 		mi.visible = true
 		var w := arena.warn_of(tile, t)
+		var tremor_w := _tremor * 0.38 if _tremor > 0.0 and tile.dy == 0.0 and tile.dist >= outer_r else 0.0
+		var eff_w := 1.0 if tile.dy > 0.0 else maxf(w, tremor_w)
 		var pos := b.center
 		if w > 0.0:
-			# Shaking harder as it goes, glowing ember red.
+			# Shaking harder as it goes, glowing ember red continuously.
 			var k := w * w
 			pos += Vector3(sin(_t * 41.0 + i) * 0.05, sin(_t * 33.0 + i * 1.7) * 0.03, cos(_t * 37.0 + i * 0.6) * 0.05) * (0.3 + k * 1.2)
-			var step := clampi(int(w * WARN_STEPS), 0, WARN_STEPS - 1)
-			mi.material_override = _warn_mat(tile, step)
-		elif tile.dy > 0.0:
-			mi.material_override = _warn_mat(tile, WARN_STEPS - 1)
-		elif mi.material_override != _tile_mat(tile):
-			mi.material_override = _tile_mat(tile)
+		elif tremor_w > 0.0:
+			pos += Vector3(sin(_t * 38.0 + i) * 0.025, 0.0, cos(_t * 34.0 + i * 0.7) * 0.025) * _tremor
+		mi.set_instance_shader_parameter("warn", eff_w)
 		mi.transform = Transform3D(b.basis, pos)
+	if _pickup_root != null and _pickup_root.visible:
+		_pickup_orb.position.y = 0.65 + sin(_t * 4.0) * 0.14
+		_pickup_orb.rotate_y(dt * 2.2)
+		_pickup_ring.rotate_y(-dt * 1.6)
+		var pulse := 1.0 + 0.08 * sin(_t * 6.0)
+		_pickup_ring.scale = Vector3(pulse, 1.0, pulse)
+	var keep_waves: Array = []
+	for wv: Dictionary in _waves:
+		wv.t = float(wv.t) + dt
+		var k := float(wv.t) / float(wv.dur)
+		var mi: MeshInstance3D = wv.mi
+		if k >= 1.0:
+			mi.queue_free()
+			continue
+		var s := lerpf(0.7, 6.2, 1.0 - pow(1.0 - k, 2.5))
+		mi.scale = Vector3(s, 1.0, s)
+		var mat: StandardMaterial3D = wv.mat
+		var col: Color = wv.col
+		mat.albedo_color = Color(col.r, col.g, col.b, (1.0 - k) * 0.85)
+		mat.emission = col * (1.8 * (1.0 - k))
+		keep_waves.append(wv)
+	_waves = keep_waves
 	for i in range(_bumpers.size()):
 		var bp: SumoArena.Bumper = arena.bumpers[i]
 		var mi := _bumpers[i]
@@ -288,6 +350,82 @@ func bumper_pos(i: int) -> Vector3:
 	var bp: SumoArena.Bumper = arena.bumpers[i]
 	return Vector3(bp.pos.x, bp.y + 0.6, bp.pos.y)
 
+## Subtle outer-tile warning tremor (eliminated spectator interaction).
+func trigger_tremor() -> void:
+	_tremor = 1.0
+
+## Updates the ring-center pickup orb visual (0 = hidden, 1 = Dash Reset, 2 = Heavy Iron).
+func set_pickup(kind: int, pos: Vector2) -> void:
+	if _pickup_root == null:
+		return
+	_pickup_root.visible = kind > 0
+	if kind <= 0:
+		_pickup_kind = 0
+		return
+	_pickup_root.position = Vector3(pos.x, 0.0, pos.y)
+	if kind != _pickup_kind:
+		_pickup_kind = kind
+		var col := Color("#3cf0ff") if kind == SumoServer.PICKUP_DASH else Color("#ffbe3b")
+		_pickup_orb_mat.albedo_color = col
+		_pickup_orb_mat.emission = col * 1.15
+		_pickup_ring_mat.albedo_color = Color(col, 0.78)
+		_pickup_ring_mat.emission = col * 0.9
+
+## Spawns an expanding radial shockwave ring on ring-out KOs.
+func ko_shockwave(pos: Vector3, col: Color) -> void:
+	var mi := MeshInstance3D.new()
+	var torus := TorusMesh.new()
+	torus.inner_radius = 0.82
+	torus.outer_radius = 1.0
+	torus.rings = 32
+	torus.ring_segments = 8
+	mi.mesh = torus
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	var c := col.lightened(0.3)
+	mat.albedo_color = Color(c, 0.85)
+	mat.emission_enabled = true
+	mat.emission = c * 1.8
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.position = Vector3(pos.x, maxf(pos.y, 0.15), pos.z)
+	mi.scale = Vector3(0.7, 1.0, 0.7)
+	add_child(mi)
+	_waves.append({"mi": mi, "mat": mat, "col": c, "t": 0.0, "dur": 0.55})
+
+func _build_pickup() -> void:
+	_pickup_root = Node3D.new()
+	_pickup_root.visible = false
+	add_child(_pickup_root)
+	_pickup_orb_mat = StandardMaterial3D.new()
+	_pickup_orb_mat.roughness = 0.18
+	_pickup_orb_mat.metallic = 0.6
+	_pickup_orb_mat.emission_enabled = true
+	var orb_mesh := PrismMesh.new()
+	orb_mesh.size = Vector3(0.65, 0.75, 0.65)
+	_pickup_orb = MeshInstance3D.new()
+	_pickup_orb.mesh = orb_mesh
+	_pickup_orb.material_override = _pickup_orb_mat
+	_pickup_orb.position = Vector3(0, 0.65, 0)
+	_pickup_orb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_pickup_root.add_child(_pickup_orb)
+	_pickup_ring_mat = StandardMaterial3D.new()
+	_pickup_ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_pickup_ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_pickup_ring_mat.emission_enabled = true
+	var rmesh := TorusMesh.new()
+	rmesh.inner_radius = 0.78
+	rmesh.outer_radius = 0.96
+	rmesh.rings = 24
+	rmesh.ring_segments = 8
+	_pickup_ring = MeshInstance3D.new()
+	_pickup_ring.mesh = rmesh
+	_pickup_ring.material_override = _pickup_ring_mat
+	_pickup_ring.position = Vector3(0, 0.08, 0)
+	_pickup_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_pickup_root.add_child(_pickup_ring)
+
 # --- Materials ----------------------------------------------------------------------
 
 func _tile_color(tile: SumoArena.Tile) -> Color:
@@ -301,40 +439,46 @@ func _tile_color(tile: SumoArena.Tile) -> Color:
 func _tile_key(tile: SumoArena.Tile) -> String:
 	return "t%d_%d_%d" % [1 if tile.slick else 0, tile.plate, posmod(tile.i + tile.j, 2)]
 
-func _tile_mat(tile: SumoArena.Tile) -> StandardMaterial3D:
+func _tile_mat(tile: SumoArena.Tile) -> ShaderMaterial:
 	var key := _tile_key(tile)
 	if _mats.has(key):
 		return _mats[key]
 	var col := _tile_color(tile)
-	var m := StandardMaterial3D.new()
-	m.albedo_texture = _block_texture(col, Color(theme_d.side), tile.slick)
-	m.uv1_triplanar = true
-	m.uv1_scale = Vector3.ONE / SumoArena.TILE
-	m.uv1_offset = Vector3(0.5, 0.0, 0.5)
-	m.roughness = 0.15 if tile.slick else 0.85
-	if tile.slick:
-		m.metallic_specular = 0.9
-		m.clearcoat_enabled = true
-		m.clearcoat = 1.0
+	var m := ShaderMaterial.new()
+	m.shader = _tile_shader
+	m.set_shader_parameter("base_tex", _block_texture(col, Color(theme_d.side), tile.slick))
+	m.set_shader_parameter("crack_tex", _crack_tex)
+	m.set_shader_parameter("warn_col", WARN_COL)
+	m.set_shader_parameter("roughness_base", 0.15 if tile.slick else 0.85)
+	m.set_shader_parameter("specular_base", 0.9 if tile.slick else 0.5)
 	_mats[key] = m
 	return m
 
-func _warn_mat(tile: SumoArena.Tile, step: int) -> StandardMaterial3D:
-	var key := _tile_key(tile) + "_w%d" % step
-	if _mats.has(key):
-		return _mats[key]
-	var k := float(step + 1) / WARN_STEPS
-	var col := _tile_color(tile).lerp(WARN_COL, 0.25 + 0.55 * k)
-	var m := StandardMaterial3D.new()
-	m.albedo_texture = _block_texture(col, Color(theme_d.side).lerp(WARN_COL, 0.4), tile.slick, true)
-	m.uv1_triplanar = true
-	m.uv1_scale = Vector3.ONE / SumoArena.TILE
-	m.uv1_offset = Vector3(0.5, 0.0, 0.5)
-	m.roughness = 0.7
-	m.emission_enabled = true
-	m.emission = WARN_COL * (0.15 + 0.6 * k)
-	_mats[key] = m
-	return m
+## Procedural crack mask for the smooth ember warning shader (bright along cracks).
+static func _crack_texture() -> ImageTexture:
+	var n := 64
+	var img := Image.create(n, n, false, Image.FORMAT_L8)
+	img.fill(Color(0, 0, 0))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 424242
+	for k in range(5):
+		var px := rng.randi_range(8, n - 9)
+		var py := rng.randi_range(8, n - 9)
+		var dx := 1 if k % 2 == 0 else -1
+		var dy := 1 if k < 3 else -1
+		for s in range(28):
+			px = clampi(px + rng.randi_range(-1, 1) + (dx if s % 2 == 0 else 0), 1, n - 2)
+			py = clampi(py + rng.randi_range(-1, 1) + (dy if s % 2 == 1 else 0), 1, n - 2)
+			var strength := 1.0 - float(s) / 34.0
+			for oy in range(-1, 2):
+				for ox in range(-1, 2):
+					var qx := clampi(px + ox, 0, n - 1)
+					var qy := clampi(py + oy, 0, n - 1)
+					var v := strength * (1.0 if ox == 0 and oy == 0 else 0.45)
+					var cur := img.get_pixel(qx, qy).r
+					if v > cur:
+						img.set_pixel(qx, qy, Color(v, v, v))
+	return ImageTexture.create_from_image(img)
 
 func _glow_mat(key: String, col: Color, glow: float) -> StandardMaterial3D:
 	if _mats.has(key):

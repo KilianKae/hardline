@@ -14,6 +14,7 @@ const MAX_SHAKE := 0.5
 const HUD_ROOM := 0.75
 
 var trauma := 0.0
+var _punch := 0.0
 var _focus := Vector3.ZERO
 var _reach := 14.0
 var _noise := FastNoiseLite.new()
@@ -31,6 +32,10 @@ func _ready() -> void:
 
 func add_trauma(amount: float) -> void:
 	trauma = clampf(trauma + amount, 0.0, 1.0)
+
+## Brief camera-zoom punch (e.g. on ring-out KOs).
+func punch(amount := 1.0) -> void:
+	_punch = clampf(maxf(_punch, amount), 0.0, 1.2)
 
 func snap() -> void:
 	_snap = true
@@ -75,7 +80,9 @@ func frame(ring: float, points: Array, delta: float) -> void:
 		_reach = reach
 	_focus = _focus.lerp(want, 1.0 - exp(-2.0 * delta))
 	_reach = lerpf(_reach, reach, 1.0 - exp(-1.5 * delta))
+	_punch = maxf(0.0, _punch - delta * 3.6)
+	var eff_reach := _reach * (1.0 - 0.075 * _punch * _punch)
 	trauma = maxf(0.0, trauma - delta * 1.5)
 	var shake := trauma * trauma * MAX_SHAKE * CameraRig.strength()
 	var jitter := Vector3(_noise.get_noise_2d(_t * 30.0, 0.0), _noise.get_noise_2d(0.0, _t * 30.0), 0.0) * shake
-	global_position = _focus + global_basis.z * _reach + global_basis * jitter
+	global_position = _focus + global_basis.z * eff_reach + global_basis * jitter

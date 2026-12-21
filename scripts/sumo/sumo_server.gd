@@ -101,6 +101,17 @@ var _recent: Array = []
 var _pre_avoid: Array = []
 const RECENT := 2
 const VARY_TRIES := 10
+## Ring-center pickups: 1 = Dash Reset, 2 = Heavy Iron weight boost.
+const PICKUP_DASH := 1
+const PICKUP_IRON := 2
+const PICKUP_FIRST := 10.0
+const PICKUP_EVERY := 14.0
+const PICKUP_RADIUS := 1.2
+const IRON_TIME := 6.0
+var pickup_kind := 0
+var pickup_pos := Vector2.ZERO
+var _next_pickup := PICKUP_FIRST
+var _pickup_seq := 0
 var stats := {"rounds": 0, "matches": 0, "outs": 0, "kos": 0, "knocks": 0, "rams": 0, "dashes": 0, "inputs": 0, "starved": 0, "skipped": 0, "draws": 0, "round_time": 0.0}
 
 func _init(s: Node) -> void:
@@ -484,6 +495,7 @@ func tick_once(dt: float) -> void:
 			buttons = 0
 		P.step(r.st, push, dt, arena, t, buttons)
 		_events(r)
+	_step_pickups(list, t)
 	var hits := P.knock_all(states, sudden_share())
 	stats.knocks += hits.size()
 	for key: Variant in _bump_cool.keys():
@@ -553,10 +565,10 @@ func _eliminate(r: Rec) -> void:
 		duel_at = round_time
 	_check_end()
 
-## A snapshot row: [id, pos, vel, flags, fall, ghost, ack, dash_cd, ram].
+## A snapshot row: [id, pos, vel, flags, fall, ghost, ack, dash_cd, ram, iron].
 static func row(r: Rec) -> Array:
 	var s := r.st
-	return [r.id, s.pos, s.vel, s.sflags(), s.fall, s.ghost, r.ack, s.dash_cd, s.ram]
+	return [r.id, s.pos, s.vel, s.sflags(), s.fall, s.ghost, r.ack, s.dash_cd, s.ram, s.iron]
 
 ## A row back into a state (clients: the host's verdict on a marble).
 static func apply_row(st: SumoPhysics.SumoState, rw: Array) -> void:
@@ -567,12 +579,68 @@ static func apply_row(st: SumoPhysics.SumoState, rw: Array) -> void:
 	st.ghost = float(rw[5])
 	st.dash_cd = float(rw[7])
 	st.ram = float(rw[8])
+	st.iron = float(rw[9]) if rw.size() > 9 else 0.0
 
 func _send_snapshot() -> void:
 	var rows: Array = []
 	for r: Rec in fighters():
 		rows.append(row(r))
-	Net.broadcast([Proto.SU_SNAP, tick, round_time, rows], false)
+	Net.broadcast([Proto.SU_SNAP, tick, round_time, rows, [pickup_kind, pickup_pos.x, pickup_pos.y]], false)
+
+func _step_pickups(list: Array, t: float) -> void:
+	if phase != Phase.FIGHT:
+		pickup_kind = 0
+		return
+	if pickup_kind == 0:
+		if round_time >= _next_pickup:
+			var spot := _pickup_spot(t)
+			if spot.x < 900.0:
+				_pickup_seq += 1
+				pickup_kind = PICKUP_DASH if _pickup_seq % 2 == 1 else PICKUP_IRON
+				pickup_pos = spot
+			else:
+				_next_pickup = round_time + 5.0
+		return
+	if not arena.floor_ok(pickup_pos, t):
+		pickup_kind = 0
+		_next_pickup = round_time + PICKUP_EVERY * 0.75
+		return
+	for r: Rec in list:
+		if not r.st.alive():
+			continue
+		if Vector2(r.st.pos.x, r.st.pos.z).distance_to(pickup_pos) <= PICKUP_RADIUS:
+			if pickup_kind == PICKUP_DASH:
+				r.st.dash_cd = 0.0
+				r.st.ram = maxf(r.st.ram, 0.25)
+			elif pickup_kind == PICKUP_IRON:
+				r.st.iron = IRON_TIME
+			pickup_kind = 0
+			_next_pickup = round_time + PICKUP_EVERY
+			return
+
+func _pickup_spot(t: float) -> Vector2:
+	# Prefer exact center; if obstructed by a hole, post, or center bumper, offset onto the inner ring.
+	var blocked := arena.hole_r > 0.0 or arena.post != null
+	if not blocked:
+		for b in arena.bumpers:
+			if b.alive and b.pos.length() < b.r + 1.1:
+				blocked = true
+				break
+	if not blocked and arena.floor_ok(Vector2.ZERO, t):
+		return Vector2.ZERO
+	var rad := maxf(arena.hole_r + 1.8, 2.2)
+	for i in range(8):
+		var ang := float(_pickup_seq) * 1.7 + i * TAU / 8.0
+		var p := Vector2(cos(ang), sin(ang)) * rad
+		if arena.floor_ok(p, t):
+			var clear := true
+			for b in arena.bumpers:
+				if b.alive and b.pos.distance_to(p) < b.r + 1.0:
+					clear = false
+					break
+			if clear:
+				return p
+	return Vector2(999.0, 999.0)
 
 func _send_flow() -> void:
 	_flow_in = FLOW_INTERVAL
@@ -647,6 +715,9 @@ func _start_round() -> void:
 	round_time = 0.0
 	duel_at = -1.0
 	tick = 0
+	pickup_kind = 0
+	_next_pickup = PICKUP_FIRST
+	_pickup_seq = 0
 	setup = _make_setup(spawn)
 	Net.broadcast([Proto.SU_SETUP, setup])
 	phase = Phase.COUNTDOWN

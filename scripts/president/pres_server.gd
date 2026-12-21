@@ -346,7 +346,7 @@ func setup() -> Dictionary:
 	for r: Rec in players.values():
 		roster.append([r.id, r.name, r.color, r.bot, r.score, r.role, r.presidencies, r.seat])
 	return {"round": round_no, "rounds": rounds, "match": match_no, "seats": PackedInt64Array(seat_ids),
-		"roster": roster, "turn_total": turn_total}
+		"roster": roster, "turn_total": turn_total, "twos_clear": PresConfig.twos_clear, "revolution": PresConfig.revolution}
 
 func _send_setup() -> void:
 	Net.broadcast([Proto.PR_SETUP, setup()])
@@ -372,7 +372,7 @@ func table_state() -> Dictionary:
 		"lead_rank": round.lead_rank, "last": round.last_player, "pile": pile, "sizes": sizes, "passed": passed,
 		"finished": PackedInt32Array(round.finished), "trick": round.trick_no, "turn_left": turn_left,
 		"turn_total": turn_total, "gone": round.gone, "swaps": sw, "swap_step": swap_step, "round": round_no,
-		"hold": _hold,
+		"hold": _hold, "reversed": round.reversed, "twos_clear": round.twos_clear, "revolution": round.revolution_rule,
 	}
 
 func _send_table() -> void:
@@ -423,6 +423,8 @@ func _flush_round_events() -> void:
 				var fallen := rec_at(int(e[1]))
 				if fallen != null:
 					_send_hand(fallen, HAND_SYNC)
+			PresRound.Ev.REVOLUTION:
+				_hold = maxf(_hold, 1.4 / _pace())
 
 # --- Client actions -----------------------------------------------------------------------
 
@@ -701,6 +703,8 @@ func _begin_play() -> void:
 		round.swapped.append([int(s[0]), int(s[1]), (s[3] as Array).duplicate(), (s[4] as Array).duplicate()])
 	# Dethroning: the reigning President must go out first or drop to Scum.
 	round.crown = _role_seat(0) if PresConfig.dethrone else -1
+	round.twos_clear = PresConfig.twos_clear
+	round.revolution_rule = PresConfig.revolution
 	var scum := _role_seat(4)
 	if scum >= 0:
 		round.start_with(scum)

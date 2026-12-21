@@ -468,7 +468,7 @@ func _build_howto() -> Control:
 		"Nobody plays a card: the stacks flip on their own, in turn (the glowing ring is NEXT). You only SLAP: Space, Enter, a click or a pad's A. The first good slap takes the pile; a wrong one puts a card of yours under it.",
 		"Out of cards? Slap your way back in before anyone else takes a pile. The last one holding cards wins.",
 		"Clock out: SUDDEN DEATH, with faster cards, wrong slaps costing two, and the smallest stack cut every 20 s. Two left: the FINAL SLAP, where the next pile wins.",
-		"Wild rules (CUSTOM GAME) add TENS, RUNS and ROYALS. Online, slaps are judged by reaction time with lag taken out.",
+		"Wild rules (CUSTOM GAME) add TENS, RUNS and ROYALS; Face-Card Challenge (Egyptian Ratscrew) gives A=4, K=3, Q=2, J=1 chances (interruptible by slaps). Online, slaps are judged by reaction time with lag taken out.",
 	]:
 		var l := UiTheme.label("•  " + line, 15, UiTheme.TEXT)
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

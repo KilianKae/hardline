@@ -64,6 +64,10 @@ var _sent_by := {}
 var _last_beep := -1
 var _auto: Array = []
 var _tag_alpha := 0.95
+var _pickup_kind := 0
+var _pickup_pos := Vector2.ZERO
+var _tremor_cd := 0.0
+const TREMOR_CD := 4.5
 # Test stats.
 var _snaps := 0
 var _corrections := 0
@@ -298,7 +302,14 @@ func _input_for(lv: SumoLocal) -> Array:
 	var push: Vector2 = _axes[0] * s.x + _axes[1] * s.y
 	var buttons := P.BTN_DASH if lv.pressed("dash", lv.dash_held()) else 0
 	if buttons:
-		_dashes_sent += 1
+		if lv.out and phase == SumoServer.Phase.FIGHT and _tremor_cd <= 0.0:
+			_tremor_cd = TREMOR_CD
+			if view != null:
+				view.trigger_tremor()
+			camera.add_trauma(0.14)
+			Audio.flat("marble_land", -10.0, 0.05)
+		else:
+			_dashes_sent += 1
 	return [push.limit_length(1.0), buttons]
 
 ## --bot: a SumoBot drives the local player (tests).
@@ -625,6 +636,10 @@ func _on_snap(msg: Array) -> void:
 	_snaps += 1
 	_snap_tick = int(msg[1])
 	round_time = float(msg[2])
+	if msg.size() > 4 and msg[4] is Array and (msg[4] as Array).size() >= 3:
+		var pa: Array = msg[4]
+		_pickup_kind = int(pa[0])
+		_pickup_pos = Vector2(float(pa[1]), float(pa[2]))
 	var seen := {}
 	var mine: Array = []
 	for row: Array in msg[3]:
@@ -771,7 +786,11 @@ func _on_out(id: int, by: int, place: int) -> void:
 		hud.feed("%s fell" % shown_name(id), col)
 	var lv := _local_by_id(id)
 	if balls.has(id):
-		_sound_at("sumo_out", (balls[id] as SumoBall).position, -3.0)
+		var bpos := (balls[id] as SumoBall).position
+		_sound_at("sumo_out", bpos, -3.0)
+		if view != null:
+			view.ko_shockwave(bpos, color_of(by) if by >= 0 else col)
+	camera.punch(1.0 if by >= 0 else 0.55)
 	if lv != null:
 		lv.out = true
 		lv.place = place
@@ -844,12 +863,16 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _process(delta: float) -> void:
 	phase_left = maxf(0.0, phase_left - delta)
+	_tremor_cd = maxf(0.0, _tremor_cd - delta)
 	if server != null:
 		phase_left = server.left
 		round_time = server.round_time
 		setup = server.setup
 		_snap_tick = server.tick
+		_pickup_kind = server.pickup_kind
+		_pickup_pos = server.pickup_pos
 	var clock := arena_clock()
+	view.set_pickup(_pickup_kind, _pickup_pos)
 	view.update_clock(clock, delta)
 	# Once the shoving starts the names go (your arrow stays): the colours
 	# and the board say who is who, eight names in a scrum are a blur, and
@@ -865,7 +888,7 @@ func _process(delta: float) -> void:
 		b.visible = not shown.is_empty() and (shown[0] as Vector3).y > -30.0
 		if shown.is_empty():
 			continue
-		b.show_sumo(shown[0], shown[1], shown[2], shown[3], shown[4], shown[5], delta)
+		b.show_sumo(shown[0], shown[1], shown[2], shown[3], shown[4], shown[5], delta, float(shown[6]))
 		b.place_labels(camera)
 		var mine := _local_by_id(id) != null
 		var a := _tag_alpha
@@ -908,15 +931,15 @@ func arena_clock() -> float:
 		return float(_snap_tick + (_seq - _snap_ack)) * P.DT
 	return float(_snap_tick + (_seq - _snap_seq)) * P.DT + Net.ping_ms() / 2000.0
 
-## [pos, vel, ghost, falling, dash_cd, ram] to draw a marble at, or [].
+## [pos, vel, ghost, falling, dash_cd, ram, iron] to draw a marble at, or [].
 func _draw_state(id: int, delta: float) -> Array:
 	if server != null:
 		var r: SumoServer.Rec = server.players.get(id)
 		if r == null or not r.in_round:
 			return []
-		return [r.st.pos, r.st.vel, r.st.ghost, not r.st.alive(), r.st.dash_cd, r.st.ram]
+		return [r.st.pos, r.st.vel, r.st.ghost, not r.st.alive(), r.st.dash_cd, r.st.ram, r.st.iron]
 	if id == Net.local_id and _predicting:
-		return [_pred.pos + _offset, _pred.vel, _pred.ghost, not _pred.alive(), _pred.dash_cd, _pred.ram]
+		return [_pred.pos + _offset, _pred.vel, _pred.ghost, not _pred.alive(), _pred.dash_cd, _pred.ram, _pred.iron]
 	var rm: Dictionary = _remote.get(id, {})
 	if rm.is_empty():
 		return []
@@ -932,7 +955,7 @@ func _draw_state(id: int, delta: float) -> Array:
 	else:
 		shown = shown.lerp(want, 1.0 - exp(-14.0 * delta))
 	rm.shown = shown
-	return [shown, st.vel, st.ghost, not st.alive(), st.dash_cd, st.ram]
+	return [shown, st.vel, st.ghost, not st.alive(), st.dash_cd, st.ram, st.iron]
 
 ## Live board: [id, name, colour, wins, kos, out, local] by wins.
 func board() -> Array:

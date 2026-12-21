@@ -14,7 +14,7 @@ extends RefCounted
 ## Dethroned (optional, `crown`): if anyone but the reigning President goes
 ## out first, the President drops their hand at once and finishes last.
 
-enum Ev { PLAY, PASS, CLEAR, OUT, LAST, LEAD, DETHRONE }
+enum Ev { PLAY, PASS, CLEAR, OUT, LAST, LEAD, DETHRONE, REVOLUTION }
 
 var n := 0
 ## Seat -> sorted card ints.
@@ -39,6 +39,11 @@ var over := false
 var crown := -1
 ## The dethroned seat, placed last when the round ends.
 var sunk := -1
+## Optional house rules.
+var twos_clear := false
+var revolution_rule := false
+## True while 4-of-a-kind Revolution has reversed rank order (3 high, 2 low).
+var reversed := false
 ## This round's swaps, [low, high, tax cards, cards given back]: the two
 ## seats in a swap each know where the other's cards went (`known_to`).
 var swapped: Array = []
@@ -89,6 +94,7 @@ func _reset() -> void:
 	plays = 0
 	over = false
 	sunk = -1
+	reversed = false
 	events.clear()
 	turn = holder_of_lowest()
 
@@ -123,6 +129,16 @@ func next_active(seat: int) -> int:
 func is_free_lead() -> bool:
 	return lead_count == 0
 
+## Effective strength of rank `r` (0..12): flipped during Revolution.
+static func strength(r: int, rev: bool) -> int:
+	return (PresCards.RANKS - 1 - r) if rev else r
+
+func beats(r: int, target: int) -> bool:
+	return strength(r, reversed) > strength(target, reversed)
+
+func top_rank() -> int:
+	return 0 if reversed else PresCards.TWO
+
 ## Whether `cards` (all one rank, from the hand) is a legal play for `seat` now.
 func legal(seat: int, cards: Array) -> bool:
 	if over or seat != turn or out[seat] or cards.is_empty() or cards.size() > 4:
@@ -136,7 +152,7 @@ func legal(seat: int, cards: Array) -> bool:
 		seen[int(c)] = true
 	if lead_count == 0:
 		return true
-	return cards.size() == lead_count and r > lead_rank
+	return cards.size() == lead_count and beats(r, lead_rank)
 
 ## Every legal (rank, count) for `seat` as [rank, count] (free lead: every
 ## size of every rank it holds).
@@ -151,7 +167,7 @@ func options(seat: int) -> Array:
 		if lead_count == 0:
 			for k in range(1, cnt[r] + 1):
 				out_opts.append([r, k])
-		elif r > lead_rank and cnt[r] >= lead_count:
+		elif beats(r, lead_rank) and cnt[r] >= lead_count:
 			out_opts.append([r, lead_count])
 	return out_opts
 
@@ -159,8 +175,8 @@ func can_beat(seat: int) -> bool:
 	if lead_count == 0:
 		return true
 	var cnt := PresCards.counts(hands[seat])
-	for r in range(lead_rank + 1, PresCards.RANKS):
-		if cnt[r] >= lead_count:
+	for r in range(PresCards.RANKS):
+		if beats(r, lead_rank) and cnt[r] >= lead_count:
 			return true
 	return false
 
@@ -188,6 +204,9 @@ func play(seat: int, cards: Array) -> bool:
 		passed[i] = false
 	plays += 1
 	events.append([Ev.PLAY, seat, cards.duplicate(), hand.size()])
+	if revolution_rule and cards.size() == 4:
+		reversed = not reversed
+		events.append([Ev.REVOLUTION, seat, cards.duplicate(), 1 if reversed else 0])
 	if hand.is_empty():
 		out[seat] = true
 		finished.append(seat)
@@ -197,6 +216,9 @@ func play(seat: int, cards: Array) -> bool:
 		if active_count() <= 1:
 			_finish_last()
 			return true
+	if twos_clear and r == top_rank():
+		_clear_pile()
+		return true
 	turn = next_active(seat)
 	# Nobody left who could answer (everyone else is out): clear at once.
 	_check_trick()
@@ -220,6 +242,9 @@ func _check_trick() -> void:
 			continue
 		if not passed[i]:
 			return
+	_clear_pile()
+
+func _clear_pile() -> void:
 	var leader := last_player if not out[last_player] else next_active(last_player)
 	events.append([Ev.CLEAR, leader, [], trick_no])
 	pile.clear()
@@ -281,7 +306,9 @@ func _finish_last() -> void:
 ## The lowest single (a timed-out leader plays it).
 func lowest_single(seat: int) -> Array:
 	var hand: Array = hands[seat]
-	return [] if hand.is_empty() else [int(hand[0])]
+	if hand.is_empty():
+		return []
+	return [int(hand[hand.size() - 1])] if reversed else [int(hand[0])]
 
 func drain_events() -> Array:
 	var e := events

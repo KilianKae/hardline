@@ -120,6 +120,9 @@ var flip_t := {}
 var flip_hit := {}
 var last_flipper := -1
 var turn := 0
+var challenge_owner := -1
+var challenge_target := -1
+var challenge_left := 0
 var next_flip := INF
 var claims: Array = []  # [rank, arrival, id, flip, bits, react]
 var window_end := -1.0
@@ -529,7 +532,20 @@ func _next_with_cards(from: int) -> int:
 	return -1
 
 func _flip() -> void:
-	var s := _next_with_cards(turn)
+	if SlapRules.has_challenge(rules) and challenge_owner >= 0 and challenge_left == 0:
+		var winner: int = challenge_owner if challenge_owner < out.size() and not out[challenge_owner] else int(_alive_seats()[0])
+		_award(winner, SlapRules.CHALLENGE, 0, -1)
+		return
+	var s := -1
+	if SlapRules.has_challenge(rules) and challenge_left > 0:
+		s = _next_with_cards(challenge_target if challenge_target >= 0 else turn)
+		if s < 0 or s == challenge_owner:
+			var winner: int = challenge_owner if challenge_owner >= 0 and challenge_owner < out.size() and not out[challenge_owner] else int(_alive_seats()[0])
+			_award(winner, SlapRules.CHALLENGE, 0, -1)
+			return
+		challenge_target = s
+	else:
+		s = _next_with_cards(turn)
 	if s < 0:
 		# Nobody has a card to flip: whoever played the last one keeps the pile.
 		stats.kept += 1
@@ -544,7 +560,36 @@ func _flip() -> void:
 	last_flipper = s
 	stats.flips += 1
 	bcast.call([Proto.SL_FLIP, flip_no, s, card, t, hands[s].size()])
-	turn = (s + 1) % seats.size()
+	if SlapRules.has_challenge(rules):
+		var ch := SlapRules.face_chances(card)
+		if ch > 0:
+			challenge_owner = s
+			challenge_left = ch
+			var nxt := _next_with_cards((s + 1) % seats.size())
+			if nxt < 0 or nxt == s:
+				challenge_target = -1
+				challenge_left = 0
+				turn = s
+			else:
+				challenge_target = nxt
+				turn = nxt
+		elif challenge_left > 0:
+			challenge_left -= 1
+			if challenge_left > 0:
+				var nxt := _next_with_cards(challenge_target)
+				if nxt < 0 or nxt == challenge_owner:
+					challenge_target = -1
+					challenge_left = 0
+					turn = challenge_owner
+				else:
+					challenge_target = nxt
+					turn = nxt
+			else:
+				turn = challenge_owner
+		else:
+			turn = (s + 1) % seats.size()
+	else:
+		turn = (s + 1) % seats.size()
 	next_flip = t + tempo()
 	var hot := sudden(phase)
 	var warm := match_no == 1 and _warm_left > 0 and bot_skill == 0 and int(flip_hit[flip_no]) != 0 and not hot
@@ -616,6 +661,9 @@ func _award(s: int, rule: int, ms: int, margin: int) -> void:
 	claims.clear()
 	window_end = -1.0
 	bot_slaps.clear()
+	challenge_owner = -1
+	challenge_target = -1
+	challenge_left = 0
 	bcast.call([Proto.SL_TAKE, s, flip_no, rule, (hands[s] as Array).size(), ms, margin, n])
 	for o in range(seats.size()):
 		if o != s and not out[o] and (phase == Phase.FINAL and rule != 0 or (hands[o] as Array).is_empty()):
@@ -630,6 +678,10 @@ func _knock(s: int, reason: int) -> void:
 	out[s] = true
 	places[s] = next_place
 	next_place -= 1
+	if s == challenge_owner:
+		challenge_owner = -1
+		challenge_target = -1
+		challenge_left = 0
 	bcast.call([Proto.SL_OUT, s, int(places[s]), reason])
 
 func _cut() -> void:
@@ -718,6 +770,9 @@ func _deal() -> void:
 	bot_slaps.clear()
 	window_end = -1.0
 	last_flipper = -1
+	challenge_owner = -1
+	challenge_target = -1
+	challenge_left = 0
 	next_place = seats.size()
 	turn = rng.randi() % seats.size()
 	if match_no == 1 and FIRST_JACK_AT > 0:
