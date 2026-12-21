@@ -77,17 +77,37 @@ static func card(ci: CanvasItem, c: int, pos: Vector2, rot := 0.0, scale := 1.0,
 		ci.draw_style_box(_box(Color(0.04, 0.05, 0.08, dim * 0.62), 9), r)
 	ci.draw_set_transform_matrix(Transform2D.IDENTITY)
 
+static var _box_cache := {}
+static var _edge_cache := {}
+
 static func _box(col: Color, radius: int) -> StyleBoxFlat:
+	var key := "%d:%d" % [col.to_rgba32(), radius]
+	var cached: StyleBoxFlat = _box_cache.get(key)
+	if cached != null:
+		return cached
+	if _box_cache.size() > 512:
+		_box_cache.clear()
 	var b := StyleBoxFlat.new()
 	b.bg_color = col
 	b.set_corner_radius_all(radius)
 	b.anti_aliasing = true
+	_box_cache[key] = b
 	return b
 
 static func _edge_box(col: Color, edge: Color, radius: int, width: int) -> StyleBoxFlat:
-	var b := _box(col, radius)
+	var key := "%d:%d:%d:%d" % [col.to_rgba32(), edge.to_rgba32(), radius, width]
+	var cached: StyleBoxFlat = _edge_cache.get(key)
+	if cached != null:
+		return cached
+	if _edge_cache.size() > 512:
+		_edge_cache.clear()
+	var b := StyleBoxFlat.new()
+	b.bg_color = col
 	b.border_color = edge
 	b.set_border_width_all(width)
+	b.set_corner_radius_all(radius)
+	b.anti_aliasing = true
+	_edge_cache[key] = b
 	return b
 
 static func _face(ci: CanvasItem, c: int, r: Rect2) -> void:
@@ -266,7 +286,7 @@ static func mood_for(role: int) -> int:
 	return [2, 1, 0, -1, -2][role] if role >= 0 and role <= 4 else 0
 
 ## A rank badge: a rounded pill with the role's name.
-static func badge(ci: CanvasItem, center: Vector2, role: int, scale := 1.0) -> void:
+static func badge(ci: CanvasItem, center: Vector2, role: int, scale := 1.0, alpha := 1.0) -> void:
 	if role < 0:
 		return
 	var font := UiTheme.bold_font()
@@ -275,8 +295,8 @@ static func badge(ci: CanvasItem, center: Vector2, role: int, scale := 1.0) -> v
 	var tw := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	var r := Rect2(center - Vector2(tw * 0.5 + 9 * scale, 9 * scale), Vector2(tw + 18 * scale, 18 * scale))
 	var col: Color = ROLE_COLORS[role]
-	ci.draw_style_box(_edge_box(Color(col.darkened(0.6), 0.92), col, int(9 * scale), 1), r)
-	ci.draw_string(font, Vector2(r.position.x + 9 * scale, center.y + 4.5 * scale), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col.lightened(0.2))
+	ci.draw_style_box(_edge_box(Color(col.darkened(0.6), 0.92 * alpha), Color(col, alpha), int(9 * scale), 1), r)
+	ci.draw_string(font, Vector2(r.position.x + 9 * scale, center.y + 4.5 * scale), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(col.lightened(0.2), alpha))
 
 ## The felt table: an oval with a wooden rim.
 static func table(ci: CanvasItem, c: Vector2, radii: Vector2, t: float) -> void:

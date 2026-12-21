@@ -41,6 +41,9 @@ var up: Array = []
 var down := 0
 var flip := 0
 var turn := 0
+var challenge_owner := -1
+var challenge_target := -1
+var challenge_left := 0
 var rules := SlapRules.SETS.classic
 var minutes := 3.0
 var phase := SlapServer.Phase.LOBBY
@@ -392,6 +395,9 @@ func _take_setup(st: Dictionary) -> void:
 	flip = int(st.get("flip", flip))
 	deal_flip = flip
 	turn = int(st.get("turn", 0))
+	challenge_owner = -1
+	challenge_target = -1
+	challenge_left = 0
 
 func _on_message(from: int, msg: Array) -> void:
 	var kind: int = msg[0]
@@ -561,9 +567,27 @@ func _on_flow(p: int, l: float) -> void:
 
 func _on_flip(k: int, s: int, card: int, hand_left: int) -> void:
 	flip = k
-	turn = (s + 1) % maxi(1, seats.size())
 	if s >= 0 and s < counts.size():
 		counts[s] = hand_left
+	if SlapRules.has_challenge(rules):
+		var ch := SlapRules.face_chances(card)
+		if ch > 0:
+			challenge_owner = s
+			challenge_left = ch
+			challenge_target = _next_seat_with_cards((s + 1) % maxi(1, seats.size()))
+			turn = challenge_target if challenge_target >= 0 and challenge_target != s else s
+		elif challenge_left > 0:
+			challenge_left -= 1
+			if challenge_left > 0:
+				var nxt := _next_seat_with_cards(challenge_target if challenge_target >= 0 else s)
+				challenge_target = nxt
+				turn = nxt if nxt >= 0 and nxt != challenge_owner else challenge_owner
+			else:
+				turn = challenge_owner
+		else:
+			turn = (s + 1) % maxi(1, seats.size())
+	else:
+		turn = (s + 1) % maxi(1, seats.size())
 	if _hit_flip == k - 1 and _hit_bits != 0 and not _hit_claimed and playing():
 		var rule := SlapRules.headline(_hit_bits)
 		var shown := PackedStringArray()
@@ -624,7 +648,14 @@ func _on_take(msg: Array) -> void:
 		counts[s] = int(msg[4])
 	var id := id_at(s)
 	var col := color_of(id)
-	if rule != 0:
+	if rule == SlapRules.CHALLENGE:
+		var taker := "You take" if is_you(id) else "%s takes" % name_of(id)
+		var sub := "%s %d  ·  face-card challenge" % [taker, pile]
+		if phase == SlapServer.Phase.FINAL:
+			sub += "  ·  WINS THE GAME!"
+		hud.big("CHALLENGE!", SlapRules.COLORS.get(rule, UiTheme.ACCENT_2), 1.5, sub, col)
+		Audio.flat("slap_call", -2.0)
+	elif rule != 0:
 		var taker := "You take" if is_you(id) else "%s takes" % name_of(id)
 		var sub := "%s %d  ·  in %.2f s" % [taker, pile, ms / 1000.0]
 		var behind := -1
@@ -645,12 +676,23 @@ func _on_take(msg: Array) -> void:
 		Audio.flat("slap_call", -2.0)
 	else:
 		hud.big("KEPT", UiTheme.MUTED, 1.2, "Nobody could flip: %s the pile" % ("you keep" if is_you(id) else "%s keeps" % name_of(id)), col)
-	table.take(s, pile)
+	table.take(s, pile, rule)
 	_my_in.clear()
 	up.clear()
 	down = 0
 	turn = s
+	challenge_owner = -1
+	challenge_target = -1
+	challenge_left = 0
 	Audio.flat("slap_take", -3.0, 0.0, 1.0 if pile < 12 else 0.92)
+
+func _next_seat_with_cards(from: int) -> int:
+	var n := seats.size()
+	for i in range(n):
+		var s := (from + i) % n
+		if s < out.size() and not bool(out[s]) and s < counts.size() and int(counts[s]) > 0:
+			return s
+	return -1
 
 ## The face-up cards as they were when flip `k` landed.
 func _up_at(k: int) -> Array:

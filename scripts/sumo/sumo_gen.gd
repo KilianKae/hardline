@@ -42,8 +42,8 @@ static var why := {}
 const SIZE_R := [8.6, 9.4, 11.0]
 const SIZE_COUNTS := [[2, 3], [4, 5], [6, 7, 8]]
 const MIN_TILES := [48, 70, 100]
-## Crumble end (s) by size; the warm grace before it.
-const END := [88.0, 90.0, 90.0]
+## Crumble end (s) by size; tightened for 6-8P to reduce spectator wait.
+const END := [88.0, 86.0, 74.0]
 
 static func size_for(count: int) -> int:
 	return 0 if count <= 3 else (1 if count <= 5 else 2)

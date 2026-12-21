@@ -39,6 +39,7 @@ var hands: Array = []
 var texts: Array = []
 var rings: Array = []
 var sparks: Array = []
+var _proof_fx := {}  # {positions, rots, color, t, dur, rule}
 var shown := []  # the stack counts as drawn (eased toward the real ones)
 var flash := {}  # seat -> seconds of a coloured flash left
 var stamps := {}  # seat -> knock-out reason
@@ -158,6 +159,7 @@ func deal() -> void:
 	hands.clear()
 	stamps.clear()
 	flash.clear()
+	_proof_fx = {}
 	shown.resize(game.seats.size())
 	for i in range(shown.size()):
 		shown[i] = 0.0
@@ -201,7 +203,22 @@ func mark_hand(s: int, result: int) -> void:
 				h.hold = minf(float(h.hold), float(h.t) + 0.45)
 			return
 
-func take(s: int, n: int) -> void:
+func take(s: int, n: int, rule := 0) -> void:
+	# Capture the triggering cards' positions for a brief post-slap gold highlight.
+	if rule != 0 and rule != SlapRules.CHALLENGE:
+		var faceup: Array = []
+		for e: Dictionary in pile:
+			if int(e.card) >= 0:
+				faceup.append(e)
+		var span := mini(int(SlapRules.SPAN.get(rule, 1)), faceup.size())
+		if span > 0:
+			var pts: Array = []
+			var rots: Array = []
+			for idx in range(faceup.size() - span, faceup.size()):
+				pts.append((faceup[idx] as Dictionary).pos)
+				rots.append(float((faceup[idx] as Dictionary).rot))
+			_proof_fx = {"positions": pts, "rots": rots, "color": SlapRules.COLORS.get(rule, UiTheme.ACCENT_2),
+				"t": 0.0, "dur": 0.68, "rule": rule}
 	# The winning hand goes to the bottom of the heap of hands (it was first).
 	var win: Array = []
 	var rest: Array = []
@@ -358,6 +375,10 @@ func _process(delta: float) -> void:
 		else:
 			flash[s] = v
 	_shake = move_toward(_shake * exp(-delta * 7.0), 0.0, delta * 2.0)
+	if not _proof_fx.is_empty():
+		_proof_fx.t = float(_proof_fx.t) + delta
+		if float(_proof_fx.t) >= float(_proof_fx.dur):
+			_proof_fx = {}
 	cam.offset = Vector2(_rng.randf_range(-1, 1), _rng.randf_range(-1, 1)) * _shake
 	queue_redraw()
 
@@ -422,6 +443,9 @@ func _draw() -> void:
 		var face := lerpf(float(f.face0), float(f.face1), p)
 		_card(int(f.card), pos, lerp_angle(float(f.rot0), float(f.rot1), e), sc, face, 1.0)
 
+	_draw_proof_fx()
+	if game.playing() and SlapRules.has_challenge(int(game.rules)) and int(game.challenge_left) > 0:
+		_draw_challenge_badge()
 	for h: Dictionary in hands:
 		_draw_hand(h)
 	for r: Dictionary in rings:
@@ -452,20 +476,31 @@ func _pile_shade(e: Dictionary) -> float:
 
 func _draw_felt() -> void:
 	draw_rect(Rect2(-400, -300, 2080, 1320), Color("#0b0d14"))
-	var pts := PackedVector2Array()
-	for i in range(64):
-		var a := i * TAU / 64.0
-		pts.append(CENTER + Vector2(cos(a) * 562.0, sin(a) * 340.0))
-	draw_colored_polygon(pts, Color("#3b1e10"))
+	# Subtle drop shadow and layered wooden table rim.
+	var shadow := PackedVector2Array()
+	var outer_wood := PackedVector2Array()
+	var mid_wood := PackedVector2Array()
+	var wood_hi := PackedVector2Array()
+	var brass_inlay := PackedVector2Array()
 	var rail := PackedVector2Array()
-	for i in range(64):
-		var a := i * TAU / 64.0
-		rail.append(CENTER + Vector2(cos(a) * 545.0, sin(a) * 324.0))
-	draw_colored_polygon(rail, Color("#0f4a3e"))
 	var inner := PackedVector2Array()
 	for i in range(64):
 		var a := i * TAU / 64.0
-		inner.append(CENTER + Vector2(cos(a) * 515.0, sin(a) * 298.0))
+		var c := cos(a)
+		var s := sin(a)
+		shadow.append(CENTER + Vector2(c * 576.0, s * 354.0 + 10.0))
+		outer_wood.append(CENTER + Vector2(c * 568.0, s * 346.0))
+		mid_wood.append(CENTER + Vector2(c * 559.0, s * 337.0))
+		wood_hi.append(CENTER + Vector2(c * 552.0, s * 331.0))
+		brass_inlay.append(CENTER + Vector2(c * 546.0, s * 325.0))
+		rail.append(CENTER + Vector2(c * 543.0, s * 322.0))
+		inner.append(CENTER + Vector2(c * 515.0, s * 298.0))
+	draw_colored_polygon(shadow, Color(0.0, 0.0, 0.0, 0.45))
+	draw_colored_polygon(outer_wood, Color("#2a1308"))
+	draw_colored_polygon(mid_wood, Color("#4a2413"))
+	draw_polyline(wood_hi + PackedVector2Array([wood_hi[0]]), Color(0.55, 0.31, 0.17, 0.55), 3.0, true)
+	draw_colored_polygon(rail, Color("#0f4a3e"))
+	draw_polyline(brass_inlay + PackedVector2Array([brass_inlay[0]]), Color(0.88, 0.72, 0.36, 0.42), 2.0, true)
 	draw_colored_polygon(inner, Color("#136052"))
 	draw_polyline(inner + PackedVector2Array([inner[0]]), Color(1, 0.85, 0.5, 0.18), 2.0, true)
 	draw_texture_rect(lamp, Rect2(CENTER - Vector2(480, 330), Vector2(960, 660)), false)
@@ -474,12 +509,68 @@ func _draw_felt() -> void:
 		var beat := 0.5 + 0.5 * sin(_t * 6.0)
 		for i in range(4):
 			draw_polyline(inner + PackedVector2Array([inner[0]]), Color(1, 0.2, 0.25, (0.10 + 0.08 * beat) * (1.0 - i * 0.22)), 14.0 + i * 16.0, true)
-	# The slap zone: a ring where the pile lands.
+	# The slap zone: a brass/gold double ring with cardinal ticks where the pile lands.
 	var pulse := 0.5 + 0.5 * sin(_t * 3.0)
-	var zone := Color(1, 0.85, 0.4, 0.10 + (0.06 * pulse if game.playing() else 0.0))
-	draw_arc(CENTER, 150.0, 0.0, TAU, 64, zone, 3.0, true)
+	var live_boost := 0.08 * pulse if game.playing() else 0.0
+	draw_arc(CENTER, 156.0, 0.0, TAU, 64, Color(0.95, 0.78, 0.35, 0.09 + live_boost * 0.5), 6.0, true)
+	draw_arc(CENTER, 150.0, 0.0, TAU, 64, Color(0.95, 0.78, 0.38, 0.30 + live_boost), 3.5, true)
+	draw_arc(CENTER, 142.0, 0.0, TAU, 64, Color(1.0, 0.89, 0.54, 0.18 + live_boost * 0.6), 1.5, true)
+	for k in range(4):
+		var ang := k * PI * 0.5
+		var dir := Vector2(cos(ang), sin(ang))
+		draw_line(CENTER + dir * 141.0, CENTER + dir * 155.0, Color(0.96, 0.82, 0.44, 0.34 + live_boost), 2.0, true)
 	if game.seats.is_empty() or pile.is_empty():
-		draw_string(_font, CENTER + Vector2(-200, 16), "SLAP ZONE", HORIZONTAL_ALIGNMENT_CENTER, 400, 34, Color(1, 0.9, 0.6, 0.12))
+		draw_string(_font, CENTER + Vector2(-200, 16), "SLAP ZONE", HORIZONTAL_ALIGNMENT_CENTER, 400, 34, Color(1, 0.9, 0.6, 0.14))
+
+## Post-slap visual highlight: pulsing gold frames and a linking bracket over the
+## triggering pair/sandwich/run cards so everyone immediately sees why the slap won.
+func _draw_proof_fx() -> void:
+	if _proof_fx.is_empty():
+		return
+	var t := float(_proof_fx.t)
+	var dur := float(_proof_fx.dur)
+	var k := clampf(t / dur, 0.0, 1.0)
+	var a := 1.0 if k < 0.55 else 1.0 - (k - 0.55) / 0.45
+	var pulse := 0.5 + 0.5 * sin(t * 28.0)
+	var gold := Color(1.0, 0.85, 0.32, a)
+	var accent: Color = _proof_fx.color
+	var pts: Array = _proof_fx.positions
+	var rots: Array = _proof_fx.rots
+	var rule := int(_proof_fx.rule)
+	for i in range(pts.size()):
+		# For SANDWICH (3 cards), emphasize the outer matching pair (0 and 2).
+		var outer := rule != SlapRules.SANDWICH or i != 1
+		var p: Vector2 = pts[i]
+		var rot := float(rots[i])
+		var pad := (7.0 + 3.0 * pulse) if outer else 3.0
+		var col := gold if outer else Color(accent, 0.45 * a)
+		draw_set_transform(p, rot, Vector2.ONE)
+		var r := Rect2(-CARD * 0.5 - Vector2(pad, pad), CARD + Vector2(pad * 2.0, pad * 2.0))
+		draw_rect(r, Color(gold.r, gold.g, gold.b, (0.14 + 0.08 * pulse) * a if outer else 0.04 * a), true)
+		draw_rect(r, col, false, 4.0 if outer else 2.0)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	if pts.size() >= 2:
+		var left_p: Vector2 = pts[0]
+		var right_p: Vector2 = pts[pts.size() - 1]
+		var top_y := minf(left_p.y, right_p.y) - CARD.y * 0.5 - 16.0
+		var arch_y := top_y - (22.0 if rule == SlapRules.SANDWICH else 14.0)
+		var bracket := PackedVector2Array([
+			Vector2(left_p.x, top_y + 10.0),
+			Vector2(left_p.x, arch_y),
+			Vector2(right_p.x, arch_y),
+			Vector2(right_p.x, top_y + 10.0),
+		])
+		draw_polyline(bracket, Color(1.0, 0.88, 0.40, 0.95 * a), 4.5, true)
+		draw_circle(Vector2(left_p.x, top_y + 10.0), 5.0, gold)
+		draw_circle(Vector2(right_p.x, top_y + 10.0), 5.0, gold)
+
+func _draw_challenge_badge() -> void:
+	var left_n := int(game.challenge_left)
+	var label := "%d CHANCE%s LEFT" % [left_n, "" if left_n == 1 else "S"]
+	var w := _bold.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 24.0
+	var r := Rect2(CENTER + Vector2(-w * 0.5, 108), Vector2(w, 26))
+	draw_style_box(UiTheme.box(Color(0.05, 0.04, 0.02, 0.9), UiTheme.ACCENT_2, 8, 2, 0), r)
+	draw_string(_bold, r.position + Vector2(0, 18), label, HORIZONTAL_ALIGNMENT_CENTER, w, 15, UiTheme.ACCENT_2)
 
 func _draw_seat(s: int) -> void:
 	var p := seat_pos(s)

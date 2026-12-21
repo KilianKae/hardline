@@ -15,6 +15,8 @@ extends RefCounted
 ##   --pres-speed=<x>        every timer runs this many times faster (tests)
 ##   --pres-seed=<n>         the first deal's seed (tests)
 ##   --pres-classic          no dethroning (a beaten President keeps playing)
+##   --pres-twos-clear       playing a 2 clears the pile immediately
+##   --pres-revolution       4-of-a-kind reverses rank order for the round
 ##   --pres-quick            play as a QUICK GAME (bots from the SkillLadder)
 ##   --pres-fast-finish=<x>  bots-only speed-up once every human is out (tests)
 
@@ -39,6 +41,9 @@ static var speed := 1.0
 static var seed := 0
 ## A President who doesn't go out first is dethroned (drops to Scum).
 static var dethrone := true
+## Optional house rules (CUSTOM GAME).
+static var twos_clear := false
+static var revolution := false
 ## This table came from QUICK GAME (not custom, not a party): bots follow
 ## the SkillLadder, and a solo match's result moves it.
 static var quick := false
@@ -68,6 +73,8 @@ static func ensure() -> void:
 			rounds = clampi(int(cfg.get_value("president", "rounds", rounds)), 1, 9)
 			pace = clampi(int(cfg.get_value("president", "pace", pace)), 0, 2)
 			dethrone = bool(cfg.get_value("president", "dethrone", dethrone))
+			twos_clear = bool(cfg.get_value("president", "twos_clear", twos_clear))
+			revolution = bool(cfg.get_value("president", "revolution", revolution))
 			matches_won = int(cfg.get_value("records", "matches_won", 0))
 			presidencies = int(cfg.get_value("records", "presidencies", 0))
 	for arg in OS.get_cmdline_user_args():
@@ -85,6 +92,8 @@ static func ensure() -> void:
 			"--pres-speed": speed = clampf(value.to_float(), 0.1, 50.0)
 			"--pres-seed": seed = value.to_int()
 			"--pres-classic": dethrone = false
+			"--pres-twos-clear": twos_clear = true
+			"--pres-revolution": revolution = true
 			"--pres-quick":
 				quick = true
 				quick_match = true
@@ -104,6 +113,8 @@ static func save() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("president", "seats", seats)
 	cfg.set_value("president", "dethrone", dethrone)
+	cfg.set_value("president", "twos_clear", twos_clear)
+	cfg.set_value("president", "revolution", revolution)
 	cfg.set_value("president", "skill", skill)
 	cfg.set_value("president", "rounds", rounds)
 	cfg.set_value("president", "pace", pace)

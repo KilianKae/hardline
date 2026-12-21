@@ -28,6 +28,8 @@ const MARKER_GAP := 0.03
 ## show as render leaks at exit).
 var _rim_mat: StandardMaterial3D
 var _blob_mat: StandardMaterial3D
+var _belt: MeshInstance3D
+var _belt_mat: StandardMaterial3D
 
 func setup_sumo(p_id: int, p_name: String, col: int, pat: int, slot: int, couch: bool) -> SumoBall:
 	setup(p_id, p_name, col, pat, slot)
@@ -78,6 +80,22 @@ func setup_sumo(p_id: int, p_name: String, col: int, pat: int, slot: int, couch:
 	_rim.material_override = _rim_mat
 	_rim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_rim)
+	# Subtle metallic sumo-belt / equator band to distinguish Edgeline's fighters from Dropline's marbles.
+	_belt_mat = StandardMaterial3D.new()
+	_belt_mat.albedo_color = Color("#d8dde6")
+	_belt_mat.metallic = 0.88
+	_belt_mat.roughness = 0.24
+	var belt_mesh := TorusMesh.new()
+	belt_mesh.inner_radius = MarblePhysics.RADIUS * 0.94
+	belt_mesh.outer_radius = MarblePhysics.RADIUS * 1.05
+	belt_mesh.rings = 24
+	belt_mesh.ring_segments = 12
+	_belt = MeshInstance3D.new()
+	_belt.mesh = belt_mesh
+	_belt.scale = Vector3(1.0, 0.52, 1.0)
+	_belt.material_override = _belt_mat
+	_belt.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_belt)
 	_trail_mat = StandardMaterial3D.new()
 	_trail_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_trail_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -146,11 +164,20 @@ func tag_alpha(a: float) -> void:
 	_tag.modulate.a = a
 	_tag.outline_modulate = Color(0.02, 0.025, 0.04, a)
 
-## Draws the marble: MarbleBall's roll, plus the dash ring and ram streak.
-func show_sumo(pos: Vector3, vel: Vector3, ghost: float, falling: bool, dash_cd: float, ram: float, dt: float) -> void:
+## Draws the marble: MarbleBall's roll, plus the dash ring, sumo belt and ram streak.
+func show_sumo(pos: Vector3, vel: Vector3, ghost: float, falling: bool, dash_cd: float, ram: float, dt: float, iron := 0.0) -> void:
 	show_state(pos, vel, ghost, falling, dt)
 	# No outline while blinking in (ghost) or falling away.
 	_rim.visible = ghost <= 0.0 and not falling
+	if _belt != null:
+		_belt.visible = ghost <= 0.0 and not falling
+		var heavy := iron > 0.0
+		_belt_mat.albedo_color = Color("#ffcf54") if heavy else Color("#d8dde6")
+		_belt_mat.emission_enabled = heavy
+		if heavy:
+			_belt_mat.emission = Color("#ffaa22") * 0.65
+		var bs_belt := 1.08 if heavy else 1.0
+		_belt.scale = Vector3(bs_belt, 0.72 if heavy else 0.52, bs_belt)
 	var ready := dash_cd <= 0.0
 	if ready and not _was_ready:
 		_ready_flash = 1.0

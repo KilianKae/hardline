@@ -14,19 +14,26 @@ const SANDWICH := 4
 const TENS := 8
 const RUN := 16
 const ROYALS := 32
+const CHALLENGE := 64
 
 ## Rule sets the host can pick (CUSTOM GAME).
 const SETS := {
 	"classic": JACK | PAIR | SANDWICH,
 	"jacks": JACK,
 	"wild": JACK | PAIR | SANDWICH | TENS | RUN | ROYALS,
+	"ratscrew": PAIR | SANDWICH | CHALLENGE,
 }
-const SET_ORDER := ["classic", "wild", "jacks"]
-const SET_NAMES := {"classic": "Classic: jack, pair, sandwich", "wild": "Wild: + tens, runs, royals", "jacks": "Jacks only"}
+const SET_ORDER := ["classic", "wild", "ratscrew", "jacks"]
+const SET_NAMES := {
+	"classic": "Classic: jack, pair, sandwich",
+	"wild": "Wild: + tens, runs, royals",
+	"ratscrew": "Face-Card Challenge: A=4 K=3 Q=2 J=1",
+	"jacks": "Jacks only",
+}
 
 ## When several match, the callout names the first in this order.
 const PRIORITY := [PAIR, SANDWICH, RUN, ROYALS, TENS, JACK]
-const NAMES := {JACK: "JACK", PAIR: "PAIR", SANDWICH: "SANDWICH", TENS: "TENS", RUN: "RUN", ROYALS: "ROYALS"}
+const NAMES := {JACK: "JACK", PAIR: "PAIR", SANDWICH: "SANDWICH", TENS: "TENS", RUN: "RUN", ROYALS: "ROYALS", CHALLENGE: "CHALLENGE"}
 ## One-line explanations (HUD rule chips, HOW TO PLAY).
 const HELP := {
 	JACK: "a jack on top",
@@ -39,7 +46,7 @@ const HELP := {
 ## Example cards for each rule's chip (ranks, top last).
 const EXAMPLE := {JACK: [11], PAIR: [7, 7], SANDWICH: [5, 9, 5], TENS: [3, 7], RUN: [4, 5, 6], ROYALS: [12, 13]}
 const COLORS := {JACK: Color("#ffd23a"), PAIR: Color("#ff4d6d"), SANDWICH: Color("#3ae0d8"), TENS: Color("#9b7bff"),
-	RUN: Color("#5ee06a"), ROYALS: Color("#ff9a3c")}
+	RUN: Color("#5ee06a"), ROYALS: Color("#ff9a3c"), CHALLENGE: Color("#ffd23a")}
 
 const SUITS := ["SUNS", "TIDES", "LEAVES", "STARS"]
 const SUIT_COLORS := [Color("#ff6a3d"), Color("#3a9cff"), Color("#34c46a"), Color("#e8b520")]
@@ -56,6 +63,18 @@ static func card_name(card: int) -> String:
 
 static func rules_of(set_id: String) -> int:
 	return int(SETS.get(set_id, SETS.classic))
+
+static func has_challenge(rules: int) -> bool:
+	return (rules & CHALLENGE) != 0
+
+## Egyptian Ratscrew face-card chances: Ace = 4, King = 3, Queen = 2, Jack = 1, else 0.
+static func face_chances(card: int) -> int:
+	match rank(card):
+		1: return 4
+		13: return 3
+		12: return 2
+		11: return 1
+		_: return 0
 
 ## Every rule bit in `rules` that the run `up` (top last) shows right now.
 static func matches(up: Array, rules: int) -> int:

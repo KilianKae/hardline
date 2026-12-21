@@ -333,6 +333,10 @@ func _build_custom() -> Control:
 	v.add_child(_row("Turn timer", _stepper(pace_opts, PresConfig.pace, func(i: int) -> void: PresConfig.pace = i)))
 	v.add_child(_row("Dethroning", _stepper(["On: a beaten President falls to Scum", "Off (classic)"], 0 if PresConfig.dethrone else 1,
 		func(i: int) -> void: PresConfig.dethrone = i == 0)))
+	v.add_child(_row("2s clear", _stepper(["Off (everyone passes)", "On: playing a 2 clears pile"], 1 if PresConfig.twos_clear else 0,
+		func(i: int) -> void: PresConfig.twos_clear = i == 1)))
+	v.add_child(_row("Revolution", _stepper(["Off", "On: 4-of-a-kind reverses ranks"], 1 if PresConfig.revolution else 0,
+		func(i: int) -> void: PresConfig.revolution = i == 1)))
 	_port_edit = LineEdit.new()
 	_port_edit.text = str(Settings.port)
 	_port_edit.custom_minimum_size = Vector2(230, 40)
@@ -403,6 +407,7 @@ func _build_howto() -> Control:
 		"First out is PRESIDENT, then VICE; the last two are VICE-SCUM and SCUM; everyone else is a CITIZEN. Points per round: 4, 3, 2, 1, 0.",
 		"Before each later round the Scum hands the President their two best cards and gets any two back (Vices swap one). The Scum leads first.",
 		"DETHRONED: if anyone but the President goes out first, the President drops their cards and finishes last. (CUSTOM GAME can turn this off.)",
+		"HOUSE RULES (CUSTOM GAME): 2s Clear Immediately clears the pile to you as soon as you play a 2; 4-of-a-Kind Revolution reverses the rank hierarchy (3 high, 2 low) for the rest of the round.",
 		"Turns are timed; with nothing that beats the pile you pass by yourself. Playable cards lift, the rest grey out, and the strip under the pile lights every rank that beats it.",
 	]
 	for n: String in notes:

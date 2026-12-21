@@ -58,7 +58,8 @@ static func view_of(r: PresRound, seat: int) -> Dictionary:
 		outs.append(1 if r.out[i] else 0)
 	return {"seat": seat, "hand": (r.hands[seat] as Array).duplicate(), "lead_count": r.lead_count,
 		"lead_rank": r.lead_rank, "gone": r.gone, "sizes": sizes, "out": outs, "last": r.last_player,
-		"known": r.known_to(seat), "crown": r.crown}
+		"known": r.known_to(seat), "crown": r.crown, "reversed": r.reversed,
+		"twos_clear": r.twos_clear, "revolution": r.revolution_rule}
 
 ## Cards to play now, or [] to pass. Always legal for the view it is given.
 func choose(view: Dictionary) -> Array:
@@ -86,10 +87,14 @@ static func _cards(hand: Array, r: int, k: int) -> Array:
 			got.append(int(c))
 	return got
 
-## Ranks held, lowest first.
-static func _groups(cnt: PackedInt32Array) -> Array:
+static func _str(r: int, rev: bool) -> int:
+	return (PresCards.RANKS - 1 - r) if rev else r
+
+## Ranks held, weakest first (lowest normally, highest during Revolution).
+static func _groups(cnt: PackedInt32Array, rev := false) -> Array:
 	var g: Array = []
-	for r in range(PresCards.RANKS):
+	for i in range(PresCards.RANKS):
+		var r := (PresCards.RANKS - 1 - i) if rev else i
 		if cnt[r] > 0:
 			g.append(r)
 	return g
@@ -100,8 +105,10 @@ static func _unseen(view: Dictionary, cnt: PackedInt32Array, r: int) -> int:
 
 ## No one else can beat `k` cards of rank `r` any more.
 static func is_boss(view: Dictionary, cnt: PackedInt32Array, r: int, k: int) -> bool:
-	for h in range(r + 1, PresCards.RANKS):
-		if _unseen(view, cnt, h) >= k:
+	var rev := bool(view.get("reversed", false))
+	var sr := _str(r, rev)
+	for h in range(PresCards.RANKS):
+		if _str(h, rev) > sr and _unseen(view, cnt, h) >= k:
 			return false
 	return true
 
@@ -115,11 +122,12 @@ static func _rival_min(view: Dictionary) -> int:
 	return m
 
 func _lead(view: Dictionary, cnt: PackedInt32Array) -> Array:
-	var groups := _groups(cnt)
+	var rev := bool(view.get("reversed", false))
+	var groups := _groups(cnt, rev)
 	if groups.size() == 1:
 		return [groups[0], cnt[groups[0]]]  # all one rank: out in one go
 	if skill == 0:
-		# Easy: the lowest card, now and then a random set.
+		# Easy: the weakest card, now and then a random set.
 		if rng.randf() < 0.25:
 			var r: int = groups[rng.randi_range(0, groups.size() - 1)]
 			return [r, cnt[r]]
@@ -133,12 +141,12 @@ func _lead(view: Dictionary, cnt: PackedInt32Array) -> Array:
 				bosses.append(r)
 		if groups.size() == 2 and not bosses.is_empty():
 			return [bosses[0], cnt[bosses[0]]]
-		# Someone nearly out: lead a set they cannot match, or our highest
-		# single so they cannot slip a low card under it.
+		# Someone nearly out: lead a set they cannot match, or our strongest
+		# single so they cannot slip a weak card under it.
 		var rival := _rival_min(view)
 		if rival <= 2:
 			for r: int in groups:
-				if cnt[r] > rival and r < PresCards.ACE:
+				if cnt[r] > rival and _str(r, rev) < PresCards.ACE:
 					return [r, cnt[r]]
 			if rival == 1:
 				var top: int = groups[groups.size() - 1]
@@ -147,23 +155,23 @@ func _lead(view: Dictionary, cnt: PackedInt32Array) -> Array:
 		var pick := low
 		var pick_score := 1e9
 		for r: int in groups:
-			if r >= PresCards.ACE:
+			if _str(r, rev) >= PresCards.ACE:
 				continue
-			var sc := float(r) - lead_sets * (cnt[r] - 1)
+			var sc := float(_str(r, rev)) - lead_sets * (cnt[r] - 1)
 			if sc < pick_score:
 				pick_score = sc
 				pick = r
 		return [pick, cnt[pick]]
-	# Lead the lowest set whole: low singles go early, pairs stay pairs. A
-	# hand of only high cards leads its lowest.
-	if low >= PresCards.ACE:
-		return [low, cnt[low]]
+	# Lead the weakest set whole: weak singles go early, pairs stay pairs.
 	return [low, cnt[low]]
 
 func _follow(view: Dictionary, cnt: PackedInt32Array, k: int, beat: int) -> Array:
+	var rev := bool(view.get("reversed", false))
+	var beat_s := _str(beat, rev)
 	var cands: Array = []
-	for r in range(beat + 1, PresCards.RANKS):
-		if cnt[r] >= k:
+	for i in range(PresCards.RANKS):
+		var r := (PresCards.RANKS - 1 - i) if rev else i
+		if _str(r, rev) > beat_s and cnt[r] >= k:
 			cands.append(r)
 	if cands.is_empty():
 		return []
@@ -183,18 +191,19 @@ func _follow(view: Dictionary, cnt: PackedInt32Array, k: int, beat: int) -> Arra
 	var best_score := 1e9
 	for r: int in cands:
 		var hard := skill >= 2
-		var score := float(r)
+		var sr := _str(r, rev)
+		var score := float(sr)
 		if cnt[r] > k:
 			score += (w_break if hard else 3.5) * (cnt[r] - k)
-		if r >= PresCards.ACE:
-			if r == PresCards.TWO:
+		if sr >= PresCards.ACE:
+			if sr == PresCards.TWO:
 				score += w_two if hard else 4.0
 			else:
 				score += w_ace if hard else 2.0
 		if score < best_score:
 			best_score = score
 			best = r
-	var high := best >= PresCards.ACE
+	var high := _str(best, rev) >= PresCards.ACE
 	if skill >= 2:
 		# A boss with a short hand left: take control and lead out.
 		if is_boss(view, cnt, best, k) and hand_size - k <= boss_left:
@@ -206,10 +215,10 @@ func _follow(view: Dictionary, cnt: PackedInt32Array, k: int, beat: int) -> Arra
 			hold = crown_hold
 		if high and hand_size > hold and not is_boss(view, cnt, best, k):
 			return []  # an ace or two thrown at a mid-game trick is wasted
-		if cnt[best] > k and best >= keep_rank and hand_size > keep_hand:
+		if cnt[best] > k and _str(best, rev) >= keep_rank and hand_size > keep_hand:
 			return []  # don't break high sets to chase a trick
 		return [best, k]
-	# Normal: hold twos and aces while the hand is long, unless someone is close.
+	# Normal: hold top cards while the hand is long, unless someone is close.
 	if high and hand_size > 5 and not danger and rng.randf() < 0.75:
 		return []
 	if cnt[best] > k and hand_size > 6 and rng.randf() < 0.5:
@@ -250,6 +259,9 @@ func _mc(view: Dictionary, cnt: PackedInt32Array) -> Array:
 	var n := sizes.size()
 	var lc := int(view.lead_count)
 	var lrank := int(view.lead_rank)
+	var rev := bool(view.get("reversed", false))
+	var twos_clear := bool(view.get("twos_clear", false))
+	var rev_rule := bool(view.get("revolution", false))
 	var cands: Array = []
 	if lc == 0:
 		for r in range(PresCards.RANKS):
@@ -259,8 +271,9 @@ func _mc(view: Dictionary, cnt: PackedInt32Array) -> Array:
 					cands.append([r, 1])
 	else:
 		cands.append([-1, 0])
-		for r in range(lrank + 1, PresCards.RANKS):
-			if cnt[r] >= lc:
+		var lstr := _str(lrank, rev)
+		for r in range(PresCards.RANKS):
+			if _str(r, rev) > lstr and cnt[r] >= lc:
 				cands.append([r, lc])
 	if cands.size() <= 1:
 		return cands[0] if not cands.is_empty() else []
@@ -285,11 +298,11 @@ func _mc(view: Dictionary, cnt: PackedInt32Array) -> Array:
 	for c: Array in cands:
 		var total := 0.0
 		for d: Array in deals:
-			total += _playout(d, me, n, outs, lc, lrank, last, c)
-		# Small tie-breaks: keep twos, don't break sets.
+			total += _playout(d, me, n, outs, lc, lrank, last, c, rev, twos_clear, rev_rule)
+		# Small tie-breaks: keep top cards, don't break sets.
 		var score := total / deals.size()
 		if int(c[1]) > 0:
-			if int(c[0]) == PresCards.TWO:
+			if _str(int(c[0]), rev) == PresCards.TWO:
 				score -= 0.05
 			if cnt[int(c[0])] > int(c[1]):
 				score -= 0.03
@@ -341,23 +354,27 @@ func _guess(pool: PackedInt32Array, sizes: PackedInt32Array, outs: PackedInt32Ar
 
 ## The play-out policy (everyone, ourselves after the first move): the
 ## normal bot's habits, deterministic. Returns (rank, count); count 0 passes.
-static func _policy(hc: PackedInt32Array, left: int, lc: int, lrank: int, rival: int) -> Vector2i:
+static func _policy(hc: PackedInt32Array, left: int, lc: int, lrank: int, rival: int, rev := false) -> Vector2i:
 	if lc == 0:
-		for x in range(PresCards.RANKS):
+		for i in range(PresCards.RANKS):
+			var x := (PresCards.RANKS - 1 - i) if rev else i
 			if hc[x] > 0:
 				return Vector2i(x, hc[x])
 		return Vector2i(-1, 0)
+	var lstr := _str(lrank, rev)
 	var best := -1
 	var best_score := 1e9
-	for x in range(lrank + 1, PresCards.RANKS):
-		if hc[x] < lc:
+	for i in range(PresCards.RANKS):
+		var x := (PresCards.RANKS - 1 - i) if rev else i
+		var sx := _str(x, rev)
+		if sx <= lstr or hc[x] < lc:
 			continue
 		if hc[x] == lc and left == lc:
 			return Vector2i(x, lc)  # out
-		var sc := float(x) + 3.5 * (hc[x] - lc)
-		if x == PresCards.TWO:
+		var sc := float(sx) + 3.5 * (hc[x] - lc)
+		if sx == PresCards.TWO:
 			sc += 4.0
-		elif x == PresCards.ACE:
+		elif sx == PresCards.ACE:
 			sc += 2.0
 		if sc < best_score:
 			best_score = sc
@@ -365,7 +382,7 @@ static func _policy(hc: PackedInt32Array, left: int, lc: int, lrank: int, rival:
 	if best < 0:
 		return Vector2i(-1, 0)
 	var danger := rival <= lc + 1 or rival <= 2
-	if best >= PresCards.ACE and left > 5 and not danger:
+	if _str(best, rev) >= PresCards.ACE and left > 5 and not danger:
 		return Vector2i(-1, 0)
 	if hc[best] > lc and left > 6 and not danger:
 		return Vector2i(-1, 0)
@@ -373,7 +390,8 @@ static func _policy(hc: PackedInt32Array, left: int, lc: int, lrank: int, rival:
 
 ## Plays the round out from `first` (our move) with the greedy policy;
 ## returns our score (role points for the place we finish).
-static func _playout(deal: Array, me: int, n: int, outs: PackedInt32Array, lc: int, lrank: int, last: int, first: Array) -> float:
+static func _playout(deal: Array, me: int, n: int, outs: PackedInt32Array, lc: int, lrank: int, last: int, first: Array,
+		rev := false, twos_clear := false, rev_rule := false) -> float:
 	var h: Array = []
 	var left := PackedInt32Array()
 	var out := PackedByteArray()
@@ -409,9 +427,10 @@ static func _playout(deal: Array, me: int, n: int, outs: PackedInt32Array, lc: i
 			for i in range(n):
 				if i != turn and out[i] == 0:
 					rival = mini(rival, left[i])
-			var pk := _policy(h[turn], left[turn], lc, lrank, rival)
+			var pk := _policy(h[turn], left[turn], lc, lrank, rival, rev)
 			r = pk.x
 			k = pk.y
+		var instant_clear := false
 		if k > 0:
 			h[turn][r] -= k
 			left[turn] -= k
@@ -420,6 +439,10 @@ static func _playout(deal: Array, me: int, n: int, outs: PackedInt32Array, lc: i
 			last = turn
 			for i in range(n):
 				passed[i] = 0
+			if rev_rule and k == 4:
+				rev = not rev
+			if twos_clear and _str(r, rev) == PresCards.TWO:
+				instant_clear = true
 			if left[turn] == 0:
 				out[turn] = 1
 				active -= 1
@@ -439,11 +462,13 @@ static func _playout(deal: Array, me: int, n: int, outs: PackedInt32Array, lc: i
 				break
 		turn = nxt
 		# Trick over?
-		var all_passed := true
-		for i in range(n):
-			if out[i] == 0 and i != last and passed[i] == 0:
-				all_passed = false
-				break
+		var all_passed := instant_clear
+		if not all_passed:
+			all_passed = true
+			for i in range(n):
+				if out[i] == 0 and i != last and passed[i] == 0:
+					all_passed = false
+					break
 		if all_passed and lc > 0:
 			lc = 0
 			lrank = -1

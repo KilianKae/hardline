@@ -9,7 +9,7 @@ extends RefCounted
 ##   --slap                 open Slapline instead of Hardline
 ##   --slap-bots=<0..7>     AI players (automated runs default to 0)
 ##   --slap-skill=<0..3>    bot skill: easy, normal, hard, mixed
-##   --slap-rules=<id>      classic, wild or jacks
+##   --slap-rules=<id>      classic, wild, ratscrew or jacks
 ##   --slap-minutes=<2..5>  main round length before sudden death
 ##   --slap-couch=<keys>    shared screen: z,m,q,p,pad:0,... (2-4)
 ##   --slap-lobby=<sec>     lobby length (tests)

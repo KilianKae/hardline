@@ -64,6 +64,8 @@ const F_OUT := 16
 class SumoState extends MarblePhysics.MarbleState:
 	var dash_cd := 0.0
 	var ram := 0.0
+	## Heavy Iron pickup duration remaining (s): resists knockback and hits harder.
+	var iron := 0.0
 	## Out of the round (host's verdict): drawn falling, never steps again.
 	var out := false
 	## The bumper hit in the last step (-1 none).
@@ -88,6 +90,7 @@ class SumoState extends MarblePhysics.MarbleState:
 		slick = o.slick
 		dash_cd = o.dash_cd
 		ram = o.ram
+		iron = o.iron
 		out = o.out
 
 	## In the round and on the ring.
@@ -105,6 +108,7 @@ static func place(st: SumoState, p: Vector3) -> void:
 	st.slick = false
 	st.dash_cd = 0.0
 	st.ram = 0.0
+	st.iron = 0.0
 	st.events = 0
 	st.finished = false
 	st.cp = 0
@@ -114,6 +118,7 @@ static func place(st: SumoState, p: Vector3) -> void:
 static func step(st: SumoState, push: Vector2, dt: float, arena: SumoArena, t: float, buttons := 0) -> void:
 	st.dash_cd = maxf(0.0, st.dash_cd - dt)
 	st.ram = maxf(0.0, st.ram - dt)
+	st.iron = maxf(0.0, st.iron - dt)
 	st.bumper = -1
 	st.push = push.limit_length(1.0) if not st.frozen else Vector2.ZERO
 	if st.out or st.fall >= 0.0:
@@ -217,6 +222,13 @@ static func knock(a: SumoState, b: SumoState, b_static := false, extra := 0.0) -
 		a.vel += shift
 		if not b_static:
 			b.vel += shift
+	# Heavy Iron pickup: heavier marble resists knockback and delivers extra impulse.
+	var iron_diff := (1.0 if a.iron > 0.0 else 0.0) - (1.0 if b.iron > 0.0 else 0.0)
+	if iron_diff != 0.0:
+		var ishift := n * (j * 0.42 * iron_diff)
+		a.vel += ishift
+		if not b_static:
+			b.vel += ishift
 	if a.ram > 0.0 and b.ram <= 0.0:
 		# a rammed b: b flies, a ploughs on.
 		a.vel += n * (j * RAM_KEEP)

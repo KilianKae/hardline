@@ -204,6 +204,12 @@ class HudCanvas extends Control:
 			draw_string(_font, Vector2(x, r.position.y + 23), SlapRules.NAMES[rule], HORIZONTAL_ALIGNMENT_LEFT, 236 - x, 18, col)
 			draw_string(_bold, Vector2(x, r.position.y + 41), SlapRules.HELP[rule], HORIZONTAL_ALIGNMENT_LEFT, 232 - x, 11, UiTheme.MUTED)
 			y += 56.0
+		if SlapRules.has_challenge(int(g.rules)):
+			var r := Rect2(16, y, 226, 48)
+			_panel(r, Color(UiTheme.ACCENT_2, 0.55))
+			draw_string(_font, Vector2(r.position.x + 12, r.position.y + 21), "FACE CHALLENGE", HORIZONTAL_ALIGNMENT_LEFT, 202, 16, UiTheme.ACCENT_2)
+			draw_string(_bold, Vector2(r.position.x + 12, r.position.y + 39), "A:4  K:3  Q:2  J:1 · slaps interrupt", HORIZONTAL_ALIGNMENT_LEFT, 202, 11, UiTheme.MUTED)
+			y += 54.0
 		var hot := SlapServer.sudden(int(g.phase))
 		var foot := "Wrong slap: 2 cards under the pile" if hot else "Wrong slap: 1 card under the pile"
 		draw_string(_bold, Vector2(18, y + 12), foot, HORIZONTAL_ALIGNMENT_LEFT, 226, 12, UiTheme.ACCENT if hot else UiTheme.MUTED)

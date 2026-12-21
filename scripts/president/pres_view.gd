@@ -200,6 +200,13 @@ func event(kind: int, seat: int, cards: Array, arg: int) -> void:
 			for i in range(cards.size()):
 				var spill := seat_pos(seat).lerp(center(), 0.3) + Vector2(_rng.randf_range(-70, 70), _rng.randf_range(-30, 40))
 				_fly([cards[i]], true, _launch_from(seat), spill, 0.45, i * 0.05, 0.3, 0.4, Vector2.ZERO, 1.2, _rng.randf_range(-1.2, 1.2))
+		PresRound.Ev.REVOLUTION:
+			var rev_on := arg != 0
+			callout("REVOLUTION!" if rev_on else "COUNTER-REVOLUTION!",
+				"3 is now HIGH, 2 is LOW" if rev_on else "2 is HIGH again", UiTheme.ACCENT if rev_on else PresArt.GOLD, 2.4, 44, 1)
+			feed("%s triggered %s!" % ["You" if seat == game.my_seat else nm, "REVOLUTION (3 high)" if rev_on else "COUNTER-REVOLUTION (2 high)"], UiTheme.ACCENT if rev_on else PresArt.GOLD)
+			Audio.flat("pres_slam", 0.0)
+			_shake = 1.0
 		PresRound.Ev.LAST:
 			if _fallen >= 0:
 				# The dethroned President is the Scum; the last one holding cards is not.
@@ -599,6 +606,30 @@ func _draw_top() -> void:
 	_text("CROWNLINE", Vector2(30, 40), 20, PresArt.GOLD, true)
 	var sub := "WARM-UP" if game.phase == PresServer.Phase.WARMUP else "ROUND %d / %d" % [maxi(1, game.round_no), game.rounds]
 	_text(sub, Vector2(30, 64), 14, UiTheme.MUTED)
+	if game.is_reversed():
+		var rv := Rect2(146, 48, 96, 22)
+		draw_style_box(UiTheme.box(Color(UiTheme.ACCENT, 0.25), UiTheme.ACCENT, 6, 1, 0), rv)
+		_text("REVOLUTION", rv.position + Vector2(0, 16), 11, UiTheme.ACCENT, true, HORIZONTAL_ALIGNMENT_CENTER, rv.size.x, 0)
+	# Compact remaining high-cards indicator (2s & Aces, or 3s & 4s in Revolution).
+	if game.phase in [PresServer.Phase.PLAY, PresServer.Phase.SWAP]:
+		var gone: PackedInt32Array = game.table.get("gone", PackedInt32Array())
+		if gone.size() >= PresCards.RANKS:
+			var rev: bool = game.is_reversed()
+			var hi1 := 0 if rev else PresCards.TWO
+			var hi2 := 1 if rev else PresCards.ACE
+			var left1 := maxi(0, 4 - int(gone[hi1]))
+			var left2 := maxi(0, 4 - int(gone[hi2]))
+			var hr := Rect2(16, 86, 236, 30)
+			_panel(hr, 0.72, Color(PresArt.GOLD, 0.35) if left1 > 0 else Color(1, 1, 1, 0.1))
+			_text("LEFT", Vector2(26, 106), 11, UiTheme.MUTED, true, HORIZONTAL_ALIGNMENT_LEFT, -1, 0)
+			var l1 := "%ss" % PresCards.RANK_NAMES[hi1]
+			var l2 := "%ss" % PresCards.RANK_NAMES[hi2]
+			_text(l1, Vector2(68, 106), 13, PresArt.GOLD if left1 > 0 else UiTheme.MUTED, true, HORIZONTAL_ALIGNMENT_LEFT, -1, 2)
+			for i in range(4):
+				draw_circle(Vector2(98 + i * 11, 101), 3.6, PresArt.GOLD if i < left1 else Color(1, 1, 1, 0.14))
+			_text(l2, Vector2(152, 106), 13, Color("#c9d3e0") if left2 > 0 else UiTheme.MUTED, true, HORIZONTAL_ALIGNMENT_LEFT, -1, 2)
+			for i in range(4):
+				draw_circle(Vector2(182 + i * 11, 101), 3.6, Color("#c9d3e0") if i < left2 else Color(1, 1, 1, 0.14))
 	# Scores, top right.
 	var rows: Array = []
 	for s in range(game.seat_count()):
@@ -642,11 +673,12 @@ func _draw_feed() -> void:
 	for e: Array in _feed:
 		if _t - float(e[2]) <= FEED_LIFE:
 			live.append(e)
+	var start_y := 136.0 if game.phase in [PresServer.Phase.PLAY, PresServer.Phase.SWAP] else 102.0
 	# Rows that have room beside the seats; the newest lines get them.
 	var rows := 0
-	while rows < live.size() and _feed_room(102.0 + rows * 21.0 - 17.0, 102.0 + rows * 21.0 + 4.0) >= 80.0:
+	while rows < live.size() and _feed_room(start_y + rows * 21.0 - 17.0, start_y + rows * 21.0 + 4.0) >= 80.0:
 		rows += 1
-	var y := 102.0
+	var y := start_y
 	for e: Array in live.slice(live.size() - rows):
 		var age := _t - float(e[2])
 		var room := _feed_room(y - 17.0, y + 4.0)
@@ -679,12 +711,15 @@ func _draw_ladder(at: Vector2, top: int) -> void:
 	var step := 25.0
 	var x0 := at.x - step * (PresCards.RANKS - 1) * 0.5
 	var mine := PresCards.counts(game.hand)
+	var rev: bool = game.is_reversed()
 	var playable := false
 	_text("low", Vector2(x0 - step - 22, at.y + 4), 11, Color(1, 1, 1, 0.35), false, HORIZONTAL_ALIGNMENT_CENTER, 40, 2)
 	_text("high", Vector2(x0 + step * PresCards.RANKS - 18, at.y + 4), 11, Color(1, 1, 1, 0.35), false, HORIZONTAL_ALIGNMENT_CENTER, 40, 2)
-	for r in range(PresCards.RANKS):
-		var x := x0 + r * step
-		var beats := top < 0 or r > top
+	var top_s := PresRound.strength(top, rev) if top >= 0 else -1
+	for i in range(PresCards.RANKS):
+		var r := (PresCards.RANKS - 1 - i) if rev else i
+		var x := x0 + i * step
+		var beats := top < 0 or PresRound.strength(r, rev) > top_s
 		var col := Color(1, 1, 1, 0.22)
 		if r == top:
 			col = Color(1, 1, 1, 0.75)
@@ -729,7 +764,9 @@ func _draw_pile() -> void:
 		var who := int(top.seat)
 		var txt := "%s · %s" % ["You" if who == game.my_seat else game.seat_name(who), PresCards.play_text(top.cards)]
 		_text(txt, pc + Vector2(-220, 104), 15, Color(1, 1, 1, 0.8), false, HORIZONTAL_ALIGNMENT_CENTER, 440, 4)
-		var need := "nothing beats a 2" if game.lead_rank() == PresCards.TWO else "beat it: %s higher than %s" % [PresCards.SET_WORDS[lc] if lc > 1 else "a single", PresCards.RANK_NAMES[game.lead_rank()]]
+		var rev: bool = game.is_reversed()
+		var top_r := 0 if rev else PresCards.TWO
+		var need := "nothing beats a %s" % PresCards.RANK_NAMES[top_r] if game.lead_rank() == top_r else "beat it: %s %s than %s" % [PresCards.SET_WORDS[lc] if lc > 1 else "a single", "lower" if rev else "higher", PresCards.RANK_NAMES[game.lead_rank()]]
 		_text(need, pc + Vector2(-220, 124), 13, Color(PresArt.GOLD, 0.75), false, HORIZONTAL_ALIGNMENT_CENTER, 440, 3)
 	if game.phase == PresServer.Phase.PLAY and _sweeps.is_empty():
 		# Hidden while a trick sweeps away: its dots would answer a trick
@@ -766,7 +803,10 @@ func _draw_plate(seat: int) -> void:
 	var cards := sz[seat] if seat < sz.size() else 0
 	var fin: PackedInt32Array = game.table.get("finished", PackedInt32Array())
 	var place := fin.find(seat)
-	var turn: bool = int(game.table.get("turn", -1)) == seat and game.phase == PresServer.Phase.PLAY
+	var turn_seat := int(game.table.get("turn", -1))
+	var playing: bool = game.phase == PresServer.Phase.PLAY
+	var turn: bool = turn_seat == seat and playing
+	var non_active: bool = playing and turn_seat >= 0 and not turn
 	# Card backs fanned behind the face.
 	if game.phase != PresServer.Phase.WARMUP and not mine:
 		var shown := mini(cards, 8)
@@ -777,10 +817,14 @@ func _draw_plate(seat: int) -> void:
 			var cr := Rect2(p + Vector2(28, -2), Vector2(30, 20))
 			draw_style_box(UiTheme.box(Color(0, 0, 0, 0.75), Color(1, 1, 1, 0.2) if cards > 2 else UiTheme.ACCENT, 6, 1, 0), cr)
 			_text(str(cards), cr.position + Vector2(0, 16), 15, UiTheme.TEXT if cards > 2 else UiTheme.ACCENT, true, HORIZONTAL_ALIGNMENT_CENTER, 30, 0)
-	# Turn ring with the clock.
+	# Animated active-turn spotlight & rotating seat-ring highlight + clock.
 	if turn:
 		var pulse := 0.5 + 0.5 * sin(_t * 6.0)
-		draw_circle(p, PLATE_R + 10.0 + pulse * 2.0, Color(PresArt.GOLD, 0.18))
+		draw_circle(p, PLATE_R + 24.0 + pulse * 4.0, Color(PresArt.GOLD, 0.07 + 0.04 * pulse))
+		draw_circle(p, PLATE_R + 14.0 + pulse * 2.5, Color(PresArt.GOLD, 0.16 + 0.06 * pulse))
+		var spin := _t * 1.8
+		draw_arc(p, PLATE_R + 12.5, spin, spin + PI * 0.65, 24, Color(PresArt.GOLD, 0.65 + 0.2 * pulse), 2.2, true)
+		draw_arc(p, PLATE_R + 12.5, spin + PI, spin + PI * 1.65, 24, Color(PresArt.GOLD, 0.65 + 0.2 * pulse), 2.2, true)
 		var total: float = maxf(1.0, game.turn_total)
 		var f: float = clampf(game.turn_left / total, 0.0, 1.0)
 		var tc := Color("#5ee06a").lerp(UiTheme.ACCENT, 1.0 - f)
@@ -790,8 +834,9 @@ func _draw_plate(seat: int) -> void:
 	var b: Array = _bubbles.get(seat, [])
 	if not b.is_empty() and _t - float(b[1]) < 0.6 and str(b[0]) in game.TAUNTS:
 		talk = 0.5 + 0.5 * sin(_t * 30.0)
-	var faded: bool = place >= 0 and game.phase == PresServer.Phase.PLAY
-	PresArt.face(self, p, PLATE_R, col.darkened(0.25) if faded else col, _seat_mood(seat), role, blink, talk)
+	var faded: bool = place >= 0 and playing
+	var face_col := col.darkened(0.25) if faded else (col.darkened(0.12) if non_active else col)
+	PresArt.face(self, p, PLATE_R, face_col, _seat_mood(seat), role, blink, talk)
 	if place >= 0 and game.phase in [PresServer.Phase.PLAY, PresServer.Phase.ROUND_END]:
 		var mr := Rect2(p + Vector2(-38, -22), Vector2(26, 20))
 		draw_style_box(UiTheme.box(PresArt.GOLD.darkened(0.3) if place == 0 else Color(0.2, 0.22, 0.28), Color.TRANSPARENT, 6, 0, 0), mr)
@@ -799,9 +844,12 @@ func _draw_plate(seat: int) -> void:
 	var nm := str(info.get("name", "?"))
 	if mine:
 		nm = "YOU"
-	_text(nm, p + Vector2(-70, PLATE_R + 20), 15, Color.WHITE if not mine else PresArt.GOLD, true, HORIZONTAL_ALIGNMENT_CENTER, 140, 4)
+	var name_col := Color.WHITE if not mine else PresArt.GOLD
+	if non_active:
+		name_col.a = 0.72
+	_text(nm, p + Vector2(-70, PLATE_R + 20), 15, name_col, true, HORIZONTAL_ALIGNMENT_CENTER, 140, 4)
 	if role >= 0:
-		PresArt.badge(self, p + Vector2(0, PLATE_R + 36), role, 0.9)
+		PresArt.badge(self, p + Vector2(0, PLATE_R + 36), role, 0.9, 0.62 if non_active else 1.0)
 
 func _draw_bubbles() -> void:
 	for seat: int in _bubbles.keys():
