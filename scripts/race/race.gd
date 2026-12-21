@@ -15,6 +15,9 @@ const RESET_GHOST := 1.5
 ## Cars pass through each other for this long after lights out (no grid
 ## pile-up), then the pack is solid: the first corner is a scrap.
 const START_GHOST := 1.0
+## Pressing throttle inside the final countdown beat grants a launch boost.
+const START_BOOST_WINDOW := 1.25
+const START_BOOST_TIME := 0.85
 ## How long a reset keeps its flag on the state messages (s).
 const RESET_RESEND := 0.25
 const MUSIC := ["race_loop_a", "race_loop_b"]
@@ -397,6 +400,19 @@ func _physics_process(delta: float) -> void:
 					others.append(o)
 		var inp := _input_for(car, delta, others)
 		if frozen:
+			var lv := local_of(car)
+			if lv != null and not Settings.bot:
+				var gas := inp.throttle > 0.3
+				if Settings.auto_gas and lv.slot == 0:
+					gas = Input.get_action_strength("race_gas") > 0.3
+				if gas:
+					if phase_left <= START_BOOST_WINDOW:
+						if lv.start_boost == 0:
+							lv.start_boost = 1
+					else:
+						lv.start_boost = -1
+				else:
+					lv.start_boost = 0
 			car.st.vel = Vector2.ZERO
 			inp.throttle = 0.0
 		var top := 1.0
@@ -536,6 +552,8 @@ func hazard_hit(car: RaceCar, kind: int) -> void:
 	if car.shield > 0.0:
 		car.shield = 0.0
 		Audio.at("race_shield_pop", car.position, -2.0)
+		return
+	if CarPhysics.spin_immune(car.st):
 		return
 	CarPhysics.spin_out(car.st, kind == RaceItems.SPIN_ROCKET)
 	car.stats.spins += 1
@@ -758,6 +776,11 @@ func _on_flow(p: int, left: float) -> void:
 			hud.go()
 			for lv: RaceLocal in locals:
 				lv.lap_clock = 0.0
+				if lv.car != null and lv.car.owned and lv.start_boost == 1:
+					lv.car.st.boost = maxf(lv.car.st.boost, START_BOOST_TIME)
+					fx_boost(lv.car)
+					hud.big_for(lv, "START BOOST!", UiTheme.DASH, 1.2)
+				lv.start_boost = 0
 			_rec.clear()
 			for car: RaceCar in owned_cars():
 				car.ghost_time = START_GHOST if collisions else 9999.0
@@ -1014,6 +1037,13 @@ func car_fx_tick(car: RaceCar, _dt: float, sliding: bool, lateral: float) -> voi
 		fx.smoke(back, -car.st.vel * 0.15, Color(dust, 0.55), 9.0, 0.6)
 	elif sliding and sp > 150.0 and randf() < clampf(lateral / 500.0, 0.2, 0.8):
 		fx.smoke(back, -car.st.vel * 0.1, Color(0.85, 0.85, 0.88, 0.35), 8.0, 0.7)
+	if car.flags & RaceCar.F_DRIFT != 0 and sp > 180.0:
+		var lvl := (car.flags >> RaceCar.F_LEVEL_SHIFT) & 3
+		if lvl > 0 and randf() < 0.6:
+			var sc: Color = [Color("#4ad8ff"), Color("#ffa02a"), Color("#d05cff")][clampi(lvl - 1, 0, 2)]
+			var side := Vector2(-car.forward().y, car.forward().x) * (10.0 if randf() < 0.5 else -10.0)
+			var sv := -car.forward() * randf_range(160.0, 280.0) + side * randf_range(4.0, 10.0)
+			fx.add(back + side, sv, randf_range(0.14, 0.24), randf_range(2.2, 3.6), sc, 3.0, 0.6, RaceFx.KIND_SPARK)
 	if car.flags & RaceCar.F_BOOST != 0 and randf() < 0.7:
 		fx.add(back - car.forward() * 6.0, -car.forward() * 220.0 + car.st.vel * 0.5, 0.25, 4.0, Color(1.0, 0.7, 0.2, 0.9), 4.0, 0.3)
 	if car.flags & RaceCar.F_SLIP != 0 and randf() < 0.5:
@@ -1055,7 +1085,7 @@ func fx_miniturbo(car: RaceCar, level: int) -> void:
 		print("[race] timing: first mini-turbo %.1f s after the scene opened (%s)" % [(Time.get_ticks_msec() - _opened_ms) / 1000.0, RaceServer.Phase.keys()[phase]])
 	Audio.at("race_miniturbo", car.position, -2.0 if car.local_slot >= 0 else -8.0)
 	var c: Color = [Color("#4ad8ff"), Color("#ffa02a"), Color("#d05cff")][clampi(level - 1, 0, 2)]
-	fx.burst(car.position - car.forward() * 20.0, 10 + level * 4, 260.0, 0.35, 3.5, c, 1.2, car.st.rot + PI)
+	fx.burst(car.position - car.forward() * 20.0, 10 + level * 4, 260.0, 0.35, 3.5, c, 1.2, car.st.rot + PI, 3.0, RaceFx.KIND_SPARK)
 	_punch(car, -0.03 * level)
 
 func fx_drift_level(car: RaceCar, level: int) -> void:
@@ -1064,7 +1094,7 @@ func fx_drift_level(car: RaceCar, level: int) -> void:
 
 func fx_wall(car: RaceCar, impact: float) -> void:
 	Audio.at("race_wall", car.position, clampf(-14.0 + impact / 40.0, -14.0, 0.0))
-	fx.burst(car.position, int(clampf(impact / 25.0, 4.0, 18.0)), 260.0, 0.3, 2.5, Color(1.0, 0.85, 0.4))
+	fx.burst(car.position, int(clampf(impact / 25.0, 4.0, 18.0)), 260.0, 0.3, 2.5, Color(1.0, 0.85, 0.4), TAU, 0.0, 3.0, RaceFx.KIND_SPARK)
 	_trauma(car, clampf(impact / 900.0, 0.05, 0.45))
 
 func fx_bump(car: RaceCar, other: RaceCar, impact: float) -> void:
@@ -1073,7 +1103,7 @@ func fx_bump(car: RaceCar, other: RaceCar, impact: float) -> void:
 		_bump_logged = true
 		print("[race] timing: first bump %.1f s after lights out" % ((Time.get_ticks_msec() - _go_ms) / 1000.0))
 	Audio.at("race_bump", mid, clampf(-12.0 + impact / 40.0, -12.0, 0.0))
-	fx.burst(mid, 6, 200.0, 0.25, 2.5, Color(1, 1, 1, 0.9))
+	fx.burst(mid, 6, 200.0, 0.25, 2.5, Color(1, 1, 1, 0.9), TAU, 0.0, 3.0, RaceFx.KIND_SPARK)
 	_trauma(car, clampf(impact / 800.0, 0.05, 0.4))
 
 func fx_box(pos: Vector2, car: RaceCar) -> void:

@@ -35,6 +35,18 @@ const SLOT_WEAPON := 0
 const SLOT_POWERUP := 1
 const WEAPON_COLOR := Color("#ff6a3a")
 
+## Scales initial spawn timers with match pace (shorter frag/score or time
+## limits bring power-ups and the rocket launcher online sooner).
+static func pace_scale(mode_id: String, limit: int, time_limit := 300.0) -> float:
+	var ref_limit := 20.0
+	match mode_id:
+		"tdm": ref_limit = 40.0
+		"koth": ref_limit = 100.0
+		"gun": ref_limit = 12.0
+	var limit_ratio := clampf(float(limit) / ref_limit, 0.35, 1.0) if limit > 0 else 1.0
+	var time_ratio := clampf(time_limit / 300.0, 0.35, 1.0) if time_limit > 0.0 else 1.0
+	return minf(limit_ratio, time_ratio)
+
 ## What one slot's pads show (client copy of the host's state).
 class PadState:
 	var pad := -1

@@ -79,6 +79,8 @@ const WALL_SCRAPE := 0.9
 const SPIN_TURNS_OIL := 1.0
 const SPIN_TURNS_ROCKET := 2.0
 const SPIN_DRAG := 2.2
+## Brief post-spin invulnerability so back-to-back oil/rockets can't chain-stun.
+const SPIN_INVULN := 0.8
 ## Jumps: air time grows with speed; no steering or grip changes in the air.
 const JUMP_MIN_SPEED := 260.0
 ## Body: two circles along the heading (collisions with cars and walls).
@@ -107,6 +109,7 @@ class CarState:
 	var spin_total := 0.0     # length of this spin-out
 	var spin_from := 0.0      # heading when it started (and when it ends)
 	var spin_turns := 1.0
+	var spin_invuln := 0.0    # post-spin invulnerability left (s)
 	var air := 0.0            # seconds in the air left
 	var air_total := 0.0
 	var slip := 0.0           # slipstream charge 0..SLIP_CHARGE (+ hold)
@@ -130,6 +133,7 @@ class CarState:
 		drifting = o.drifting; drift_dir = o.drift_dir; drift_time = o.drift_time
 		drift_level = o.drift_level; boost = o.boost; spin = o.spin; air = o.air
 		spin_total = o.spin_total; spin_from = o.spin_from; spin_turns = o.spin_turns
+		spin_invuln = o.spin_invuln
 		air_total = o.air_total; slip = o.slip; surface = o.surface
 
 	## The two collision circle centres.
@@ -195,11 +199,14 @@ static func step(c: CarState, inp: CarInput, dt: float, top_mult := 1.0) -> void
 			c.landed = true
 			c.vel *= 0.95
 		c.boost = maxf(0.0, c.boost - dt)
+		c.spin_invuln = maxf(0.0, c.spin_invuln - dt)
 		return
 
 	# Spin-out: heading whirls, speed bleeds, no input.
 	if c.spin > 0.0:
 		c.spin = maxf(0.0, c.spin - dt)
+		if c.spin <= 0.0:
+			c.spin_invuln = SPIN_INVULN
 		var k := 1.0 - c.spin / maxf(c.spin_total, 0.01)
 		var turned := (1.0 - (1.0 - k) * (1.0 - k)) * TAU * c.spin_turns
 		c.rot = wrapf(c.spin_from + turned * (1.0 if c.drift_dir >= 0 else -1.0), -PI, PI)
@@ -306,6 +313,7 @@ static func step(c: CarState, inp: CarInput, dt: float, top_mult := 1.0) -> void
 	c.vel = nf * vf + nr * vr
 	c.pos += c.vel * dt
 	c.boost = maxf(0.0, c.boost - dt)
+	c.spin_invuln = maxf(0.0, c.spin_invuln - dt)
 
 ## The drift arc (share of the drift yaw) for a lean into the drift -1..1.
 static func drift_amount(lean: float) -> float:
@@ -387,8 +395,14 @@ static func launch(c: CarState) -> bool:
 	c.drift_level = 0
 	return true
 
+## True while spinning or in post-spin invulnerability.
+static func spin_immune(c: CarState) -> bool:
+	return c.spin > 0.0 or c.spin_invuln > 0.0
+
 ## Spin-out (oil: `hard` false; rocket: true, nearly stops the car).
 static func spin_out(c: CarState, hard: bool) -> void:
+	if spin_immune(c):
+		return
 	c.spin = 1.25 if hard else 0.9
 	c.spin_total = c.spin
 	# Spin from the way the car is travelling, so it ends pointing down the road.

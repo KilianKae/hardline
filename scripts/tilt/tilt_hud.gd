@@ -190,13 +190,16 @@ func _ready() -> void:
 	_feed = VBoxContainer.new()
 	_feed.add_theme_constant_override("separation", 4)
 	_right_col.add_child(_feed)
-	# Bottom: controls.
-	_hints = UiTheme.label("", 14, Color(1, 1, 1, 0.75), 4)
-	_hints.add_theme_stylebox_override("normal", plate(5))
+	# Bottom: controls (subtle dark translucent pill nudged clear of the bezel).
+	_hints = UiTheme.label("", 13, Color(1, 1, 1, 0.8), 3)
+	var hint_pill := UiTheme.box(UiTheme.HUD_PANEL, UiTheme.HUD_EDGE, 12, 1, 4)
+	hint_pill.content_margin_left = 14
+	hint_pill.content_margin_right = 14
+	_hints.add_theme_stylebox_override("normal", hint_pill)
 	_hints.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	_hints.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_hints.offset_top = -40
-	_hints.offset_bottom = -12
+	_hints.offset_top = -32
+	_hints.offset_bottom = -6
 	_hints.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_root.add_child(_hints)
 	_build_results()

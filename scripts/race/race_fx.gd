@@ -8,8 +8,11 @@ extends Node2D
 
 const MAX_PARTICLES := 900
 const SKID_SCALE := 0.5
+const KIND_CIRCLE := 0
+const KIND_SPARK := 1
+const KIND_CONFETTI := 2
 
-## Particle: [pos, vel, life, max_life, size, color, drag, grow]
+## Particle: [pos, vel, life, max_life, size, color, drag, grow, kind, rot, spin]
 var _parts: Array = []
 var _skid_vp: SubViewport
 var _skid_painter: SkidPainter
@@ -58,15 +61,15 @@ func skid(a: Vector2, b: Vector2, alpha: float, surface: int) -> void:
 			col = Color(1, 1, 1, alpha * 0.6)
 	_skid_painter.add(a, b, col)
 
-func add(pos: Vector2, vel: Vector2, life: float, size: float, col: Color, drag := 2.0, grow := 1.0) -> void:
+func add(pos: Vector2, vel: Vector2, life: float, size: float, col: Color, drag := 2.0, grow := 1.0, kind := KIND_CIRCLE) -> void:
 	if _parts.size() >= MAX_PARTICLES:
 		_parts.pop_front()
-	_parts.append([pos, vel, life, life, size, col, drag, grow])
+	_parts.append([pos, vel, life, life, size, col, drag, grow, kind, randf() * TAU, randf_range(-11.0, 11.0)])
 
-func burst(pos: Vector2, count: int, speed: float, life: float, size: float, col: Color, spread := TAU, dir := 0.0, drag := 3.0) -> void:
+func burst(pos: Vector2, count: int, speed: float, life: float, size: float, col: Color, spread := TAU, dir := 0.0, drag := 3.0, kind := KIND_CIRCLE) -> void:
 	for i in range(count):
 		var a := dir + randf_range(-spread * 0.5, spread * 0.5)
-		add(pos, Vector2.from_angle(a) * speed * randf_range(0.4, 1.0), life * randf_range(0.6, 1.0), size * randf_range(0.6, 1.2), col, drag, 1.0)
+		add(pos, Vector2.from_angle(a) * speed * randf_range(0.4, 1.0), life * randf_range(0.6, 1.0), size * randf_range(0.6, 1.2), col, drag, 1.0, kind)
 
 func smoke(pos: Vector2, vel: Vector2, col: Color, size := 10.0, life := 0.7) -> void:
 	add(pos + Vector2(randf_range(-4, 4), randf_range(-4, 4)), vel + Vector2(randf_range(-20, 20), randf_range(-20, 20)), life, size, col, 2.5, 2.2)
@@ -79,7 +82,7 @@ func explosion(pos: Vector2) -> void:
 func confetti(pos: Vector2) -> void:
 	for i in range(60):
 		var c := Color.from_hsv(randf(), 0.75, 1.0)
-		add(pos, Vector2.from_angle(randf() * TAU) * randf_range(120, 520), randf_range(0.8, 1.6), randf_range(3, 6), c, 1.6, 1.0)
+		add(pos, Vector2.from_angle(randf() * TAU) * randf_range(120, 520), randf_range(0.8, 1.6), randf_range(4.0, 7.5), c, 1.6, 1.0, KIND_CONFETTI)
 
 func _process(delta: float) -> void:
 	var i := 0
@@ -91,15 +94,43 @@ func _process(delta: float) -> void:
 			continue
 		p[1] = (p[1] as Vector2) * exp(-float(p[6]) * delta)
 		p[0] = (p[0] as Vector2) + (p[1] as Vector2) * delta
+		if int(p[8]) == KIND_CONFETTI:
+			p[9] = float(p[9]) + float(p[10]) * delta
 		i += 1
 	queue_redraw()
 
 func _draw() -> void:
 	for p: Array in _parts:
 		var t: float = float(p[2]) / float(p[3])
+		var pos: Vector2 = p[0]
+		var vel: Vector2 = p[1]
 		var col: Color = p[5]
-		var size: float = float(p[4]) * lerpf(float(p[7]), 1.0, t)
-		draw_circle(p[0], size, Color(col, col.a * t))
+		var sz: float = float(p[4]) * lerpf(float(p[7]), 1.0, t)
+		var c := Color(col, col.a * t)
+		match int(p[8]):
+			KIND_SPARK:
+				var spd := vel.length()
+				if spd > 15.0:
+					var dir := vel / spd
+					var tail := pos - dir * maxf(sz * 2.6, spd * 0.045)
+					draw_line(tail, pos, c, maxf(1.4, sz * 0.7), true)
+					draw_line(pos.lerp(tail, 0.35), pos, Color(1.0, 1.0, 1.0, 0.75 * c.a), maxf(1.0, sz * 0.35), true)
+				else:
+					draw_circle(pos, sz * 0.65, c)
+			KIND_CONFETTI:
+				var rot := float(p[9])
+				var f := Vector2.from_angle(rot)
+				var r := Vector2(-f.y, f.x)
+				var hw := sz * 0.95
+				var hh := sz * (0.35 + 0.3 * absf(cos(rot * 1.7)))
+				draw_colored_polygon(PackedVector2Array([
+					pos - f * hw - r * hh,
+					pos + f * hw - r * hh,
+					pos + f * hw + r * hh,
+					pos - f * hw + r * hh,
+				]), c)
+			_:
+				draw_circle(pos, sz, c)
 
 ## Paints the queued skid segments into the never-cleared target, once each.
 class SkidPainter extends Node2D:

@@ -781,8 +781,8 @@ func _on_score(msg: Array) -> void:
 	var code := int(msg[3])
 	var balls := int(msg[4])
 	var ev := int(msg[5])
-	if ev == TiltServer.EV_JOLT:
-		_on_jolt(id, int(msg[6]))
+	if ev == TiltServer.EV_JOLT or ev == TiltServer.EV_HEAVY_JOLT:
+		_on_jolt(id, int(msg[6]), ev == TiltServer.EV_HEAVY_JOLT)
 		return
 	var before_rank := _rank_of(Net.local_id)
 	var info: Dictionary = roster.get(id, {})
@@ -843,7 +843,7 @@ func _overtakes(id: int, before: int) -> void:
 
 ## A rival's star bumped cabinet `id` (TiltServer._jolt_from): every peer
 ## shakes it; the peer that owns it kicks the ball.
-func _on_jolt(id: int, from_signed: int) -> void:
+func _on_jolt(id: int, from_signed: int, heavy := false) -> void:
 	var from := absi(from_signed)
 	var dir := 1.0 if from_signed > 0 else -1.0
 	var cab: TiltCabinet = cabinets.get(id)
@@ -851,23 +851,26 @@ func _on_jolt(id: int, from_signed: int) -> void:
 		cab.jolt(dir)
 	var sim: TiltSim = machines.get(id)
 	if sim != null and phase == TiltServer.Phase.PLAYING:
-		sim.jolt(dir)
+		sim.jolt(dir, 1.6 if heavy else 1.0)
 	if id == watch_id:
-		_shake = 1.0
+		_shake = 1.4 if heavy else 1.0
 	if phase == TiltServer.Phase.PLAYING:
 		_jolted_by[id] = [from, Time.get_ticks_msec()]
 	if id == Net.local_id:
-		Audio.flat("tilt_jolt", 0.0, 0.05)
-		hud.callout("JOLTED!", "%s's star bumped your machine" % name_of(from), UiTheme.ACCENT, 1.4)
+		Audio.flat("tilt_jolt", 1.5 if heavy else 0.0, 0.05)
+		if heavy:
+			hud.callout("STREAK JOLT!", "%s's 3-star streak rocked your machine" % name_of(from), UiTheme.ACCENT, 1.6)
+		else:
+			hud.callout("JOLTED!", "%s's star bumped your machine" % name_of(from), UiTheme.ACCENT, 1.4)
 	elif from == Net.local_id:
 		# Your moment: a gold spark flies from your board to theirs, it lands
 		# with a slap, and their machine shakes (TiltRivals).
 		_my_jolts += 1
-		hud.toast("YOU JOLTED %s!" % name_of(id).to_upper())
+		hud.toast(("STREAK JOLT -> %s!" if heavy else "YOU JOLTED %s!") % name_of(id).to_upper())
 		get_tree().create_timer(TiltRivals.ZAP_TIME).timeout.connect(func() -> void:
-			Audio.flat("tilt_hit", -2.0, 0.04))
+			Audio.flat("tilt_hit", -1.0 if heavy else -2.0, 0.04))
 	else:
-		hud.feed("%s jolted %s" % [name_of(from), name_of(id)], UiTheme.MUTED)
+		hud.feed("%s %s %s" % [name_of(from), "streak-jolted" if heavy else "jolted", name_of(id)], UiTheme.MUTED)
 	hud.rivals_jolt(id, from, dir)
 
 ## A ball lost within KO_WINDOW of a jolt: the jolt gets the credit.

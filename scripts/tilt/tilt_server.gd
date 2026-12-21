@@ -34,6 +34,9 @@ const EV_CLEAR := 2
 const EV_OVER := 3
 const EV_FIX := 4
 const EV_JOLT := 5
+const EV_HEAVY_JOLT := 6
+## Stars sunk in a row without losing a ball to send a heavier tilted jolt.
+const STREAK_JOLT := 3
 const FRENZY := 30.0
 ## --tilt-no-frenzy turns it off.
 static var frenzy := true
@@ -42,7 +45,7 @@ const JOLT_COOLDOWN := 6.0
 static var jolts := true
 
 const WARMUP_TIME := 30.0
-const WARMUP_SOLO := 15.0
+const WARMUP_SOLO := 2.0
 const JOIN_EXTEND := 10.0
 const COUNTDOWN_TIME := 4.0
 const RESULTS_TIME := 12.0
@@ -77,6 +80,7 @@ class Rec:
 	## reset for the round, or a new player).
 	var free_until := 0.0
 	var targets := 0
+	var streak := 0
 	var place := 0
 	var jolt_until := 0.0
 	var jolted := 0
@@ -386,6 +390,7 @@ func _on_event(from: int, kind: int, code: int, bonus: int, at: Vector2) -> void
 			stats.frenzy += 1
 		rec.score += pts
 		rec.targets += 1
+		rec.streak += 1
 		stats.targets += 1
 		if rec.targets == 1:
 			print("[tilt-host] %s's first star %.1f s into round %d" % [rec.name, now() - _round_t, round])
@@ -402,8 +407,10 @@ func _on_event(from: int, kind: int, code: int, bonus: int, at: Vector2) -> void
 		rec.target_started = now()
 		rec.held = TiltSim.hold_time(at)
 		Net.broadcast([Proto.T_SCORE, rec.id, rec.score, rec.code, rec.balls, ev, pts])
-		_jolt_from(rec, ev == EV_CLEAR)
+		var heavy := rec.streak > 0 and rec.streak % STREAK_JOLT == 0
+		_jolt_from(rec, ev == EV_CLEAR, heavy)
 	else:
+		rec.streak = 0
 		rec.balls -= 1
 		rec.held += TiltSim.hold_time(at)
 		stats.misses += 1
@@ -417,8 +424,9 @@ func _on_event(from: int, kind: int, code: int, bonus: int, at: Vector2) -> void
 		_check_round_end()
 
 ## Who rec's star bumps: the player just ahead (just behind for the leader),
-## or, for a board clear, everyone else still playing.
-func _jolt_from(rec: Rec, everyone: bool) -> void:
+## or, for a board clear, everyone else still playing. A 3-star streak sends
+## a heavier tilted jolt (EV_HEAVY_JOLT).
+func _jolt_from(rec: Rec, everyone: bool, heavy := false) -> void:
 	if not jolts:
 		return
 	var order: Array = []
@@ -434,15 +442,18 @@ func _jolt_from(rec: Rec, everyone: bool) -> void:
 	else:
 		victims.append(order[i - 1] if i > 0 else order[1])
 	var t := now()
+	var ev := EV_HEAVY_JOLT if heavy else EV_JOLT
 	for v: Rec in victims:
 		if t < v.jolt_until:
 			continue
 		v.jolt_until = t + JOLT_COOLDOWN
+		if heavy:
+			v.free_until = maxf(v.free_until, t + 0.35)
 		v.jolted += 1
 		stats.jolts += 1
 		var from := rec.id if _rng.randi_range(0, 1) == 1 else -rec.id
-		print("[tilt-jolt] %s -> %s%s at %.1f s" % [rec.name, v.name, " (clear)" if everyone else "", t - _round_t])
-		Net.broadcast([Proto.T_SCORE, v.id, v.score, v.code, v.balls, EV_JOLT, from])
+		print("[tilt-jolt] %s -> %s%s%s at %.1f s" % [rec.name, v.name, " (clear)" if everyone else "", " (streak)" if heavy else "", t - _round_t])
+		Net.broadcast([Proto.T_SCORE, v.id, v.score, v.code, v.balls, ev, from])
 
 ## The owner's machine disagrees with ours: tell it what we counted.
 func _fix(rec: Rec) -> void:
@@ -506,6 +517,7 @@ func _start_countdown() -> void:
 		r.balls = TiltSim.BALLS
 		r.over = false
 		r.targets = 0
+		r.streak = 0
 		r.place = 0
 		r.jolt_until = 0.0
 		r.jolted = 0

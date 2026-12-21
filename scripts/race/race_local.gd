@@ -53,6 +53,8 @@ var last_lap := 0.0
 var finished_text := ""
 var medal_got := -1
 var rocket_beep := 0.0
+## Countdown grid start-boost state: 0 idle, 1 primed in window, -1 pressed too early.
+var start_boost := 0
 var _held := {}
 
 func _init(p_slot := 0, p_device := "") -> void:
@@ -70,6 +72,7 @@ func reset_race() -> void:
 	last_lap = 0.0
 	finished_text = ""
 	medal_got = -1
+	start_boost = 0
 
 func pad() -> int:
 	return int(device.substr(4)) if device.begins_with("pad:") else -1

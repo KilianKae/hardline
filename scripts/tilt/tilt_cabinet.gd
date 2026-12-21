@@ -705,7 +705,18 @@ func _draw_machine(delta: float) -> void:
 		_halo.visible = _state == TiltSim.Ball.ON_BAR
 		# Around the ball's middle, so the camera's angle can't shift it off.
 		_halo.position = _ball.position
-		_halo_mat.albedo_color.a = 0.75 + 0.25 * sin(_halo_t * 5.0)
+		var boost := clampf(absf(_speed) / 0.25, 0.0, 1.0)
+		if board != null and _halo.visible:
+			for i in range(board.holes.size()):
+				if board.kinds[i] != 0:
+					continue
+				var gap := _ball_xy.distance_to(board.holes[i]) - board.radii[i]
+				if gap < 0.045:
+					boost = maxf(boost, clampf(1.0 - gap / 0.045, 0.0, 1.0))
+		var rim_col := color.lightened(lerpf(0.15, 0.42, boost))
+		_halo_mat.albedo_color = Color(rim_col.r, rim_col.g, rim_col.b, clampf(0.76 + 0.16 * boost + 0.22 * sin(_halo_t * (5.0 + 3.5 * boost)), 0.0, 1.0))
+		_halo_mat.emission = rim_col
+		_halo_mat.emission_energy_multiplier = 3.0 + 1.4 * boost
 
 ## Where the playfield point (board metres) is in the world.
 func world_point(p: Vector2, z := 0.0) -> Vector3:
