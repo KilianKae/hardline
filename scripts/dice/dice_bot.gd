@@ -21,6 +21,15 @@ const NOISE := [0.32, 0.1, 0.0]
 const BLUFF := [0.24, 0.16, 0.2]
 ## Extra will to call liar (easy bots call wildly either way).
 const CALL_BIAS := [0.0, 0.0, 0.04]
+## An easy bot misjudges the odds, but never so far that it calls LIAR (or
+## SPOT ON) on a bid its own dice make all but certain ("1 one" with 20 dice
+## in play): it raises instead. Measured on the odds without its noise.
+const SURE := 0.85
+## Tests: false brings back the old easy bot (for before/after numbers).
+static var sane := true
+## Tests: every call any bot makes, [skill, p the bid holds (no noise), kind].
+static var call_log: Array = []
+static var log_calls := false
 
 var skill := Skill.NORMAL
 var rng := RandomNumberGenerator.new()
@@ -50,7 +59,33 @@ func decide(me: int, mine: PackedInt32Array, total: int, bid_q: int, bid_f: int,
 	var p_cur := estimate(me, mine, unseen, bid_q, bid_f, history, wild)
 	var options := _raises(me, mine, unseen, total, bid_q, bid_f, history, wild)
 	if options.is_empty():
-		return {"kind": "liar"}
+		return _called("liar", me, mine, unseen, bid_q, bid_f, history, wild)
+	var d := _decide_call(me, mine, unseen, bid_q, bid_f, history, wild, exact, p_cur, options)
+	if not d.is_empty():
+		if skill == Skill.EASY and sane and str(d.kind) == "liar" and clean_p(me, mine, unseen, bid_q, bid_f, history, wild) >= SURE:
+			d = {}  # all but certain: raise instead
+		else:
+			return _called(str(d.kind), me, mine, unseen, bid_q, bid_f, history, wild)
+	var best: Dictionary = options[0]
+	if rng.randf() < bluff_rate and options.size() > 1:
+		var bluff := _bluff(options, mine, wild, float(best.p))
+		if not bluff.is_empty():
+			return {"kind": "bid", "q": int(bluff.q), "f": int(bluff.f), "bluff": true}
+	return {"kind": "bid", "q": int(best.q), "f": int(best.f)}
+
+func _called(kind: String, me: int, mine: PackedInt32Array, unseen: int, q: int, f: int, history: Array, wild: bool) -> Dictionary:
+	if log_calls:
+		call_log.append([int(skill), clean_p(me, mine, unseen, q, f, history, wild), kind])
+	return {"kind": kind}
+
+## How likely (q, f) holds from where this bot sits, without its noise.
+func clean_p(me: int, mine: PackedInt32Array, unseen: int, q: int, f: int, history: Array, wild: bool) -> float:
+	var need := float(q - DiceRules.count_in(mine, f, wild)) - _read(me, f, history)
+	return clampf(_tail(unseen, DiceRules.face_p(f, wild), need), 0.0, 1.0)
+
+## LIAR / SPOT ON, or {} to raise.
+func _decide_call(me: int, mine: PackedInt32Array, unseen: int, bid_q: int, bid_f: int, history: Array,
+		wild: bool, exact: bool, p_cur: float, options: Array) -> Dictionary:
 	var best: Dictionary = options[0]
 	# The bid on the table is false with 1 - p_cur; my best raise holds with
 	# best.p (and might never be called).
@@ -73,11 +108,7 @@ func decide(me: int, mine: PackedInt32Array, total: int, bid_q: int, bid_f: int,
 	# Easy bots lose their nerve now and then and call anything.
 	if skill == Skill.EASY and doubt > 0.3 and rng.randf() < 0.25:
 		return {"kind": "liar"}
-	if rng.randf() < bluff_rate and options.size() > 1:
-		var bluff := _bluff(options, mine, wild, float(best.p))
-		if not bluff.is_empty():
-			return {"kind": "bid", "q": int(bluff.q), "f": int(bluff.f), "bluff": true}
-	return {"kind": "bid", "q": int(best.q), "f": int(best.f)}
+	return {}
 
 ## How likely (q, f) holds from where this bot sits.
 func estimate(me: int, mine: PackedInt32Array, unseen: int, q: int, f: int, history: Array, wild: bool) -> float:

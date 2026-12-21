@@ -1824,6 +1824,7 @@ Tests (keep to ports 24800-24819):
 ```sh
 $GODOT --headless --path . -s res://tests/dice_rules_test.gd          # rules, timeline, 2-8 player bot matches, forged moves, privacy, skill, seat takeover, round-2 rules; exit 1 on failure
 $GODOT --headless --path . -s res://tests/dice_balance_test.gd -- --balance   # a model of a person vs easy/normal/hard bots, 80 matches each: average place, win rate
+$GODOT --headless --path . -s res://tests/dice_balance_test.gd -- --bot-stats   # easy bots' LIAR calls on near-sure bids, old bot vs new, and the people models' win rates
 $GODOT --path . -s res://tests/dice_first_fun_test.gd -- --dice-human=1 --discovery-port=24819 --port=24808   # start screen > card > QUICK GAME > first move / reveal, timed
 $GODOT --path . --resolution 1280x720 -- --dice --host --port=24811 --discovery-port=24812 --dice-human=2 --dice-skill=0 --dice-start=2 --dice-bots=1 --dice-shots=test-output/d --dice-podium=3 --quit-after=110   # screenshots at your turn, each verdict and the podium
 $GODOT --headless --path . -- --dice --host --port=24802 --dice-human=1 --dice-bots=4 --dice-skill=1 --dice-speed=8 --dice-matches=4 --quit-after=420
