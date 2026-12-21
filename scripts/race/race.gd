@@ -1205,7 +1205,17 @@ func _quit_summary() -> void:
 	for car: RaceCar in owned_cars():
 		rows.append("%s walls %d resets %d offroad %.1fs spins %d" % [car.pname, car.stats.walls, car.stats.resets, car.stats.offroad, car.stats.spins])
 	print("[race-driving] " + ", ".join(rows))
+	_stop_sounds()
 	Audio.quit_game()
+
+## Cars' own loops stop before any quit (Audio only stops its own pool).
+func _stop_sounds() -> void:
+	for car: RaceCar in cars.values():
+		car.stop_sounds()
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		_stop_sounds()
 
 ## Name tags and the own-car chevron, above every car, bridge and tree.
 class TagLayer extends Node2D:
