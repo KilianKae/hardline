@@ -8,7 +8,8 @@ extends SceneTree
 ## played; default: every Games.LIST entry), --party-clients=2 (spawned
 ## child processes), --party-play=5 (seconds in each game), --party-setup-all
 ## (every game started from its own menu, as CHANGE SETUP does, after that
-## menu's Net.leave() and Net.join_lan() were refused).
+## menu's Net.leave() and Net.join_lan() were refused), --party-late-join=0 (no
+## late joiner: with --party-clients=1 the run stays at 2 Godot processes).
 ##
 ## The host (this process) starts a LAN party on the start screen, spawns the
 ## clients (each joins from its own start screen, sets ready and suggests a

@@ -15,6 +15,8 @@ const PANEL_W := 360.0
 const CARD_MIN_W := 252.0
 const CARD_H := 252.0
 const PIC_H := 88.0
+## The chip strip under a card's picture.
+const STRIP_H := 20.0
 const GAP := 14
 const SteamTransport = preload("res://scripts/net/transport_steam.gd")
 
@@ -40,6 +42,12 @@ var _p_members: VBoxContainer
 var _p_status: Label
 var _solo_box: VBoxContainer
 var _party_box: VBoxContainer
+var _panel: PanelContainer
+var _body: HBoxContainer
+var _col: VBoxContainer
+## HOW A PARTY WORKS: hidden when nearby games fill the panel.
+var _how_box: VBoxContainer
+var _fit_queued := false
 var _steam_btn: Button
 var _lan_btn: Button
 var _join_list: VBoxContainer
@@ -151,6 +159,9 @@ func _build() -> void:
 	body.add_theme_constant_override("separation", 22)
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	col.add_child(body)
+	_body = body
+	_col = col
+	resized.connect(_fit_panel)
 
 	_scroll = ScrollContainer.new()
 	_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -213,31 +224,41 @@ func _card(g: Dictionary) -> Button:
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(v)
 
+	# The picture, with a strip under it for the chips (on the picture they
+	# covered whatever a game drew in that corner: Bluffline's cup, Slapline's card).
+	var pic_box := VBoxContainer.new()
+	pic_box.add_theme_constant_override("separation", 0)
+	v.add_child(pic_box)
 	var pic := GamePreview.new()
 	pic.setup(g)
 	pic.custom_minimum_size = Vector2(0, PIC_H)
-	v.add_child(pic)
-	# Party tags over the picture: the host's pick / now playing / wishes.
-	var tag := UiTheme.bold("", 12, Color.BLACK)
+	pic_box.add_child(pic)
+	var strip := PanelContainer.new()
+	strip.custom_minimum_size.y = STRIP_H
+	strip.add_theme_stylebox_override("panel", UiTheme.box(Color(0, 0, 0, 0.4), Color.TRANSPARENT, 0, 0, 0))
+	pic_box.add_child(strip)
+	var chips := HBoxContainer.new()
+	chips.add_theme_constant_override("separation", 4)
+	strip.add_child(chips)
+	# Party: the host's pick / your suggestion, then who wants it.
+	var tag := UiTheme.bold("", 11, Color.BLACK)
 	tag.visible = false
-	tag.add_theme_stylebox_override("normal", UiTheme.box(UiTheme.ACCENT_2, Color.TRANSPARENT, 4, 0, 2))
-	tag.position = Vector2(8, 8)
-	pic.add_child(tag)
-	var wants := UiTheme.bold("", 12, Color.WHITE)
+	tag.add_theme_stylebox_override("normal", UiTheme.box(UiTheme.ACCENT_2, Color.TRANSPARENT, 3, 0, 1))
+	chips.add_child(tag)
+	var wants := UiTheme.bold("", 11, Color.WHITE)
 	wants.visible = false
-	wants.add_theme_stylebox_override("normal", UiTheme.box(Color(0, 0, 0, 0.7), Color(1, 1, 1, 0.3), 4, 1, 2))
-	wants.position = Vector2(8, PIC_H - 28)
-	pic.add_child(wants)
+	wants.clip_text = true
+	wants.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	chips.add_child(wants)
+	var fill := Control.new()
+	fill.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	chips.add_child(fill)
 	# Alone: the level QUICK PLAY's bots start at (SkillLadder, adapts per game).
-	var bots := UiTheme.bold("", 11, Color(1, 1, 1, 0.85))
-	bots.add_theme_stylebox_override("normal", UiTheme.box(Color(0, 0, 0, 0.62), Color.TRANSPARENT, 4, 0, 2))
-	bots.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	bots.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	bots.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	bots.offset_right = -6
-	bots.offset_bottom = -6
+	var bots := UiTheme.bold("", 11, Color(1, 1, 1, 0.8))
 	bots.tooltip_text = "Quick play's bot level: one step up after a win, down after two losses."
-	pic.add_child(bots)
+	chips.add_child(bots)
+	for chip: Label in [tag, wants, bots]:
+		chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 
 	var row := HBoxContainer.new()
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -245,6 +266,9 @@ func _card(g: Dictionary) -> Button:
 	var name := UiTheme.display(str(g.title), 22, c)
 	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name.clip_text = true
+	# A long title beside its players chip (SWERVELINE, TIMBERLINE) steps its
+	# font down a little rather than lose its last letter.
+	name.resized.connect(func() -> void: _fit_title(name, 22))
 	row.add_child(name)
 	var who := UiTheme.bold("%s players" % g.players, 13, UiTheme.TEXT)
 	who.add_theme_stylebox_override("normal", UiTheme.box(Color(1, 1, 1, 0.08), Color.TRANSPARENT, 4, 0, 2))
@@ -297,10 +321,17 @@ func _card(g: Dictionary) -> Button:
 	b.mouse_entered.connect(func() -> void: _show_cta(cta, id, true))
 	b.mouse_exited.connect(func() -> void: _show_cta(cta, id, b.has_focus()))
 	# Over the game's own picture (some add children of their own).
-	for chip: Control in [tag, wants, bots, cta]:
-		chip.z_index = 2
+	cta.z_index = 2
 	_cards[id] = {"button": b, "preview": pic, "tag": tag, "wants": wants, "cta": cta, "bots": bots}
 	return b
+
+func _fit_title(l: Label, full: int) -> void:
+	var f := l.get_theme_font("font")
+	var fs := full
+	while fs > 16 and f.get_string_size(l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > l.size.x:
+		fs -= 1
+	if fs != l.get_theme_font_size("font_size"):
+		l.add_theme_font_size_override("font_size", fs)
 
 func _show_cta(cta: Label, id: String, on: bool) -> void:
 	cta.visible = on
@@ -329,6 +360,7 @@ func _fit_columns() -> void:
 
 func _build_party() -> Control:
 	var panel := PanelContainer.new()
+	_panel = panel
 	panel.custom_minimum_size.x = PANEL_W
 	panel.add_theme_stylebox_override("panel", UiTheme.box(Color(0.06, 0.07, 0.1, 0.92), UiTheme.PANEL_EDGE, 14, 1, 16))
 	var v := VBoxContainer.new()
@@ -369,10 +401,12 @@ func _build_party() -> Control:
 	_ip_edit.text_submitted.connect(func(_t2: String) -> void: _join_ip())
 	ip.add_child(_ip_edit)
 	ip.add_child(_action("JOIN", _join_ip))
-	var gap := Control.new()
-	gap.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_solo_box.add_child(gap)
-	_solo_box.add_child(UiTheme.section("HOW A PARTY WORKS"))
+	# Straight on (a spacer here left an empty band): the panel ends after
+	# these steps instead (see _sync).
+	_how_box = VBoxContainer.new()
+	_how_box.add_theme_constant_override("separation", 8)
+	_solo_box.add_child(_how_box)
+	_how_box.add_child(UiTheme.section("HOW A PARTY WORKS"))
 	var steps := ["Start a party: Steam friends get an invite, LAN friends see it above." if Net.steam_available()
 		else "Start a party: friends on your network see it above, or join by IP.",
 		"The host picks a game; everyone can suggest one and say ready.",
@@ -388,7 +422,7 @@ func _build_party() -> Control:
 		t.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		r.add_child(t)
-		_solo_box.add_child(r)
+		_how_box.add_child(r)
 
 	# In a party: the members, then what you can do.
 	_party_box = VBoxContainer.new()
@@ -685,6 +719,9 @@ func _sync_party() -> void:
 		Lan.listen(true)  # the party ended: look for others again
 	_solo_box.visible = not on
 	_party_box.visible = on
+	# Alone the panel is as tall as what it holds; a party's fills the column.
+	_panel.size_flags_vertical = Control.SIZE_FILL if on else Control.SIZE_SHRINK_BEGIN
+	_fit_panel()
 	_name_edit.editable = not on
 	var steam := Net.steam_available()
 	_steam_btn.visible = steam
@@ -845,6 +882,25 @@ func _sync_overlay() -> void:
 	_overlay.visible = text != ""
 	_overlay_text.text = text
 
+## The panel never runs past the column (it pushed the key hints off the
+## screen): with many nearby games, HOW A PARTY WORKS gives way.
+func _fit_panel() -> void:
+	if _fit_queued or not is_inside_tree():
+		return
+	_fit_queued = true
+	await get_tree().process_frame  # rows queue_free()d by _sync_join are gone
+	_fit_queued = false
+	if _how_box == null:
+		return
+	_how_box.visible = true
+	# The body's room: the screen less the margins and the other rows (the
+	# body's own size grows with the panel, so it can't say).
+	var room := size.y - 22.0 - 14.0
+	for c: Control in _col.get_children():
+		if c != _body and c.visible:
+			room -= c.get_combined_minimum_size().y + float(_col.get_theme_constant("separation"))
+	_how_box.visible = _panel.get_combined_minimum_size().y <= room + 0.5
+
 func _sync_join() -> void:
 	if _join_list == null or _party.in_party():
 		return
@@ -898,6 +954,7 @@ func _sync_join() -> void:
 		_join_list.add_child(b)
 	if had_focus:
 		_first_button(_join_list).grab_focus.call_deferred()
+	_fit_panel()
 
 ## Rebuilt only when the list changes (it is polled every second), keeping
 ## pad focus on the same friend's button.
