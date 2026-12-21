@@ -52,7 +52,11 @@ enum Orb { BOOST, SLOW, THIN, GHOST, WRAP, RIVAL_FAST, RIVAL_FAT, RIVAL_REVERSE,
 ## Who an orb is for: 0 you, 1 your rivals, 2 everyone.
 const ORB_FOR := [0, 0, 0, 0, 0, 1, 1, 1, 2]
 const ORB_TIME := [4.0, 4.5, 6.0, 2.2, 6.0, 3.5, 5.0, 3.2, 0.0]
+## Telegraph warning (seconds) before RIVAL_REVERSE actually inverts steering.
+const REVERSE_TELEGRAPH := 0.4
 const ORB_WEIGHT := [12, 9, 9, 8, 7, 10, 9, 9, 4]
+## Reduced RIVAL_REVERSE weight in 2-player duels so 1v1s don't end abruptly.
+const REVERSE_DUEL_WEIGHT := 2
 const ORB_NAMES := ["SPEED UP", "SLOW DOWN", "THIN TRAIL", "GHOST", "WRAP WALLS", "RIVALS FAST", "RIVALS FAT", "RIVALS REVERSED", "WIPE"]
 const ORB_SHORT := ["FAST", "SLOW", "THIN", "GHOST", "WRAP", "RIVALS FAST", "RIVALS FAT", "RIVALS FLIP", "WIPE"]
 
@@ -266,6 +270,15 @@ static func width_of(h: Head) -> float:
 		return WIDTH
 	return THIN_W if thin else (FAT_W if fat else WIDTH)
 
+## True during the brief telegraph warning before RIVAL_REVERSE inverts steering.
+static func reverse_telegraphing(h: Head) -> bool:
+	return float(h.fx.get(Orb.RIVAL_REVERSE, 0.0)) > ORB_TIME[Orb.RIVAL_REVERSE]
+
+## True when RIVAL_REVERSE is actively inverting steering (after the telegraph).
+static func reverse_active(h: Head) -> bool:
+	var rem := float(h.fx.get(Orb.RIVAL_REVERSE, 0.0))
+	return rem > 0.0 and rem <= ORB_TIME[Orb.RIVAL_REVERSE]
+
 func speed_of(h: Head) -> float:
 	if h.sp >= 0.0:
 		return h.sp
@@ -351,7 +364,7 @@ func step(turns: Dictionary) -> void:
 			continue
 		_tick_fx(h)
 		var tv := clampf(float(turns.get(h.slot, 0.0)), -1.0, 1.0)
-		if h.fx.has(Orb.RIVAL_REVERSE):
+		if reverse_active(h):
 			tv = -tv
 		h.turn = tv
 		h.ang = wrapf(h.ang + tv * TURN * DT, -PI, PI)
@@ -655,13 +668,16 @@ func _orbs_tick(t: float) -> void:
 		_spawn_orb()
 
 func _spawn_orb() -> void:
+	var weights: Array = ORB_WEIGHT.duplicate()
+	if started <= 2:
+		weights[Orb.RIVAL_REVERSE] = REVERSE_DUEL_WEIGHT
 	var total := 0
-	for wgt: int in ORB_WEIGHT:
+	for wgt: int in weights:
 		total += wgt
 	var pick := rng.randi() % total
 	var kind := 0
-	for k in range(ORB_WEIGHT.size()):
-		pick -= ORB_WEIGHT[k]
+	for k in range(weights.size()):
+		pick -= int(weights[k])
 		if pick < 0:
 			kind = k
 			break
@@ -705,9 +721,10 @@ func _take(h: Head, o: OrbRec) -> void:
 		0:
 			h.fx[o.kind] = ORB_TIME[o.kind]
 		1:
+			var dur: float = ORB_TIME[o.kind] + (REVERSE_TELEGRAPH if o.kind == Orb.RIVAL_REVERSE else 0.0)
 			for r in heads:
 				if r != h and r.alive:
-					r.fx[o.kind] = ORB_TIME[o.kind]
+					r.fx[o.kind] = dur
 		2:
 			wipe()
 

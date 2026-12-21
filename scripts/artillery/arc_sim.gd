@@ -51,6 +51,9 @@ const FALL_FREE := 26.0
 const FALL_DMG := 0.42
 const FALL_G := 1100.0
 const SETTLE_DELAY := 0.18
+## Per-turn horizontal movement fuel (world units) and max climbable slope (dy/dx).
+const MOVE_FUEL := 50.0
+const MOVE_MAX_SLOPE := 1.8
 
 ## Per shell: blast radius, max damage at the centre.
 const BLAST := {
@@ -79,6 +82,7 @@ class Cannon:
 	var ammo := PackedInt32Array([-1, 2, 2, 2])
 	var angle := 45.0
 	var power := 60.0
+	var fuel := MOVE_FUEL
 
 	func center() -> Vector2:
 		return Vector2(x, y - BODY_UP)
@@ -340,6 +344,44 @@ func alive_count() -> int:
 			n += 1
 	return n
 
+## Resets per-turn movement fuel for one cannon (or all alive cannons if seat < 0).
+func refill_fuel(seat := -1) -> void:
+	for c in cannons:
+		if c.alive and (seat < 0 or c.seat == seat):
+			c.fuel = MOVE_FUEL
+
+## Moves cannon `seat` horizontally by up to `dx` along the terrain slope,
+## spending its per-turn `fuel` allowance. Returns the signed distance moved.
+func move_cannon(seat: int, dx: float) -> float:
+	var c := cannon(seat)
+	if c == null or not c.alive or c.fuel <= 0.001 or absf(dx) <= 0.001:
+		return 0.0
+	var dir := signf(dx)
+	var rem := minf(absf(dx), c.fuel)
+	var start_x := c.x
+	while rem > 0.001:
+		var step := minf(COL, rem)
+		var nx := clampf(c.x + dir * step, 40.0, width - 40.0)
+		var actual := absf(nx - c.x)
+		if actual <= 0.0001:
+			break
+		var blocked := false
+		for o in cannons:
+			if o != c and o.alive and absf(nx - o.x) < FOOT * 2.0:
+				blocked = true
+				break
+		if blocked:
+			break
+		var ny := rest_y(nx)
+		var climb := c.y - ny  # positive when moving uphill (screen y is down)
+		if climb > actual * MOVE_MAX_SLOPE:
+			break
+		c.x = nx
+		c.y = ny
+		c.fuel = maxf(0.0, c.fuel - actual)
+		rem -= actual
+	return c.x - start_x
+
 func roll_wind(first := false) -> void:
 	if first or _rng.randf() < 0.25:
 		wind = _rng.randf_range(-WIND_MAX, WIND_MAX) * (0.7 if first else 1.0)
@@ -360,6 +402,7 @@ static func launch_velocity(angle_deg: float, power: float) -> Vector2:
 ## One shell (or bomblet) in flight: its current analytic segment.
 class Proj:
 	var id := 0
+	var shooter := 0
 	var kind := Shell.STANDARD
 	var t0 := 0.0
 	var p0 := Vector2.ZERO
@@ -459,33 +502,61 @@ func _seg(p: Proj, t1: float) -> void:
 ## Fires `seat`'s cannon and plays the shot out (terrain and cannons change).
 ## Returns the record peers replay. Uses a special shell's ammo.
 func fire(seat: int, angle_deg: float, power: float, kind: int) -> Dictionary:
+	return _resolve_shots([[seat, angle_deg, power, kind]], false)
+
+## Fires multiple cannons simultaneously (Simultaneous Turns mode).
+## `shots`: Array of [seat, angle_deg, power, kind]. Returns a combined shot record.
+func fire_volley(shots: Array) -> Dictionary:
+	return _resolve_shots(shots, true)
+
+func _resolve_shots(shots: Array, is_volley: bool) -> Dictionary:
 	_events = []
 	_segs = []
 	_stats = {"damage": {}, "kills": {}, "self": 0}
-	var c := cannon(seat)
-	kind = clampi(kind, 0, Shell.size() - 1)
-	if c == null or not c.alive:
+	var active: Array[Proj] = []
+	var fired_list: Array = []
+	var next_id := 0
+	var first_seat := -1
+	var first_kind := Shell.STANDARD
+	var first_angle := 45.0
+	var first_power := 60.0
+	for s: Array in shots:
+		var seat := int(s[0])
+		var angle_deg := clampf(float(s[1]), 0.0, 180.0)
+		var power := clampf(float(s[2]), 0.0, 100.0)
+		var kind := clampi(int(s[3]), 0, Shell.size() - 1)
+		var c := cannon(seat)
+		if c == null or not c.alive:
+			continue
+		if c.ammo[kind] == 0:
+			kind = Shell.STANDARD
+		if c.ammo[kind] > 0:
+			c.ammo[kind] -= 1
+		c.angle = angle_deg
+		c.power = power
+		if first_seat < 0:
+			first_seat = seat
+			first_kind = kind
+			first_angle = angle_deg
+			first_power = power
+		var first := Proj.new()
+		first.id = next_id
+		next_id += 1
+		first.shooter = seat
+		first.kind = kind as Shell
+		first.p0 = c.muzzle(angle_deg)
+		first.v0 = launch_velocity(angle_deg, power)
+		first.a = accel()
+		first.safe_until = SELF_SAFE
+		active.append(first)
+		fired_list.append([seat, angle_deg, power, kind])
+	if active.is_empty():
 		return {}
-	if c.ammo[kind] == 0:
-		kind = Shell.STANDARD
-	if c.ammo[kind] > 0:
-		c.ammo[kind] -= 1
-	angle_deg = clampf(angle_deg, 0.0, 180.0)
-	power = clampf(power, 0.0, 100.0)
-	c.angle = angle_deg
-	c.power = power
-	var first := Proj.new()
-	first.kind = kind as Shell
-	first.p0 = c.muzzle(angle_deg)
-	first.v0 = launch_velocity(angle_deg, power)
-	first.a = accel()
-	first.safe_until = SELF_SAFE
-	var active: Array[Proj] = [first]
-	var next_id := 1
 	var now := 0.0
 	var guard := 0
+	var max_guard := 200 * maxi(1, fired_list.size())
 	_taken.clear()
-	while not active.is_empty() and guard < 200:
+	while not active.is_empty() and guard < max_guard:
 		guard += 1
 		# The projectile whose next contact comes first goes next.
 		var best: Proj = null
@@ -496,7 +567,7 @@ func fire(seat: int, angle_deg: float, power: float, kind: int) -> Dictionary:
 				var stop := minf(p.next_dig, p.dig_end)
 				h = {"hit": Hit.END, "t": stop, "pos": p.pos(stop), "seat": -1}
 			else:
-				h = trace(p, maxf(now, p.t0), seat, p.kind == Shell.CLUSTER and not p.bomblet)
+				h = trace(p, maxf(now, p.t0), p.shooter, p.kind == Shell.CLUSTER and not p.bomblet)
 			if best == null or float(h.t) < float(best_hit.t):
 				best = p
 				best_hit = h
@@ -510,7 +581,7 @@ func fire(seat: int, angle_deg: float, power: float, kind: int) -> Dictionary:
 			if now >= best.dig_end - 0.0001:
 				_seg(best, now)
 				active.erase(best)
-				_blast(now, at, best.kind, seat, false)
+				_blast(now, at, best.kind, best.shooter, false)
 			else:
 				best.next_dig = now + DIG_EVERY
 			continue
@@ -528,6 +599,7 @@ func fire(seat: int, angle_deg: float, power: float, kind: int) -> Dictionary:
 					var b := Proj.new()
 					b.id = next_id
 					next_id += 1
+					b.shooter = best.shooter
 					b.kind = Shell.CLUSTER
 					b.bomblet = true
 					b.t0 = now
@@ -558,7 +630,7 @@ func fire(seat: int, angle_deg: float, power: float, kind: int) -> Dictionary:
 					if out.length() < 90.0:
 						_seg(best, now)
 						active.erase(best)
-						_blast(now, at, best.kind, seat, false)
+						_blast(now, at, best.kind, best.shooter, false)
 					else:
 						_seg(best, now)
 						best.bounces += 1
@@ -570,23 +642,26 @@ func fire(seat: int, angle_deg: float, power: float, kind: int) -> Dictionary:
 					_seg(best, now)
 					active.erase(best)
 					var early := best.kind == Shell.CLUSTER and not best.bomblet
-					_blast(now, at, best.kind, seat, early)
+					_blast(now, at, best.kind, best.shooter, early)
 	var dur := now
 	for e: Array in _events:
 		dur = maxf(dur, float(e[0]))
 	_events.sort_custom(func(p: Array, q: Array) -> bool: return float(p[0]) < float(q[0]))
 	var dealt := 0
 	for s: int in _stats.damage:
-		if s != seat:
+		if s != first_seat or is_volley:
 			dealt += int(_stats.damage[s])
 	var cans: Array = []
 	for k in cannons:
 		cans.append(k.row())
-	return {
-		"seat": seat, "shell": kind, "angle": angle_deg, "power": power, "wind": wind,
+	var out := {
+		"seat": first_seat, "shell": first_kind, "angle": first_angle, "power": first_power, "wind": wind,
 		"segs": _segs, "events": _events, "duration": dur, "cannons": cans,
 		"dealt": dealt, "kills": (_stats.kills as Dictionary).keys().size(), "self": int(_stats.self),
 	}
+	if is_volley:
+		out["volley"] = fired_list
+	return out
 
 ## A blast: the cut, blast damage, then the ground settles and cannons fall.
 func _blast(t: float, at: Vector2, kind: int, shooter: int, early: bool) -> void:

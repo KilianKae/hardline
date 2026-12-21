@@ -69,7 +69,7 @@ func _lead(sim: SwerveSim, h: SwerveSim.Head) -> SwerveSim.Head:
 	var sp := sim.speed_of(h)
 	var p := h.pos
 	var ang := h.ang
-	var rev := -1.0 if h.fx.has(SwerveSim.Orb.RIVAL_REVERSE) else 1.0
+	var rev := -1.0 if SwerveSim.reverse_active(h) else 1.0
 	var steps := 6
 	var dt := react / steps
 	var q := 0

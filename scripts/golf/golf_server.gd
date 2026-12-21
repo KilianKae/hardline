@@ -130,6 +130,7 @@ func _load(h: GolfHole) -> void:
 	var ids: Array = sim.balls.keys() if sim != null else []
 	var old_slots: Dictionary = sim.slots.duplicate() if sim != null else {}
 	sim = GolfSim.new(h)
+	sim.collisions = not GolfConfig.pure_golf
 	field = GolfField.new(h)
 	# Same tee spots as before, so nobody hops around between holes.
 	ids.sort_custom(func(a: int, b: int) -> bool: return int(old_slots.get(a, 9)) < int(old_slots.get(b, 9)))
@@ -577,7 +578,7 @@ func setup() -> Dictionary:
 	for r: Rec in players.values():
 		roster.append([r.id, r.name, r.color, r.bot, r.scores])
 	return {"plan": plan.to_wire(), "practice": practice, "hole": hole_no,
-		"match": match_no, "roster": roster, "hurried": hurried}
+		"match": match_no, "roster": roster, "hurried": hurried, "pure_golf": GolfConfig.pure_golf}
 
 func _send_setup() -> void:
 	Net.broadcast([Proto.G_SETUP, setup()])

@@ -200,9 +200,16 @@ class Floor extends Node2D:
 		var grid_col: Color = th[2]
 		var wall: Color = th[3]
 		draw_rect(Rect2(Vector2(-2000, -2000), a.size + Vector2(4000, 4000)), floor_col.darkened(0.55))
-		draw_colored_polygon(_outline, floor_col)
+		# Subtle shape-conforming radial arena vignette (darker edges, slightly lifted center).
+		var ctr := a.center()
+		draw_colored_polygon(_outline, floor_col.darkened(0.22))
+		var rings := [[0.94, floor_col.darkened(0.13)], [0.85, floor_col.darkened(0.05)], [0.73, floor_col], [0.54, floor_col.lightened(0.05)]]
+		for rg: Array in rings:
+			draw_colored_polygon(_scaled_outline(ctr, float(rg[0])), rg[1])
 		for l: Array in _lines:
 			draw_line(l[0], l[1], Color(grid_col, 0.55), 1.0)
+		# Faint geometric center emblem matching the arena's shape.
+		_center_emblem(a, wall, grid_col)
 		var closed := _outline.duplicate()
 		closed.append(_outline[0])
 		draw_polyline(closed, Color(wall, 0.18), 14.0, true)
@@ -215,6 +222,76 @@ class Floor extends Node2D:
 			_obstacle(o, wall.lightened(0.45), floor_col)
 
 	## Short ticks along the inside of the wall, every 22 units.
+	func _scaled_outline(ctr: Vector2, scale_f: float) -> PackedVector2Array:
+		var out := PackedVector2Array()
+		out.resize(_outline.size())
+		for i in range(_outline.size()):
+			out[i] = ctr + (_outline[i] - ctr) * scale_f
+		return out
+
+	func _center_emblem(a: SwerveArena, wall: Color, grid_col: Color) -> void:
+		var ctr := a.center()
+		var r := minf(a.size.x, a.size.y) * 0.16
+		var col_outer := Color(wall, 0.11)
+		var col_inner := Color(grid_col.lightened(0.35), 0.16)
+		match a.shape:
+			SwerveArena.Shape.HEX:
+				for k in range(2):
+					var rr := r * (1.0 if k == 0 else 0.62)
+					var pts := PackedVector2Array()
+					for i in range(7):
+						pts.append(ctr + Vector2.from_angle(i * TAU / 6.0) * rr)
+					draw_polyline(pts, col_outer if k == 0 else col_inner, 1.8 if k == 0 else 1.2, true)
+				for i in range(6):
+					var d := Vector2.from_angle(i * TAU / 6.0)
+					draw_line(ctr + d * (r * 0.62), ctr + d * r, col_inner, 1.1, true)
+			SwerveArena.Shape.OCTA:
+				for k in range(2):
+					var rr := r * (1.0 if k == 0 else 0.64)
+					var pts := PackedVector2Array()
+					for i in range(9):
+						pts.append(ctr + Vector2.from_angle(PI / 8.0 + i * TAU / 8.0) * rr)
+					draw_polyline(pts, col_outer if k == 0 else col_inner, 1.8 if k == 0 else 1.2, true)
+				for i in range(4):
+					var d := Vector2.from_angle(PI * 0.25 + i * PI * 0.5)
+					draw_line(ctr + d * (r * 0.35), ctr + d * (r * 0.92), col_inner, 1.1, true)
+			SwerveArena.Shape.ELLIPSE:
+				var rx := r * 1.25
+				var ry := r * 0.85
+				for k in range(2):
+					var f := 1.0 if k == 0 else 0.62
+					var pts := PackedVector2Array()
+					for i in range(49):
+						var ang := i * TAU / 48.0
+						pts.append(ctr + Vector2(cos(ang) * rx * f, sin(ang) * ry * f))
+					draw_polyline(pts, col_outer if k == 0 else col_inner, 1.8 if k == 0 else 1.2, true)
+				draw_line(ctr + Vector2(-rx * 0.4, 0), ctr + Vector2(rx * 0.4, 0), col_inner, 1.1, true)
+				draw_line(ctr + Vector2(0, -ry * 0.4), ctr + Vector2(0, ry * 0.4), col_inner, 1.1, true)
+			SwerveArena.Shape.STADIUM:
+				var half := r * 0.6
+				var rad := r * 0.65
+				for k in range(2):
+					var f := 1.0 if k == 0 else 0.64
+					var h := half * f
+					var rr := rad * f
+					var pts := PackedVector2Array()
+					for i in range(17):
+						var ang := -PI * 0.5 + i * PI / 16.0
+						pts.append(ctr + Vector2(h + cos(ang) * rr, sin(ang) * rr))
+					for i in range(17):
+						var ang := PI * 0.5 + i * PI / 16.0
+						pts.append(ctr + Vector2(-h + cos(ang) * rr, sin(ang) * rr))
+					pts.append(pts[0])
+					draw_polyline(pts, col_outer if k == 0 else col_inner, 1.8 if k == 0 else 1.2, true)
+				draw_arc(ctr, rad * 0.35, 0.0, TAU, 24, col_inner, 1.2, true)
+			_:
+				var rx := r * 1.15
+				var ry := r * 0.82
+				draw_rect(Rect2(ctr - Vector2(rx, ry), Vector2(rx * 2.0, ry * 2.0)), col_outer, false, 1.8)
+				draw_rect(Rect2(ctr - Vector2(rx * 0.65, ry * 0.65), Vector2(rx * 1.3, ry * 1.3)), col_inner, false, 1.2)
+				var dm := r * 0.42
+				draw_polyline(PackedVector2Array([ctr + Vector2(0, -dm), ctr + Vector2(dm, 0), ctr + Vector2(0, dm), ctr + Vector2(-dm, 0), ctr + Vector2(0, -dm)]), col_inner, 1.2, true)
+
 	func _ticks(closed: PackedVector2Array, wall: Color) -> void:
 		var inside := view.sim.arena.size * 0.5
 		var carry := 0.0
@@ -495,16 +572,54 @@ class Top extends Node2D:
 			draw_circle(p, r, Color(c.lightened(0.4), a))
 			draw_circle(p, r * 0.5, Color(1, 1, 1, a))
 		var dir := Vector2.from_angle(ang)
+		var side_v := dir.orthogonal()
+		var hd := view.sim.head(slot)
+		# Trailing speed-line streaks / chevron pulses under active orb buffs (speed / thin / reverse).
+		if hd != null:
+			var is_fast := hd.fx.has(SwerveSim.Orb.BOOST) or hd.fx.has(SwerveSim.Orb.RIVAL_FAST)
+			if is_fast:
+				var scol := SwerveView.SELF_COL if hd.fx.has(SwerveSim.Orb.BOOST) else SwerveView.RIVAL_COL
+				for k2 in range(2):
+					var sgn := -1.0 if k2 == 0 else 1.0
+					var phase := fmod(view.t * 9.0 + k2 * 0.5, 1.0)
+					var back := r + 3.0 + phase * 10.0
+					var lat := side_v * sgn * (r + 3.5)
+					var p0 := p - dir * back + lat
+					var p1 := p - dir * (back + 11.0) + lat
+					draw_line(p0, p1, Color(scol.lightened(0.35), (1.0 - phase) * 0.85 * a), 1.7, true)
+				var cphase := fmod(view.t * 6.0, 1.0)
+				var cp2 := p - dir * (r + 5.0 + cphase * 9.0)
+				draw_polyline(PackedVector2Array([cp2 - dir * 4.5 + side_v * 5.0, cp2, cp2 - dir * 4.5 - side_v * 5.0]),
+					Color(scol.lightened(0.4), (1.0 - cphase) * 0.8 * a), 1.8, true)
+			if hd.fx.has(SwerveSim.Orb.THIN):
+				var tphase := fmod(view.t * 5.0, 1.0)
+				var tp2 := p - dir * (r + 4.0 + tphase * 8.0)
+				draw_polyline(PackedVector2Array([tp2 - dir * 4.0 + side_v * 3.5, tp2, tp2 - dir * 4.0 - side_v * 3.5]),
+					Color(SwerveView.SELF_COL.lightened(0.45), (1.0 - tphase) * 0.75 * a), 1.4, true)
 		# A small nose shows where it heads.
 		draw_line(p + dir * r, p + dir * (r + 4.0), Color(1, 1, 1, 0.8 * a), 1.6)
 		if flags & SwerveServer.F_WRAP != 0:
 			draw_arc(p, r + 5.0, view.t * 4.0, view.t * 4.0 + PI, 16, Color(SwerveView.SELF_COL, 0.8), 1.4, true)
 			draw_arc(p, r + 5.0, view.t * 4.0 + PI * 1.1, view.t * 4.0 + PI * 1.9, 12, Color(SwerveView.SELF_COL, 0.8), 1.4, true)
 		if flags & SwerveServer.F_REVERSE != 0:
-			var sw := view.t * -6.0
-			for k2 in range(3):
-				var q := p + Vector2.from_angle(sw + k2 * TAU / 3.0) * (r + 6.0)
-				draw_circle(q, 1.6, SwerveView.RIVAL_COL)
+			if hd != null and SwerveSim.reverse_telegraphing(hd):
+				# Brief 0.4s telegraph warning before controls invert: flashing ring + flip icon.
+				var flash := 0.5 + 0.5 * sin(view.t * 38.0)
+				var wcol := Color("#ffd24a").lerp(SwerveView.RIVAL_COL, flash)
+				draw_arc(p, r + 8.0 + flash * 4.0, 0.0, TAU, 24, Color(wcol, 0.95), 2.4, true)
+				var ic := p + Vector2(0.0, -(r + 15.0))
+				draw_circle(ic, 8.0, Color(0.02, 0.03, 0.06, 0.88))
+				draw_arc(ic, 8.0, 0.0, TAU, 20, wcol, 1.6, true)
+				SwerveView.icon(self, SwerveSim.Orb.RIVAL_REVERSE, ic, 5.5, wcol)
+			else:
+				var sw := view.t * -6.0
+				for k2 in range(3):
+					var q := p + Vector2.from_angle(sw + k2 * TAU / 3.0) * (r + 6.0)
+					draw_circle(q, 1.6, SwerveView.RIVAL_COL)
+				var rphase := fmod(view.t * 6.5, 1.0)
+				var rp2 := p - dir * (r + 5.0 + rphase * 9.0)
+				draw_polyline(PackedVector2Array([rp2 + dir * 4.0 + side_v * 4.8, rp2, rp2 + dir * 4.0 - side_v * 4.8]),
+					Color(SwerveView.RIVAL_COL.lightened(0.2), (1.0 - rphase) * 0.85 * a), 1.8, true)
 
 	## A spirit: a pale flickering ring with a charge arc that fills towards
 	## its next wall (and pulses hot in the last BURST_WARN s), so the heads

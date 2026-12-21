@@ -517,8 +517,9 @@ static func _closest(a: Vector2, e: Vector2, p: Vector2) -> Vector2:
 	return a + ab * clampf((p - a).dot(ab) / l2, 0.0, 1.0)
 
 ## Two balls of equal mass bounce apart. Returns the closing speed (0: none).
-static func knock(a: Ball, b: Ball) -> float:
-	if not a.solid() or not b.solid():
+## When `enabled` is false (Pure Golf / No-Collision mode), balls pass through each other.
+static func knock(a: Ball, b: Ball, enabled := true) -> float:
+	if not enabled or not a.solid() or not b.solid():
 		return 0.0
 	var d := b.pos - a.pos
 	var reach := R * 2.0

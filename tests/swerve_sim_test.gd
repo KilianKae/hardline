@@ -378,10 +378,17 @@ func _orbs() -> void:
 	_check(is_equal_approx(SwerveSim.width_of(sim.heads[2]), SwerveSim.FAT_W) and is_equal_approx(SwerveSim.width_of(sim.heads[0]), SwerveSim.WIDTH),
 		"RIVALS FAT: everyone else's trail fattens")
 	sim = _take(SwerveSim.Orb.RIVAL_REVERSE)
+	var a_tele := sim.heads[1].ang
+	sim.step({0: 1.0, 1: 1.0})
+	_check(SwerveSim.reverse_telegraphing(sim.heads[1]) and sim.heads[1].ang > a_tele,
+		"RIVALS REVERSED: brief telegraph warning before steering inverts")
+	for _i in range(int(ceil(SwerveSim.REVERSE_TELEGRAPH / SwerveSim.DT)) + 2):
+		sim.step({})
 	var a0 := sim.heads[1].ang
 	var b0 := sim.heads[0].ang
 	sim.step({0: 1.0, 1: 1.0})
-	_check(sim.heads[1].ang < a0 and sim.heads[0].ang > b0, "RIVALS REVERSED: a rival steering right turns left, the taker doesn't")
+	_check(SwerveSim.reverse_active(sim.heads[1]) and sim.heads[1].ang < a0 and sim.heads[0].ang > b0,
+		"RIVALS REVERSED: after telegraph, a rival steering right turns left, the taker doesn't")
 	# GHOST: through a trail and out the other side.
 	sim = _sim(2)
 	_place(sim.heads[0], Vector2(100, 250), 0.0)
