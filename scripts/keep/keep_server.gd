@@ -36,6 +36,8 @@ const S_HOLD := 4
 const S_WIDE := 8
 ## A fallen keep whose player's ghost ward still plays.
 const S_GHOST := 16
+const S_CURVE := 32
+const MAX_PLAYERS := 8
 const LAYOUTS := {2: [0, 2], 3: [0, 1, 2], 4: [0, 1, 2, 3]}
 const BOT_NAMES := ["Flint", "Moss", "Cobble", "Slate", "Basalt", "Quartz", "Ember", "Gravel", "Shale", "Onyx", "Tuff", "Marble"]
 ## Slack on a reported ward move (network jitter), radians.
@@ -69,6 +71,8 @@ var sim: KeepSim
 var players := {}
 ## seat -> player id (0: empty) for the round being played.
 var seat_ids: Array[int] = [0, 0, 0, 0]
+## Player ids waiting on deck (5-8 player King-of-the-Court rotation).
+var queue: Array[int] = []
 var ai := {}  # seat -> KeepBot
 var phase := Phase.WARMUP
 var left := WARMUP_TIME
@@ -143,13 +147,13 @@ func humans() -> int:
 func _on_hello(from: int, pname: String) -> void:
 	if players.has(from):
 		return
-	if humans() >= KeepSim.SEATS:
-		Net.refuse(from, "Every keep is taken")
+	if humans() >= MAX_PLAYERS:
+		Net.refuse(from, "Courtyard is full (8 players max)")
 		return
 	Net.accept(from)
 	var rec := _join(from, Settings.clean_name(pname), false, false, -1)
 	# A bot hands its keep over at once (mid-round too); otherwise the new
-	# player takes a free corner from the next round.
+	# player queues for the next round (or takes a free corner in warm-up).
 	var bot_seat := -1
 	for r: Rec in players.values():
 		if r.bot and r.seat >= 0:
@@ -159,6 +163,8 @@ func _on_hello(from: int, pname: String) -> void:
 		_take_seat(rec, bot_seat)
 	else:
 		fill_bots()
+		if phase != Phase.WARMUP and rec.seat < 0 and not queue.has(rec.id):
+			queue.append(rec.id)
 	if phase == Phase.WARMUP:
 		left = maxf(left, JOIN_EXTEND)
 		_seat_warmup()
@@ -204,6 +210,7 @@ func _remove(id: int) -> void:
 	if rec == null:
 		return
 	players.erase(id)
+	queue.erase(id)
 	if rec.seat >= 0:
 		seat_ids[rec.seat] = 0
 		ai.erase(rec.seat)
@@ -305,26 +312,77 @@ func _take_seat(rec: Rec, seat: int) -> void:
 		ai.erase(seat)
 
 ## Corners for everyone, in join order (humans first): opposite corners
-## for two, three corners for three.
+## for two, three corners for three; players beyond 4 wait in `queue`.
 func _arrange() -> void:
 	var list: Array = players.values()
 	list.sort_custom(func(a: Rec, b: Rec) -> bool:
 		if a.bot != b.bot:
 			return not a.bot
 		return a.id < b.id if a.local == b.local else a.local)
-	list = list.slice(0, KeepSim.SEATS)
-	var layout: Array = LAYOUTS.get(clampi(list.size(), 2, 4), [0, 2])
+	var active_list: Array = list.slice(0, KeepSim.SEATS)
+	var overflow: Array = list.slice(KeepSim.SEATS)
+	var layout: Array = LAYOUTS.get(clampi(active_list.size(), 2, 4), [0, 2])
 	for i in range(KeepSim.SEATS):
 		seat_ids[i] = 0
 	ai.clear()
+	queue.clear()
 	for r: Rec in players.values():
 		r.seat = -1
-	for i in range(mini(list.size(), layout.size())):
-		_take_seat(list[i], int(layout[i]))
+	for i in range(mini(active_list.size(), layout.size())):
+		_take_seat(active_list[i], int(layout[i]))
+	for r: Rec in overflow:
+		if not r.bot:
+			queue.append(r.id)
 	for s: KeepSim.Seat in sim.seats:
 		if seat_ids[s.index] == 0:
 			s.remote = false
 			s.grace = 0.0
+
+## King-of-the-Court rotation between rounds for 5-8 players: the round winner
+## stays on court; earliest-eliminated players rotate to the back of `queue`
+## and queued players step into their freed seats.
+func _rotate_queue() -> void:
+	# Drop any stale ids from the queue and append unseated humans.
+	queue = queue.filter(func(id: int) -> bool:
+		var r: Rec = players.get(id)
+		return r != null and not r.bot and r.seat < 0)
+	for r: Rec in players.values():
+		if not r.bot and r.seat < 0 and not queue.has(r.id):
+			queue.append(r.id)
+	if queue.is_empty():
+		return
+	# Candidate seats to rotate out: bots first, then earliest-eliminated
+	# players (smallest positive out_order), keeping the round winner on court.
+	var rot_seats: Array = []
+	for i in range(KeepSim.SEATS):
+		var r := _rec_at(i)
+		if r == null:
+			rot_seats.append([i, -1])
+		elif r.bot:
+			rot_seats.append([i, 0])
+		elif i != sim.winner and sim.seats[i].out_order > 0:
+			rot_seats.append([i, sim.seats[i].out_order])
+	rot_seats.sort_custom(func(a: Array, b: Array) -> bool: return int(a[1]) < int(b[1]))
+	var swaps := mini(rot_seats.size(), queue.size())
+	var rotated_out: Array[int] = []
+	for k in range(swaps):
+		var seat_i := int(rot_seats[k][0])
+		var outgoing := _rec_at(seat_i)
+		var incoming_id: int = queue.pop_front()
+		var incoming: Rec = players.get(incoming_id)
+		if incoming == null:
+			continue
+		if outgoing != null:
+			if outgoing.bot:
+				_remove(outgoing.id)
+			else:
+				outgoing.seat = -1
+				seat_ids[seat_i] = 0
+				rotated_out.append(outgoing.id)
+		_take_seat(incoming, seat_i)
+	for id: int in rotated_out:
+		if players.has(id) and not queue.has(id):
+			queue.append(id)
 
 ## Warm-up: everyone already sits at a keep and can slide the ward.
 func _seat_warmup() -> void:
@@ -344,6 +402,7 @@ func setup() -> Dictionary:
 	return {
 		"round": round, "best_of": best_of, "need": need(), "seats": PackedInt64Array(seat_ids),
 		"roster": roster, "powerups": powerups, "match": match_no, "last_winner": last_winner,
+		"variant": sim.variant, "queue": PackedInt64Array(queue),
 	}
 
 func _send_setup() -> void:
@@ -479,19 +538,24 @@ func _start_round() -> void:
 	if round == 1:
 		_arrange()
 	else:
-		# Someone waiting for a corner (joined mid-match) gets one now.
-		var waiting := false
-		for r: Rec in players.values():
-			if r.seat < 0 and not r.bot:
-				waiting = true
-		if waiting:
+		if humans() > KeepSim.SEATS or not queue.is_empty():
 			fill_bots()
-			_arrange()
+			_rotate_queue()
+		else:
+			# Someone waiting for a corner (joined mid-match) gets one now.
+			var waiting := false
+			for r: Rec in players.values():
+				if r.seat < 0 and not r.bot:
+					waiting = true
+			if waiting:
+				fill_bots()
+				_arrange()
 	var active: Array = []
 	for i in range(KeepSim.SEATS):
 		if seat_ids[i] != 0:
 			active.append(i)
 	sim.powerups = powerups
+	sim.variant = (match_no + round - 2) % KeepSim.Variant.size()
 	sim.first_at = _solo_seat() if quick else -1
 	sim.start_round(active)
 	for i: int in active:
@@ -605,10 +669,12 @@ func view_rows() -> Array:
 			f |= S_WIDE
 		if s.ghost and s.active and not s.alive:
 			f |= S_GHOST
+		if s.curve > 0.0:
+			f |= S_CURVE
 		seats.append([s.off, s.bricks, f, sim.ward_mul(s.index), s.aim, s.catch_cd])
 	var balls: Array = []
 	for b: KeepSim.Ball in sim.balls:
-		balls.append([b.id, b.pos, b.vel, b.held_by, b.last, b.wait, b.pierce])
+		balls.append([b.id, b.pos, b.vel, b.held_by, b.last, b.wait, b.pierce, b.spin])
 	var orb: Array = [sim.orb_kind, sim.orb_pos, sim.orb_left]
 	return [seats, balls, orb]
 

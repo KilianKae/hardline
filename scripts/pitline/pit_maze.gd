@@ -23,6 +23,8 @@ const H := ROWS * CELL
 const WALL_H := 0.012
 ## Hole radius: a 16 mm hole under a 12.7 mm ball.
 const HOLE_R := 0.008
+## Brass bumper peg radius: 9.2 mm peg in an open cell.
+const BUMPER_R := 0.0046
 ## A checkpoint counts once the ball's centre is this close to its middle.
 ## Checkpoints sit in doorways (at most four cells wide) or on the middle
 ## line of three-cell corridors, so a ball going through always counts.
@@ -45,6 +47,7 @@ var walls := PackedByteArray()
 ## Hole centres (board metres), and per cell the hole index there (-1 none).
 var holes := PackedVector2Array()
 var hole_cell := PackedInt32Array()
+var bumpers := PackedVector2Array()
 var checkpoints := PackedVector2Array()
 var start := Vector2.ZERO
 var goal := Vector2.ZERO
@@ -117,6 +120,8 @@ func _parse(rows: Array) -> void:
 				"o":
 					hole_cell[r * COLS + c] = holes.size()
 					holes.append(at)
+				"b":
+					bumpers.append(at)
 				"S":
 					start = at
 					starts += 1
@@ -269,6 +274,9 @@ func _cell_costs() -> PackedFloat32Array:
 			for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
 				if is_wall(c + d.x, r + d.y):
 					k += 0.6
+			for bp in bumpers:
+				if p.distance_to(bp) < CELL * 1.1:
+					k += 12.0
 			cost[i] = k
 	# The goal cup is the destination, not a hole to avoid.
 	var g := cell_of(goal)

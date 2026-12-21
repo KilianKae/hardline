@@ -43,6 +43,12 @@ const RESPAWN_DELAY := 1.1
 const GHOST_TIME := 1.25
 ## Finished marbles coast to a stop.
 const FINISH_DRAG := 2.5
+## Short-cooldown hop (clears sweepers, skips gaps, counterplays bumps).
+const HOP_IMPULSE := 9.2
+const HOP_COOLDOWN := 1.1
+## Speed-pad boost strip acceleration and target speed cap.
+const BOOST_ACCEL := 28.0
+const BOOST_CAP := 19.5
 
 # Events of the last step (MarbleState.events).
 const EV_CHECKPOINT := 1
@@ -51,9 +57,12 @@ const EV_FALL := 4
 const EV_RESPAWN := 8
 const EV_LAND := 16
 const EV_SWEPT := 32
+const EV_HOP := 64
+const EV_BOOST := 128
 
-## Input buttons (MB_INPUT's third number): give up and respawn now.
+## Input buttons (MB_INPUT's third number): reset and hop.
 const BTN_RESET := 1
+const BTN_HOP := 2
 
 # Row / state flags.
 const F_FINISHED := 1
@@ -77,6 +86,10 @@ class MarbleState:
 	var frozen := false
 	var grounded := false
 	var slick := false
+	## Seconds until the next hop is allowed.
+	var hop_cd := 0.0
+	## Forward direction of a boost pad touched this step (zero: none).
+	var boost_dir := Vector3.ZERO
 	## Lateral lane for respawns (the start slot).
 	var slot := 0
 	## Last step's events (EV_*) and its hardest landing (m/s).
@@ -95,6 +108,7 @@ class MarbleState:
 		s.frozen = frozen
 		s.grounded = grounded
 		s.slick = slick
+		s.hop_cd = hop_cd
 		s.slot = slot
 		return s
 
@@ -130,6 +144,8 @@ static func place(st: MarbleState, course: MarbleCourse, pos: Vector3, slot: int
 	st.finished = false
 	st.grounded = false
 	st.slick = false
+	st.hop_cd = 0.0
+	st.boost_dir = Vector3.ZERO
 	st.slot = slot
 	st.events = 0
 
@@ -138,7 +154,9 @@ static func place(st: MarbleState, course: MarbleCourse, pos: Vector3, slot: int
 static func step(st: MarbleState, push: Vector2, dt: float, course: MarbleCourse, t: float, buttons := 0) -> void:
 	st.events = 0
 	st.impact = 0.0
+	st.boost_dir = Vector3.ZERO
 	st.ghost = maxf(0.0, st.ghost - dt)
+	st.hop_cd = maxf(0.0, st.hop_cd - dt)
 	if st.frozen:
 		st.vel = Vector3.ZERO
 		return
@@ -154,6 +172,11 @@ static func step(st: MarbleState, push: Vector2, dt: float, course: MarbleCourse
 		if st.fall >= RESPAWN_DELAY:
 			_respawn(st, course)
 		return
+	if buttons & BTN_HOP and st.grounded and st.hop_cd <= 0.0 and not st.finished:
+		st.vel.y = maxf(st.vel.y, HOP_IMPULSE)
+		st.grounded = false
+		st.hop_cd = HOP_COOLDOWN
+		st.events |= EV_HOP
 	if push.length_squared() > 1.0:
 		push = push.normalized()
 	if st.finished:
@@ -196,6 +219,13 @@ static func step(st: MarbleState, push: Vector2, dt: float, course: MarbleCourse
 	for _i in range(n):
 		st.pos += st.vel * sub
 		_collide_course(st, course, t)
+	if st.boost_dir != Vector3.ZERO and not st.finished:
+		var bdir := Vector3(st.boost_dir.x, 0.0, st.boost_dir.z).normalized()
+		if bdir.length_squared() > 0.5:
+			var along := st.vel.dot(bdir)
+			if along < BOOST_CAP:
+				st.vel += bdir * minf(BOOST_ACCEL * dt, BOOST_CAP - along)
+				st.events |= EV_BOOST
 	if not was_grounded and st.grounded and st.impact > 4.0:
 		st.events |= EV_LAND
 	_track(st, course)
@@ -247,6 +277,8 @@ static func _collide_course(st: MarbleState, course: MarbleCourse, t: float) -> 
 				st.grounded = true
 				if box.surface == MarbleCourse.SLICK:
 					st.slick = true
+				elif box.surface == MarbleCourse.BOOST:
+					st.boost_dir = box.basis.z
 			hit = true
 		if not hit:
 			break
@@ -286,6 +318,7 @@ static func _respawn(st: MarbleState, course: MarbleCourse) -> void:
 	st.fall = -1.0
 	st.ghost = GHOST_TIME
 	st.grounded = false
+	st.hop_cd = 0.0
 	st.events |= EV_RESPAWN
 
 ## Knocks two marbles apart (equal masses). Moves only `a` when `b_static`

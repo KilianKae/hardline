@@ -12,6 +12,7 @@ extends RefCounted
 
 const SOLID := 0
 const SLICK := 1
+const BOOST := 2
 ## Floor slab thickness under every walkable piece.
 const THICK := 0.8
 ## Path samples about this far apart.
@@ -28,6 +29,7 @@ const T_POST := 4
 const T_START := 5
 const T_FINISH := 6
 const T_BANK := 7
+const T_BOOST := 8
 
 ## Path sample marks.
 const M_GAP := 1
@@ -237,6 +239,10 @@ func ice(length: float, w := -1.0) -> void:
 	_mark = M_ICE
 	flat(length, w, SLICK, T_ICE)
 	_mark = 0
+
+## Speed-pad boost strip: kicks marbles forward along the course.
+func boost(length := 6.0, w := -1.0) -> void:
+	flat(length, w, BOOST, T_BOOST)
 
 ## A sloped piece: `drop` metres down over `length` (negative: uphill).
 func ramp(length: float, drop: float, w := -1.0) -> void:

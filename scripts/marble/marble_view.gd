@@ -155,6 +155,7 @@ func _tint_color(tint: int) -> Color:
 		MarbleCourse.T_START: return theme.start
 		MarbleCourse.T_FINISH: return theme.finish
 		MarbleCourse.T_BANK: return theme.bank
+		MarbleCourse.T_BOOST: return theme.gate
 	return theme.floor
 
 func _piece(b: MarbleCourse.Box) -> void:
@@ -174,10 +175,29 @@ func _piece(b: MarbleCourse.Box) -> void:
 		mi.material_override = _stripe_mat(key, col, Color(theme.gate))
 	elif b.tint == MarbleCourse.T_FINISH:
 		mi.material_override = _checker_mat(key, col)
+	elif b.tint == MarbleCourse.T_BOOST:
+		mi.material_override = _boost_mat(key, Color(theme.floor), Color(theme.gate))
 	else:
 		mi.material_override = _tile_mat(key, col)
 	mi.transform = Transform3D(b.basis, b.center)
 	add_child(mi)
+	# Contrasting edge-trim strips along both sides of walkable course slabs so
+	# drop-offs, narrow planks and edges pop cleanly against the sky/fog.
+	if b.tint != MarbleCourse.T_POST and b.tint != MarbleCourse.T_BANK and b.basis.y.y > 0.7 and b.half.x >= 0.6 and b.half.z >= 0.6:
+		var trim_w := 0.14
+		var trim_h := 0.05
+		var trim_mesh := BoxMesh.new()
+		trim_mesh.size = Vector3(trim_w, trim_h, b.half.z * 2.0)
+		var trim_col := Color(theme.start).lerp(Color(theme.gate), 0.35)
+		var trim_mat := _mat("edge_trim", trim_col, 0.55)
+		for side: float in [-1.0, 1.0]:
+			var trim := MeshInstance3D.new()
+			trim.mesh = trim_mesh
+			trim.material_override = trim_mat
+			trim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			var off := b.basis.x * (side * (b.half.x - trim_w * 0.5)) + b.basis.y * (b.half.y + trim_h * 0.35)
+			trim.transform = Transform3D(b.basis, b.center + off)
+			add_child(trim)
 	# Support columns under floor pieces, fading down into the haze.
 	if b.tint != MarbleCourse.T_POST and b.basis.y.y > 0.95 and b.half.x * b.half.z > 2.0:
 		var col_mi := MeshInstance3D.new()
@@ -269,6 +289,30 @@ func _stripe_mat(key: String, col: Color, band: Color) -> StandardMaterial3D:
 	m.roughness = 0.75
 	_mats[key] = m
 	return m
+
+func _boost_mat(key: String, base: Color, accent: Color) -> StandardMaterial3D:
+	if _mats.has(key):
+		return _mats[key]
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = _boost_texture(base.darkened(0.35), accent.lightened(0.15))
+	m.emission_enabled = true
+	m.emission = accent * 0.35
+	m.uv1_triplanar = true
+	m.uv1_scale = Vector3(0.5, 0.5, 0.5)
+	m.roughness = 0.45
+	_mats[key] = m
+	return m
+
+static func _boost_texture(base: Color, accent: Color) -> ImageTexture:
+	var n := 64
+	var img := Image.create(n, n, false, Image.FORMAT_RGB8)
+	for y in range(n):
+		for x in range(n):
+			var cx := absf(float(x) / float(n) - 0.5) * 2.0
+			var v := fmod(float(y) / float(n) * 2.0 + cx * 0.85, 1.0)
+			var chev := smoothstep(0.12, 0.2, v) * (1.0 - smoothstep(0.45, 0.53, v))
+			img.set_pixel(x, y, base.lerp(accent, chev))
+	return ImageTexture.create_from_image(img)
 
 ## Diagonal bands of the start colour and the theme's gate colour, with a
 ## soft edge between (it tiles: the bands run corner to corner).

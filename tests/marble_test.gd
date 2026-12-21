@@ -24,6 +24,7 @@ func _init() -> void:
 	_knocks()
 	_sweeper_and_ice()
 	_pusher_and_tilt()
+	_hop_and_boost()
 	_bot_pace()
 	_determinism()
 	_prediction()
@@ -62,7 +63,7 @@ func _courses() -> void:
 ## geometry: if it changes, bump CourseGen.VERSION (old clients would
 ## otherwise build a different course from the same id) and update it.
 const GOLDEN_SEED := 4242
-const GOLDEN_HASH := "766b49ca36e8"
+const GOLDEN_HASH := "62f18873590a"
 const HAZARD_PIECE := {"plank": "bridge", "hops": "bridge", "sweeper": "sweeper", "posts": "posts", "ice": "ice", "jump": "gap", "narrows": "funnel", "steps": "drop", "cut": "corner_cut", "leap": "corner_cut", "pusher": "pusher", "tilt": "tilt_deck"}
 
 func _generated() -> void:
@@ -541,3 +542,32 @@ func _race(c: MarbleCourse, skill: int, count: int, seed: int) -> Dictionary:
 	for st: P.MarbleState in states:
 		progress.append("%d/%d" % [st.idx, c.path.size()])
 	return {"finished": finished, "time": first if finished > 0 else -1.0, "last": last, "falls": falls, "knocks": knocks, "progress": progress}
+
+func _hop_and_boost() -> void:
+	print("[marble-test] hop and boost")
+	var c := MarbleCourse.new()
+	c.begin(Vector3(0, 10, 0), Vector3(0, 0, -1), 6.0, 6.0)
+	c.boost(10.0, 6.0)
+	c.flat(12.0, 6.0)
+	c.done()
+	var st := P.MarbleState.new()
+	P.place(st, c, c.grid(0), 0)
+	# Settle on ground first.
+	for i in range(15):
+		P.step(st, Vector2.ZERO, DT, c, i * DT)
+	_check(st.grounded, "marble grounded before hop")
+	# Hop lifts marble with EV_HOP and sets cooldown.
+	P.step(st, Vector2.ZERO, DT, c, 0.3, P.BTN_HOP)
+	_check((st.events & P.EV_HOP) != 0 and st.vel.y > 5.0 and st.hop_cd > 0.5, "BTN_HOP launches marble upward with cooldown")
+	# Immediate second hop does not re-trigger while airborne / on cooldown.
+	P.step(st, Vector2.ZERO, DT, c, 0.3 + DT, P.BTN_HOP)
+	_check((st.events & P.EV_HOP) == 0, "BTN_HOP cannot double-jump in midair")
+	# Speed-pad boost accelerates marble forward along -Z.
+	var sb := P.MarbleState.new()
+	P.place(sb, c, Vector3(0, 10.5, -8.0), 0)
+	var boosted := false
+	for i in range(30):
+		P.step(sb, Vector2.ZERO, DT, c, i * DT)
+		if (sb.events & P.EV_BOOST) != 0:
+			boosted = true
+	_check(boosted and sb.vel.z < -8.0, "speed-pad boost tile accelerates marble downhill/forward (vz %.2f)" % sb.vel.z)

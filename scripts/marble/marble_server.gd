@@ -306,7 +306,7 @@ func _on_input(from: int, seq: int, data: PackedFloat32Array) -> void:
 		var push := Vector2(data[k * 3], data[k * 3 + 1])
 		if not push.is_finite():
 			continue
-		rec.inputs[s] = [push.limit_length(1.0), int(data[k * 3 + 2]) & P.BTN_RESET]
+		rec.inputs[s] = [push.limit_length(1.0), int(data[k * 3 + 2]) & (P.BTN_RESET | P.BTN_HOP)]
 	# A client far ahead (or a forged seq): keep only the freshest few.
 	if rec.inputs.size() > 64:
 		_trim(rec, INPUT_KEEP)

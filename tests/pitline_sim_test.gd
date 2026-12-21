@@ -15,6 +15,7 @@ func _initialize() -> void:
 	_resistance()
 	_gearing()
 	_walls()
+	_bumpers_and_pace()
 	_holes()
 	_fall_and_respawn()
 	_checkpoints_and_finish()
@@ -350,3 +351,22 @@ func _bots() -> void:
 				check(done >= 3, "%s bots finished %s only %d/4 times" % [["easy", "normal", "hard"][skill], id, done])
 			if skill == 2 and done > 0:
 				check(avg < 120.0, "hard bots took %.1f s on %s" % [avg, id])
+
+func _bumpers_and_pace() -> void:
+	check(float(PitBot.PACE_MAX[0]) <= 1.55, "easy bot PACE_MAX softened (got %.2f)" % float(PitBot.PACE_MAX[0]))
+	var m := _room(false, {Vector2i(14, 11): "b"})
+	check(m.problems.is_empty() and m.bumpers.size() == 1, "bumper peg parses cleanly")
+	var s := PitSim.new(m)
+	s.practice()
+	s.step(PitSim.STEP)  # transition HOLD -> ROLL
+	var bp := m.bumpers[0]
+	s.pos = bp - Vector2(PitSim.BALL_R + PitMaze.BUMPER_R + 0.004, 0.0)
+	s.vel = Vector2(0.12, 0.0)
+	var hit := false
+	for i in range(40):
+		s.step(PitSim.STEP)
+		for e: Array in s.events:
+			if e[0] == "bumper":
+				hit = true
+		s.events.clear()
+	check(hit and s.vel.x < -0.05, "brass bumper peg bounces the steel ball elastically")

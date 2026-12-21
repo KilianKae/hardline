@@ -12,22 +12,51 @@ const WALL_EDGE := Color("#4a566c")
 const STONE := Color("#3a4252")
 const STONE_EDGE := Color("#596377")
 const SPARK := Color("#fff6d8")
-const ORB_COLORS := [Color("#3ae0d8"), Color("#5ee06a")]
+const ORB_COLORS := [Color("#3ae0d8"), Color("#5ee06a"), Color("#c06eff"), Color("#ffb838")]
 ## Sparks that burn hot (break through a brick), and a breached heart.
 const HOT := Color("#ff9a3c")
 const BREACH := Color("#ff4a4a")
 ## Seconds the wards flash when they start to shrink.
 const SHRINK_FLASH := 2.5
 
+const STONE_SHADER := """
+shader_type canvas_item;
+uniform float grain = 0.065;
+uniform float vignette = 0.24;
+varying vec2 local_p;
+float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float n(vec2 p) {
+	vec2 i = floor(p); vec2 f = fract(p);
+	vec2 u = f * f * (3.0 - 2.0 * f);
+	return mix(mix(h(i), h(i + vec2(1, 0)), u.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), u.x), u.y);
+}
+void vertex() { local_p = VERTEX; }
+void fragment() {
+	vec2 tile = floor(local_p / 100.0);
+	float tv = (h(tile) - 0.5) * 0.08;
+	vec2 tf = fract(local_p / 100.0);
+	float grout = smoothstep(0.0, 0.025, min(min(tf.x, 1.0 - tf.x), min(tf.y, 1.0 - tf.y)));
+	float g = n(local_p * 0.04) * 0.65 + n(local_p * 0.16) * 0.35;
+	vec2 uv = (local_p / 1000.0) - vec2(0.5);
+	float vig = 1.0 - clamp(dot(uv, uv) * 2.2, 0.0, 1.0) * vignette;
+	COLOR.rgb *= (1.0 + tv - grain + g * grain * 2.0) * mix(0.86, 1.0, grout) * vig;
+}
+"""
+
 var keep: Node
+var variant: int = KeepSim.Variant.CLASSIC
 ## seat rows [off, bricks, flags, ward_mul, aim, catch_cd]
 var seats: Array = []
-## ball rows [id, pos, vel, held_by, last, wait, pierce]
+## ball rows [id, pos, vel, held_by, last, wait, pierce, spin]
 var balls: Array = []
 ## [kind, pos, left]
 var orb: Array = [-1, Vector2.ZERO, 0.0]
 var round_time := 0.0
 var _t := 0.0
+var _floor_layer: Node2D
+var _glow_layer: Node2D
+var _floor_mat: ShaderMaterial
+var _glow_mat: CanvasItemMaterial
 ## Particles: [pos, vel, life, max_life, size, color, drag, kind]
 var _parts: Array = []
 ## Rings: [pos, radius, grow, life, max_life, color, width]
@@ -47,6 +76,22 @@ var _shattered := {}
 
 func _ready() -> void:
 	z_index = 0
+	_floor_mat = ShaderMaterial.new()
+	var sh := Shader.new()
+	sh.code = STONE_SHADER
+	_floor_mat.shader = sh
+	_floor_layer = Node2D.new()
+	_floor_layer.z_index = -1
+	_floor_layer.material = _floor_mat
+	_floor_layer.draw.connect(_draw_floor)
+	add_child(_floor_layer)
+	_glow_mat = CanvasItemMaterial.new()
+	_glow_mat.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	_glow_layer = Node2D.new()
+	_glow_layer.z_index = 2
+	_glow_layer.material = _glow_mat
+	_glow_layer.draw.connect(_draw_glow)
+	add_child(_glow_layer)
 
 func _process(delta: float) -> void:
 	_t += delta
@@ -84,6 +129,10 @@ func _process(delta: float) -> void:
 			_trails.erase(id)
 			_trail_t.erase(id)
 	queue_redraw()
+	if _floor_layer != null:
+		_floor_layer.queue_redraw()
+	if _glow_layer != null:
+		_glow_layer.queue_redraw()
 
 ## The seat's keep still stands (from the latest snapshot).
 ## Keeps playing this round, standing or fallen.
@@ -111,6 +160,9 @@ func alive(seat: int) -> bool:
 ## Bricks the spark in this row still breaks through.
 static func pierce_of(b: Array) -> int:
 	return int(b[6]) if b.size() > 6 else 0
+
+static func spin_of(b: Array) -> float:
+	return float(b[7]) if b.size() > 7 else 0.0
 
 ## A released spark still carrying its extra punch (more than every spark
 ## gets once they burn hot).
@@ -168,38 +220,113 @@ func wall_hit(pos: Vector2) -> void:
 
 # --- Drawing ----------------------------------------------------------------------------
 
+func _draw_floor() -> void:
+	var size := KeepSim.SIZE
+	_floor_layer.draw_rect(Rect2(0, 0, size, size), FLOOR)
+
 func _draw() -> void:
 	var size := KeepSim.SIZE
-	# Outer wall and floor.
-	draw_rect(Rect2(-26, -26, size + 52, size + 52), WALL)
+	# Outer wall frame (the textured stone floor itself draws on _floor_layer).
+	draw_rect(Rect2(-26, -26, size + 52, 26), WALL)
+	draw_rect(Rect2(-26, size, size + 52, 26), WALL)
+	draw_rect(Rect2(-26, 0, 26, size), WALL)
+	draw_rect(Rect2(size, 0, 26, size), WALL)
 	draw_rect(Rect2(-26, -26, size + 52, size + 52), WALL_EDGE, false, 3.0)
-	draw_rect(Rect2(0, 0, size, size), FLOOR)
 	for i in range(1, 10):
 		var x := size * i / 10.0
 		draw_line(Vector2(x, 0), Vector2(x, size), FLOOR_LINE, 2.0)
 		draw_line(Vector2(0, x), Vector2(size, x), FLOOR_LINE, 2.0)
 	draw_rect(Rect2(0, 0, size, size), Color(0, 0, 0, 0.5), false, 4.0)
 	_draw_center()
+	_draw_obstacles()
 	for i in range(KeepSim.SEATS):
 		_draw_keep(i)
 	_draw_orb()
 	_draw_balls()
-	for r: Array in _rings:
-		var a := float(r[3]) / float(r[4])
-		var c: Color = r[5]
-		draw_arc(r[0], r[1], 0.0, TAU, 40, Color(c, c.a * a), float(r[6]) * a + 1.0, true)
 	for p: Array in _parts:
+		if int(p[7]) != 1:
+			continue
 		var a := clampf(float(p[2]) / float(p[3]), 0.0, 1.0)
 		var c: Color = p[5]
 		var sz := float(p[4]) * (0.4 + 0.6 * a)
-		if int(p[7]) == 1:
-			var v: Vector2 = p[1]
-			var ang := v.angle() + float(p[2]) * 9.0
-			draw_set_transform(p[0], ang, Vector2.ONE)
-			draw_rect(Rect2(-sz * 0.5, -sz * 0.35, sz, sz * 0.7), Color(c, c.a * a))
-			draw_set_transform_matrix(Transform2D.IDENTITY)
-		else:
-			draw_circle(p[0], sz, Color(c, c.a * a))
+		var v: Vector2 = p[1]
+		var ang := v.angle() + float(p[2]) * 9.0
+		draw_set_transform(p[0], ang, Vector2.ONE)
+		draw_rect(Rect2(-sz * 0.5, -sz * 0.35, sz, sz * 0.7), Color(c, c.a * a))
+		draw_set_transform_matrix(Transform2D.IDENTITY)
+
+## Additive glow layer: spark halos, power-shot auras, orb glow, rings, and bright particles.
+func _draw_glow() -> void:
+	var g := _glow_layer
+	# Orb additive bloom.
+	var kind := int(orb[0])
+	if kind >= 0:
+		var op: Vector2 = orb[1]
+		var left := float(orb[2])
+		if not (left < 3.0 and fmod(_t, 0.3) < 0.12):
+			var oc: Color = ORB_COLORS[kind % ORB_COLORS.size()]
+			var pulse := 0.5 + 0.5 * sin(_t * 5.0)
+			g.draw_circle(op, KeepSim.ORB_R * (1.8 + 0.25 * pulse), Color(oc, 0.22 + 0.1 * pulse))
+			g.draw_circle(op, KeepSim.ORB_R * 1.15, Color(oc, 0.18))
+	# Spark additive glows and power-shot halos.
+	for b: Array in balls:
+		if float(b[5]) > 0.0:
+			continue
+		var p: Vector2 = b[1]
+		var last := int(b[4])
+		var col := color_of(last) if last >= 0 else SPARK
+		var pierce := pierce_of(b)
+		var power := power_shot(b)
+		var spin := absf(spin_of(b))
+		var R := KeepSim.BALL_R * SPARK_DRAW
+		g.draw_circle(p, R * 2.5, Color(col, 0.24))
+		if pierce > 0:
+			var fl := 0.5 + 0.5 * sin(_t * 31.0 + float(b[0]) * 1.7)
+			g.draw_circle(p, R * (2.8 + 0.5 * fl), Color(HOT, 0.25 + 0.14 * fl))
+		if power:
+			g.draw_circle(p, R * 3.1, Color(col.lightened(0.4), 0.28))
+			g.draw_arc(p, R * 2.05, _t * 14.0, _t * 14.0 + TAU * 0.75, 22, Color(col.lightened(0.55), 0.75), 3.5, true)
+		if spin > 0.15:
+			g.draw_circle(p, R * 2.6, Color(ORB_COLORS[2], 0.26))
+			g.draw_arc(p, R * 1.85, -_t * 12.0, -_t * 12.0 + TAU * 0.65, 20, Color(ORB_COLORS[2], 0.75), 2.5, true)
+	# Expanding rings (heart-shatter, release, ward hit, launch, orb).
+	for r: Array in _rings:
+		var a := clampf(float(r[3]) / float(r[4]), 0.0, 1.0)
+		var c: Color = r[5]
+		var w := float(r[6]) * a + 1.0
+		g.draw_arc(r[0], r[1], 0.0, TAU, 40, Color(c, c.a * a * 0.45), w * 2.4, true)
+		g.draw_arc(r[0], r[1], 0.0, TAU, 40, Color(c, c.a * a), w, true)
+	# Additive spark particles.
+	for p: Array in _parts:
+		if int(p[7]) != 0:
+			continue
+		var a := clampf(float(p[2]) / float(p[3]), 0.0, 1.0)
+		var c: Color = p[5]
+		var sz := float(p[4]) * (0.4 + 0.6 * a)
+		g.draw_circle(p[0], sz * 1.9, Color(c, c.a * a * 0.35))
+		g.draw_circle(p[0], sz, Color(c, c.a * a))
+
+func _draw_obstacles() -> void:
+	if variant == KeepSim.Variant.PILLAR:
+		var mid := Vector2(KeepSim.SIZE, KeepSim.SIZE) * 0.5
+		var r := KeepSim.PILLAR_R
+		draw_circle(mid + Vector2(4, 6), r + 3.0, Color(0, 0, 0, 0.38))
+		draw_circle(mid, r, STONE)
+		draw_circle(mid, r - 8.0, STONE.lightened(0.08))
+		draw_arc(mid, r, 0.0, TAU, 40, STONE_EDGE.lightened(0.18), 3.5, true)
+		draw_arc(mid, r - 14.0, 0.0, TAU, 32, Color(1.0, 0.85, 0.55, 0.25), 2.0, true)
+	elif variant == KeepSim.Variant.DEFLECTORS:
+		var rad := KeepSim.DEFLECTOR_R
+		for seg: Array in KeepSim.deflectors():
+			var a: Vector2 = seg[0]
+			var b: Vector2 = seg[1]
+			draw_line(a + Vector2(3, 4), b + Vector2(3, 4), Color(0, 0, 0, 0.35), rad * 2.1, true)
+			draw_line(a, b, STONE, rad * 2.0, true)
+			draw_circle(a, rad, STONE)
+			draw_circle(b, rad, STONE)
+			draw_line(a, b, STONE_EDGE.lightened(0.2), rad * 0.85, true)
+			draw_circle(a, rad * 0.45, STONE_EDGE.lightened(0.25))
+			draw_circle(b, rad * 0.45, STONE_EDGE.lightened(0.25))
 
 ## The middle: a compass rose cut in the floor, brightening as the round
 ## speeds up.
@@ -330,6 +457,8 @@ func _draw_ward(i: int, row: Array, col: Color) -> void:
 		draw_circle(p, 4.5, Color.WHITE if ready else Color(1, 1, 1, 0.25))
 	if flags & KeepServer.S_WIDE != 0:
 		_sector_outline(c, r0 - 5.0, r1 + 5.0, a - half - 0.02, a + half + 0.02, Color(ORB_COLORS[0], 0.5 + 0.4 * sin(_t * 10.0)), 2.0)
+	if flags & KeepServer.S_CURVE != 0:
+		_sector_outline(c, r0 - 3.0, r1 + 3.0, a - half - 0.015, a + half + 0.015, Color(ORB_COLORS[2], 0.55 + 0.35 * sin(_t * 12.0)), 2.5)
 	if round_time >= KeepSim.SHRINK_AT:
 		# Shrinking wards: a faint ghost of the full ward shows how much is
 		# gone, and the ward itself flashes as the shrink starts.
@@ -389,10 +518,22 @@ func _draw_orb() -> void:
 			var tip := p + side * 13.0 * e
 			draw_line(tip, tip - side * 6.0 * e + up * 6.0, Color.WHITE, 3.0)
 			draw_line(tip, tip - side * 6.0 * e - up * 6.0, Color.WHITE, 3.0)
-	else:
+	elif kind == KeepSim.Power.MEND:
 		# A brick with a plus.
 		draw_line(p - side * 10.0, p + side * 10.0, Color.WHITE, 4.0)
 		draw_line(p - up * 10.0, p + up * 10.0, Color.WHITE, 4.0)
+	elif kind == KeepSim.Power.CURVE:
+		# A curved spin arc with an arrowhead.
+		draw_arc(p, 9.5, -0.4, PI * 1.15, 16, Color.WHITE, 3.0, true)
+		var tip := p + Vector2.from_angle(PI * 1.15) * 9.5
+		draw_circle(tip, 3.0, Color.WHITE)
+	else:
+		# Split: two diverging spark dots from a stem.
+		draw_line(p - up * 9.0, p - up * 1.0, Color.WHITE, 3.0)
+		draw_line(p - up * 1.0, p + up * 8.0 - side * 8.0, Color.WHITE, 3.0)
+		draw_line(p - up * 1.0, p + up * 8.0 + side * 8.0, Color.WHITE, 3.0)
+		draw_circle(p + up * 8.0 - side * 8.0, 3.0, Color.WHITE)
+		draw_circle(p + up * 8.0 + side * 8.0, 3.0, Color.WHITE)
 
 func _draw_balls() -> void:
 	for b: Array in balls:

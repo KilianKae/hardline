@@ -420,11 +420,15 @@ func _events(id: int, s: PitSim, lv: PitLocal) -> void:
 				if lv != null:
 					Audio.flat("pit_check", -4.0, 0.0, 1.0 + 0.06 * int(e[1]))
 					lv.cp_flash = 1.0
+					if lv.view != null and int(e[1]) < s.maze.checkpoints.size():
+						lv.view.celebrate(s.maze.checkpoints[int(e[1])], PitBoardView.NEXT_COL, false)
 			"finish":
 				if racing:
 					_send(id, [Proto.M_FINISH, float(e[1])])
 				if lv != null:
 					Audio.flat("pit_goal", -2.0)
+					if lv.view != null:
+						lv.view.celebrate(s.maze.goal, PitBoardView.ME_COL, true)
 			"sink":
 				if lv != null:
 					Audio.flat("pit_drop", -3.0, 0.05)
@@ -446,6 +450,12 @@ func _events(id: int, s: PitSim, lv: PitLocal) -> void:
 			"land":
 				if lv != null:
 					Audio.flat("pit_clack", -18.0, 0.2, 1.4)
+			"bumper":
+				if lv != null:
+					var v := float(e[1])
+					Audio.flat("pit_rim", clampf(-14.0 + 35.0 * v, -14.0, -2.0), 0.08, clampf(1.2 + v * 1.5, 1.2, 1.6))
+					if lv.view != null and e.size() > 2:
+						lv.view.celebrate(e[2], PitBoardView.ME_COL, false)
 	s.events.clear()
 
 ## Host: bot sims follow the roster (a bot that joined gets a board).

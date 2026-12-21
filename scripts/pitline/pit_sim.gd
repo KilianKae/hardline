@@ -45,6 +45,8 @@ const C_RR := 0.0042
 static var AIR := 1.8
 const WALL_E := 0.42
 const WALL_SLIDE := 0.9
+const BUMPER_E := 0.92
+const BUMPER_KICK := 0.022
 const RIM_E := 0.22
 const CAPTURE_DROP := 0.55 * BALL_R
 const SINK_TIME := 0.32
@@ -307,6 +309,7 @@ func _roll(dt: float) -> void:
 		events.append(["sink", hole])
 		return
 	_walls()
+	_bumpers()
 	if cp < maze.checkpoints.size() and pos.distance_to(maze.checkpoints[cp]) < PitMaze.CP_R:
 		cp += 1
 		events.append(["cp", cp - 1, clock])
@@ -342,6 +345,24 @@ func _walls() -> void:
 				events.append(["wall", -vn])
 				tangent *= WALL_SLIDE
 			vel = tangent - push * vn * WALL_E
+
+## Brass bumper pegs: lively elastic bounce with a crisp kick.
+func _bumpers() -> void:
+	var min_d := BALL_R + PitMaze.BUMPER_R
+	for bp in maze.bumpers:
+		var delta := pos - bp
+		var dist := delta.length()
+		if dist >= min_d:
+			continue
+		var n := delta / dist if dist > 1e-7 else Vector2.RIGHT
+		pos = bp + n * min_d
+		var vn := vel.dot(n)
+		if vn < 0.0:
+			var tangent := vel - n * vn
+			var out_n := minf(0.28, -vn * BUMPER_E + BUMPER_KICK)
+			vel = tangent + n * out_n
+			if vn < -0.015:
+				events.append(["bumper", -vn, bp])
 
 ## A rival passed a checkpoint: the table shakes and the ball gets a small
 ## kick. Fair: the kick never points at a hole within JOLT_CLEAR, and never

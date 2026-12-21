@@ -71,8 +71,8 @@ const AIM_SPEED := 2.4
 const CATCH_GRACE := 0.15
 # Power-ups: an orb drifts near the middle; the last ward to touch the spark
 # that flies through it gets the power.
-enum Power { WIDE, MEND }
-const POWER_NAMES := ["WIDE WARD", "MEND"]
+enum Power { WIDE, MEND, CURVE, SPLIT }
+const POWER_NAMES := ["WIDE WARD", "MEND", "CURVE SHOT", "SPLIT SPARK"]
 const POWER_FIRST := 14.0
 const POWER_EVERY := 16.0
 const POWER_LIFE := 11.0
@@ -80,6 +80,15 @@ const ORB_R := 24.0
 const WIDE_TIME := 10.0
 const WIDE_MUL := 1.55
 const MEND_BRICKS := 4
+const CURVE_TIME := 10.0
+const MAX_BALLS := 8
+# Courtyard variants: Classic (open), Center Bumper Pillar, Angled Deflectors.
+enum Variant { CLASSIC, PILLAR, DEFLECTORS }
+const VARIANT_NAMES := ["CLASSIC", "PILLAR", "DEFLECTORS"]
+const PILLAR_R := 52.0
+const DEFLECTOR_DIST := 215.0
+const DEFLECTOR_HALF := 44.0
+const DEFLECTOR_R := 11.0
 
 enum Ev { WALL, WARD, BRICK, HEART, CATCH, RELEASE, LAUNCH, POWER, ORB, MULTI, CRUMBLE, SEALED, SPEED, HOT, SHRINK }
 
@@ -108,6 +117,7 @@ class Seat:
 	var remote := false
 	var bricks := 0
 	var wide := 0.0
+	var curve := 0.0
 	var catch_cd := 0.0
 	var aim := 0.0
 	var vel := 0.0
@@ -133,6 +143,8 @@ class Ball:
 	## Bricks it may still break through without bouncing (a released
 	## power shot, or any spark once they burn hot), until a ward hits it.
 	var pierce := 0
+	## Curve-shot angular velocity (rad/s); bends velocity in flight.
+	var spin := 0.0
 	## The ward it last bounced off the front of, and when (a late catch).
 	var bounce_by := -1
 	var bounce_t := -10.0
@@ -154,6 +166,7 @@ var balls: Array[Ball] = []
 var time := 0.0
 var running := false
 var powerups := true
+var variant: int = Variant.CLASSIC
 var rng := RandomNumberGenerator.new()
 ## [kind, seat, arg, pos] since the last drain.
 var events: Array = []
@@ -289,6 +302,24 @@ static func in_sector(c: Vector2, r0: float, r1: float, a0: float, a1: float, p:
 	var r := d.length()
 	return r >= r0 and r <= r1 and fposmod(d.angle() - a0, TAU) <= a1 - a0
 
+## Four symmetrically angled stone deflectors for Variant.DEFLECTORS: [[p0, p1], ...].
+static func deflectors() -> Array:
+	var mid := Vector2(SIZE, SIZE) * 0.5
+	var out: Array = []
+	for k in range(4):
+		var a := k * PI * 0.5
+		var c := mid + Vector2.from_angle(a) * DEFLECTOR_DIST
+		var dir := Vector2.from_angle(a + PI * 0.25)
+		out.append([c - dir * DEFLECTOR_HALF, c + dir * DEFLECTOR_HALF])
+	return out
+
+static func seg_closest(a: Vector2, b: Vector2, p: Vector2) -> Vector2:
+	var ab := b - a
+	var l2 := ab.length_squared()
+	if l2 < 0.0001:
+		return a
+	return a + ab * clampf((p - a).dot(ab) / l2, 0.0, 1.0)
+
 # --- Round ------------------------------------------------------------------------
 
 ## The opening sparks go one to each keep, this seat's first (-1: any
@@ -335,6 +366,7 @@ func start_round(active: Array) -> void:
 		s.move = 0.0
 		s.hold = false
 		s.wide = 0.0
+		s.curve = 0.0
 		s.catch_cd = 0.0
 		s.aim = 0.0
 		s.vel = 0.0
@@ -351,7 +383,12 @@ func _spawn_ball(wait: float) -> Ball:
 	var b := Ball.new()
 	b.id = _next_ball
 	_next_ball += 1
-	b.pos = Vector2(SIZE, SIZE) * 0.5
+	var mid := Vector2(SIZE, SIZE) * 0.5
+	if variant == Variant.PILLAR:
+		var a := (b.id - 1) * PI * 0.5 + PI * 0.25
+		b.pos = mid + Vector2.from_angle(a) * (PILLAR_R + BALL_R + 22.0)
+	else:
+		b.pos = mid
 	b.wait = wait
 	balls.append(b)
 	return b
@@ -372,10 +409,15 @@ func _launch(b: Ball) -> void:
 		t = targets[rng.randi() % targets.size()]
 	_launches += 1
 	if t >= 0:
+		if variant == Variant.PILLAR:
+			var mid := Vector2(SIZE, SIZE) * 0.5
+			var to_h := (heart_pos(t) - mid).normalized()
+			b.pos = mid + to_h * (PILLAR_R + BALL_R + 22.0)
 		aim = (heart_pos(t) - b.pos).normalized()
 	aim = aim.rotated(rng.randf_range(-0.12, 0.12) if opening else rng.randf_range(-0.42, 0.42))
 	b.vel = aim * speed()
 	b.last = -1
+	b.spin = 0.0
 	b.pierce = 1 if hot() else 0
 	_event(Ev.LAUNCH, -1, b.id, b.pos)
 
@@ -396,6 +438,7 @@ func step(dt: float) -> void:
 	time += dt
 	for s: Seat in seats:
 		s.wide = maxf(0.0, s.wide - dt)
+		s.curve = maxf(0.0, s.curve - dt)
 		s.catch_cd = maxf(0.0, s.catch_cd - dt)
 	_pace(dt)
 	_power_tick(dt)
@@ -416,6 +459,9 @@ func step(dt: float) -> void:
 			_pend_tick(b)
 			if b.pend or b.dead:
 				continue
+		if absf(b.spin) > 0.01:
+			b.vel = b.vel.rotated(b.spin * dt)
+			b.spin *= maxf(0.0, 1.0 - 0.55 * dt)
 		b.vel = b.vel.normalized() * maxf(sp, b.vel.length() * 0.995)
 		var dist := b.vel.length() * dt
 		var steps := maxi(1, ceili(dist / 4.0))
@@ -558,6 +604,7 @@ static func _bits(x: int) -> int:
 
 func _collide(b: Ball) -> void:
 	_walls(b)
+	_obstacles(b)
 	for s: Seat in seats:
 		if b.dead or b.held_by >= 0 or b.pend:
 			return
@@ -584,7 +631,7 @@ func _collide(b: Ball) -> void:
 			b.dead = true
 			return
 	if powerups and orb_kind >= 0 and b.last >= 0 and seats[b.last].alive and b.pos.distance_to(orb_pos) < ORB_R + BALL_R:
-		_grant(b.last, orb_kind)
+		_grant(b.last, orb_kind, b)
 
 ## A remote player's ward: note where a spark reaches its front, and hold
 ## a spark that got past it at that point (returns true when it waits).
@@ -649,8 +696,37 @@ func _walls(b: Ball) -> void:
 		b.vel.y = -absf(b.vel.y)
 		hit = true
 	if hit:
+		b.spin = 0.0
 		_unflatten(b)
 		_event(Ev.WALL, -1, b.id, b.pos)
+
+func _obstacles(b: Ball) -> void:
+	if variant == Variant.PILLAR:
+		var mid := Vector2(SIZE, SIZE) * 0.5
+		var d := b.pos - mid
+		var dist := d.length()
+		var min_d := PILLAR_R + BALL_R
+		if dist < min_d:
+			var n := d / dist if dist > 0.0001 else -b.vel.normalized()
+			b.pos = mid + n * (min_d + 0.25)
+			if b.vel.dot(n) < 0.0:
+				var max_sp := BASE_SPEED * MAX_SPEED_MUL * RELEASE_BOOST
+				b.vel = b.vel.bounce(n).normalized() * minf(max_sp, maxf(speed(), b.vel.length() * 1.04))
+				b.spin = 0.0
+				_event(Ev.WALL, -1, b.id, b.pos)
+	elif variant == Variant.DEFLECTORS:
+		var min_d := DEFLECTOR_R + BALL_R
+		for seg: Array in deflectors():
+			var q := seg_closest(seg[0], seg[1], b.pos)
+			var d := b.pos - q
+			var dist := d.length()
+			if dist < min_d:
+				var n := d / dist if dist > 0.0001 else -b.vel.normalized()
+				b.pos = q + n * (min_d + 0.25)
+				if b.vel.dot(n) < 0.0:
+					b.vel = b.vel.bounce(n)
+					b.spin = 0.0
+					_event(Ev.WALL, -1, b.id, b.pos)
 
 ## Never let a spark run (nearly) parallel to a wall: it would rattle along
 ## the open side walls without ever coming near a keep.
@@ -713,14 +789,23 @@ func _ward(b: Ball, i: int) -> bool:
 			_event(Ev.CATCH, i, b.id, b.pos)
 			return true
 		b.vel = out * sp
+		b.spin = _curve_spin(s, k)
 		b.bounce_by = i
 		b.bounce_t = time
 	else:
 		b.vel = b.vel.bounce(n)
+		b.spin = 0.0
 		b.last = i
 	b.pierce = 1 if hot() else 0
 	_event(Ev.WARD, i, b.id, b.pos)
 	return true
+
+func _curve_spin(s: Seat, k: float) -> float:
+	if s.curve <= 0.0:
+		return 0.0
+	if absf(s.vel) > 0.35:
+		return clampf(s.vel * 0.45, -2.0, 2.0)
+	return (1.45 if k >= 0.0 else -1.45)
 
 func _holding(i: int) -> bool:
 	for b: Ball in balls:
@@ -743,6 +828,7 @@ func _hold_tick(b: Ball, dt: float) -> void:
 	if not s.alive or not s.hold or b.hold_t >= HOLD_MAX:
 		var out := Vector2.from_angle(a).rotated(s.aim)
 		b.vel = out * speed() * RELEASE_BOOST
+		b.spin = (1.6 if s.aim >= 0.0 else -1.6) if s.curve > 0.0 else 0.0
 		b.last = s.index
 		b.held_by = -1
 		b.pierce = 2 if hot() else 1
@@ -757,6 +843,7 @@ func _sealed(b: Ball, i: int) -> void:
 	var n := _contact(b, q)
 	if n != Vector2.ZERO:
 		b.vel = b.vel.bounce(n)
+		b.spin = 0.0
 		_event(Ev.WALL, i, b.id, b.pos)
 
 func _bricks(b: Ball, i: int) -> void:
@@ -785,6 +872,7 @@ func _bricks(b: Ball, i: int) -> void:
 		var n := _contact(b, best_q)
 		if n != Vector2.ZERO:
 			b.vel = b.vel.bounce(n)
+			b.spin = 0.0
 	s.bricks &= ~(1 << best_bit)
 	if b.last >= 0 and b.last != i:
 		seats[b.last].smashed += 1
@@ -801,6 +889,7 @@ func _knock_out(i: int, by: int) -> void:
 	s.out_by = by
 	s.bricks = 0
 	s.wide = 0.0
+	s.curve = 0.0
 	if by >= 0 and by != i:
 		seats[by].kos += 1
 	_event(Ev.HEART, i, by, heart_pos(i))
@@ -831,11 +920,13 @@ func _power_tick(dt: float) -> void:
 		_power_in = POWER_EVERY
 		orb_kind = rng.randi() % Power.size()
 		var mid := Vector2(SIZE, SIZE) * 0.5
-		orb_pos = mid + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(40.0, 190.0)
+		var r_lo := PILLAR_R + ORB_R + 26.0 if variant == Variant.PILLAR else 40.0
+		var r_hi := 145.0 if variant == Variant.DEFLECTORS else 190.0
+		orb_pos = mid + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(r_lo, r_hi)
 		orb_left = POWER_LIFE
 		_event(Ev.ORB, -1, orb_kind, orb_pos)
 
-func _grant(i: int, kind: int) -> void:
+func _grant(i: int, kind: int, trigger_ball: Ball = null) -> void:
 	var s := seats[i]
 	orb_kind = -1
 	match kind:
@@ -849,6 +940,33 @@ func _grant(i: int, kind: int) -> void:
 				if s.bricks & (1 << bit) == 0:
 					s.bricks |= 1 << bit
 					mended += 1
+		Power.CURVE:
+			s.curve = CURVE_TIME
+		Power.SPLIT:
+			var src := trigger_ball
+			if src == null or src.dead or src.wait > 0.0 or src.held_by >= 0:
+				for b: Ball in balls:
+					if not b.dead and b.wait <= 0.0 and b.held_by < 0:
+						src = b
+						if b.last == i:
+							break
+			if balls.size() < MAX_BALLS:
+				var nb := Ball.new()
+				nb.id = _next_ball
+				_next_ball += 1
+				nb.last = i
+				if src != null:
+					var base_v := src.vel if src.vel.length_squared() > 1.0 else (Vector2(SIZE, SIZE) * 0.5 - heart_pos(i)).normalized() * speed()
+					src.vel = base_v.rotated(-0.24)
+					nb.pos = src.pos
+					nb.vel = base_v.rotated(0.24)
+					nb.pierce = src.pierce
+					nb.spin = -src.spin
+				else:
+					nb.pos = orb_pos if orb_pos != Vector2.ZERO else Vector2(SIZE, SIZE) * 0.5
+					nb.vel = (Vector2(SIZE, SIZE) * 0.5 - heart_pos(i)).normalized().rotated(0.24) * speed()
+					nb.pierce = 1 if hot() else 0
+				balls.append(nb)
 	_event(Ev.POWER, i, kind, orb_pos)
 
 # --- Bots and prediction -----------------------------------------------------------------

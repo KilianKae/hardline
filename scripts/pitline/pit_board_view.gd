@@ -38,6 +38,10 @@ var _knob_roll: Node3D
 var _knob_pitch: Node3D
 var _hold_ring: MeshInstance3D
 var _next_ring: MeshInstance3D
+var _ball_ao: MeshInstance3D
+var _ball_ao_mat: StandardMaterial3D
+## Active celebratory board bursts: {node, rings, sparks, t, life}.
+var _bursts: Array = []
 var _ghosts := {}  # id -> MeshInstance3D
 ## Size of the rivals' name tags (pitline.gd grows them on split screen).
 var tag_scale := 1.0
@@ -58,6 +62,7 @@ func build(m: PitMaze, ball_color: Color) -> void:
 	for c in get_children():
 		c.queue_free()
 	_ghosts.clear()
+	_bursts.clear()
 	_build_box()
 	board = Node3D.new()
 	board.name = "Board"
@@ -68,7 +73,9 @@ func build(m: PitMaze, ball_color: Color) -> void:
 	walls.material_override = _wood(_theme() + "_wall")
 	board.add_child(walls)
 	_build_holes()
+	_build_bumpers()
 	_build_marks()
+	_build_ball_ao()
 	ball = MeshInstance3D.new()
 	var sphere := SphereMesh.new()
 	sphere.radius = PitSim.BALL_R
@@ -349,6 +356,115 @@ func _build_holes() -> void:
 	cup.material_override = cmat
 	board.add_child(cup)
 
+func _build_bumpers() -> void:
+	if maze.bumpers.is_empty():
+		return
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = PitMaze.BUMPER_R * 0.88
+	cyl.bottom_radius = PitMaze.BUMPER_R
+	cyl.height = 0.0085
+	cyl.radial_segments = 24
+	var collar := TorusMesh.new()
+	collar.inner_radius = PitMaze.BUMPER_R * 0.85
+	collar.outer_radius = PitMaze.BUMPER_R * 1.15
+	collar.rings = 24
+	collar.ring_segments = 8
+	var cmat := StandardMaterial3D.new()
+	cmat.albedo_color = Color("#1e1814")
+	cmat.roughness = 0.65
+	for bp in maze.bumpers:
+		var peg := MeshInstance3D.new()
+		peg.mesh = cyl
+		peg.position = Vector3(bp.x, 0.00425, bp.y)
+		peg.material_override = _brass()
+		board.add_child(peg)
+		var ring := MeshInstance3D.new()
+		ring.mesh = collar
+		ring.scale = Vector3(1.0, 0.35, 1.0)
+		ring.position = Vector3(bp.x, 0.0008, bp.y)
+		ring.material_override = cmat
+		board.add_child(ring)
+
+func _build_ball_ao() -> void:
+	_ball_ao_mat = StandardMaterial3D.new()
+	_ball_ao_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_ball_ao_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_ball_ao_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	var g := Gradient.new()
+	g.set_color(0, Color(0.02, 0.01, 0.0, 0.58))
+	g.add_point(0.55, Color(0.02, 0.01, 0.0, 0.32))
+	g.set_color(1, Color(0.02, 0.01, 0.0, 0.0))
+	var gt := GradientTexture2D.new()
+	gt.gradient = g
+	gt.fill = GradientTexture2D.FILL_RADIAL
+	gt.fill_from = Vector2(0.5, 0.5)
+	gt.fill_to = Vector2(1.0, 0.5)
+	gt.width = 64
+	gt.height = 64
+	_ball_ao_mat.albedo_texture = gt
+	_ball_ao = MeshInstance3D.new()
+	var quad := PlaneMesh.new()
+	var sz := PitSim.BALL_R * 2.55
+	quad.size = Vector2(sz, sz)
+	_ball_ao.mesh = quad
+	_ball_ao.material_override = _ball_ao_mat
+	_ball_ao.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	board.add_child(_ball_ao)
+
+## Celebratory ring and spark burst on the board (checkpoint, goal cup, or bumper).
+func celebrate(at: Vector2, col: Color, big := false) -> void:
+	if board == null:
+		return
+	var root := Node3D.new()
+	root.position = Vector3(at.x, 0.0012, at.y)
+	board.add_child(root)
+	var rings: Array = []
+	var ring_count := 2 if big else 1
+	for k in range(ring_count):
+		var mi := MeshInstance3D.new()
+		var tor := TorusMesh.new()
+		tor.inner_radius = 0.0085
+		tor.outer_radius = 0.011
+		tor.rings = 32
+		tor.ring_segments = 6
+		mi.mesh = tor
+		var rm := StandardMaterial3D.new()
+		rm.albedo_color = col
+		rm.emission_enabled = true
+		rm.emission = col
+		rm.emission_energy_multiplier = 2.6 if big else 2.0
+		rm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		rm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mi.material_override = rm
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.scale = Vector3(0.6, 0.25, 0.6)
+		root.add_child(mi)
+		rings.append([mi, rm, float(k) * 0.14])
+	var sparks: Array = []
+	var n := 18 if big else 10
+	var smesh := BoxMesh.new()
+	var ssz := 0.0022 if big else 0.0017
+	smesh.size = Vector3(ssz, ssz, ssz)
+	for i in range(n):
+		var sp := MeshInstance3D.new()
+		sp.mesh = smesh
+		var sm := StandardMaterial3D.new()
+		var sc := col.lightened(0.35) if i % 2 == 0 else CREAM
+		sm.albedo_color = sc
+		sm.emission_enabled = true
+		sm.emission = sc
+		sm.emission_energy_multiplier = 2.4
+		sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		sp.material_override = sm
+		sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(sp)
+		var a := TAU * float(i) / float(n) + _rng.randf_range(-0.18, 0.18)
+		var spd := _rng.randf_range(0.055, 0.115) * (1.35 if big else 1.0)
+		var vy := _rng.randf_range(0.05, 0.11) * (1.3 if big else 1.0)
+		sparks.append([sp, sm, Vector3(cos(a) * spd, vy, sin(a) * spd)])
+	_bursts.append({"node": root, "rings": rings, "sparks": sparks, "t": 0.0, "life": 0.85 if big else 0.55, "big": big})
+
 ## Checkpoint numbers (on their enamel badges, painted in the ink) and the
 ## start mark.
 func _build_marks() -> void:
@@ -394,6 +510,13 @@ func sync(sim: PitSim, delta: float, rivals: Array) -> void:
 		var away := sim.state == PitSim.State.AWAY
 		ball.visible = not away
 		ball.position = Vector3(sim.pos.x, sim.y, sim.pos.y)
+		if _ball_ao != null:
+			var ao_a := clampf(1.0 - sim.rim_depth * 0.85, 0.0, 1.0)
+			_ball_ao.visible = not away and sim.state != PitSim.State.SINK and sim.state != PitSim.State.DONE and ao_a > 0.05
+			_ball_ao.position = Vector3(sim.pos.x, 0.00035, sim.pos.y)
+			var s_ao := 1.0 - sim.rim_depth * 0.25
+			_ball_ao.scale = Vector3(s_ao, 1.0, s_ao)
+			_ball_ao_mat.albedo_color = Color(1, 1, 1, ao_a)
 		var v := Vector3(sim.vel.x, 0.0, sim.vel.y)
 		if v.length() > 1e-5:
 			var axis := Vector3(v.z, 0.0, -v.x).normalized()
@@ -437,6 +560,46 @@ func sync(sim: PitSim, delta: float, rivals: Array) -> void:
 			(_ghosts[id] as Node).queue_free()
 			_ghosts.erase(id)
 	_spread_tags()
+	_tick_bursts(delta)
+
+func _tick_bursts(delta: float) -> void:
+	if _bursts.is_empty():
+		return
+	var alive: Array = []
+	for b: Dictionary in _bursts:
+		b.t = float(b.t) + delta
+		var life := float(b.life)
+		if float(b.t) >= life:
+			(b.node as Node).queue_free()
+			continue
+		var t := float(b.t)
+		var big := bool(b.big)
+		for r: Array in b.rings:
+			var mi: MeshInstance3D = r[0]
+			var rm: StandardMaterial3D = r[1]
+			var delay := float(r[2])
+			var rt := t - delay
+			mi.visible = rt >= 0.0
+			if rt >= 0.0:
+				var u := clampf(rt / maxf(0.1, life - delay), 0.0, 1.0)
+				var sc := lerpf(0.65, 3.6 if big else 2.5, 1.0 - pow(1.0 - u, 2.0))
+				mi.scale = Vector3(sc, 0.22 * (1.0 - u * 0.7), sc)
+				rm.albedo_color.a = (1.0 - u) * 0.9
+		for sp: Array in b.sparks:
+			var mi: MeshInstance3D = sp[0]
+			var sm: StandardMaterial3D = sp[1]
+			var v: Vector3 = sp[2]
+			v.y -= 0.28 * delta
+			sp[2] = v
+			mi.position += v * delta
+			mi.position.y = maxf(0.0008, mi.position.y)
+			mi.rotation += Vector3(6.0, 9.0, 4.0) * delta
+			var u := clampf(t / life, 0.0, 1.0)
+			var sc := maxf(0.05, 1.0 - u)
+			mi.scale = Vector3(sc, sc, sc)
+			sm.albedo_color.a = 1.0 - u
+		alive.append(b)
+	_bursts = alive
 
 const TAG_UP := PitSim.BALL_R * 2.6
 const TAG_BACK := PitSim.BALL_R * 0.6

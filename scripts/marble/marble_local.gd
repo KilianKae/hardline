@@ -77,6 +77,20 @@ func reset_held() -> bool:
 		return _keys_down(RaceLocal.KEYS_A.reset) or _keys_down(RaceLocal.KEYS_B.reset)
 	return _keys_down((RaceLocal.KEYS_A if device == "keys_a" else RaceLocal.KEYS_B).reset)
 
+## Short-cooldown hop (Space / Right Shift / pad A): held.
+func hop_held() -> bool:
+	var p := pad()
+	if p >= 0:
+		return Input.is_joy_button_pressed(p, JOY_BUTTON_A)
+	if device == "":
+		for jp: int in Input.get_connected_joypads():
+			if Input.is_joy_button_pressed(jp, JOY_BUTTON_A):
+				return true
+		return Input.is_physical_key_pressed(KEY_SPACE)
+	if device == "keys_a":
+		return Input.is_physical_key_pressed(KEY_SPACE)
+	return Input.is_physical_key_pressed(KEY_SLASH) or Input.is_physical_key_pressed(KEY_ENTER)
+
 func pressed(btn: String, now: bool) -> bool:
 	var was := bool(_held.get(btn, false))
 	_held[btn] = now
@@ -90,12 +104,12 @@ static func _keys_down(keys: Array) -> bool:
 
 static func device_help(dev: String) -> String:
 	if dev.begins_with("pad:"):
-		return "stick or d-pad roll · Y respawn"
+		return "stick or d-pad roll · A hop · Y respawn"
 	if dev == "keys_a":
-		return "W A S D roll · R respawn"
+		return "W A S D roll · SPACE hop · R respawn"
 	if dev == "keys_b":
-		return "arrows roll · , respawn"
-	return "WASD / arrows / stick roll · R respawn"
+		return "arrows roll · / hop · , respawn"
+	return "WASD / arrows / stick roll · SPACE / A hop · R respawn"
 
 func big(text: String, col: Color, t: float, life := 1.6, scale := 1.0) -> void:
 	bigs.append([text, col, t, life, scale])
