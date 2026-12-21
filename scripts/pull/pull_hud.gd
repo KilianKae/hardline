@@ -170,14 +170,11 @@ class Canvas extends Control:
 				tag = "NEXT"
 			if tag != "":
 				_text(Vector2(x + w - 58 * k, ty - 1 * k), tag, 12 * k, UiTheme.ACCENT_2 if dist == 1 or bool(row[5]) else UiTheme.MUTED, null, HORIZONTAL_ALIGNMENT_RIGHT, -1)
-			# Topples so far: a red ✕ each (fewest wins), a dash for none.
-			var tops := int(row[6])
-			if tops == 0:
-				_text(Vector2(x + w - 14 * k, ty), "–", 16 * k, UiTheme.MUTED, null, HORIZONTAL_ALIGNMENT_RIGHT, -1)
-			elif tops <= 3:
-				_text(Vector2(x + w - 14 * k, ty), "✕".repeat(tops), 15 * k, UiTheme.ACCENT, null, HORIZONTAL_ALIGNMENT_RIGHT, -1)
-			else:
-				_text(Vector2(x + w - 14 * k, ty), "✕%d" % tops, 15 * k, UiTheme.ACCENT, null, HORIZONTAL_ALIGNMENT_RIGHT, -1)
+			# Points so far (+1 pull, +2 risky, -3 topple).
+			var pts := int(row[3])
+			var pcol := PullHud.PINE if pts > 0 else (UiTheme.ACCENT if pts < 0 else UiTheme.MUTED)
+			var ptxt := "+%d" % pts if pts > 0 else str(pts)
+			_text(Vector2(x + w - 14 * k, ty), ptxt, 16 * k, pcol, UiTheme.display_font(), HORIZONTAL_ALIGNMENT_RIGHT, -1)
 			ty += 30 * k
 
 	## Top middle: whose turn, the clock; the lobby and build in between.
@@ -195,7 +192,7 @@ class Canvas extends Control:
 			PullServer.Phase.BUILD:
 				_panel(Rect2(c.x - 360 * k, 18 * k, 720 * k, 88 * k))
 				_text(Vector2(c.x - 400 * k, 54 * k), "STACKING A FRESH TOWER", 30 * k, PullHud.WOOD, UiTheme.display_font(), HORIZONTAL_ALIGNMENT_CENTER, 800 * k)
-				_text(Vector2(c.x - 400 * k, 84 * k), "Topple it and that's one against you. Fewest topples wins.", 17 * k, UiTheme.MUTED, null, HORIZONTAL_ALIGNMENT_CENTER, 800 * k)
+				_text(Vector2(c.x - 400 * k, 84 * k), "Pull blocks for points (+1, +2 risky). Topple it: -3. Most points wins.", 17 * k, UiTheme.MUTED, null, HORIZONTAL_ALIGNMENT_CENTER, 800 * k)
 			PullServer.Phase.TURN, PullServer.Phase.FALL:
 				var cur := int(g.get("current"))
 				var col: Color = g.call("color_of", cur)
@@ -424,8 +421,9 @@ class Canvas extends Control:
 		_loud(Vector2(size.x * 0.5 - w * 0.5, top + 78 * k), str(head[0]), 44 * k * pop, head[1], w, a)
 		_text(Vector2(size.x * 0.5 - w * 0.5, top + 110 * k), str(head[2]), 17 * k, Color(UiTheme.TEXT, a), null, HORIZONTAL_ALIGNMENT_CENTER, w)
 		var y := top + 152 * k
-		_text(Vector2(size.x * 0.5 + 80 * k, y - 4 * k), "TOPPLES", 12 * k, Color(UiTheme.MUTED, a), null, HORIZONTAL_ALIGNMENT_CENTER, 80 * k)
-		_text(Vector2(size.x * 0.5 + 170 * k, y - 4 * k), "PULLS", 12 * k, Color(UiTheme.MUTED, a), null, HORIZONTAL_ALIGNMENT_CENTER, 80 * k)
+		_text(Vector2(size.x * 0.5 + 10 * k, y - 4 * k), "PTS", 12 * k, Color(UiTheme.MUTED, a), null, HORIZONTAL_ALIGNMENT_CENTER, 76 * k)
+		_text(Vector2(size.x * 0.5 + 96 * k, y - 4 * k), "PULLS", 12 * k, Color(UiTheme.MUTED, a), null, HORIZONTAL_ALIGNMENT_CENTER, 76 * k)
+		_text(Vector2(size.x * 0.5 + 182 * k, y - 4 * k), "TOPPLES", 12 * k, Color(UiTheme.MUTED, a), null, HORIZONTAL_ALIGNMENT_CENTER, 76 * k)
 		y += 22 * k
 		for row: Array in rows:
 			var col: Color = Player.COLORS[clampi(int(row[2]), 0, 7)]
@@ -435,8 +433,11 @@ class Canvas extends Control:
 			if me:
 				draw_rect(Rect2(size.x * 0.5 - w * 0.5 + 12 * k, y - 24 * k, w - 24 * k, 32 * k), Color(UiTheme.ACCENT_2, 0.14 * a))
 			_text(Vector2(size.x * 0.5 - w * 0.5 + 62 * k, y), str(g.call("shown_name", int(row[0]), str(row[1]))) + ("   toppled it" if bool(row[8]) else ""), 18 * k, Color(UiTheme.ACCENT if bool(row[8]) else (UiTheme.ACCENT_2 if me else UiTheme.TEXT), a))
-			_text(Vector2(size.x * 0.5 + 80 * k, y), "%d" % int(row[5]), 20 * k, Color(UiTheme.ACCENT if int(row[5]) > 0 else PullHud.PINE, a), UiTheme.display_font(), HORIZONTAL_ALIGNMENT_CENTER, 80 * k)
-			_text(Vector2(size.x * 0.5 + 170 * k, y), "%d" % int(row[4]), 18 * k, Color(UiTheme.TEXT, a), null, HORIZONTAL_ALIGNMENT_CENTER, 80 * k)
+			var pts := int(row[3])
+			var pcol := PullHud.PINE if pts > 0 else (UiTheme.ACCENT if pts < 0 else UiTheme.TEXT)
+			_text(Vector2(size.x * 0.5 + 10 * k, y), "+%d" % pts if pts > 0 else "%d" % pts, 20 * k, Color(pcol, a), UiTheme.display_font(), HORIZONTAL_ALIGNMENT_CENTER, 76 * k)
+			_text(Vector2(size.x * 0.5 + 96 * k, y), "%d" % int(row[4]), 18 * k, Color(UiTheme.TEXT, a), null, HORIZONTAL_ALIGNMENT_CENTER, 76 * k)
+			_text(Vector2(size.x * 0.5 + 182 * k, y), "%d" % int(row[5]), 18 * k, Color(UiTheme.ACCENT if int(row[5]) > 0 else UiTheme.MUTED, a), null, HORIZONTAL_ALIGNMENT_CENTER, 76 * k)
 			y += 34 * k
 		_text(Vector2(size.x * 0.5 - w * 0.5, top + hh - 16 * k), "Next round in %d  ·  ENTER / A to go on" % int(ceil(float(g.get("phase_left")))), 14 * k, Color(UiTheme.MUTED, a), null, HORIZONTAL_ALIGNMENT_CENTER, w)
 
@@ -464,10 +465,10 @@ class Canvas extends Control:
 			draw_rect(Rect2(x - 80 * k, base - hh, 160 * k, 6 * k), Color(col, a))
 			_text(Vector2(x - 80 * k, base - hh + 44 * k), "%d" % int(row[7]), 34 * k, Color(1, 1, 1, a), UiTheme.display_font(), HORIZONTAL_ALIGNMENT_CENTER, 160 * k)
 			_text(Vector2(x - 120 * k, base - hh - 40 * k), str(g.call("shown_name", int(row[0]), str(row[1]))), 22 * k, Color(col.lightened(0.3), a), null, HORIZONTAL_ALIGNMENT_CENTER, 240 * k)
-			_text(Vector2(x - 120 * k, base - hh - 16 * k), "%s · %d pulls" % [_tp(int(row[5])), int(row[4])], 14 * k, Color(UiTheme.TEXT, a), null, HORIZONTAL_ALIGNMENT_CENTER, 240 * k)
+			_text(Vector2(x - 120 * k, base - hh - 16 * k), "%d pts · %d pulls · %s" % [int(row[3]), int(row[4]), _tp(int(row[5]))], 14 * k, Color(UiTheme.TEXT, a), null, HORIZONTAL_ALIGNMENT_CENTER, 240 * k)
 		var y := base + 34 * k
 		for i in range(3, rows.size()):
 			var row: Array = rows[i]
-			_text(Vector2(cx - 300 * k, y), "%d.  %s   %s" % [int(row[7]), str(g.call("shown_name", int(row[0]), str(row[1]))), _tp(int(row[5]))], 16 * k, Color(UiTheme.MUTED, a), null, HORIZONTAL_ALIGNMENT_CENTER, 600 * k)
+			_text(Vector2(cx - 300 * k, y), "%d.  %s   %d pts · %s" % [int(row[7]), str(g.call("shown_name", int(row[0]), str(row[1]))), int(row[3]), _tp(int(row[5]))], 16 * k, Color(UiTheme.MUTED, a), null, HORIZONTAL_ALIGNMENT_CENTER, 600 * k)
 			y += 22 * k
 		_text(Vector2(cx - 380 * k, size.y * 0.92 - 18 * k), _final_footer(g), 14 * k, Color(UiTheme.MUTED, a), null, HORIZONTAL_ALIGNMENT_CENTER, 760 * k)

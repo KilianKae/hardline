@@ -19,7 +19,7 @@ extends RefCounted
 
 const PATH := "user://dice.cfg"
 
-static var bots := 5
+static var bots := 3
 static var skill := 1
 ## This table came from QUICK GAME (not in a party): the bots play at the
 ## SkillLadder level, and a finished match against bots moves the ladder.
@@ -28,9 +28,9 @@ static var quick := false
 ## When QUICK GAME was pressed (ticks ms; 0 = not from the menu): the game
 ## logs how long until your first move and the first reveal.
 static var quick_pressed_ms := 0
-## Dice each at the start; 0 = auto (5, or 4 at a table of 7-8).
+## Dice each at the start; 0 = auto (5 for 2-4P, 4 for 5-6P, 3 for 7-8P).
 static var start_dice := 0
-static var wild := false
+static var wild := true
 static var exact := true
 static var hotseat := 1
 static var warmup := -1.0
@@ -97,12 +97,16 @@ static func guest_name(n: int) -> String:
 	var typed := guest_names[n - 2].strip_edges() if n >= 2 and n - 2 < guest_names.size() else ""
 	return typed if typed != "" else "Player %d" % n
 
-## Dice each for a table of n players: auto keeps a big table's match near
-## 12 minutes (about 22 s a round, one die lost a round).
+## Dice each for a table of n players: auto keeps matches brisk across table
+## sizes (5 for 2-4P, 4 for 5-6P, 3 for 7-8P).
 static func dice_for(n: int) -> int:
 	if start_dice > 0:
 		return start_dice
-	return 4 if n >= 7 else 5
+	if n >= 7:
+		return 3
+	if n >= 5:
+		return 4
+	return 5
 
 static func save() -> void:
 	if Settings.automated():

@@ -38,6 +38,7 @@ var mine := false
 var banner_sub := ""
 var charge := 0
 var curse_ready := -1
+var immune := false
 ## Last hex that hit this tower and when (for a flash).
 var hit_kind := -1
 var hit_t := -10.0
@@ -45,7 +46,8 @@ var shake := 0.0
 var t := 0.0
 var _bottom := -BELOW
 var _ppc := 32.0
-var _fx: Array = []  # [kind, pos(cells), vel, life, max, color, size]
+var _fx: Array = []  # [kind, pos(cells), vel, life, max, color, size, (rot, ang_vel)]
+var _settle_fx := {}  # piece_n -> t when locked
 var _rng := RandomNumberGenerator.new()
 
 func _ready() -> void:
@@ -65,6 +67,11 @@ func _process(delta: float) -> void:
 			continue
 		f[2] = (f[2] as Vector2) + Vector2(0, -9.0 if f[0] == "debris" else -1.0) * delta
 		f[1] = (f[1] as Vector2) + (f[2] as Vector2) * delta
+		if f[0] == "debris" and f.size() >= 9:
+			f[7] = float(f[7]) + float(f[8]) * delta
+	for k in _settle_fx.keys():
+		if t - float(_settle_fx[k]) > 0.35:
+			_settle_fx.erase(k)
 	queue_redraw()
 
 ## Where the top of the view should be, in cells above the base.
@@ -116,7 +123,10 @@ func debris(at: Vector2, col: Color) -> void:
 	shake = maxf(shake, 0.6 if mine else 0.3)
 	for i in range(8):
 		var v := Vector2(_rng.randf_range(-3.0, 3.0), _rng.randf_range(-1.0, 4.0))
-		_fx.append(["debris", at, v, 1.2, 1.2, col, _rng.randf_range(0.1, 0.22)])
+		_fx.append(["debris", at, v, 1.2, 1.2, col, _rng.randf_range(0.1, 0.22), _rng.randf() * TAU, _rng.randf_range(-10.0, 10.0)])
+
+func settle_flash(piece_n: int) -> void:
+	_settle_fx[piece_n] = t
 
 func hexed(kind: int) -> void:
 	hit_kind = kind
@@ -145,10 +155,19 @@ func _draw() -> void:
 	# Pieces (the one in play last, with its drop beam).
 	var i := 0
 	while i + StackPieces.ROW <= rows.size():
+		var piece_n := int(rows[i])
 		var kind := int(rows[i + 1])
 		var pos := Vector2(rows[i + 2], rows[i + 3])
 		var ang := rows[i + 4]
 		var flags := int(rows[i + 5])
+		var s_tint := Color.TRANSPARENT
+		var s_scale := Vector2.ONE
+		if _settle_fx.has(piece_n):
+			var sage := t - float(_settle_fx[piece_n])
+			var sk := clampf(1.0 - sage / 0.35, 0.0, 1.0)
+			s_tint = Color(1.0, 0.97, 0.85, 0.45 * sk * sk)
+			var sq := sin(clampf(sage / 0.35, 0.0, 1.0) * PI) * 0.08
+			s_scale = Vector2(1.0 + sq, 1.0 - sq)
 		if flags & StackPieces.F_ACTIVE:
 			if mine and big:
 				_beam(kind, pos, ang, flags)
@@ -162,7 +181,8 @@ func _draw() -> void:
 			# Giving way: a pulsing warm glow, so the collapse is seen coming.
 			StackArt.piece(self, kind, pos, ang, flags, _ppc, ts, 1.0, Color(1.0, 0.35, 0.2, 0.35 + 0.2 * sin(t * 18.0)))
 		else:
-			StackArt.piece(self, kind, pos, ang, flags, _ppc, ts, 1.0, Color(0.25, 0.25, 0.3, 0.6) if out else Color.TRANSPARENT)
+			var base_tint := Color(0.25, 0.25, 0.3, 0.6) if out else s_tint
+			StackArt.piece(self, kind, pos, ang, flags, _ppc, ts, 1.0, base_tint, s_scale)
 		i += StackPieces.ROW
 	if gust > 0.0:
 		_wind()
@@ -172,12 +192,18 @@ func _draw() -> void:
 		var p := to_screen(f[1])
 		var s := float(f[6]) * _ppc
 		if f[0] == "debris":
-			draw_rect(Rect2(p - Vector2(s, s) * 0.5, Vector2(s, s)), Color(c, k))
+			var rot := float(f[7]) if f.size() >= 8 else 0.0
+			draw_set_transform(p, rot, Vector2.ONE)
+			draw_rect(Rect2(-s * 0.5, -s * 0.35, s, s * 0.7), Color(c, k))
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		else:
 			draw_circle(p, s * (1.6 - k * 0.6) if f[0] == "dust" else s, Color(c, c.a * k))
 	if t - hit_t < 1.2 and hit_kind >= 0:
 		var k2 := 1.0 - (t - hit_t) / 1.2
 		draw_rect(r, Color(StackCurses.color_of(hit_kind), 0.18 * k2))
+	if immune and not out:
+		var sh_a := 0.35 + 0.15 * sin(t * 6.0)
+		draw_rect(r.grow(-2.0), Color("#7ef2d4", sh_a), false, 3.0)
 	if not bare:
 		_overlay()
 

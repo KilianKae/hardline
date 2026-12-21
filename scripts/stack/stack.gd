@@ -192,6 +192,7 @@ func _physics_process(delta: float) -> void:
 			lv.tower.in_move = 0
 			lv.tower.in_turn = 0
 			lv.tower.in_drop = false
+			lv.tower.in_micro = false
 		else:
 			hex = lv.read(delta)
 		if hex and building:
@@ -240,7 +241,7 @@ func hex_target(id: int) -> int:
 			continue
 		var b: Dictionary = board.get(oid, {})
 		var f := int(b.get("flags", 0))
-		if f & (StackServer.BF_OUT | StackServer.BF_FINISHED):
+		if f & (StackServer.BF_OUT | StackServer.BF_FINISHED | StackServer.BF_IMMUNE):
 			continue
 		var sc := float(b.get("height", 0.0))
 		if mode() == "survival":
@@ -252,7 +253,8 @@ func hex_target(id: int) -> int:
 	return best
 
 func _send_hex(id: int) -> void:
-	var target := hex_target(id)
+	var kind := _curse_of(id)
+	var target := id if StackCurses.is_self(kind) else hex_target(id)
 	if target < 0:
 		return
 	if board.has(id):
@@ -274,6 +276,9 @@ func _events(id: int, t: StackTower, lv: StackLocal) -> void:
 					v.puff(Vector2(p.body.position.x, -p.body.position.y) / StackTower.PX, clampf(float(e[2]) / 6.0, 0.3, 1.2))
 				if loud:
 					Audio.flat("stack_land", clampf(-14.0 + float(e[2]) * 2.0, -14.0, -2.0), 0.08)
+			"settled":
+				if v != null:
+					v.settle_flash(int(e[1]))
 			"clean":
 				if counting:
 					_send(id, [Proto.S_CLEAN, int(e[1])])
@@ -514,6 +519,7 @@ func _feed_view(id: int, v: StackView) -> void:
 	var f := int(b.get("flags", 0))
 	v.charge = int(b.get("charge", 0))
 	v.curse_ready = int(b.get("curse", -1))
+	v.immune = (f & StackServer.BF_IMMUNE) != 0
 	var t := tower_of(id)
 	if t != null:
 		v.mine = is_local(id)
@@ -789,6 +795,15 @@ func _on_cursed(from: int, to: int, kind: int) -> void:
 	var v: StackView = views.get(to)
 	if v != null and t == null:
 		v.hexed(kind)
+	if from == to:
+		var self_lv := local_by_id(to)
+		if self_lv != null:
+			Audio.flat("stack_hex_send", -5.0)
+			self_lv.drop_big("ready")
+			hud.big_for(self_lv, "CAST %s!" % StackCurses.name_of(kind), StackCurses.color_of(kind), 1.8, StackCurses.BLURBS[kind], "sent")
+		if is_local(from) or standings().size() <= 4:
+			hud.feed("%s cast %s" % [shown_name(from), StackCurses.name_of(kind)], StackCurses.color_of(kind))
+		return
 	var lv := local_by_id(to)
 	if lv != null:
 		Audio.flat("stack_hex_hit", -3.0)

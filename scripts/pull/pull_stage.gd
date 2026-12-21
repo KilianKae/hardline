@@ -208,7 +208,8 @@ static func _forest() -> Node3D:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 4242
 	var needle := StandardMaterial3D.new()
-	needle.albedo_color = Color(0.07, 0.13, 0.09)
+	needle.albedo_color = Color(0.08, 0.14, 0.095)
+	needle.vertex_color_use_as_albedo = true
 	needle.roughness = 0.95
 	var bark := StandardMaterial3D.new()
 	bark.albedo_color = Color(0.12, 0.08, 0.06)
@@ -225,11 +226,13 @@ static func _forest() -> Node3D:
 	trunk.radial_segments = 6
 	var mm_c := MultiMesh.new()
 	mm_c.transform_format = MultiMesh.TRANSFORM_3D
+	mm_c.use_colors = true
 	mm_c.mesh = cone
 	var mm_t := MultiMesh.new()
 	mm_t.transform_format = MultiMesh.TRANSFORM_3D
 	mm_t.mesh = trunk
 	var cones: Array[Transform3D] = []
+	var cone_colors: Array[Color] = []
 	var trunks: Array[Transform3D] = []
 	for i in range(340):
 		var a := rng.randf() * TAU
@@ -238,16 +241,21 @@ static func _forest() -> Node3D:
 		var p := Vector3(cos(a) * d, -7.0, sin(a) * d)
 		var h := rng.randf_range(14.0, 30.0) * (1.0 + d / 260.0)
 		var w := h * rng.randf_range(0.2, 0.28)
+		var val := rng.randf_range(0.72, 1.25) * clampf(1.15 - d / 320.0, 0.58, 1.1)
+		var base_tint := Color(rng.randf_range(0.84, 1.08) * val, rng.randf_range(0.92, 1.15) * val, rng.randf_range(0.84, 1.12) * val)
 		var tiers := 3
 		for k in range(tiers):
 			var kh := h * (0.55 - 0.1 * k)
 			var kw := w * (1.0 - 0.22 * k)
 			var y := p.y + h * 0.22 + h * 0.2 * k + kh * 0.5
 			cones.append(Transform3D(Basis.from_scale(Vector3(kw, kh, kw)), Vector3(p.x, y, p.z)))
+			var tier_k := 0.9 + 0.08 * k
+			cone_colors.append(Color(base_tint.r * tier_k, base_tint.g * tier_k, base_tint.b * tier_k))
 		trunks.append(Transform3D(Basis.from_scale(Vector3(w * 0.6, h * 0.35, w * 0.6)), p + Vector3.UP * h * 0.17))
 	mm_c.instance_count = cones.size()
 	for i in range(cones.size()):
 		mm_c.set_instance_transform(i, cones[i])
+		mm_c.set_instance_color(i, cone_colors[i])
 	mm_t.instance_count = trunks.size()
 	for i in range(trunks.size()):
 		mm_t.set_instance_transform(i, trunks[i])
@@ -276,6 +284,8 @@ static func _mountains() -> MeshInstance3D:
 		var a := TAU * i / segs
 		var hgt := 40.0 + 55.0 * absf(sin(a * 3.0 + 0.6)) + 30.0 * absf(sin(a * 7.0 + 1.9)) + rng.randf_range(0.0, 18.0)
 		hs.append(hgt)
+	var base_haze := Color(0.29, 0.25, 0.36)
+	var peak_tint := Color(0.14, 0.16, 0.28)
 	for i in range(segs):
 		var a0 := TAU * i / segs
 		var a1 := TAU * (i + 1) / segs
@@ -283,21 +293,68 @@ static func _mountains() -> MeshInstance3D:
 		var p1 := Vector3(cos(a1) * radius, -10.0, sin(a1) * radius)
 		var t0 := p0 + Vector3.UP * hs[i]
 		var t1 := p1 + Vector3.UP * hs[(i + 1) % segs]
+		st.set_color(base_haze)
 		st.add_vertex(p0)
+		st.set_color(peak_tint)
 		st.add_vertex(t0)
+		st.set_color(peak_tint)
 		st.add_vertex(t1)
+		st.set_color(base_haze)
 		st.add_vertex(p0)
+		st.set_color(peak_tint)
 		st.add_vertex(t1)
+		st.set_color(base_haze)
 		st.add_vertex(p1)
 	var mi := MeshInstance3D.new()
 	mi.mesh = st.commit()
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = Color(0.2, 0.2, 0.32)
+	mat.albedo_color = Color.WHITE
+	mat.vertex_color_use_as_albedo = true
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return mi
+
+static var _dust_mesh: BoxMesh
+static var _dust_mat: StandardMaterial3D
+
+## Tiny wood-dust / splinter puff when a block scrapes out or lands on top.
+static func emit_dust(parent: Node3D, at: Vector3, count := 10, spread := 0.65) -> void:
+	if parent == null or not is_instance_valid(parent) or not parent.is_inside_tree():
+		return
+	if _dust_mesh == null:
+		_dust_mat = StandardMaterial3D.new()
+		_dust_mat.albedo_color = Color(0.84, 0.66, 0.42)
+		_dust_mat.roughness = 0.9
+		_dust_mesh = BoxMesh.new()
+		_dust_mesh.size = Vector3(0.11, 0.045, 0.045)
+		_dust_mesh.material = _dust_mat
+	var p := CPUParticles3D.new()
+	p.position = at
+	p.mesh = _dust_mesh
+	p.amount = count
+	p.lifetime = 0.55
+	p.one_shot = true
+	p.explosiveness = 0.85
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	p.emission_box_extents = Vector3(spread, 0.2, spread)
+	p.direction = Vector3(0.0, 0.6, 0.0)
+	p.spread = 110.0
+	p.initial_velocity_min = 0.9
+	p.initial_velocity_max = 2.6
+	p.gravity = Vector3(0.0, -7.5, 0.0)
+	p.angular_velocity_min = -240.0
+	p.angular_velocity_max = 240.0
+	p.scale_amount_min = 0.6
+	p.scale_amount_max = 1.25
+	p.emitting = true
+	parent.add_child(p)
+	var tree := parent.get_tree()
+	if tree != null:
+		tree.create_timer(0.8).timeout.connect(func() -> void:
+			if is_instance_valid(p):
+				p.queue_free())
 
 static func _lantern_mesh(at: Vector3) -> Node3D:
 	var n := Node3D.new()

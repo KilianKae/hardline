@@ -12,9 +12,9 @@ const REPEAT_DELAY := 0.2
 const REPEAT := 0.09
 const DEAD := 0.5
 const KEYS_A := {"left": [KEY_A], "right": [KEY_D], "turn": [KEY_W], "back": [KEY_Q], "drop": [KEY_S],
-	"hex": [KEY_E]}
+	"hex": [KEY_E], "micro": [KEY_SHIFT]}
 const KEYS_B := {"left": [KEY_LEFT], "right": [KEY_RIGHT], "turn": [KEY_UP], "back": [KEY_PERIOD, KEY_KP_0],
-	"drop": [KEY_DOWN], "hex": [KEY_ENTER, KEY_KP_ENTER, KEY_SLASH]}
+	"drop": [KEY_DOWN], "hex": [KEY_ENTER, KEY_KP_ENTER, KEY_SLASH], "micro": [KEY_SHIFT]}
 
 var slot := 0
 ## "" (solo: every device), "keys_a", "keys_b" or "pad:<device>".
@@ -78,6 +78,7 @@ func read(dt: float) -> bool:
 	elif _edge("back"):
 		tower.in_turn = -1
 	tower.in_drop = _down("drop")
+	tower.in_micro = _down("micro")
 	return _edge("hex")
 
 func _edge(btn: String) -> bool:
@@ -116,6 +117,7 @@ static func _pad_down(joy: int, btn: String) -> bool:
 		"back": return Input.is_joy_button_pressed(joy, JOY_BUTTON_X) or Input.is_joy_button_pressed(joy, JOY_BUTTON_B)
 		"hex": return Input.is_joy_button_pressed(joy, JOY_BUTTON_Y) or Input.is_joy_button_pressed(joy, JOY_BUTTON_RIGHT_SHOULDER) \
 			or Input.get_joy_axis(joy, JOY_AXIS_TRIGGER_RIGHT) > 0.5
+		"micro": return Input.is_joy_button_pressed(joy, JOY_BUTTON_LEFT_SHOULDER) or Input.get_joy_axis(joy, JOY_AXIS_TRIGGER_LEFT) > 0.5
 	return false
 
 static func device_name(dev: String) -> String:
@@ -135,12 +137,12 @@ static func hex_key(dev: String) -> String:
 
 static func device_help(dev: String) -> String:
 	if dev.begins_with("pad:"):
-		return "STICK/D-PAD move · A turn · X back · ↓ drop · Y hex"
+		return "STICK/D-PAD move · L1 fine · A turn · X back · ↓ drop · Y hex"
 	if dev == "keys_a":
-		return "A D move · W turn · Q back · S drop · E hex"
+		return "A D move · SHIFT fine · W turn · Q back · S drop · E hex"
 	if dev == "keys_b":
-		return "← → move · ↑ turn · . back · ↓ drop · ENTER hex"
-	return "A D / ← → move · W / ↑ turn · Q / . back · S / ↓ drop · E / ENTER hex"
+		return "← → move · SHIFT fine · ↑ turn · . back · ↓ drop · ENTER hex"
+	return "A D / ← → move · SHIFT fine · W / ↑ turn · Q / . back · S / ↓ drop · E / ENTER hex"
 
 ## A callout: `text` on a plate, with `sub` (what it means, smaller) under
 ## it on the same plate. At most MAX_CALLOUTS show: the newest replaces the

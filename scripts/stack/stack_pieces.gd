@@ -41,6 +41,8 @@ const F_LOST := 32
 ## Had come to rest and is now sliding or tipping: the tower is giving way
 ## there (drawn with a warning glow, so a collapse is seen coming).
 const F_SLIP := 64
+## Mortar-treated piece: heavy grip and high damping to lock solidly.
+const F_MORTAR := 128
 
 const ROW := 6
 ## How much bigger a bloated piece is.

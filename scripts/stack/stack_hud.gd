@@ -165,11 +165,15 @@ class Canvas extends Control:
 			if curse >= 0:
 				var pulse := 0.6 + 0.4 * sin(hud.now() * 8.0)
 				var cc := StackCurses.color_of(curse)
+				var is_self := StackCurses.is_self(curse)
 				draw_style_box(UiTheme.box(Color(cc, 0.12 * pulse), Color(cc, pulse), 8, 2, 0), mr)
-				_text(mr.position + Vector2(10, 22) * s, "HEX: " + StackCurses.name_of(curse), 17.0 * s, cc, UiTheme.display_font())
-				var target: int = g.hex_target(lv.id)
+				_text(mr.position + Vector2(10, 22) * s, ("BOON: " if is_self else "HEX: ") + StackCurses.name_of(curse), 17.0 * s, cc, UiTheme.display_font())
 				var key := StackLocal.hex_key(lv.device)
-				_text(mr.position + Vector2(10, 44) * s, ("%s → %s" % [key, g.name_of(target)]) if target >= 0 else "no target", 13.0 * s, Color.WHITE)
+				if is_self:
+					_text(mr.position + Vector2(10, 44) * s, "%s → SELF" % key, 13.0 * s, Color.WHITE)
+				else:
+					var target: int = g.hex_target(lv.id)
+					_text(mr.position + Vector2(10, 44) * s, ("%s → %s" % [key, g.name_of(target)]) if target >= 0 else "rivals shielded", 13.0 * s, Color.WHITE)
 			else:
 				_text(mr.position + Vector2(10, 20) * s, "HEX METER", 13.0 * s, UiTheme.MUTED)
 				for i in range(StackCurses.PIPS):
@@ -179,10 +183,15 @@ class Canvas extends Control:
 					if on:
 						draw_circle(pc, 7.5 * s, Color("#e9d8ff"))
 				_text(mr.position + Vector2(12 + StackCurses.PIPS * 22, 45) * s, "clean drops", 11.0 * s, UiTheme.MUTED)
-		# Pending curses on this tower.
+		# Pending curses/boons on this tower.
 		var warn := ""
+		var warn_col := Color("#ffc890")
 		if not t.pending.is_empty():
-			warn = "ICY PIECE NEXT" if t.pending[0] & StackPieces.F_ICE else "BLOATED PIECE NEXT"
+			if t.pending[0] & StackPieces.F_MORTAR:
+				warn = "MORTAR PIECE NEXT"
+				warn_col = Color("#f5d782")
+			else:
+				warn = "ICY PIECE NEXT" if t.pending[0] & StackPieces.F_ICE else "BLOATED PIECE NEXT"
 		elif t.rush_left > 0:
 			warn = "RUSH ×%d" % t.rush_left
 		elif t.gust_left > 0.0:
@@ -195,7 +204,7 @@ class Canvas extends Control:
 			var ww := wf.get_string_size(warn, HORIZONTAL_ALIGNMENT_LEFT, -1, wfs).x + 16.0
 			var wr := Rect2(box.end.x - ww, box.end.y + 4.0, ww, 22.0 * s)
 			_panel(wr, 1.0)
-			_text(Vector2(wr.position.x, wr.position.y + 16.0 * s), warn, 14.0 * s, Color("#ffc890"), wf, HORIZONTAL_ALIGNMENT_CENTER, wr.size.x)
+			_text(Vector2(wr.position.x, wr.position.y + 16.0 * s), warn, 14.0 * s, warn_col, wf, HORIZONTAL_ALIGNMENT_CENTER, wr.size.x)
 		# Callouts: in a column beside the tower, never over it (or the
 		# ribbon), at most two plates (StackLocal.MAX_CALLOUTS).
 		var now := hud.now()

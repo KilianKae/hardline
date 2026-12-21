@@ -16,12 +16,15 @@ const SETTLE := 2.0
 ## Each lap of the table makes a turn this much shorter, down to TURN_MIN
 ## (by lap, so a big table doesn't rush the second round of turns).
 const TURN_SHRINK := 3.0
-const TURN_MIN := 25.0
+const TURN_MIN := 15.0
 
 static func limit_for(turn_time: float, turns_this_round: int, players: int) -> float:
-	if turn_time < TURN_MIN:
-		return turn_time
-	return maxf(TURN_MIN, turn_time - TURN_SHRINK * float(turns_this_round / maxi(1, players)))
+	var cap := turn_time
+	if players >= 5:
+		cap = minf(cap, maxf(TURN_MIN, turn_time - 5.0 * float(players - 4)))
+	if cap < TURN_MIN:
+		return cap
+	return maxf(TURN_MIN, cap - TURN_SHRINK * float(turns_this_round / maxi(1, players)))
 const CARRY_TIME := 0.7
 const HOVER := 1.6
 const LOWER_SPEED := 2.4

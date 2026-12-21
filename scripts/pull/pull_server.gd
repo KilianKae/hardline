@@ -22,6 +22,10 @@ enum Phase { LOBBY, BUILD, TURN, FALL, RESULTS }
 const CAUSE_FELL := 0
 const CAUSE_TIME := 1
 
+const PTS_PULL := 1
+const PTS_RISK_BONUS := 1
+const PTS_TOPPLE := -3
+
 const LOBBY := 9.0
 const LOBBY_SOLO := 1.5
 const JOIN_EXTEND := 6.0
@@ -292,11 +296,26 @@ func _valid_end(frames: PackedFloat32Array) -> bool:
 	return PullTower.pos_of(frames, _sel).y > PullTower.pos_of(_start, _sel).y + 0.8 * PullTower.H \
 		or (PullTower.is_out(frames, _sel) and not PullTower.is_out(_start, _sel))
 
+func _pull_points(block_i: int) -> int:
+	if block_i < 0 or _start.is_empty():
+		return PTS_PULL
+	var layers := PullTower.layers_of(_start)
+	var low_layer := false
+	for li in range(layers.size()):
+		if block_i in layers[li]:
+			low_layer = li < maxi(1, layers.size() / 2)
+			break
+	var xf := PullTower.xf_of(_start, block_i)
+	var lat := absf(xf.origin.z) if PullTower.along_x(xf) else absf(xf.origin.x)
+	var side_block := lat > PullTower.W * 0.5
+	return PTS_PULL + (PTS_RISK_BONUS if (side_block or low_layer) else 0)
+
 func _accept(frames: PackedFloat32Array) -> void:
 	tower_state = frames
 	var r: Rec = players.get(current)
 	if r != null:
 		r.pulls += 1
+		r.points += _pull_points(_sel)
 	_turn_i += 1
 	_turns_this_round += 1
 	_start_turn(true)
@@ -307,15 +326,10 @@ func _fell(cause: int, block: int) -> void:
 	phase = Phase.FALL
 	left = FALL
 	last_loser = current
-	for id in order:
-		var r: Rec = players.get(id)
-		if r == null:
-			continue
-		if id == current:
-			r.falls += 1
-		else:
-			r.points += 1
 	var who: Rec = players.get(current)
+	if who != null:
+		who.falls += 1
+		who.points += PTS_TOPPLE
 	print("[pull-host] round %d: %s %s after %d turns (%.0f s in)" % [int(setup.round), who.name if who != null else "?",
 		"toppled the tower" if cause == CAUSE_FELL else "ran out of time", _turns_this_round, Time.get_ticks_msec() / 1000.0])
 	Net.broadcast([Proto.P_FELL, turn_no, current, cause, block])
@@ -448,8 +462,11 @@ func result_rows() -> Array:
 	for id in order:
 		if players.has(id):
 			rs.append(players[id])
-	# Fewest topples wins; clean pulls break a tie.
+	# Most points wins (+1 per pull, +2 risky side/low pull, -3 topple);
+	# fewest topples then most clean pulls break ties.
 	rs.sort_custom(func(a: Rec, b: Rec) -> bool:
+		if a.points != b.points:
+			return a.points > b.points
 		if a.falls != b.falls:
 			return a.falls < b.falls
 		return a.pulls > b.pulls)
@@ -460,7 +477,7 @@ func result_rows() -> Array:
 		r.place = i + 1
 		if i > 0:
 			var p: Rec = rs[i - 1]
-			if p.pulls == r.pulls and p.falls == r.falls:
+			if p.points == r.points and p.pulls == r.pulls and p.falls == r.falls:
 				r.place = p.place
 		rows.append([r.id, r.name, r.color, r.points, r.pulls, r.falls, r.bot, r.place, r.id == last_loser])
 	return rows

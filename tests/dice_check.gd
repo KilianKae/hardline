@@ -381,10 +381,10 @@ func _round2() -> void:
 	big.add_local(1, "Host")
 	while big.phase != DiceServer.Phase.BID:
 		big.tick(0.1)
-	_check(big.seats.size() == 8 and int(big.rules.start) == 4, "auto dice: 4 each at a table of 8")
-	_check(DiceConfig.dice_for(6) == 5 and DiceConfig.dice_for(7) == 4, "auto dice by table size")
-	DiceConfig.start_dice = 3
-	_check(DiceConfig.dice_for(8) == 3, "a chosen dice count wins over auto")
+	_check(big.seats.size() == 8 and int(big.rules.start) == 3, "auto dice: 3 each at a table of 8")
+	_check(DiceConfig.dice_for(4) == 5 and DiceConfig.dice_for(5) == 4 and DiceConfig.dice_for(6) == 4 and DiceConfig.dice_for(7) == 3, "auto dice by table size")
+	DiceConfig.start_dice = 5
+	_check(DiceConfig.dice_for(8) == 5, "a chosen dice count wins over auto")
 	DiceConfig.start_dice = 0
 	# A joiner who took a bot's seat and leaves the waiting table: one bot back, not two.
 	DiceConfig.bots = 3

@@ -271,7 +271,7 @@ func _bots_picker() -> Stepper:
 	return s
 
 func _rules_text() -> String:
-	var parts := ["%d dice each" % DiceConfig.start_dice if DiceConfig.start_dice > 0 else "5 dice each (4 at a big table)", "1s are wild (they count as any face)" if DiceConfig.wild else "no wild dice",
+	var parts := ["%d dice each" % DiceConfig.start_dice if DiceConfig.start_dice > 0 else "5 dice each (4 for 5–6P, 3 for 7–8P)", "1s are wild (they count as any face)" if DiceConfig.wild else "no wild dice",
 		"SPOT ON allowed (call a bid exactly right)" if DiceConfig.exact else "no SPOT ON calls"]
 	return "  ·  ".join(parts) + ".  QUICK GAME starts with %s; win and they step up. (CUSTOM GAME picks your own.)" % SkillLadder.label("dice").to_lower()
 
@@ -548,7 +548,7 @@ func _quick_game() -> void:
 	DiceConfig.quick_pressed_ms = Time.get_ticks_msec()
 	DiceConfig.hotseat = 1
 	if DiceConfig.bots == 0:
-		DiceConfig.bots = 5
+		DiceConfig.bots = 3
 	_commit_name()
 	if Party.active():
 		_host_quick()  # in a party, QUICK GAME starts Bluffline for everyone
