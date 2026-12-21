@@ -34,9 +34,11 @@ var _home_list: VBoxContainer
 var _address_edit: LineEdit
 var _name_edit: LineEdit
 var _rules_label: Label
+var _quick_tag: Label
 
 func _ready() -> void:
 	PresConfig.quick = false  # QUICK GAME sets it again
+	PresConfig.quick_match = false
 	Settings.last_game = "president"
 	PresConfig.ensure()
 	theme = UiTheme.get_theme()
@@ -129,6 +131,14 @@ func _build_left() -> Control:
 		Audio.flat("ui_click", -4.0)
 		_quick_game())
 	col.add_child(_play)
+	# The bots you'll meet, on the button itself (the line under the seats
+	# stepper says it too, but that is easy to miss).
+	_quick_tag = UiTheme.label(SkillLadder.label(PresConfig.LADDER_ID), 15, PresArt.GOLD)
+	_quick_tag.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
+	_quick_tag.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_quick_tag.offset_right = -22
+	_quick_tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_play.add_child(_quick_tag)
 	_nav.home = _play
 	var gap := Control.new()
 	gap.custom_minimum_size.y = 8
@@ -254,14 +264,16 @@ func _seats_picker() -> Stepper:
 func _sync_rules() -> void:
 	if _rules_label == null:
 		return
+	if _quick_tag != null:
+		_quick_tag.text = SkillLadder.label(PresConfig.LADDER_ID)
 	_rules_label.text = "QUICK GAME: %s (they get tougher as you win)  ·  %d seats  ·  %d rounds  ·  %s turns (%d s).  CUSTOM GAME picks your own (%s bots)." % [
-		SkillLadder.label(PresConfig.LADDER_ID), PresConfig.seats, PresConfig.rounds, PresConfig.PACE_NAMES[PresConfig.pace].to_lower(),
+		SkillLadder.label(PresConfig.LADDER_ID), PresConfig.seats, PresConfig.QUICK_ROUNDS, PresConfig.PACE_NAMES[PresConfig.pace].to_lower(),
 		int(PresConfig.turn_seconds()), SKILLS[PresConfig.skill].to_lower()]
 
 # --- Pages --------------------------------------------------------------------------------
 
 func _build_home() -> Control:
-	var f := _page_frame("CLIMB TO THE TOP", "A climbing card game for 3-8. Beat the pile with as many cards of a higher rank, or pass. Empty your hand first to become PRESIDENT; the last one holding cards is the SCUM and pays the President their two best cards next round. Five rounds, scored by rank.")
+	var f := _page_frame("CLIMB TO THE TOP", "A climbing card game for 3-8. Beat the pile with as many cards of a higher rank, or pass. Empty your hand first to become PRESIDENT; the last one holding cards is the SCUM and pays the President their two best cards next round. A QUICK GAME is three rounds (about 4 minutes), scored by rank.")
 	var v: VBoxContainer = f[1]
 	var top := HBoxContainer.new()
 	top.add_theme_constant_override("separation", 20)
@@ -513,6 +525,7 @@ func _quick_decide() -> void:
 func _host_quick() -> void:
 	_quick_joining = false
 	PresConfig.quick = not Party.active()
+	PresConfig.quick_match = true
 	if not _host_on_free_port():
 		_set_status("Could not host: the ports are busy.", UiTheme.ACCENT)
 
@@ -524,11 +537,13 @@ func _host_custom_lan() -> void:
 		return
 	Settings.port = port
 	Settings.save()
+	PresConfig.quick_match = false
 	if Net.host_lan(port) != OK:
 		_set_status("Port %d is busy. Try another port." % port, UiTheme.ACCENT)
 
 func _host_steam() -> void:
 	_commit_name()
+	PresConfig.quick_match = false
 	if Net.host_steam() != OK:
 		_set_status("Steam is not available (is Steam running?)", UiTheme.ACCENT)
 		return

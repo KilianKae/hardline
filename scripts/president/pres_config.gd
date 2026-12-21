@@ -25,6 +25,14 @@ const PACE_SECONDS := [25.0, 15.0, 8.0]
 static var seats := 5
 static var skill := 1
 static var rounds := 5
+## A QUICK GAME (solo or a party) plays this many rounds, whatever the CUSTOM
+## GAME stepper says: 5 rounds ran 7-8 minutes, 3 run about 4.
+const QUICK_ROUNDS := 3
+## Set when this match came from QUICK GAME (party included); `quick` is the
+## narrower "solo quick play against bots" that feeds the SkillLadder.
+static var quick_match := false
+## --pres-rounds was given: it wins over QUICK_ROUNDS (tests).
+static var rounds_forced := false
 static var pace := 1
 static var warmup := -1.0
 static var speed := 1.0
@@ -69,13 +77,17 @@ static func ensure() -> void:
 			"--president": _launch = true
 			"--pres-seats": seats = clampi(value.to_int(), 3, 8)
 			"--pres-skill": skill = clampi(value.to_int(), 0, 2)
-			"--pres-rounds": rounds = clampi(value.to_int(), 1, 9)
+			"--pres-rounds":
+				rounds = clampi(value.to_int(), 1, 9)
+				rounds_forced = true
 			"--pres-pace": pace = clampi(value.to_int(), 0, 2)
 			"--pres-warmup": warmup = value.to_float()
 			"--pres-speed": speed = clampf(value.to_float(), 0.1, 50.0)
 			"--pres-seed": seed = value.to_int()
 			"--pres-classic": dethrone = false
-			"--pres-quick": quick = true
+			"--pres-quick":
+				quick = true
+				quick_match = true
 			"--pres-fast-finish": fast_finish = clampf(value.to_float(), 1.0, 10.0)
 
 static func turn_seconds() -> float:

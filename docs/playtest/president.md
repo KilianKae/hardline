@@ -286,3 +286,28 @@ Finished after the usage limit (screenshots at 1600x900, all looked at):
 - **"You …" in the play log:** kept as a sentence start; seats, scoreboard, results and banners say YOU.
 - **Variety on first look:** the deal and the bots' names change every launch. There is one table theme (felt), and every callout sits on a solid plate on it.
 - `president_rules_test`: all passed. A 2-round solo quick game: 0 ERROR lines.
+
+## Round 5 (audit 4)
+
+Main merged at e3c6c2b (PROTOCOL 17). Every windowed run went through `tools/godot_quiet.sh`.
+
+1. **Loss feedback on screen** (audit-4 top issue 1): the auditor's autopilot won every match, so they never saw it. Seed 3 loses:
+   - 1600x900, 6 seats: "GRETA WINS THE MATCH · You finished 2nd · 1 point behind Greta · so close!" (`test-output/r5loss_2.png`).
+   - 1280x720, 8 seats: "FELIX WINS THE MATCH · You finished 6th · 2 points behind Felix · so close!" (`test-output/r5_720_6.png`).
+   - The round-end table shows how the match stands either way ("Match: N points behind X").
+2. **Trick clear** (top issue 2): while a trick's cards sweep to the winner, the "X leads" text and the rank strip are hidden. The "Nothing in your hand beats that: passed for you" hint ends when the trick clears. Screenshots 0.18 s into a clear: `r5clear_1.png` / `r5clear_2.png` (8 seats, 1280x720); the same at 1600x900, 6 seats, was looked at too.
+3. **Match length** (top issue 3): QUICK GAME (solo or a party) now plays `PresConfig.QUICK_ROUNDS` = 3. CUSTOM GAME keeps its 3/5/7 stepper, and an explicit `--pres-rounds` wins. Menu text and README updated.
+   - Before, 5 rounds: 357 s and 361 s from the table opening (5 seats, autopilot, real speed).
+   - After, 3 rounds: 195 s (seed 41) and 235 s (seed 42, windowed `--verbose`).
+   - With a person's slower turns, that is about 4-4.5 minutes; audit 4 measured 7-8 for 5 rounds.
+   - Bot think time and trick clears are unchanged: faster bots would be harder to follow.
+
+Also from audit 4:
+- The QUICK GAME button now carries its bot level ("EASY BOTS", from the SkillLadder) (`r5m720_1.png`).
+- The podium footer sits 24 px above the bottom edge (it was 8). Seats 4-8 show in two columns, with YOU in gold, so 8 seats clear the REMATCH button.
+- Play-log lines that don't fit beside the seats switch to a short form ("Wanda: Q Q", "Lola → you: 3 8 back") before shrinking. No more "a pair of quee…".
+
+Checks:
+- 1600x900 and 1280x720 at 6 and 8 seats: no cut text, and no plate over a live seat or the pile.
+- `president_rules_test` all passed.
+- The `--verbose` windowed run (`r5verbose42.log`, a 3-round match plus a rematch round, 300 s) quit with 0 "leaked", 0 "still in use", 0 ERROR and 0 rejected. Only the engine's usual "Orphan StringName" lines at exit.
