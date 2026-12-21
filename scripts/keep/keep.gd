@@ -23,6 +23,8 @@ var locals: Array[KeepLocal] = []
 ## id -> {name, color, bot, wins, seat}
 var roster := {}
 var seat_ids := PackedInt64Array([0, 0, 0, 0])
+var queue_ids := PackedInt64Array()
+var variant: int = KeepSim.Variant.CLASSIC
 var phase := KeepServer.Phase.WARMUP
 var phase_left := 0.0
 var round := 0
@@ -367,6 +369,10 @@ func _on_setup(s: Dictionary) -> void:
 	var seats: PackedInt64Array = s.get("seats", PackedInt64Array([0, 0, 0, 0]))
 	if seats.size() == 4:
 		seat_ids = seats
+	queue_ids = s.get("queue", PackedInt64Array())
+	variant = int(s.get("variant", KeepSim.Variant.CLASSIC))
+	if view != null:
+		view.variant = variant
 	round = int(s.get("round", round))
 	best_of = int(s.get("best_of", best_of))
 	need = int(s.get("need", need))
@@ -514,13 +520,15 @@ func _play_event(ev: Array) -> void:
 		KeepSim.Ev.ORB:
 			if arg >= 0:
 				Audio.flat("keep_orb", -8.0)
-				view.ring(pos, 6.0, 120.0, 0.5, KeepView.ORB_COLORS[arg % 2], 3.0)
+				view.ring(pos, 6.0, 120.0, 0.5, KeepView.ORB_COLORS[arg % KeepView.ORB_COLORS.size()], 3.0)
 		KeepSim.Ev.POWER:
 			Audio.flat("keep_power", -3.0)
-			view.burst(pos, 24, 320.0, 0.6, 4.0, KeepView.ORB_COLORS[arg % 2])
+			var pcol: Color = KeepView.ORB_COLORS[arg % KeepView.ORB_COLORS.size()]
+			view.burst(pos, 24, 320.0, 0.6, 4.0, pcol)
+			view.ring(pos, 14.0, 260.0, 0.45, pcol, 4.0)
 			# Named at the keep that got it (bigger when it is yours), not in
 			# the corner feed.
-			hud.big_at(seat, KeepSim.POWER_NAMES[arg % 2], KeepView.ORB_COLORS[arg % 2], 1.8, 30 if is_local_seat(seat) else 20)
+			hud.big_at(seat, KeepSim.POWER_NAMES[arg % KeepSim.POWER_NAMES.size()], pcol, 1.8, 30 if is_local_seat(seat) else 20)
 
 func _on_peer_gone(id: int) -> void:
 	if server != null:
@@ -555,6 +563,7 @@ func _process(delta: float) -> void:
 		view.seats = rows[0]
 		view.balls = rows[1]
 		view.orb = rows[2]
+		view.variant = server.sim.variant
 		round_time = server.sim.time
 	else:
 		_interpolate()

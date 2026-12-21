@@ -86,7 +86,7 @@ func countdown(left: float) -> void:
 	_results.clear()
 	_round_born = -10.0
 	_countdown.start(left, "ROUND %d" % keep.round)
-	var bits := ["BEST OF %d" % keep.best_of]
+	var bits := ["BEST OF %d" % keep.best_of, KeepSim.VARIANT_NAMES[keep.variant % KeepSim.VARIANT_NAMES.size()]]
 	if keep.round > 1:
 		var lead := _leader_line()
 		if lead != "":
@@ -325,6 +325,7 @@ class HudCanvas extends Control:
 			return
 		var sz := size
 		_draw_clock(k)
+		_draw_queue(k)
 		_draw_plates(k, sz)
 		_draw_orb_label(k)
 		_draw_feed(sz)
@@ -382,7 +383,22 @@ class HudCanvas extends Control:
 			return
 		var col: Color = KeepView.ORB_COLORS[kind % KeepView.ORB_COLORS.size()]
 		var at: Vector2 = k.to_screen(orb[1])
-		_text(KeepSim.POWER_NAMES[kind % 2], at + Vector2(-100, 36), 15, col, true, HORIZONTAL_ALIGNMENT_CENTER, 200.0, 5)
+		_text(KeepSim.POWER_NAMES[kind % KeepSim.POWER_NAMES.size()], at + Vector2(-100, 36), 15, col, true, HORIZONTAL_ALIGNMENT_CENTER, 200.0, 5)
+
+	func _draw_queue(k: Node) -> void:
+		var q: PackedInt64Array = k.queue_ids
+		if q.is_empty():
+			return
+		var h := 38.0 + q.size() * 22.0
+		var r := Rect2(18, 132, 250, h)
+		_panel(r, 0.72)
+		_text("ON DECK (NEXT ROUND)", Vector2(34, 154), 12, UiTheme.ACCENT_2, true)
+		for i in range(q.size()):
+			var id := int(q[i])
+			var info: Dictionary = k.roster.get(id, {})
+			var nm: String = k.display_name(id)
+			var col := Player.COLORS[clampi(int(info.get("color", 0)), 0, Player.COLORS.size() - 1)]
+			_text("%d. %s" % [i + 1, nm], Vector2(34, 178 + i * 22), 14, col)
 		# Short lines: the label stays clear of the wards around the middle.
 		var what := "longer ward %d s" % int(KeepSim.WIDE_TIME) if kind == KeepSim.Power.WIDE else "%d bricks back" % KeepSim.MEND_BRICKS
 		_text(what, at + Vector2(-100, 52), 12, Color(1, 1, 1, 0.8), false, HORIZONTAL_ALIGNMENT_CENTER, 200.0, 4)

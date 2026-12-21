@@ -31,6 +31,7 @@ func _init() -> void:
 	_pierce_and_breach()
 	_grace()
 	_powers()
+	_variants_and_new_powers()
 	_bot_rounds()
 	_proto()
 	print("[keep-test] %s" % ("all passed" if _fails == 0 else "%d FAILED" % _fails))
@@ -384,6 +385,69 @@ func _powers() -> void:
 	for f in range(20):
 		sim.step(DT)
 	_check(sim.seats[2].wide > 0.0 and sim.orb_kind == -1, "a spark through the orb powers its last ward")
+
+func _variants_and_new_powers() -> void:
+	# Center Bumper Pillar bounces a spark aimed straight at the middle.
+	var sp := KeepSim.new(31)
+	sp.powerups = false
+	sp.variant = KeepSim.Variant.PILLAR
+	sp.start_round([0, 2])
+	sp.balls.clear()
+	var bp := KeepSim.Ball.new()
+	bp.pos = Vector2(360, 500)
+	bp.vel = Vector2(450, 0)
+	sp.balls.append(bp)
+	for f in range(30):
+		sp.step(DT)
+	_check(bp.vel.x < 0.0 and bp.pos.distance_to(Vector2(500, 500)) >= KeepSim.PILLAR_R + KeepSim.BALL_R - 0.5, "center pillar bounces sparks back")
+	# Angled deflectors bounce a spark aimed at one.
+	var sd := KeepSim.new(32)
+	sd.powerups = false
+	sd.variant = KeepSim.Variant.DEFLECTORS
+	sd.start_round([0, 2])
+	sd.balls.clear()
+	var seg: Array = KeepSim.deflectors()[0]
+	var mid_seg: Vector2 = (seg[0] + seg[1]) * 0.5
+	var n_seg: Vector2 = (seg[1] - seg[0]).orthogonal().normalized()
+	var bd := KeepSim.Ball.new()
+	bd.pos = mid_seg + n_seg * 70.0
+	bd.vel = -n_seg * 420.0
+	sd.balls.append(bd)
+	for f in range(25):
+		sd.step(DT)
+	_check(bd.vel.dot(n_seg) > 0.0, "angled deflector bounces sparks")
+	# CURVE power-up bends spark trajectory after a ward hit.
+	var sc := KeepSim.new(33)
+	sc.powerups = false
+	sc.start_round([0, 2])
+	sc._grant(0, KeepSim.Power.CURVE)
+	_check(sc.seats[0].curve > 0.0, "Curve power activates on seat")
+	sc.balls.clear()
+	var bc := KeepSim.Ball.new()
+	var a0 := sc.ward_angle(0)
+	bc.pos = Vector2.from_angle(a0) * 320.0
+	bc.vel = -Vector2.from_angle(a0) * 420.0
+	sc.balls.append(bc)
+	var spun := false
+	for f in range(35):
+		sc.step(DT)
+		if absf(bc.spin) > 0.2:
+			spun = true
+			break
+	_check(spun, "Curve power imparts spin on ward bounce")
+	# SPLIT power-up duplicates a live spark.
+	var ss := KeepSim.new(34)
+	ss.powerups = false
+	ss.start_round([0, 2])
+	ss.balls.clear()
+	var bs := KeepSim.Ball.new()
+	bs.id = 1
+	bs.pos = Vector2(500, 500)
+	bs.vel = Vector2(400, 0)
+	bs.last = 0
+	ss.balls.append(bs)
+	ss._grant(0, KeepSim.Power.SPLIT, bs)
+	_check(ss.balls.size() == 2, "Split power-up creates a second spark (got %d)" % ss.balls.size())
 
 ## Bot-only rounds: they end, with a winner, in a sensible time.
 func _bot_rounds() -> void:

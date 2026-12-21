@@ -18,7 +18,7 @@ extends RefCounted
 ## the human models): see docs/playtest/dropline.md.
 
 ## Bump this whenever the same seed would build a different course.
-const VERSION := 3
+const VERSION := 4
 const PREFIX := "g"
 
 ## Plank caps, measured (marble_playtest.gd --plank-sweep): a key masher
@@ -279,7 +279,7 @@ static func _add(g: Dictionary, piece: Array) -> void:
 	(g.tags as Array).append(str(g.tag))
 	# Track the width the cursor has now (pieces with a width argument set it).
 	match str(piece[0]):
-		"flat", "ice":
+		"flat", "ice", "boost":
 			if piece.size() > 2 and float(piece[2]) > 0.0:
 				g.w = float(piece[2])
 		"ramp":
@@ -326,10 +326,11 @@ static func _easy(g: Dictionary, kind: String) -> void:
 	match kind:
 		"ramp":
 			_add(g, ["ramp", rng.randf_range(9.0, 14.0), _range(rng, drop)])
+			_add(g, ["boost", 5.0])
 		"chute":
 			var cw := float(g.base_w)
 			_add(g, ["chute", rng.randf_range(14.0, 22.0), rng.randf_range(3.5, 6.0), cw])
-			_add(g, ["flat", 2.0])
+			_add(g, ["boost", 4.5])
 		"funnel_s":
 			_add(g, ["funnel", 5.0, 4.0])
 			_add(g, ["ramp", rng.randf_range(7.0, 10.0), _range(rng, drop)])

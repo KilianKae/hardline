@@ -65,6 +65,8 @@ var _mat: ShaderMaterial
 var _tag: Label3D
 var _ring: MeshInstance3D
 var _marker: Label3D
+var _shadow_disc: MeshInstance3D
+var _shadow_disc_mat: StandardMaterial3D
 var _t := 0.0
 var _flash := 0.0
 ## Its tag would overprint one in front: the tag fades out.
@@ -138,6 +140,30 @@ func _build() -> void:
 		_ring.mesh.surface_set_material(0, rm)
 		_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(_ring)
+	# Soft ground-projected contact shadow disc (skipped on SumoBall which owns _blob).
+	if not has_method("show_sumo"):
+		_shadow_disc_mat = StandardMaterial3D.new()
+		_shadow_disc_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_shadow_disc_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		var g := Gradient.new()
+		g.set_color(0, Color(0, 0, 0, 0.55))
+		g.set_color(1, Color(0, 0, 0, 0.0))
+		var gt := GradientTexture2D.new()
+		gt.gradient = g
+		gt.fill = GradientTexture2D.FILL_RADIAL
+		gt.fill_from = Vector2(0.5, 0.5)
+		gt.fill_to = Vector2(1.0, 0.5)
+		gt.width = 64
+		gt.height = 64
+		_shadow_disc_mat.albedo_texture = gt
+		_shadow_disc = MeshInstance3D.new()
+		var quad := PlaneMesh.new()
+		quad.size = Vector2(1.5, 1.5)
+		_shadow_disc.mesh = quad
+		_shadow_disc.material_override = _shadow_disc_mat
+		_shadow_disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_shadow_disc.top_level = true
+		add_child(_shadow_disc)
 
 func set_look(col: int, pat: int) -> void:
 	color_index = clampi(col, 0, Player.COLORS.size() - 1)
@@ -179,7 +205,8 @@ func hit(power: float, along: Vector3) -> void:
 		_squash = clampf(power / 30.0, 0.08, 0.22)
 
 ## Draws the marble at `pos` rolling with `vel` (horizontal roll only).
-func show_state(pos: Vector3, vel: Vector3, ghost: float, falling: bool, dt: float) -> void:
+## `ground_y` is the course floor height under the marble (-INF: directly beneath).
+func show_state(pos: Vector3, vel: Vector3, ghost: float, falling: bool, dt: float, ground_y := -INF) -> void:
 	_t += dt
 	position = pos
 	var hv := Vector3(vel.x, 0.0, vel.z)
@@ -208,6 +235,17 @@ func show_state(pos: Vector3, vel: Vector3, ghost: float, falling: bool, dt: flo
 		_ring.global_basis = Basis.IDENTITY
 		var pulse := 1.0 + 0.06 * sin(_t * 5.0)
 		_ring.scale = Vector3(pulse, 1.0, pulse)
+	if _shadow_disc != null:
+		var gy := ground_y if ground_y > -9999.0 else (pos.y - MarblePhysics.RADIUS)
+		var h := pos.y - MarblePhysics.RADIUS - gy
+		var on_surface := not falling and h >= -0.45 and h < 4.5
+		_shadow_disc.visible = on_surface
+		if on_surface:
+			var hc := maxf(0.0, h)
+			_shadow_disc.global_position = Vector3(pos.x, gy + 0.03, pos.z)
+			var bs := 1.0 - clampf(hc / 4.5, 0.0, 0.65)
+			_shadow_disc.scale = Vector3(bs, 1.0, bs)
+			_shadow_disc_mat.albedo_color = Color(1, 1, 1, 1.0 - clampf(hc / 4.5, 0.0, 0.72))
 	# Crowded tags go (see Marble._declutter_tags), quickly but not in a blink.
 	var want := 0.0 if crowded else (0.35 if falling else 0.9)
 	_tag.modulate.a = move_toward(_tag.modulate.a, want, dt * (10.0 if want < _tag.modulate.a else 4.0))

@@ -23,7 +23,7 @@ const GAIN := 5.5
 ## Tuned with tests/pitline_first30_test.gd (docs/playtest/pitline.md).
 static var PACE_K := [24.0, 2.0, 0.0]
 static var PACE_MIN := [0.35, 0.75, 1.0]
-static var PACE_MAX := [2.5, 1.2, 1.0]
+static var PACE_MAX := [1.5, 1.2, 1.0]
 static var PACE_END := [0.013, 0.0, 0.0]
 const NAMES := ["Bearing", "Marble", "Ratchet", "Dowel", "Gimbal", "Pinion", "Rivet", "Spindle"]
 

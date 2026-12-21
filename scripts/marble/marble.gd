@@ -338,7 +338,7 @@ func _input_for(lv: MarbleLocal) -> Array:
 		return [Vector2.ZERO, 0]
 	var s := lv.stick()
 	var push: Vector2 = _axes[0] * s.x + _axes[1] * s.y
-	var buttons := P.BTN_RESET if lv.reset_held() else 0
+	var buttons := (P.BTN_RESET if lv.reset_held() else 0) | (P.BTN_HOP if lv.hop_held() else 0)
 	return [push.limit_length(1.0), buttons]
 
 var _auto: MarbleBot
@@ -466,6 +466,8 @@ func _local_events(lv: MarbleLocal, st: MarblePhysics.MarbleState) -> void:
 		Audio.flat("marble_respawn", -6.0)
 		if lv.camera != null:
 			lv.camera.snap()
+	if ev & P.EV_HOP:
+		Audio.flat("marble_land", -8.0, 0.05, 1.55)
 	if ev & P.EV_LAND:
 		Audio.flat("marble_land", clampf(-16.0 + st.impact, -16.0, -3.0), 0.08)
 		if lv.camera != null:
@@ -819,7 +821,12 @@ func _process(delta: float) -> void:
 		if shown.is_empty():
 			continue
 		in_now[id] = true
-		b.show_state(shown[0], shown[1], shown[2], shown[3], delta)
+		var gy := -INF
+		if course != null:
+			var st := _state_of(id)
+			var idx := st.idx if st != null else course.nearest(shown[0], 0, 20, 20)
+			gy = course.floor_at(idx)
+		b.show_state(shown[0], shown[1], shown[2], shown[3], delta, gy)
 	_declutter_tags(in_now)
 	_watch_falls(delta)
 	for i in range(locals.size()):

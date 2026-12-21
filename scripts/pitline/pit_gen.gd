@@ -79,6 +79,7 @@ var start := Vector2i.ZERO
 var goal := Vector2i.ZERO
 var cps: Array[Vector2i] = []
 var holes: Array[Vector2i] = []
+var bumpers: Array[Vector2i] = []
 var pillars: Array[Vector2i] = []
 var why := ""
 
@@ -198,6 +199,7 @@ func build(p_tier: int, p_seed: int, attempt: int) -> PackedStringArray:
 	if holes.size() < lo - 2:
 		why = "only %d holes" % holes.size()
 		return PackedStringArray()
+	_bumpers(line)
 	var rows := _rows()
 	var m := PitMaze.parse("gen", "gen", Array(rows))
 	if not m.problems.is_empty():
@@ -695,6 +697,8 @@ func _rows(with_holes := true) -> PackedStringArray:
 	if with_holes:
 		for h in holes:
 			put.call(h, "o")
+		for b in bumpers:
+			put.call(b, "b")
 	for k in range(cps.size()):
 		put.call(cps[k], str(k + 1))
 	put.call(start, "S")
@@ -806,6 +810,58 @@ func _holes(line: PackedVector2Array) -> void:
 	# Keep only what leaves a clear route (drop the newest first).
 	while not holes.is_empty() and not _route_ok(MARGIN[tier]):
 		holes.pop_back()
+
+## Places 2-3 brass bumper pegs on open cells beside the racing line (never
+## blocking the route, walls, holes, start, goal or checkpoints).
+func _bumpers(line: PackedVector2Array) -> void:
+	bumpers.clear()
+	var want := 2 + mini(1, tier)
+	var cands: Array[Vector2i] = []
+	for r in range(2, ROWS - 2):
+		for c in range(2, COLS - 2):
+			if _wall(c, r):
+				continue
+			var p := Vector2i(c, r)
+			if p.distance_to(start) < 3.0 or p.distance_to(goal) < 3.0:
+				continue
+			var ok := true
+			for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				if _wall(c + d.x, r + d.y):
+					ok = false
+					break
+			if not ok:
+				continue
+			for cp in cps:
+				if p.distance_to(cp) < 3.0:
+					ok = false
+					break
+			if not ok:
+				continue
+			for h in holes:
+				if p.distance_to(h) < 2.6:
+					ok = false
+					break
+			if not ok:
+				continue
+			var fp := Vector2(c + 0.5, r + 0.5)
+			var min_line := 99.0
+			for lp in line:
+				min_line = minf(min_line, fp.distance_to(lp))
+			if min_line >= 1.6 and min_line <= 3.8:
+				cands.append(p)
+	for _i in range(want):
+		if cands.is_empty():
+			break
+		var idx := rng.randi_range(0, cands.size() - 1)
+		var pick := cands[idx]
+		cands.remove_at(idx)
+		var far := true
+		for b in bumpers:
+			if pick.distance_to(b) < 4.5:
+				far = false
+				break
+		if far:
+			bumpers.append(pick)
 
 # --- Route check ------------------------------------------------------------------
 
