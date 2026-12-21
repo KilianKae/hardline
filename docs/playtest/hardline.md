@@ -220,8 +220,42 @@ arrival) is accepted, a single charged state is refused. Arena 21/21, Reactor 23
 - Pass 4: 8/8 ok, rejected=0 everywhere. Passes 3 and 4 make two clean in a row.
 `proto`, `fuzz` and `leave` passed on the same commit.
 
+## Round 5: audit-4 polish
+
+Merged main at e3c6c2b (PROTOCOL 17). Screenshots are in `test-output/r5/` (not committed).
+
+- **Frag limit overshoot (fixed).** The winning kill could shut down a bounty and score its bonus
+  frag too: "first to 6" ended on 7. The bonus now counts only while it can't pass the limit
+  (`GameMode.bonus_room`, Deathmatch and Team Deathmatch), and that shutdown reads SHUTDOWN
+  without "+1". New overtime_check case 4: before the fix `4 ends on the limit (16 of 15)`
+  failed; after it all four modes pass (ffa 17/17, tdm 17/17, gun 15/15, koth 15/15).
+- **YOU (fixed).** Your soldier's tag reads YOU in gold, and so do your kill feed rows; the
+  goal line says "you lead with 2"; "DUNE SHUT DOWN YOU". (`loss1600_1`, `loss1600_2`,
+  `callout_7`.)
+- **How close on a loss (new).** The results subtitle ends with "you 4th · 4 frags short of
+  Ziggy" (guns or hill points by mode, "your team lost by N frags" in TDM). It fits at 1280x720
+  (`loss720_4`). Five matches in the long run logged: 5th/3 short, 4th/3 short, 3rd/2 short, a
+  win (YOU WIN!, no line), 2nd/3 short.
+- **Two focused menu items (fixed).** ALL GAMES lost its always-on teal bar, the open page keeps
+  only a thin edge, and PLAY loses its fill away from Home. Before: `menu_home_before_1`,
+  `menu_howto_before_1`. After: `menu_*_1600x900_1`, `menu_*_1280x720_1`, `menu_custom_1280x720_1`.
+- **Footer hints on the panel border (fixed).** The left column was ~40 px taller than the
+  640 px it gets, so every page ran under the hints. Nav rows are 44 high, the gaps 4, and the
+  status line shows only while there is a status. The panels now end ~20 px above the hints.
+- **Callouts over your soldier (fixed).** At 30 % of the screen height they could sit on you
+  when the camera lead put you high on screen (YOU at y 224 of 720 in `loss1600_1`). They now
+  drop to 68 % while you're in the top half, step away from you, sit on a dark plate, and stay
+  at most 2 at once. Logged: `BOUNTY ON YOU band=low you_y=302/720` (`callout_8`).
+- **Countdown (fixed, new find).** It read "First to 15 frags" (ModeView's default, before the
+  first mode state) while the HUD said 25 (`play720_1`). It now refreshes with each number
+  (`count720_2`), and it takes the lower band too when you're high on screen.
+- **Exit leaks.** A 260 s windowed `--verbose` run (5 matches, the full loop 5 times) quit with
+  0 "ObjectDB instances leaked" and 0 "resources still in use", and rejected=0. Only the engine's
+  usual "48 unclaimed string names" line is left.
+
 ## Still to check
 
 - By hand: movement/aim/dash feel; whether the ladder's pace suits real newcomers (easy start,
   a win up, two losses down); overtime callout drama; the death card's "SO CLOSE"; the party
-  hint on the results screen.
+  hint on the results screen; whether callouts dropping to the lower band read well in a real
+  fight; the menu's open-page edge (thin) against keyboard and pad focus.
