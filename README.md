@@ -1099,7 +1099,7 @@ drives the left motor and the right stick the right motor · Y camera · A start
   and star, sends them back (T_SCORE) and corrects a peer that disagrees.
 - A rod that moves faster than its motors allow is counted as `rejected`. Snapshots go out
   20 times a second.
-- Messages 100-114 are in `scripts/net/proto.gd` (PROTOCOL 17). The setup dictionary (T_SETUP,
+- Messages 100-114 are in `scripts/net/proto.gd` (PROTOCOL 18). The setup dictionary (T_SETUP,
   WELCOME) carries `gen` next to `seed`; no message layout changed. A jolt is a T_SCORE with
   event 5 (`EV_JOLT`), and its points field is the sender's id, negative for a kick to the left. A peer that gets no `gen`
   builds generator 1. A WELCOME with game `tilt`
@@ -1332,7 +1332,7 @@ A) starts the next round now on the host and hides the table on a guest.
 - The host also runs the round flow (warm-up, 3-2-1, race, results, next maze) and broadcasts
   ghost snapshots at 20 Hz.
 - Couch guests and bots are host-owned ids.
-- Messages 120-137 are in `scripts/net/proto.gd` (PROTOCOL 17). `setup` (in WELCOME and M_SETUP)
+- Messages 120-137 are in `scripts/net/proto.gd` (PROTOCOL 18). `setup` (in WELCOME and M_SETUP)
   is a Dictionary: maze, round, match, wins, jolts, and for fresh mazes rows and geo. A WELCOME with game `pitline`
   routes a joining peer to the Pitline scene. The LAN beacon advertises the mode as `pitline`, so
   each menu lists only its own games.
@@ -1439,7 +1439,7 @@ to the host's state, replays the inputs the host hasn't used yet, and smooths wh
 correction into the drawing. Other marbles are dead-reckoned to the present moment. When your
 predicted marble knocks one of them, the client kicks it right away (and sparks the knock) until a
 snapshot that includes the knock arrives, so a rival you hit flies at once. Couch guests
-are host-owned ids, like Skidline's. Messages 140-158 are in `scripts/net/proto.gd` (PROTOCOL 17).
+are host-owned ids, like Skidline's. Messages 140-158 are in `scripts/net/proto.gd` (PROTOCOL 18).
 A fresh course travels as its id (`g3.48213`: generator version 3, seed 48213) in MB_SETUP's
 dictionary, which also carries `gen` (the version) and `geo`, the host's geometry hash. The client
 builds the course from the id and logs `[marble] course ... geometry <hash>, host <hash>:
@@ -1563,7 +1563,7 @@ the warm-up, and Enter skips the results.
   and broadcasts a scoreboard.
 - Bots and couch guests are host-owned ids. A WELCOME with game `stack` routes a joining peer
   here. The LAN beacon advertises `stack`.
-- Messages 180-199 are in `scripts/net/proto.gd` (PROTOCOL 17).
+- Messages 180-199 are in `scripts/net/proto.gd` (PROTOCOL 18).
 
 Tests (keep to ports 24960-24979). Add `--fixed-fps 60 --frame-delay 0` to the headless runs
 to simulate as fast as the machine can (30 s of play in about 1.5 s, and deterministic).
@@ -1945,7 +1945,7 @@ Hidden stacks never leave the host: clients only receive card counts and the fac
 
 **Netcode:** the host runs `SlapServer` (a `RefCounted` with no nodes and no autoloads, so the tests
 drive it directly). It runs the lobby, deal, flips, slap decisions, cuts and results. Couch guests
-and bots are host-owned ids. Messages 240-259 are in `scripts/net/proto.gd` (PROTOCOL 17). A WELCOME
+and bots are host-owned ids. Messages 240-259 are in `scripts/net/proto.gd` (PROTOCOL 18). A WELCOME
 with game `slap` routes a joining peer to the Slapline scene, and the LAN beacon says `slap` so
 each menu lists only its own tables. Options and your record are in `user://slap.cfg`.
 
@@ -2424,17 +2424,22 @@ becomes **START FOR THE PARTY**).
   the standard length) with a 2-point lead wins the match. Once the leader is a full round's
   points past the target (at least 4), any lead wins, so big fields don't chase a 2-point gap for
   ever; the sidebar says MATCH POINT then. Every row's total counts up live during a round. A
-  podium follows (points, rounds won and cut-offs), then a rematch after a countdown.
+  podium follows (points, rounds won and cut-offs, with a MOST CUT-OFFS title), then a rematch
+  after a countdown. The target always reads "first to N · win by 2".
 - **Cut-offs:** when a rival runs into YOUR trail, you cut them off: +1 bonus on top of the
-  survival points. Everyone sees it at once: a beam from the cutter's head to the crash, a
-  shake, and a callout ("STROBE CUT OFF NOVA!", "YOU CUT OFF NOVA!", "NOVA CUT YOU OFF!") with
+  survival points. Everyone sees it at once: a beam of marching chevrons from the cutter's head
+  (it follows the head) to a burning cross at the crash, a shake, and a callout ("STROBE CUT OFF NOVA!", "YOU CUT OFF NOVA!", "NOVA CUT YOU OFF!") with
   who got the bonus. A head-on meeting (both out on the same tick) is a draw, not a cut. The
-  round's replay shows its last cut-off when there was one ("REPLAY · X CUT OFF Y"). With the
+  round's replay shows its last cut-off when there was one ("REPLAY · X CUT OFF Y"), framed
+  between its title and the round card, and draws the beam only from the cut tick on. With the
   modelled people against bots about 1.5 crashes a round are cut-offs (54% of all crashes;
   `tests/swerve_human_test.gd` prints the split).
 - **Spirits:** out of the round, you're not out of the game. A second later your head comes
   back as a pale SPIRIT you keep steering: it passes through everything, wraps at the walls,
-  and 1.2 s later and then every 3.5 s it drops 0.5 s of real trail. A charging arc round it
+  and 1.2 s later and then every 3.5 s it drops 0.5 s of real trail, drawn pale and dashed so
+  it never passes for a live one. Only while its player steers it, though: a second with no
+  turn input and the spirit goes idle (a dim dotted ring, no charge, no wall), and every spirit
+  starts idle, so one left alone on the couch never scores. A charging arc round it
   fills up and pulses red in the last 0.8 s, so the heads still going see the wall coming, and
   a spirit never lays trail within 60 units of a live head. A rival who runs into a spirit's
   wall is cut off by it: +1 to the spirit. Bots and the modelled people steer their spirits
@@ -2463,11 +2468,15 @@ becomes **START FOR THE PARTY**).
   on a YOU plate, and during play a white ring and a small YOU tag stay on your head (couch
   players are P1-P4, with their keys under the marker). A crash, an orb taken against you, a point and the round's result are called
   out on solid plates: YOU WIN THE ROUND! / YOU WIN THE MATCH! with confetti, or how close you
-  came (your place and points, or how many points short). While you steer, callouts stay in a
-  strip at the top, so they never cover the trails. The first arena theme is random per launch.
+  came (your place and points, or how many points short). The HUD never covers the arena:
+  the scoreboard, at most two callouts (the newest replaces the oldest) and the feed share the
+  column on the right, and the countdown hint, the round's name, your effects and YOU'RE OUT /
+  SPIRIT plates sit in a strip under the arena. The first arena theme is random per launch.
 - **Quick play** (QUICK GAME) joins a Swerveline game on your network with room, otherwise it
   starts one against 3 bots at 5 per rival, following the shared `SkillLadder` (easy, normal,
   hard: win a match to step up). Custom games keep the bots, skill and length you pick.
+- **Colours:** the shared palette, but its pink is a chartreuse here: on a thin trail the pink
+  read too close to red.
 - **Bots** (0-7, three skills) try steering plans every beat on the host's grid: hold a turn,
   then another, scored by how far each gets, the room left at its end, orbs on the way and (hard)
   a cut across a rival's line well ahead of it. Easy bots look 0.55 s ahead, think 4 times a
@@ -2497,7 +2506,7 @@ others are drawn from snapshots, extrapolated for at most 0.12 s. SW_EVENT carri
 wipes, duels and callouts; SW_SETUP the arena description (the client rebuilds it and checks its
 geometry hash); SW_ROUND and SW_RESULTS the scores. A player who joins mid-round watches until
 the next one; a leaver's head stops where it is. Messages 360-377 are in `scripts/net/proto.gd`
-(PROTOCOL 17). A WELCOME with game `swerve` routes a joining peer to the Swerveline scene, and LAN
+(PROTOCOL 18). A WELCOME with game `swerve` routes a joining peer to the Swerveline scene, and LAN
 beacons say `swerve`.
 
 Sounds and music come from `python3 tools/gen_swerve_audio.py` (`assets/sfx/sw_*.wav`,

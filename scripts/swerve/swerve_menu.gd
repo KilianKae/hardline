@@ -122,7 +122,7 @@ func _new_backdrop_round() -> void:
 	_bots.clear()
 	for i in range(n):
 		_bots.append(SwerveBot.new(1 + (i % 2), randi()))
-		_view.colors[i] = Player.COLORS[(i * 3 + 1) % 8]
+		_view.colors[i] = SwerveView.PALETTE[(i * 3 + 1) % 8]
 	_view.set_sim(_sim)
 	_rest = 0.0
 
@@ -359,21 +359,21 @@ func _build_home() -> Control:
 	_home_list = VBoxContainer.new()
 	_home_list.add_theme_constant_override("separation", 6)
 	v.add_child(_home_list)
-	var note := UiTheme.label("QUICK GAME joins one of these if it has room, otherwise it starts yours: you and 3 bots, first to %d, %s: win to step up." % [
+	var note := UiTheme.label("QUICK GAME joins one of these if it has room, otherwise it starts yours: you and 3 bots, first to %d · win by 2, %s: win to step up." % [
 		SwerveConfig.QUICK_TARGET * 3, SkillLadder.label(SwerveConfig.LADDER_ID).to_lower()], 14, UiTheme.MUTED)
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(note)
 	return f[0]
 
 func _build_custom() -> Control:
-	var f := _page_frame("CUSTOM GAME", "Up to 8 players. Bots take the seats nobody has; friends who join mid-round watch until the next one.")
+	var f := _page_frame("CUSTOM GAME", "Up to 8 players. Bots take the seats nobody has; friends who join mid-round watch until the next one. Match lengths are for 4: the target grows with more, always win by 2.")
 	var v: VBoxContainer = f[1]
 	var bots: Array = []
 	for n in range(8):
 		bots.append(SwerveConfig.bots_text(n))
 	v.add_child(_row("Bots", _stepper(bots, clampi(SwerveConfig.bots, 0, 7), func(i: int) -> void: SwerveConfig.bots = i)))
 	v.add_child(_row("Bot skill", _stepper(["Easy", "Normal", "Hard"], SwerveConfig.skill, func(i: int) -> void: SwerveConfig.skill = i)))
-	var targets: Array = ["Short · to 15 for 4", "Normal · to 30 for 4", "Long · to 45 for 4"]
+	var targets: Array = ["Short · first to 15", "Normal · first to 30", "Long · first to 45"]
 	v.add_child(_row("Match", _stepper(targets, maxi(0, SwerveConfig.TARGETS.find(SwerveConfig.target)), func(i: int) -> void: SwerveConfig.target = SwerveConfig.TARGETS[i])))
 	_name_edit = LineEdit.new()
 	_name_edit.text = Settings.player_name
@@ -447,8 +447,8 @@ func _build_howto() -> Control:
 	_bullets(v, [
 		"STEER: your line never stops. A / D, ← / → or a pad's stick turn it. Before GO an arrow marked YOU shows your start.",
 		"DON'T TOUCH: any trail (yours too), an obstacle or the wall puts you out of the round. Slip through the short gaps every trail leaves.",
-		"SCORE: a point for every rival out before you, and +1 when one hits YOUR trail: CUT OFF! Reach the target 2 clear to win the match.",
-		"OUT? You come back as a SPIRIT. Steer across their path: every few seconds you drop a short wall that can still cut them off.",
+		"SCORE: a point for every rival out before you, and +1 when one hits YOUR trail: CUT OFF! Match: first to N · win by 2 (N is on the scoreboard).",
+		"OUT? You come back as a SPIRIT. Keep steering across their path: every few seconds you drop a short dashed wall that can still cut them off.",
 		"ORBS: round GREEN ones help you. Spiked RED ones hit everyone else. The WHITE hexagon wipes all trails. Last two left: a DUEL.",
 	])
 	return f[0]
