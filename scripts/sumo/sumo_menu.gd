@@ -404,10 +404,10 @@ func _build_howto() -> Control:
 	var v: VBoxContainer = f[1]
 	for line in [
 		"Push your marble with W A S D, the arrows or the left stick. You push, you don't steer: it keeps rolling, so lean against it early to stop.",
-		"Bump rivals off the edge. The last marble on the ring wins the round; the first to %d round wins takes the match." % SumoConfig.wins,
+		"Bump rivals off the edge. The last marble on the ring wins the round; the first to %d round wins takes the match (QUICK PLAY: first to %d)." % [SumoConfig.wins, SumoConfig.QUICK_WINS],
 		"DASH (Space, Enter on the right keys, pad A) bursts you along your stick and makes you a ram for a moment: land it and the rival flies while you plough on. It recharges in about 3 seconds (the ring under your marble lights up when it's ready).",
 		"Lean into a knock (push towards whoever hits you) and you stand heavier; get hit side-on and you fly.",
-		"The ring crumbles: tiles shake and glow red before they drop, so watch the floor, not just your rivals. By about 90 seconds nothing is left.",
+		"The ring crumbles: tiles shake and glow red before they drop, so watch the floor, not just your rivals. Down to two, it's a duel: after 10 s, SUDDEN DEATH makes every knock hit harder.",
 		"Every round is on a new ring. Its name and what's on it show in the countdown: ice (you slide), bumpers (they fling you), tilting plates, a spinning middle with bars, a hole in the middle. Each start spot is as safe as the others.",
 		"Prefer the five hand-made rings? Set Rings to Classic five on the first page.",
 		"A knock that sends someone off within 3 seconds is your knockout. Esc pauses (the match goes on).",

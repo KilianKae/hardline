@@ -25,7 +25,7 @@ extends RefCounted
 ## the edge, not too much ice). `problems()` lists what's wrong.
 
 ## Bump when a change would build different rings from the same seed.
-const VERSION := 3
+const VERSION := 4
 ## Tuning knobs (round 3: ice and plate rings ran shortest):
 ## ice widths are scaled by ICE_WIDTH, a ring may be at most ICE_MAX ice,
 ## and plates tilt by PLATE_AMP (radians, lo..hi) over PLATE_PERIOD (s).
@@ -298,8 +298,10 @@ static func _theme_for(rng: RandomNumberGenerator, p: Dictionary) -> String:
 	for t: String in THEME_IDS:
 		w[t] = 1.0
 	if p.has("ice"):
-		w.frost = 4.0
-		w.jade = 2.0
+		# (Round 5: 4.0 made every other ice ring the same pale blue.)
+		w.frost = 2.2
+		w.jade = 1.8
+		w.coral = 1.4
 		w.ember = 0.2
 		w.dune = 0.3
 	if p.has("plates"):

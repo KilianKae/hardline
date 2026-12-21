@@ -2099,7 +2099,11 @@ its menu has a way back (**◂ HARDLINE**).
   Ring size follows the player count: 2-3, 4-5 or 6-8 (radius about 8.6, 9.4 or 11 m), snug
   enough that the first shoves can put someone out. The crumble starts 6.5-8.5 s in and bites the
   rim fast (`SumoArena.BITE`, `BITE_PACE`), so by about 20 s the ring has closed in on the start
-  spots; the middle lingers for the last duels.
+  spots; the middle lingers for the last duels. Down to two marbles, it's a duel: after 10 s
+  **SUDDEN DEATH** makes every knock hit harder, up to 2.2x over the next 15 s
+  (`SumoPhysics.SUDDEN_*`; the host decides knocks, so nothing on the wire changes). In a match
+  the host skips a seed whose ring has the last two rings' shape or theme, so Halo never follows
+  Halo (`SumoServer._varied`).
 - **Classic rings** (Rings: *Classic five*), in a shuffled order: **Stone Ring** (plain), **Bumper
   Garden** (nine bumpers that fling whatever touches them), **Frost Ring** (a band of ice with no
   grip), **Lotus Plates** (four plates that tilt into a bowl, then a dome), **Turntable** (the
@@ -2111,7 +2115,10 @@ its menu has a way back (**◂ HARDLINE**).
   itself (Enter starts it now). The board, feed and banners call you **YOU** (a couch match keeps
   real names). Win a round and a gold **YOU WIN THE ROUND!** plate, confetti and a fanfare land
   (a bigger one, `sumo_champ`, for the match); lose and the plate says who won and how close you
-  came (your place, and how long before the end you went out). Every banner and callout sits on a
+  came (your place and how long before the end you went out, or how long the final duel you lost
+  lasted). Round plates sit on the half of the screen the winner isn't on. Callouts (OUT,
+  KNOCKOUT, SUDDEN DEATH) sit in the left margin, two at most, and the dash meter in the bottom
+  right, so nothing covers the ring. Every banner and callout sits on a
   solid dark plate, and name tags have a solid outline and go once the shoving starts. In a party, the host's podium has **REMATCH** and **BACK TO THE
   PARTY** (everyone goes back to the party view). Each marble has a dark rim, so it reads on
   every theme's floor. The menu keeps your rounds, matches and knockouts

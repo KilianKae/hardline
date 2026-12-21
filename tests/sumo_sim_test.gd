@@ -28,6 +28,8 @@ func _initialize() -> void:
 	_prediction()
 	_generator()
 	_ladder()
+	_variety()
+	_check(_variety_done, "the variety checks all ran")
 	# A script error inside _ladder would skip its checks silently: count that.
 	_check(_ladder_done, "the ladder checks all ran")
 	_bot_rounds()
@@ -350,6 +352,50 @@ func _generator() -> void:
 	_check(SumoGen.plan(5, 1, 0).hash() != SumoGen.plan(6, 1, 0).hash(), "different seeds, different plans")
 
 # --- Quick play's SkillLadder -----------------------------------------------------
+
+var _variety_done := false
+
+## A match's rings in a row: the host skips a seed whose ring has the last
+## two rings' shape family or theme (SumoServer._varied). 50 matches of 6
+## rings at the 3-marble size, against plain seeds in turn.
+func _variety() -> void:
+	print("[sumo-test] ring variety in a match")
+	var srv: GDScript = load("res://scripts/sumo/sumo_server.gd")
+	var plain := {"shape": 0, "theme": 0, "frost": 0}
+	var varied := {"shape": 0, "theme": 0, "frost": 0}
+	var rings := 0
+	for m in range(50):
+		var s := 1000 + m * 37
+		var recent: Array = []
+		var s2 := s
+		var last_plain: Array = []
+		for i in range(6):
+			rings += 1
+			var a: SumoArena = srv.call("_varied", SumoArena.GEN, s2, 0, recent)
+			var look: Array = srv.call("look_of", a)
+			for old: Array in recent:
+				varied.shape += int(old[0] == look[0])
+				varied.theme += int(old[1] == look[1])
+			varied.frost += int(look[1] == "frost")
+			recent.append(look)
+			if recent.size() > 2:
+				recent.pop_front()
+			s2 = srv.call("_step_seed", a.arena_seed)
+			var b := SumoArena.make(SumoArena.GEN, s, true, 0)
+			var lb: Array = srv.call("look_of", b)
+			for old: Array in last_plain:
+				plain.shape += int(old[0] == lb[0])
+				plain.theme += int(old[1] == lb[1])
+			plain.frost += int(lb[1] == "frost")
+			last_plain.append(lb)
+			if last_plain.size() > 2:
+				last_plain.pop_front()
+			s = srv.call("_step_seed", s)
+	print("  %d rings: repeats within two rings, plain seeds: %d shapes, %d themes (%d frost); varied: %d shapes, %d themes (%d frost)" % [
+		rings, plain.shape, plain.theme, plain.frost, varied.shape, varied.theme, varied.frost])
+	_check(int(varied.shape) + int(varied.theme) <= rings / 50, "a match's rings differ from the last two (%d repeats in %d rings)" % [int(varied.shape) + int(varied.theme), rings])
+	_check(int(varied.frost) * 5 <= rings, "ice-blue is at most one ring in five (%d of %d)" % [int(varied.frost), rings])
+	_variety_done = true
 
 var _ladder_done := false
 
