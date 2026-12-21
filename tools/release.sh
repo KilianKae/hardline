@@ -120,11 +120,22 @@ if [[ $PUBLISH == 0 ]]; then
 fi
 
 git add project.godot
-git commit -qm "Hardline $VERSION"
+git diff --cached --quiet || git commit -qm "Hardline $VERSION"
 git tag "v$VERSION"
-gh release create "v$VERSION" -R "$REPO" $DRAFT --title "Hardline $VERSION" \
+# When this checkout pushes to REPO, the release points at the exact source commit.
+TARGET=()
+REMOTE=$(git remote -v | awk -v r="$REPO" '$2 ~ "github.com[:/]" r "(\\.git)?$" && $3 == "(push)" {print $1; exit}')
+if [[ -n "$REMOTE" ]]; then
+	git push -q "$REMOTE" HEAD "v$VERSION"
+	TARGET=(--verify-tag)
+fi
+gh release create "v$VERSION" -R "$REPO" ${TARGET[@]+"${TARGET[@]}"} $DRAFT --title "Hardline $VERSION" \
 	--notes "${NOTES:-Hardline $VERSION}
 
 New players: download the zip for your system. Everyone else: the game updates itself." \
 	"$OUT"/Hardline-"$VERSION"-*.zip "$OUT"/Hardline-"$VERSION"-*.pck "$OUT/manifest.json"
-echo "published v$VERSION on $REPO (source commit tagged v$VERSION locally)"
+if [[ -n "$REMOTE" ]]; then
+	echo "published v$VERSION on $REPO (source pushed to $REMOTE, tag v$VERSION)"
+else
+	echo "published v$VERSION on $REPO (source commit tagged v$VERSION locally)"
+fi
