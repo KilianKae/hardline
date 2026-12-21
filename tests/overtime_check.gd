@@ -110,6 +110,23 @@ func _run() -> void:
 	_expect("3 ends at once without a tie", await _until(func() -> bool: return not _playing(), 1.5))
 	_expect("3 no overtime", not server.mode.overtime and server.mode.end_reason == "time")
 	_expect("3 the leader wins", server.winner == a or (mode == "tdm" and server.mode.team_of(server.winner) == server.mode.team_of(a)))
+
+	# 4: a shutdown (its bonus frag) one frag short of the limit ends the match
+	# on the limit, not past it ("first to 6" never ends on 7).
+	if mode == "ffa" or mode == "tdm":
+		if not await _until(_playing, 40.0):
+			failures.append("4 no next match")
+			_finish()
+			return
+		_freeze()
+		var limit := server.frag_limit
+		_set_score(a, limit - 1)
+		_set_score(b, 0)
+		server.mode._stat(b).streak = GameMode.BOUNTY_STREAK
+		server.call("_kill", server.players[b], a, Weapons.PISTOL)
+		_expect("4 shutdown ends the match", not _playing())
+		var got: int = (server.mode as ModeTdm).team_score[server.mode.team_of(a)] if mode == "tdm" else server.players[a].kills
+		_expect("4 ends on the limit (%d of %d)" % [got, limit], got == limit)
 	_finish()
 
 ## Everyone out of the match for a while: nobody scores but the test.

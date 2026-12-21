@@ -15,3 +15,7 @@ func score_limit() -> int:
 	if limit == int(Settings.MODE_SCORE["ffa"]) and server.players.size() <= SMALL_LOBBY:
 		return SMALL_LIMIT
 	return limit
+
+## The killing frag is already counted (MatchServer._kill).
+func bonus_room(killer: MatchServer.Rec) -> bool:
+	return killer.kills < server.frag_limit

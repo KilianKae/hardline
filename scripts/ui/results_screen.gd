@@ -163,7 +163,10 @@ func _build(winner: int) -> void:
 	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_title.size = Vector2(W, 70)
 	_title.position = Vector2(0, 4)
-	_build_subtitle(view)
+	var close := _close_line(rows, winner, me, view)
+	_build_subtitle(view, close)
+	if Settings.automated():
+		print("[results] id=%d title=%s close=%s" % [me, title, close if close != "" else "-"])
 	_timer = _label("", 17, UiTheme.ACCENT_2, 4)
 	_timer.add_theme_font_override("font", UiTheme.bold_font())
 	_timer.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -208,8 +211,41 @@ func _win_team(rows: Array, winner: int) -> int:
 			return int(r[9])
 	return GameMode.NO_TEAM
 
-## Mode · map · the goal, or the final team score in Team Deathmatch.
-func _build_subtitle(view: ModeView) -> void:
+## On a loss, how close you came, for the end of the subtitle: "you 2nd ·
+## 2 frags short of Vex" ("" when you won, drew or weren't in the match).
+func _close_line(rows: Array, winner: int, me: int, view: ModeView) -> String:
+	var place := -1
+	for i in range(rows.size()):
+		if int(rows[i][0]) == me:
+			place = i
+	if place < 0 or winner < 0 or winner == me:
+		return ""
+	var mine: Array = rows[place]
+	if _mode() == "tdm":
+		if view == null or int(mine[9]) == GameMode.NO_TEAM or int(mine[9]) == view.win_team:
+			return ""
+		var gap := int(view.team_score[view.win_team]) - int(view.team_score[int(mine[9])])
+		return "your team lost by %d frag%s" % [gap, "" if gap == 1 else "s"] if gap > 0 else ""
+	var top: Array = rows[0]
+	for r: Array in rows:
+		if int(r[0]) == winner:
+			top = r
+	var gap := int(top[10]) - int(mine[10])
+	var unit: String = {"gun": "gun", "koth": "hill point"}.get(_mode(), "frag")
+	var head := "you %s" % _ordinal(place + 1)
+	if gap <= 0:
+		return "%s · level with %s, lost on the tiebreak" % [head, str(top[1])]
+	return "%s · %d %s%s short of %s" % [head, gap, unit, "" if gap == 1 else "s", str(top[1])]
+
+static func _ordinal(n: int) -> String:
+	var suffix := "th"
+	if n % 100 < 11 or n % 100 > 13:
+		suffix = {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
+	return "%d%s" % [n, suffix]
+
+## Mode · map · the goal, or the final team score in Team Deathmatch; on a
+## loss, then how close you came (`close`, in the accent colour).
+func _build_subtitle(view: ModeView, close := "") -> void:
 	var mode := _mode()
 	var m: MapData = arena.get("map")
 	var limit := int(arena.get("frag_limit"))
@@ -223,6 +259,9 @@ func _build_subtitle(view: ModeView) -> void:
 		"gun": parts.append(["%d guns, a kill with each" % limit, UiTheme.MUTED])
 		"koth": parts.append(["first to %d hill points" % limit, UiTheme.MUTED])
 		_: parts.append(["first to %d frags" % limit, UiTheme.MUTED])
+	if close != "":
+		parts.append(["  ·  ", UiTheme.MUTED])
+		parts.append([close, UiTheme.ACCENT_2])
 	var line := HBoxContainer.new()
 	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	line.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -230,7 +269,7 @@ func _build_subtitle(view: ModeView) -> void:
 	line.size = Vector2(W, 26)
 	line.position = Vector2(0, 74)
 	for p: Array in parts:
-		line.add_child(UiTheme.label(str(p[0]), 18 if mode == "tdm" and p[1] != UiTheme.MUTED else 17, p[1], 4))
+		line.add_child(UiTheme.label(str(p[0]), 18 if p[1] != UiTheme.MUTED else 17, p[1], 4))
 	_content.add_child(line)
 
 ## The line under a podium name: frags, the gun tier or hill points.

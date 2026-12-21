@@ -528,7 +528,7 @@ func killfeed(killer: Player, victim: Player, weapon: int) -> void:
 	panel.add_child(row)
 	var suicide := killer == victim or killer == null
 	if not suicide:
-		row.add_child(UiTheme.bold(killer.player_name, 14, killer.color.lerp(Color.WHITE, 0.25), 3))
+		row.add_child(UiTheme.bold(killer.shown_name(), 14, killer.color.lerp(Color.WHITE, 0.25), 3))
 	var icon := TextureRect.new()
 	icon.texture = UiTheme.weapon_icon(weapon)
 	if Weapons.valid_id(weapon):
@@ -551,7 +551,7 @@ func killfeed(killer: Player, victim: Player, weapon: int) -> void:
 	skull.modulate = Color(1, 1, 1, 0.75)
 	row.add_child(skull)
 	if victim != null:
-		row.add_child(UiTheme.bold(victim.player_name, 14, victim.color.lerp(Color.WHITE, 0.25), 3))
+		row.add_child(UiTheme.bold(victim.shown_name(), 14, victim.color.lerp(Color.WHITE, 0.25), 3))
 	_feed.add_child(panel)
 	if _feed.get_child_count() > 5:
 		_feed.get_child(0).queue_free()

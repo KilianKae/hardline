@@ -7,6 +7,9 @@ extends Control
 ## map's name and the mode with its goal.
 
 const Y := 0.30  # number centre, share of the screen height (above the local player)
+## ... or below it, while the camera lead puts you in the top half (players
+## can move during the countdown: the block never sits on your soldier).
+const LOW_Y := 0.58
 const GO_COLOR := Color("#5ee06a")
 
 var arena: Node  # arena.gd (the mode's goal line, through its HUD)
@@ -18,6 +21,7 @@ var _sub: Label
 var _goal: Label
 var _ready_label: Label
 var _go_tween: Tween
+var _y := Y
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -52,7 +56,21 @@ func start(left: float, map_name: String) -> void:
 	_goal.modulate.a = 1.0
 	_ready_label.modulate.a = 1.0
 	visible = true
+	_y = Y
+	_pick_band()
 	_place()
+
+## The band clear of your soldier (a little hysteresis, so it doesn't hop
+## while you stand mid-screen); checked as each number shows.
+func _pick_band() -> void:
+	var me: Node2D = arena.get("local_player") if arena != null else null
+	if me == null or not is_instance_valid(me) or not me.visible:
+		return
+	var y := me.get_global_transform_with_canvas().origin.y / maxf(size.y, 1.0)
+	if y < 0.45:
+		_y = LOW_Y
+	elif y > 0.55:
+		_y = Y
 
 ## GO! The match is on.
 func go() -> void:
@@ -79,7 +97,7 @@ func hide_now() -> void:
 	visible = false
 
 func _place() -> void:
-	var c := Vector2(size.x / 2.0, size.y * Y)
+	var c := Vector2(size.x / 2.0, size.y * _y)
 	_number.reset_size()
 	_number.pivot_offset = _number.size / 2.0
 	_number.position = c - _number.size / 2.0
@@ -126,6 +144,9 @@ func _process(delta: float) -> void:
 	if n != _shown:
 		_shown = n
 		_number.text = str(n)
+		# The mode's state may land after start() (the limit then is ModeView's default).
+		_goal.text = _goal_text()
+		_pick_band()
 		_number.add_theme_color_override("font_color", UiTheme.ACCENT_2 if n > 1 else UiTheme.ACCENT)
 		_place()
 		_pop(2.1)
@@ -141,7 +162,7 @@ func _draw() -> void:
 	var a := _number.modulate.a if _number.text != "" else 0.0
 	if a <= 0.01:
 		return
-	var c := Vector2(size.x / 2.0, size.y * Y + 34.0)
+	var c := Vector2(size.x / 2.0, size.y * _y + 34.0)
 	for i in range(7):
 		var k := 1.0 - i / 7.0
 		draw_circle(c, 70.0 + 28.0 * i, Color(0.0, 0.0, 0.02, 0.09 * a * k))

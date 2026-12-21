@@ -30,6 +30,11 @@ func uses_crown() -> bool:
 func goal_reached() -> bool:
 	return team_score[RED] >= server.frag_limit or team_score[BLUE] >= server.frag_limit
 
+## The killing frag reaches the team score after this (_on_scored).
+func bonus_room(killer: MatchServer.Rec) -> bool:
+	var t := team_of(killer.id)
+	return t == NO_TEAM or team_score[t] + 1 < server.frag_limit
+
 ## Overtime when the teams are level (above zero) as the clock runs out.
 func tied_at_top() -> bool:
 	return team_score[RED] == team_score[BLUE] and team_score[RED] > 0

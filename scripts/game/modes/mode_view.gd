@@ -294,6 +294,11 @@ func _on_match(phase: int) -> void:
 func _callout(text: String, color: Color, big: bool) -> void:
 	arena.hud.call("callout", text, color, big)
 
+## A shutdown's bonus frag is dropped when it would pass the Deathmatch
+## limit (GameMode.bonus_room), so the winning shutdown says no "+1".
+func _bonus_counted(frags: int) -> bool:
+	return mode != "ffa" or frags < limit
+
 func _on_kill_event(msg: Array) -> void:
 	var victim: Player = arena.players.get(int(msg[1]))
 	var killer: Player = arena.players.get(int(msg[2]))
@@ -310,7 +315,7 @@ func _on_kill_event(msg: Array) -> void:
 		return
 	var mine := killer == me and victim != me
 	var kname := killer.player_name.to_upper()
-	var vname := victim.player_name.to_upper() if victim != null else "?"
+	var vname := victim.shown_name().to_upper() if victim != null else "?"
 	var kcolor := killer.color.lerp(Color.WHITE, 0.3)
 	if ev & GameMode.EV_FIRST_BLOOD:
 		if mine:
@@ -325,7 +330,7 @@ func _on_kill_event(msg: Array) -> void:
 			arena.hud.call("notice", "%s took revenge" % killer.player_name, REVENGE_COLOR)
 	if ev & GameMode.EV_SHUTDOWN:
 		if mine:
-			_callout("SHUTDOWN  +1", BOUNTY_COLOR, true)
+			_callout("SHUTDOWN  +1" if _bonus_counted(int(msg[6])) else "SHUTDOWN", BOUNTY_COLOR, true)
 			Audio.flat("shutdown", -2.0)
 		else:
 			_callout("%s SHUT DOWN %s" % [kname, vname], BOUNTY_COLOR, false)

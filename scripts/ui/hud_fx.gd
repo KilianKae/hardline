@@ -4,10 +4,16 @@ extends Control
 ## callouts with a stinger, damage direction indicators around the local
 ## player, and a full-screen flash. hud.gd forwards its public API here.
 
+## Callouts never sit on your own soldier: they go to the upper band, or
+## to the lower one while the camera lead puts you in the top half (older
+## ones step away from you), on a dark plate, at most MAX_CALLOUTS at once
+## (the newest replaces the oldest).
 const CALLOUT_Y := 0.3  # callout centre, share of the screen height
+const CALLOUT_LOW := 0.68  # the lower band (clear of the bottom HUD panels)
 const CALLOUT_GAP := 0.45  # seconds between queued callouts
 const CALLOUT_HOLD := 1.1
-const MAX_CALLOUTS := 3
+const MAX_CALLOUTS := 2
+const PLATE := Color(0.035, 0.04, 0.06, 0.8)
 const INDICATOR_RADIUS := 118.0
 const INDICATOR_TIME := 1.0
 const MAX_INDICATORS := 6
@@ -29,6 +35,13 @@ func _ready() -> void:
 	_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_flash)
 	_flash.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+## The lower band while your soldier is on screen in the top half.
+func _low_band() -> bool:
+	var me: Node2D = arena.get("local_player") if arena != null else null
+	if me == null or not is_instance_valid(me) or not me.visible:
+		return false
+	return me.get_global_transform_with_canvas().origin.y < size.y * 0.5
 
 ## Big animated centre text (scale pop, shake, fade) with a stinger sound.
 ## Generic: streaks, multi-kills, bounties, objectives... Queued so several
@@ -56,20 +69,33 @@ func screen_flash(alpha: float, time: float) -> void:
 func _show_callout(text: String, color: Color, big: bool) -> void:
 	var l := UiTheme.display(text, 58 if big else 30, color, 12 if big else 7)
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var plate := UiTheme.box(PLATE, Color(color, 0.35), 10, 1, 0)
+	plate.content_margin_left = 22
+	plate.content_margin_right = 22
+	plate.content_margin_top = 0
+	plate.content_margin_bottom = 0
+	l.add_theme_stylebox_override("normal", plate)
 	add_child(l)
 	l.reset_size()
 	l.pivot_offset = l.size / 2.0
-	var center := Vector2(size.x / 2.0, size.y * CALLOUT_Y)
+	var low := _low_band()
+	var center := Vector2(size.x / 2.0, size.y * (CALLOUT_LOW if low else CALLOUT_Y))
 	l.position = center - l.size / 2.0
 	l.set_meta("home", l.position)
 	l.set_meta("shake", 0.28)
-	# Older ones step up and shrink, clearing the new one (label boxes carry
-	# about a fifth of line padding, hence the 0.8).
+	l.set_meta("low", low)
+	if Settings.automated():
+		var me: Node2D = arena.get("local_player") if arena != null else null
+		print("[callout] %s band=%s you_y=%s" % [text, "low" if low else "high",
+			"%.0f/%.0f" % [me.get_global_transform_with_canvas().origin.y, size.y] if me != null and me.visible else "-"])
+	# Older ones in the same band step away from you and shrink, clearing
+	# the new one (label boxes carry about a fifth of line padding, hence
+	# the 0.8).
 	for old in _active:
-		if is_instance_valid(old):
+		if is_instance_valid(old) and bool(old.get_meta("low", false)) == low:
 			var home: Vector2 = old.get_meta("home")
 			var old_h: float = old.size.y * minf(old.scale.y, 1.0) * 0.72
-			home.y -= (l.size.y + old_h) * 0.5 * 0.8 + 4.0
+			home.y += ((l.size.y + old_h) * 0.5 * 0.8 + 4.0) * (1.0 if low else -1.0)
 			old.set_meta("home", home)
 			old.create_tween().tween_property(old, "scale", old.scale * 0.72, 0.15)
 	_active.append(l)

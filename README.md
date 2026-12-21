@@ -356,7 +356,8 @@ Deathmatch: a draw).
 callouts: FIRST BLOOD, REVENGE (killing whoever last killed you), kill streaks (ON FIRE 3, RAMPAGE
 5, UNSTOPPABLE 8, LEGENDARY 12), and **bounties**: three kills without dying puts a flaming bounty
 marker over you that everyone sees through the fog; whoever ends it scores a bonus frag and a
-SHUTDOWN. Multi-kills (DOUBLE/TRIPLE KILL) stay a local timing callout. After three deaths in a row
+SHUTDOWN (in Deathmatch and Team Deathmatch only while the bonus can't pass the limit:
+`GameMode.bonus_room`, so "first to 6" ends on 6). Multi-kills (DOUBLE/TRIPLE KILL) stay a local timing callout. After three deaths in a row
 without a kill you respawn with +25 armor.
 
 **Spawns (all modes).** The host scores every candidate spawn (your team's side in Team
@@ -379,7 +380,8 @@ scales with the window (`canvas_items` stretch, `expand` aspect): 1.5x at 1920x1
   under it; Team Deathmatch adds the red and blue score bars on both sides of the clock.
 - **Top left**: the mode, your standing (frags and place, team, gun tier with stars, hill points)
   and the power-ups you hold with their time left. **Top right**: the kill feed (killer, gun,
-  victim; rows with you in them are framed gold or red).
+  victim; you are YOU, and rows with you in them are framed gold or red). Your own soldier's tag
+  reads YOU in gold (`Player.shown_name`).
 - **Bottom left** (`hud_vitals.gd`): health as a number and a segmented bar (green, yellow at half or less,
   red at a quarter, a white trail for the last loss, pulsing when low) and armour under it.
 - **Bottom right** (`hud_weapons.gd`): the held gun's icon and name, the magazine in big numbers
@@ -412,7 +414,11 @@ Presentation only: nothing here touches rules, damage or the wire protocol (numb
   a red vignette when you are hit. Kills burst into confetti in the victim's colour with a ring, then
   a ~70 ms freeze and a corpse that slides along the shot; a floor splat keeps the killer's colour.
 - **Callouts** (`hud_fx.gd`, `hud.callout(text, color, big)`): FIRST BLOOD, DOUBLE/TRIPLE/MULTI KILL
-  (4 s window), ON FIRE / RAMPAGE / UNSTOPPABLE / LEGENDARY at 3/5/8/12 in a row.
+  (4 s window), ON FIRE / RAMPAGE / UNSTOPPABLE / LEGENDARY at 3/5/8/12 in a row. Each sits on a
+  dark plate, at most 2 at once, at 30 % of the screen height, or at 68 % while the camera lead
+  puts your soldier in the top half (the countdown does the same), so they never cover you.
+- **Results**: a loss ends the subtitle with how close you came: "you 2nd · 2 frags short of
+  Vex" (guns or hill points by mode; "your team lost by 3 frags" in Team Deathmatch).
 - **Readability**: a dark outline on players and a ring at the feet (yours brighter, with an aim
   chevron). Dash stretches with afterimages, footsteps kick up dust, spawns ring in. Below 25 HP a
   heartbeat plays, the edges pulse red and the music is muffled. Grenades show their blast radius
