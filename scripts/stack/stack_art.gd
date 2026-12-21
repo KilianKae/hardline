@@ -24,12 +24,14 @@ static func piece_color(kind: int, flags: int) -> Color:
 		c = Color("#bdf1ff")
 	elif flags & StackPieces.F_BLOAT:
 		c = c.lerp(Color("#c46bff"), 0.45)
+	elif flags & StackPieces.F_MORTAR:
+		c = c.lerp(Color("#e8dcc0"), 0.35)
 	return c
 
 ## One block face, centred at `at` (screen), `size` px, turned `angle`
 ## (screen radians, clockwise).
-static func cell(ci: CanvasItem, at: Vector2, size: float, angle: float, col: Color, flags := 0, alpha := 1.0) -> void:
-	ci.draw_set_transform(at, angle, Vector2.ONE)
+static func cell(ci: CanvasItem, at: Vector2, size: float, angle: float, col: Color, flags := 0, alpha := 1.0, scale_xy := Vector2.ONE) -> void:
+	ci.draw_set_transform(at, angle, scale_xy)
 	var h := size * 0.5
 	var ice := flags & StackPieces.F_ICE
 	var a := alpha * (0.82 if ice else 1.0)
@@ -49,21 +51,26 @@ static func cell(ci: CanvasItem, at: Vector2, size: float, angle: float, col: Co
 			var d := size * 0.16
 			for p: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
 				ci.draw_circle(p * (h - d * 1.3), d * 0.35, Color(col.darkened(0.45), a))
+		if flags & StackPieces.F_MORTAR:
+			ci.draw_rect(Rect2(-h + inset * 0.5, -h + inset * 0.5, size - inset, size - inset), Color(0.98, 0.88, 0.52, 0.75 * a), false, maxf(1.0, size * 0.07))
 	if flags & StackPieces.F_RUSH:
 		ci.draw_rect(Rect2(-h, -h, size, size), Color(1.0, 0.45, 0.2, 0.8 * alpha), false, maxf(1.0, size * 0.08))
 	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 ## A whole piece: `to_screen` maps a cell point (y up) to the screen.
-static func piece(ci: CanvasItem, kind: int, pos: Vector2, angle: float, flags: int, ppc: float, to_screen: Callable, alpha := 1.0, tint := Color.TRANSPARENT) -> void:
+static func piece(ci: CanvasItem, kind: int, pos: Vector2, angle: float, flags: int, ppc: float, to_screen: Callable, alpha := 1.0, tint := Color.TRANSPARENT, scale_xy := Vector2.ONE) -> void:
 	var col := piece_color(kind, flags)
 	if tint.a > 0.0:
 		col = col.lerp(tint, tint.a)
 	var s := StackPieces.scale_for(flags)
 	for c in StackPieces.world_cells(kind, pos, angle, flags):
-		cell(ci, to_screen.call(c), ppc * s, -angle, col, flags, alpha)
+		cell(ci, to_screen.call(c), ppc * s, -angle, col, flags, alpha, scale_xy)
 
 ## The sky behind a pane: dusk gradient, a low sun and slow cloud banks.
 ## `lift` (cells the view looks up) parallaxes the clouds.
+static func _sky_band(top: Color, mid: Color, low: Color, kk: float) -> Color:
+	return top.lerp(mid, clampf(kk / 0.62, 0.0, 1.0)) if kk < 0.62 else mid.lerp(low, clampf((kk - 0.62) / 0.38, 0.0, 1.0))
+
 static func sky(ci: CanvasItem, r: Rect2, t: float, lift: float, dim := 0.0, theme := 0) -> void:
 	var th: Array = SKIES[posmod(theme, SKIES.size())]
 	var top: Color = th[1]
@@ -71,13 +78,22 @@ static func sky(ci: CanvasItem, r: Rect2, t: float, lift: float, dim := 0.0, the
 	var low: Color = th[3]
 	var cloud: Color = th[4]
 	var sun_c: Color = th[5]
-	var steps := 18
-	for i in range(steps):
-		var k0 := float(i) / steps
-		var k1 := float(i + 1) / steps
-		var kk := clampf((k0 + 0.5 / steps) - lift * 0.004, 0.0, 1.0)
-		var c := top.lerp(mid, clampf(kk * 1.6, 0.0, 1.0)) if kk < 0.62 else mid.lerp(low, clampf((kk - 0.62) / 0.38, 0.0, 1.0))
-		ci.draw_rect(Rect2(r.position.x, r.position.y + r.size.y * k0, r.size.x, r.size.y * (k1 - k0) + 1.0), c.darkened(dim))
+	var lift_off := lift * 0.004
+	var k_mid := clampf(0.62 + lift_off, 0.05, 0.95)
+	var c_top := _sky_band(top, mid, low, clampf(0.0 - lift_off, 0.0, 1.0)).darkened(dim)
+	var c_mid := _sky_band(top, mid, low, clampf(k_mid - lift_off, 0.0, 1.0)).darkened(dim)
+	var c_low := _sky_band(top, mid, low, clampf(1.0 - lift_off, 0.0, 1.0)).darkened(dim)
+	var y0 := r.position.y
+	var y1 := r.position.y + r.size.y * k_mid
+	var y2 := r.end.y
+	ci.draw_polygon(
+		PackedVector2Array([Vector2(r.position.x, y0), Vector2(r.end.x, y0), Vector2(r.end.x, y1), Vector2(r.position.x, y1)]),
+		PackedColorArray([c_top, c_top, c_mid, c_mid])
+	)
+	ci.draw_polygon(
+		PackedVector2Array([Vector2(r.position.x, y1), Vector2(r.end.x, y1), Vector2(r.end.x, y2), Vector2(r.position.x, y2)]),
+		PackedColorArray([c_mid, c_mid, c_low, c_low])
+	)
 	if bool(th[7]):
 		# Stars, thinning toward the horizon.
 		var srng := RandomNumberGenerator.new()

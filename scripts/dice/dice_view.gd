@@ -95,6 +95,11 @@ var _kick := 0.0
 var _cam_base := Transform3D.IDENTITY
 var _cam_push := 0.0
 var _lamp: SpotLight3D
+var _turn_spot: SpotLight3D
+var _turn_ring: MeshInstance3D
+var _turn_ring_mat: StandardMaterial3D
+var _active_id := -1
+var _spot_dir := Vector3(0.0, 0.0, SEAT_R)
 var _puffs: Array = []
 
 func _ready() -> void:
@@ -138,6 +143,17 @@ func _build() -> void:
 	_lamp.position = Vector3(0.0, 2.4, 0.15)
 	_lamp.rotation = Vector3(-PI * 0.5, 0.0, 0.0)
 	add_child(_lamp)
+	# Subtle warm parlor spotlight tracking the active bidder's seat.
+	_turn_spot = SpotLight3D.new()
+	_turn_spot.light_color = Color(1.0, 0.88, 0.65)
+	_turn_spot.light_energy = 0.0
+	_turn_spot.spot_range = 3.8
+	_turn_spot.spot_angle = 22.0
+	_turn_spot.spot_attenuation = 0.8
+	_turn_spot.spot_angle_attenuation = 1.8
+	_turn_spot.shadow_enabled = false
+	_turn_spot.position = Vector3(0.0, 1.95, 0.0)
+	add_child(_turn_spot)
 	var fill := OmniLight3D.new()
 	fill.light_color = Color(0.9, 0.55, 0.35)
 	fill.light_energy = 0.35
@@ -195,12 +211,52 @@ func _build() -> void:
 	inlay.position.y = 0.001
 	inlay.material_override = DiceArt.brass()
 	_table.add_child(inlay)
+	# Pulsing highlight ring on the felt around the active bidder's cup.
+	_turn_ring = MeshInstance3D.new()
+	var trm := TorusMesh.new()
+	trm.inner_radius = CUP_MOUTH * 1.18
+	trm.outer_radius = CUP_MOUTH * 1.38
+	trm.rings = 48
+	trm.ring_segments = 8
+	_turn_ring.mesh = trm
+	_turn_ring.scale = Vector3(1.0, 0.12, 1.0)
+	_turn_ring.position = Vector3(0.0, 0.003, SEAT_R)
+	_turn_ring_mat = StandardMaterial3D.new()
+	_turn_ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_turn_ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_turn_ring_mat.albedo_color = Color(1.0, 0.88, 0.58, 0.0)
+	_turn_ring.material_override = _turn_ring_mat
+	_turn_ring.visible = false
+	_table.add_child(_turn_ring)
+	# Dim warm parlor floor + radial vignette glow around the circular table.
 	var floor := MeshInstance3D.new()
 	var pm := PlaneMesh.new()
-	pm.size = Vector2(12, 12)
+	pm.size = Vector2(14, 14)
 	floor.mesh = pm
 	floor.position.y = -0.85
-	floor.material_override = DiceArt.wood(true)
+	var parlor_sh := Shader.new()
+	parlor_sh.code = """
+shader_type spatial;
+render_mode unshaded;
+varying vec3 wp;
+void vertex() {
+	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+void fragment() {
+	float r = length(wp.xz);
+	float lamp_pool = exp(-pow(max(0.0, r - 0.85) / 1.85, 2.0));
+	float rim_glow = smoothstep(3.8, 1.05, r) * 0.45;
+	float vig = smoothstep(5.4, 1.15, r);
+	float planks = 0.94 + 0.06 * sin(wp.x * 9.0 + sin(wp.z * 1.7) * 0.4);
+	vec3 warm = vec3(0.24, 0.14, 0.085);
+	vec3 shadow = vec3(0.022, 0.015, 0.014);
+	vec3 col = mix(shadow, warm * planks, clamp(lamp_pool * 0.65 + rim_glow, 0.0, 1.0)) * (0.25 + 0.75 * vig);
+	ALBEDO = col;
+}
+"""
+	var parlor_mat := ShaderMaterial.new()
+	parlor_mat.shader = parlor_sh
+	floor.material_override = parlor_mat
 	add_child(floor)
 	camera = Camera3D.new()
 	camera.fov = 41.0
@@ -493,6 +549,7 @@ func show_viewer_dice(on: bool) -> void:
 			o.peek_to = 0.0
 
 func set_thinking(id: int) -> void:
+	_active_id = id if _reveal.is_empty() else -1
 	for s: Seat in seats:
 		s.wobble_to = 1.0 if s.id == id and _reveal.is_empty() else 0.0
 
@@ -500,6 +557,7 @@ func set_thinking(id: int) -> void:
 
 func reveal(rv: Dictionary, rate: float) -> void:
 	_reveal = rv
+	_active_id = -1
 	_reveal_t = 0.0
 	_roll_t = -1.0
 	_rate = maxf(0.1, rate)
@@ -643,6 +701,7 @@ func _process(delta: float) -> void:
 		_reveal_tick(dt)
 	for s: Seat in seats:
 		_animate_seat(s, delta, dt)
+	_update_active_highlight(delta)
 	_kick = maxf(0.0, _kick - delta * 3.5)
 	var shake := Vector3(_rng.randf_range(-1, 1), _rng.randf_range(-1, 1), 0) * 0.012 * _kick * _kick
 	var push := _cam_push_amount(delta)
@@ -667,6 +726,29 @@ var _push := 0.0
 func _cam_push_amount(delta: float) -> float:
 	_push = lerpf(_push, _cam_push, 1.0 - exp(-delta * 2.2))
 	return _push
+
+func _update_active_highlight(delta: float) -> void:
+	var active_seat := seat(_active_id) if _active_id >= 0 and _reveal.is_empty() and _roll_t < 0.0 else null
+	var k := 1.0 - exp(-delta * 7.0)
+	if active_seat != null and not active_seat.out:
+		var target_pos := active_seat.root.position
+		_spot_dir = _spot_dir.lerp(target_pos, k)
+		var pulse := 0.5 + 0.5 * sin(_t * 4.2)
+		var tint := Color(1.0, 0.88, 0.62).lerp(active_seat.color, 0.35)
+		_turn_spot.light_color = tint
+		_turn_spot.light_energy = lerpf(_turn_spot.light_energy, 1.65 + 0.45 * pulse, k)
+		if _turn_spot.position.distance_to(_spot_dir) > 0.01:
+			_turn_spot.look_at(_spot_dir, Vector3.UP)
+		_turn_ring.visible = true
+		_turn_ring.position = Vector3(_spot_dir.x, 0.003, _spot_dir.z)
+		var rs := 1.0 + 0.06 * pulse
+		_turn_ring.scale = Vector3(rs, 0.12, rs)
+		_turn_ring_mat.albedo_color = Color(tint.r, tint.g, tint.b, 0.32 + 0.24 * pulse)
+	else:
+		_turn_spot.light_energy = lerpf(_turn_spot.light_energy, 0.0, k)
+		_turn_ring_mat.albedo_color.a = lerpf(_turn_ring_mat.albedo_color.a, 0.0, k)
+		if _turn_ring_mat.albedo_color.a < 0.01:
+			_turn_ring.visible = false
 
 func _roll_tick(dt: float) -> void:
 	var t0 := _roll_t

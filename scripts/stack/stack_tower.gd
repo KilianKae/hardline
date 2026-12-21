@@ -40,6 +40,7 @@ const SPAWN_MIN := 6.5
 ## (A static var so the feel test can try others.)
 static var spawn_nudge := [1, 2, 3]
 const STEP := 0.5
+const MICRO_STEP := 0.25
 ## How far from the centre the piece in play may go.
 const REACH := 7.0
 ## A piece below this (or this far out) is lost.
@@ -47,6 +48,7 @@ const LOST_Y := -5.0
 const LOST_X := 16.0
 const FRICTION := 0.9
 const ICE_FRICTION := 0.03
+const MORTAR_FRICTION := 2.8
 const LINEAR_DAMP := 0.15
 const ANGULAR_DAMP := 1.2
 ## Clean placement: at rest for SETTLE_T within SETTLE_WINDOW, within
@@ -127,6 +129,7 @@ var events: Array = []
 var in_move := 0
 var in_turn := 0
 var in_drop := false
+var in_micro := false
 var _next_in := 0.0
 ## Survival: time to the next beat, and time run since the start.
 var _beat_in := 0.0
@@ -135,6 +138,7 @@ var _base: StaticBody2D
 var _layer := 1
 var _mat: PhysicsMaterial
 var _ice: PhysicsMaterial
+var _mortar: PhysicsMaterial
 var _shape_cache := {}
 
 func _init(p_slot := 0) -> void:
@@ -147,6 +151,9 @@ func _init(p_slot := 0) -> void:
 	_ice = PhysicsMaterial.new()
 	_ice.friction = ICE_FRICTION
 	_ice.bounce = 0.05
+	_mortar = PhysicsMaterial.new()
+	_mortar.friction = MORTAR_FRICTION
+	_mortar.bounce = 0.0
 
 func _ready() -> void:
 	_base = StaticBody2D.new()
@@ -217,6 +224,20 @@ func curse(kind: int) -> void:
 		StackCurses.GUST:
 			gust_left = GUST_TIME
 			gust_dir = -1.0 if randf() < 0.5 else 1.0
+		StackCurses.MORTAR:
+			pending.append(StackPieces.F_MORTAR)
+		StackCurses.CLEANSE:
+			var kept: Array[int] = []
+			for fl in pending:
+				if fl & StackPieces.F_MORTAR:
+					kept.append(StackPieces.F_MORTAR)
+			pending = kept
+			rush_left = 0
+			gust_left = 0.0
+			if active != null and (active.flags & (StackPieces.F_ICE | StackPieces.F_RUSH)):
+				active.flags &= ~(StackPieces.F_ICE | StackPieces.F_RUSH)
+				if is_instance_valid(active.body):
+					active.body.physics_material_override = _mortar if (active.flags & StackPieces.F_MORTAR) else _mat
 	events.append(["cursed", kind])
 
 # --- Tick ----------------------------------------------------------------------------
@@ -243,6 +264,7 @@ func step(dt: float) -> void:
 	_watch(dt)
 	in_move = 0
 	in_turn = 0
+	in_micro = false
 
 ## Survival rounds run on the shared beat (not the warm-up).
 func on_beat() -> bool:
@@ -300,7 +322,8 @@ func _control(dt: float) -> void:
 					events.append(["turn", in_turn])
 					break
 	if in_move != 0:
-		var moved := b.transform.translated(Vector2(in_move * STEP * PX, 0))
+		var step_sz := MICRO_STEP if in_micro else STEP
+		var moved := b.transform.translated(Vector2(in_move * step_sz * PX, 0))
 		if absf(moved.origin.x / PX) <= REACH and _fits(moved):
 			b.transform = moved
 			events.append(["move", in_move])
@@ -331,7 +354,10 @@ func _release(speed: float) -> void:
 	active = null
 	p.body.collision_layer = _layer
 	p.body.freeze = false
-	p.body.linear_velocity = Vector2((gust_dir * GUST_DRIFT if gust_left > 0.0 else 0.0) * PX, speed * PX)
+	if p.flags & StackPieces.F_MORTAR:
+		p.body.linear_velocity = Vector2(0.0, minf(speed, 1.5) * PX)
+	else:
+		p.body.linear_velocity = Vector2((gust_dir * GUST_DRIFT if gust_left > 0.0 else 0.0) * PX, speed * PX)
 	p.released = true
 	p.falls_at_release = falls
 	pieces.append(p)
@@ -365,8 +391,9 @@ func _watch(dt: float) -> void:
 			b.apply_central_force(Vector2(gust_dir * GUST_FORCE * PX * b.mass, 0))
 		var at_rest := b.sleeping or (v < SETTLE_V and w < SETTLE_W)
 		p.still = p.still + dt if at_rest else 0.0
-		if p.still >= SETTLE_T:
+		if p.still >= SETTLE_T and not p.settled:
 			p.settled = true
+			events.append(["settled", p.n])
 		if not p.judged:
 			if falls > p.falls_at_release:
 				p.judged = true
@@ -439,12 +466,12 @@ func _make_body(kind: int, flags: int) -> RigidBody2D:
 	var body := RigidBody2D.new()
 	body.collision_layer = _layer
 	body.collision_mask = _layer
-	body.physics_material_override = _ice if flags & StackPieces.F_ICE else _mat
+	body.physics_material_override = _ice if flags & StackPieces.F_ICE else (_mortar if flags & StackPieces.F_MORTAR else _mat)
 	body.linear_damp_mode = RigidBody2D.DAMP_MODE_REPLACE
 	body.angular_damp_mode = RigidBody2D.DAMP_MODE_REPLACE
-	body.linear_damp = LINEAR_DAMP
-	body.angular_damp = ANGULAR_DAMP
-	body.mass = 4.0 * s * s
+	body.linear_damp = 2.2 if flags & StackPieces.F_MORTAR else LINEAR_DAMP
+	body.angular_damp = 8.0 if flags & StackPieces.F_MORTAR else ANGULAR_DAMP
+	body.mass = (5.5 if flags & StackPieces.F_MORTAR else 4.0) * s * s
 	body.center_of_mass_mode = RigidBody2D.CENTER_OF_MASS_MODE_CUSTOM
 	var com := StackPieces.centroid(kind) * s
 	body.center_of_mass = Vector2(com.x, -com.y) * PX

@@ -172,6 +172,7 @@ func _server_checks() -> void:
 	for n in range(1, StackCurses.PIPS):
 		srv.handle(6, [Proto.S_CLEAN, n])
 	check(rival.curse >= 0 and rival.charge == 0, "a full meter rolls a hex")
+	rival.curse = StackCurses.FROST
 	srv.handle(6, [Proto.S_CURSE, 6])
 	check(rival.curse >= 0, "no hexing yourself")
 	# The out player can't be hexed; a third, live one can.
@@ -179,6 +180,14 @@ func _server_checks() -> void:
 	srv.players[7].in_round = true
 	srv.handle(6, [Proto.S_CURSE, 7])
 	check(rival.curse < 0 and srv.players[7].hexes_got == 1, "hex routed to a live rival")
+	# Per-tower immunity cooldown blocks immediate repeat hex when no other target exists.
+	rival.curse = StackCurses.BLOAT
+	srv.handle(6, [Proto.S_CURSE, 7])
+	check(rival.curse == StackCurses.BLOAT and srv.players[7].hexes_got == 1, "curse immunity cooldown blocks repeat dogpile")
+	# Self-cast utility spells (Mortar / Cleanse) apply to self.
+	rival.curse = StackCurses.MORTAR
+	srv.handle(6, [Proto.S_CURSE, 6])
+	check(rival.curse < 0, "self-cast mortar accepted")
 	# Finish: the host must have seen the tower over the line for HOLD_SEEN.
 	var tall := PackedFloat32Array()
 	for k in range(8):

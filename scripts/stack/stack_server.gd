@@ -41,6 +41,8 @@ const HOLD_SEEN := 2.0
 const MAX_PLAYERS := 8
 ## A tower just hexed is spared the next one for this long (if anyone else can take it).
 const HEX_BREATHER := 8.0
+## Hard per-tower curse immunity cooldown so leaders in 6-8P lobbies aren't dogpiled.
+const HEX_IMMUNITY := 6.0
 ## Pips every hex meter starts a round with: two clean drops (about 6 s)
 ## fill it, so the first hexes fly, and get explained, in the opening seconds.
 const OPENING_CHARGE := 3
@@ -56,6 +58,7 @@ const B_FLAGS := 6
 const BF_OUT := 1
 const BF_FINISHED := 2
 const BF_HOLD := 4
+const BF_IMMUNE := 8
 ## Reject reasons.
 const R_FINISH := 1
 const R_CURSE := 2
@@ -89,6 +92,7 @@ class Rec:
 	var hexes_sent := 0
 	var hexes_got := 0
 	var hexed_at := -100.0
+	var immune_until := -100.0
 
 var game: Node
 var players := {}  # id -> Rec
@@ -309,19 +313,37 @@ func _on_clean(rec: Rec, n: int) -> void:
 	_send_board()
 
 func _on_curse(rec: Rec, target: int) -> void:
+	if rec.curse < 0 or not _counting(rec):
+		_rejects += 1
+		Net.send_to(rec.id, [Proto.S_REJECT, rec.id, R_CURSE])
+		return
+	var kind := rec.curse
+	if StackCurses.is_self(kind):
+		rec.curse = -1
+		rec.hexes_sent += 1
+		if kind == StackCurses.CLEANSE:
+			rec.immune_until = maxf(rec.immune_until, build_t + HEX_IMMUNITY)
+		print("[stack-hex] %.1f s %s self %s" % [build_t, rec.name, StackCurses.name_of(kind)])
+		Net.broadcast([Proto.S_CURSED, rec.id, rec.id, kind])
+		_send_board()
+		return
 	var to: Rec = players.get(target)
-	if rec.curse < 0 or not _counting(rec) or to == null or to == rec or not to.in_round or to.out or to.finished:
+	if to == null or to == rec or not to.in_round or to.out or to.finished:
 		_rejects += 1
 		Net.send_to(rec.id, [Proto.S_REJECT, rec.id, R_CURSE])
 		return
 	# Someone hexed a moment ago gets a breather: the hex goes to the next
-	# leader instead, if there is one.
-	if build_t - to.hexed_at < HEX_BREATHER:
+	# non-immune leader instead, if there is one.
+	if build_t < to.immune_until or build_t - to.hexed_at < HEX_BREATHER:
 		var alt := _next_target(rec, to)
 		if alt != null:
 			to = alt
+	if build_t < to.immune_until:
+		_rejects += 1
+		Net.send_to(rec.id, [Proto.S_REJECT, rec.id, R_CURSE])
+		return
 	to.hexed_at = build_t
-	var kind := rec.curse
+	to.immune_until = build_t + HEX_IMMUNITY
 	rec.curse = -1
 	rec.hexes_sent += 1
 	to.hexes_got += 1
@@ -332,7 +354,7 @@ func _on_curse(rec: Rec, target: int) -> void:
 func _next_target(from: Rec, not_this: Rec) -> Rec:
 	var best: Rec = null
 	for r: Rec in players.values():
-		if r == from or r == not_this or not r.in_round or r.out or r.finished or build_t - r.hexed_at < HEX_BREATHER:
+		if r == from or r == not_this or not r.in_round or r.out or r.finished or build_t < r.immune_until or build_t - r.hexed_at < HEX_BREATHER:
 			continue
 		var sc := r.height + (100.0 * (StackTower.LIVES - r.lives_lost) if str(setup.mode) == "survival" else 0.0)
 		var bsc := -INF if best == null else best.height + (100.0 * (StackTower.LIVES - best.lives_lost) if str(setup.mode) == "survival" else 0.0)
@@ -389,7 +411,7 @@ func tick(dt: float) -> void:
 func _send_board() -> void:
 	var rows: Array = []
 	for r: Rec in players.values():
-		var f := (BF_OUT if r.out else 0) | (BF_FINISHED if r.finished else 0) | (BF_HOLD if r.above_since >= 0.0 else 0)
+		var f := (BF_OUT if r.out else 0) | (BF_FINISHED if r.finished else 0) | (BF_HOLD if r.above_since >= 0.0 else 0) | (BF_IMMUNE if build_t < r.immune_until else 0)
 		rows.append([r.id, r.height, StackTower.LIVES - mini(r.lives_lost, StackTower.LIVES), r.charge, r.curse, r.placed, f])
 	Net.broadcast([Proto.S_BOARD, rows], false)
 
@@ -431,6 +453,7 @@ func _start_countdown() -> void:
 		r.hexes_sent = 0
 		r.hexes_got = 0
 		r.hexed_at = -100.0
+		r.immune_until = -100.0
 	Net.broadcast([Proto.S_SETUP, setup.duplicate()])
 	_send_flow()
 	_send_board()

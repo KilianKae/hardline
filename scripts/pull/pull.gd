@@ -60,6 +60,7 @@ var _scrape: AudioStreamPlayer
 var _creak: AudioStreamPlayer
 var _impacts := 0
 var _impact_t := 0.0
+var _dust_cd := 0.0
 # Test-run counters (the --quit-after summary).
 var _elapsed := 0.0
 ## The tower at this turn's start (for counting what came down, as a spectator too).
@@ -225,43 +226,43 @@ func result_headline() -> Array:
 				loser = shown_name(int(row[0]), str(row[1]))
 		var standing := _standing(me)
 		if me.is_empty():
-			return ["%s TOPPLED IT" % loser.to_upper() if loser != "" else "ROUND OVER", PullHud.WOOD, "That's a topple against them. Fewest topples wins."]
+			return ["%s TOPPLED IT" % loser.to_upper() if loser != "" else "ROUND OVER", PullHud.WOOD, "Topple penalty: -3 pts. Pull blocks for +1 (+2 risky)."]
 		if bool(me[8]):
 			return ["YOU TOPPLED IT", UiTheme.ACCENT, _cap(standing)]
-		var said := ("%s toppled it." % loser) if loser != "" else ""
+		var said := ("%s toppled it (-3)." % loser) if loser != "" else ""
 		if standing != "":
 			said = (said + "  " if said != "" else "") + _cap(standing)
 		return ["YOU KEPT IT UP", Color("#b4f08a"), said]
 	if me.is_empty():
-		return ["%s WINS!" % str(lead[1]).to_upper(), PullHud.WOOD, _topples(int(lead[5]))]
+		return ["%s WINS!" % str(lead[1]).to_upper(), PullHud.WOOD, "%d pts · %s" % [int(lead[3]), _topples(int(lead[5]))]]
 	if int(me[7]) == 1:
 		var shared := 0
 		for row: Array in results:
 			if int(row[7]) == 1:
 				shared += 1
 		var second: Array = results[1] if results.size() > 1 else []
-		var by := (int(second[5]) if not second.is_empty() else 0) - int(me[5])
+		var by := int(me[3]) - (int(second[3]) if not second.is_empty() else 0)
 		if shared > 1:
-			return ["YOU SHARE 1ST!", UiTheme.ACCENT_2, "Level on topples and clean pulls"]
-		return ["YOU WIN!", UiTheme.ACCENT_2, ("%s, %d fewer than anyone" % [_topples(int(me[5])), by]) if by > 0 else "Level on topples, ahead on clean pulls"]
+			return ["YOU SHARE 1ST!", UiTheme.ACCENT_2, "Level on points, topples and clean pulls"]
+		return ["YOU WIN!", UiTheme.ACCENT_2, ("%d pts, %d ahead of anyone" % [int(me[3]), by]) if by > 0 else "Level on points, ahead on tie-breakers"]
 	return ["%s PLACE" % _ordinal(int(me[7])), PullHud.WOOD, _cap(_standing(me))]
 
-## How close you are to the lead ("1 point behind Birch").
+## How close you are to the lead ("2 pts behind Birch").
 func _standing(me: Array) -> String:
 	if me.is_empty() or results.is_empty():
 		return ""
 	var best: Array = []
 	for row: Array in results:
-		if int(row[0]) != int(me[0]) and (best.is_empty() or int(row[5]) < int(best[5])):
+		if int(row[0]) != int(me[0]) and (best.is_empty() or int(row[3]) > int(best[3])):
 			best = row
 	if best.is_empty():
 		return ""
-	var diff := int(me[5]) - int(best[5])
+	var diff := int(best[3]) - int(me[3])
 	if diff > 0:
-		return "%d topple%s more than %s" % [diff, "" if diff == 1 else "s", str(best[1])]
+		return "%d pt%s behind %s" % [diff, "" if diff == 1 else "s", str(best[1])]
 	if diff == 0:
-		return "level with %s on topples" % str(best[1])
-	return "you lead by %d topple%s" % [-diff, "" if diff == -1 else "s"]
+		return "level with %s on %d pts" % [str(best[1]), int(me[3])]
+	return "you lead by %d pt%s" % [-diff, "" if diff == -1 else "s"]
 
 static func _topples(n: int) -> String:
 	return "no topples" if n == 0 else ("1 topple" if n == 1 else "%d topples" % n)
@@ -307,6 +308,8 @@ func _begin_turn(t: int, who: int, limit: float, state: PackedFloat32Array) -> v
 		_settle_call(null)
 	elif phase == PullServer.Phase.TURN:
 		_settle_call(false)
+	if server != null:
+		_sync_roster_from_server()
 	cur_turn = t
 	current = who
 	turn_limit = limit
@@ -431,11 +434,15 @@ func _turn_events() -> void:
 				Audio.flat("pull_grab", -10.0, 0.08, 0.8)
 			"free":
 				Audio.flat("pull_free", -4.0, 0.05)
+				if turn.sel >= 0 and turn.sel < tower.count():
+					PullStage.emit_dust(self, tower.blocks[turn.sel].global_position, 10, 0.7)
 			"slot":
 				Audio.flat("pull_tick", -14.0, 0.05, 1.1)
 			"place":
 				Audio.flat("pull_place", -3.0, 0.06)
 				cam.kick(0.08)
+				if turn.sel >= 0 and turn.sel < tower.count():
+					PullStage.emit_dust(self, tower.blocks[turn.sel].global_position - Vector3(0, PullTower.H * 0.45, 0), 12, 0.85)
 			"stood":
 				Audio.flat("pull_stood", -6.0)
 				hud.big("IT STANDS", Color("#b4f08a"), 1.6)
@@ -599,6 +606,10 @@ func _audio(delta: float) -> void:
 		var sel := _view_sel()
 		if sel >= 0 and sel < tower.count():
 			slide = tower.blocks[sel].linear_velocity.length() if _local else tower._last_v[sel].length()
+			_dust_cd -= delta
+			if slide > 0.25 and _dust_cd <= 0.0:
+				_dust_cd = 0.22
+				PullStage.emit_dust(self, tower.blocks[sel].global_position, 5, 0.45)
 	var sway := view_sway()
 	var s_target := -60.0 if slide < 0.03 else clampf(-26.0 + 22.0 * sqrt(slide / 1.5), -26.0, -4.0)
 	_scrape.volume_db = lerpf(_scrape.volume_db, s_target, 1.0 - exp(-12.0 * delta))
