@@ -9,8 +9,9 @@ extends RefCounted
 ## coming up within braking distance, scaled by skill. Normal and hard bots
 ## drift the bends, steering the slide to their aim point, and let go for
 ## the mini-turbo as the road straightens. Skill also sets a slow "form" wobble so bots are
-## beatable some laps, and a small bounded catch-up that switches off for
-## the last fifth of the race. A bot that stops moving reverses out, and
+## beatable some laps, and a bounded catch-up: easy and normal bots well
+## behind you speed up to the line (CATCH_*), bots ahead ease off until the
+## last fifth. A bot that stops moving reverses out, and
 ## after 4 s asks to be put back on the road.
 
 const SKILL_SPEED := [0.74, 0.87, 0.985]
@@ -20,10 +21,18 @@ const SKILL_DRIFT := [false, true, true]
 ## 3000 px ahead): easy and normal bots wait for you more than hard ones.
 ## Both stop near the end.
 const RUBBER_AHEAD := [0.12, 0.07, 0.045]
-## How much a bot behind the best human speeds up (at 3000 px behind): easy
-## bots are slow, so they need the most help to stay in the fight instead of
-## being lapped; they still fall back after RUBBER_RELEASE.
-const RUBBER_BEHIND := [0.32, 0.1, 0.045]
+## Hard bots behind the best human speed up a little (at 3000 px behind),
+## until RUBBER_RELEASE.
+const RUBBER_BEHIND := [0.0, 0.0, 0.045]
+## Keeping a race (audit 4: easy bots trailed by 4-5 s a lap, so a 5-lap
+## race put the back of the pack a lap down). An easy or normal bot more
+## than CATCH_GAP px (about a second) behind the best human speeds up, by
+## up to CATCH_BOOST at CATCH_GAP + CATCH_SPAN, to the line: they settle a
+## few seconds back, and inside CATCH_GAP they get no help, so they never
+## pass you on it. Hard bots race as before.
+const CATCH_GAP := 480.0
+const CATCH_SPAN := 1440.0
+const CATCH_BOOST := [0.5, 0.32, 0.0]
 ## Share of the race after which bots stop easing off: easy bots wait a
 ## little longer, so a newcomer's late push can still pay.
 const RUBBER_RELEASE := [0.9, 0.8, 0.8]
@@ -47,6 +56,10 @@ var _item_wait := 0.0
 var _t := 0.0
 ## Catch-up multiplier last applied (for tests).
 var rubber := 1.0
+## 0..1: how far into CATCH_SPAN this bot is behind (easy and normal only).
+## A bot well behind also drives tidier: on the racing line, corners at the
+## grip limit, and (easy) drifting the big bends for the mini-turbo.
+var catch_help := 0.0
 
 func _init(c: RaceCar, bot_skill: int) -> void:
 	car = c
@@ -63,6 +76,12 @@ func top_mult() -> float:
 ## `leader_gap`: race distance of the best human minus this bot's
 ## (positive when the bot is behind); `progress` 0..1 of the race.
 func update_rubber(leader_gap: float, progress: float) -> void:
+	if leader_gap > CATCH_GAP and float(CATCH_BOOST[skill]) > 0.0:
+		var help := clampf((leader_gap - CATCH_GAP) / CATCH_SPAN, 0.0, 1.0)
+		catch_help = move_toward(catch_help, help, 0.004)
+		rubber = move_toward(rubber, 1.0 + float(CATCH_BOOST[skill]) * help, 0.004)
+		return
+	catch_help = move_toward(catch_help, 0.0, 0.004)
 	if progress > float(RUBBER_RELEASE[skill]):
 		rubber = move_toward(rubber, 1.0, 0.01)
 		return
@@ -96,7 +115,7 @@ func think(dt: float, race: Node, others: Array) -> CarPhysics.CarInput:
 	# (Short enough that the chord to it does not cut the apex onto the grass.)
 	var look := 70.0 + 0.26 * maxf(v, 0.0)
 	var ti := track.index_at(tr.s + look)
-	var follow: float = SKILL_LINE[skill]
+	var follow: float = lerpf(SKILL_LINE[skill], 1.0, catch_help) if skill < 2 else SKILL_LINE[skill]
 	var lateral: float = track.line[ti] * follow + lane * (1.0 - follow * 0.5)
 	# Make room: a slower car ahead in our path pushes the aim aside.
 	var f := car.forward()
@@ -134,7 +153,9 @@ func think(dt: float, race: Node, others: Array) -> CarPhysics.CarInput:
 	var want := INF
 	for k in range(0, reach + 1, 2):
 		want = minf(want, track.line_speed[(tr.idx + k) % track.count])
-	want *= top_mult() * (1.0 if skill == 2 else 0.97)
+	# Easy and normal catch-up is for the straights: corners stay at the
+	# grip limit at most.
+	want *= (top_mult() if skill == 2 else minf(top_mult(), 1.0) * lerpf(0.97, 1.0, catch_help))
 	if st.surface == CarPhysics.Surface.ICE:
 		want *= 0.85
 	if v > want * 1.04:
@@ -148,7 +169,8 @@ func think(dt: float, race: Node, others: Array) -> CarPhysics.CarInput:
 	# range, and lets go when the slide would turn tighter than the road
 	# (the mini-turbo fires on release).
 	_drift_cool = maxf(0.0, _drift_cool - dt)
-	if SKILL_DRIFT[skill] and st.surface != CarPhysics.Surface.ICE and st.air <= 0.0 and v > CarPhysics.DRIFT_KEEP_SPEED:
+	var drifts: bool = SKILL_DRIFT[skill] or catch_help > 0.6
+	if drifts and st.surface != CarPhysics.Surface.ICE and st.air <= 0.0 and v > CarPhysics.DRIFT_KEEP_SPEED:
 		var base := CarPhysics.STEER_RATE * CarPhysics.DRIFT_STEER * CarPhysics.steer_factor(v)
 		if st.drifting:
 			_drift_hold += dt
@@ -170,7 +192,7 @@ func think(dt: float, race: Node, others: Array) -> CarPhysics.CarInput:
 		elif _drift_cool <= 0.0 and v > CarPhysics.DRIFT_MIN_SPEED + 60.0:
 			var bend := _bend(track, tr.s, maxf(v, 300.0) * 0.8)
 			var need := absf(bend) / 0.8 / maxf(base, 0.01)
-			if need > DRIFT_BEND[skill] and yaw_aim * signf(bend) > 0.0:
+			if need > float(DRIFT_BEND[maxi(skill, 1)]) and yaw_aim * signf(bend) > 0.0:
 				inp.drift = true
 				inp.steer = signf(bend) * maxf(absf(inp.steer), 0.5)
 				_drift_hold = 0.0

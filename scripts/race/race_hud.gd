@@ -36,6 +36,9 @@ var _my_vote := -1
 var _leave_btn: Button
 var _pause_leave: Button
 var _vote_thumbs := {}
+## Fresh circuits on the vote are generated on a worker (up to ~0.5 s each):
+## id -> [task id, {"pts": ...}].
+var _thumb_jobs := {}
 var _show_board := false
 
 static func ordinal(n: int) -> String:
@@ -99,6 +102,11 @@ func make_pane(lv: RaceLocal) -> HudCanvas:
 
 func rebuild() -> void:
 	_vote_thumbs.clear()
+
+func _exit_tree() -> void:
+	for job: Array in _thumb_jobs.values():
+		WorkerThreadPool.wait_for_task_completion(int(job[0]))
+	_thumb_jobs.clear()
 
 # --- Events from the race ---------------------------------------------------------
 
@@ -191,25 +199,32 @@ func lap_done(lv: RaceLocal, lap: int, time: float, prev_best: float, pb: bool) 
 	elif race.laps > 0 and lap <= race.laps and lap > 1:
 		big_for(lv, "LAP %d" % lap, Color.WHITE, 1.1)
 
+## How long the finish plates stay over the track (audit 4: a 4 s YOU WIN!
+## covered a third of the road while the rest still raced the grace
+## period). The pill under the clock keeps saying it after.
+const FINISH_PLATE := 1.6
+const FINISH_PLATE_LOSS := 2.2
+
 func finished(lv: RaceLocal, place: int, time: float) -> void:
-	lv.finished_text = "%s  ·  %s" % [ordinal(place), clock(time)]
 	var solo: bool = race.locals.size() == 1
 	var me := "YOU" if solo else lv.car.pname.to_upper()
+	var won: bool = place == 1 and race.mode != "trial"
+	lv.finished_text = ("YOU WIN!  ·  %s" % clock(time)) if won and solo else "%s  ·  %s" % [ordinal(place), clock(time)]
 	# The finish owns the screen: no lap or best-lap callout piled on top.
 	lv.bigs.clear()
 	if race.mode == "trial":
-		big_for(lv, "FINISHED %s" % ordinal(place), UiTheme.ACCENT_2, 2.5)
-	elif place == 1:
-		big_for(lv, "YOU WIN!" if solo else "%s WINS!" % me, UiTheme.ACCENT_2, 4.0)
+		big_for(lv, "FINISHED %s" % ordinal(place), UiTheme.ACCENT_2, FINISH_PLATE_LOSS)
+	elif won:
+		big_for(lv, "YOU WIN!" if solo else "%s WINS!" % me, UiTheme.ACCENT_2, FINISH_PLATE)
 	else:
-		big_for(lv, "%s FINISHED %s" % [me, ordinal(place)], Color.WHITE if place > 3 else Color("#d7dde8"), 3.0)
+		big_for(lv, "%s FINISHED %s" % [me, ordinal(place)], Color.WHITE if place > 3 else Color("#d7dde8"), FINISH_PLATE_LOSS)
 		var ahead: RaceCar = null
 		for c: RaceCar in race.cars.values():
 			if c.finished and c != lv.car and c.place == place - 1:
 				ahead = c
 		if ahead != null and ahead.finish_time > 0.0:
 			var gap := maxf(0.0, time - ahead.finish_time)
-			big_for(lv, "%.2f s behind %s" % [gap, who(ahead.id, ahead.pname)], Color("#d4d9e2"), 3.0, true)
+			big_for(lv, "%.2f s behind %s" % [gap, who(ahead.id, ahead.pname)], Color("#d4d9e2"), FINISH_PLATE_LOSS, true)
 
 func item_rolling(lv: RaceLocal) -> void:
 	lv.roll_until = _t + 1.1
@@ -374,22 +389,39 @@ func _process(delta: float) -> void:
 	for c: HudCanvas in _panes:
 		c.queue_redraw()
 
+## The outline of a vote option; empty for a random pick, and while a fresh
+## circuit's shape is still being worked out (thumb_pending()).
 func thumb(id: String) -> PackedVector2Array:
 	if _vote_thumbs.has(id):
 		return _vote_thumbs[id]
+	if TrackDefs.generated(id):
+		# A fresh circuit on the vote: build it (once, off the main thread).
+		if not _thumb_jobs.has(id):
+			var out := {}
+			var task := WorkerThreadPool.add_task(func() -> void:
+				out.pts = _outline(TrackDefs.generate(TrackDefs.seed_of(id), id)), false, "skidline vote thumb")
+			_thumb_jobs[id] = [task, out]
+		var job: Array = _thumb_jobs[id]
+		if not WorkerThreadPool.is_task_completed(int(job[0])):
+			return PackedVector2Array()
+		WorkerThreadPool.wait_for_task_completion(int(job[0]))
+		_thumb_jobs.erase(id)
+		_vote_thumbs[id] = job[1].get("pts", PackedVector2Array())
+		return _vote_thumbs[id]
 	var pts := PackedVector2Array()
-	if id != TrackDefs.RANDOM:
-		var d := TrackDefs.find(id)
-		var t: RaceTrack = null
-		if not d.is_empty():
-			t = RaceTrack.from_def(d, false)
-		elif id.begins_with("random:") or id.begins_with("daily:"):
-			# A fresh circuit on the vote: build it (once) to show its shape.
-			t = TrackDefs.generate(TrackDefs.seed_of(id), id)
-		if t != null:
-			for i in range(0, t.count, 4):
-				pts.append(t.pts[i])
+	var d := TrackDefs.find(id)
+	if id != TrackDefs.RANDOM and not d.is_empty():
+		pts = _outline(RaceTrack.from_def(d, false))
 	_vote_thumbs[id] = pts
+	return pts
+
+func thumb_pending(id: String) -> bool:
+	return _thumb_jobs.has(id)
+
+static func _outline(t: RaceTrack) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	for i in range(0, t.count, 4):
+		pts.append(t.pts[i])
 	return pts
 
 ## The drawing surface.
@@ -412,6 +444,9 @@ class HudCanvas extends Control:
 		if outline > 0:
 			draw_string_outline(f, at, t, align, width, size, outline, Color(0, 0, 0, 0.85 * col.a))
 		draw_string(f, at, t, align, width, size, col)
+
+	## Lowest y of the clock and its pills, this frame (callouts go below).
+	var _clock_bottom := 146.0
 
 	func _panel(r: Rect2, alpha := 0.86) -> void:
 		draw_style_box(UiTheme.box(Color(0.05, 0.06, 0.085, alpha), UiTheme.HUD_EDGE, 10, 1, 0), r)
@@ -541,12 +576,18 @@ class HudCanvas extends Control:
 		elif race.phase == RaceServer.Phase.RACING and race.mode == "knockout" and RaceHud.ko_last(race) != null:
 			sub = "LAST PLACE OUT IN %d" % int(ceil(RaceHud.ko_next(race.race_time) - race.race_time))
 		_text(sub, Vector2(r.position.x, 80), 15, UiTheme.MUTED, false, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 3)
+		# Under the clock: the finish pill, then the lap split (stacked, never
+		# one over the other; audit 4).
+		var y := 118.0
+		if lv.finished_text != "":
+			_plated(lv.finished_text, y, 22, UiTheme.ACCENT_2, true, r.position.x, r.size.x)
+			y += 38.0
 		if lv.split_until > hud._t:
 			var s: float = lv.split
 			var col := UiTheme.HP_GOOD if s < 0.0 else UiTheme.ACCENT
-			_plated("%s%.2f" % ["+" if s >= 0.0 else "", s], 118, 26, col.lightened(0.15), true, r.position.x, r.size.x)
-		if lv.finished_text != "":
-			_plated(lv.finished_text, 118, 22, UiTheme.ACCENT_2, true, r.position.x, r.size.x)
+			_plated("%s%.2f" % ["+" if s >= 0.0 else "", s], y, 26, col.lightened(0.15), true, r.position.x, r.size.x)
+			y += 38.0
+		_clock_bottom = 146.0 + maxf(0.0, y - 156.0)
 
 	func _draw_minimap(race: Node, sz: Vector2) -> void:
 		var box := Rect2(sz.x - 250, 16, 232, 170) if not pane else Rect2(sz.x - 198, 16, 180, 132)
@@ -837,8 +878,8 @@ class HudCanvas extends Control:
 				fs = 28
 			elif str(e[0]) == "YOU WIN!" or str(e[0]).ends_with(" WINS!"):
 				fs = int(lerpf(120.0, 92.0, pop) * (1.0 + 0.03 * sin(age * 6.0)))
-			# Clear of the clock and the line under it.
-			y = maxf(y, 146.0 + fs * 0.92)
+			# Clear of the clock and the pills under it.
+			y = maxf(y, _clock_bottom + fs * 0.92)
 			_plated(str(e[0]), y, fs, Color(e[1], a))
 			y += fs + 22.0
 
@@ -860,7 +901,8 @@ class HudCanvas extends Control:
 		var w := left_w + (350.0 if cup else 0.0)
 		var h := 180.0 + rows.size() * 40.0 + (24.0 if hud.ladder_text != "" else 0.0)
 		var r := Rect2((sz.x - w) * 0.5, maxf(30.0, (sz.y - h) * 0.5), w, h)
-		draw_style_box(UiTheme.box(Color(0.04, 0.05, 0.07, 0.94), UiTheme.PANEL_EDGE, 16, 1, 0), r)
+		# Opaque: name tags in the world showed through the rows (audit 4).
+		draw_style_box(UiTheme.box(Color(0.04, 0.05, 0.07, 1.0), UiTheme.PANEL_EDGE, 16, 1, 0), r)
 		var where := TrackDefs.display_name(race.track_id)
 		if cup:
 			var round := int(race.setup.get("round", 1))
@@ -976,7 +1018,9 @@ class HudCanvas extends Control:
 			var id: String = opts[i]
 			var thumb := hud.thumb(id)
 			var inner := Rect2(r.position + Vector2(20, 20), Vector2(cw - 40, 130))
-			if thumb.is_empty():
+			if thumb.is_empty() and hud.thumb_pending(id):
+				pass  # its shape is on the way
+			elif thumb.is_empty():
 				_text("?", Vector2(inner.position.x, inner.get_center().y + 30), 90, UiTheme.ACCENT_2, true, HORIZONTAL_ALIGNMENT_CENTER, inner.size.x)
 			else:
 				var b := Rect2(thumb[0], Vector2.ZERO)

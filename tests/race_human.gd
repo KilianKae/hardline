@@ -346,4 +346,8 @@ func _finish(car: RaceCar, how: String) -> void:
 	var ok := how == "finished" and (want <= 0 or car.place <= want)
 	if not ok:
 		print("[human] FAIL: %s, place %d (wanted %s)" % [how, car.place, str(want) if want > 0 else "a finish"])
-	get_tree().create_timer(0.3).timeout.connect(func() -> void: get_tree().quit(0 if ok else 1))
+	# --human-linger=<s>: stay on a while (screenshots of the finish plates).
+	var linger := maxf(0.3, float(get_meta("linger", 0.0)))
+	get_tree().create_timer(linger).timeout.connect(func() -> void:
+		race._stop_sounds()
+		preload("res://tests/test_quit.gd").now(get_tree(), 0 if ok else 1))

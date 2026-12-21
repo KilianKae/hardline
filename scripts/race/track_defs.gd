@@ -211,13 +211,20 @@ static func build(id: String) -> RaceTrack:
 const GEN_HW := 104.0
 ## Bump when generate() lays out a given seed differently: bests and ghosts
 ## saved on random/daily ids then belong to another road (RaceRecords).
-const GEN_VERSION := 2
+const GEN_VERSION := 3
 
 static func generated(id: String) -> bool:
 	return id.begins_with("random:") or id.begins_with("daily:")
 
 static func generate(seed: int, id: String) -> RaceTrack:
 	var themes := ["meadow", "desert", "snow", "night", "harbor", "volcano"]
+	# The layout style is the seed's own, whatever the attempt: ring styles
+	# need more tries to come out with character than eights, and drawing
+	# the style afresh each try would make most circuits eights. Late tries
+	# take any style.
+	var pick := RandomNumberGenerator.new()
+	pick.seed = seed * 31337 + 5
+	var seed_style := pick.randi() % 4
 	for attempt in range(40):
 		var rng := RandomNumberGenerator.new()
 		rng.seed = seed * 7919 + attempt * 104729 + 17
@@ -228,10 +235,11 @@ static func generate(seed: int, id: String) -> RaceTrack:
 		var pts: Array = []
 		var phase := rng.randf() * TAU
 		# Four kinds of layout, so random circuits are not all potatoes:
-		# a wobbly ring; a ring with two or three deep bays (S-bends and
-		# kinks); a ring with a peninsula or two (hairpins at the tip); a
-		# lopsided figure eight over its own bridge.
-		var style := rng.randi() % 4
+		# a ring with a bay and a tongue across from it; a ring with two or
+		# three deep bays (S-bends and kinks); a ring with a tongue or two
+		# (hairpins at the tip); a lopsided figure eight over its own bridge.
+		# Whatever comes out must pass has_character().
+		var style := seed_style if attempt < 30 else rng.randi() % 4
 		var ks: Array = []
 		var angs: Array = []
 		if style == 3:
@@ -241,26 +249,25 @@ static func generate(seed: int, id: String) -> RaceTrack:
 			angs.append(phase + TAU * (float(i) + rng.randf_range(-0.25, 0.25)) / n)
 			match style:
 				0:
-					var k := rng.randf_range(0.55, 1.08)
-					if rng.randf() < 0.22:
-						k *= 0.62
-					ks.append(k)
+					ks.append(rng.randf_range(0.78, 1.02))
 				1:
 					ks.append(rng.randf_range(0.82, 1.05))
 				_:
 					ks.append(rng.randf_range(0.7, 0.92))
-		if style == 1:
+		if style == 0:
+			# A bay, and a tongue across the ring from it.
+			var at := rng.randi() % n
+			_bay(rng, ks, at)
+			_tongue(rng, ks, angs, (at + n / 2) % n)
+		elif style == 1:
 			var at := rng.randi() % n
 			for b in range(rng.randi_range(2, 3)):
-				ks[at] = rng.randf_range(0.32, 0.5)
+				_bay(rng, ks, at)
 				at = (at + rng.randi_range(2, n / 2)) % n
 		elif style == 2:
 			var at := rng.randi() % n
 			for b in range(rng.randi_range(1, 2)):
-				ks[at] = rng.randf_range(1.3, 1.55)
-				# Its neighbours close in, so the tip turns back on itself.
-				angs[(at + 1) % n] = lerpf(float(angs[(at + 1) % n]), float(angs[at]) + (TAU if at == n - 1 else 0.0), 0.3)
-				angs[(at - 1 + n) % n] = lerpf(float(angs[(at - 1 + n) % n]), float(angs[at]) - (TAU if at == 0 else 0.0), 0.3)
+				_tongue(rng, ks, angs, at)
 				at = (at + n / 2) % n
 		for i in range(n if style != 3 else 0):
 			pts.append([c.x + cos(angs[i]) * rx * ks[i], c.y + sin(angs[i]) * ry * ks[i]])
@@ -310,6 +317,8 @@ static func generate(seed: int, id: String) -> RaceTrack:
 			"reverse": rng.randf() < 0.5,
 		}
 		var t := RaceTrack.from_def(def, false)
+		if not has_character(t, style == 3):
+			continue
 		if style == 3:
 			var cross := _crossing(t)
 			if cross < 0.0:
@@ -334,6 +343,96 @@ static func generate(seed: int, id: String) -> RaceTrack:
 	d.id = id
 	d.name = display_name(id)
 	return RaceTrack.from_def(d)
+
+## A bay: one control point pulled deep in (S-bends and kinks).
+static func _bay(rng: RandomNumberGenerator, ks: Array, at: int) -> void:
+	ks[at] = rng.randf_range(0.32, 0.5)
+
+## A tongue at control point `at`: two tip points far out, close together,
+## on narrow sides, so the road runs out, turns back on itself and returns.
+static func _tongue(rng: RandomNumberGenerator, ks: Array, angs: Array, at: int) -> void:
+	var n := ks.size()
+	var tip := rng.randf_range(1.4, 1.6)
+	var t1 := (at + 1) % n
+	var mid := _ang_mid(float(angs[at]), float(angs[t1]))
+	for j: int in [at, t1]:
+		ks[j] = tip
+		angs[j] = _ang_lerp(float(angs[j]), mid, TONGUE_TIP)
+	for j: int in [(at - 1 + n) % n, (at + 2) % n]:
+		ks[j] = minf(float(ks[j]), 0.82)
+		angs[j] = _ang_lerp(float(angs[j]), mid, TONGUE_SIDE)
+
+## How far a tongue's tip points and its side points close in on its middle.
+const TONGUE_TIP := 0.25
+const TONGUE_SIDE := 0.35
+
+## The angle `t` of the way from `a` to `b`, the short way round.
+static func _ang_lerp(a: float, b: float, t: float) -> float:
+	return a + wrapf(b - a, -PI, PI) * t
+
+static func _ang_mid(a: float, b: float) -> float:
+	return _ang_lerp(a, b, 0.5)
+
+## Character (audit 4: some fresh circuits were plain blobs, a convex ring
+## of gentle bends). A circuit needs CHAR_CORNERS real corners (the road
+## turning CHAR_CORNER rad within CHAR_WINDOW px) and something to learn:
+## it is an eight, has a hairpin (CHAR_HAIRPIN rad within CHAR_WINDOW px)
+## or a bay at least CHAR_BAY of its short side deep inside its outline.
+const CHAR_WINDOW := 1000.0
+const CHAR_CORNER := 1.05
+const CHAR_CORNERS := 3
+const CHAR_HAIRPIN := 2.1
+const CHAR_BAY := 0.14
+
+static func has_character(t: RaceTrack, eight: bool) -> bool:
+	var m := character(t)
+	if eight:
+		return int(m.corners) >= 2  # its two lobes are corners enough
+	return int(m.corners) >= CHAR_CORNERS and (int(m.hairpins) > 0 or float(m.bay) >= CHAR_BAY)
+
+## Corners, hairpins and bay depth (share of the short side) of a circuit.
+static func character(t: RaceTrack) -> Dictionary:
+	var step := t.length / t.count
+	var win := maxi(1, int(CHAR_WINDOW / step))
+	# Heading change over each window ahead, from a running sum.
+	var turn := PackedFloat32Array()
+	turn.resize(t.count)
+	var h := 0.0
+	for k in range(win):
+		h += t.curv[k % t.count] * step
+	for a in range(t.count):
+		turn[a] = absf(h)
+		h += (t.curv[(a + win) % t.count] - t.curv[a]) * step
+	# A corner is a run of windows over CHAR_CORNER (start where none is).
+	var start := 0
+	for a in range(t.count):
+		if turn[a] < turn[start]:
+			start = a
+	var corners := 0
+	var hairpins := 0
+	var peak := 0.0
+	for k in range(t.count + 1):
+		var v := turn[(start + k) % t.count]
+		if v >= CHAR_CORNER:
+			peak = maxf(peak, v)
+		elif peak > 0.0:
+			corners += 1
+			if peak >= CHAR_HAIRPIN:
+				hairpins += 1
+			peak = 0.0
+	# Bay: the deepest the road goes inside its convex outline.
+	var pts := PackedVector2Array()
+	for i in range(0, t.count, 4):
+		pts.append(t.pts[i])
+	var hull := Geometry2D.convex_hull(pts)
+	var deep := 0.0
+	for p in pts:
+		var d := INF
+		for k in range(hull.size() - 1):
+			d = minf(d, p.distance_to(Geometry2D.get_closest_point_to_segment(p, hull[k], hull[k + 1])))
+		deep = maxf(deep, d)
+	var short := minf(t.bounds.size.x, t.bounds.size.y)
+	return {"corners": corners, "hairpins": hairpins, "bay": deep / maxf(short, 1.0)}
 
 ## Control points of a figure eight with uneven lobes, a tilt and a wobble.
 static func _wobbly_eight(rng: RandomNumberGenerator, n: int) -> Array:

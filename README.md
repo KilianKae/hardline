@@ -898,12 +898,17 @@ rubber banding, top-down cameras, netcode) is in `docs/research/racing_design.md
   bridge), Harbor Loop and Magma Works, each with its own theme. Add **Random** (a seeded
   generator: three quarters of quick races start on one, and two of the four track-vote options
   are fresh generated circuits, shown by their shape) and the **Daily Track**: a new circuit every day, the
-  same for everyone. Generated circuits come in three kinds (a wobbly ring, a ring with deep
-  bays, a ring with hairpin peninsulas). Corners too tight for the barriers are eased rather than
-  rejected, jumps go on a straight, and the road is a little wider than on the hand-made tracks.
+  same for everyone. Generated circuits come in four kinds, a quarter each: a ring with a bay
+  and a tongue across from it, a ring with deep bays, a ring with one or two tongues (the road
+  runs out, turns back on itself and returns), and a lopsided figure eight over its own bridge.
+  Every one must have character (`TrackDefs.has_character`: 3+ real corners and an eight, a
+  hairpin or a bay deep inside its outline), so none is a plain blob; a layout without it is
+  rolled again. Corners too tight for the barriers are eased rather than rejected, jumps go on a
+  straight, and the road is a little wider than on the hand-made tracks.
   The lap count follows the length (3-5 laps, about a minute). A client builds the circuit from its
   id and checks it against the host's layout number. 200 seeds are drivable by the hard bot
-  (tests/race_tracks.gd checks 60 of them each run). A build takes about 60 ms.
+  (tests/race_tracks.gd checks 60 of them each run, for problems, blobs and the mix). A build
+  takes about 110 ms (up to ~0.6 s); the vote builds its fresh thumbnails off the main thread.
 - **Items** from the ? boxes, weighted by place so the back of the pack gets the strong ones:
   Nitro, Triple Nitro, Oil slick, homing Rocket (it follows the track to the car ahead), Shield.
 - **Modes:** Race, Knockout (the last car is out every 15 s from 30 s on; the HUD counts down
@@ -918,10 +923,14 @@ rubber banding, top-down cameras, netcode) is in `docs/research/racing_design.md
   goes back to the party view), **LEAVE THE PARTY** for a member, **LEAVE RACE** otherwise.
 - **Bots:** three skills. They steer onto a racing line computed from the track (pure pursuit);
   normal and hard bots drift the corners that need it and hold the drift for a mini-turbo, and all
-  steer round oil slicks (easy bots miss some). They use items and recover when stuck. A light,
-  capped catch-up switches off near the end (easy bots at 90 % of the race, others at 80 %): a bot
-  behind the best human gains up to 4.5 % top speed, one ahead eases off by up to 12 % (easy),
-  7 % (normal) or 4.5 % (hard). Easy bots run at 74 % of top speed: a first-timer can beat them.
+  steer round oil slicks (easy bots miss some). They use items and recover when stuck. Catch-up keeps a race: an easy or normal
+  bot more than about a second behind the best human speeds up on the straights (up to 50 % /
+  32 % at 4 s back), takes the racing line and corners at the grip limit (an easy one also
+  drifts), all the way to the line; inside that second it gets no help, so it never passes you on
+  catch-up. Hard bots behind gain up to 4.5 %. A bot ahead eases off by up to 12 % (easy), 7 %
+  (normal) or 4.5 % (hard), until 90 % (easy) or 80 % of the race. Easy bots run at 74 % of top
+  speed: a first-timer can beat them, and over 5 laps they finish a few seconds behind a good run
+  (median 4.6 s behind the hard autopilot), not a lap down.
   Quick Race with No bots picked still races five bots, so nobody drives an empty track.
 - **Couch race (split screen):** 2-4 players on one machine, each on their own controls: the
   left keyboard half (WASD), the right half (arrows) or a gamepad each. On the **COUCH RACE**

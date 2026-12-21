@@ -120,6 +120,15 @@ func _ready() -> void:
 	_engine = _loop_player("race_engine_loop", ENGINE_DB)
 	_skid = _loop_player("race_skid_loop", -80.0)
 
+## The engine and skid loops are this car's own players, not Audio's pool:
+## the race stops them before a quit, so the mixer lets go of them while
+## Audio waits (still playing at exit, each leaked its stream and playback).
+func stop_sounds() -> void:
+	for p: AudioStreamPlayer2D in [_engine, _skid]:
+		if p != null:
+			p.stop()
+			p.stream = null
+
 func _loop_player(sound: String, db: float) -> AudioStreamPlayer2D:
 	var p := AudioStreamPlayer2D.new()
 	var s: AudioStream = Audio.streams.get(sound)

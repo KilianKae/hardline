@@ -346,3 +346,44 @@ misses an oil slick on its line. With oil dodging switched off it fails (closest
 **Still needs real hands.** Whether START_GHOST 1.0 s feels like a fair scrap or a pile-up with
 a full grid of humans. Whether the `race_win` cheer is too long or too loud on speakers. Whether
 easy bots at 32 % catch-up feel like they "cheat" to a newcomer watching the minimap.
+
+## Round 5 (audit 4: polish the new layers)
+
+**Easy bots keep a race.** Audit 4: they trailed by 4-5 s a lap, so a 5-lap race could put the
+back of the pack a lap down.
+- An easy or normal bot more than `RaceBot.CATCH_GAP` (480 px, about a second) behind the best
+  human speeds up on the straights, by up to `CATCH_BOOST` (50 % easy, 32 % normal) at 4 s
+  back, all the way to the line. Well behind, it also takes the racing line and corners at the
+  grip limit, and an easy one drifts the big bends. Inside CATCH_GAP it gets no help, so
+  catch-up never passes you. Hard bots are unchanged.
+- Autopilot (hard) vs 5 easy bots, 5 laps, items on, 8 tracks (Greenhill, Harbor, Dunes, Neon,
+  Random #907, #77, #1942, #4242), the bots' gap at its finish:
+  - before: 9-31 s, median ~17 s, one bot LAPPED on Harbor;
+  - after: median 4.6 s, 38 of 40 bots within 8 s (two item-hit outliers, 10.4 and 13.1 s).
+- Normal bots: 2.6-9 s, median ~4 s (normal at full help stays quicker than easy).
+- The human models still win, but now with the whole pack close (5 laps, 5 easy bots):
+  keys:casual on Greenhill 2.8-4.6 s back, on Harbor 1.7-2.3 s; keys:novice on Dunes 2.0-2.6 s;
+  pad:novice on Random #907 0.7-1.6 s.
+- race_sim_test checks the catch-up (help to the line, none inside CATCH_GAP, hard unchanged).
+
+**No more blobs.** Audit 4: some fresh circuits were plain blobs (#1942, #37878).
+- A shape test: a blob has no bridge, no hairpin (120 degrees within 1000 px) and no bay 14 % of
+  its short side deep inside its convex outline. By that test 48 % of seeds were blobs.
+- `TrackDefs.has_character()` now requires 3+ real corners (60 degrees within 1000 px) and an
+  eight, a hairpin or a deep bay; a layout without it is rolled again. Each seed keeps its own
+  style across tries, so the mix stays a quarter each (redrawing it made 2/3 of them eights).
+- The wobbly ring (8 % of tries passed) is now a ring with a bay and a tongue across from it. The
+  peninsula is a tongue, two tip points close together on narrow sides (1 try in ~950 passed;
+  its seam wrap pushed the wrong way).
+- 1000 seeds (1-500, 37500-37999): blobs 48 % -> 0 %, 0 fallbacks, 24 % eights, 113 ms a
+  build (was 78; worst ~0.6 s). The vote builds its fresh thumbnails on a worker thread.
+  `GEN_VERSION` 3. race_tracks checks 60 seeds for blobs and the mix of eights.
+- Bots race the new shapes with 0-4 wall taps and 0 resets.
+
+**Nothing over the play.**
+- The lap split and the finish pill were drawn at the same spot under the clock (the split
+  showed through). They stack now: finish pill, then the split, and callouts start below both.
+- YOU WIN! was a 4 s plate over a third of the track while the others raced the grace period. It
+  is a 1.6 s pop at the line now (`RaceHud.FINISH_PLATE`); the pill under the clock keeps saying
+  "YOU WIN! · 0:30.30". Loss plates ("YOU FINISHED 3RD", "0.17 s behind Kilo") stay 2.2 s.
+- The results panel is opaque: car name tags showed through the YOU row.
