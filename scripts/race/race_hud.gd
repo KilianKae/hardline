@@ -146,12 +146,16 @@ func go() -> void:
 func new_race() -> void:
 	hide_screens()
 	_my_vote = -1
-	var name := TrackDefs.display_name(race.track_id)
+	# The countdown gantry owns the track title during COUNTDOWN; clear any
+	# lingering banner so it never duplicates the gantry or overlaps GO!.
+	_banner = ""
+	_banner_until = 0.0
+
+func _race_sub() -> String:
 	var rounds := int(race.setup.get("rounds", 1))
-	var sub := "%s  ·  %s" % [RaceServer.MODE_NAMES.get(race.mode, "Race"), _laps_text()]
 	if rounds > 1:
-		sub = "CUP RACE %d / %d  ·  %s" % [int(race.setup.get("round", 1)), rounds, _laps_text()]
-	banner("%s\n%s" % [name.to_upper(), sub], Color.WHITE, 4.0)
+		return "CUP RACE %d / %d  ·  %s" % [int(race.setup.get("round", 1)), rounds, _laps_text()]
+	return "%s  ·  %s" % [RaceServer.MODE_NAMES.get(race.mode, "Race"), _laps_text()]
 
 ## Knockout: when the next car goes out (the host's schedule, from the
 ## shared race clock).
@@ -183,6 +187,9 @@ func _laps_text() -> String:
 func phase_changed(_old: int, now: int) -> void:
 	if now == RaceServer.Phase.WARMUP:
 		banner("WARM-UP", UiTheme.ACCENT_2, 3.0)
+	elif now == RaceServer.Phase.COUNTDOWN or now == RaceServer.Phase.RACING:
+		_banner = ""
+		_banner_until = 0.0
 
 func lap_done(lv: RaceLocal, lap: int, time: float, prev_best: float, pb: bool) -> void:
 	lv.last_lap = time
@@ -839,7 +846,12 @@ class HudCanvas extends Control:
 				draw_circle(p, 28.0, Color("#ff2a1a"))
 				draw_circle(p + Vector2(-8, -8), 8.0, Color(1, 0.7, 0.6, 0.7))
 		var name := TrackDefs.display_name(race.track_id)
-		_plated("%s  ·  %s" % [name.to_upper(), hud._laps_text()], c.y + 84, 20, Color.WHITE)
+		_plated("%s  ·  %s" % [name.to_upper(), hud._race_sub()], c.y + 84, 20, Color.WHITE)
+		if left <= 1.25:
+			var primed := lv != null and lv.start_boost == 1
+			var hint_col := UiTheme.DASH if primed else UiTheme.ACCENT_2
+			var hint_txt := "BOOST PRIMED!" if primed else "GAS NOW FOR START BOOST"
+			_plated(hint_txt, c.y + 116, 15, hint_col, false)
 
 	## "ROCKET!" over the car's side of the screen, with an arrow toward it.
 	func _draw_rocket_warning(sz: Vector2) -> void:

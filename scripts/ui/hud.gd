@@ -22,6 +22,7 @@ var _vitals: HudVitals
 var _weapons: HudWeapons
 var _timer_label: Label
 var _clock_pill: PanelContainer
+var _goal_pill: PanelContainer
 var _goal_label: Label
 var _net_label: Label
 var _feed: VBoxContainer
@@ -124,8 +125,8 @@ func _ready() -> void:
 ## chevrons stop at their edges.
 func panel_rects() -> Array[Rect2]:
 	var out: Array[Rect2] = []
-	for c: Control in [_vitals, _weapons, _clock_pill]:
-		if c.is_visible_in_tree():
+	for c: Control in [_vitals, _weapons, _clock_pill, _goal_pill]:
+		if c != null and c.is_visible_in_tree():
 			out.append(c.get_global_rect())
 	if _feed.get_child_count() > 0:
 		out.append(_feed.get_global_rect())
@@ -229,9 +230,19 @@ func _build_top() -> void:
 	_timer_label.custom_minimum_size.x = 84
 	_clock_pill.add_child(_timer_label)
 	v.add_child(_clock_pill)
-	_goal_label = UiTheme.label("", 14, Color("#b4bccb"), 4)
+	_goal_pill = PanelContainer.new()
+	_goal_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var gpill := UiTheme.box(UiTheme.HUD_PANEL, UiTheme.HUD_EDGE, 8, 1, 2)
+	gpill.content_margin_left = 12
+	gpill.content_margin_right = 12
+	gpill.content_margin_top = 2
+	gpill.content_margin_bottom = 2
+	_goal_pill.add_theme_stylebox_override("panel", gpill)
+	_goal_pill.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_goal_label = UiTheme.label("", 14, Color("#d4dbe8"), 3)
 	_goal_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(_goal_label)
+	_goal_pill.add_child(_goal_label)
+	v.add_child(_goal_pill)
 	_notices = VBoxContainer.new()
 	_notices.alignment = BoxContainer.ALIGNMENT_BEGIN
 	_notices.add_theme_constant_override("separation", 0)
@@ -708,8 +719,9 @@ func _process(delta: float) -> void:
 	var final := bool(arena.get("loop").call("in_final_minute"))
 	_timer_label.add_theme_color_override("font_color", UiTheme.ACCENT if t < 30.0 else (MatchLoop.FINAL_COLOR if final else UiTheme.TEXT))
 	_goal_label.text = _mode_hud.goal_text()
+	_goal_pill.visible = _goal_label.text != ""
 	var ot := _mode_hud.in_overtime()
-	_goal_label.add_theme_color_override("font_color", ModeView.GOLD if ot else Color("#b4bccb"))
+	_goal_label.add_theme_color_override("font_color", ModeView.GOLD if ot else Color("#d4dbe8"))
 	var ping := Net.ping_ms()
 	_net_label.text = "%s · %s · %d players" % [Net.kind_label, "HOST" if Net.is_host() else ("%d ms" % ping if ping >= 0 else "…"),
 		(arena.get("players") as Dictionary).size()]

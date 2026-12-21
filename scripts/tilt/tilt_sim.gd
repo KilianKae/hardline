@@ -360,11 +360,22 @@ func _sunk() -> void:
 static var jolt_speed := 0.06
 
 ## Kick the ball along the rod (only while it is on the rod).
-func jolt(dir: float) -> bool:
+## `power > 1.0` (3-star streak jolt) hits harder and nudges the rod into a slight tilt.
+func jolt(dir: float, power := 1.0) -> bool:
 	if ball != Ball.ON_BAR:
 		return false
-	vs += signf(dir) * jolt_speed
-	_event(["jolted", signf(dir)])
+	var d := signf(dir)
+	if d == 0.0:
+		d = 1.0
+	vs += d * jolt_speed * power
+	if power > 1.1:
+		var nudge := 0.008 * d
+		var nl := clampf(left + nudge, BAR_MIN, BAR_MAX)
+		var nr := clampf(right - nudge, BAR_MIN, BAR_MAX)
+		if absf(nl - nr) <= MAX_DIFF:
+			left = nl
+			right = nr
+	_event(["jolted", d])
 	return true
 
 func _event(e: Array) -> void:

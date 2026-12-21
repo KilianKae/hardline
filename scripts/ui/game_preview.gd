@@ -12,6 +12,7 @@ var hot := false
 var _t := 0.0
 var _seed := 0
 var _font: Font
+var _has_custom := false
 
 func setup(g: Dictionary) -> void:
 	game = g
@@ -31,6 +32,8 @@ func _ready() -> void:
 		pic.set_anchors_preset(Control.PRESET_FULL_RECT)
 		pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(pic)
+		_has_custom = true
+		set_process(false)
 
 func _process(delta: float) -> void:
 	if not is_visible_in_tree():
@@ -39,6 +42,8 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 func _draw() -> void:
+	if _has_custom:
+		return
 	var r := Rect2(Vector2.ZERO, size)
 	draw_rect(r, Color(color.darkened(0.82), 1.0))
 	match str(game.get("id", "")):

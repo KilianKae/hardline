@@ -114,10 +114,10 @@ static func _assist_target(p: Player, wanted: float) -> Dictionary:
 			best = {"angle": to.angle(), "off": off}
 	return best
 
-## Teammates (team modes, if Player has a team) never pull the aim.
+## Teammates (team modes, via ModeView) never pull the aim.
 static func _is_enemy(p: Player, other: Player) -> bool:
-	var mine: Variant = p.get("team")
-	var theirs: Variant = other.get("team")
-	if mine is int and theirs is int and int(mine) >= 0:
-		return mine != theirs
+	if p.arena != null:
+		var modes: Variant = p.arena.get("modes")
+		if modes is ModeView:
+			return not (modes as ModeView).allies(p.id, other.id)
 	return true

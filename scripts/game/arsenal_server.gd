@@ -527,14 +527,21 @@ func _start_match(t: float) -> void:
 		var a: Arms = arms[id]
 		if a.power >= 0:
 			_end_power(id, a, false)
+	var pace := _pace_scale()
 	var weapon := slots[Powerups.SLOT_WEAPON]
-	_schedule(weapon, t + Powerups.FIRST_WEAPON)
+	_schedule(weapon, t + Powerups.FIRST_WEAPON * pace)
 	var power := slots[Powerups.SLOT_POWERUP]
-	_schedule(power, t + Powerups.FIRST_POWERUP)
+	_schedule(power, t + Powerups.FIRST_POWERUP * pace)
 	for id: int in server.players:
 		_synced[id] = true
 	_send_slot(Powerups.SLOT_WEAPON)
 	_send_slot(Powerups.SLOT_POWERUP)
+
+func _pace_scale() -> float:
+	var mode_id := server.mode.id if server.mode != null else "ffa"
+	var limit := server.mode.score_limit() if server.mode != null else server.frag_limit
+	var match_time := server.time_left if server.time_left > 0.0 else float(Settings.time_limit)
+	return Powerups.pace_scale(mode_id, limit, match_time)
 
 ## Gun Game hands out its own guns: no power weapon, no power-ups.
 func _power_items() -> bool:
@@ -676,10 +683,10 @@ func _take(slot: int, r: MatchServer.Rec, t: float) -> bool:
 			return false
 		r.clip[Weapons.ROCKET] = got.x
 		r.ammo[Weapons.ROCKET] = got.y
-		_schedule(s, t + Powerups.WEAPON_RESPAWN)
+		_schedule(s, t + maxf(25.0, Powerups.WEAPON_RESPAWN * _pace_scale()))
 	else:
 		_give_power(r, s.item)
-		_schedule(s, t + Powerups.POWERUP_RESPAWN)
+		_schedule(s, t + maxf(25.0, Powerups.POWERUP_RESPAWN * _pace_scale()))
 	_send_slot(slot, r.id)
 	server.balance.power_taken(slot, s.item)
 	print("[host] %s took the %s at %.1fs" % [r.name, label, Time.get_ticks_msec() / 1000.0])

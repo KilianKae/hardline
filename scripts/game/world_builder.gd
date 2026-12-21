@@ -88,6 +88,10 @@ static func _floor(layer: Node2D, map: MapData, theme: Dictionary) -> void:
 			if tex_name == "floor":
 				s.modulate = Color.html(theme.floor_tint)
 			layer.add_child(s)
+			var accents := FloorAccents.new()
+			accents.position = Vector2(x, y)
+			accents.populate(map, Rect2(Vector2(x, y), s.region_rect.size))
+			layer.add_child(accents)
 			x += step
 		y += step
 
@@ -326,6 +330,52 @@ static func _body(r: Rect2, layer_bit: int) -> StaticBody2D:
 
 static func _corners(r: Rect2) -> PackedVector2Array:
 	return PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)])
+
+## Subtle grime blotches, scuffs and worn-plate accents per floor chunk
+## so large open floors read with surface breakup instead of flat repetition.
+class FloorAccents extends Node2D:
+	var _blotches: Array = []  # [pos, rx, ry, alpha]
+	var _scuffs: Array = []    # [a, b, width, color]
+
+	func populate(map: MapData, chunk: Rect2) -> void:
+		var t := MapData.TILE
+		var x0 := int(floorf(chunk.position.x / t))
+		var y0 := int(floorf(chunk.position.y / t))
+		var x1 := mini(map.width, int(ceilf(chunk.end.x / t)))
+		var y1 := mini(map.height, int(ceilf(chunk.end.y / t)))
+		var rng := RandomNumberGenerator.new()
+		for ty in range(y0, y1):
+			for tx in range(x0, x1):
+				var code := map.tile_code(tx, ty)
+				if code == MapData.WALL or code == MapData.PIT:
+					continue
+				rng.seed = hash(Vector3i(tx, ty, map.name.hash()))
+				var roll := rng.randf()
+				var base := Vector2(tx * t, ty * t) - chunk.position
+				if roll < 0.22:
+					var pos := base + Vector2(rng.randf_range(10.0, t - 10.0), rng.randf_range(10.0, t - 10.0))
+					var rx := rng.randf_range(9.0, 22.0)
+					var ry := rng.randf_range(6.0, 16.0)
+					_blotches.append([pos, rx, ry, rng.randf_range(0.05, 0.11)])
+				elif roll < 0.36:
+					var p := base + Vector2(rng.randf_range(8.0, t - 8.0), rng.randf_range(8.0, t - 8.0))
+					var dir := Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(10.0, 24.0)
+					var light := rng.randf() < 0.28
+					var col := Color(1, 1, 1, rng.randf_range(0.025, 0.045)) if light else Color(0, 0, 0, rng.randf_range(0.07, 0.13))
+					_scuffs.append([p - dir * 0.5, p + dir * 0.5, rng.randf_range(1.2, 2.8), col])
+
+	func _draw() -> void:
+		for b: Array in _blotches:
+			var p: Vector2 = b[0]
+			var rx: float = b[1]
+			var ry: float = b[2]
+			var a: float = b[3]
+			draw_set_transform(p, 0.0, Vector2(1.0, ry / maxf(rx, 0.01)))
+			draw_circle(Vector2.ZERO, rx, Color(0, 0, 0, a))
+		if not _blotches.is_empty():
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		for sc: Array in _scuffs:
+			draw_line(sc[0], sc[1], sc[3], sc[2], true)
 
 ## Faint motes deep in the pits (fixed, seeded per tile) so the void reads as depth.
 class PitSpecks extends Node2D:

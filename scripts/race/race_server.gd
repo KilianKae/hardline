@@ -68,6 +68,7 @@ class Rec:
 	var item := -1
 	var item_count := 0
 	var shield_until := 0.0
+	var spin_until := 0.0
 	var place := 0
 	var points := 0
 	var cup := 0
@@ -538,7 +539,8 @@ func _on_hit(from: int, fid: int) -> void:
 	if now() < rec.shield_until:
 		rec.shield_until = 0.0
 		Net.broadcast([Proto.R_SPIN, from, int(o.owner), RaceItems.SPIN_BLOCKED])
-	else:
+	elif now() >= rec.spin_until:
+		rec.spin_until = now() + 0.9 + CarPhysics.SPIN_INVULN
 		stats.oil_hits += 1
 		Net.broadcast([Proto.R_SPIN, from, int(o.owner), RaceItems.SPIN_OIL])
 
@@ -569,7 +571,7 @@ func _tick_items(dt: float) -> void:
 		var p := RaceItems.rocket_step(rk, track, dt, td)
 		var hit: Rec = null
 		for r: Rec in players.values():
-			if r.id == int(rk.owner) or not r.in_race or r.out or r.flags & RaceCar.F_AIR != 0:
+			if r.id == int(rk.owner) or not r.in_race or r.out or r.flags & RaceCar.F_AIR != 0 or now() < r.spin_until:
 				continue
 			if r.pos.distance_to(p) < RaceItems.ROCKET_HIT:
 				hit = r
@@ -582,6 +584,7 @@ func _tick_items(dt: float) -> void:
 					hit.shield_until = 0.0
 					Net.broadcast([Proto.R_SPIN, hit.id, int(rk.owner), RaceItems.SPIN_BLOCKED])
 				else:
+					hit.spin_until = now() + 1.25 + CarPhysics.SPIN_INVULN
 					stats.rocket_hits += 1
 					Net.broadcast([Proto.R_SPIN, hit.id, int(rk.owner), RaceItems.SPIN_ROCKET])
 
@@ -721,6 +724,7 @@ func _start_countdown() -> void:
 		r.item = -1
 		r.item_count = 0
 		r.shield_until = 0.0
+		r.spin_until = 0.0
 		r.place = 0
 		r.points = 0
 		r.vote = -1
