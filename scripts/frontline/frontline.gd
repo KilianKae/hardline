@@ -28,6 +28,7 @@ var cursor := 0
 var target_seat := 0
 var aiming := false
 var has_played_once := false
+var pass_heard := false    # my own pass already sounded when I chose it
 var _last_step := -1
 var _last_round := 0
 var _play_sent_step := -1
@@ -146,7 +147,7 @@ func _step_cursor(dir: int) -> void:
 		cursor = posmod(cursor + dir, hand.size())
 	else:
 		return
-	Audio.flat("front_tick", -6.0)
+	FrontSound.play("tick")
 
 # --- State helpers -----------------------------------------------------------------------
 
@@ -276,7 +277,7 @@ func click_hand_card(idx: int) -> void:
 		aiming = true
 		aim_opts = opts
 		aim_idx = 0
-		Audio.flat("front_tick", -4.0)
+		FrontSound.play("pick")
 	elif not opts.is_empty():
 		_play(idx, opts[0])
 
@@ -288,6 +289,8 @@ func begin_drag(idx: int) -> void:
 	aim_opts = options(idx)
 	aim_idx = 0
 	aiming = not aim_opts.is_empty()
+	if aiming:
+		FrontSound.play("pick")
 
 ## Index of the choice for this unit or row, or -1.
 func aim_index(seat: int, uid: int, row: int) -> int:
@@ -306,7 +309,7 @@ func fire_aim(idx: int) -> void:
 func cancel_aim() -> void:
 	if aiming:
 		aiming = false
-		Audio.flat("front_tick", -7.0)
+		FrontSound.play("back")
 
 func select_rival(seat: int) -> void:
 	if seat >= 0 and seat != my_seat and seat < seat_ids.size():
@@ -316,7 +319,7 @@ func select_rival(seat: int) -> void:
 		if aiming:
 			aim_opts = options(cursor)
 			aim_idx = 0
-		Audio.flat("front_tick", -6.0)
+		FrontSound.play("tick")
 
 func cycle_rival(dir: int) -> void:
 	var n := seat_ids.size()
@@ -338,11 +341,11 @@ func reroll_selected() -> void:
 	if not can_swap():
 		return
 	aiming = false
-	Audio.flat("front_play", -5.0)
+	FrontSound.play("shuffle")
 	Net.send_to_host([Proto.FR_MULLIGAN, cursor])
 
 func send_ready() -> void:
-	Audio.flat("ui_click", -4.0)
+	FrontSound.play("confirm")
 	Net.send_to_host([Proto.FR_READY])
 
 func _play(idx: int, opt: Dictionary) -> void:
@@ -354,7 +357,7 @@ func _play(idx: int, opt: Dictionary) -> void:
 	has_played_once = true
 	_play_sent_step = step
 	view.hold_card(idx)
-	Audio.flat("front_play", -3.0)
+	FrontSound.play("play", 0.0, 0.04)
 	Net.send_to_host([Proto.FR_PLAY, step, idx, int(opt.row), int(opt.seat), int(opt.uid)])
 	# Off my hand at once; the host sends the real hand after the turn (or if it refuses).
 	# On the host that answer may already be waiting.
@@ -369,7 +372,8 @@ func action_pass() -> void:
 	aiming = false
 	var step := int(state.get("step", 0))
 	_play_sent_step = step
-	Audio.flat("front_pass", -3.0)
+	pass_heard = true
+	FrontSound.play("pass")
 	Net.send_to_host([Proto.FR_PLAY, step, -1, 0, -1, -1])
 
 # --- Acting out turns --------------------------------------------------------------------

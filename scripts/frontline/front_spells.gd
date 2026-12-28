@@ -81,8 +81,9 @@ func perform(ev: Dictionary, lead: float) -> void:
 			view.fly(card, is_mine, to, lead, solid)
 			tell("%s %s %s" % [_who, "play" if is_mine and solid else ("plays" if solid else ("cast" if is_mine else "casts")), str(d.name)], "blades" if solid else "spell",
 				FrontCards.faction_light(int(d.faction)))
+			FrontSound.new_cause()
 			if not is_mine:
-				Audio.flat("front_play", -6.0, 0.0, 0.85)
+				FrontSound.play("rival")
 		FrontSim.Ev.SUMMON:
 			pass
 		FrontSim.Ev.DAMAGE:
@@ -100,6 +101,7 @@ func perform(ev: Dictionary, lead: float) -> void:
 						u.lit_up(TINTS[faction_look(u.cid)])
 						fx.bolt("life" if faction_look(u.cid) == "life" else "holy", u.home, to, lead, 0.5, -60.0)
 					elif card == FrontCards.C_OVERCHARGE:
+						FrontSound.play("surge")
 						_pillar(to, FrontFx.FIRE, 1.2)
 					else:
 						fx.motes(to + Vector2(0, 40), FrontFx.LIFE, 12)
@@ -109,6 +111,7 @@ func perform(ev: Dictionary, lead: float) -> void:
 		FrontSim.Ev.HEX:
 			if int(ev.hex) != FrontCards.Hex.NONE:
 				_hex_wave(view.row_rect(is_mine, int(ev.row)), int(ev.hex), lead)
+			FrontSound.weather(int(ev.hex))
 		FrontSim.Ev.MARK:
 			fx.bolt("void", source(ev), spot(uid, is_mine), lead, 0.8)
 			tell("%s marks %s: strikes hit it for +2" % [_src_name(ev), named(uid)], "target", RED)
@@ -121,7 +124,7 @@ func perform(ev: Dictionary, lead: float) -> void:
 				unit(uid).lit_up(FrontFx.VOID)
 			fx.light(there.call(), FrontFx.VOID, 260, 1.0, 0.9)
 			tell("%s takes %s!" % ["Your Phantom" if int(ev.to_seat) == int(game.my_seat) else "Phantom", named(uid)], "hand", Color("#d6a8ff"))
-			Audio.flat("front_hex", -4.0, 0.0, 0.8)
+			FrontSound.play("steal")
 		FrontSim.Ev.CANCEL:
 			var at := spot(uid, is_mine)
 			var u := unit(uid)
@@ -138,13 +141,19 @@ func impact(ev: Dictionary) -> void:
 	match int(ev.ev):
 		FrontSim.Ev.PLAY:
 			view.land()
+			if int(FrontCards.get_card(card).kind) != FrontCards.Kind.UNIT:
+				FrontSound.cry(card)
 		FrontSim.Ev.SUMMON:
 			_arrive(ev, is_mine)
 		FrontSim.Ev.PASS:
 			var c := view.hud.crest(is_mine)
 			fx.ring(c, Color(1.6, 1.3, 0.8), 260)
 			tell("%s: no more cards this round" % ("You pass" if is_mine else "%s passes" % seat_word(seat)), "lock", FrontArt.GOLD)
-			Audio.flat("front_pass", -3.0)
+			FrontSound.new_cause()
+			if not (is_mine and game.pass_heard):
+				FrontSound.play("pass")
+			if is_mine:
+				game.pass_heard = false
 		FrontSim.Ev.DAMAGE:
 			_hit(ev, is_mine, uid)
 		FrontSim.Ev.DESTROY:
@@ -167,13 +176,14 @@ func impact(ev: Dictionary) -> void:
 				"druid": tell("Archdruid lifts %s Front row: +%d each" % [own_word(seat), n], "up", GREEN)
 				"acorn": tell("Acorn Cache feeds %s: +%d" % [named(uid), n], "up", GREEN)
 				_: tell("%s gains +%d" % [named(uid), n], "up", GREEN)
-			Audio.flat("front_buff", -6.0, 0.05, 1.0 + 0.03 * n)
+			if card != FrontCards.C_OVERCHARGE or str(ev.why) != "card":
+				FrontSound.lift()
 		FrontSim.Ev.SHIELD:
 			var at := spot(uid, is_mine)
 			fx.light(at, FrontFx.ICE, 200, 0.8, 0.5)
 			fx.sparks(at, FrontFx.ICE, 10, 220)
 			tell("%s is shielded: the next hit is blocked" % named(uid), "shield", BLUE)
-			Audio.flat("front_shield", -6.0)
+			FrontSound.shield()
 		FrontSim.Ev.HEX:
 			_hex_lands(ev, is_mine)
 		FrontSim.Ev.MARK:
@@ -181,7 +191,7 @@ func impact(ev: Dictionary) -> void:
 			fx.ring(at, FrontFx.BLOOD, 200)
 			fx.light(at, FrontFx.BLOOD, 200, 0.8)
 			fx.say(at + Vector2(0, -40), "MARKED", RED, 22, "target")
-			Audio.flat("front_hex", -8.0, 0.0, 1.35)
+			FrontSound.play("mark")
 		FrontSim.Ev.STEAL:
 			var at := spot(uid, int(ev.from_seat) == int(game.my_seat))
 			fx.smoke(at, Color(0.16, 0.08, 0.26, 0.8), 8, 90)
@@ -196,12 +206,14 @@ func impact(ev: Dictionary) -> void:
 			fx.light(at, FrontFx.ICE, 360, 1.4, 0.7)
 			fx.say(at, "CANCELLED", BLUE, 34, "shield", 1.4)
 			fx.kick(6)
-			Audio.flat("front_shield", -2.0, 0.0, 0.8)
+			FrontSound.play("ward")
 		FrontSim.Ev.DRAW:
 			var n := int(ev.count)
 			fx.say(view.hud.crest(is_mine) + Vector2(20, -62), "+%d card%s" % [n, "" if n == 1 else "s"], FrontArt.GOLD_BRIGHT, 20, "cards", 1.5)
 			tell("%s draw%s %d card%s" % [seat_word(seat), "" if is_mine else "s", n, "" if n == 1 else "s"], "cards", FrontArt.GOLD_BRIGHT)
 			fx.motes(view.hud.crest(is_mine), FrontFx.HOLY, 14)
+			if not is_mine:
+				FrontSound.play("card")
 		FrontSim.Ev.ROUND_END:
 			var scores: Array = ev.scores
 			var diff := int(scores[game.my_seat]) - int(scores[game.target_seat]) if int(game.my_seat) >= 0 else 0
@@ -215,9 +227,11 @@ func impact(ev: Dictionary) -> void:
 				fx.sparks(at, view.side_glow(diff >= 0), 7, 520, way, 1.0)
 				fx.smoke(at, Color(0.15, 0.12, 0.11, 0.5), 1, 130, 70)
 				fx.light(at, view.side_glow(diff >= 0), 300, 0.45, 1.1)
-			Audio.flat("front_round_win", -3.0)
+			var lost := int(game.my_seat) >= 0 and not (ev.winners as Array).has(int(game.my_seat))
+			FrontSound.play("round_loss" if lost else "round_win")
 		FrontSim.Ev.MATCH_END:
-			Audio.flat("front_match_win", -2.0)
+			var lost := int(game.my_seat) >= 0 and int((ev.standings as Array)[0]) != int(game.my_seat)
+			FrontSound.play("match_loss" if lost else "match_win")
 
 func _src_name(ev: Dictionary) -> String:
 	match str(ev.get("why", "card")):
@@ -231,6 +245,7 @@ func _launch(ev: Dictionary, lead: float, to: Vector2) -> void:
 	var look := look_of(ev)
 	var from := source(ev)
 	var src := unit(int(ev.get("src", -1)))
+	FrontSound.launch(look, str(ev.why), int(ev.get("src", -1)))
 	match str(ev.why):
 		"wildfire":
 			for i in range(9):
@@ -271,7 +286,7 @@ func _hit(ev: Dictionary, is_mine: bool, uid: int) -> void:
 		fx.say(at + Vector2(0, -30), "BLOCKED", BLUE, 24, "shield")
 		fx.kick(3)
 		tell("%s hits %s: the Shield breaks instead" % [_src_name(ev), named(uid)], "shield", BLUE)
-		Audio.flat("front_shield", -4.0)
+		FrontSound.play("block", 0.0, 0.03)
 		return
 	var n := int(ev.amount)
 	if u != null:
@@ -293,7 +308,7 @@ func _hit(ev: Dictionary, is_mine: bool, uid: int) -> void:
 	match why:
 		"wildfire": tell("Wildfire burns the strongest in %s row: %s -%d" % [own_word(int(ev.seat)), named(uid), n], "flame", RED)
 		_: tell("%s hits %s for %d" % [_src_name(ev), named(uid), n], "sword", RED)
-	Audio.flat("front_strike", -7.0 + mini(n, 5), 0.06, 1.12 - 0.04 * n)
+	FrontSound.hit(look, why, n)
 
 func _kill(ev: Dictionary, is_mine: bool, uid: int) -> void:
 	var at := spot(uid, is_mine)
@@ -302,6 +317,7 @@ func _kill(ev: Dictionary, is_mine: bool, uid: int) -> void:
 	var nm := named(uid)
 	if card == FrontCards.C_BOUNTY and str(ev.why) == "card":
 		_pillar(at, FrontFx.HOLY, 1.6)
+		FrontSound.play("smite")
 		_score(at, is_mine, -3)
 	view.kill(uid, Color(tint.r * 1.3, tint.g * 1.3, tint.b * 1.3))
 	fx.smoke(at, Color(0.13, 0.10, 0.10, 0.75), 7, 95, 95)
@@ -314,7 +330,7 @@ func _kill(ev: Dictionary, is_mine: bool, uid: int) -> void:
 	fx.say(at + Vector2(0, 6), "DESTROYED", Color("#ffd9c4"), 22, "skull", 1.3)
 	fx.kick(8)
 	tell("%s destroyed!" % nm, "skull", RED)
-	Audio.flat("front_destroy", -3.0)
+	FrontSound.play("destroy", 0.0, 0.04)
 
 func _arrive(ev: Dictionary, is_mine: bool) -> void:
 	var uid := int(ev.uid)
@@ -339,13 +355,14 @@ func _arrive(ev: Dictionary, is_mine: bool) -> void:
 		fx.scraps("feather", at, Color(0.13, 0.16, 0.27), 14, 230, 13)
 	if card == FrontCards.C_REPAIR_BAY:
 		_pillar(at, FrontFx.HOLY, 1.3)
+		FrontSound.play("revive")
 		tell("Resurrect: %s returns to the Front" % str(d.name), "ankh", FrontArt.GOLD_BRIGHT)
 	if bool(d.ace):
 		fx.shock(at, 0.9)
 		fx.bit(fx.add, "glint", at, Vector2.ONE * 380, tint, 0.4, {"to": Vector2.ONE * 120})
 	fx.kick(4.5 * heavy)
 	_score(at, is_mine, int(ev.power))
-	Audio.flat("front_play", -4.0, 0.04, 1.15 - 0.2 * heavy)
+	FrontSound.land(d, int(ev.power))
 
 func _blast(at: Vector2, look: String, power: float) -> void:
 	var tint: Color = TINTS[look]
@@ -418,7 +435,6 @@ func _hex_lands(ev: Dictionary, is_mine: bool) -> void:
 	tell([
 		"", "Wildfire on %s: its strongest unit burns for 1 every turn", "Blizzard on %s: every unit there is 2 weaker",
 		"Wild Bloom on %s: units played there arrive with +1", "Sanctuary on %s: shielded units there get +1"][hex] % row, "weather", col)
-	Audio.flat("front_hex", -4.0)
 
 ## Power is points: it visibly flows into, or bleeds out of, the score it belongs to.
 func _score(at: Vector2, is_mine: bool, n: int) -> void:

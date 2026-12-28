@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Synthesizes Frontline's (tactical card game) sound effects (44.1 kHz) and
-two music loops (32 kHz, RIFF 'smpl' loop chunk) as 16-bit mono WAV.
+"""Synthesizes Frontline's (tactical card game) two music loops (32 kHz, RIFF
+'smpl' loop chunk, 16-bit mono WAV). Its sound effects, played on the same
+instruments, come from tools/gen_frontline_sfx.py.
 
-Run from project root:  python3 tools/gen_frontline_audio.py [--music]
-(--music renders only the two music loops)
+Run from project root:  python3 tools/gen_frontline_audio.py
 Pure standard library; reuses tools/gen_audio.py DSP primitives.
 """
 import math
@@ -16,91 +16,11 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gen_audio as ga  # noqa: E402
 from gen_audio import (  # noqa: E402
-    MUSIC_RATE, TAU, n, db2lin, hz, midi, zeros, fit, mul, place, layer, curve, env_ad,
-    osc, filt, reverb, master_to, write_wav, nz, thump, bell, brass, enorm,
-    fade_tail,
+    MUSIC_RATE, TAU, n, db2lin, hz, midi, zeros, mul, place, layer, curve, env_ad,
+    osc, filt, reverb, write_wav, nz, thump, fade_tail,
 )
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets")
-
-LOUD = {
-    "front_tick": -19.0,
-    "front_play": -7.0,
-    "front_strike": -5.0,
-    "front_shield": -7.0,
-    "front_buff": -8.0,
-    "front_hex": -6.0,
-    "front_pass": -10.0,
-    "front_destroy": -4.0,
-    "front_round_win": -4.0,
-    "front_match_win": -3.0,
-}
-
-
-def mix_shares(*parts):
-    return layer(*[(enorm(p[0], p[1]), 1.0) + tuple(p[2:]) for p in parts])
-
-
-def make_sfx():
-    s = {}
-    L = 0.05
-    s["front_tick"] = fade_tail(mix_shares(
-        (nz(L, 301, "bp", 3400.0, 2.5, tau=0.008), 0.6),
-        (mul(osc(1800.0, L, "triangle"), env_ad(L, 0.001, 0.01)), 0.4)), 0.01)
-
-    L = 0.18
-    s["front_play"] = fade_tail(mix_shares(
-        (thump(L, 210.0, 95.0, 0.005, 0.045), 0.45),
-        (nz(L, 311, "bp", 2200.0, 1.4, tau=0.025), 0.35),
-        (mul(osc(660.0, L, "triangle"), env_ad(L, 0.004, 0.05)), 0.2)), 0.03)
-
-    L = 0.28
-    s["front_strike"] = fade_tail(mix_shares(
-        (thump(L, 280.0, 70.0, 0.003, 0.06), 0.45),
-        (nz(L, 321, "bp", 1500.0, 1.0, tau=0.05), 0.40),
-        (mul(osc(curve(L, [(0.0, 1200.0), (L, 260.0)]), L, "saw"), env_ad(L, 0.002, 0.06)), 0.15)), 0.04)
-
-    L = 0.32
-    sh = zeros(L)
-    place(sh, bell(880.0, 0.25, 0.08, 0.5), 0.0, 0.8)
-    place(sh, bell(1320.0, 0.22, 0.09, 0.5), 0.04, 0.9)
-    s["front_shield"] = fade_tail(fit(reverb(sh, 0.25, 0.35, 0.12, 0.2), L), 0.05)
-
-    L = 0.30
-    bf = zeros(L)
-    place(bf, mul(osc(523.25, 0.18, "triangle"), env_ad(0.18, 0.005, 0.06)), 0.0, 0.7)
-    place(bf, mul(osc(659.25, 0.18, "triangle"), env_ad(0.18, 0.005, 0.07)), 0.05, 0.8)
-    place(bf, mul(osc(783.99, 0.20, "triangle"), env_ad(0.20, 0.005, 0.08)), 0.10, 0.9)
-    s["front_buff"] = fade_tail(bf, 0.05)
-
-    L = 0.36
-    s["front_hex"] = fade_tail(mix_shares(
-        (mul(osc(curve(L, [(0.0, 420.0), (L, 140.0)]), L, "saw"), env_ad(L, 0.01, 0.12)), 0.5),
-        (nz(L, 331, "bp", 1100.0, 2.0, tau=0.09), 0.5)), 0.06)
-
-    L = 0.16
-    s["front_pass"] = fade_tail(mix_shares(
-        (thump(L, 320.0, 180.0, 0.004, 0.03), 0.55),
-        (nz(L, 341, "lp", 1600.0, tau=0.02), 0.45)), 0.03)
-
-    L = 0.40
-    s["front_destroy"] = fade_tail(mix_shares(
-        (thump(L, 140.0, 38.0, 0.004, 0.11), 0.50),
-        (nz(L, 351, "lp", 1400.0, tau=0.11), 0.50)), 0.06)
-
-    L = 0.65
-    rw = zeros(L)
-    for i, f in enumerate([440.0, 554.37, 659.25]):
-        place(rw, brass([f], 0.38, 0.02), i * 0.09, 0.85)
-    s["front_round_win"] = fade_tail(fit(reverb(rw, 0.35, 0.4, 0.15, 0.25), L), 0.08)
-
-    L = 0.95
-    mw = zeros(L)
-    for i, f in enumerate([440.0, 554.37, 659.25, 880.0]):
-        place(mw, brass([f], 0.45, 0.02), i * 0.11, 0.9)
-    s["front_match_win"] = fade_tail(fit(reverb(mw, 0.4, 0.45, 0.18, 0.28), L), 0.12)
-    return s
-
 
 # --- Music: medieval ambient ---------------------------------------------------
 # D Dorian, slow 3/4. Lute, recorder, vielle, psaltery, a low choir and a frame
@@ -370,22 +290,15 @@ MENU_SONG = {
 
 
 def main():
-    sfx_dir = os.path.join(ROOT, "sfx")
     mus_dir = os.path.join(ROOT, "music")
-    os.makedirs(sfx_dir, exist_ok=True)
     os.makedirs(mus_dir, exist_ok=True)
-
-    if "--music" not in sys.argv[1:]:
-        for name, wav in make_sfx().items():
-            out = master_to(wav, LOUD[name])
-            write_wav(os.path.join(sfx_dir, name + ".wav"), out)
 
     songs = {"front_loop": MATCH_SONG, "front_menu_loop": MENU_SONG}
     with ProcessPoolExecutor(max_workers=2) as pool:  # about 1 min of pure Python each
         for name, wav in zip(songs, pool.map(render_song, songs.values())):
             write_wav(os.path.join(mus_dir, name + ".wav"), wav, rate=MUSIC_RATE, loop=True)
 
-    print("Generated Frontline SFX and music loops.")
+    print("Generated Frontline music loops.")
 
 
 if __name__ == "__main__":

@@ -40,7 +40,7 @@ func announce(title: String, sub: String, col := FrontArt.GOLD_BRIGHT, dur := 2.
 func my_turn() -> void:
 	_turn_t = 0.0
 	_say = {}
-	Audio.flat("front_tick", -8.0, 0.0, 0.8)
+	FrontSound.play("turn")
 
 func bump(is_mine: bool, n: int) -> void:
 	var i := 0 if is_mine else 1

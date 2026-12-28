@@ -227,7 +227,7 @@ func _build_left() -> Control:
 		_play.add_theme_stylebox_override(st, sb)
 	_play.add_theme_color_override("font_color", FrontArt.PAPER)
 	_play.pressed.connect(func() -> void:
-		Audio.flat("ui_click", -4.0)
+		FrontSound.play("confirm")
 		_quick_game())
 	col.add_child(_play)
 
@@ -285,7 +285,7 @@ func _build_home() -> Control:
 		b.pressed.connect(func() -> void:
 			FrontConfig.deck = f
 			FrontConfig.save()
-			Audio.flat("front_tick", -4.0)
+			FrontSound.play(FrontSound.LANDS[f])
 			_refresh_deck_buttons())
 		grid.add_child(b)
 		_deck_btns.append(b)
@@ -421,7 +421,7 @@ func _btn(label: String, cb: Callable, min_w: int) -> Button:
 		b.add_theme_stylebox_override(st, sb)
 	b.add_theme_color_override("font_color", FrontArt.PAPER)
 	b.pressed.connect(func() -> void:
-		Audio.flat("ui_click", -4.0)
+		FrontSound.play("tick", 3.0)
 		cb.call())
 	return b
 

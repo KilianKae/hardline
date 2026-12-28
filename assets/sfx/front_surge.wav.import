@@ -2,13 +2,13 @@
 
 importer="wav"
 type="AudioStreamWAV"
-uid="uid://bgppg5mf5usgj"
-path="res://.godot/imported/front_buff.wav-30ff67f95c1a7d4295e83e801a745927.sample"
+uid="uid://c1cnwxbt27seb"
+path="res://.godot/imported/front_surge.wav-d3df25ed417fadf9f47d770c1372e5bc.sample"
 
 [deps]
 
-source_file="res://assets/sfx/front_buff.wav"
-dest_files=["res://.godot/imported/front_buff.wav-30ff67f95c1a7d4295e83e801a745927.sample"]
+source_file="res://assets/sfx/front_surge.wav"
+dest_files=["res://.godot/imported/front_surge.wav-d3df25ed417fadf9f47d770c1372e5bc.sample"]
 
 [params]
 

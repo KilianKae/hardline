@@ -52,6 +52,7 @@ var _grounds := [-1, -1]
 var _reserve := []             # [is_own, row]: a slot kept free for a landing unit
 var _seen_rival := -1
 var _could_act := false
+var _last_sec := -1
 
 # Hit-test rects, in the places things settle at.
 var _hand_rects: Array[Rect2] = []
@@ -239,7 +240,7 @@ func _gui_input(event: InputEvent) -> void:
 		var was := _hover_hand
 		_hover_hand = _hand_at(mp)
 		if _hover_hand >= 0 and _hover_hand != was:
-			Audio.flat("front_tick", -16.0, 0.04, 1.3)
+			FrontSound.play("hover", 0.0, 0.06)
 		hover_uid = -1
 		if _hover_hand < 0:
 			for item: Dictionary in _unit_rects:
@@ -359,6 +360,11 @@ func _process(delta: float) -> void:
 	if act and not _could_act and game.phase == FrontServer.Phase.PLAY:
 		hud.my_turn()
 	_could_act = act
+	# The last seconds of my turn, while the clock is red.
+	var secs := int(ceilf(game.turn_left))
+	if act and secs != _last_sec and secs >= 1 and secs <= 4 and not bool(game.state.get("no_timer", false)):
+		FrontSound.play("tick", 4.0)
+	_last_sec = secs
 
 ## Gives one half of the ground (0 near, 1 far) a faction's land.
 static func dress(m: ShaderMaterial, half: int, f: int) -> void:
@@ -672,14 +678,12 @@ func _sync_hand() -> void:
 			got = _new_card(int(id), deck_spot())
 			got.flip = PI
 			got.sc = 0.45
-			got.wait = fresh * 0.09
+			got.wait = 0.01 + fresh * 0.09
 			fresh += 1
 		next.append(got)
 	for c: HandCard in pool:
 		_flights.append({"card": c, "from": c.pos, "to": deck_spot(), "t": 0.0, "dur": 0.3, "solid": true, "mine": true, "burn": -1.0, "back": true})
 	_hand = next
-	if fresh > 0:
-		Audio.flat("front_play", -10.0, 0.05, 1.25)
 
 func _step_hand(delta: float) -> void:
 	if not FrontFaces.ready() and DisplayServer.get_name() != "headless":
@@ -700,6 +704,8 @@ func _step_hand(delta: float) -> void:
 		if c.wait > 0.0:
 			c.wait -= delta
 			c.quad.alpha = 0.0
+			if c.wait <= 0.0 and show:
+				FrontSound.play("card", 0.0, 0.05)
 			continue
 		var picked: bool = i == (int(game.cursor) if game.aiming else _hover_hand)
 		var keyed: bool = _hover_hand < 0 and i == int(game.cursor) and act
@@ -841,4 +847,5 @@ func land() -> void:
 
 func show_round_announce(title: String, sub: String) -> void:
 	hud.announce(title, sub)
+	FrontSound.play("round")
 
