@@ -46,6 +46,8 @@ var _remote_btn: Button
 ##   - handles_unpause: bool (default false; true if the HUD itself handles ESC while paused)
 ##   - extra_ui: Array[Node] additional nodes to mark PROCESS_MODE_ALWAYS
 ##   - party_parent: Container where a "PAUSE FOR EVERYONE" button is inserted for party hosts
+##   - sound: bool (default true; adds the volume sliders to `party_parent`,
+##     false when the menu places SoundSliders itself)
 ##   - party_width: int button width (default 280)
 static func attach(parent: Node, pause_ui: Node, toggle_cb: Callable, opts: Dictionary = {}) -> GamePause:
 	var gp := GamePause.new()
@@ -62,6 +64,11 @@ static func attach(parent: Node, pause_ui: Node, toggle_cb: Callable, opts: Dict
 			(n as Node).process_mode = Node.PROCESS_MODE_ALWAYS
 	var party_parent := opts.get("party_parent") as Container
 	if party_parent != null:
+		if bool(opts.get("sound", true)):
+			# Above the last button (LEAVE), under everything else.
+			party_parent.add_child(SoundSliders.new())
+			if party_parent.get_child_count() >= 2:
+				party_parent.move_child(party_parent.get_child(-1), party_parent.get_child_count() - 2)
 		var w := int(opts.get("party_width", 280))
 		gp._party_btn = UiTheme.button("PAUSE FOR EVERYONE", gp._on_party_pause_btn, w)
 		gp._party_btn.visible = false

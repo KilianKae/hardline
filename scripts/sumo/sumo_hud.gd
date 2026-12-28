@@ -134,7 +134,12 @@ func _build_pause() -> void:
 	add_child(_pause_box)
 	_pause_box.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	_pause_box.custom_minimum_size = Vector2(320, 0)
-	_pause_box.position -= Vector2(160, 80)
+	_pause_box.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_pause_box.grow_vertical = Control.GROW_DIRECTION_BOTH
+	# A panel behind it: the volume labels need it over a bright scene.
+	_pause_box.draw.connect(func() -> void:
+		_pause_box.draw_style_box(UiTheme.box(Color(0.05, 0.06, 0.09, 0.95), UiTheme.PANEL_EDGE, 14, 1),
+			Rect2(Vector2.ZERO, _pause_box.size).grow(26.0)))
 	var title := UiTheme.display("PAUSED", 40, UiTheme.TEXT, 8)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_pause_box.add_child(title)

@@ -379,12 +379,7 @@ func _build_pause() -> void:
 	gap.custom_minimum_size.y = 2
 	v.add_child(gap)
 	v.add_child(UiTheme.section("SOUND & SHAKE"))
-	v.add_child(_slider("Music", Settings.music_volume, func(x: float) -> void:
-		Settings.music_volume = x
-		Audio.apply_volumes()))
-	v.add_child(_slider("Effects", Settings.sfx_volume, func(x: float) -> void:
-		Settings.sfx_volume = x
-		Audio.apply_volumes()))
+	v.add_child(SoundSliders.new())
 	v.add_child(_slider("Screen shake", Settings.shake_strength if Settings.screen_shake else 0.0, func(x: float) -> void:
 		Settings.shake_strength = x
 		Settings.screen_shake = x > 0.001))
@@ -407,6 +402,7 @@ func _build_pause() -> void:
 		"extra_ui": [_pause_dim, _howto],
 		"party_parent": v,
 		"party_width": 356,
+		"sound": false,
 	})
 
 func _pause_button(text: String, callback: Callable, accent := false) -> Button:

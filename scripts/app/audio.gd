@@ -27,6 +27,9 @@ var _pool_2d: Array[AudioStreamPlayer2D] = []
 var _pool_flat: Array[AudioStreamPlayer] = []
 var _next_2d := 0
 var _next_flat := 0
+## The volumes the player can set: id -> name (Settings.<id>_volume).
+const VOLUMES := {"master": "Master", "music": "Music", "sfx": "Effects"}
+
 var _music: AudioStreamPlayer  # plays the current track
 var _music_out: AudioStreamPlayer  # previous track while it fades out
 var _track := ""
@@ -157,7 +160,17 @@ func _make_bus(bus_name: String) -> void:
 	AudioServer.set_bus_name(idx, bus_name)
 	AudioServer.set_bus_send(idx, "Master")
 
+func volume(id: String) -> float:
+	return float(Settings.get(id + "_volume"))
+
+## Sets one of VOLUMES (0..1) and applies it. The caller saves the settings.
+func set_volume(id: String, x: float) -> void:
+	Settings.set(id + "_volume", clampf(x, 0.0, 1.0))
+	apply_volumes()
+
 func apply_volumes() -> void:
+	# The Master bus's mute belongs to test runs (Settings): only its volume here.
+	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(0.0001, Settings.master_volume)))
 	AudioServer.set_bus_volume_db(AudioServer.get_bus_index("Music"), linear_to_db(maxf(0.0001, Settings.music_volume * 0.7)))
 	AudioServer.set_bus_volume_db(AudioServer.get_bus_index("SFX"), linear_to_db(maxf(0.0001, Settings.sfx_volume)))
 

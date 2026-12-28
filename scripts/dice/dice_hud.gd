@@ -26,6 +26,9 @@ var _results_open := false
 var _results_t := 0.0
 var _pause_open := false
 var _pause_sel := 0
+## The volume (Audio.VOLUMES id) whose bar the mouse is dragging, "" when none.
+var _vol_drag := ""
+var _vol_bars := {}  # id -> Rect2, as drawn
 var _hits: Array = []  # [Rect2, Callable]
 var _stick := Vector2i.ZERO
 var _stick_wait := 0.0
@@ -143,6 +146,9 @@ func hide_results() -> void:
 func toggle_pause() -> void:
 	_pause_open = not _pause_open
 	_pause_sel = 0
+	_vol_drag = ""
+	if not _pause_open:
+		Settings.save()  # the volumes
 	game.paused = _pause_open
 	if _gp != null:
 		_gp.sync(_pause_open)
@@ -241,17 +247,31 @@ func _pause_input(event: InputEvent) -> void:
 	var up := (key != null and key.pressed and key.physical_keycode in [KEY_UP, KEY_W]) or (btn != null and btn.pressed and btn.button_index == JOY_BUTTON_DPAD_UP)
 	var down := (key != null and key.pressed and key.physical_keycode in [KEY_DOWN, KEY_S]) or (btn != null and btn.pressed and btn.button_index == JOY_BUTTON_DPAD_DOWN)
 	var back := (key != null and key.pressed and key.physical_keycode == KEY_ESCAPE) or (btn != null and btn.pressed and btn.button_index in [JOY_BUTTON_B, JOY_BUTTON_START])
-	if up or down:
+	var left := (key != null and key.pressed and key.physical_keycode in [KEY_LEFT, KEY_A]) or (btn != null and btn.pressed and btn.button_index == JOY_BUTTON_DPAD_LEFT)
+	var right := (key != null and key.pressed and key.physical_keycode in [KEY_RIGHT, KEY_D]) or (btn != null and btn.pressed and btn.button_index == JOY_BUTTON_DPAD_RIGHT)
+	var click := event as InputEventMouseButton
+	if click != null and not click.pressed:
+		_vol_drag = ""
+	if event is InputEventMouseMotion and _vol_drag != "":
+		_drag_volume((event as InputEventMouseMotion).position.x)
+	elif left or right:
+		var id: Variant = Audio.VOLUMES.find_key(_pause_items()[_pause_sel])
+		if id != null:
+			_set_volume(id, Audio.volume(id) + (0.05 if right else -0.05))
+	elif up or down:
 		_pause_sel = posmod(_pause_sel + (1 if down else -1), _pause_items().size())
 		Audio.flat("ui_hover", -14.0)
 	elif back:
 		toggle_pause()
 	elif _is_accept(event):
 		_pause_pick(_pause_sel)
-	elif event is InputEventMouseButton and (event as InputEventMouseButton).pressed:
+	elif click != null and click.pressed:
 		for h: Array in _hits:
-			if (h[0] as Rect2).has_point((event as InputEventMouseButton).position):
+			if (h[0] as Rect2).has_point(click.position):
 				(h[1] as Callable).call()
+				break
+		if _vol_drag != "":
+			_drag_volume(click.position.x)
 	else:
 		return
 	_handled()
@@ -262,11 +282,27 @@ func _pause_items() -> Array:
 		items.append("START NOW")
 	if Party.can_pause_party():
 		items.append("RESUME FOR EVERYONE" if Party.is_party_paused() else "PAUSE FOR EVERYONE")
+	items.append_array(Audio.VOLUMES.values())
 	items.append(Party.leave_label("LEAVE TABLE"))
 	return items
 
+func _drag_volume(x: float) -> void:
+	var bar: Rect2 = _vol_bars.get(_vol_drag, Rect2())
+	if bar.size.x > 0.0:
+		_set_volume(_vol_drag, (x - bar.position.x) / bar.size.x)
+
+func _set_volume(id: String, x: float) -> void:
+	var v := snappedf(clampf(x, 0.0, 1.0), 0.05)
+	if is_equal_approx(v, Audio.volume(id)):
+		return
+	Audio.set_volume(id, v)
+	if id != "music":
+		Audio.flat("ui_click", -6.0)
+
 func _pause_pick(i: int) -> void:
 	var item: String = _pause_items()[i]
+	if Audio.VOLUMES.values().has(item):
+		return  # left / right or the mouse set these
 	Audio.flat("ui_click", -6.0)
 	match item:
 		"RESUME": toggle_pause()
@@ -997,9 +1033,27 @@ func _draw_pause(vp: Vector2) -> void:
 		var br := Rect2(r.position.x + 30, r.position.y + 60 + i * 52, r.size.x - 60, 42)
 		var sel := i == _pause_sel
 		_panel(br, Color(GOLD.darkened(0.6), 0.9) if sel else Color(1, 1, 1, 0.04), GOLD if sel else Color(1, 1, 1, 0.1), 8, 2 if sel else 1)
-		_text(Vector2(br.position.x, br.position.y + 28), items[i], 18, Color.WHITE, _heavy, HORIZONTAL_ALIGNMENT_CENTER, br.size.x)
 		var idx := i
+		var vol: Variant = Audio.VOLUMES.find_key(items[i])
+		if vol != null:
+			_draw_volume(br, vol)
+			_hits.append([br, func() -> void:
+				_pause_sel = idx
+				_vol_drag = vol])
+			continue
+		_text(Vector2(br.position.x, br.position.y + 28), items[i], 18, Color.WHITE, _heavy, HORIZONTAL_ALIGNMENT_CENTER, br.size.x)
 		_hits.append([br, func() -> void: _pause_pick(idx)])
+
+func _draw_volume(r: Rect2, id: String) -> void:
+	var v := Audio.volume(id)
+	_text(r.position + Vector2(12, 27), str(Audio.VOLUMES[id]), 15, Color(1, 1, 1, 0.75), _bold)
+	_text(r.position + Vector2(r.size.x - 58, 27), "%d%%" % roundi(v * 100.0), 14, Color.WHITE, _bold, HORIZONTAL_ALIGNMENT_RIGHT, 48)
+	var bar := Rect2(r.position + Vector2(88, r.size.y * 0.5 - 4), Vector2(r.size.x - 88 - 70, 8))
+	_vol_bars[id] = bar
+	_panel(bar, Color(0, 0, 0, 0.6), Color(1, 1, 1, 0.15), 4, 1)
+	if v > 0.0:
+		_panel(Rect2(bar.position, Vector2(bar.size.x * v, bar.size.y)), GOLD, Color.TRANSPARENT, 4, 0)
+	draw_circle(Vector2(bar.position.x + bar.size.x * v, bar.get_center().y), 8.0, Color.WHITE)
 
 func _draw_results(vp: Vector2) -> void:
 	var k := clampf(_results_t * 2.5, 0.0, 1.0)
