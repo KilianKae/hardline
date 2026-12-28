@@ -566,6 +566,8 @@ func _build_pause() -> void:
 	_pause_panel = PanelContainer.new()
 	_pause_panel.visible = false
 	_pause_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	_pause_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_pause_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
 	_pause_panel.add_theme_stylebox_override("panel", UiTheme.box(Color("#121722"), Color("#ff9f43"), 12, 2, 24))
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 12)

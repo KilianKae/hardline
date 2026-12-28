@@ -32,6 +32,7 @@ var _quit_armed := 0.0
 var _name_edit: LineEdit
 ## "Who's playing?" (scripts/ui/name_prompt.gd): first launch, then N / Select.
 var _name_prompt: NamePrompt
+var _sound: SoundPanel
 var _sub: Label
 
 # Party panel.
@@ -140,6 +141,11 @@ func _build() -> void:
 	tv.add_child(UiTheme.bold("GAME NIGHT", 16, UiTheme.ACCENT_2))
 	_sub = UiTheme.label("%d games  ·  play alone with bots, or bring a party" % Games.LIST.size(), 14, UiTheme.MUTED)
 	tv.add_child(_sub)
+	var sound := UiTheme.button("SOUND", _open_sound)
+	sound.tooltip_text = "Master, music and effects volume (V / Start)"
+	sound.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	sound.add_theme_font_size_override("font_size", 15)
+	head.add_child(sound)
 	head.add_child(UiTheme.label("Name", 14, UiTheme.MUTED))
 	_name_edit = LineEdit.new()
 	_name_edit.text = Settings.player_name
@@ -200,6 +206,9 @@ func _build() -> void:
 
 	_build_overlay()
 	_build_friends()
+	_sound = SoundPanel.new()
+	add_child(_sound)
+	_sound.closed.connect(_focus_last)
 	_name_prompt = NamePrompt.new()
 	add_child(_name_prompt)
 	_name_prompt.done.connect(_on_name_done)
@@ -663,6 +672,10 @@ func _on_name_done(n: String, picked: bool) -> void:
 	_sync_party()
 	_focus_last()
 
+func _open_sound() -> void:
+	_friends.visible = false
+	_sound.open()
+
 func _toggle_friends() -> void:
 	_friends.visible = not _friends.visible
 	if _friends.visible:
@@ -800,11 +813,11 @@ func _sync_party() -> void:
 			w.text = " ♥ %s " % (", ".join(names) if names.size() <= 2 else "%d players" % names.size())
 	# Footer.
 	if on and host:
-		_hints.text = "Enter / A: pick (again: start)   ·   X: start   ·   Y: friends   ·   Esc / B twice: end party"
+		_hints.text = "Enter / A: pick (again: start)   ·   X: start   ·   Y: friends   ·   V / Start: sound   ·   Esc / B twice: end party"
 	elif on:
-		_hints.text = "Enter / A: suggest   ·   X: ready   ·   Y: friends   ·   Esc / B twice: leave party"
+		_hints.text = "Enter / A: suggest   ·   X: ready   ·   Y: friends   ·   V / Start: sound   ·   Esc / B twice: leave party"
 	else:
-		_hints.text = "Arrows / stick: choose   ·   Enter / A: play   ·   Y: invite friends   ·   N / Select: name   ·   Esc / B twice: quit"
+		_hints.text = "Arrows / stick: choose   ·   Enter / A: play   ·   Y: invite friends   ·   N / Select: name   ·   V / Start: sound   ·   Esc / B twice: quit"
 	_notice.text = _party.notice
 	for id: String in _cards:
 		var cta: Label = _cards[id].cta
@@ -1046,6 +1059,11 @@ func _first_button(n: Node) -> Button:
 func _unhandled_input(event: InputEvent) -> void:
 	if _name_prompt != null and _name_prompt.visible:
 		return
+	if _sound.visible:
+		if event.is_action_pressed("ui_cancel"):
+			get_viewport().set_input_as_handled()
+			_sound.close()
+		return
 	if get_viewport().gui_get_focus_owner() is LineEdit and not event.is_action_pressed("ui_cancel"):
 		return
 	if event.is_action_pressed("ui_cancel"):
@@ -1078,6 +1096,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			or (event is InputEventKey and event.pressed and not event.is_echo() and (event as InputEventKey).keycode == KEY_N):
 		get_viewport().set_input_as_handled()
 		_open_name(false)
+	elif (event is InputEventJoypadButton and event.pressed and (event as InputEventJoypadButton).button_index == JOY_BUTTON_START) \
+			or (event is InputEventKey and event.pressed and not event.is_echo() and (event as InputEventKey).keycode == KEY_V):
+		get_viewport().set_input_as_handled()
+		_open_sound()
 	elif y:
 		get_viewport().set_input_as_handled()
 		if Net.steam_available():

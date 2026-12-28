@@ -538,6 +538,7 @@ func _build_pause() -> void:
 	_pause.offset_right = 260
 	_pause.offset_top = -230
 	_pause.offset_bottom = 230
+	_pause.grow_vertical = Control.GROW_DIRECTION_BOTH
 	_pause.visible = false
 	_pause.mouse_filter = Control.MOUSE_FILTER_STOP
 	_root.add_child(_pause)

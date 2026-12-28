@@ -1128,12 +1128,8 @@ func _build_settings() -> Control:
 	left.size_flags_stretch_ratio = 1.1
 	cols.add_child(left)
 	left.add_child(_section("AUDIO"))
-	left.add_child(_slider_row("Music", Settings.music_volume, func(x: float) -> void:
-		Settings.music_volume = x
-		Audio.apply_volumes()))
-	left.add_child(_slider_row("Effects", Settings.sfx_volume, func(x: float) -> void:
-		Settings.sfx_volume = x
-		Audio.apply_volumes()))
+	for id: String in Audio.VOLUMES:
+		left.add_child(_slider_row(str(Audio.VOLUMES[id]), Audio.volume(id), func(x: float) -> void: Audio.set_volume(id, x)))
 	left.add_child(_section("VIDEO"))
 	left.add_child(_slider_row("Screen shake", Settings.shake_strength if Settings.screen_shake else 0.0, func(x: float) -> void:
 		Settings.shake_strength = x

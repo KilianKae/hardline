@@ -116,11 +116,16 @@ for every entry of `Games.LIST` (`scripts/app/games.gd`), Hardline first, each w
 vignette drawn from code (`scripts/ui/game_preview.gd`; a game without its own gets a generated one
 in its colour), what you do, how to win and the player count, beside the **PARTY** panel. The grid
 takes as many columns as fit and scrolls; mouse, keyboard and pad (arrows / stick, Enter / A,
-X ready or start, Y friends, Esc / B twice to quit or leave). Coming back from a game or its
+X ready or start, Y friends, V / Start sound, Esc / B twice to quit or leave). Coming back from a game or its
 menu focuses that game's card (at launch, the card opened last). Alone, a card opens that game's
 own menu, whose **◂ ALL GAMES** comes back here; the HARDLINE card opens the shooter's menu
 (below), which has the same button. Launch flags
 (`--race`, `--tilt`, ...) and automated runs still open a game's menu or the shooter menu directly.
+
+**Volume.** Master, Music and Effects sliders (`scripts/ui/sound_sliders.gd`, 0-100 %) sit in the
+start screen's **SOUND** panel and in every game's pause menu (`GamePause` adds them; Bluffline draws
+its own). They are shared by all games and saved in `user://settings.cfg`. Test:
+`tests/sound_test.gd`.
 
 **Your name.** On first launch, while the name is still the rolled `PlayerNNN`, the start screen
 asks **WHO'S PLAYING?** (`scripts/ui/name_prompt.gd`). You can type a name, or pick one of four
@@ -240,7 +245,7 @@ to move, A/Enter to select, B/Esc to go back; left/right change a `‹ value ›
   for keyboard/mouse and gamepad, the goal of each mode and three tips.
 - **PROFILE**: name, colour (8 swatches or Any), hat (none or `hat_1`..`hat_12`; a hat without a
   sprite yet shows as "Hat N"), with a live preview of your character.
-- **SETTINGS**: music, effects, screen shake 0-100 %, fullscreen (applied at once and at startup),
+- **SETTINGS**: master, music and effects volume, screen shake 0-100 %, fullscreen (applied at once and at startup),
   in-match hints, gamepad aim assist, and the controls card (the same table as HOW TO PLAY).
 
 Steam runs as Valve's test app 480 until the game has its own app id (`APP_ID` in
@@ -391,7 +396,7 @@ scales with the window (`canvas_items` stretch, `expand` aspect): 1.5x at 1920x1
 - **Death card**: who fragged you (in their colour), with what, how much health and armor they had
   left ("SO CLOSE" in red at 25 or less), and a respawn bar.
 - **Scoreboard** (Tab): the mode, map and time left, players by score (by team in TDM), your row
-  highlighted. **Pause** (Esc): resume, HOW TO PLAY, Steam invite, music/effects/shake sliders,
+  highlighted. **Pause** (Esc): resume, HOW TO PLAY, Steam invite, volume and shake sliders,
   leave. The match keeps running behind it.
 - **Countdown**: 3-2-1 with the map's name and the mode's goal, then GO. **Results**: winner, podium,
   table and three award cards, then the **map vote** (three maps with minimaps and Random).
@@ -2515,7 +2520,7 @@ becomes **START FOR THE PARTY**).
   the network can still join.
 
 **Controls:** A/D or ←/→ (alone, every key pair and pad steers) · a pad's left stick (full turn
-at 70%), d-pad, LB/RB or LT/RT · Esc or Start pause (resume, invite Steam friends, music, leave)
+at 70%), d-pad, LB/RB or LT/RT · Esc or Start pause (resume, invite Steam friends, volume, leave)
 · Enter, Space or pad A skip the replay and the podium on the host.
 
 **Netcode:** the host is authoritative and runs `SwerveSim` (a `RefCounted` sim on an occupancy

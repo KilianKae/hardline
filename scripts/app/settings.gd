@@ -51,6 +51,8 @@ const DEFAULT_PORT := 24690
 var player_name := ""
 var last_address := "127.0.0.1"
 var port := DEFAULT_PORT
+## 0..1 each; the master scales the other two (Audio.set_volume).
+var master_volume := 1.0
 var music_volume := 0.6
 var sfx_volume := 0.8
 var frag_limit := 25
@@ -218,6 +220,7 @@ func _load() -> void:
 	player_name = str(cfg.get_value("player", "name", player_name))
 	last_address = str(cfg.get_value("net", "address", last_address))
 	port = int(cfg.get_value("net", "port", port))
+	master_volume = clampf(float(cfg.get_value("audio", "master", master_volume)), 0.0, 1.0)
 	music_volume = float(cfg.get_value("audio", "music", music_volume))
 	sfx_volume = float(cfg.get_value("audio", "sfx", sfx_volume))
 	frag_limit = int(cfg.get_value("match", "frag_limit", frag_limit))
@@ -274,6 +277,7 @@ func save() -> void:
 	cfg.set_value("player", "name", player_name)
 	cfg.set_value("net", "address", last_address)
 	cfg.set_value("net", "port", port)
+	cfg.set_value("audio", "master", master_volume)
 	cfg.set_value("audio", "music", music_volume)
 	cfg.set_value("audio", "sfx", sfx_volume)
 	cfg.set_value("match", "frag_limit", saved_setup.get("frag_limit", frag_limit))

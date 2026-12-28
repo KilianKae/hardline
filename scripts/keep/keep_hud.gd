@@ -215,19 +215,6 @@ func _build_pause() -> void:
 	v.add_child(note)
 	_pause_first = _pause_button(v, "RESUME", toggle_pause)
 	_pause_button(v, "INVITE STEAM FRIENDS", func() -> void: Net.invite_friends())
-	var sl := HBoxContainer.new()
-	sl.add_child(UiTheme.label("Music", 15, UiTheme.MUTED))
-	var music := HSlider.new()
-	music.min_value = 0.0
-	music.max_value = 1.0
-	music.step = 0.05
-	music.value = Settings.music_volume
-	music.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	music.value_changed.connect(func(x: float) -> void:
-		Settings.music_volume = x
-		Audio.apply_volumes())
-	sl.add_child(music)
-	v.add_child(sl)
 	_pause_button(v, Party.leave_label("LEAVE GAME"), func() -> void: keep.leave_game())
 	_gp = GamePause.attach(self, _pause, toggle_pause, {
 		"note": note,
