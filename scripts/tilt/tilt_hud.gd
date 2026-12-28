@@ -51,6 +51,7 @@ var _results_next: Label
 var _results_why: Label
 var _results_jolts: Label
 var _pause: PanelContainer
+var _gp: GamePause
 var _board_big := false
 var _root: Control
 
@@ -544,7 +545,8 @@ func _build_pause() -> void:
 	v.add_theme_constant_override("separation", 10)
 	_pause.add_child(v)
 	v.add_child(UiTheme.display("MENU", 34, GOLD))
-	v.add_child(UiTheme.label("The game keeps running while this is open.", 14, UiTheme.MUTED))
+	var note := UiTheme.label("The game keeps running while this is open.", 14, UiTheme.MUTED)
+	v.add_child(note)
 	var resume := UiTheme.button("Resume", toggle_pause)
 	v.add_child(resume)
 	v.add_child(UiTheme.button("Camera: next view (C)", func() -> void: scene.set_cam_mode(scene.cam_mode + 1)))
@@ -560,6 +562,13 @@ func _build_pause() -> void:
 	v.add_child(how)
 	var leave := UiTheme.button(Party.leave_label("Leave to the Tiltline menu"), func() -> void: scene.leave())
 	v.add_child(leave)
+	_gp = GamePause.attach(self, _pause, toggle_pause, {
+		"note": note,
+		"online_note": "The game keeps running while this is open.",
+		"countdown": true,
+		"party_parent": v,
+		"party_width": 440,
+	})
 
 func toggle_pause() -> void:
 	_pause.visible = not _pause.visible
@@ -567,4 +576,6 @@ func toggle_pause() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if _pause.visible or not Pad.using_pad else Input.MOUSE_MODE_HIDDEN
 	if _pause.visible:
 		(_pause.get_child(0).get_child(2) as Control).grab_focus()
+	if _gp != null:
+		_gp.sync(_pause.visible)
 	Audio.flat("ui_click", -6.0)

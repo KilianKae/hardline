@@ -49,6 +49,7 @@ var _score_icon: TextureRect
 var _pause: PanelContainer
 var _pause_dim: ColorRect
 var _pause_open := false
+var _gp: GamePause
 var _howto: Control
 var _reload_bar: ProgressBar
 var _reload_hint: Label
@@ -399,6 +400,14 @@ func _build_pause() -> void:
 	_pause.grow_vertical = Control.GROW_DIRECTION_BOTH
 	_pause.visible = false
 	_build_howto()
+	_gp = GamePause.attach(self, _pause, toggle_pause, {
+		"note": sub,
+		"online_note": "The match keeps running",
+		"countdown": true,
+		"extra_ui": [_pause_dim, _howto],
+		"party_parent": v,
+		"party_width": 356,
+	})
 
 func _pause_button(text: String, callback: Callable, accent := false) -> Button:
 	var b := UiTheme.button(text, callback)
@@ -496,6 +505,8 @@ func toggle_pause() -> void:
 		if f != null:
 			f.release_focus()
 		Settings.save()
+	if _gp != null:
+		_gp.sync(_pause_open)
 
 ## 120 ms hitmarker on the crosshair; a bigger red X on kills.
 func hitmarker(kill: bool) -> void:

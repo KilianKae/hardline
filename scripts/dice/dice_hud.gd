@@ -50,6 +50,7 @@ var _trim_logged := false
 var _hist_rect := Rect2()
 ## Where this verdict's plate sits (picked clear of cups and dice).
 var _verdict_pos := Vector2.INF
+var _gp: GamePause
 const GOLD := Color("#ffcf4a")
 const WILD := Color("#5ad2ff")
 const RED := Color("#ff5a4a")
@@ -59,6 +60,10 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_PASS
 	_heavy = UiTheme.display_font()
 	_bold = UiTheme.bold_font()
+	_gp = GamePause.attach(self, self, toggle_pause, {
+		"countdown": false,
+		"handles_unpause": true,
+	})
 
 func rebuild() -> void:
 	queue_redraw()
@@ -139,6 +144,8 @@ func toggle_pause() -> void:
 	_pause_open = not _pause_open
 	_pause_sel = 0
 	game.paused = _pause_open
+	if _gp != null:
+		_gp.sync(_pause_open)
 
 # --- Input -----------------------------------------------------------------------------
 
@@ -253,6 +260,8 @@ func _pause_items() -> Array:
 	var items := ["RESUME"]
 	if game.server != null and game.phase == DiceServer.Phase.WAIT:
 		items.append("START NOW")
+	if Party.can_pause_party():
+		items.append("RESUME FOR EVERYONE" if Party.is_party_paused() else "PAUSE FOR EVERYONE")
 	items.append(Party.leave_label("LEAVE TABLE"))
 	return items
 
@@ -264,11 +273,20 @@ func _pause_pick(i: int) -> void:
 		"START NOW":
 			toggle_pause()
 			game.press_continue()
+		"PAUSE FOR EVERYONE":
+			Party.set_party_paused(true)
+		"RESUME FOR EVERYONE":
+			Party.set_party_paused(false)
+			if _pause_open:
+				toggle_pause()
 		_ when i == _pause_items().size() - 1: game.leave_game()
 
 # --- Frame -------------------------------------------------------------------------------
 
 func _process(delta: float) -> void:
+	if get_tree().paused:
+		queue_redraw()
+		return
 	_t += delta
 	_bid_t += delta
 	_count_t += delta

@@ -23,6 +23,7 @@ extends Node
 ## at once, outside the game's message stream, so games never see them.
 
 signal changed
+signal pause_changed(paused: bool, by: String)
 
 const START := "res://scenes/games_hub.tscn"
 const SteamTransport = preload("res://scripts/net/transport_steam.gd")
@@ -64,6 +65,9 @@ var _booted := false
 var _scene_now := ""
 var _scene_before := ""
 var _names := {}
+## Party host froze the current game for everyone (`Proto.P_PAUSE`).
+var remote_paused := false
+var paused_by := ""
 
 static func get_party() -> Party:
 	return _inst
@@ -111,6 +115,31 @@ static func wait_note() -> String:
 	if not active() or _inst.is_host():
 		return ""
 	return "%s picks what's next" % _inst.host_name()
+
+## True when this machine hosts an active online party with remote members.
+static func can_pause_party() -> bool:
+	return active() and _inst.is_host() and not Net.members.is_empty()
+
+static func is_party_paused() -> bool:
+	return _inst != null and _inst.remote_paused
+
+static func paused_by_name() -> String:
+	return _inst.paused_by if _inst != null else ""
+
+## Host: freeze or resume the current game for every party member.
+static func set_party_paused(on: bool) -> void:
+	if _inst == null or not _inst.is_host():
+		return
+	var who := Settings.player_name if on else ""
+	_inst._set_remote_pause(on, who)
+	Net.party_send([Proto.P_PAUSE, 1 if on else 0, who])
+
+func _set_remote_pause(on: bool, by: String) -> void:
+	if remote_paused == on and paused_by == by:
+		return
+	remote_paused = on
+	paused_by = by if on else ""
+	pause_changed.emit(remote_paused, paused_by)
 
 ## How long "You joined Mia's game…" stays up.
 const JOIN_NOTE_SECONDS := 7.0
@@ -251,6 +280,7 @@ func _setup_guard(what: String) -> bool:
 	return false
 
 func _go(id: String) -> void:
+	_set_remote_pause(false, "")
 	setting_up = ""
 	in_lobby = id == "party"
 	playing = "" if in_lobby else id
@@ -475,6 +505,8 @@ func _on_accepted(id: int) -> void:
 	changed.emit()
 	# After the scene's own WELCOME (sent right after accepting).
 	_send_state_to.call_deferred(id)
+	if remote_paused:
+		Net.send_to(id, [Proto.P_PAUSE, 1, paused_by])
 
 func _on_party_message(from: int, msg: Array) -> void:
 	match int(msg[0]):
@@ -505,6 +537,7 @@ func _on_party_message(from: int, msg: Array) -> void:
 			if hosting:
 				return
 			member = true
+			_set_remote_pause(false, "")
 			var id := str(msg[1])
 			playing = "" if id == "party" else id
 			if id != "party":
@@ -515,6 +548,11 @@ func _on_party_message(from: int, msg: Array) -> void:
 			if _current_scene() != START:
 				get_tree().change_scene_to_file.call_deferred(START)
 			changed.emit()
+		Proto.P_PAUSE:
+			if hosting:
+				return
+			member = true
+			_set_remote_pause(int(msg[1]) != 0, str(msg[2]))
 
 func _on_joined() -> void:
 	# Not for the start screen's JOIN (picked on purpose, and maybe a party
@@ -568,6 +606,7 @@ func _reset() -> void:
 	last_state = {}
 	_joining = false
 	_invite_on_ready = false
+	_set_remote_pause(false, "")
 
 ## Joined someone's game outside a party (Quick Play found it on the
 ## network, or a JOIN): say whose, for a few seconds over whatever opens, and

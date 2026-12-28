@@ -11,6 +11,7 @@ var game: Node
 var _canvas: Canvas
 var _pause: PanelContainer
 var _pause_first: Button
+var _gp: GamePause
 var _feed: Array = []  # [text, color, born]
 var _results_at := 0.0
 
@@ -66,7 +67,8 @@ func _build_pause() -> void:
 	v.add_theme_constant_override("separation", 10)
 	_pause.add_child(v)
 	v.add_child(UiTheme.display("PAUSED", 34, UiTheme.ACCENT_2))
-	v.add_child(UiTheme.label("Your tower keeps standing (and wobbling) while you're here.", 15, UiTheme.MUTED))
+	var note := UiTheme.label("Your tower keeps standing (and wobbling) while you're here.", 15, UiTheme.MUTED)
+	v.add_child(note)
 	_pause_first = UiTheme.button("RESUME", toggle_pause, 300)
 	v.add_child(_pause_first)
 	if game != null and game.get("server") != null:
@@ -77,15 +79,26 @@ func _build_pause() -> void:
 				s.skip_warmup(), 300))
 	v.add_child(UiTheme.button("INVITE STEAM FRIENDS", func() -> void: Net.invite_friends(), 300))
 	v.add_child(UiTheme.button(Party.leave_label("LEAVE GAME"), func() -> void: game.call("leave_game"), 300))
+	_gp = GamePause.attach(self, _pause, toggle_pause, {
+		"note": note,
+		"online_note": "Your tower keeps standing (and wobbling) while you're here.",
+		"countdown": true,
+		"party_parent": v,
+		"party_width": 300,
+	})
 
 func toggle_pause() -> void:
 	_pause.visible = not _pause.visible
 	game.set("paused", _pause.visible)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if _pause.visible and not Pad.using_pad else Input.MOUSE_MODE_HIDDEN
 	if _pause.visible:
+		if _gp != null:
+			_gp.sync(true)
 		_pause.reset_size()
 		_pause.position = (_canvas.size - _pause.size) * 0.5
 		_pause_first.grab_focus()
+	elif _gp != null:
+		_gp.sync(false)
 
 class Canvas extends Control:
 	var hud: StackHud

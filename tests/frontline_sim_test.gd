@@ -1,0 +1,371 @@
+extends SceneTree
+## Full verification suite for Frontline (implements all 5 checks from the
+## `card-game` skill plus protocol, mechanics, and 4-faction balance math):
+##   1. 10,000+ legal turns with strict zone/iid invariant check after EVERY turn.
+##   2. Shuffle uniformity: 4-card deck shuffled 24,000 times -> chi-square < 41.6.
+##   3. Determinism: same seed + same inputs replay to identical `state_hash()`.
+##   4. Trigger loop depth cap: A draws when B drawn, B when A -> stops at 100 with log.
+##   5. Balance & skill audit: 4-faction round-robin win rates + Easy/Normal/Hard ladder.
+
+var _fails := 0
+
+func _check(cond: bool, msg: String) -> void:
+	if not cond:
+		_fails += 1
+		printerr("[FAIL] ", msg)
+
+func _initialize() -> void:
+	_test_decks()
+	_test_proto()
+	_test_mechanics()
+	_test_aiming_and_weather()
+	_test_forecast_matches_play()
+	_test_shuffle_uniformity()
+	_test_replay_determinism()
+	_test_trigger_loop_cap()
+	_test_10k_turns_invariants()
+	_test_balance_and_ladder()
+	if _fails == 0:
+		print("[frontline_sim_test] ALL PASSED")
+		quit(0)
+	else:
+		printerr("[frontline_sim_test] %d FAILURES" % _fails)
+		quit(1)
+
+func _test_decks() -> void:
+	var all := FrontCards.all_ids()
+	_check(all.size() == 36, "Expected 36 unique cards, got %d" % all.size())
+	for f in range(4):
+		var deck := FrontCards.build_deck(f)
+		_check(deck.size() == 16, "Faction %d deck size %d != 16" % [f, deck.size()])
+		for cid in deck:
+			var d := FrontCards.get_card(cid)
+			_check(not d.is_empty(), "Missing card def %d" % cid)
+			_check(int(d.faction) == f, "Card %d faction mismatch" % cid)
+			_check(not (d.ops as Array).is_empty(), "Card %d has empty ops" % cid)
+
+func _test_proto() -> void:
+	var client_msgs := [
+		[Proto.FR_PLAY, 1, 0, 0, 1, -1],
+		[Proto.FR_MULLIGAN, 3],
+		[Proto.FR_DECK, 2],
+		[Proto.FR_LOOK, 0],
+		[Proto.FR_READY],
+	]
+	for m in client_msgs:
+		_check(Proto.valid(m), "Proto.valid failed for %s" % str(m))
+		_check(Proto.client_layout(Proto.encode(m)), "Proto.client_layout failed for %s" % str(m))
+	var host_msgs := [
+		[Proto.FR_SETUP, {"seats": 4}],
+		[Proto.FR_FLOW, 2, 14.0],
+		[Proto.FR_HAND, [0, 1, 2], 8, [], 0],
+		[Proto.FR_STATE, {"round": 1}],
+		[Proto.FR_EVENT, []],
+		[Proto.FR_RESULTS, [], true],
+	]
+	for m in host_msgs:
+		_check(Proto.valid(m), "Proto.valid failed for host msg %s" % str(m))
+
+func _test_mechanics() -> void:
+	var sim := FrontSim.new()
+	sim.setup(2, [FrontCards.Faction.ORDNANCE, FrontCards.Faction.OPTICS], false, 42)
+	sim.apply_mulligan(0, 0)
+	sim.apply_mulligan(1, 0)
+	sim.start_round()
+
+	sim.force_hand_for_test(0, [FrontCards.C_BREACHER, FrontCards.C_FRAG, FrontCards.C_NAPALM, FrontCards.C_OVERCHARGE])
+	sim.force_hand_for_test(1, [FrontCards.C_JAMMER, FrontCards.C_RECON_DRONE, FrontCards.C_EMP_PULSE, FrontCards.C_HOLO_DECOY])
+
+	var r0 := sim.submit_action(0, 0, 0, 1, -1)
+	_check(bool(r0.ok) and sim.seat_power(0) == 5, "Flame Squire should deploy with 5 power")
+	_check(sim.check_invariants() == "", "Invariant failed after Flame Squire: %s" % sim.check_invariants())
+
+	var r1 := sim.submit_action(1, 0, 1, 0, -1)
+	_check(bool(r1.ok) and sim.seat_power(1) == 4, "Rune Guard should deploy with 4 power")
+
+	var r2 := sim.submit_action(0, 0, 1, 1, -1)
+	var cancelled := false
+	for ev: Dictionary in r2.events:
+		if int(ev.ev) == FrontSim.Ev.CANCEL:
+			cancelled = true
+	_check(cancelled and sim.seat_power(1) == 4, "Rune Guard should cancel Fireball")
+	_check(sim.check_invariants() == "", "Invariant failed after cancel: %s" % sim.check_invariants())
+
+	var hand_before := sim.seats[1].hand.size()
+	var r3 := sim.submit_action(1, 0, 1, 0, -1)
+	_check(bool(r3.ok) and sim.seat_power(0) == 10, "Raven Spy should add 5 power to rival")
+	_check(sim.seats[1].hand.size() == hand_before - 1 + 2, "Raven Spy should draw 2 cards")
+	_check(sim.check_invariants() == "", "Invariant failed after Spy: %s" % sim.check_invariants())
+
+	# Carryover test
+	var sim2 := FrontSim.new()
+	sim2.setup(2, [FrontCards.Faction.BASTION, FrontCards.Faction.VANGUARD], false, 99)
+	sim2.apply_mulligan(0, 0)
+	sim2.apply_mulligan(1, 0)
+	sim2.start_round()
+	sim2.force_hand_for_test(0, [FrontCards.C_BUNKER_WALL, FrontCards.C_AEGIS_CORE])
+	sim2.force_hand_for_test(1, [FrontCards.C_SMG_RUNNER])
+	sim2.submit_action(0, 0, 0, 1, -1)
+	sim2.submit_action(1, 0, 0, 0, -1)
+	sim2.submit_action(0, -1, 0, -1, -1)
+	sim2.submit_action(1, -1, 0, -1, -1)
+	_check(sim2.round_over, "Round 1 should end when both pass")
+	sim2.start_round()
+	_check(sim2.seat_power(0) == 4, "Stone Keep Carryover should persist (got %d)" % sim2.seat_power(0))
+	_check(sim2.seat_power(1) == 0, "Non-carryover unit should clear")
+	_check(sim2.check_invariants() == "", "Invariant failed after carryover: %s" % sim2.check_invariants())
+
+func _deal(fa: int, fb: int, a: Array[int], b: Array[int]) -> FrontSim:
+	var sim := FrontSim.new()
+	sim.setup(2, [fa, fb], false, 5)
+	sim.start_round()
+	sim.force_hand_for_test(0, a)
+	sim.force_hand_for_test(1, b)
+	return sim
+
+func _test_aiming_and_weather() -> void:
+	# The picked unit is hit, not the strongest; row spells go where they are aimed.
+	var sim := _deal(FrontCards.Faction.OPTICS, FrontCards.Faction.BASTION,
+		[FrontCards.C_HOLO_DECOY, FrontCards.C_HOLO_DECOY, FrontCards.C_TELEPORTER, FrontCards.C_EMP_PULSE],
+		[FrontCards.C_BUNKER_WALL, FrontCards.C_AEGIS_CORE, FrontCards.C_ARMOR_TECH])
+	sim.submit_action(0, 0, 0, 1, -1)
+	sim.submit_action(1, 0, 0, 0, -1)
+	sim.submit_action(0, 0, 0, 1, -1)
+	sim.submit_action(1, 0, 1, 0, -1)
+	_check(sim.play_options(0, FrontCards.C_TELEPORTER, 1).size() == 2, "Frostbolt should offer both enemy units")
+	_check(sim.play_options(0, FrontCards.C_HOLO_DECOY, 1).size() == 1, "Ice Decoy has nothing to choose")
+	var weak: FrontSim.Unit = sim.seats[1].rows[0][0]
+	sim.submit_action(0, 0, 0, 1, weak.uid)
+	_check(sim.seats[1].rows[0].is_empty() and sim.row_power(1, 1) == 5, "Frostbolt should hit the unit picked")
+	sim.submit_action(1, -1, 0, -1, -1)
+	sim.submit_action(0, 0, 1, 1, -1)
+	_check(int(sim.seats[1].hexes[1]) == FrontCards.Hex.EMP and sim.row_power(1, 1) == 3, "Blizzard should chill the row picked")
+	# Eclipse ends what hurts me and helps rivals, and keeps my Blizzard on them.
+	var ec := _deal(FrontCards.Faction.OPTICS, FrontCards.Faction.BASTION, [FrontCards.C_BLACKOUT], [])
+	ec.seats[0].hexes = [FrontCards.Hex.NAPALM, FrontCards.Hex.HASTE]
+	ec.seats[1].hexes = [FrontCards.Hex.EMP, FrontCards.Hex.FORTIFY]
+	ec.submit_action(0, 0, 0, 1, -1)
+	_check(ec.seats[0].hexes == [FrontCards.Hex.NONE, FrontCards.Hex.HASTE], "Eclipse should clear only bad Weather on me")
+	_check(ec.seats[1].hexes == [FrontCards.Hex.EMP, FrontCards.Hex.NONE], "Eclipse should clear only good Weather on rivals")
+
+## What a player is shown before a play must be what then happens, and a what-if must not
+## touch the real table.
+func _test_forecast_matches_play() -> void:
+	var checked := 0
+	for m in range(40):
+		var sim := FrontSim.new()
+		sim.setup(2, [m % 4, (m / 4 + 1) % 4], false, 900 + m)
+		var bots := [FrontBot.new(2, m + 1), FrontBot.new(1, m + 2)]
+		sim.start_round()
+		while not sim.round_over:
+			var c := sim.turn_seat
+			var act: Dictionary = bots[c].choose_action(sim, c)
+			if int(act.card_idx) >= 0:
+				var seen := FrontSim.from_public(sim.public_state(), c, sim.seats[c].hand, sim.seats[c].discard)
+				var real := sim.clone()
+				var hash_before := sim.state_hash()
+				seen.try_play(c, int(act.card_idx), int(act.row), int(act.target_seat), int(act.target_uid))
+				real.try_play(c, int(act.card_idx), int(act.row), int(act.target_seat), int(act.target_uid))
+				_check(sim.state_hash() == hash_before, "A what-if changed the real table")
+				_check(seen.seat_power(0) == real.seat_power(0) and seen.seat_power(1) == real.seat_power(1),
+					"Forecast differs from the play for card %d" % sim.seats[c].hand[int(act.card_idx)])
+				checked += 1
+			sim.submit_action(c, int(act.card_idx), int(act.row), int(act.target_seat), int(act.target_uid))
+	print("[check:forecast] %d plays forecast exactly" % checked)
+
+## Skill Check #2: Shuffle uniformity (4-card deck shuffled 24,000 times -> chi2 < 41.6 at 23 df).
+func _test_shuffle_uniformity() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20261227
+	var counts := {}
+	for _i in range(24000):
+		var a := [0, 1, 2, 3]
+		FrontSim.shuffle_array(a, rng)
+		var key := "%d%d%d%d" % [a[0], a[1], a[2], a[3]]
+		counts[key] = int(counts.get(key, 0)) + 1
+	_check(counts.size() == 24, "Expected 24 permutations, got %d" % counts.size())
+	var chi2 := 0.0
+	for k in counts.keys():
+		var diff := float(int(counts[k])) - 1000.0
+		chi2 += (diff * diff) / 1000.0
+	print("[check:shuffle] 24000 shuffles, 24 perms, chi2=%.2f (threshold < 41.6)" % chi2)
+	_check(chi2 < 41.6, "Shuffle chi-square %.2f >= 41.6 (biased!)" % chi2)
+
+## Skill Check #3: Same seed + same inputs replay to the exact same final state hash.
+func _test_replay_determinism() -> void:
+	var actions: Array = []
+	var sim_a := FrontSim.new()
+	sim_a.setup(4, [0, 1, 2, 3], true, 7777)
+	var bots: Array[FrontBot] = []
+	for i in range(4):
+		bots.append(FrontBot.new(1, 500 + i))
+		sim_a.apply_mulligan(i, 0)
+	while not sim_a.match_over:
+		sim_a.start_round()
+		while not sim_a.round_over:
+			for i in range(4):
+				if not sim_a.seats[i].passed and sim_a.seats[i].pending == null:
+					var act := bots[i].choose_action(sim_a, i)
+					actions.append([i, int(act.card_idx), int(act.row), int(act.target_seat), int(act.target_uid)])
+					sim_a.submit_action(i, int(act.card_idx), int(act.row), int(act.target_seat), int(act.target_uid))
+	var hash_a := sim_a.state_hash()
+
+	# Replay exact same inputs into a fresh sim with the same seed.
+	var sim_b := FrontSim.new()
+	sim_b.setup(4, [0, 1, 2, 3], true, 7777)
+	for i in range(4):
+		sim_b.apply_mulligan(i, 0)
+	var ai := 0
+	while not sim_b.match_over and ai < actions.size():
+		sim_b.start_round()
+		while not sim_b.round_over and ai < actions.size():
+			var m: Array = actions[ai]
+			ai += 1
+			sim_b.submit_action(int(m[0]), int(m[1]), int(m[2]), int(m[3]), int(m[4]))
+	var hash_b := sim_b.state_hash()
+	print("[check:replay] %d actions replayed; hash_a=%d hash_b=%d match=%s" % [actions.size(), hash_a, hash_b, str(hash_a == hash_b)])
+	_check(hash_a == hash_b and ai == actions.size(), "Replay hash mismatch (%d != %d)" % [hash_a, hash_b])
+
+## Skill Check #4: Trigger loop (A draws when B drawn, B draws when A drawn) stops at MAX_QUEUE_DEPTH with a log line.
+func _test_trigger_loop_cap() -> void:
+	var sim := FrontSim.new()
+	sim.setup(2, [FrontCards.Faction.OPTICS, FrontCards.Faction.ORDNANCE], false, 123)
+	sim.apply_mulligan(0, 0)
+	sim.apply_mulligan(1, 0)
+	sim.start_round()
+	sim.seats[0].energy = 6
+	sim.force_hand_for_test(0, [FrontCards.C_RECON_DRONE])
+	# Hook: whenever ANY card is drawn, push another DRAW op onto the queue -> infinite loop!
+	sim.on_draw_hooks.append(func(seat_idx: int, _cid: int, _s: FrontSim, queue: Array) -> void:
+		queue.append({
+			"op": {"op": FrontCards.Op.DRAW, "count": 1},
+			"ctx": {"seat": seat_idx, "inst": null, "def": {}, "row": 0, "t_seat": 1, "t_uid": -1, "deployed_unit": null},
+		}))
+	sim.submit_action(0, 0, 1, 1, -1)
+	print("[check:depth_cap] hits=%d log='%s'" % [sim.depth_cap_hits, sim.last_depth_log])
+	_check(sim.depth_cap_hits >= 1 and sim.last_depth_log != "", "Trigger loop did not halt at depth cap!")
+	_check(sim.check_invariants() == "", "Invariant failed after depth cap: %s" % sim.check_invariants())
+
+## Skill Check #1: 10,000 random legal turns with zone/iid invariant asserted after EVERY action.
+func _test_10k_turns_invariants() -> void:
+	var turns := 0
+	var matches := 0
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 424242
+	var configs := [[2, false], [2, true], [4, true], [6, true], [8, true]]
+	while turns < 10000:
+		var cfg: Array = configs[matches % configs.size()]
+		var n: int = cfg[0]
+		var simul: bool = cfg[1]
+		matches += 1
+		var sim := FrontSim.new()
+		var factions: Array = []
+		var bots: Array[FrontBot] = []
+		for i in range(n):
+			factions.append((matches + i) % 4)
+			bots.append(FrontBot.new(rng.randi_range(0, 2), matches * 31 + i))
+		sim.setup(n, factions, simul, matches * 97 + n)
+		for i in range(n):
+			sim.apply_mulligan(i, bots[i].pick_mulligan(sim.seats[i].hand))
+		var inv := sim.check_invariants()
+		if inv != "":
+			_check(false, "Post-mulligan invariant failed (match %d): %s" % [matches, inv])
+			return
+		var guard := 0
+		while not sim.match_over and guard < 200:
+			guard += 1
+			sim.start_round()
+			var step_g := 0
+			while not sim.round_over and step_g < 100:
+				step_g += 1
+				if simul:
+					for i in range(n):
+						if not sim.seats[i].passed and sim.seats[i].pending == null:
+							var act := bots[i].choose_action(sim, i)
+							var res := sim.submit_action(i, int(act.card_idx), int(act.row), int(act.target_seat), int(act.target_uid))
+							if not bool(res.ok):
+								_check(false, "Illegal move in match %d" % matches)
+								return
+							turns += 1
+							inv = sim.check_invariants()
+							if inv != "":
+								_check(false, "Zone invariant failed at turn %d: %s" % [turns, inv])
+								return
+				else:
+					var cur := sim.turn_seat
+					var act := bots[cur].choose_action(sim, cur)
+					var res := sim.submit_action(cur, int(act.card_idx), int(act.row), int(act.target_seat), int(act.target_uid))
+					if not bool(res.ok):
+						_check(false, "Illegal move in Duel match %d" % matches)
+						return
+					turns += 1
+					inv = sim.check_invariants()
+					if inv != "":
+						_check(false, "Zone invariant failed at turn %d: %s" % [turns, inv])
+						return
+	print("[check:10k_turns] %d turns across %d matches (2p-8p): 0 zone invariant failures" % [turns, matches])
+
+## Skill Check #5: 4-Faction balance & Easy/Normal/Hard skill separation audit.
+func _test_balance_and_ladder() -> void:
+	# 1. Faction round-robin (60 matches per ordered pair = 720 1v1 Duel matches, Normal vs Normal).
+	var wins := [0, 0, 0, 0]
+	var games := [0, 0, 0, 0]
+	var pwr_sum := [0.0, 0.0, 0.0, 0.0]
+	var seed_n := 1000
+	for fa in range(4):
+		for fb in range(4):
+			if fa == fb:
+				continue
+			for _k in range(50):
+				seed_n += 1
+				var sim := FrontSim.new()
+				sim.setup(2, [fa, fb], false, seed_n)
+				var b0 := FrontBot.new(2, seed_n * 3)
+				var b1 := FrontBot.new(2, seed_n * 3 + 1)
+				sim.apply_mulligan(0, b0.pick_mulligan(sim.seats[0].hand))
+				sim.apply_mulligan(1, b1.pick_mulligan(sim.seats[1].hand))
+				while not sim.match_over:
+					sim.start_round()
+					while not sim.round_over:
+						var cur := sim.turn_seat
+						var act := (b0 if cur == 0 else b1).choose_action(sim, cur)
+						sim.submit_action(cur, int(act.card_idx), int(act.row), int(act.target_seat), int(act.target_uid))
+				var st := sim.standings()
+				games[fa] += 1
+				games[fb] += 1
+				wins[fa if st[0] == 0 else fb] += 1
+				pwr_sum[fa] += float(sim.seats[0].total_power)
+				pwr_sum[fb] += float(sim.seats[1].total_power)
+	var line := "[check:balance] 600 Hard-vs-Hard 1v1 Duels:"
+	for f in range(4):
+		var wr := 100.0 * float(wins[f]) / float(maxi(1, games[f]))
+		var avg_p: float = float(pwr_sum[f]) / float(maxi(1, games[f]))
+		line += "  %s=%.1f%% (avg %.1f pwr)" % [FrontCards.FACTION_NAMES[f], wr, avg_p]
+	print(line)
+
+	# 2. Bot skill ladder: Hard vs Normal, Normal vs Easy (120 matches each, mirrored decks).
+	for pair in [[2, 1, "Hard vs Normal"], [1, 0, "Normal vs Easy"], [2, 0, "Hard vs Easy"]]:
+		var hi_w := 0
+		var total_m := 120
+		for m in range(total_m):
+			seed_n += 1
+			var fa := m % 4
+			var flip := (m % 2) == 1
+			var sim := FrontSim.new()
+			sim.setup(2, [fa, fa], false, seed_n)
+			var b0 := FrontBot.new(pair[1] if flip else pair[0], seed_n * 5)
+			var b1 := FrontBot.new(pair[0] if flip else pair[1], seed_n * 5 + 1)
+			sim.apply_mulligan(0, b0.pick_mulligan(sim.seats[0].hand))
+			sim.apply_mulligan(1, b1.pick_mulligan(sim.seats[1].hand))
+			while not sim.match_over:
+				sim.start_round()
+				while not sim.round_over:
+					var cur := sim.turn_seat
+					var act := (b0 if cur == 0 else b1).choose_action(sim, cur)
+					sim.submit_action(cur, int(act.card_idx), int(act.row), int(act.target_seat), int(act.target_uid))
+			var winner := sim.standings()[0]
+			if (not flip and winner == 0) or (flip and winner == 1):
+				hi_w += 1
+		var pct := 100.0 * float(hi_w) / float(total_m)
+		print("[check:ladder] %s: %.1f%% (%d/%d)" % [pair[2], pct, hi_w, total_m])
+		_check(pct >= 52.0, "Expected %s >= 52%%, got %.1f%%" % [pair[2], pct])

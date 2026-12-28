@@ -17,6 +17,7 @@ var _canvas: HudCanvas
 var _pause: Control
 var _pause_first: Button
 var _pause_trial: Button
+var _gp: GamePause
 var _heavy: Font
 var _bold: Font
 var _t := 0.0
@@ -311,6 +312,13 @@ func _build_pause() -> void:
 	gas.toggled.connect(func(on: bool) -> void: Settings.auto_gas = on)
 	v.add_child(gas)
 	_pause_leave = _pause_button(v, "LEAVE RACE", func() -> void: race.leave_race())
+	_gp = GamePause.attach(self, _pause, toggle_pause, {
+		"note": note,
+		"online_note": "The race keeps going behind this menu.",
+		"countdown": true,
+		"party_parent": v,
+		"party_width": 360,
+	})
 
 func _pause_button(parent: Control, text: String, cb: Callable) -> Button:
 	var b := Button.new()
@@ -329,9 +337,13 @@ func toggle_pause() -> void:
 	if _pause.visible:
 		_pause_leave.text = Party.leave_label("LEAVE RACE")
 		_pause_trial.visible = race.mode == "trial"
+		if _gp != null:
+			_gp.sync(true)
 		_pause.reset_size()
 		_pause.position = (_canvas.size - _pause.size) * 0.5
 		_pause_first.grab_focus()
+	elif _gp != null:
+		_gp.sync(false)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("scoreboard"):

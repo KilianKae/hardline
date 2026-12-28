@@ -116,6 +116,11 @@ const LIST := [
 		"players": "2-8", "color": "#3af0ff", "menu": "res://scenes/swerve_menu.tscn",
 		"scene": "res://scenes/swerve.tscn", "join_title": "Swerveline", "flag": "--swerve",
 		"preview": "res://scripts/swerve/swerve_preview.gd"},
+	{"id": "frontline", "title": "FRONTLINE", "blurb": "Tactical card duel: deploy squads, cast strikes, know when to pass.",
+		"win": "Outscore the table over 3 rounds (or first to 2 crowns in 1v1).",
+		"players": "2-8", "color": "#ff9f43", "menu": "res://scenes/frontline_menu.tscn",
+		"scene": "res://scenes/frontline.tscn", "join_title": "Frontline table", "flag": "--frontline",
+		"preview": "res://scripts/frontline/front_preview.gd"},
 ]
 
 ## Message id blocks in `Proto`, by game id. New games take the next free one.
@@ -124,7 +129,7 @@ const RESERVED_IDS := {
 	"marble": "140-159", "keep": "160-179",
 	"stack": "180-199", "pull": "200-219", "dice": "220-239", "slap": "240-259",
 	"president": "260-279", "sumo": "280-299", "golf": "300-319", "artillery": "320-339",
-	"party": "340-359", "swerve": "360-379",
+	"party": "340-359", "swerve": "360-379", "frontline": "380-399",
 }
 
 ## The start screen, which is also the party view.

@@ -13,6 +13,7 @@ var _canvas: HudCanvas
 var _countdown: CountdownOverlay
 var _pause: PanelContainer
 var _pause_first: Button
+var _gp: GamePause
 var _heavy: Font
 var _bold: Font
 var _t := 0.0
@@ -228,6 +229,13 @@ func _build_pause() -> void:
 	sl.add_child(music)
 	v.add_child(sl)
 	_pause_button(v, Party.leave_label("LEAVE GAME"), func() -> void: keep.leave_game())
+	_gp = GamePause.attach(self, _pause, toggle_pause, {
+		"note": note,
+		"online_note": "The round keeps going behind this menu.",
+		"countdown": true,
+		"party_parent": v,
+		"party_width": 360,
+	})
 
 func _pause_button(parent: Control, text: String, cb: Callable) -> Button:
 	var b := Button.new()
@@ -244,9 +252,13 @@ func toggle_pause() -> void:
 	keep.paused = _pause.visible
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if _pause.visible and not Pad.using_pad else Input.MOUSE_MODE_HIDDEN
 	if _pause.visible:
+		if _gp != null:
+			_gp.sync(true)
 		_pause.reset_size()
 		_pause.position = (_canvas.size - _pause.size) * 0.5
 		_pause_first.grab_focus()
+	elif _gp != null:
+		_gp.sync(false)
 
 func _process(delta: float) -> void:
 	_t += delta
@@ -384,6 +396,15 @@ class HudCanvas extends Control:
 		var col: Color = KeepView.ORB_COLORS[kind % KeepView.ORB_COLORS.size()]
 		var at: Vector2 = k.to_screen(orb[1])
 		_text(KeepSim.POWER_NAMES[kind % KeepSim.POWER_NAMES.size()], at + Vector2(-100, 36), 15, col, true, HORIZONTAL_ALIGNMENT_CENTER, 200.0, 5)
+		# Short lines: the label stays clear of the wards around the middle.
+		var what := ""
+		match kind:
+			KeepSim.Power.WIDE: what = "longer ward %d s" % int(KeepSim.WIDE_TIME)
+			KeepSim.Power.MEND: what = "%d bricks back" % KeepSim.MEND_BRICKS
+			KeepSim.Power.CURVE: what = "your shots bend %d s" % int(KeepSim.CURVE_TIME)
+			KeepSim.Power.SPLIT: what = "one more spark"
+		_text(what, at + Vector2(-100, 52), 12, Color(1, 1, 1, 0.8), false, HORIZONTAL_ALIGNMENT_CENTER, 200.0, 4)
+		_text("hit it with a spark", at + Vector2(-100, 66), 12, Color(1, 1, 1, 0.6), false, HORIZONTAL_ALIGNMENT_CENTER, 200.0, 4)
 
 	func _draw_queue(k: Node) -> void:
 		var q: PackedInt64Array = k.queue_ids
@@ -397,12 +418,8 @@ class HudCanvas extends Control:
 			var id := int(q[i])
 			var info: Dictionary = k.roster.get(id, {})
 			var nm: String = k.display_name(id)
-			var col := Player.COLORS[clampi(int(info.get("color", 0)), 0, Player.COLORS.size() - 1)]
+			var col: Color = Player.COLORS[clampi(int(info.get("color", 0)), 0, Player.COLORS.size() - 1)]
 			_text("%d. %s" % [i + 1, nm], Vector2(34, 178 + i * 22), 14, col)
-		# Short lines: the label stays clear of the wards around the middle.
-		var what := "longer ward %d s" % int(KeepSim.WIDE_TIME) if kind == KeepSim.Power.WIDE else "%d bricks back" % KeepSim.MEND_BRICKS
-		_text(what, at + Vector2(-100, 52), 12, Color(1, 1, 1, 0.8), false, HORIZONTAL_ALIGNMENT_CENTER, 200.0, 4)
-		_text("hit it with a spark", at + Vector2(-100, 66), 12, Color(1, 1, 1, 0.6), false, HORIZONTAL_ALIGNMENT_CENTER, 200.0, 4)
 
 	## Where a seat's name plate sits: beside its corner, never over the
 	## courtyard.

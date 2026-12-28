@@ -6,7 +6,7 @@ extends RefCounted
 ## before the game sees it, and only accepts each kind from the side that
 ## may send it. Raise PROTOCOL for any layout or meaning change.
 
-const PROTOCOL := 18
+const PROTOCOL := 19
 
 # Client -> host
 const HELLO := 1     # [protocol:int, name:String]
@@ -173,6 +173,7 @@ const P_READY := 341   # [ready:int]  1 ready, 0 not
 # Host -> client
 const P_STATE := 350   # [state:Dictionary]  Party.state(): members, pick, playing (on change, every 2 s)
 const P_GO := 351      # [game:String]  everyone moves to this game ("party": back to the party view) and says hello again
+const P_PAUSE := 352   # [paused:int, by:String]  party host froze (1) or resumed (0) the active game for everyone
 # Teeterline tower stacker (180-199; scripts/stack/). A Teeterline host's
 # WELCOME state has game "stack". Each peer simulates its own towers; the
 # host deals the pieces (a seed), checks height, lives and finish claims,
@@ -336,6 +337,23 @@ const SW_ROSTER := 375 # [rows:Array]  [id, name, color, bot, score, wins, in_ro
 const SW_ROUND := 376  # [rows:Array, winner:int, match_over:bool]  rows [id, round points, total, place]
 const SW_RESULTS := 377 # [rows:Array]  [id, name, color, bot, score, wins, crashes, champion] in final order
 
+# Frontline tactical card game (380-399; scripts/frontline/). A Frontline
+# host's WELCOME state has game "frontline". The host owns every deck and
+# hand and resolves each turn (alternating in 1v1 Duel, simultaneous in Brawl).
+# Client -> host
+const FR_PLAY := 380     # [step:int, card_idx:int, row:int, target_seat:int, target_uid:int]  card_idx -1 = pass
+const FR_MULLIGAN := 381 # [mask:int]  bitmask of hand indices to redraw (0 = keep)
+const FR_DECK := 382     # [deck:int]  preferred faction 0..3 (-1 = random)
+const FR_LOOK := 383     # [color:int]  colour wish (-1 any), right after the welcome
+const FR_READY := 384    # []  skip warm-up / round-end / results
+# Host -> client
+const FR_SETUP := 390    # [setup:Dictionary]  seats, roster, round, rounds, mode, match
+const FR_FLOW := 391     # [phase:int, left:float]  FrontServer.Phase and its seconds left
+const FR_HAND := 392     # [hand:Array, deck_left:int, discard:Array, why:int]  private to one player
+const FR_STATE := 393    # [state:Dictionary]  public table: boards, energy, scores, crowns, step, timer
+const FR_EVENT := 394    # [events:Array]  turn resolution events for animations, vfx and log
+const FR_RESULTS := 395  # [rows:Array, final:bool]  rows in standing order
+
 const FROM_CLIENT := [HELLO, STATE, SHOT, THROW, BYE, PING, RELOAD, HIT,
 	VOTE, LOOK, EMOTE, R_STATE, R_GRAB, R_USE, R_HIT, R_VOTE, R_LOOK, R_HORN,
 	T_STATE, T_EVENT,
@@ -351,7 +369,8 @@ const FROM_CLIENT := [HELLO, STATE, SHOT, THROW, BYE, PING, RELOAD, HIT,
 	SU_INPUT, SU_LOOK,
 	G_SHOT, G_AIM, G_LOOK,
 	A_AIM, A_FIRE, A_LOOK,
-	SW_INPUT, SW_LOOK]
+	SW_INPUT, SW_LOOK,
+	FR_PLAY, FR_MULLIGAN, FR_DECK, FR_LOOK, FR_READY]
 
 const SCHEMA := {
 	HELLO: [TYPE_INT, TYPE_STRING],
@@ -456,6 +475,7 @@ const SCHEMA := {
 	P_READY: [TYPE_INT],
 	P_STATE: [TYPE_DICTIONARY],
 	P_GO: [TYPE_STRING],
+	P_PAUSE: [TYPE_INT, TYPE_STRING],
 	S_STATE: [TYPE_INT, TYPE_PACKED_FLOAT32_ARRAY, TYPE_FLOAT, TYPE_INT],
 	S_PLACED: [TYPE_INT],
 	S_CLEAN: [TYPE_INT],
@@ -554,6 +574,17 @@ const SCHEMA := {
 	SW_ROSTER: [TYPE_ARRAY],
 	SW_ROUND: [TYPE_ARRAY, TYPE_INT, TYPE_BOOL],
 	SW_RESULTS: [TYPE_ARRAY],
+	FR_PLAY: [TYPE_INT, TYPE_INT, TYPE_INT, TYPE_INT, TYPE_INT],
+	FR_MULLIGAN: [TYPE_INT],
+	FR_DECK: [TYPE_INT],
+	FR_LOOK: [TYPE_INT],
+	FR_READY: [],
+	FR_SETUP: [TYPE_DICTIONARY],
+	FR_FLOW: [TYPE_INT, TYPE_FLOAT],
+	FR_HAND: [TYPE_ARRAY, TYPE_INT, TYPE_ARRAY, TYPE_INT],
+	FR_STATE: [TYPE_DICTIONARY],
+	FR_EVENT: [TYPE_ARRAY],
+	FR_RESULTS: [TYPE_ARRAY, TYPE_BOOL],
 }
 
 ## Snapshot player row: [id, pos, aim, weapon, flags, hp, armor]

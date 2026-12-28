@@ -12,6 +12,7 @@ var race: Node   # marble.gd
 var panes: Array = []
 var overlay: Overlay
 var paused := false
+var _gp: GamePause
 var _pause_box: VBoxContainer
 var _resume: Button
 var _feed: Array = []   # [text, color, born]
@@ -103,6 +104,8 @@ func toggle_pause() -> void:
 	if paused:
 		_resume.grab_focus.call_deferred()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if paused else Input.MOUSE_MODE_HIDDEN
+	if _gp != null:
+		_gp.sync(paused)
 
 func blocks_input() -> bool:
 	return paused
@@ -127,6 +130,13 @@ func _build_pause() -> void:
 	_pause_box.add_child(leave)
 	_resume.theme = UiTheme.get_theme()
 	leave.theme = UiTheme.get_theme()
+	_gp = GamePause.attach(self, _pause_box, toggle_pause, {
+		"note": note,
+		"online_note": "The race goes on without you.",
+		"countdown": true,
+		"party_parent": _pause_box,
+		"party_width": 320,
+	})
 
 static func ordinal(n: int) -> String:
 	return RaceHud.ordinal(n)

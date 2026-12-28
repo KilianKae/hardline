@@ -103,8 +103,24 @@ func is_host() -> bool:
 func is_client() -> bool:
 	return role == Role.CLIENT
 
+static var _clock_pause_offset := 0.0
+static var _clock_paused_at := -1.0
+
 static func now() -> float:
-	return Time.get_ticks_usec() / 1000000.0
+	if _clock_paused_at >= 0.0:
+		return _clock_paused_at - _clock_pause_offset
+	return Time.get_ticks_usec() / 1000000.0 - _clock_pause_offset
+
+## Freezes `Net.now()` while the scene tree is paused so game snapshot and
+## interpolation clocks do not jump forward on resume.
+static func set_clock_paused(on: bool) -> void:
+	if on:
+		if _clock_paused_at < 0.0:
+			_clock_paused_at = Time.get_ticks_usec() / 1000000.0
+	else:
+		if _clock_paused_at >= 0.0:
+			_clock_pause_offset += (Time.get_ticks_usec() / 1000000.0) - _clock_paused_at
+			_clock_paused_at = -1.0
 
 # --- Starting and ending ---------------------------------------------------
 
@@ -291,7 +307,7 @@ func peer_ids() -> Array:
 
 ## Host: a party message to every peer, accepted or waiting (never the host).
 func party_send(msg: Array) -> void:
-	if role != Role.HOST:
+	if role != Role.HOST or transport == null:
 		return
 	var bytes := Proto.encode(msg)
 	for id: int in peer_ids():
@@ -538,6 +554,8 @@ func _handle(from: int, msg: Array) -> void:
 				party_message.emit(from, msg)
 			Proto.P_GO:
 				rehello()
+				party_message.emit(from, msg)
+			Proto.P_PAUSE:
 				party_message.emit(from, msg)
 			Proto.WELCOME:
 				if _welcomed:

@@ -11,6 +11,7 @@ const GOLD := Color("#ffd23f")
 
 var game: Node   # sumo.gd
 var paused := false
+var _gp: GamePause
 var _overlay: Overlay
 var _pause_box: VBoxContainer
 var _resume: Button
@@ -123,6 +124,8 @@ func toggle_pause() -> void:
 	if paused:
 		_resume.grab_focus.call_deferred()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if paused else Input.MOUSE_MODE_HIDDEN
+	if _gp != null:
+		_gp.sync(paused)
 
 func _build_pause() -> void:
 	_pause_box = VBoxContainer.new()
@@ -144,6 +147,13 @@ func _build_pause() -> void:
 	_pause_box.add_child(leave)
 	_resume.theme = UiTheme.get_theme()
 	leave.theme = UiTheme.get_theme()
+	_gp = GamePause.attach(self, _pause_box, toggle_pause, {
+		"note": note,
+		"online_note": "The ring keeps crumbling without you.",
+		"countdown": true,
+		"party_parent": _pause_box,
+		"party_width": 320,
+	})
 
 class Overlay extends Control:
 	var hud: SumoHud

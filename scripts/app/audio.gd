@@ -42,6 +42,7 @@ var _start_flat := PackedFloat64Array()
 var _lowpass: AudioEffectLowPassFilter
 var _muffle := 0.0
 var _muffle_target := 0.0
+var _pause_muffle := false
 ## Set by quit_game: no new sounds while the mixer drains.
 var _quitting := false
 
@@ -319,11 +320,19 @@ func muffle_music(amount: float) -> void:
 	_muffle_target = clampf(amount, 0.0, 1.0)
 	set_process(true)
 
+## Soft low-pass while the game is paused, layered cleanly with gameplay muffle.
+func set_pause_muffle(on: bool) -> void:
+	if _pause_muffle == on:
+		return
+	_pause_muffle = on
+	set_process(true)
+
 func _process(delta: float) -> void:
-	if _lowpass == null or is_equal_approx(_muffle, _muffle_target):
+	var target := maxf(_muffle_target, 0.72 if _pause_muffle else 0.0)
+	if _lowpass == null or is_equal_approx(_muffle, target):
 		set_process(false)
 		return
-	_muffle = move_toward(_muffle, _muffle_target, delta * 2.5)
+	_muffle = move_toward(_muffle, target, delta * 2.8)
 	# Exponential sweep sounds even to the ear.
 	_lowpass.cutoff_hz = MUFFLE_OPEN_HZ * pow(MUFFLE_SHUT_HZ / MUFFLE_OPEN_HZ, _muffle)
 	var bus := AudioServer.get_bus_index("Music")

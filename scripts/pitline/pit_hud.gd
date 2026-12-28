@@ -16,6 +16,7 @@ var _panes: Array[HudCanvas] = []
 var _pause: PanelContainer
 var _pause_first: Button
 var _pause_leave: Button
+var _gp: GamePause
 var _feed: Array = []  # [text, color, born]
 var _results_at := 0.0
 
@@ -104,18 +105,29 @@ func _build_pause() -> void:
 	v.add_child(UiTheme.button("INVITE STEAM FRIENDS", func() -> void: Net.invite_friends(), 280))
 	_pause_leave = UiTheme.button(Party.leave_label("LEAVE GAME"), func() -> void: game.call("leave_game"), 280)
 	v.add_child(_pause_leave)
+	_gp = GamePause.attach(self, _pause, toggle_pause, {
+		"note": note,
+		"online_note": "The race goes on while you're here.",
+		"countdown": true,
+		"party_parent": v,
+		"party_width": 280,
+	})
 
 func toggle_pause() -> void:
 	_pause.visible = not _pause.visible
 	game.set("paused", _pause.visible)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if _pause.visible and not Pad.using_pad else Input.MOUSE_MODE_HIDDEN
 	if _pause.visible:
+		if _gp != null:
+			_gp.sync(true)
 		_pause.reset_size()
 		_pause.position = (_canvas.size - _pause.size) * 0.5
 		# In a party, ESC on the results takes you straight to the way back.
 		var at_results := game != null and int(game.get("phase")) == PitServer.Phase.RESULTS
 		_pause_leave.text = Party.leave_label("LEAVE GAME")
 		(_pause_leave if at_results and Party.active() else _pause_first).grab_focus()
+	elif _gp != null:
+		_gp.sync(false)
 
 ## One player's HUD (or, with no player, nothing but the shared feed).
 class HudCanvas extends Control:

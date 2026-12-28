@@ -16,6 +16,7 @@ var golf: Node
 var _canvas: HudCanvas
 var _pause: PanelContainer
 var _pause_first: Button
+var _gp: GamePause
 ## On the podium in a party: the host's way back to the party view.
 var _party_back: Button
 var _heavy: Font
@@ -157,6 +158,13 @@ func _build_pause() -> void:
 	sl.add_child(music)
 	v.add_child(sl)
 	_pause_button(v, Party.leave_label("LEAVE GAME"), func() -> void: golf.leave_game())
+	_gp = GamePause.attach(self, _pause, toggle_pause, {
+		"note": note,
+		"online_note": "The hole's clock keeps running behind this menu.",
+		"countdown": false,
+		"party_parent": v,
+		"party_width": 360,
+	})
 
 func _pause_button(parent: Control, text: String, cb: Callable) -> Button:
 	var b := Button.new()
@@ -172,9 +180,13 @@ func toggle_pause() -> void:
 	_pause.visible = not _pause.visible
 	golf.paused = _pause.visible
 	if _pause.visible:
+		if _gp != null:
+			_gp.sync(true)
 		_pause.reset_size()
 		_pause.position = (_canvas.size - _pause.size) * 0.5
 		_pause_first.grab_focus()
+	elif _gp != null:
+		_gp.sync(false)
 
 func _process(delta: float) -> void:
 	_t += delta

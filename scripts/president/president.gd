@@ -34,6 +34,7 @@ var results: Array = []
 var turn_left := 0.0
 var hold_left := 0.0
 var paused := false
+var _gp: GamePause
 ## Selection: a rank group of the hand and how many of it.
 var cursor := 0
 var sel_count := 1
@@ -629,7 +630,8 @@ func _build_pause() -> void:
 	v.add_theme_constant_override("separation", 10)
 	_pause_panel.add_child(v)
 	v.add_child(UiTheme.display("PAUSED", 34, PresArt.GOLD))
-	v.add_child(UiTheme.label("The table keeps playing: your clock still runs.", 14, UiTheme.MUTED))
+	var note := UiTheme.label("The table keeps playing: your clock still runs.", 14, UiTheme.MUTED)
+	v.add_child(note)
 	_pause_first = _pause_button(v, "RESUME", toggle_pause)
 	if server != null:
 		_pause_button(v, "START NOW", func() -> void:
@@ -637,6 +639,13 @@ func _build_pause() -> void:
 			send_ready())
 	_pause_button(v, Party.leave_label("LEAVE TABLE"), leave_game)
 	_pause_panel.reset_size()
+	_gp = GamePause.attach(self, _pause_panel, toggle_pause, {
+		"note": note,
+		"online_note": "The table keeps playing: your clock still runs.",
+		"countdown": false,
+		"party_parent": v,
+		"party_width": 260,
+	})
 
 func _pause_button(parent: Control, text: String, cb: Callable) -> Button:
 	var b := UiTheme.button(text, cb, 260)
@@ -647,9 +656,13 @@ func toggle_pause() -> void:
 	paused = not paused
 	_pause_panel.visible = paused
 	if paused:
+		if _gp != null:
+			_gp.sync(true)
 		_pause_panel.reset_size()
 		_pause_panel.position = (get_viewport_rect().size - _pause_panel.size) * 0.5
 		_pause_first.grab_focus()
+	elif _gp != null:
+		_gp.sync(false)
 	Audio.flat("ui_click", -6.0)
 
 func _quit_summary() -> void:
