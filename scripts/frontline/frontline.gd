@@ -43,16 +43,9 @@ var _picked_rival := false
 var _forecasts := {}
 var _table: FrontSim
 var _inbox: Array = []
-var _held_flight := {}     # my card on its way out of the hand
-var _acts: Array = []      # event groups still to act out, one per card played
-var _act_left := 0.0
-var _act_time := 0.0
-var _board_due: Array = []
-var _board_in := 0.0
-# What the current card has done so far, for the story line and the reveal.
-var _story_parts: Array[String] = []
-var _rival_play := {}
-var _rival_effects: Array[String] = []
+var _steps: Array = []     # the turn being acted out, from FrontBeats.plan
+var _step_t := 0.0
+var _step_end := 0.0
 var _auto: FrontBot
 var _auto_in := 0.0
 
@@ -224,23 +217,41 @@ func forecast(hand_idx: int, opt: Dictionary = {}) -> Dictionary:
 	var before := _my_table()
 	var after := before.clone()
 	var tags := {}
+	var arrive: Array = []
 	var cancelled := false
 	for ev: Dictionary in after.try_play(my_seat, hand_idx, int(o.row), int(o.seat), int(o.uid)):
 		var uid := int(ev.get("uid", -1))
 		match int(ev.ev):
 			FrontSim.Ev.DAMAGE:
-				tags[uid] = {"tag": "BLOCKED", "col": FrontArt.SHIELD_COL} if bool(ev.blocked) \
-					else {"tag": "-%d" % int(ev.amount), "col": FrontArt.DMG_COL}
-			FrontSim.Ev.DESTROY: tags[uid] = {"tag": "DESTROY", "col": FrontArt.DMG_COL}
-			FrontSim.Ev.STEAL: tags[uid] = {"tag": "STEAL", "col": FrontArt.MARK_COL}
-			FrontSim.Ev.BUFF: tags[uid] = {"tag": "+%d" % int(ev.amount), "col": FrontArt.BUFF_COL}
-			FrontSim.Ev.SHIELD: tags[uid] = {"tag": "SHIELD", "col": FrontArt.SHIELD_COL}
-			FrontSim.Ev.MARK: tags[uid] = {"tag": "MARK", "col": FrontArt.MARK_COL}
+				var sum := int(ev.amount) + int((tags.get(uid, {}) as Dictionary).get("sum", 0))
+				tags[uid] = {"kind": "block", "tag": "BLOCKED", "col": FrontArt.SHIELD_COL, "line": "Blocked"} if bool(ev.blocked) \
+					else {"kind": "hit", "tag": "-%d" % sum, "sum": sum, "col": FrontArt.DMG_COL}
+			FrontSim.Ev.DESTROY: tags[uid] = {"kind": "kill", "tag": "DESTROY", "col": FrontArt.DMG_COL, "line": "Destroyed"}
+			FrontSim.Ev.STEAL: tags[uid] = {"kind": "steal", "tag": "", "col": Color("#a05ae0"), "line": "Joins you"}
+			FrontSim.Ev.BUFF: tags[uid] = {"kind": "buff", "tag": "+%d" % int(ev.amount), "col": FrontArt.BUFF_COL}
+			FrontSim.Ev.SHIELD: tags[uid] = {"kind": "shield", "tag": "", "col": FrontArt.SHIELD_COL, "line": "Shield"}
+			FrontSim.Ev.MARK: tags[uid] = {"kind": "mark", "tag": "", "col": FrontArt.MARK_COL, "line": "Marked"}
+			FrontSim.Ev.SUMMON: arrive.append({"id": int(ev.card_id), "seat": int(ev.seat), "row": int(ev.row)})
 			FrontSim.Ev.CANCEL: cancelled = true
+	# Weather changes units without an event of its own: show every unit's new Power.
+	for seat: int in [my_seat, target_seat]:
+		for row: Array in after.seats[seat].rows:
+			for u: FrontSim.Unit in row:
+				var old := before._find_unit(seat, u.uid)
+				if old == null:
+					continue
+				var from := before.unit_effective_power(before.seats[seat], old)
+				var to := after.unit_effective_power(after.seats[seat], u)
+				if from == to:
+					continue
+				if not tags.has(u.uid):
+					tags[u.uid] = {"kind": "buff" if to > from else "hit", "tag": "%+d" % (to - from), "col": FrontArt.BUFF_COL if to > from else FrontArt.ENERGY}
+				if not (tags[u.uid] as Dictionary).has("line"):
+					tags[u.uid].line = "%d > %d" % [from, to]
 	var out := {
 		"me": after.seat_power(my_seat) - before.seat_power(my_seat),
 		"rival": after.seat_power(target_seat) - before.seat_power(target_seat),
-		"tags": tags, "cancelled": cancelled,
+		"tags": tags, "cancelled": cancelled, "arrive": arrive,
 	}
 	_forecasts[key] = out
 	return out
@@ -342,7 +353,7 @@ func _play(idx: int, opt: Dictionary) -> void:
 	aiming = false
 	has_played_once = true
 	_play_sent_step = step
-	_held_flight = {"cid": cid, "from": view.hand_card_center(idx)}
+	view.hold_card(idx)
 	Audio.flat("front_play", -3.0)
 	Net.send_to_host([Proto.FR_PLAY, step, idx, int(opt.row), int(opt.seat), int(opt.uid)])
 	# Off my hand at once; the host sends the real hand after the turn (or if it refuses).
@@ -364,60 +375,38 @@ func action_pass() -> void:
 # --- Acting out turns --------------------------------------------------------------------
 
 func is_playing_back() -> bool:
-	return not _acts.is_empty() or _act_left > 0.0 or not _inbox.is_empty()
+	return not _steps.is_empty() or not _inbox.is_empty()
 
-## Splits a turn into one group per card played (end-of-turn effects form the last one).
+## Each effect sets off, travels, and changes the board as it lands (FrontBeats).
 func _start_playback(events: Array) -> void:
-	_acts.clear()
-	var plays := 0
-	var was := -1
-	for ev: Dictionary in events:
-		var kind := int(ev.ev)
-		var opens := kind in [FrontSim.Ev.PLAY, FrontSim.Ev.PASS, FrontSim.Ev.ROUND_END]
-		if _acts.is_empty() or opens:
-			_acts.append([])
-		# The card lands first; what it does follows as its own beat.
-		elif was in [FrontSim.Ev.PLAY, FrontSim.Ev.SUMMON] and kind != FrontSim.Ev.SUMMON:
-			_acts.append([])
-		if kind == FrontSim.Ev.PLAY:
-			plays += 1
-		(_acts.back() as Array).append(ev)
-		was = kind
-	_act_time = minf(FrontServer.PLAYBACK_PER_PLAY, FrontServer.PLAYBACK_MAX / float(maxi(1, plays)))
-	_act_left = 0.0
-	_next_act()
-
-func _next_act() -> void:
-	if _acts.is_empty():
-		return
-	var act: Array = _acts.pop_front()
-	var kind := int((act[0] as Dictionary).ev)
-	match kind:
-		FrontSim.Ev.PLAY: _act_left = _act_time * 0.42
-		FrontSim.Ev.PASS: _act_left = 0.35
-		FrontSim.Ev.ROUND_END: _act_left = 1.0
-		_: _act_left = _act_time * 0.58
-	_handle_events(act)
-	if kind == FrontSim.Ev.PLAY:
-		_show_on_board(act)
-	else:
-		# Numbers drop when the hit arrives, not when it is fired.
-		_board_due = act
-		_board_in = minf(FrontView.HIT_TIME, _act_left * 0.8)
+	var plan := FrontBeats.plan(events, my_seat, target_seat)
+	_steps = plan.steps
+	_step_end = float(plan.total)
+	_step_t = 0.0
 
 func _step_playback(delta: float) -> void:
-	if _act_left > 0.0:
-		_act_left -= delta * FrontConfig.speed
-		_board_in -= delta * FrontConfig.speed
-		if not _board_due.is_empty() and (_board_in <= 0.0 or _act_left <= 0.0):
-			_show_on_board(_board_due)
-			_board_due = []
-		if _act_left > 0.0:
+	if not _steps.is_empty():
+		_step_t += delta * FrontConfig.speed
+		for s: Dictionary in _steps:
+			var seen := FrontBeats.shows(s.ev, my_seat, target_seat)
+			if not bool(s.sent) and _step_t >= float(s.at):
+				s.sent = true
+				if seen:
+					view.spells.perform(s.ev, float(s.hit) - float(s.at))
+			if not bool(s.done) and _step_t >= float(s.hit):
+				s.done = true
+				if int(s.ev.ev) == FrontSim.Ev.DESTROY and seen:
+					view.spells.impact(s.ev)
+					_show_on_board([s.ev])
+				else:
+					_show_on_board([s.ev])
+					view.sync_units()
+					if seen:
+						view.spells.impact(s.ev)
+		if _step_t < _step_end:
 			return
-	if not _acts.is_empty():
-		_next_act()
-		return
-	while not _inbox.is_empty() and _act_left <= 0.0 and _acts.is_empty():
+		_steps = []
+	while not _inbox.is_empty() and _steps.is_empty():
 		_apply_message(_inbox.pop_front())
 
 ## Applies events to the board on screen, so each card changes it as it lands.
@@ -441,7 +430,8 @@ func _show_on_board(events: Array) -> void:
 				var p := int(ev.power)
 				((sd.rows as Array)[int(ev.row)] as Array).append({
 					"uid": int(ev.uid), "id": int(ev.card_id), "owner": int(ev.seat), "row": int(ev.row),
-					"base": p, "power": p, "eff": p, "shield": false, "carry": false, "marked": false, "ward": false})
+					"base": p, "power": p, "eff": p, "shield": bool(ev.get("shield", false)),
+					"carry": bool(ev.get("carry", false)), "marked": false, "ward": bool(ev.get("ward", false))})
 			FrontSim.Ev.STEAL:
 				var u := _take_unit(seat_state(int(ev.from_seat)), int(ev.uid))
 				if not u.is_empty():
@@ -449,6 +439,11 @@ func _show_on_board(events: Array) -> void:
 				_retotal(seat_state(int(ev.from_seat)))
 			FrontSim.Ev.DESTROY:
 				_take_unit(sd, int(ev.uid))
+			FrontSim.Ev.CANCEL:
+				for row: Array in (sd.rows as Array):
+					for u: Dictionary in row:
+						if int(u.uid) == int(ev.get("uid", -1)):
+							u.ward = false
 			FrontSim.Ev.DAMAGE, FrontSim.Ev.BUFF, FrontSim.Ev.SHIELD, FrontSim.Ev.MARK:
 				for row: Array in (sd.rows as Array):
 					for u: Dictionary in row:
@@ -540,8 +535,8 @@ func _apply_message(msg: Array) -> void:
 			if rd > 0 and rd != _last_round:
 				_last_round = rd
 				_picked_rival = false
-				var sub_s := "First to 2 Rounds wins!" if not simultaneous else "Highest Power scores 3 / 2 / 1 pts!"
-				view.show_round_announce("ROUND %d" % rd, sub_s)
+				var sub_s := "Most Power takes the round. Two rounds win." if seat_ids.size() == 2 else "The three strongest score 3, 2 and 1."
+				view.show_round_announce("Round %d" % rd if rd < 3 else "Final round", sub_s)
 			var st_step := int(state.get("step", -1))
 			if st_step != _last_step:
 				_last_step = st_step
@@ -585,170 +580,6 @@ func _apply_setup(setup: Dictionary) -> void:
 				my_seat = int(r.seat)
 	if my_seat >= 0 and (target_seat == my_seat or target_seat >= seat_ids.size()):
 		target_seat = (my_seat + 1) % maxi(1, seat_ids.size())
-
-const HOSTILE := [FrontCards.Tgt.RIVAL_UNIT, FrontCards.Tgt.RIVAL_FRONT, FrontCards.Tgt.RIVAL_ROW, FrontCards.Tgt.RIVAL_SEAT]
-
-## Where a played card flies to: the row it joins, or the one it is cast on.
-func _landing(d: Dictionary, ev: Dictionary, mine: bool) -> Vector2:
-	var tgt := int(d.get("target", 0))
-	var crosses := tgt == FrontCards.Tgt.RIVAL_SEAT or (int(d.get("kind", 0)) != FrontCards.Kind.UNIT and tgt in HOSTILE)
-	return view.row_center(mine != crosses, int(ev.row))
-
-func _handle_events(events: Array) -> void:
-	for ev: Dictionary in events:
-		match int(ev.ev):
-			FrontSim.Ev.PLAY:
-				_story_parts.clear()
-				_rival_effects.clear()
-				_rival_play = {}
-				var ev_seat := int(ev.seat)
-				var nm := "YOU" if ev_seat == my_seat else seat_name(ev_seat)
-				var cid := int(ev.card_id)
-				var d := FrontCards.get_card(cid)
-				var cname := str(d.get("name", "Card"))
-				var fcol := FrontCards.faction_color(int(d.get("faction", 0)))
-				view.add_log("%s: %s" % [nm, cname])
-				if ev_seat == my_seat or ev_seat == target_seat:
-					_story_parts.append("%s played %s" % [nm, cname])
-				# Hits on me are shown whoever they come from.
-				var at_me := int(ev.target_seat) == my_seat and int(d.get("target", 0)) in HOSTILE
-				if ev_seat == my_seat:
-					var from: Vector2 = _held_flight.get("from", Vector2(view.size.x * 0.5, view.size.y - 100.0))
-					_held_flight = {}
-					view.add_flight(cid, from, _landing(d, ev, true))
-				elif ev_seat == target_seat or at_me:
-					if ev_seat != target_seat:
-						_story_parts.append("%s played %s" % [nm, cname])
-					_rival_play = {"cid": cid, "who": nm, "col": fcol, "def": d}
-					view.add_flight(cid, Vector2(view.size.x * 0.5, 40.0), _landing(d, ev, false))
-			FrontSim.Ev.SUMMON:
-				var ev_seat := int(ev.seat)
-				if ev_seat == my_seat or ev_seat == target_seat:
-					var uid := int(ev.uid)
-					view.add_unit_slam(uid)
-			FrontSim.Ev.PASS:
-				var ev_seat := int(ev.seat)
-				var nm := "YOU" if ev_seat == my_seat else seat_name(ev_seat)
-				view.add_log("%s passed." % nm)
-				if ev_seat == target_seat:
-					_story_parts.append("%s PASSED (locked at %d Pwr)" % [nm, int(seat_state(ev_seat).get("power", 0))])
-			FrontSim.Ev.DAMAGE:
-				var ev_seat := int(ev.seat)
-				if ev_seat == my_seat or ev_seat == target_seat:
-					var is_own := ev_seat == my_seat
-					var uid := int(ev.uid)
-					var p := view.unit_pos_or_row(uid, is_own, 0)
-					var src := view.row_center(int(ev.by_seat) == my_seat, 0)
-					view.add_unit_pop(uid)
-					if bool(ev.blocked):
-						view.add_projectile(src, p, FrontArt.SHIELD_COL, "SHIELD!", FrontArt.SHIELD_COL, 0.24)
-						_story_parts.append("Blocked by Shield!")
-						if not _rival_play.is_empty():
-							_rival_effects.append("Blocked by Shield!")
-						Audio.flat("front_shield", -4.0)
-					else:
-						var amt := int(ev.amount)
-						view.add_projectile(src, p, FrontArt.DMG_COL, "-%d" % amt, FrontArt.DMG_COL, 0.24)
-						_story_parts.append("-%d dmg" % amt)
-						if not _rival_play.is_empty():
-							_rival_effects.append("-%d dmg" % amt)
-						view.kick(5.0)
-						Audio.flat("front_strike", -4.0)
-			FrontSim.Ev.DESTROY:
-				var d := FrontCards.get_card(int(ev.card_id))
-				var ev_seat := int(ev.seat)
-				var dname := str(d.get("name", "unit"))
-				if ev_seat == my_seat or ev_seat == target_seat:
-					var p := view.unit_pos_or_row(int(ev.uid), ev_seat == my_seat, 0)
-					var dead := int(ev.card_id)
-					view.later(FrontView.HIT_TIME, func() -> void:
-						view.add_death(dead, p)
-						view.kick(8.0))
-					_story_parts.append("Destroyed %s!" % dname)
-					if not _rival_play.is_empty():
-						_rival_effects.append("KO'd %s!" % FrontArt.board_label(int(ev.card_id)))
-					Audio.flat("front_destroy", -3.0)
-				view.add_log("Destroyed %s!" % dname)
-			FrontSim.Ev.BUFF:
-				var ev_seat := int(ev.seat)
-				if ev_seat == my_seat or ev_seat == target_seat:
-					var is_own := ev_seat == my_seat
-					var uid := int(ev.uid)
-					var p := view.unit_pos_or_row(uid, is_own, 0)
-					view.add_unit_pop(uid)
-					view.add_ring(p, FrontArt.BUFF_COL)
-					view.add_popup(p + Vector2(0, -10.0), "+%d" % int(ev.amount), FrontArt.BUFF_COL)
-					if not _rival_play.is_empty() and not is_own:
-						_rival_effects.append("+%d buff" % int(ev.amount))
-					Audio.flat("front_buff", -5.0)
-			FrontSim.Ev.SHIELD:
-				var ev_seat := int(ev.seat)
-				if ev_seat == my_seat or ev_seat == target_seat:
-					var uid := int(ev.uid)
-					var p := view.unit_pos_or_row(uid, ev_seat == my_seat, 0)
-					view.add_unit_pop(uid)
-					view.add_ring(p, FrontArt.SHIELD_COL)
-					view.add_popup(p + Vector2(0, -10.0), "SHIELD!", FrontArt.SHIELD_COL)
-				Audio.flat("front_shield", -5.0)
-			FrontSim.Ev.STEAL:
-				var from_seat := int(ev.from_seat)
-				var to_seat := int(ev.to_seat)
-				var sname := str(FrontCards.get_card(int(ev.card_id)).get("name", "unit"))
-				if my_seat in [from_seat, to_seat] or target_seat in [from_seat, to_seat]:
-					var p := view.unit_pos_or_row(int(ev.uid), from_seat == my_seat, 0)
-					view.add_projectile(p, view.row_center(to_seat == my_seat, 0), FrontArt.MARK_COL, "STOLEN!", FrontArt.MARK_COL)
-					_story_parts.append("Stole %s!" % sname)
-					_rival_effects.append("Stole %s!" % sname)
-					Audio.flat("front_hex", -4.0)
-				view.add_log("%s stole %s" % ["YOU" if to_seat == my_seat else seat_name(to_seat), sname])
-			FrontSim.Ev.MARK:
-				var ev_seat := int(ev.seat)
-				if ev_seat == my_seat or ev_seat == target_seat:
-					var p := view.unit_pos_or_row(int(ev.uid), ev_seat == my_seat, 0)
-					view.add_ring(p, FrontArt.MARK_COL)
-					view.add_popup(p + Vector2(0, -10.0), "MARK +2", FrontArt.MARK_COL)
-			FrontSim.Ev.HEX:
-				var hx := int(ev.hex)
-				if hx != FrontCards.Hex.NONE:
-					var ev_seat := int(ev.seat)
-					var hx_name: String = FrontCards.HEX_NAMES[hx]
-					view.add_log("%s on %s" % [hx_name, "YOU" if ev_seat == my_seat else seat_name(ev_seat)])
-					_story_parts.append("Cast %s!" % hx_name)
-					if ev_seat == my_seat or ev_seat == target_seat:
-						var src := view.row_center(int(ev.by_seat) == my_seat, 0)
-						var dst := view.row_center(ev_seat == my_seat, int(ev.row))
-						view.add_projectile(src, dst, FrontCards.HEX_COLORS[hx], hx_name.to_upper() + "!", FrontCards.HEX_COLORS[hx], 0.28)
-					if not _rival_play.is_empty():
-						_rival_effects.append("Cast %s!" % hx_name)
-					Audio.flat("front_hex", -4.0)
-			FrontSim.Ev.CANCEL:
-				view.show_banner("RUNE WARD CANCELLED SPELL!", FrontArt.ENERGY_LIGHT, 2.2)
-				_story_parts.append("Cancelled by Rune Ward!")
-				if not _rival_play.is_empty():
-					_rival_effects.append("Cancelled by Ward!")
-				Audio.flat("front_shield", -3.0)
-			FrontSim.Ev.DRAW:
-				if int(ev.seat) == my_seat:
-					view.add_popup(Vector2(95.0, view.size.y - 125.0), "+%d CARDS!" % int(ev.count), FrontArt.GOLD)
-				elif not _rival_play.is_empty():
-					_rival_effects.append("Drew %d!" % int(ev.count))
-			FrontSim.Ev.ROUND_END:
-				Audio.flat("front_round_win", -3.0)
-			FrontSim.Ev.MATCH_END:
-				Audio.flat("front_match_win", -2.0)
-	if not _rival_play.is_empty():
-		var rtxt := ""
-		if not _rival_effects.is_empty():
-			rtxt = "→ " + " · ".join(_rival_effects.slice(0, 2))
-			if rtxt.length() > 24:
-				rtxt = "→ " + _rival_effects[0]
-		else:
-			var rdef: Dictionary = _rival_play.def
-			var rpwr := int(rdef.get("power", 0))
-			rtxt = "→ +%d Power" % rpwr if rpwr > 0 else "→ Cast Spell"
-		view.show_rival_reveal(int(_rival_play.cid), str(_rival_play.who), _rival_play.col, rtxt)
-	if not _story_parts.is_empty():
-		view.show_story(" → ".join(_story_parts.slice(0, 3)), FrontArt.GOLD)
 
 func _on_peer_gone(id: int) -> void:
 	if server != null:

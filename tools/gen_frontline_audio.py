@@ -10,6 +10,7 @@ import math
 import os
 import random
 import sys
+from concurrent.futures import ProcessPoolExecutor
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -379,8 +380,10 @@ def main():
             out = master_to(wav, LOUD[name])
             write_wav(os.path.join(sfx_dir, name + ".wav"), out)
 
-    for name, song in [("front_loop", MATCH_SONG), ("front_menu_loop", MENU_SONG)]:
-        write_wav(os.path.join(mus_dir, name + ".wav"), render_song(song), rate=MUSIC_RATE, loop=True)
+    songs = {"front_loop": MATCH_SONG, "front_menu_loop": MENU_SONG}
+    with ProcessPoolExecutor(max_workers=2) as pool:  # about 1 min of pure Python each
+        for name, wav in zip(songs, pool.map(render_song, songs.values())):
+            write_wav(os.path.join(mus_dir, name + ".wav"), wav, rate=MUSIC_RATE, loop=True)
 
     print("Generated Frontline SFX and music loops.")
 

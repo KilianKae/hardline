@@ -1,0 +1,428 @@
+class_name FrontSpells
+extends RefCounted
+## What every game event looks like. `perform` sets an effect off, `impact` is the moment
+## it lands (FrontBeats says when), always from the unit that causes it to the one it hits.
+
+const LOOKS := {
+	FrontCards.C_BREACHER: "melee", FrontCards.C_SHOTGUNNER: "melee", FrontCards.C_HEAVY_GUNNER: "melee",
+	FrontCards.C_FRAG: "meteor", FrontCards.C_DEMOLITIONIST: "fire", FrontCards.C_ROCKET_TROOPER: "fire",
+	FrontCards.C_LASER_SNIPER: "ice", FrontCards.C_TELEPORTER: "ice", FrontCards.C_SPOTTER: "void", FrontCards.C_BLACKOUT: "void",
+	FrontCards.C_GHOST_OP: "void", FrontCards.C_RECON_DRONE: "feather",
+}
+const TINTS := {"melee": FrontFx.HOLY, "meteor": FrontFx.FIRE, "fire": FrontFx.FIRE, "ice": FrontFx.ICE, "void": FrontFx.VOID,
+	"life": FrontFx.LIFE, "holy": FrontFx.HOLY, "feather": FrontFx.ICE}
+const RED := Color("#ff6a55")
+const GREEN := Color("#9dff8f")
+const BLUE := Color("#a4d8ff")
+
+var view: FrontView
+var fx: FrontFx
+var game: Node
+var card := -1            # the card being acted out
+var _who := ""
+var _spots := {}          # uid -> last place seen, for units already gone
+
+func _init(p_view: FrontView) -> void:
+	view = p_view
+	fx = view.fx
+	game = view.game
+
+func faction_look(id: int) -> String:
+	return ["fire", "ice", "life", "holy"][clampi(int(FrontCards.get_card(id).get("faction", 0)), 0, 3)]
+
+func look_of(ev: Dictionary) -> String:
+	match str(ev.get("why", "card")):
+		"wildfire", "turret", "explode": return "fire"
+	return LOOKS.get(card, faction_look(card))
+
+func unit(uid: int) -> FrontUnit:
+	return view.units.get(uid)
+
+func spot(uid: int, is_mine: bool) -> Vector2:
+	var u := unit(uid)
+	if u != null:
+		_spots[uid] = u.home
+	return _spots.get(uid, view.unit_pos_or_row(uid, is_mine, 0))
+
+func source(ev: Dictionary) -> Vector2:
+	var src := int(ev.get("src", -1))
+	if src >= 0 and (unit(src) != null or _spots.has(src)):
+		return spot(src, true)
+	return view.cast_point(int(ev.get("by_seat", ev.get("seat", -1))) == int(game.my_seat))
+
+func named(uid: int) -> String:
+	var u := unit(uid)
+	return u.label() if u != null else "unit"
+
+func seat_word(seat: int) -> String:
+	return "You" if seat == int(game.my_seat) else str(game.seat_name(seat))
+
+func own_word(seat: int) -> String:
+	return "your" if seat == int(game.my_seat) else "%s's" % game.seat_name(seat)
+
+func tell(text: String, icon: String, col: Color) -> void:
+	view.hud.tell(text, icon, col)
+
+func perform(ev: Dictionary, lead: float) -> void:
+	var seat := int(ev.get("seat", -1))
+	var is_mine: bool = seat == int(game.my_seat)
+	var uid := int(ev.get("uid", -1))
+	match int(ev.ev):
+		FrontSim.Ev.PLAY:
+			card = int(ev.card_id)
+			_who = seat_word(seat)
+			var d := FrontCards.get_card(card)
+			var solid := int(d.kind) == FrontCards.Kind.UNIT
+			var spy := int(d.target) == FrontCards.Tgt.RIVAL_SEAT
+			var side := is_mine != spy
+			var to := view.landing_spot(side, int(d.row)) if solid else view.cast_point(is_mine)
+			if int(d.kind) == FrontCards.Kind.HEX:
+				to = view.row_center(int(d.target) == FrontCards.Tgt.OWN_ROW and is_mine or int(d.target) != FrontCards.Tgt.OWN_ROW and not is_mine, int(ev.row))
+			view.fly(card, is_mine, to, lead, solid)
+			tell("%s %s %s" % [_who, "play" if is_mine and solid else ("plays" if solid else ("cast" if is_mine else "casts")), str(d.name)], "blades" if solid else "spell",
+				FrontCards.faction_light(int(d.faction)))
+			if not is_mine:
+				Audio.flat("front_play", -6.0, 0.0, 0.85)
+		FrontSim.Ev.SUMMON:
+			pass
+		FrontSim.Ev.DAMAGE:
+			_launch(ev, lead, spot(uid, is_mine))
+		FrontSim.Ev.BUFF:
+			var to := spot(uid, is_mine)
+			var src := int(ev.get("src", -1))
+			match str(ev.why):
+				"bloom": fx.motes(to + Vector2(0, 30), FrontFx.LIFE, 14)
+				"grow":
+					fx.motes(to + Vector2(0, 40), FrontFx.LIFE, 16, 44, 90)
+				_:
+					var u := unit(src)
+					if u != null and src != uid:
+						u.lit_up(TINTS[faction_look(u.cid)])
+						fx.bolt("life" if faction_look(u.cid) == "life" else "holy", u.home, to, lead, 0.5, -60.0)
+					elif card == FrontCards.C_OVERCHARGE:
+						_pillar(to, FrontFx.FIRE, 1.2)
+					else:
+						fx.motes(to + Vector2(0, 40), FrontFx.LIFE, 12)
+		FrontSim.Ev.SHIELD:
+			var to := spot(uid, is_mine)
+			fx.bit(fx.add, "ring", to, Vector2.ONE * 230.0, Color(0.5, 1.3, 2.6), lead + 0.05, {"to": Vector2.ONE * 90.0, "fade": Color(0.5, 1.3, 2.6, 0.9)})
+		FrontSim.Ev.HEX:
+			if int(ev.hex) != FrontCards.Hex.NONE:
+				_hex_wave(view.row_rect(is_mine, int(ev.row)), int(ev.hex), lead)
+		FrontSim.Ev.MARK:
+			fx.bolt("void", source(ev), spot(uid, is_mine), lead, 0.8)
+			tell("%s marks %s: strikes hit it for +2" % [_src_name(ev), named(uid)], "target", RED)
+		FrontSim.Ev.STEAL:
+			var ghost := view.newest(FrontCards.C_GHOST_OP)
+			var there := func() -> Vector2: return unit(uid).position if unit(uid) != null else spot(uid, false)
+			var here := (func() -> Vector2: return ghost.position) if ghost != null else (func() -> Vector2: return view.cast_point(int(ev.to_seat) == int(game.my_seat)))
+			fx.link(here, there, FrontFx.VOID, lead + 0.4)
+			if unit(uid) != null:
+				unit(uid).lit_up(FrontFx.VOID)
+			fx.light(there.call(), FrontFx.VOID, 260, 1.0, 0.9)
+			tell("%s takes %s!" % ["Your Phantom" if int(ev.to_seat) == int(game.my_seat) else "Phantom", named(uid)], "hand", Color("#d6a8ff"))
+			Audio.flat("front_hex", -4.0, 0.0, 0.8)
+		FrontSim.Ev.CANCEL:
+			var at := spot(uid, is_mine)
+			var u := unit(uid)
+			if u != null:
+				u.lit_up(FrontFx.ICE)
+			fx.bit(fx.add, "rune", at, Vector2.ONE * 60, Color(0.5, 1.5, 3.4), 0.9, {"to": Vector2.ONE * 330, "spin": 1.5})
+			fx.link(func() -> Vector2: return at, func() -> Vector2: return view.cast_point(not is_mine), FrontFx.ICE, 0.5)
+			tell("Rune Ward cancels %s" % str(FrontCards.get_card(int(ev.card_id)).name), "shield", BLUE)
+
+func impact(ev: Dictionary) -> void:
+	var seat := int(ev.get("seat", -1))
+	var is_mine: bool = seat == int(game.my_seat)
+	var uid := int(ev.get("uid", -1))
+	match int(ev.ev):
+		FrontSim.Ev.PLAY:
+			view.land()
+		FrontSim.Ev.SUMMON:
+			_arrive(ev, is_mine)
+		FrontSim.Ev.PASS:
+			var c := view.hud.crest(is_mine)
+			fx.ring(c, Color(1.6, 1.3, 0.8), 260)
+			tell("%s: no more cards this round" % ("You pass" if is_mine else "%s passes" % seat_word(seat)), "lock", FrontArt.GOLD)
+			Audio.flat("front_pass", -3.0)
+		FrontSim.Ev.DAMAGE:
+			_hit(ev, is_mine, uid)
+		FrontSim.Ev.DESTROY:
+			_kill(ev, is_mine, uid)
+		FrontSim.Ev.BUFF:
+			var at := spot(uid, is_mine)
+			var n := int(ev.amount)
+			var u := unit(uid)
+			if u != null:
+				u.changed(GREEN)
+				u.lit_up(FrontFx.FIRE if card == FrontCards.C_OVERCHARGE else FrontFx.LIFE)
+			fx.ring(at + Vector2(0, 34), FrontFx.LIFE, 190, 0.5, true)
+			fx.motes(at, FrontFx.LIFE, 8 + n * 2)
+			fx.light(at, FrontFx.LIFE, 190, 0.7, 0.45)
+			fx.say(at + Vector2(0, -34), "+%d" % n, GREEN, 28 + mini(n, 7) * 2, "up")
+			_score(at, is_mine, n)
+			match str(ev.why):
+				"bloom": tell("Wild Bloom: %s arrives with +%d" % [named(uid), n], "weather", GREEN)
+				"grow": tell("%s grows: +%d every turn" % [named(uid), n], "up", GREEN)
+				"druid": tell("Archdruid lifts %s Front row: +%d each" % [own_word(seat), n], "up", GREEN)
+				"acorn": tell("Acorn Cache feeds %s: +%d" % [named(uid), n], "up", GREEN)
+				_: tell("%s gains +%d" % [named(uid), n], "up", GREEN)
+			Audio.flat("front_buff", -6.0, 0.05, 1.0 + 0.03 * n)
+		FrontSim.Ev.SHIELD:
+			var at := spot(uid, is_mine)
+			fx.light(at, FrontFx.ICE, 200, 0.8, 0.5)
+			fx.sparks(at, FrontFx.ICE, 10, 220)
+			tell("%s is shielded: the next hit is blocked" % named(uid), "shield", BLUE)
+			Audio.flat("front_shield", -6.0)
+		FrontSim.Ev.HEX:
+			_hex_lands(ev, is_mine)
+		FrontSim.Ev.MARK:
+			var at := spot(uid, is_mine)
+			fx.ring(at, FrontFx.BLOOD, 200)
+			fx.light(at, FrontFx.BLOOD, 200, 0.8)
+			fx.say(at + Vector2(0, -40), "MARKED", RED, 22, "target")
+			Audio.flat("front_hex", -8.0, 0.0, 1.35)
+		FrontSim.Ev.STEAL:
+			var at := spot(uid, int(ev.from_seat) == int(game.my_seat))
+			fx.smoke(at, Color(0.16, 0.08, 0.26, 0.8), 8, 90)
+			fx.motes(at, FrontFx.VOID, 16)
+			fx.shock(at, 0.5)
+			fx.say(at + Vector2(0, -44), "STOLEN", Color("#e0b8ff"), 26, "hand")
+		FrontSim.Ev.CANCEL:
+			var at := view.cast_point(not is_mine)
+			fx.scraps("shard", at, Color(0.7, 0.92, 1.0), 26, 300, 16)
+			fx.sparks(at, FrontFx.ICE, 26, 420)
+			fx.shock(at, 0.8)
+			fx.light(at, FrontFx.ICE, 360, 1.4, 0.7)
+			fx.say(at, "CANCELLED", BLUE, 34, "shield", 1.4)
+			fx.kick(6)
+			Audio.flat("front_shield", -2.0, 0.0, 0.8)
+		FrontSim.Ev.DRAW:
+			var n := int(ev.count)
+			fx.say(view.hud.crest(is_mine) + Vector2(20, -62), "+%d card%s" % [n, "" if n == 1 else "s"], FrontArt.GOLD_BRIGHT, 20, "cards", 1.5)
+			tell("%s draw%s %d card%s" % [seat_word(seat), "" if is_mine else "s", n, "" if n == 1 else "s"], "cards", FrontArt.GOLD_BRIGHT)
+			fx.motes(view.hud.crest(is_mine), FrontFx.HOLY, 14)
+		FrontSim.Ev.ROUND_END:
+			var scores: Array = ev.scores
+			var diff := int(scores[game.my_seat]) - int(scores[game.target_seat]) if int(game.my_seat) >= 0 else 0
+			view.surge_to(signf(diff) * 1.0)
+			fx.kick(9)
+			fx.split = 1.0
+			fx.shock(Vector2(view.size.x * 0.5, view.line_y), 1.0, 0.8)
+			for i in range(9):
+				var at := Vector2(view.size.x * (0.14 + 0.09 * i), view.line_y)
+				var way := Vector2(0, -signf(diff) if diff != 0 else -1.0)
+				fx.sparks(at, view.side_glow(diff >= 0), 7, 520, way, 1.0)
+				fx.smoke(at, Color(0.15, 0.12, 0.11, 0.5), 1, 130, 70)
+				fx.light(at, view.side_glow(diff >= 0), 300, 0.45, 1.1)
+			Audio.flat("front_round_win", -3.0)
+		FrontSim.Ev.MATCH_END:
+			Audio.flat("front_match_win", -2.0)
+
+func _src_name(ev: Dictionary) -> String:
+	match str(ev.get("why", "card")):
+		"wildfire": return "Wildfire"
+		"turret": return "Flame Tower"
+		"explode": return "Fire Imp's blast"
+	return str(FrontCards.get_card(card).get("name", "Strike"))
+
+## Sends a hit on its way.
+func _launch(ev: Dictionary, lead: float, to: Vector2) -> void:
+	var look := look_of(ev)
+	var from := source(ev)
+	var src := unit(int(ev.get("src", -1)))
+	match str(ev.why):
+		"wildfire":
+			for i in range(9):
+				fx.bit(fx.add, "flame", to + Vector2(randf_range(-46, 46), randf_range(26, 50)), Vector2(46, 78), FrontFx.FIRE, randf_range(0.3, 0.55), {"vel": Vector2(0, -130), "wait": lead * 0.4 + randf() * 0.12, "in": 0.06, "to": Vector2(18, 40)})
+			return
+		"turret", "explode":
+			if src != null:
+				src.lit_up(FrontFx.FIRE)
+			fx.bolt("fire", from + Vector2(0, -26), to, lead, 0.7 if str(ev.why) == "turret" else 1.2, -120.0)
+			if str(ev.why) == "explode":
+				_blast(from, "fire", 1.1)
+			return
+	if look == "melee" and src != null and str(ev.why) == "card":
+		src.lunge(to, lead)
+		return
+	var big := 0.75 + 0.14 * int(FrontCards.get_card(card).get("ops", [{}]).reduce(func(a: int, o: Dictionary) -> int: return maxi(a, int(o.get("dmg", 0))), 2))
+	if look == "meteor":
+		fx.bolt("fire", to + Vector2(-330, -420), to, lead, 1.45, 0.0)
+		return
+	if src != null:
+		src.lit_up(TINTS[look])
+	fx.bolt(look, from, to, lead, big, -34.0)
+
+func _hit(ev: Dictionary, is_mine: bool, uid: int) -> void:
+	var at := spot(uid, is_mine)
+	var u := unit(uid)
+	var from := source(ev)
+	var look := look_of(ev)
+	var why := str(ev.why)
+	if bool(ev.blocked):
+		if u != null:
+			u.shield_hit()
+		fx.scraps("shard", at, Color(0.6, 0.86, 1.0, 0.95), 16, 260, 13)
+		fx.sparks(at, FrontFx.ICE, 18, 380)
+		fx.ring(at, Color(0.7, 1.6, 3.0), 230)
+		fx.shock(at, 0.5)
+		fx.light(at, FrontFx.ICE, 250, 1.1)
+		fx.say(at + Vector2(0, -30), "BLOCKED", BLUE, 24, "shield")
+		fx.kick(3)
+		tell("%s hits %s: the Shield breaks instead" % [_src_name(ev), named(uid)], "shield", BLUE)
+		Audio.flat("front_shield", -4.0)
+		return
+	var n := int(ev.amount)
+	if u != null:
+		u.struck(from, 0.6 + 0.2 * n)
+		u.changed(RED)
+	if look == "melee" and why == "card":
+		var a := (at - from).angle()
+		fx.bit(fx.add, "slash", at, Vector2(210, 210), Color(3.4, 2.4, 1.1), 0.26, {"rot": a + PI * 0.5 - 0.7, "spin": 5.0, "to": Vector2(250, 250)})
+		fx.sparks(at, FrontFx.HOLY, 22, 460, at - from, 1.8)
+		fx.glow(at, FrontFx.HOLY, 190, 0.25)
+		fx.light(at, FrontFx.HOLY, 240, 1.0)
+	else:
+		_blast(at, "fire" if look == "meteor" else look, 0.5 + 0.16 * n + (0.3 if look == "meteor" else 0.0))
+	fx.say(at + Vector2(0, -26), "-%d" % n, RED, 30 + mini(n, 8) * 2)
+	if bool(ev.get("marked", false)):
+		fx.say(at + Vector2(0, -56), "MARK +2", Color("#ff9aa2"), 16, "target")
+	fx.kick(2.0 + n * 1.1)
+	_score(at, is_mine, -n)
+	match why:
+		"wildfire": tell("Wildfire burns the strongest in %s row: %s -%d" % [own_word(int(ev.seat)), named(uid), n], "flame", RED)
+		_: tell("%s hits %s for %d" % [_src_name(ev), named(uid), n], "sword", RED)
+	Audio.flat("front_strike", -7.0 + mini(n, 5), 0.06, 1.12 - 0.04 * n)
+
+func _kill(ev: Dictionary, is_mine: bool, uid: int) -> void:
+	var at := spot(uid, is_mine)
+	var look := look_of(ev)
+	var tint: Color = TINTS[look]
+	var nm := named(uid)
+	if card == FrontCards.C_BOUNTY and str(ev.why) == "card":
+		_pillar(at, FrontFx.HOLY, 1.6)
+		_score(at, is_mine, -3)
+	view.kill(uid, Color(tint.r * 1.3, tint.g * 1.3, tint.b * 1.3))
+	fx.smoke(at, Color(0.13, 0.10, 0.10, 0.75), 7, 95, 95)
+	fx.scraps("shard", at, Color(0.32, 0.24, 0.18), 14, 270, 15)
+	fx.sparks(at, tint, 26, 480)
+	fx.ring(at, tint, 300, 0.5)
+	fx.scar(at + Vector2(0, 18), "scorch", Color(0.02, 0.015, 0.015, 0.85), 190, 9.0)
+	fx.shock(at, 0.8)
+	fx.light(at, tint, 330, 1.5, 0.7)
+	fx.say(at + Vector2(0, 6), "DESTROYED", Color("#ffd9c4"), 22, "skull", 1.3)
+	fx.kick(8)
+	tell("%s destroyed!" % nm, "skull", RED)
+	Audio.flat("front_destroy", -3.0)
+
+func _arrive(ev: Dictionary, is_mine: bool) -> void:
+	var uid := int(ev.uid)
+	var u := unit(uid)
+	var at := spot(uid, is_mine)
+	var d := FrontCards.get_card(int(ev.card_id))
+	var tint: Color = TINTS[faction_look(int(ev.card_id))]
+	var heavy := clampf(int(ev.power) / 6.0, 0.5, 1.3) * (1.35 if bool(d.ace) else 1.0)
+	if u != null:
+		u.landed()
+	for i in range(int(10 * heavy)):
+		var s := -1.0 if i % 2 == 0 else 1.0
+		fx.bit(fx.mix, "smoke", at + Vector2(s * 36, 44), Vector2.ONE * 30, Color(0.42, 0.36, 0.30, 0.5), randf_range(0.4, 0.8), {"vel": Vector2(s * randf_range(60, 250) * heavy, randf_range(-26, 12)), "drag": 3.2, "to": Vector2.ONE * 74 * heavy, "rot": randf() * TAU})
+	fx.scar(at + Vector2(0, 24), "cracks", Color(0.01, 0.01, 0.01, 0.8), 210 * heavy, 6.0)
+	fx.bit(fx.under_add, "cracks", at + Vector2(0, 24), Vector2(210, 151) * heavy, tint, 0.7)
+	fx.ring(at + Vector2(0, 30), tint, 260 * heavy, 0.5, true)
+	fx.sparks(at + Vector2(0, 40), tint, int(12 * heavy), 300, Vector2.UP, PI)
+	fx.light(at, tint, 260 * heavy, 1.1, 0.6)
+	if int(ev.card_id) == FrontCards.C_TROOPER_TOKEN or int(d.faction) == 2:
+		fx.scraps("leaf", at, Color(0.45, 0.85, 0.32), 12, 200, 13)
+	elif int(ev.card_id) in [FrontCards.C_RECON_DRONE, FrontCards.C_GHOST_OP]:
+		fx.scraps("feather", at, Color(0.13, 0.16, 0.27), 14, 230, 13)
+	if card == FrontCards.C_REPAIR_BAY:
+		_pillar(at, FrontFx.HOLY, 1.3)
+		tell("Resurrect: %s returns to the Front" % str(d.name), "ankh", FrontArt.GOLD_BRIGHT)
+	if bool(d.ace):
+		fx.shock(at, 0.9)
+		fx.bit(fx.add, "glint", at, Vector2.ONE * 380, tint, 0.4, {"to": Vector2.ONE * 120})
+	fx.kick(4.5 * heavy)
+	_score(at, is_mine, int(ev.power))
+	Audio.flat("front_play", -4.0, 0.04, 1.15 - 0.2 * heavy)
+
+func _blast(at: Vector2, look: String, power: float) -> void:
+	var tint: Color = TINTS[look]
+	fx.glow(at, Color(tint.r, tint.g, tint.b, 0.45), 230 * power, 0.26)
+	fx.glow(at, Color(2.2, 2.0, 1.7, 0.8), 90 * power, 0.12)
+	fx.ring(at, tint, 270 * power, 0.42)
+	fx.light(at, tint, 330 * power, 1.5, 0.6)
+	fx.sparks(at, tint, int(20 * power), 440 * power)
+	if power > 0.9:
+		fx.shock(at, minf(1.0, power * 0.6))
+	match look:
+		"fire":
+			for i in range(int(12 * power)):
+				var v := Vector2.from_angle(randf() * TAU) * randf_range(30, 170) * power
+				fx.bit(fx.add, "smoke", at + v * 0.05, Vector2.ONE * 40 * power, Color(2.6, 0.75, 0.14), randf_range(0.22, 0.45), {"vel": v, "drag": 3.0, "rot": randf() * TAU, "to": Vector2.ONE * 100 * power, "fade": Color(0.7, 0.05, 0.0, 0.0)})
+			fx.smoke(at, Color(0.10, 0.08, 0.08, 0.6), int(5 * power), 90 * power, 70)
+			fx.scar(at + Vector2(0, 16), "scorch", Color(0.02, 0.012, 0.01, 0.8), 170 * power, 7.0)
+			fx.bit(fx.under_add, "scorch", at + Vector2(0, 16), Vector2(150, 108) * power, Color(1.8, 0.4, 0.05, 0.8), 1.4)
+		"ice":
+			fx.scraps("shard", at, Color(0.72, 0.93, 1.0), int(16 * power), 270, 17)
+			fx.scraps("snow", at, Color(0.9, 0.98, 1.0), int(12 * power), 150, 13)
+			fx.smoke(at, Color(0.62, 0.80, 0.95, 0.35), int(5 * power), 80 * power, 50)
+			fx.scar(at + Vector2(0, 16), "scorch", Color(0.72, 0.90, 1.0, 0.55), 170 * power, 5.0)
+		"void":
+			fx.smoke(at, Color(0.14, 0.05, 0.24, 0.75), int(8 * power), 90 * power, 60)
+			fx.motes(at, FrontFx.VOID, int(14 * power))
+		"life":
+			fx.scraps("leaf", at, Color(0.45, 0.85, 0.32), int(14 * power))
+		_:
+			fx.motes(at, tint, int(12 * power))
+
+## Light from the sky onto one unit.
+func _pillar(at: Vector2, tint: Color, power: float) -> void:
+	for i in range(3):
+		fx.bit(fx.add, "streak", at + Vector2((i - 1) * 9, -210), Vector2(560, 150.0 * power / (1 + i)), Color(tint, 0.9), 0.55 + 0.1 * i, {"rot": PI * 0.5, "to": Vector2(640, 24), "in": 0.05})
+	fx.bit(fx.add, "glow", at + Vector2(0, 30), Vector2(260, 110) * power, tint, 0.6)
+	fx.light(at, tint, 380, 1.8, 0.8)
+	fx.motes(at + Vector2(0, 30), tint, 22, 40, 150)
+	fx.shock(at, 0.6)
+	fx.flash = Color(tint.r, tint.g, tint.b, 0.05)
+
+func _hex_wave(r: Rect2, hex: int, lead: float) -> void:
+	var look: String = ["", "fire", "ice", "life", "holy"][hex]
+	var tint: Color = TINTS[look]
+	var c := r.get_center()
+	for i in range(13):
+		for s: float in [-1.0, 1.0]:
+			var at := Vector2(c.x + s * i / 12.0 * r.size.x * 0.48, c.y + randf_range(-0.35, 0.35) * r.size.y)
+			var w := lead * i / 12.0
+			fx.bit(fx.add, "glow", at, Vector2.ONE * 130, Color(tint.r, tint.g, tint.b, 0.35), 0.45, {"wait": w, "in": 0.08, "to": Vector2.ONE * 40})
+			match hex:
+				FrontCards.Hex.NAPALM: fx.bit(fx.add, "flame", at, Vector2(50, 90), FrontFx.FIRE, 0.6, {"wait": w, "vel": Vector2(0, -90), "in": 0.06})
+				FrontCards.Hex.EMP: fx.bit(fx.mix, "snow", at, Vector2.ONE * 24, Color(0.9, 0.98, 1), 0.9, {"wait": w, "vel": Vector2(s * 60, -20), "spin": 3.0, "in": 0.1})
+				FrontCards.Hex.HASTE: fx.bit(fx.mix, "leaf", at, Vector2.ONE * 18, Color(0.45, 0.85, 0.32), 0.9, {"wait": w, "vel": Vector2(s * 40, -60), "spin": 3.0, "rot": randf() * TAU, "in": 0.1})
+				_: fx.bit(fx.add, "glint", at, Vector2.ONE * 60, FrontFx.HOLY, 0.6, {"wait": w, "in": 0.1})
+	fx.light(c, tint, 520, 1.3, lead + 0.7)
+
+func _hex_lands(ev: Dictionary, is_mine: bool) -> void:
+	var r := view.row_rect(is_mine, int(ev.row))
+	var hex := int(ev.hex)
+	if hex == FrontCards.Hex.NONE:
+		fx.shock(r.get_center(), 0.5)
+		tell("The weather clears", "moon", Color("#d6a8ff"))
+		return
+	var col: Color = [Color.WHITE, Color("#ffb27a"), BLUE, GREEN, FrontArt.GOLD_BRIGHT][hex]
+	var row := "%s %s row" % [own_word(int(ev.seat)), ["Front", "Back"][int(ev.row)]]
+	fx.say(r.get_center() + Vector2(0, 8), FrontCards.HEX_NAMES[hex], col, 34, "weather", 1.7)
+	fx.kick(5)
+	fx.shock(r.get_center(), 0.7)
+	tell([
+		"", "Wildfire on %s: its strongest unit burns for 1 every turn", "Blizzard on %s: every unit there is 2 weaker",
+		"Wild Bloom on %s: units played there arrive with +1", "Sanctuary on %s: shielded units there get +1"][hex] % row, "weather", col)
+	Audio.flat("front_hex", -4.0)
+
+## Power is points: it visibly flows into, or bleeds out of, the score it belongs to.
+func _score(at: Vector2, is_mine: bool, n: int) -> void:
+	var to := view.hud.crest(is_mine)
+	for i in range(clampi(absi(n), 1, 7)):
+		fx.bolt("good" if n > 0 else "bad", at + Vector2(randf_range(-22, 22), randf_range(-22, 22)), to, 0.42 + 0.05 * i, 0.26, randf_range(-90, 60),
+			view.hud.bump.bind(is_mine, n) if i == 0 else Callable(), 0.04 * i)

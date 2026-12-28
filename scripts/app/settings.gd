@@ -194,13 +194,18 @@ func _process(delta: float) -> void:
 	if _elapsed >= screenshot_times[_shots_taken]:
 		_shots_taken += 1
 		var path := screenshot_path.get_basename() + "_%d.png" % _shots_taken
-		get_viewport().get_texture().get_image().save_png(path)
+		var shot := get_viewport().get_texture().get_image()
+		if get_viewport().use_hdr_2d:
+			shot.linear_to_srgb()
+			shot.convert(Image.FORMAT_RGB8)
+		shot.save_png(path)
 		print("[test] screenshot saved to %s at t=%.2f" % [path, Time.get_ticks_msec() / 1000.0])
 
 func _exit_tree() -> void:
 	# Static caches would otherwise outlive the engine's resource cleanup.
 	Fx._tex.clear()
 	TiltCabinet._mats.clear()
+	FrontArt.clear_cache()
 	UiTheme._theme = null
 	UiTheme._bold = null
 	UiTheme._display = null

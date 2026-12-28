@@ -12,9 +12,6 @@ const MULLIGAN_TIME := 12.0
 const ROUND_END_TIME := 5.5
 const RESULTS_TIME := 14.0
 const FLOW_INTERVAL := 0.8
-## How long clients spend acting out a turn (`Frontline` playback keeps to this).
-const PLAYBACK_PER_PLAY := 0.9
-const PLAYBACK_MAX := 3.6
 
 const HAND_DEAL := 0
 const HAND_MULLIGAN := 1
@@ -418,14 +415,19 @@ func _apply_action(seat_idx: int, card_idx: int, row: int, target_seat: int, tar
 	else:
 		_send_state()
 
+## The longest any player at the table takes to see these events acted out.
+func _watch_time(evs: Array) -> float:
+	var longest := 0.0
+	for r: Rec in players.values():
+		if not r.bot and r.seat >= 0:
+			longest = maxf(longest, float(FrontBeats.plan(evs, r.seat, sim.round_leader(r.seat)).total))
+	return longest
+
 ## Events go out first: clients act them out on the old board, then take the new one.
 func _after_resolution(evs: Array) -> void:
-	var plays := 0
-	for ev: Dictionary in evs:
-		if int(ev.ev) == FrontSim.Ev.PLAY:
-			plays += 1
 	# Watching the turn play out must not eat into the next player's clock.
-	turn_left = turn_total + minf(PLAYBACK_MAX, PLAYBACK_PER_PLAY * plays)
+	var watch := _watch_time(evs)
+	turn_left = turn_total + watch
 	if not evs.is_empty():
 		_broadcast([Proto.FR_EVENT, evs])
 	_send_all_hands(HAND_PLAY)
@@ -433,7 +435,7 @@ func _after_resolution(evs: Array) -> void:
 	if sim.round_over:
 		stats.rounds += 1
 		phase = Phase.ROUND_END
-		left = ROUND_END_TIME
+		left = ROUND_END_TIME + watch
 		_broadcast([Proto.FR_RESULTS, _results_rows(), sim.match_over])
 		_broadcast([Proto.FR_FLOW, phase, left])
 	else:

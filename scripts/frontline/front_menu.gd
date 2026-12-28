@@ -17,17 +17,18 @@ const SHOWCASE := [
 	[FrontCards.C_RIOT_GUARD, FrontCards.C_BUNKER_WALL, FrontCards.C_BOUNTY, FrontCards.C_JUGGERNAUT],
 ]
 
-class TavernBg extends Control:
-	func _draw() -> void:
-		var s := size
-		var ttex := FrontArt.tex_table()
-		if ttex != null:
-			draw_texture_rect(ttex, Rect2(Vector2.ZERO, s), false)
-		else:
-			draw_rect(Rect2(Vector2.ZERO, s), FrontArt.WOOD_DARK)
-			var rim := Rect2(14, 14, s.x - 28, s.y - 28)
-			FrontArt.draw_round_rect(self, rim, FrontArt.WOOD, 18, FrontArt.WOOD_TRIM, 3.0)
-			FrontArt.draw_round_rect(self, rim.grow(-12.0), FrontArt.FELT, 12)
+## The battlefield of the chosen deck, facing the next one along the burning front line.
+class WarBg extends ColorRect:
+	var mat := ShaderMaterial.new()
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		mat.shader = preload("res://assets/shaders/front_ground.gdshader")
+		material = mat
+	func _process(_delta: float) -> void:
+		FrontView.dress(mat, 0, FrontConfig.deck)
+		FrontView.dress(mat, 1, (FrontConfig.deck + 1) % 4)
+		mat.set_shader_parameter("px", size)
+		mat.set_shader_parameter("line_y", 62.0)
 
 class DeckShowcase extends Control:
 	var faction := 0
@@ -39,7 +40,7 @@ class DeckShowcase extends Control:
 		queue_redraw()
 	func _draw() -> void:
 		var s := size
-		FrontArt.draw_round_rect(self, Rect2(Vector2.ZERO, s), Color(0.02, 0.10, 0.07, 0.36), 12, Color(0.95, 0.82, 0.48, 0.42), 1.6)
+		FrontArt.draw_round_rect(self, Rect2(Vector2.ZERO, s), Color(0.03, 0.02, 0.02, 0.66), 12, Color(0.95, 0.82, 0.48, 0.42), 1.6)
 		var cards: Array = SHOWCASE[clampi(faction, 0, 3)]
 		var sc := clampf((s.y - 28.0) / FrontArt.CARD_H, 0.72, 1.05)
 		var cw := FrontArt.CARD_W * sc
@@ -52,13 +53,16 @@ class DeckShowcase extends Control:
 			FrontArt.draw_card(self, int(cards[i]), Vector2(sx + float(i) * (cw + gap), cy + bob), sc, i == 3, true, i == 3)
 
 class HowToCanvas extends Control:
+	func _process(_delta: float) -> void:
+		if is_visible_in_tree():
+			queue_redraw()  # the card faces are painted a moment after opening
 	func _draw() -> void:
 		var s := size
 		var font := UiTheme.bold_font()
 		var reg := ThemeDB.fallback_font
 		# Top card anatomy box
 		var top_r := Rect2(0, 0, s.x, 224)
-		FrontArt.draw_round_rect(self, top_r, Color(0.05, 0.22, 0.16, 0.72), 12, FrontArt.GOLD_DARK, 1.6)
+		FrontArt.draw_round_rect(self, top_r, Color(0.045, 0.035, 0.040, 0.90), 12, FrontArt.GOLD_DARK, 1.6)
 		var c1 := Vector2(105, 112)
 		FrontArt.draw_card(self, FrontCards.C_SHOTGUNNER, c1, 0.95, true, true, true)
 		# Callouts beside card 1
@@ -66,21 +70,21 @@ class HowToCanvas extends Control:
 		var cw := s.x - cx - 16.0
 		draw_string(font, Vector2(cx, 34), "HOW A CARD WORKS", HORIZONTAL_ALIGNMENT_LEFT, cw, 16, FrontArt.GOLD)
 		var notes := [
-			[Color("#ff8a65"), "SHIELD (Top-Left) = POWER", "Adds directly to your round score. Highest total Power wins the round!"],
+			[Color("#ff8a65"), "GEM (TOP LEFT) = POWER", "Adds directly to your round score. Highest total Power wins the round!"],
 			[FrontArt.GOLD, "ONE CARD PER TURN", "Any card, any turn. Click it, then click a target if it needs one, or drag it there."],
-			[FrontArt.ENERGY_LIGHT, "KEYWORD PILL = SPECIAL POWER", "Strike damages enemy · Shield blocks 1st hit · Spy draws 2 · Keep stays next round."],
+			[FrontArt.ENERGY_LIGHT, "WORD UNDER THE NAME = WHAT IT DOES", "Strike damages enemy · Shield blocks 1st hit · Spy draws 2 · Keep stays next round."],
 		]
 		var ny := 62.0
 		for item in notes:
 			draw_circle(Vector2(cx + 6, ny - 4), 5.0, item[0])
 			draw_string(font, Vector2(cx + 18, ny), item[1], HORIZONTAL_ALIGNMENT_LEFT, cw - 18, 12.5, FrontArt.PAPER)
-			draw_string(reg, Vector2(cx + 18, ny + 17), item[2], HORIZONTAL_ALIGNMENT_LEFT, cw - 18, 11.5, Color("#d8e8df"))
+			draw_string(reg, Vector2(cx + 18, ny + 17), item[2], HORIZONTAL_ALIGNMENT_LEFT, cw - 18, 11.5, FrontArt.PAPER_WARM)
 			ny += 50.0
 
 		# Bottom 3-step winning loop
 		var bot_r := Rect2(0, 238, s.x, s.y - 238)
-		FrontArt.draw_round_rect(self, bot_r, Color("#24150b"), 12, FrontArt.WOOD_TRIM, 1.8)
-		draw_string(font, Vector2(18, 266), "HOW TO WIN (3 SIMPLE RULES)", HORIZONTAL_ALIGNMENT_LEFT, s.x - 36, 15, FrontArt.GOLD)
+		FrontArt.draw_round_rect(self, bot_r, Color(0.045, 0.035, 0.040, 0.90), 12, FrontArt.GOLD_DARK, 1.6)
+		draw_string(font, Vector2(18, 266), "HOW TO WIN", HORIZONTAL_ALIGNMENT_LEFT, s.x - 36, 15, FrontArt.GOLD)
 		var steps := [
 			"1. ONE HAND FOR 3 ROUNDS: Start with 8 cards, then draw +2 before Rounds 2 & 3.",
 			"2. PLAY 1 CARD OR PASS: Hover a card to see what it will do. In round 1 you may swap 2 cards [R].",
@@ -165,7 +169,8 @@ func _unhandled_input(event: InputEvent) -> void:
 # --- UI Building -------------------------------------------------------------------------
 
 func _build() -> void:
-	var bg := TavernBg.new()
+	FrontFaces.bake(self)
+	var bg := WarBg.new()
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
 
@@ -285,7 +290,7 @@ func _build_home() -> Control:
 		grid.add_child(b)
 		_deck_btns.append(b)
 
-	var sub := UiTheme.label("SIGNATURE CARDS IN THIS DECK", 13, Color("#d8e8df"))
+	var sub := UiTheme.label("SIGNATURE CARDS IN THIS DECK", 13, FrontArt.PAPER_WARM)
 	sub.add_theme_font_override("font", _bold)
 	box.add_child(sub)
 

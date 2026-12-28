@@ -1,267 +1,225 @@
 class_name FrontView
 extends Control
-## Tactical war-table renderer for Frontline:
-## - Rich illuminated tabletop with metallic row trays
-## - One click plays a card with nothing to choose; others open AIM MODE, or are
-##   dragged onto their target, with the real outcome shown before you commit
-## - Flying card animations, Rival Card Reveal showcase, Strike beams,
-##   particle bursts, Turn-1 inline Reroll button, and Card/Keyword Inspector.
+## Frontline's table: a lit battlefield (front_ground.gdshader) with four lanes, the units
+## standing on it, the hand in front of it. Holds the layout, the mouse, and keeps units and
+## cards in step with `game.state`; FrontSpells acts out events, FrontHud draws the rest.
+## One click plays a card with nothing to choose; others open aim mode or are dragged onto
+## their target, with the real outcome shown on the board before you commit.
+
+const DRAG_START := 14.0
+const GROUNDS := ["suns", "tides", "leaves", "stars"]
+const GLOWS := [Color(1.35, 0.32, 0.045), Color(0.08, 0.55, 0.92), Color(0.9, 1.5, 0.35), Color(1.3, 0.85, 0.25)]
+const LEFT := 158.0
+const RIGHT := 184.0
+const TOP := 52.0
+const HAND_H := 168.0
+const HAND_SC := 0.86
+
+class HandCard:
+	var id := 0
+	var quad: FrontQuad
+	var pos := Vector2.ZERO
+	var sc := HAND_SC
+	var turn := 0.0
+	var flip := 0.0
+	var wait := 0.0
 
 var game: Node
+var fx := FrontFx.new()
+var spells: FrontSpells
+var hud: FrontHud
+var units := {}               # uid -> FrontUnit on screen
+var line_y := 300.0
 var _t := 0.0
-var _shake := 0.0
-var _banner := ""
-var _banner_col := FrontArt.GOLD
-var _banner_left := 0.0
-var _last_story := ""
-var _last_story_col := FrontArt.PAPER
-var _round_ann := ""
-var _round_sub := ""
-var _round_ann_left := 0.0
-var _log: Array[String] = []
+var _line := 0.0
+var _surge := 0.0
+var _surge_left := 0.0
+var _dying: Array[FrontUnit] = []
+var _ground := ColorRect.new()
+var _ground_mat := ShaderMaterial.new()
+var _post := ColorRect.new()
+var _post_mat := ShaderMaterial.new()
+var _table := Node2D.new()
+var _weather: Array = []       # 4 lanes of {back, front, kind, amount}
+var _units := Node2D.new()
+var _ghosts: Array[FrontQuad] = []
+var _arrow := Node2D.new()
+var _cards := Node2D.new()
+var _hand: Array[HandCard] = []
+var _held: HandCard
+var _flights: Array = []       # {card, from, to, t, dur, solid, mine, burn}
+var _grounds := [-1, -1]
+var _reserve := []             # [is_own, row]: a slot kept free for a landing unit
+var _seen_rival := -1
+var _could_act := false
 
-# Juice & VFX queues
-var _popups: Array = []       # {pos, text, col, left, dur}
-var _projectiles: Array = []  # {from, to, col, t, dur, popup_text, popup_col}
-var _beams: Array = []        # {from, to, col, left, dur}
-var _rings: Array = []        # {pos, col, left, dur}
-var _particles: Array = []    # {pos, vel, col, r, left, dur}
-var _flights: Array = []      # {card_id, from, to, t, dur}
-var _deaths: Array = []       # {card_id, pos, t, dur}
-var _unit_slam: Dictionary = {}  # uid -> float (1..0)
-var _unit_pop: Dictionary = {}   # uid -> float (1..0)
-var _score_deltas: Array = []    # {is_own, text, col, left, dur}
-var _last_my_p := -1
-var _last_rv_p := -1
-var _last_div_round := -1
-var _my_score_pop := 0.0
-var _rv_score_pop := 0.0
-var _reveal := {}             # {card_id, who, col, result, left}
-
-# Cached hit-test rects & unit positions
+# Hit-test rects, in the places things settle at.
 var _hand_rects: Array[Rect2] = []
 var _rival_tab_rects: Dictionary = {}
-var _rival_unit_rects: Array = []
-var _own_unit_rects: Array = []
+var _unit_rects: Array = []    # {rect, seat, uid, row, card_id}
 var _unit_pos: Dictionary = {}
 var _own_row_rects: Array[Rect2] = [Rect2(), Rect2()]
 var _rival_row_rects: Array[Rect2] = [Rect2(), Rect2()]
 var _pass_rect := Rect2()
 var _confirm_rect := Rect2()
-var _hover_hand := -1
-var _hover_unit_card := -1
-var _hand_lifts: Array[float] = []
 var _swap_rect := Rect2()
-var _press_hand := -1        # card under a held mouse button
+var _hover_hand := -1
+var hover_uid := -1
+var _press_hand := -1          # card under a held mouse button
 var _press_at := Vector2.ZERO
 var _dragging := false
 var _mouse := Vector2(-1, -1)
-var _later: Array = []       # {left, cb}
-var _unit_wait := {}         # uid -> seconds until its card lands
-
-const FLIGHT_TIME := 0.28
-const HIT_TIME := 0.24
-const DRAG_START := 14.0
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
+	clip_contents = true
+	var additive := CanvasItemMaterial.new()
+	additive.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	_ground_mat.shader = preload("res://assets/shaders/front_ground.gdshader")
+	_ground.material = _ground_mat
+	_post_mat.shader = preload("res://assets/shaders/front_post.gdshader")
+	_post.material = _post_mat
+	for r: ColorRect in [_ground, _post]:
+		r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_ground)
+	add_child(_table)
+	_table.add_child(fx.under)
+	_table.add_child(fx.under_add)
+	for i in range(4):
+		_weather.append({"back": _weather_rect(0.0), "front": _weather_rect(1.0), "kind": 0, "amount": 0.0})
+		_table.add_child(_weather[i].back)
+	for i in range(3):
+		var g := FrontQuad.new()
+		g.alpha = 0.0
+		_ghosts.append(g)
+		_table.add_child(g)
+	_table.add_child(_units)
+	for i in range(4):
+		_table.add_child(_weather[i].front)
+	_table.add_child(fx)
+	add_child(_post)
+	hud = FrontHud.new()
+	hud.view = self
+	hud.game = game
+	add_child(hud)
+	_arrow.material = additive
+	_arrow.draw.connect(_draw_arrow)
+	add_child(_arrow)
+	add_child(_cards)
+	add_child(hud.over)
+	spells = FrontSpells.new(self)
+	if DisplayServer.get_name() != "headless":
+		# Bright effects bloom; text and cards stay below 1 and stay sharp.
+		var env := WorldEnvironment.new()
+		var e := Environment.new()
+		e.background_mode = Environment.BG_CANVAS
+		e.glow_enabled = true
+		e.glow_intensity = 0.75
+		e.glow_bloom = 0.0
+		e.glow_hdr_threshold = 1.05
+		e.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
+		for lv in range(7):
+			e.set_glow_level(lv, [0.0, 0.7, 0.9, 0.7, 0.45, 0.2, 0.0][lv])
+		env.environment = e
+		add_child(env)
+		get_viewport().use_hdr_2d = true
+	FrontFaces.bake(self)
 
-## Runs `cb` after `sec`, for effects that land with a projectile.
-func later(sec: float, cb: Callable) -> void:
-	_later.append({"left": sec, "cb": cb})
+func _exit_tree() -> void:
+	get_viewport().use_hdr_2d = false
 
-func _process(delta: float) -> void:
-	_t += delta
-	for i in range(_later.size() - 1, -1, -1):
-		_later[i].left = float(_later[i].left) - delta
-		if float(_later[i].left) <= 0.0:
-			var cb: Callable = _later[i].cb
-			_later.remove_at(i)
-			cb.call()
-	for uid in _unit_wait.keys():
-		_unit_wait[uid] = float(_unit_wait[uid]) - delta
-		if float(_unit_wait[uid]) <= 0.0:
-			_unit_wait.erase(uid)
-			_unit_slam[uid] = 1.0
-			if _unit_pos.has(uid):
-				add_ring(_unit_pos[uid], FrontArt.GOLD)
-	if _shake > 0.0:
-		_shake = maxf(0.0, _shake - delta * 26.0)
-	if _banner_left > 0.0:
-		_banner_left = maxf(0.0, _banner_left - delta)
-	if _round_ann_left > 0.0:
-		_round_ann_left = maxf(0.0, _round_ann_left - delta)
-	if not _reveal.is_empty():
-		_reveal.left = float(_reveal.left) - delta
-		if float(_reveal.left) <= 0.0:
-			_reveal.clear()
-	for i in range(_popups.size() - 1, -1, -1):
-		var p: Dictionary = _popups[i]
-		p.left = float(p.left) - delta
-		p.pos = (p.pos as Vector2) + Vector2(0, -32.0 * delta)
-		if float(p.left) <= 0.0:
-			_popups.remove_at(i)
-	for i in range(_projectiles.size() - 1, -1, -1):
-		var pr: Dictionary = _projectiles[i]
-		pr.t = float(pr.t) + delta
-		if float(pr.t) >= float(pr.dur):
-			var dst: Vector2 = pr.to
-			var pcol: Color = pr.col
-			_rings.append({"pos": dst, "col": pcol, "left": 0.48, "dur": 0.48})
-			spawn_burst(dst, pcol, 14)
-			var ptxt: String = str(pr.popup_text)
-			if ptxt != "":
-				add_popup(dst + Vector2(0, -28.0), ptxt, pr.popup_col)
-			_projectiles.remove_at(i)
-	for i in range(_beams.size() - 1, -1, -1):
-		var b: Dictionary = _beams[i]
-		b.left = float(b.left) - delta
-		if float(b.left) <= 0.0:
-			_beams.remove_at(i)
-	for i in range(_rings.size() - 1, -1, -1):
-		var r: Dictionary = _rings[i]
-		r.left = float(r.left) - delta
-		if float(r.left) <= 0.0:
-			_rings.remove_at(i)
-	for i in range(_particles.size() - 1, -1, -1):
-		var pt: Dictionary = _particles[i]
-		pt.left = float(pt.left) - delta
-		pt.pos = (pt.pos as Vector2) + (pt.vel as Vector2) * delta
-		pt.vel = (pt.vel as Vector2) * (1.0 - minf(1.0, delta * 3.5))
-		if float(pt.left) <= 0.0:
-			_particles.remove_at(i)
-	for i in range(_flights.size() - 1, -1, -1):
-		var fl: Dictionary = _flights[i]
-		fl.t = float(fl.t) + delta
-		if float(fl.t) >= float(fl.dur):
-			_flights.remove_at(i)
-	for i in range(_deaths.size() - 1, -1, -1):
-		var dt: Dictionary = _deaths[i]
-		dt.t = float(dt.t) + delta
-		if float(dt.t) >= float(dt.dur):
-			_deaths.remove_at(i)
-	for uid in _unit_slam.keys():
-		var v: float = float(_unit_slam[uid]) - delta * 3.4
-		if v <= 0.0:
-			_unit_slam.erase(uid)
-		else:
-			_unit_slam[uid] = v
-	for uid in _unit_pop.keys():
-		var v: float = float(_unit_pop[uid]) - delta * 2.6
-		if v <= 0.0:
-			_unit_pop.erase(uid)
-		else:
-			_unit_pop[uid] = v
-	if _my_score_pop > 0.0:
-		_my_score_pop = maxf(0.0, _my_score_pop - delta * 3.0)
-	if _rv_score_pop > 0.0:
-		_rv_score_pop = maxf(0.0, _rv_score_pop - delta * 3.0)
-	for i in range(_score_deltas.size() - 1, -1, -1):
-		var sd: Dictionary = _score_deltas[i]
-		sd.left = float(sd.left) - delta
-		if float(sd.left) <= 0.0:
-			_score_deltas.remove_at(i)
-	# Smooth hand-card hover lift animation
-	if game != null:
-		var hn: int = game.hand.size()
-		while _hand_lifts.size() < hn:
-			_hand_lifts.append(0.0)
-		if _hand_lifts.size() > hn:
-			_hand_lifts.resize(hn)
-		for i in range(hn):
-			var want: float = -18.0 if (i == _hover_hand or (_hover_hand == -1 and i == game.cursor)) else 0.0
-			_hand_lifts[i] = lerpf(_hand_lifts[i], want, minf(1.0, delta * 16.0))
-	queue_redraw()
+func _weather_rect(front: float) -> ColorRect:
+	var r := ColorRect.new()
+	var m := ShaderMaterial.new()
+	m.shader = preload("res://assets/shaders/front_weather.gdshader")
+	m.set_shader_parameter("front", front)
+	r.material = m
+	r.visible = false
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return r
 
-func show_banner(text: String, col: Color = FrontArt.GOLD, dur: float = 2.1) -> void:
-	_banner = text
-	_banner_col = col
-	_banner_left = dur
+# --- Places ------------------------------------------------------------------------------
 
-func show_story(text: String, col: Color = FrontArt.PAPER) -> void:
-	_last_story = text
-	_last_story_col = col
-
-func show_round_announce(title: String, sub: String) -> void:
-	_round_ann = title
-	_round_sub = sub
-	_round_ann_left = 2.0
-	_last_story = ""
-
-func show_rival_reveal(card_id: int, who: String, col: Color, result_txt: String = "") -> void:
-	_reveal = {"card_id": card_id, "who": who, "col": col, "result": result_txt, "left": 2.6}
-
-func add_flight(card_id: int, from: Vector2, to: Vector2) -> void:
-	_flights.append({"card_id": card_id, "from": from, "to": to, "t": 0.0, "dur": FLIGHT_TIME})
-
-func add_projectile(from: Vector2, to: Vector2, col: Color, popup_text: String = "", popup_col: Color = Color.WHITE, dur: float = 0.26) -> void:
-	_projectiles.append({
-		"from": from, "to": to, "col": col, "t": 0.0, "dur": dur,
-		"popup_text": popup_text, "popup_col": popup_col if popup_col != Color.WHITE else col,
-	})
-
-func add_death(card_id: int, pos: Vector2) -> void:
-	_deaths.append({"card_id": card_id, "pos": pos, "t": 0.0, "dur": 0.65})
-	_rings.append({"pos": pos, "col": FrontArt.DMG_COL, "left": 0.55, "dur": 0.55})
-	spawn_burst(pos, FrontArt.GOLD, 18)
-	spawn_burst(pos, FrontArt.DMG_COL, 12)
-	add_popup(pos + Vector2(0, -18.0), "DESTROYED!", FrontArt.GOLD)
-
-func add_unit_slam(uid: int) -> void:
-	_unit_wait[uid] = FLIGHT_TIME
-
-func add_unit_pop(uid: int) -> void:
-	_unit_pop[uid] = 1.0
-
-func add_log(line: String) -> void:
-	_log.append(line)
-	if _log.size() > 5:
-		_log.remove_at(0)
-
-func add_popup(pos: Vector2, text: String, col: Color) -> void:
-	var p := pos
-	for existing: Dictionary in _popups:
-		var ep: Vector2 = existing.pos
-		if p.distance_to(ep) < 34.0:
-			p.y -= 26.0
-	_popups.append({"pos": p, "text": text, "col": col, "left": 1.35, "dur": 1.35})
-
-func add_beam(from: Vector2, to: Vector2, col: Color) -> void:
-	_beams.append({"from": from, "to": to, "col": col, "left": 0.45, "dur": 0.45})
-	_rings.append({"pos": to, "col": col, "left": 0.5, "dur": 0.5})
-	spawn_burst(to, col, 12)
-
-func add_ring(pos: Vector2, col: Color) -> void:
-	_rings.append({"pos": pos, "col": col, "left": 0.5, "dur": 0.5})
-	spawn_burst(pos, col, 10)
-
-func spawn_burst(pos: Vector2, col: Color, count: int = 12) -> void:
-	for i in range(count):
-		var ang := float(i) * TAU / float(count) + randf_range(-0.25, 0.25)
-		var spd := randf_range(55.0, 175.0)
-		_particles.append({
-			"pos": pos, "vel": Vector2(cos(ang), sin(ang)) * spd,
-			"col": col.lightened(randf_range(0.0, 0.35)),
-			"r": randf_range(2.5, 5.5), "left": randf_range(0.32, 0.6), "dur": 0.6,
-		})
-
-func kick(amount: float = 6.0) -> void:
-	if Settings.screen_shake:
-		_shake = maxf(_shake, amount)
-
-func unit_pos_or_row(uid: int, is_own: bool, row: int) -> Vector2:
-	if _unit_pos.has(uid):
-		return _unit_pos[uid]
-	return row_center(is_own, row)
+func row_rect(is_own: bool, row: int) -> Rect2:
+	return _own_row_rects[clampi(row, 0, 1)] if is_own else _rival_row_rects[clampi(row, 0, 1)]
 
 func row_center(is_own: bool, row: int) -> Vector2:
-	var r := _own_row_rects[clampi(row, 0, 1)] if is_own else _rival_row_rects[clampi(row, 0, 1)]
-	return r.get_center() if r.size.x > 0 else size * 0.5
+	var r := row_rect(is_own, row)
+	return Vector2(r.get_center().x + 20.0, r.get_center().y) if r.size.x > 0 else size * 0.5
+
+func unit_pos_or_row(uid: int, is_own: bool, row: int) -> Vector2:
+	return _unit_pos.get(uid, row_center(is_own, row))
 
 func hand_card_center(idx: int) -> Vector2:
 	if idx >= 0 and idx < _hand_rects.size():
 		return _hand_rects[idx].get_center()
 	return Vector2(size.x * 0.5, size.y - 100.0)
+
+## Where a side's spells burst before they strike: beside the front line, on its side.
+func cast_point(is_own: bool) -> Vector2:
+	return Vector2(row_center(true, 0).x, line_y + (74.0 if is_own else -74.0))
+
+func side_glow(is_own: bool) -> Color:
+	var sd: Dictionary = game.seat_state(game.my_seat if is_own else game.target_seat)
+	return [FrontFx.FIRE, FrontFx.ICE, FrontFx.LIFE, FrontFx.HOLY][clampi(int(sd.get("faction", 0)), 0, 3)]
+
+func token_fit(is_own: bool, row: int) -> float:
+	# Farther lanes are smaller: the table leans away.
+	return (row_rect(is_own, row).size.y - 7.0) / FrontFaces.TOKEN.y * ([1.0, 1.0][row] if is_own else [0.965, 0.93][row])
+
+func _slots(is_own: bool, row: int, n: int) -> Array[Vector2]:
+	var r := row_rect(is_own, row)
+	var w := FrontFaces.TOKEN.x * token_fit(is_own, row)
+	var room := r.size.x - 96.0
+	var pitch := minf(w + 14.0, (room - w) / maxf(1.0, n - 1))
+	var x := r.position.x + 74.0 + (room - pitch * (n - 1)) * 0.5 - 4.0
+	var out: Array[Vector2] = []
+	for i in range(n):
+		out.append(Vector2(x + pitch * i, r.get_center().y))
+	return out
+
+## The slot the next unit in this lane takes; the others make room for it.
+func landing_spot(is_own: bool, row: int) -> Vector2:
+	_reserve = [is_own, clampi(row, 0, 1)]
+	var n: int = _row_units(is_own, _reserve[1]).size() + 1
+	return _slots(is_own, _reserve[1], n)[n - 1]
+
+func _row_units(is_own: bool, row: int) -> Array:
+	var sd: Dictionary = game.seat_state(game.my_seat if is_own else game.target_seat)
+	return [] if sd.is_empty() else (sd.rows as Array)[row]
+
+func newest(cid: int) -> FrontUnit:
+	var best: FrontUnit = null
+	for u: FrontUnit in units.values():
+		if u.cid == cid and (best == null or u.uid > best.uid):
+			best = u
+	return best
+
+func _lay_out(delta: float) -> void:
+	var s := size
+	var mine := float(game.seat_state(game.my_seat).get("power", 0))
+	var theirs := float(game.seat_state(game.target_seat).get("power", 0))
+	var push := clampf((mine - theirs) / maxf(14.0, mine + theirs) * 1.6, -1.0, 1.0)
+	_surge_left = maxf(0.0, _surge_left - delta)
+	if _surge_left <= 0.0:
+		_surge = lerpf(_surge, push * 0.6, minf(1.0, delta * 3.0))
+	_line = lerpf(_line, push, minf(1.0, delta * 2.5))
+	var slack := 9.0
+	var mid_h := 46.0
+	var gap := 5.0
+	var row_h := (s.y - TOP - HAND_H - mid_h - gap * 2.0 - slack * 2.0) * 0.25
+	var top := TOP + slack - _line * slack
+	var ys := [top + row_h + gap, top]
+	var mid := top + row_h * 2.0 + gap
+	line_y = mid + mid_h * 0.5
+	for r in range(2):
+		var inset: float = [16.0, 32.0][r]
+		_rival_row_rects[r] = Rect2(LEFT + inset, ys[r], s.x - LEFT - RIGHT - inset * 2.0, row_h)
+		_own_row_rects[r] = Rect2(LEFT, mid + mid_h + r * (row_h + gap), s.x - LEFT - RIGHT, row_h)
+	_pass_rect = Rect2(s.x - RIGHT + 14.0, line_y - 38.0, RIGHT - 28.0, 76.0)
+	_swap_rect = Rect2(16.0, s.y - 74.0, 142.0, 58.0) if game.can_swap() else Rect2()
+
+# --- Input -------------------------------------------------------------------------------
 
 func _gui_input(event: InputEvent) -> void:
 	if game == null:
@@ -278,22 +236,15 @@ func _gui_input(event: InputEvent) -> void:
 			var hit := _aim_at(mp)
 			if hit >= 0:
 				game.aim_idx = hit
-		_hover_hand = -1
-		_hover_unit_card = -1
-		for i in range(_hand_rects.size() - 1, -1, -1):
-			if _hand_rects[i].has_point(mp):
-				_hover_hand = i
-				break
-		if _hover_hand == -1:
-			for item: Dictionary in _rival_unit_rects:
+		var was := _hover_hand
+		_hover_hand = _hand_at(mp)
+		if _hover_hand >= 0 and _hover_hand != was:
+			Audio.flat("front_tick", -16.0, 0.04, 1.3)
+		hover_uid = -1
+		if _hover_hand < 0:
+			for item: Dictionary in _unit_rects:
 				if (item.rect as Rect2).has_point(mp):
-					_hover_unit_card = int(item.card_id)
-					break
-			if _hover_unit_card == -1:
-				for item: Dictionary in _own_unit_rects:
-					if (item.rect as Rect2).has_point(mp):
-						_hover_unit_card = int(item.card_id)
-						break
+					hover_uid = int(item.uid)
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
 		_release(event.position)
 	elif event is InputEventMouseButton and event.pressed:
@@ -328,7 +279,7 @@ func _release(mp: Vector2) -> void:
 		return
 	# A drop on a target aims there. With a single choice, anywhere on the table will do.
 	var hit := _aim_at(mp)
-	if hit < 0 and game.aim_opts.size() == 1 and mp.y < size.y - 236.0:
+	if hit < 0 and game.aim_opts.size() == 1 and mp.y < size.y - HAND_H:
 		hit = 0
 	if hit >= 0:
 		game.fire_aim(hit)
@@ -337,7 +288,7 @@ func _release(mp: Vector2) -> void:
 
 ## The aim choice under the mouse: a unit first, then its row.
 func _aim_at(mp: Vector2) -> int:
-	for item: Dictionary in _rival_unit_rects + _own_unit_rects:
+	for item: Dictionary in _unit_rects:
 		if (item.rect as Rect2).has_point(mp):
 			var hit: int = game.aim_index(int(item.seat), int(item.uid), int(item.row))
 			if hit >= 0:
@@ -350,7 +301,7 @@ func _aim_at(mp: Vector2) -> int:
 	return -1
 
 func _handle_click(mp: Vector2) -> void:
-	if game.phase == FrontServer.Phase.WARMUP or game.phase == FrontServer.Phase.ROUND_END or game.phase == FrontServer.Phase.RESULTS:
+	if game.phase in [FrontServer.Phase.WARMUP, FrontServer.Phase.ROUND_END, FrontServer.Phase.RESULTS]:
 		if _confirm_rect.has_point(mp) or game.phase == FrontServer.Phase.WARMUP:
 			game.send_ready()
 		return
@@ -373,762 +324,521 @@ func _handle_click(mp: Vector2) -> void:
 		else:
 			game.cancel_aim()
 
-# --- Drawing -----------------------------------------------------------------------------
+# --- Every frame -------------------------------------------------------------------------
 
-func _draw() -> void:
+## The hand card whose outcome is shown: the aimed one, else the one under the mouse.
+func focus_idx() -> int:
+	if not game.can_act():
+		return -1
+	return int(game.cursor) if game.aiming else _hover_hand
+
+func _process(delta: float) -> void:
 	if game == null:
 		return
-	var s := size
-	var off := Vector2(sin(_t * 53.0), cos(_t * 47.0)) * _shake if _shake > 0.0 else Vector2.ZERO
-	draw_set_transform(off, 0.0, Vector2.ONE)
-	_draw_table_bg(s)
-
-	_hand_rects.clear()
-	_rival_tab_rects.clear()
-	_rival_unit_rects.clear()
-	_own_unit_rects.clear()
-	_pass_rect = Rect2()
-	_swap_rect = Rect2()
-	_confirm_rect = Rect2()
-
-	_draw_top_bar(s)
-	if game.phase == FrontServer.Phase.WARMUP:
-		_draw_warmup(s)
+	if game.paused:
 		return
-	_draw_boards(s)
-	_draw_turn1_guide(s)
-	_draw_coach_strip(s)
-	_draw_hand_bar(s)
-	_draw_target_arrow()
-	_draw_vfx()
-	_draw_rival_reveal(s)
-	if _round_ann_left > 0.0:
-		_draw_round_announce(s)
+	delta *= FrontConfig.speed
+	_t += delta
+	_lay_out(delta)
+	if int(game.target_seat) != _seen_rival:
+		_seen_rival = int(game.target_seat)
+	sync_units()
+	fx.step(delta)
+	_step_units(delta)
+	_step_weather(delta)
+	_step_hand(delta)
+	_step_flights(delta)
+	var off := Vector2(sin(_t * 71.0), cos(_t * 59.0)) * fx.shake
+	var zoom := 1.0 + fx.punch
+	_table.scale = Vector2.ONE * zoom
+	_table.position = off + size * 0.5 * (1.0 - zoom)
+	_ground.position = off
+	_step_shaders()
+	_arrow.queue_redraw()
+	var act: bool = game.can_act()
+	if act and not _could_act and game.phase == FrontServer.Phase.PLAY:
+		hud.my_turn()
+	_could_act = act
 
-	if game.phase == FrontServer.Phase.ROUND_END:
-		_draw_round_end(s)
-	elif game.phase == FrontServer.Phase.RESULTS:
-		_draw_results(s)
+## Gives one half of the ground (0 near, 1 far) a faction's land.
+static func dress(m: ShaderMaterial, half: int, f: int) -> void:
+	var side: String = ["bot", "top"][half]
+	m.set_shader_parameter(side + "_tex", load("res://assets/frontline/ground/%s.png" % GROUNDS[f]))
+	m.set_shader_parameter(side + "_map", load("res://assets/frontline/ground/%s_n.png" % GROUNDS[f]))
+	var c := FrontCards.faction_color(f)
+	m.set_shader_parameter(side + "_col", Vector3(c.r, c.g, c.b))
+	m.set_shader_parameter(side + "_glow", Vector3(GLOWS[f].r, GLOWS[f].g, GLOWS[f].b))
 
-func _draw_table_bg(s: Vector2) -> void:
-	# Painted dark mahogany tavern wood surround
-	var wtex := FrontArt.tex_wood()
-	if wtex != null:
-		draw_texture_rect(wtex, Rect2(-Vector2(20, 20), s + Vector2(40, 40)), false, Color(0.58, 0.52, 0.48))
-	else:
-		draw_rect(Rect2(-Vector2(20, 20), s + Vector2(40, 40)), FrontArt.WOOD_DARK)
-	# Painted carved mahogany & woven emerald baize war-table!
-	var table_r := Rect2(4, 52, s.x - 8, s.y - 288)
-	var ttex := FrontArt.tex_table()
-	if ttex != null:
-		draw_texture_rect(ttex, table_r, false)
-	else:
-		FrontArt.draw_round_rect(self, table_r, FrontArt.WOOD, 18, FrontArt.WOOD_TRIM, 3.0)
-		FrontArt.draw_round_rect(self, table_r.grow(-12.0), FrontArt.FELT, 12)
-
-func _draw_top_bar(s: Vector2) -> void:
-	var wtex := FrontArt.tex_wood()
-	if wtex != null:
-		draw_texture_rect_region(wtex, Rect2(0, 0, s.x, 54), Rect2(0, 0, wtex.get_width(), 96), Color(0.52, 0.46, 0.42))
-	else:
-		draw_rect(Rect2(0, 0, s.x, 54), FrontArt.WOOD_DARK)
-	draw_line(Vector2(0, 54), Vector2(s.x, 54), FrontArt.GOLD_DARK, 2.2)
-	var font := UiTheme.bold_font()
-	var heavy := UiTheme.display_font()
-	var mode_txt := "BRAWL" if game.simultaneous else "DUEL"
-	draw_string(heavy, Vector2(18, 34), "FRONTLINE", HORIZONTAL_ALIGNMENT_LEFT, 165, 22, FrontArt.GOLD)
-	var rd := int(game.state.get("round", 0))
-	draw_string(font, Vector2(184, 33), "ROUND %d of %d · %s" % [maxi(1, rd), FrontSim.MAX_ROUNDS, mode_txt],
-		HORIZONTAL_ALIGNMENT_LEFT, 190, 14, Color("#e8d9be"))
-
-	# Rival tabs
-	var seats_arr: Array = game.state.get("seats", [])
-	var rivals: Array = []
-	for sd: Dictionary in seats_arr:
-		if int(sd.seat) != game.my_seat:
-			rivals.append(sd)
-	if not rivals.is_empty():
-		var tab_x := 390.0
-		var tab_w := maxf(200.0, s.x - 585.0)
-		var tw := minf(172.0, (tab_w - float(rivals.size() - 1) * 6.0) / float(rivals.size()))
-		var ldr := int(game.state.get("leader", -1))
-		for i in range(rivals.size()):
-			var sd: Dictionary = rivals[i]
-			var si := int(sd.seat)
-			var r := Rect2(tab_x + i * (tw + 6.0), 7, tw, 40)
-			_rival_tab_rects[si] = r
-			var active: bool = si == int(game.target_seat)
-			var fcol := FrontCards.faction_color(int(sd.faction))
-			FrontArt.draw_round_rect(self, r, Color("#2f1c0e") if active else Color("#22140a"), 7,
-				FrontArt.GOLD if active else fcol, 2.0 if active else 1.2)
-			var nm: String = str(game.seat_name(si))
-			if si == ldr and int(sd.power) > 0:
-				nm = "★ " + nm
-			draw_string(font, r.position + Vector2(8, 16), nm.left(11), HORIZONTAL_ALIGNMENT_LEFT, tw - 48, 12, FrontArt.PAPER)
-			draw_string(font, r.position + Vector2(tw - 42, 27), str(int(sd.power)),
-				HORIZONTAL_ALIGNMENT_RIGHT, 34, 18, FrontArt.GOLD)
-			var st_txt := "PASS" if bool(sd.passed) else ("LOCK" if bool(sd.locked) else ("%d pts · %s" if rivals.size() > 1 else "★%d · %s") % [int(sd.points) if rivals.size() > 1 else int(sd.crowns), _cards(int(sd.hand_count))])
-			var st_col := Color("#ff8a80") if bool(sd.passed) else (Color("#80e29f") if bool(sd.locked) else Color("#cfc0a6"))
-			draw_string(font, r.position + Vector2(8, 32), st_txt, HORIZONTAL_ALIGNMENT_LEFT, tw - 46, 10, st_col)
-
-	# Timer (hidden when playing solo against bots so players can take their time!)
-	var no_timer := bool(game.state.get("no_timer", false))
-	if no_timer and game.phase != FrontServer.Phase.WARMUP:
-		draw_string(font, Vector2(s.x - 178, 32), "NO TIMER", HORIZONTAL_ALIGNMENT_RIGHT, 82, 13, Color("#9ee6b4"))
-	else:
-		var t_left := maxf(0.0, game.turn_left if game.phase == FrontServer.Phase.PLAY else game.phase_left)
-		var t_col := Color("#ff7675") if t_left <= 4.0 and game.phase == FrontServer.Phase.PLAY else FrontArt.GOLD
-		draw_string(heavy, Vector2(s.x - 160, 34), "%ds" % int(ceilf(t_left)), HORIZONTAL_ALIGNMENT_RIGHT, 62, 22, t_col)
-	draw_string(font, Vector2(s.x - 90, 32), "ESC MENU", HORIZONTAL_ALIGNMENT_RIGHT, 76, 11, Color("#bfa98a"))
-
-func _cards(n: int) -> String:
-	return "1 card" if n == 1 else "%d cards" % n
-
-func _draw_warmup(s: Vector2) -> void:
-	var box := Rect2(s.x * 0.5 - 240, s.y * 0.5 - 90, 480, 180)
-	FrontArt.draw_round_rect(self, box, FrontArt.WOOD_DARK, 14, FrontArt.GOLD, 2.2)
-	var heavy := UiTheme.display_font()
-	var font := UiTheme.bold_font()
-	draw_string(heavy, box.position + Vector2(0, 56), "DEPLOYING SQUADS…", HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 28, Color.WHITE)
-	draw_string(font, box.position + Vector2(0, 96), "Starting in %.1f s · %d seats" % [maxf(0.0, game.phase_left), game.roster.size()],
-		HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 16, Color("#b8c6db"))
-	draw_string(font, box.position + Vector2(0, 136), "Press SPACE or click to deal now",
-		HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 13, FrontArt.GOLD)
-
-func _draw_boards(s: Vector2) -> void:
-	# Sit dead-flush inside the emerald baize of table_bg.png so carved mahogany & brass rivets frame the whole board!
-	var board_x := 90.0
-	var board_w := s.x - 180.0
-	var top_y := 100.0
-	var coach_y := s.y - 278.0
-	var avail_h := maxf(240.0, coach_y - top_y - 4.0)
-	var mid_h := 46.0
-	var row_h := (avail_h - mid_h - 14.0) * 0.25
-
-	var rival_sd: Dictionary = game.seat_state(game.target_seat)
-	var my_sd: Dictionary = game.seat_state(game.my_seat)
-
-	_rival_row_rects[1] = Rect2(board_x, top_y, board_w, row_h)
-	_rival_row_rects[0] = Rect2(board_x, top_y + row_h + 5.0, board_w, row_h)
-	_draw_row(_rival_row_rects[1], rival_sd, 1, false)
-	_draw_row(_rival_row_rects[0], rival_sd, 0, false)
-
-	var mid_y := top_y + row_h * 2.0 + 9.0
-	_draw_divider(Rect2(board_x, mid_y, board_w, mid_h), my_sd, rival_sd)
-
-	var my_y := mid_y + mid_h + 5.0
-	_own_row_rects[0] = Rect2(board_x, my_y, board_w, row_h)
-	_own_row_rects[1] = Rect2(board_x, my_y + row_h + 5.0, board_w, row_h)
-	_draw_row(_own_row_rects[0], my_sd, 0, true)
-	_draw_row(_own_row_rects[1], my_sd, 1, true)
-
-func _draw_row(rect: Rect2, sd: Dictionary, row: int, is_own: bool) -> void:
-	var hex := FrontCards.Hex.NONE
-	var rp := 0
-	var units: Array = []
-	var fcol: Color = FrontCards.faction_color(int(sd.get("faction", 0))) if not sd.is_empty() else FrontArt.WOOD_TRIM
-	if not sd.is_empty():
-		hex = int((sd.hexes as Array)[row])
-		rp = int((sd.row_powers as Array)[row])
-		units = (sd.rows as Array)[row]
-
-	# Translucent recessed felt zone so the painted woven emerald baize & gold embroidery shine through!
-	var bg := Color(0.02, 0.11, 0.08, 0.24) if is_own else Color(0.02, 0.08, 0.09, 0.26)
-	var bcol := Color(0.92, 0.78, 0.42, 0.34) if is_own else Color(0.55, 0.78, 0.96, 0.28)
-	var bw := 1.4
-	if hex != FrontCards.Hex.NONE:
-		var hc: Color = FrontCards.HEX_COLORS[hex]
-		bg = Color(hc.r, hc.g, hc.b, 0.22)
-		bcol = hc
-		bw = 2.2
-
-	var focus_idx: int = _hover_hand if _hover_hand >= 0 else (int(game.cursor) if game.aiming else -1)
-	var opt: Dictionary = game.shown_option(focus_idx) if game.can_act() and focus_idx >= 0 else {}
-	var row_seat: int = int(game.my_seat) if is_own else int(game.target_seat)
-	var aim_ok: bool = game.aim_index(row_seat, -1, row) >= 0
-	var shown: bool = not opt.is_empty() and _option_row(focus_idx, opt) == [row_seat, row]
-	if shown:
-		bcol = FrontArt.GOLD if is_own else Color("#ff8a80")
-		bw = 3.0
-	elif aim_ok:
-		bcol = (FrontArt.GOLD if is_own else Color("#ff6b6b")).lerp(Color.WHITE, 0.15 + 0.15 * sin(_t * 7.0))
-		bw = 2.0
-
-	FrontArt.draw_round_rect(self, rect, bg, 10, bcol, bw)
-	# Animated weather atmosphere particles when row has an enchantment
-	if hex != FrontCards.Hex.NONE:
-		_draw_row_weather(rect, hex)
-	# Side ownership color strip on left edge
-	draw_rect(Rect2(rect.position + Vector2(3, 8), Vector2(4, rect.size.y - 16)), FrontArt.GOLD if is_own else FrontArt.ENERGY_LIGHT)
-
-	var font := UiTheme.bold_font()
-	var side_lbl := "YOUR " if is_own else "ENEMY "
-	var row_lbl := "FRONT ROW" if row == 0 else "BACK ROW"
-	draw_string(font, rect.position + Vector2(16, 18), side_lbl + row_lbl, HORIZONTAL_ALIGNMENT_LEFT, 160, 11,
-		FrontArt.GOLD if is_own else Color("#a9d6ff"))
-	if hex != FrontCards.Hex.NONE:
-		var hx_text := "★ %s — %s" % [FrontCards.HEX_NAMES[hex], FrontCards.HEX_DESCS[hex]]
-		draw_string(font, rect.position + Vector2(150, 18), hx_text, HORIZONTAL_ALIGNMENT_LEFT, rect.size.x - 180, 11, FrontArt.GOLD)
-
-	# Row power badge
-	var pill := Rect2(rect.position + Vector2(16, rect.size.y - 34), Vector2(54, 26))
-	FrontArt.draw_round_rect(self, pill, Color("#0a291f"), 6, FrontArt.GOLD if is_own else FrontArt.ENERGY_LIGHT, 1.5)
-	draw_string(font, pill.position + Vector2(0, 19), str(rp), HORIZONTAL_ALIGNMENT_CENTER, pill.size.x, 16, FrontArt.PAPER)
-
-	if units.is_empty():
-		if aim_ok:
-			var hint := "CLICK TO CAST HERE" if is_own else "CLICK TO CAST ON THIS ROW"
-			draw_string(font, rect.position + Vector2(0, rect.size.y * 0.5 + 5), hint,
-				HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 13, bcol)
-		elif shown:
-			draw_string(font, rect.position + Vector2(0, rect.size.y * 0.5 + 5), "PLAYS HERE",
-				HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 12.5, bcol)
-		return
-
-	var sc := clampf((rect.size.y - 12.0) / FrontArt.TOKEN_H, 0.66, 1.0)
-	var uw := FrontArt.TOKEN_W * sc
-	var gap := 10.0 * sc
-	var max_w := rect.size.x - 165.0
-	if float(units.size()) * (uw + gap) > max_w:
-		gap = maxf(-uw * 0.18, (max_w - float(units.size()) * uw) / maxf(1.0, float(units.size() - 1)))
-	var total_w := float(units.size()) * uw + float(maxi(0, units.size() - 1)) * gap
-	var start_x := rect.position.x + 125.0 + maxf(0.0, (max_w - total_w) * 0.5) + uw * 0.5
-	var cy := rect.get_center().y
-	var tags: Dictionary = game.forecast(focus_idx, opt).get("tags", {}) if not opt.is_empty() else {}
-	for i in range(units.size()):
-		var u: Dictionary = units[i]
-		var cx := start_x + float(i) * (uw + gap)
-		var pos := Vector2(cx, cy)
-		var uid := int(u.uid)
-		_unit_pos[uid] = pos
-		if _unit_wait.has(uid):
-			continue  # its card is still in the air
-		var ur := Rect2(Vector2(cx - uw * 0.5, cy - FrontArt.TOKEN_H * sc * 0.5), Vector2(uw, FrontArt.TOKEN_H * sc))
-		var is_hov := ur.has_point(_mouse)
-		var can_aim: bool = game.aim_index(row_seat, uid, row) >= 0
-		var aimed: bool = not opt.is_empty() and int(opt.uid) == uid
-		var tag: Dictionary = tags.get(uid, {})
-		if tag.is_empty() and aimed:
-			tag = {"tag": "TARGET", "col": FrontArt.GOLD}
-		var ptag := str(tag.get("tag", ""))
-		var pcol: Color = tag.get("col", FrontArt.MARK_COL)
-		var slam: float = float(_unit_slam.get(uid, 0.0))
-		var pop: float = float(_unit_pop.get(uid, 0.0))
-		var draw_sc := sc * (1.0 + slam * 0.28)
-		if slam > 0.05:
-			draw_circle(pos + Vector2(0, 4.0), FrontArt.TOKEN_W * sc * (0.55 + (1.0 - slam) * 0.35), Color(1.0, 0.9, 0.55, slam * 0.22))
-		FrontArt.draw_unit_token(self, u, pos, draw_sc, aimed or can_aim or ptag != "", is_hov, ptag, pcol, pop)
-		if is_own:
-			_own_unit_rects.append({"rect": ur, "seat": game.my_seat, "uid": uid, "row": row, "card_id": int(u.id)})
+func _step_shaders() -> void:
+	for r: ColorRect in [_ground, _post]:
+		r.size = size
+	var m := _ground_mat
+	for i in range(2):
+		var sd: Dictionary = game.seat_state(game.my_seat if i == 0 else game.target_seat)
+		var f := int(sd.get("faction", FrontConfig.deck if i == 0 else 1))
+		if _grounds[i] != f:
+			_grounds[i] = f
+			dress(m, i, f)
+	m.set_shader_parameter("px", size)
+	m.set_shader_parameter("line_y", line_y)
+	m.set_shader_parameter("surge", _surge)
+	m.set_shader_parameter("quiet", hud.labels())
+	var lanes := PackedVector4Array()
+	var hots := PackedVector4Array()
+	var heat := PackedVector4Array()
+	var focus := focus_idx()
+	var opt: Dictionary = game.shown_option(focus) if focus >= 0 else {}
+	for i in range(4):
+		var own := i >= 2
+		var row: int = [1, 0, 0, 1][i]
+		var r := row_rect(own, row)
+		lanes.append(Vector4(r.position.x, r.position.y, r.size.x, r.size.y))
+		heat.append(lanes[i] if int(_weather[i].kind) == FrontCards.Hex.NAPALM else Vector4.ZERO)
+		var seat: int = int(game.my_seat) if own else int(game.target_seat)
+		var hot := Vector4.ZERO
+		if not opt.is_empty() and option_row(focus, opt) == [seat, row]:
+			hot = Vector4(1.7, 1.15, 0.35, 1.0) if own else Vector4(2.2, 0.32, 0.22, 1.0)
+		elif game.aim_index(seat, -1, row) >= 0:
+			hot = Vector4(1.1, 0.8, 0.3, 0.5) if own else Vector4(1.5, 0.25, 0.18, 0.5)
+		hots.append(hot)
+	m.set_shader_parameter("lanes", lanes)
+	m.set_shader_parameter("lane_hot", hots)
+	var at := PackedVector4Array()
+	var cols := PackedVector4Array()
+	var list := fx.lights
+	for i in range(8):
+		if i < list.size():
+			var l: Array = list[list.size() - 1 - i]
+			var k: float = l[3] * (1.0 - l[4] / l[5])
+			at.append(Vector4(l[0].x, l[0].y, l[1], 0))
+			cols.append(Vector4(l[2].r, l[2].g, l[2].b, k))
 		else:
-			_rival_unit_rects.append({"rect": ur, "seat": game.target_seat, "uid": uid, "row": row, "card_id": int(u.id)})
+			at.append(Vector4.ZERO)
+			cols.append(Vector4.ZERO)
+	m.set_shader_parameter("lights", at)
+	m.set_shader_parameter("light_col", cols)
+	var waves := PackedVector4Array()
+	for i in range(4):
+		if i < fx.shocks.size():
+			var w: Array = fx.shocks[fx.shocks.size() - 1 - i]
+			waves.append(Vector4(w[0].x, w[0].y, w[2] / w[3], w[1]))
+		else:
+			waves.append(Vector4.ZERO)
+	_post_mat.set_shader_parameter("px", size)
+	_post_mat.set_shader_parameter("shocks", waves)
+	_post_mat.set_shader_parameter("heat", heat)
+	_post_mat.set_shader_parameter("split", fx.split)
+	_post_mat.set_shader_parameter("flash", Vector4(fx.flash.r, fx.flash.g, fx.flash.b, fx.flash.a))
 
-func _draw_divider(rect: Rect2, my_sd: Dictionary, rival_sd: Dictionary) -> void:
-	var wtex := FrontArt.tex_wood()
-	if wtex != null:
-		draw_texture_rect_region(wtex, rect, Rect2(0, 120, wtex.get_width(), 96), Color(0.45, 0.38, 0.34, 0.95))
-		FrontArt.draw_round_rect(self, rect, Color.TRANSPARENT, 8, FrontArt.GOLD_DARK, 2.0)
-	else:
-		FrontArt.draw_round_rect(self, rect, Color("#24150b"), 10, FrontArt.WOOD_TRIM, 1.8)
-	var heavy := UiTheme.display_font()
-	var font := UiTheme.bold_font()
-	var my_p := int(my_sd.get("power", 0))
-	var rv_p := int(rival_sd.get("power", 0))
-	var my_col := FrontCards.faction_color(int(my_sd.get("faction", 0)))
-	var rv_col := FrontCards.faction_color(int(rival_sd.get("faction", 1)))
-	var brawl: bool = game.seat_ids.size() > 2
-	var my_cr := int(my_sd.get("crowns", 0))
-	var rv_cr := int(rival_sd.get("crowns", 0))
-	var cur_rd := int(game.state.get("round", 0))
-	if _last_div_round != cur_rd:
-		_last_div_round = cur_rd
-		_last_my_p = my_p
-		_last_rv_p = rv_p
-	else:
-		if _last_my_p >= 0 and my_p != _last_my_p:
-			var dm := my_p - _last_my_p
-			_my_score_pop = 1.0
-			_score_deltas.append({"is_own": true, "text": "%+d" % dm, "col": Color("#80e29f") if dm > 0 else FrontArt.DMG_COL, "left": 1.25, "dur": 1.25})
-		if _last_rv_p >= 0 and rv_p != _last_rv_p:
-			var dr := rv_p - _last_rv_p
-			_rv_score_pop = 1.0
-			_score_deltas.append({"is_own": false, "text": "%+d" % dr, "col": Color("#80e29f") if dr > 0 else FrontArt.DMG_COL, "left": 1.25, "dur": 1.25})
-		_last_my_p = my_p
-		_last_rv_p = rv_p
+## The front line leaps towards the loser and stays there a while.
+func surge_to(v: float) -> void:
+	_surge = v * 2.4
+	_surge_left = 2.4
 
-	# Tug-of-war progress bar
-	var total := maxi(1, my_p + rv_p)
-	var frac := 0.5 if (my_p == 0 and rv_p == 0) else float(my_p) / float(total)
-	var bar_r := Rect2(rect.position.x + 10, rect.position.y + 5, rect.size.x - 20, 6)
-	draw_rect(bar_r, rv_col)
-	draw_rect(Rect2(bar_r.position, Vector2(bar_r.size.x * frac, bar_r.size.y)), my_col)
+func _step_weather(delta: float) -> void:
+	for i in range(4):
+		var w: Dictionary = _weather[i]
+		var own := i >= 2
+		var row: int = [1, 0, 0, 1][i]
+		var sd: Dictionary = game.seat_state(game.my_seat if own else game.target_seat)
+		var want := int((sd.hexes as Array)[row]) if not sd.is_empty() else 0
+		if want != int(w.kind) and float(w.amount) > 0.0:
+			w.amount = maxf(0.0, float(w.amount) - delta * 3.0)
+		else:
+			w.kind = want
+			w.amount = move_toward(float(w.amount), 1.0 if want != 0 else 0.0, delta * 1.5)
+		var r := row_rect(own, row).grow(26.0)
+		for c: ColorRect in [w.back, w.front]:
+			c.visible = float(w.amount) > 0.0 and int(w.kind) != 0
+			if c.visible:
+				c.position = r.position
+				c.size = r.size
+				var m: ShaderMaterial = c.material
+				m.set_shader_parameter("kind", int(w.kind))
+				m.set_shader_parameter("amount", float(w.amount))
+				m.set_shader_parameter("px", r.size)
 
-	# Left: Your Power (+ live hover projection!) & Round Crowns
-	# A full table plays for points by place, a duel for two crowns.
-	var my_stars := "%s · %d pts" % [_ordinal(game.round_place()), int(my_sd.get("points", 0))] if brawl \
-		else "★".repeat(my_cr) + "☆".repeat(maxi(0, 2 - my_cr))
-	var focus: int = int(game.cursor) if game.aiming else _hover_hand
-	var plan: Dictionary = {}
-	if game.can_act() and focus >= 0:
-		plan = game.forecast(focus, game.shown_option(focus))
-	var delta_p := int(plan.get("me", 0))
-	var delta_r := int(plan.get("rival", 0))
-	var my_fsize := int(round(23.0 + _my_score_pop * 5.0))
-	if delta_p != 0:
-		draw_string(heavy, rect.position + Vector2(16, 36), "YOU  %d → %d" % [my_p, my_p + delta_p], HORIZONTAL_ALIGNMENT_LEFT, 210, 22, FrontArt.GOLD)
-		draw_string(font, rect.position + Vector2(226, 34), my_stars, HORIZONTAL_ALIGNMENT_LEFT, 120, 14, FrontArt.GOLD)
-	else:
-		draw_string(heavy, rect.position + Vector2(16, 36), "YOU  %d" % my_p, HORIZONTAL_ALIGNMENT_LEFT, 145, my_fsize, FrontArt.PAPER.lerp(FrontArt.GOLD, _my_score_pop * 0.6))
-		draw_string(font, rect.position + Vector2(164, 34), my_stars + ("  PASSED" if bool(my_sd.get("passed", false)) else ("  LOCKED" if bool(my_sd.get("locked", false)) else "")),
-			HORIZONTAL_ALIGNMENT_LEFT, 160, 14, FrontArt.GOLD)
+## Creates, moves and retires tokens so the table matches `game.state`.
+func sync_units() -> void:
+	_unit_rects.clear()
+	_unit_pos.clear()
+	var here := {}
+	var focus := focus_idx()
+	var opt: Dictionary = game.shown_option(focus) if focus >= 0 else {}
+	var plan: Dictionary = game.forecast(focus, opt) if not opt.is_empty() else {}
+	_show_ghosts(plan)
+	var tags: Dictionary = plan.get("tags", {})
+	for i in range(4):
+		var own := i >= 2
+		var row: int = [1, 0, 0, 1][i]
+		var seat: int = int(game.my_seat) if own else int(game.target_seat)
+		var sd: Dictionary = game.seat_state(seat)
+		if sd.is_empty():
+			continue
+		var list: Array = (sd.rows as Array)[row]
+		var hold: int = 1 if _reserve == [own, row] else 0
+		var spots := _slots(own, row, list.size() + maxi(hold, _ghost_count(plan, seat, row)))
+		var hex := int((sd.hexes as Array)[row])
+		var top_uid := -1
+		if hex == FrontCards.Hex.NAPALM:
+			var best := -1
+			for u: Dictionary in list:
+				if int(u.power) > best:
+					best = int(u.power)
+					top_uid = int(u.uid)
+		for k in range(list.size()):
+			var d: Dictionary = list[k]
+			var uid := int(d.uid)
+			var fit := token_fit(own, row)
+			here[uid] = true
+			_unit_pos[uid] = spots[k]
+			var half := FrontFaces.TOKEN * fit * 0.5
+			_unit_rects.append({"rect": Rect2(spots[k] - half, half * 2.0), "seat": seat, "uid": uid, "row": row, "card_id": int(d.id)})
+			var u: FrontUnit = units.get(uid)
+			if u == null:
+				u = FrontUnit.new(d)
+				u.position = spots[k]
+				units[uid] = u
+				_units.add_child(u)
+			u.data = d
+			u.home = spots[k]
+			u.fit = fit
+			u.mine = own
+			u.mouse = _mouse if uid == hover_uid else Vector2.INF
+			u.chilled = 1.0 if hex == FrontCards.Hex.EMP else 0.0
+			u.next_burn = uid == top_uid
+			u.hint = tags.get(uid, {})
+			var aimed: bool = not opt.is_empty() and int(opt.uid) == uid
+			var col := Color(1.5, 1.1, 0.4) if own else Color(2.4, 0.35, 0.25)
+			if aimed:
+				u.lit = Color(col, 1.0)
+			elif game.aim_index(seat, uid, row) >= 0:
+				u.lit = Color(col, 0.40 + 0.18 * sin(_t * 6.0))
+			elif not u.hint.is_empty():
+				var hc: Color = u.hint.col
+				u.lit = Color(hc.r * 1.6, hc.g * 1.6, hc.b * 1.6, 0.8)
+			else:
+				u.lit = Color(1, 1, 1, 0)
+	for uid: int in units.keys():
+		if not here.has(uid):
+			# Left without a death: the round is over or another rival is on screen.
+			var u: FrontUnit = units[uid]
+			units.erase(uid)
+			u.die(Color(1.2, 1.0, 0.7))
+			_dying.append(u)
 
-	if _banner_left > 0.0:
-		var a := clampf(_banner_left / 0.35, 0.0, 1.0)
-		draw_string(font, rect.position + Vector2(0, 35), _banner,
-			HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 14.5, FrontArt.GOLD * Color(1, 1, 1, a))
-	elif _last_story != "":
-		draw_string(font, rect.position + Vector2(280, 34), _last_story,
-			HORIZONTAL_ALIGNMENT_CENTER, rect.size.x - 560, 13, _last_story_col)
-	else:
-		var diff := my_p - rv_p
-		var status_txt := "WINNING ROUND (+%d)" % diff if diff > 0 else ("BEHIND (%d)" % diff if diff < 0 else "TIED — HIGHER POWER WINS ROUND")
-		var status_col := Color("#80e29f") if diff > 0 else (Color("#ff8a80") if diff < 0 else Color("#e8d9be"))
-		draw_string(font, rect.position + Vector2(0, 35), status_txt, HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 14, status_col)
+func _step_units(delta: float) -> void:
+	for u: FrontUnit in units.values():
+		u.step(delta)
+	for i in range(_dying.size() - 1, -1, -1):
+		if not _dying[i].step(delta):
+			_dying[i].queue_free()
+			_dying.remove_at(i)
 
-	var rv_name: String = str(game.seat_name(game.target_seat)).left(10).to_upper()
-	var rv_stars := "%d pts" % int(rival_sd.get("points", 0)) if brawl else "★".repeat(rv_cr) + "☆".repeat(maxi(0, 2 - rv_cr))
-	var rv_txt := "%s  %d" % [rv_name, rv_p]
-	if delta_r != 0:
-		rv_txt = "%d → %d" % [rv_p, rv_p + delta_r]
-	var rv_fsize := int(round(21.0 + _rv_score_pop * 5.0))
-	draw_string(heavy, rect.position + Vector2(rect.size.x - 195, 36), rv_txt,
-		HORIZONTAL_ALIGNMENT_RIGHT, 180, rv_fsize, FrontArt.GOLD if delta_r != 0 else FrontArt.PAPER.lerp(FrontArt.GOLD, _rv_score_pop * 0.6))
-	draw_string(font, rect.position + Vector2(rect.size.x - 265, 34), rv_stars,
-		HORIZONTAL_ALIGNMENT_RIGHT, 62, 14, FrontArt.GOLD)
+func kill(uid: int, burn: Color) -> void:
+	var u: FrontUnit = units.get(uid)
+	if u != null:
+		units.erase(uid)
+		u.die(burn)
+		_dying.append(u)
 
-	# Animated score delta pills floating above YOU / RIVAL scores
-	for sd: Dictionary in _score_deltas:
-		var prog := 1.0 - clampf(float(sd.left) / float(sd.dur), 0.0, 1.0)
-		var alpha := clampf(float(sd.left) / 0.35, 0.0, 1.0)
-		var is_o := bool(sd.is_own)
-		var dx := (rect.position.x + 112.0) if is_o else (rect.end.x - 210.0)
-		var dy := rect.position.y - 6.0 - prog * 24.0
-		var pr := Rect2(dx - 24.0, dy - 12.0, 48.0, 22.0)
-		var col: Color = sd.col
-		FrontArt.draw_round_rect(self, pr, Color(0.08, 0.05, 0.03, 0.9 * alpha), 6, Color(col.r, col.g, col.b, alpha), 1.6)
-		draw_string(font, pr.position + Vector2(0, 16), str(sd.text), HORIZONTAL_ALIGNMENT_CENTER, pr.size.x, 13.5, Color(col.r, col.g, col.b, alpha))
+# --- Previews ----------------------------------------------------------------------------
 
-func _ordinal(n: int) -> String:
-	return "%d%s" % [n, {1: "st", 2: "nd", 3: "rd"}.get(n, "th")]
+func _ghost_count(plan: Dictionary, seat: int, row: int) -> int:
+	var n := 0
+	for s: Dictionary in plan.get("arrive", []):
+		if int(s.seat) == seat and int(s.row) == row:
+			n += 1
+	return n
+
+## Faint tokens where the shown card would put its units.
+func _show_ghosts(plan: Dictionary) -> void:
+	var list: Array = plan.get("arrive", [])
+	for i in range(_ghosts.size()):
+		var g := _ghosts[i]
+		if i >= list.size() or not (int(list[i].seat) in [int(game.my_seat), int(game.target_seat)]):
+			g.alpha = 0.0
+			continue
+		var s: Dictionary = list[i]
+		var own := int(s.seat) == int(game.my_seat)
+		var row := int(s.row)
+		var have := _row_units(own, row).size()
+		var n := _ghost_count(plan, int(s.seat), row)
+		var before := 0
+		for k in range(i):
+			if int(list[k].seat) == int(s.seat) and int(list[k].row) == row:
+				before += 1
+		if int(g.get_meta("id", -1)) != int(s.id):
+			g.set_meta("id", int(s.id))
+			g.set_card(int(s.id), true)
+		g.position = _slots(own, row, have + n)[have + before]
+		g.scale = Vector2.ONE * token_fit(own, row)
+		g.alpha = 0.55 + 0.12 * sin(_t * 5.0)
+		g.put("glow", Color(1.5, 1.15, 0.4, 0.9) if own else Color(2.2, 0.4, 0.3, 0.9))
 
 ## The [seat, row] an option lights up: the row it is cast on, or the one the unit joins.
-func _option_row(hand_idx: int, opt: Dictionary) -> Array:
+func option_row(hand_idx: int, opt: Dictionary) -> Array:
 	if hand_idx < 0 or hand_idx >= game.hand.size():
 		return [-1, 0]
 	var d := FrontCards.get_card(int(game.hand[hand_idx]))
-	if int(d.kind) == FrontCards.Kind.UNIT and int(d.target) != FrontCards.Tgt.RIVAL_SEAT:
-		return [int(game.my_seat), int(d.row)]
+	if int(d.kind) == FrontCards.Kind.UNIT:
+		return [int(opt.seat) if int(d.target) == FrontCards.Tgt.RIVAL_SEAT else int(game.my_seat), int(d.row)]
 	if int(d.target) == FrontCards.Tgt.NONE and FrontCards.Op.BOUNTY == int((d.ops as Array)[0].op):
 		return [-1, 0]
 	if int(d.target) == FrontCards.Tgt.NONE:
 		return [int(game.my_seat), int(opt.row)]
 	return [int(opt.seat), int(opt.row)] if int(opt.uid) < 0 else [-1, 0]
 
-## Non-blocking Turn-1 parchment Quick Guide that auto-hides after your 1st play.
-func _draw_turn1_guide(s: Vector2) -> void:
-	if game.phase != FrontServer.Phase.PLAY or game.has_played_once or int(game.state.get("round", 0)) != 1:
-		return
-	var my_sd: Dictionary = game.seat_state(game.my_seat)
-	var rv_sd: Dictionary = game.seat_state(game.target_seat)
-	if int(my_sd.get("power", 0)) > 0 or int(rv_sd.get("power", 0)) > 0 or _round_ann_left > 0.0:
-		return
-	var box := Rect2(s.x * 0.5 - 325, s.y * 0.25, 650, 118)
-	FrontArt.draw_round_rect(self, box, Color(0.14, 0.08, 0.04, 0.96), 12, FrontArt.GOLD, 2.4)
-	FrontArt.draw_round_rect(self, box.grow(-5.0), FrontArt.PAPER, 8, FrontArt.GOLD_DARK, 1.4)
-	var font := UiTheme.bold_font()
-	var reg := ThemeDB.fallback_font
-	draw_string(font, box.position + Vector2(20, 28), "HOW TO PLAY", HORIZONTAL_ALIGNMENT_CENTER, box.size.x - 40, 13, FrontArt.GOLD_DARK)
-	draw_string(reg, box.position + Vector2(24, 51), "1. GOAL: " + ("Finish each round with more Power than the others: 3, 2 or 1 points for the top three." if game.seat_ids.size() > 2 else "Have more total Power than your rival when both have passed. Win 2 of 3 rounds."), HORIZONTAL_ALIGNMENT_LEFT, box.size.x - 48, 12, FrontArt.INK)
-	draw_string(reg, box.position + Vector2(24, 72), "2. PLAY: One card per turn. Click it, then click a target if it needs one, or drag it there.", HORIZONTAL_ALIGNMENT_LEFT, box.size.x - 48, 12, FrontArt.INK)
-	draw_string(reg, box.position + Vector2(24, 93), "3. PASS: You draw only 2 more cards per round. Pass to keep your score and save the rest.", HORIZONTAL_ALIGNMENT_LEFT, box.size.x - 48, 12, FrontArt.INK)
-
-func _draw_coach_strip(s: Vector2) -> void:
-	var y := s.y - 236.0
-	draw_rect(Rect2(0, y, s.x, 26), Color(0.09, 0.05, 0.03, 0.92))
-	draw_line(Vector2(0, y), Vector2(s.x, y), FrontArt.GOLD_DARK, 1.8)
-	var font := UiTheme.bold_font()
-	var col := Color("#ff8a80") if game.aiming else (FrontArt.GOLD if game.can_act() else Color("#d8c8ae"))
-	draw_string(font, Vector2(18, y + 18), _coach_message(), HORIZONTAL_ALIGNMENT_CENTER, s.x - 36, 12.5, col)
-
-func _coach_message() -> String:
-	if game.phase != FrontServer.Phase.PLAY:
-		return "Most Power takes the round: 3, 2 or 1 points for the top three." if game.seat_ids.size() > 2 else "Most Power takes the round. First to 2 rounds wins."
-	var my_sd: Dictionary = game.seat_state(game.my_seat)
-	var rv_sd: Dictionary = game.seat_state(game.target_seat)
-	if bool(my_sd.get("passed", false)):
-		return "You PASSED — your Power (%d) is locked while your rival finishes." % int(my_sd.get("power", 0))
-	if bool(my_sd.get("locked", false)):
-		return "Card locked! Waiting for the rest of the table…"
-	if not game.can_act():
-		return "%s's turn… Hover any card to read what it does." % str(game.seat_name(int(game.state.get("turn_seat", 0))))
-	var my_p := int(my_sd.get("power", 0))
-	var rv_p := int(rv_sd.get("power", 0))
-	if bool(rv_sd.get("passed", false)) and my_p > rv_p and (game.state.get("seats", []) as Array).size() == 2:
-		return "%s PASSED and you lead %d–%d! Click WIN ROUND [P] to take the Crown & save your cards!" % [str(game.seat_name(game.target_seat)), my_p, rv_p]
-	if game.aiming and not game.aim_opts.is_empty():
-		var ad := FrontCards.get_card(int(game.hand[game.cursor]))
-		return "%s: pick a target. Click the card again for the marked one, right-click to cancel." % str(ad.name)
-	if game.hand.is_empty():
-		return "Your hand is empty — click PASS [P] to end this round."
-	var hi: int = _hover_hand if _hover_hand >= 0 else int(game.cursor)
-	if hi >= 0 and hi < game.hand.size():
-		var d := FrontCards.get_card(int(game.hand[hi]))
-		if bool(game.forecast(hi).get("cancelled", false)):
-			return "%s would be cancelled by a Rune Ward there." % str(d.name)
-		return "YOUR TURN: %s — %s" % [str(d.name), str(d.desc)]
-	return "YOUR TURN: Click ANY card below to play it, or click PASS [P] to save cards for next round."
-
-func _draw_hand_bar(s: Vector2) -> void:
-	var y := s.y - 210.0
-	var h := 210.0
-	var wtex := FrontArt.tex_wood()
-	if wtex != null:
-		draw_texture_rect_region(wtex, Rect2(0, y, s.x, h), Rect2(0, 220, wtex.get_width(), 360), Color(0.62, 0.56, 0.50))
-	else:
-		draw_rect(Rect2(0, y, s.x, h), FrontArt.WOOD_DARK)
-	draw_line(Vector2(0, y), Vector2(s.x, y), FrontArt.GOLD_DARK, 2.2)
-	var font := UiTheme.bold_font()
-	var heavy := UiTheme.display_font()
-
-	# Left column: Clean Card Count + Big Smart PASS button (NO Mana clutter!)
-	var my_sd: Dictionary = game.seat_state(game.my_seat)
-	draw_string(font, Vector2(18, y + 24), "HAND %d · DECK %d · USED %d" % [game.hand.size(), game.deck_left, game.discard.size()],
-		HORIZONTAL_ALIGNMENT_LEFT, 175, 11, Color("#c2b093"))
-	var swaps := int(my_sd.get("rerolls_left", 0))
-	if game.can_swap():
-		_swap_rect = Rect2(18, y + 36, 158, 66)
-		var over := _swap_rect.has_point(_mouse)
-		FrontArt.draw_round_rect(self, _swap_rect, FrontArt.ENERGY.darkened(0.35 if over else 0.55), 8, FrontArt.GOLD if over else FrontArt.ENERGY_LIGHT, 2.0)
-		draw_string(heavy, _swap_rect.position + Vector2(0, 28), "SWAP CARD", HORIZONTAL_ALIGNMENT_CENTER, _swap_rect.size.x, 18, FrontArt.PAPER)
-		var picked := str(FrontCards.get_card(int(game.hand[game.cursor])).get("name", ""))
-		draw_string(font, _swap_rect.position + Vector2(4, 44), picked, HORIZONTAL_ALIGNMENT_CENTER, _swap_rect.size.x - 8, 11, FrontArt.GOLD)
-		draw_string(font, _swap_rect.position + Vector2(0, 58), "%d left this match [R]" % swaps, HORIZONTAL_ALIGNMENT_CENTER, _swap_rect.size.x, 10, Color("#d3e6ff"))
-	elif game.phase == FrontServer.Phase.PLAY:
-		draw_string(font, Vector2(18, y + 62), "PLAY 1 CARD" if game.can_act() else "WAIT", HORIZONTAL_ALIGNMENT_LEFT, 160, 13, FrontArt.GOLD)
-		draw_string(font, Vector2(18, y + 82), "or pass the round" if game.can_act() else "for your turn", HORIZONTAL_ALIGNMENT_LEFT, 160, 12, Color("#d8c8ae"))
-
-	# Smart PASS button: glows BRIGHT GREEN ("WIN ROUND!") when rival passed and you lead!
-	_pass_rect = Rect2(18, y + 118, 158, 72)
-	var can_pass: bool = game.can_act()
-	var rv_sd: Dictionary = game.seat_state(game.target_seat)
-	var win_on_pass: bool = can_pass and (not game.simultaneous) and bool(rv_sd.get("passed", false)) and int(my_sd.get("power", 0)) > int(rv_sd.get("power", 0))
-	var pbg := FrontArt.BUFF_COL.darkened(0.25) if win_on_pass else (Color("#7d2222") if can_pass else Color("#24150a"))
-	FrontArt.draw_round_rect(self, _pass_rect, pbg, 8, Color("#9ee6b4") if win_on_pass else (FrontArt.GOLD if can_pass else FrontArt.WOOD_TRIM), 2.5 if win_on_pass else 2.2)
-	var pass_title := "WIN ROUND!" if win_on_pass else "PASS"
-	var pass_sub := "Save your cards [P]" if win_on_pass else "Save cards for next round"
-	draw_string(heavy, _pass_rect.position + Vector2(0, 36), pass_title, HORIZONTAL_ALIGNMENT_CENTER, _pass_rect.size.x, 19 if win_on_pass else 24,
-		FrontArt.PAPER if can_pass else Color("#7d6a54"))
-	draw_string(font, _pass_rect.position + Vector2(0, 56), pass_sub, HORIZONTAL_ALIGNMENT_CENTER, _pass_rect.size.x, 10.5,
-		Color.WHITE if win_on_pass else (FrontArt.GOLD if can_pass else Color("#6e5c48")))
-
-	# Center: Hand cards (EVERY card is bright and playable!)
-	var n: int = game.hand.size()
-	if n > 0:
-		var area_x := 190.0
-		var area_w := maxf(300.0, s.x - 458.0)
-		var sc := clampf(area_w / (float(maxi(5, n)) * (FrontArt.CARD_W + 8.0)), 0.72, 0.96)
-		var cw := FrontArt.CARD_W * sc
-		var ch := FrontArt.CARD_H * sc
-		var gap := minf(10.0 * sc, (area_w - float(n) * cw) / maxf(1.0, float(n - 1)))
-		var total_w := float(n) * cw + float(maxi(0, n - 1)) * gap
-		var sx := area_x + (area_w - total_w) * 0.5 + cw * 0.5
-		var base_y := y + h * 0.54
-		for i in range(n):
-			var cid := int(game.hand[i])
-			var glow: bool = game.can_act()
-			var is_sel: bool = (i == _hover_hand) or (_hover_hand == -1 and i == game.cursor)
-			var lift: float = _hand_lifts[i] if i < _hand_lifts.size() else (-16.0 if is_sel else 0.0)
-			var pos := Vector2(sx + float(i) * (cw + gap), base_y + lift)
-			_hand_rects.append(Rect2(pos - Vector2(cw * 0.5, ch * 0.5), Vector2(cw, ch)))
-			FrontArt.draw_card(self, cid, pos, sc * (1.05 if is_sel else 1.0), is_sel, true, glow)
-
-	# Right panel: Card & Keyword Inspector with clear action footer
-	var insp_rect := Rect2(s.x - 254.0, y + 10.0, 240.0, h - 20.0)
-	var insp_id := _hover_unit_card
-	var insp_hand: int = _hover_hand if _hover_hand >= 0 else int(game.cursor)
-	var insp_from_board := insp_id >= 0
-	if insp_id < 0 and _hover_hand >= 0 and _hover_hand < game.hand.size():
-		insp_id = int(game.hand[_hover_hand])
-	elif insp_id < 0 and game.cursor >= 0 and game.cursor < game.hand.size():
-		insp_id = int(game.hand[game.cursor])
-	if insp_id >= 0:
-		var act_txt := "ON BATTLEFIELD" if insp_from_board else (("PICK A TARGET" if game.aiming else ("CLICK, THEN AIM" if insp_hand >= 0 and game.options(insp_hand).size() > 1 else "CLICK TO PLAY")) if game.can_act() else "WAIT FOR YOUR TURN")
-		var act_col := FrontArt.WOOD if (insp_from_board or not game.can_act()) else FrontArt.BUFF_COL
-		FrontArt.draw_inspector(self, insp_rect, insp_id, act_txt, act_col)
-	else:
-		FrontArt.draw_round_rect(self, insp_rect, FrontArt.PAPER, 10, FrontArt.PAPER_EDGE, 1.8)
-		draw_string(font, insp_rect.position + Vector2(12, 22), "BATTLE LOG", HORIZONTAL_ALIGNMENT_LEFT, insp_rect.size.x - 24, 11, FrontArt.INK_SOFT)
-		for i in range(_log.size()):
-			draw_string(ThemeDB.fallback_font, insp_rect.position + Vector2(12, 42 + i * 20), _log[i].left(32),
-				HORIZONTAL_ALIGNMENT_LEFT, insp_rect.size.x - 24, 11, FrontArt.INK)
-
-## Animated row weather particles (snowflakes for Blizzard, embers for Wildfire, sparkles for Bloom/Sanctuary).
-func _draw_row_weather(rect: Rect2, hex: int) -> void:
-	var count := 18
-	for i in range(count):
-		var seed_f := float(i) * 1.6180339
-		var fx := fmod(seed_f * 7.3 + (0.04 * _t if hex == FrontCards.Hex.EMP else 0.0), 1.0)
-		match hex:
-			FrontCards.Hex.EMP:
-				# Falling icy snowflakes
-				var fy := fmod(seed_f * 3.1 + _t * (0.28 + fmod(seed_f, 0.22)), 1.0)
-				var px := rect.position.x + 12.0 + fx * (rect.size.x - 24.0) + sin(_t * 2.5 + float(i)) * 8.0
-				var py := rect.position.y + 6.0 + fy * (rect.size.y - 12.0)
-				var r := 2.0 + fmod(seed_f, 2.2)
-				draw_circle(Vector2(px, py), r, Color(0.75, 0.94, 1.0, 0.55))
-				draw_line(Vector2(px - r * 1.3, py), Vector2(px + r * 1.3, py), Color(0.88, 0.98, 1.0, 0.45), 1.0)
-			FrontCards.Hex.NAPALM:
-				# Rising flickering wildfire embers
-				var fy := 1.0 - fmod(seed_f * 2.7 + _t * (0.36 + fmod(seed_f, 0.28)), 1.0)
-				var px := rect.position.x + 12.0 + fx * (rect.size.x - 24.0) + sin(_t * 4.2 + float(i)) * 6.0
-				var py := rect.position.y + 6.0 + fy * (rect.size.y - 12.0)
-				var r := 2.0 + fmod(seed_f, 2.4)
-				var col := Color("#ff6b2b") if i % 2 == 0 else Color("#ffd166")
-				draw_circle(Vector2(px, py), r, Color(col.r, col.g, col.b, 0.65 * (0.4 + 0.6 * fy)))
-			FrontCards.Hex.HASTE:
-				# Drifting emerald sparkles
-				var fy := 1.0 - fmod(seed_f * 2.1 + _t * (0.24 + fmod(seed_f, 0.18)), 1.0)
-				var px := rect.position.x + 12.0 + fx * (rect.size.x - 24.0) + cos(_t * 2.8 + float(i)) * 10.0
-				var py := rect.position.y + 6.0 + fy * (rect.size.y - 12.0)
-				draw_circle(Vector2(px, py), 2.6, Color(0.55, 0.96, 0.65, 0.55))
-			FrontCards.Hex.FORTIFY:
-				# Rising sacred golden motes
-				var fy := 1.0 - fmod(seed_f * 2.3 + _t * (0.20 + fmod(seed_f, 0.16)), 1.0)
-				var px := rect.position.x + 12.0 + fx * (rect.size.x - 24.0)
-				var py := rect.position.y + 6.0 + fy * (rect.size.y - 12.0)
-				draw_circle(Vector2(px, py), 2.4, Color(1.0, 0.88, 0.45, 0.55))
-
-## Curved arrow from the card to where it will go: the aimed or default choice, or the
-## mouse while a card is being dragged with no target under it.
-func _draw_target_arrow() -> void:
-	if not game.can_act():
-		return
-	var idx: int = int(game.cursor) if game.aiming else _hover_hand
-	if idx < 0 or idx >= _hand_rects.size() or idx >= game.hand.size():
+## A stream of light from the card to what it will do: the aimed or default choice, or the
+## mouse while a card is dragged with no target under it.
+func _draw_arrow() -> void:
+	var idx := focus_idx()
+	if idx < 0 or idx >= _hand.size() or idx >= game.hand.size():
 		return
 	var opt: Dictionary = game.shown_option(idx)
 	if opt.is_empty():
 		return
 	var own: bool = int(opt.seat) == int(game.my_seat)
-	var col := FrontArt.BUFF_COL if own else FrontArt.DMG_COL
 	var dst := Vector2.ZERO
+	var col := Color(1.0, 2.0, 0.6) if own else Color(2.6, 0.42, 0.26)
 	if _dragging and _aim_at(_mouse) < 0:
 		dst = _mouse
-		col = FrontArt.PAPER_EDGE
+		col = Color(1.0, 0.9, 0.7)
 	elif int(opt.uid) >= 0:
 		dst = unit_pos_or_row(int(opt.uid), own, int(opt.row))
 	else:
-		var where := _option_row(idx, opt)
+		var where := option_row(idx, opt)
 		if int(where[0]) < 0:
 			return
 		own = int(where[0]) == int(game.my_seat)
-		col = FrontArt.GOLD if own else FrontArt.DMG_COL
-		dst = row_center(own, int(where[1]))
-	var start := _hand_rects[idx].get_center() + Vector2(0, -_hand_rects[idx].size.y * 0.48)
-	var mid := (start + dst) * 0.5 + Vector2(0, -48.0)
-	var pts := PackedVector2Array()
-	for step in range(17):
-		var u := float(step) / 16.0
-		pts.append(start.lerp(mid, u).lerp(mid.lerp(dst, u), u))
-	draw_polyline(pts, Color(col, 0.28), 7.0, true)
-	draw_polyline(pts, Color(col, 0.85), 2.8, true)
-	var tangent := (dst - mid).normalized()
-	if tangent.length_squared() < 0.01:
-		tangent = Vector2.UP
-	var perp := tangent.orthogonal()
-	draw_colored_polygon(PackedVector2Array([dst, dst - tangent * 13.0 + perp * 7.5, dst - tangent * 13.0 - perp * 7.5]), col)
-	draw_arc(dst, 12.0 + 2.5 * (1.0 + sin(_t * 7.5)), 0, TAU, 20, Color(col, 0.7), 2.0)
+		var arrive: Array = game.forecast(idx, opt).get("arrive", [])
+		dst = _ghosts[0].position if not arrive.is_empty() else row_center(own, int(where[1]))
+		if own:
+			col = Color(1.9, 1.35, 0.4)
+	var start := _hand[idx].pos + Vector2(0, -FrontArt.CARD_H * _hand[idx].sc * 0.5)
+	var ctl := Vector2(lerpf(start.x, dst.x, 0.25), minf(start.y, dst.y) - 30.0 + (start.y - dst.y) * 0.25)
+	var length := start.distance_to(dst)
+	var n := clampi(int(length / 21.0), 3, 34)
+	var glow := FrontArt.fx("glow")
+	for i in range(n):
+		var u := (i + fmod(_t * 2.4, 1.0)) / n
+		var p := start.lerp(ctl, u).lerp(ctl.lerp(dst, u), u)
+		var d := (ctl - start).lerp(dst - ctl, u).normalized()
+		var k := smoothstep(0.0, 0.18, u) * smoothstep(1.0, 0.90, u) * smoothstep(46.0, 72.0, p.distance_to(dst))
+		var w := lerpf(7.0, 13.0, u)
+		var side := d.orthogonal()
+		_arrow.draw_texture_rect(glow, Rect2(p - Vector2.ONE * w * 1.7, Vector2.ONE * w * 3.4), false, Color(col, 0.22 * k))
+		_arrow.draw_colored_polygon(PackedVector2Array([p + d * w * 0.75, p - d * w * 0.35 + side * w * 0.85, p - d * w * 0.02, p - d * w * 0.35 - side * w * 0.85]), Color(col, 0.95 * k))
+	if int(opt.uid) >= 0 or _dragging:
+		var r := 58.0 + 4.0 * sin(_t * 6.0)
+		for i in range(4):
+			var a := _t * 0.9 + PI * 0.5 * i
+			_arrow.draw_arc(dst, r, a, a + 0.85, 10, Color(col, 0.95), 4.0, true)
 
-func _draw_vfx() -> void:
-	# Shattering ghost-card death animations (so killed units visibly shatter!)
-	for dt: Dictionary in _deaths:
-		var prog := clampf(float(dt.t) / float(dt.dur), 0.0, 1.0)
-		var alpha := 1.0 - prog
-		var pos: Vector2 = dt.pos
-		var sc := 0.85 * (1.0 + prog * 0.25)
-		var w := FrontArt.TOKEN_W * sc
-		var h := FrontArt.TOKEN_H * sc
-		var gr := Rect2(pos - Vector2(w * 0.5, h * 0.5), Vector2(w, h))
-		var flash := Color(1.0, 0.35, 0.2, alpha * 0.72) if prog < 0.35 else Color(0.25, 0.12, 0.08, alpha * 0.55)
-		FrontArt.draw_round_rect(self, gr, flash, 7, Color(1.0, 0.82, 0.35, alpha), 2.2)
-		# Jagged shatter cracks
-		var c := gr.get_center()
-		for k in range(5):
-			var ang := float(k) * TAU / 5.0 + 0.3
-			var dir := Vector2(cos(ang), sin(ang))
-			draw_line(c, c + dir * (w * 0.45 * (0.4 + prog * 0.9)), Color(1.0, 0.95, 0.75, alpha), 2.0)
-	# Flying played cards
-	for fl: Dictionary in _flights:
-		var u := clampf(float(fl.t) / float(fl.dur), 0.0, 1.0)
-		var ease_u := 1.0 - pow(1.0 - u, 3.0)
-		var pos := (fl.from as Vector2).lerp(fl.to as Vector2, ease_u) + Vector2(0, -sin(u * PI) * 42.0)
-		FrontArt.draw_card(self, int(fl.card_id), pos, lerpf(0.85, 0.55, ease_u), true, true, false)
-	# Arcing glowing projectiles with tapered comet trails
-	for pr: Dictionary in _projectiles:
-		var u := clampf(float(pr.t) / float(pr.dur), 0.0, 1.0)
-		var src: Vector2 = pr.from
-		var dst: Vector2 = pr.to
-		var mid := (src + dst) * 0.5 + Vector2(0, -48.0)
-		var col: Color = pr.col
-		var segs := 7
-		for s_i in range(segs):
-			var su := clampf(u - float(s_i) * 0.055, 0.0, 1.0)
-			var pt := src.lerp(mid, su).lerp(mid.lerp(dst, su), su)
-			var frac := 1.0 - float(s_i) / float(segs)
-			draw_circle(pt, 9.5 * frac, Color(col.r, col.g, col.b, 0.45 * frac))
-		var head := src.lerp(mid, u).lerp(mid.lerp(dst, u), u)
-		draw_circle(head, 14.0, Color(col.r, col.g, col.b, 0.35))
-		draw_circle(head, 8.5, col)
-		draw_circle(head, 4.2, Color.WHITE)
-	for b: Dictionary in _beams:
-		var a := clampf(float(b.left) / float(b.dur), 0.0, 1.0)
-		var col: Color = b.col
-		draw_line(b.from, b.to, Color(col.r, col.g, col.b, a), 6.0 * a + 1.5)
-		draw_line(b.from, b.to, Color(1, 1, 1, a * 0.85), 2.2 * a)
-	for r: Dictionary in _rings:
-		var prog := 1.0 - clampf(float(r.left) / float(r.dur), 0.0, 1.0)
-		var col: Color = r.col
-		draw_arc(r.pos, 10.0 + prog * 44.0, 0, TAU, 24, Color(col.r, col.g, col.b, 1.0 - prog), 3.4 * (1.0 - prog))
-	for pt: Dictionary in _particles:
-		var a := clampf(float(pt.left) / float(pt.dur), 0.0, 1.0)
-		var col: Color = pt.col
-		draw_circle(pt.pos, float(pt.r) * a, Color(col.r, col.g, col.b, a))
-	for p: Dictionary in _popups:
-		var a := clampf(float(p.left) / 0.4, 0.0, 1.0)
-		var pos: Vector2 = p.pos
-		var txt := str(p.text)
-		var col: Color = p.col
-		# Dark outline pill behind popup so damage/buff numbers pop clearly
-		var pw := maxf(54.0, float(txt.length()) * 11.5 + 16.0)
-		var pr := Rect2(pos.x - pw * 0.5, pos.y - 20.0, pw, 26.0)
-		FrontArt.draw_round_rect(self, pr, Color(0.08, 0.04, 0.02, 0.84 * a), 7, Color(col.r, col.g, col.b, 0.9 * a), 1.6)
-		draw_string(UiTheme.bold_font(), Vector2(pr.position.x, pr.position.y + 19.0), txt,
-			HORIZONTAL_ALIGNMENT_CENTER, pr.size.x, 16, Color(col.r, col.g, col.b, a))
+# --- Hand and cards in the air ------------------------------------------------------------
 
-## Shows the rival's played card + crisp outcome pill cleanly on the upper right!
-func _draw_rival_reveal(s: Vector2) -> void:
-	if _reveal.is_empty() or game.phase != FrontServer.Phase.PLAY:
+func deck_spot() -> Vector2:
+	return Vector2(size.x - 62.0, size.y - 66.0)
+
+func _new_card(id: int, at: Vector2) -> HandCard:
+	var c := HandCard.new()
+	c.id = id
+	c.quad = FrontQuad.new(Vector2(FrontArt.CARD_W, FrontArt.CARD_H))
+	c.quad.set_card(id, false)
+	c.pos = at
+	_cards.add_child(c.quad)
+	return c
+
+## Matches the cards on screen to the hand; new ones are dealt from the deck.
+func _sync_hand() -> void:
+	var want: Array = game.hand
+	var same := want.size() == _hand.size()
+	for i in range(_hand.size()):
+		same = same and _hand[i].id == int(want[i])
+	if same:
 		return
-	var a := clampf(float(_reveal.left) / 0.3, 0.0, 1.0)
-	var pos := Vector2(s.x - 102.0, 144.0)
-	var hdr := Rect2(pos.x - 64, pos.y - 84, 128, 19)
-	FrontArt.draw_round_rect(self, hdr, Color(0.14, 0.08, 0.04, 0.94 * a), 6, FrontArt.GOLD * Color(1, 1, 1, a), 1.5)
-	draw_string(UiTheme.bold_font(), hdr.position + Vector2(0, 14), str(_reveal.who).to_upper() + " PLAYED",
-		HORIZONTAL_ALIGNMENT_CENTER, hdr.size.x, 10.0, FrontArt.GOLD * Color(1, 1, 1, a))
-	FrontArt.draw_card(self, int(_reveal.card_id), pos, 0.68, true, true, false)
-	var res_txt := str(_reveal.get("result", ""))
-	if res_txt != "":
-		var pill := Rect2(pos.x - 74, pos.y + 66, 148, 22)
-		FrontArt.draw_round_rect(self, pill, Color(0.12, 0.06, 0.03, 0.95 * a), 6, FrontArt.GOLD * Color(1, 1, 1, a), 1.5)
-		draw_string(UiTheme.bold_font(), pill.position + Vector2(4, 15), res_txt.left(24),
-			HORIZONTAL_ALIGNMENT_CENTER, pill.size.x - 8, 10.0, FrontArt.PAPER * Color(1, 1, 1, a))
+	var pool := _hand.duplicate()
+	var next: Array[HandCard] = []
+	var fresh := 0
+	for id in want:
+		var got: HandCard = null
+		for c: HandCard in pool:
+			if c.id == int(id):
+				got = c
+				break
+		if got != null:
+			pool.erase(got)
+		else:
+			got = _new_card(int(id), deck_spot())
+			got.flip = PI
+			got.sc = 0.45
+			got.wait = fresh * 0.09
+			fresh += 1
+		next.append(got)
+	for c: HandCard in pool:
+		_flights.append({"card": c, "from": c.pos, "to": deck_spot(), "t": 0.0, "dur": 0.3, "solid": true, "mine": true, "burn": -1.0, "back": true})
+	_hand = next
+	if fresh > 0:
+		Audio.flat("front_play", -10.0, 0.05, 1.25)
 
-func _draw_round_announce(s: Vector2) -> void:
-	var a := clampf(_round_ann_left / 0.35, 0.0, 1.0)
-	var box := Rect2(s.x * 0.5 - 250, s.y * 0.36 - 44, 500, 88)
-	FrontArt.draw_round_rect(self, box, Color(0.05, 0.08, 0.15, 0.94 * a), 12, FrontArt.GOLD * Color(1, 1, 1, a), 2.4)
-	draw_string(UiTheme.display_font(), box.position + Vector2(0, 38), _round_ann,
-		HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 26, FrontArt.GOLD * Color(1, 1, 1, a))
-	draw_string(UiTheme.bold_font(), box.position + Vector2(0, 68), _round_sub,
-		HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 14, Color.WHITE * Color(1, 1, 1, a))
+func _step_hand(delta: float) -> void:
+	if not FrontFaces.ready() and DisplayServer.get_name() != "headless":
+		return
+	_sync_hand()
+	_hand_rects.clear()
+	var n := _hand.size()
+	var act: bool = game.can_act()
+	var room := size.x - 2.0 * 176.0
+	var cw := FrontArt.CARD_W * HAND_SC
+	var pitch := minf(cw + 8.0, (room - cw) / maxf(1.0, n - 1))
+	var show: bool = game.phase != FrontServer.Phase.WARMUP
+	for i in range(n):
+		var c := _hand[i]
+		var off := i - (n - 1) * 0.5
+		var rest := Vector2(size.x * 0.5 + off * pitch, size.y - 85.0 + absf(off) * absf(off) * 0.5)
+		_hand_rects.append(Rect2(rest - Vector2(minf(pitch, cw) if i < n - 1 else cw, FrontArt.CARD_H * HAND_SC) * 0.5 - Vector2((cw - pitch) * 0.5 if i < n - 1 and pitch < cw else 0.0, 0), Vector2(minf(pitch, cw) if i < n - 1 else cw, FrontArt.CARD_H * HAND_SC)))
+		if c.wait > 0.0:
+			c.wait -= delta
+			c.quad.alpha = 0.0
+			continue
+		var picked: bool = i == (int(game.cursor) if game.aiming else _hover_hand)
+		var keyed: bool = _hover_hand < 0 and i == int(game.cursor) and act
+		var to := rest
+		var sc := HAND_SC
+		var turn := off * 0.022
+		if picked:
+			# Stays off the lanes, where its outcome is being shown.
+			sc = 0.92 if game.aiming else 1.02
+			to = Vector2(rest.x, size.y - HAND_H + 5.0 + FrontArt.CARD_H * sc * 0.5) if game.aiming else Vector2(rest.x, size.y - FrontArt.CARD_H * sc * 0.5 - 2.0)
+			turn = 0.0
+		elif keyed:
+			to.y -= 12.0
+		elif not act:
+			to.y += 16.0
+		if _dragging and i == int(game.cursor):
+			to = Vector2(lerpf(to.x, _mouse.x, 0.25), minf(to.y, lerpf(to.y, _mouse.y, 0.12)))
+		var k := 1.0 - exp(-delta * (17.0 if picked else 11.0))
+		var was := c.pos
+		c.pos = c.pos.lerp(to, k)
+		c.sc = lerpf(c.sc, sc, k)
+		c.turn = lerpf(c.turn, turn, k)
+		c.flip = lerpf(c.flip, 0.0, 1.0 - exp(-delta * 7.5))
+		var q := c.quad
+		q.position = c.pos
+		q.scale = Vector2.ONE * c.sc
+		q.rotation = c.turn
+		q.alpha = 1.0 if show else 0.0
+		q.z_index = 5 if picked else 0
+		var tilt := Vector2(sin(_t * 0.8 + i) * 0.02, c.flip + cos(_t * 0.7 + i) * 0.025 + clampf((c.pos.x - was.x) / maxf(delta, 0.001) * 0.0004, -0.4, 0.4))
+		if picked and i == _hover_hand:
+			var d := (_mouse - c.pos) / Vector2(FrontArt.CARD_W, FrontArt.CARD_H) / c.sc
+			tilt += Vector2(-d.y, d.x) * 0.42
+		q.rot = tilt
+		q.lift = 26.0 if picked else 7.0
+		q.put("shade", lerpf(1.0, 0.62, float(not act)))
+		q.put("glow", Color(1.6, 1.15, 0.4, 0.85) if picked and act else (Color(1.5, 1.1, 0.45, 0.42 + 0.12 * sin(_t * 3.0 + i * 0.5)) if act else Color(0, 0, 0, 0)))
 
-func _round_title(rows: Array) -> String:
-	var rd := int(game.state.get("round", 1))
-	if rows.size() > 2:
-		return "ROUND %d: YOU CAME %s" % [rd, _ordinal(game.round_place()).to_upper()]
-	var mine := int(game.seat_state(game.my_seat).get("power", 0))
-	var theirs := int(game.seat_state(game.target_seat).get("power", 0))
-	var word := "WON" if mine > theirs else ("LOST" if mine < theirs else "TIED")
-	return "YOU %s ROUND %d · %d TO %d" % [word, rd, mine, theirs]
+## My card leaves the hand at once and waits over the table for the host's answer.
+func hold_card(idx: int) -> void:
+	if idx < 0 or idx >= _hand.size():
+		return
+	if _held != null:
+		_held.quad.queue_free()
+	_held = _hand[idx]
+	_hand.remove_at(idx)
 
-func _draw_round_end(s: Vector2) -> void:
-	var rows: Array = game.results
-	var is_final := bool(game.state.get("match_over", false))
-	var h := 154.0 + float(rows.size()) * 34.0
-	var box := Rect2(s.x * 0.5 - 280, s.y * 0.5 - h * 0.5 - 22, 560, h)
-	FrontArt.draw_round_rect(self, box, FrontArt.WOOD_DARK, 14, FrontArt.GOLD, 2.5)
-	var ptex := FrontArt.tex_parchment()
-	if ptex != null:
-		draw_texture_rect(ptex, box.grow(-6.0), false)
+## Carries a card to `to`, landing in `sec`. A rival's is held up first, to be read.
+func fly(id: int, is_mine: bool, to: Vector2, sec: float, solid: bool) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var c: HandCard
+	if is_mine and _held != null and _held.id == id:
+		c = _held
+		_held = null
 	else:
-		FrontArt.draw_round_rect(self, box.grow(-6.0), FrontArt.PAPER, 10, FrontArt.PAPER_EDGE, 1.5)
-	var heavy := UiTheme.display_font()
-	var font := UiTheme.bold_font()
-	draw_string(heavy, box.position + Vector2(0, 48), _round_title(rows),
-		HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 22, FrontArt.INK)
-	var ry := box.position.y + 78.0
-	for row: Dictionary in rows:
-		var fcol := FrontCards.faction_dark(int(row.faction))
-		var is_me: bool = int(row.seat) == int(game.my_seat)
-		if is_me:
-			FrontArt.draw_round_rect(self, Rect2(box.position.x + 18, ry - 20, box.size.x - 36, 28), Color(0.95, 0.76, 0.31, 0.25), 6)
-		var lbl_name := "YOU" if is_me else str(row.name)
-		draw_string(font, Vector2(box.position.x + 48, ry), "#%d  %s" % [int(row.place), lbl_name],
-			HORIZONTAL_ALIGNMENT_LEFT, 210, 15, FrontArt.INK)
-		draw_string(font, Vector2(box.position.x + 240, ry), FrontCards.faction_name(int(row.faction)),
-			HORIZONTAL_ALIGNMENT_LEFT, 96, 12.5, fcol)
-		var rp: Array = row.get("round_powers", [])
-		var last_p := int(rp[rp.size() - 1]) if not rp.is_empty() else 0
-		draw_string(font, Vector2(box.position.x + 338, ry), ("Power %d · %d pts" if rows.size() > 2 else "Power %d · ★%d") % [last_p, int(row.points) if rows.size() > 2 else int(row.crowns)],
-			HORIZONTAL_ALIGNMENT_RIGHT, 174, 13.5, FrontArt.INK)
-		ry += 34.0
-	_confirm_rect = Rect2(box.position.x + box.size.x * 0.5 - 140, box.position.y + box.size.y - 52, 280, 38)
-	FrontArt.draw_round_rect(self, _confirm_rect, FrontArt.WOOD, 8, FrontArt.GOLD, 2.0)
-	var no_t := bool(game.state.get("no_timer", false))
-	var btn_lbl := ("FINAL RESULTS [SPACE]" if is_final else "NEXT ROUND [SPACE]") if no_t else (("FINAL RESULTS (%.0fs) [SPACE]" if is_final else "NEXT ROUND (%.0fs) [SPACE]") % maxf(0.0, game.phase_left))
-	draw_string(font, _confirm_rect.position + Vector2(0, 24), btn_lbl,
-		HORIZONTAL_ALIGNMENT_CENTER, _confirm_rect.size.x, 13.5, FrontArt.PAPER)
+		c = _new_card(id, Vector2(size.x * 0.5, size.y - 60.0) if is_mine else hud.rival_hand())
+		c.sc = HAND_SC if is_mine else 0.3
+	_flights.append({"card": c, "from": c.pos, "sc": c.sc, "to": to, "t": 0.0, "dur": maxf(sec, 0.05), "solid": solid, "mine": is_mine, "burn": -1.0, "back": false})
 
-func _match_title(rows: Array) -> String:
-	for row: Dictionary in rows:
-		if int(row.seat) == int(game.my_seat):
-			if int(row.place) == 1:
-				return "VICTORY!"
-			return "DEFEAT" if rows.size() == 2 else "YOU CAME %s" % _ordinal(int(row.place)).to_upper()
-	return "MATCH COMPLETE"
+func _step_flights(delta: float) -> void:
+	if _held != null:
+		_held.pos = _held.pos.lerp(Vector2(_held.pos.x, size.y - 250.0), minf(1.0, delta * 9.0))
+		_held.quad.position = _held.pos
+		_held.quad.put("shade", 1.0)
+		_held.quad.lift = 40.0
+		if not game.is_playing_back() and game.can_act():
+			_held.quad.queue_free()  # refused: the hand has it again
+			_held = null
+	for i in range(_flights.size() - 1, -1, -1):
+		var f: Dictionary = _flights[i]
+		var c: HandCard = f.card
+		var q := c.quad
+		q.alpha = 1.0
+		q.z_index = 8
+		if float(f.burn) >= 0.0:
+			f.burn = float(f.burn) + delta * 2.6
+			q.put("dissolve", clampf(float(f.burn), 0.0, 1.0))
+			q.scale = Vector2.ONE * c.sc * (1.0 + 0.16 * float(f.burn))
+			if float(f.burn) >= 1.0:
+				q.queue_free()
+				_flights.remove_at(i)
+			continue
+		f.t = float(f.t) + delta
+		var u := clampf(float(f.t) / float(f.dur), 0.0, 1.0)
+		var from: Vector2 = f.from
+		var to: Vector2 = f.to
+		q.put("shade", 1.0)
+		if bool(f.back):
+			q.position = from.lerp(to, u * u)
+			q.scale = Vector2.ONE * lerpf(HAND_SC, 0.4, u)
+			q.rot = Vector2(0, PI * u)
+			if u >= 1.0:
+				q.queue_free()
+				_flights.remove_at(i)
+			continue
+		var end_sc := token_fit(true, 0) * 0.72 if bool(f.solid) else 0.62
+		if bool(f.mine):
+			# Lifts, then dives.
+			var dive := pow(u, 2.6)
+			q.position = from.lerp(to, dive) + Vector2(0, -70.0 * sin(u * PI))
+			c.sc = lerpf(float(f.sc), end_sc, dive) + 0.18 * sin(u * PI)
+			q.rot = Vector2(-0.55 * sin(u * PI), 0.0)
+			q.rotation = lerpf(c.turn, 0.0, u)
+			q.lift = 10.0 + 70.0 * sin(u * PI)
+		else:
+			var show_at := Vector2(row_center(true, 0).x, size.y * 0.40)
+			var rise := clampf(float(f.t) / 0.34, 0.0, 1.0)
+			rise = 1.0 - pow(1.0 - rise, 3.0)
+			var dive := pow(clampf((float(f.t) - (float(f.dur) - 0.26)) / 0.26, 0.0, 1.0), 2.4)
+			q.position = from.lerp(show_at, rise).lerp(to, dive)
+			c.sc = lerpf(lerpf(0.3, 1.42, rise), end_sc, dive)
+			q.rot = Vector2(0.06 * sin(_t * 2.0) - 0.5 * sin(dive * PI), PI * (1.0 - rise) + 0.10 * sin(_t * 1.7))
+			q.lift = lerpf(90.0, 8.0, dive)
+			q.put("glow", Color(1.5, 0.45, 0.3, 0.55 * rise))
+		q.scale = Vector2.ONE * c.sc
+		c.pos = q.position
 
-func _draw_results(s: Vector2) -> void:
-	var rows: Array = game.results
-	var h := 174.0 + float(rows.size()) * 36.0
-	var box := Rect2(s.x * 0.5 - 300, s.y * 0.5 - h * 0.5 - 18, 600, h)
-	FrontArt.draw_round_rect(self, box, FrontArt.WOOD_DARK, 14, FrontArt.GOLD, 3.0)
-	var ptex := FrontArt.tex_parchment()
-	if ptex != null:
-		draw_texture_rect(ptex, box.grow(-6.0), false)
-	else:
-		FrontArt.draw_round_rect(self, box.grow(-6.0), FrontArt.PAPER, 10, FrontArt.PAPER_EDGE, 1.5)
-	var heavy := UiTheme.display_font()
-	var font := UiTheme.bold_font()
-	var won: bool = not rows.is_empty() and int(rows[0].seat) == int(game.my_seat)
-	draw_string(heavy, box.position + Vector2(0, 46), _match_title(rows),
-		HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 30, FrontArt.BUFF_COL if won else FrontArt.INK)
-	var ry := box.position.y + 86.0
-	for row: Dictionary in rows:
-		var fcol := FrontCards.faction_dark(int(row.faction))
-		var is_me: bool = int(row.seat) == int(game.my_seat)
-		if is_me:
-			FrontArt.draw_round_rect(self, Rect2(box.position.x + 18, ry - 20, box.size.x - 36, 30), Color(0.95, 0.76, 0.31, 0.28), 6)
-		var lbl_name := "YOU" if is_me else str(row.name)
-		draw_string(font, Vector2(box.position.x + 48, ry), "#%d  %s" % [int(row.place), lbl_name],
-			HORIZONTAL_ALIGNMENT_LEFT, 210, 15.5, FrontArt.GOLD_DARK if int(row.place) == 1 else FrontArt.INK)
-		draw_string(font, Vector2(box.position.x + 240, ry), FrontCards.faction_name(int(row.faction)),
-			HORIZONTAL_ALIGNMENT_LEFT, 96, 12.5, fcol)
-		draw_string(font, Vector2(box.position.x + 338, ry), ("%d pts · rounds %s" if rows.size() > 2 else "★%d · rounds %s") % [int(row.points) if rows.size() > 2 else int(row.crowns), " / ".join((row.round_powers as Array).map(func(p: int) -> String: return str(p)))],
-			HORIZONTAL_ALIGNMENT_RIGHT, 214, 13.5, FrontArt.INK_SOFT)
-		ry += 36.0
-	_confirm_rect = Rect2(box.position.x + box.size.x * 0.5 - 135, box.position.y + box.size.y - 54, 270, 40)
-	FrontArt.draw_round_rect(self, _confirm_rect, FrontArt.WOOD, 8, FrontArt.GOLD, 2.2)
-	var no_t := bool(game.state.get("no_timer", false))
-	var rem_lbl := "PLAY AGAIN [SPACE]" if no_t else ("REMATCH (%.0fs) [SPACE]" % maxf(0.0, game.phase_left))
-	draw_string(font, _confirm_rect.position + Vector2(0, 26), rem_lbl,
-		HORIZONTAL_ALIGNMENT_CENTER, _confirm_rect.size.x, 14, FrontArt.PAPER)
+## The flying card arrives: a unit becomes its token, a spell burns up.
+func land() -> void:
+	for f: Dictionary in _flights:
+		if bool(f.back) or float(f.burn) >= 0.0:
+			continue
+		var c: HandCard = f.card
+		if bool(f.solid):
+			f.back = true
+			f.t = f.dur
+			c.quad.visible = false
+		else:
+			f.burn = 0.0
+			var tint: Color = FrontSpells.TINTS[spells.faction_look(c.id)]
+			c.quad.put("burn", tint * 1.3)
+			fx.glow(f.to, tint, 320, 0.4)
+			fx.sparks(f.to, tint, 24, 420)
+			fx.motes(f.to, tint, 18, 60, 80)
+			fx.light(f.to, tint, 420, 1.4, 0.8)
+			fx.shock(f.to, 0.5)
+	_reserve = []
+
+func show_round_announce(title: String, sub: String) -> void:
+	hud.announce(title, sub)
+

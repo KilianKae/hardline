@@ -135,6 +135,10 @@ var last_depth_log := ""
 ## Optional test hook for verifying trigger-loop depth capping: Array of Callables(seat_idx, card_id, sim, queue)
 var on_draw_hooks: Array[Callable] = []
 
+## Why the next effect happens and which unit causes it, stamped on the events so the
+## table can show it: card, bloom, wildfire, turret, grow, druid, explode, decoy, acorn.
+var _why := "card"
+var _src := -1
 var _next_iid := 1
 var _initial_card_count := 0
 var _next_token_iid := 100000
@@ -550,6 +554,8 @@ func _exec_op(op_d: Dictionary, ctx: Dictionary, queue: Array, events: Array) ->
 	var t_seat := int(ctx.t_seat)
 	var t_uid := int(ctx.t_uid)
 	var row := int(ctx.row)
+	_why = "card"
+	_src = (ctx.deployed_unit as Unit).uid if ctx.deployed_unit != null else -1
 
 	match int(op_d.op):
 		FrontCards.Op.DEPLOY:
@@ -557,9 +563,7 @@ func _exec_op(op_d: Dictionary, ctx: Dictionary, queue: Array, events: Array) ->
 			var had_front: bool = not (s.rows[FrontCards.Row.FRONT] as Array).is_empty()
 			s.limbo_insts.erase(inst)
 			var u := _spawn_unit(s, r, inst, int(def.power),
-				bool(op_d.get("shield", false)), bool(op_d.get("carryover", false)), events)
-			if bool(op_d.get("ward", false)):
-				u.ward = true
+				bool(op_d.get("shield", false)), bool(op_d.get("carryover", false)), events, bool(op_d.get("ward", false)))
 			ctx.deployed_unit = u
 			var fb := int(op_d.get("if_front_ally_buff", 0))
 			if fb > 0 and had_front:
@@ -717,7 +721,7 @@ func _exec_op(op_d: Dictionary, ctx: Dictionary, queue: Array, events: Array) ->
 
 # --- Helpers & Triggers ------------------------------------------------------------------
 
-func _spawn_unit(s: Seat, row: int, inst: CardInst, power: int, shield: bool, carry: bool, events: Array) -> Unit:
+func _spawn_unit(s: Seat, row: int, inst: CardInst, power: int, shield: bool, carry: bool, events: Array, ward := false) -> Unit:
 	var u := Unit.new()
 	u.uid = _next_uid
 	_next_uid += 1
@@ -729,17 +733,22 @@ func _spawn_unit(s: Seat, row: int, inst: CardInst, power: int, shield: bool, ca
 	u.power = power
 	u.shield = shield
 	u.carryover = carry
+	u.ward = ward
 	s.rows[row].append(u)
-	events.append({"ev": Ev.SUMMON, "seat": s.idx, "row": row, "card_id": inst.card_id, "uid": u.uid, "power": power})
+	events.append({"ev": Ev.SUMMON, "seat": s.idx, "row": row, "card_id": inst.card_id, "uid": u.uid, "power": power,
+		"shield": shield, "carry": carry, "ward": ward})
 	if s.hexes[row] == FrontCards.Hex.HASTE:
+		var why := _why
+		_why = "bloom"
 		_buff_unit(s, u, 1, events)
+		_why = why
 	return u
 
 func _buff_unit(s: Seat, u: Unit, amount: int, events: Array) -> void:
 	if amount <= 0:
 		return
 	u.power += amount
-	events.append({"ev": Ev.BUFF, "seat": s.idx, "uid": u.uid, "amount": amount})
+	events.append({"ev": Ev.BUFF, "seat": s.idx, "uid": u.uid, "amount": amount, "why": _why, "src": _src})
 
 func _apply_hex(seat_idx: int, row: int, hex: int, by_seat: int, events: Array) -> void:
 	if seat_idx < 0 or seat_idx >= seat_count:
@@ -753,7 +762,7 @@ func _consume_jammer(seat_idx: int, row: int, by_seat: int, cid: int, events: Ar
 	for u: Unit in seats[seat_idx].rows[clampi(row, 0, 1)]:
 		if u.ward:
 			u.ward = false
-			events.append({"ev": Ev.CANCEL, "seat": seat_idx, "by_seat": by_seat, "card_id": cid})
+			events.append({"ev": Ev.CANCEL, "seat": seat_idx, "by_seat": by_seat, "card_id": cid, "uid": u.uid})
 			return true
 	return false
 
@@ -763,11 +772,13 @@ func _strike_unit(by_seat: int, target_seat: int, u: Unit, amount: int, queue: A
 	var dmg := amount + (2 if u.marked else 0)
 	if u.shield:
 		u.shield = false
-		events.append({"ev": Ev.DAMAGE, "seat": target_seat, "uid": u.uid, "amount": 0, "by_seat": by_seat, "blocked": true})
+		events.append({"ev": Ev.DAMAGE, "seat": target_seat, "uid": u.uid, "amount": 0, "by_seat": by_seat, "blocked": true,
+			"why": _why, "src": _src})
 		return false
 	dmg = mini(dmg, u.power)
 	u.power -= dmg
-	events.append({"ev": Ev.DAMAGE, "seat": target_seat, "uid": u.uid, "amount": dmg, "by_seat": by_seat, "blocked": false})
+	events.append({"ev": Ev.DAMAGE, "seat": target_seat, "uid": u.uid, "amount": dmg, "by_seat": by_seat, "blocked": false,
+		"why": _why, "src": _src, "marked": u.marked})
 	if u.power <= 0:
 		_destroy_unit(target_seat, u, by_seat, queue, events)
 		return true
@@ -779,7 +790,8 @@ func _destroy_unit(seat_idx: int, u: Unit, by_seat: int, queue: Array, events: A
 		return
 	s.rows[u.row].erase(u)
 	_retire_unit_inst(u)
-	events.append({"ev": Ev.DESTROY, "seat": seat_idx, "uid": u.uid, "card_id": u.card_id, "by_seat": by_seat})
+	events.append({"ev": Ev.DESTROY, "seat": seat_idx, "uid": u.uid, "card_id": u.card_id, "by_seat": by_seat,
+		"why": _why, "src": _src})
 	_trigger_last_wish(s, u, queue, events)
 
 func _bounce_unit(seat_idx: int, u: Unit, events: Array) -> void:
@@ -796,6 +808,10 @@ func _bounce_unit(seat_idx: int, u: Unit, events: Array) -> void:
 		events.append({"ev": Ev.BOUNCE, "seat": home.idx, "uid": u.uid, "card_id": u.card_id})
 
 func _trigger_last_wish(s: Seat, u: Unit, queue: Array, events: Array) -> void:
+	var why := _why
+	var src := _src
+	_why = {FrontCards.C_BARREL: "explode", FrontCards.C_HOLO_DECOY: "decoy", FrontCards.C_SUPPLY_CRATE: "acorn"}.get(u.card_id, _why)
+	_src = u.uid
 	match u.card_id:
 		FrontCards.C_BARREL:
 			var rival := round_leader(s.idx)
@@ -806,7 +822,7 @@ func _trigger_last_wish(s: Seat, u: Unit, queue: Array, events: Array) -> void:
 		FrontCards.C_HOLO_DECOY:
 			var drawn := _draw_cards(s, 1, events, queue)
 			if drawn > 0:
-				events.append({"ev": Ev.DRAW, "seat": s.idx, "count": drawn})
+				events.append({"ev": Ev.DRAW, "seat": s.idx, "count": drawn, "why": _why, "src": _src})
 		FrontCards.C_SUPPLY_CRATE:
 			var allies: Array = []
 			for r in range(2):
@@ -816,6 +832,8 @@ func _trigger_last_wish(s: Seat, u: Unit, queue: Array, events: Array) -> void:
 				var pick := _rng.randi_range(0, allies.size() - 1)
 				_buff_unit(s, allies[pick], 2, events)
 				allies.remove_at(pick)
+	_why = why
+	_src = src
 
 func _end_of_turn_triggers(s: Seat, events: Array) -> void:
 	var q: Array = []
@@ -823,6 +841,8 @@ func _end_of_turn_triggers(s: Seat, events: Array) -> void:
 		if s.hexes[r] == FrontCards.Hex.NAPALM:
 			var hi := _pick_unit(s.idx, -1, r, true)
 			if hi != null:
+				_why = "wildfire"
+				_src = -1
 				_strike_unit(-1, s.idx, hi, 1, q, events)
 	var all_u: Array = []
 	for r in range(2):
@@ -832,6 +852,8 @@ func _end_of_turn_triggers(s: Seat, events: Array) -> void:
 	for u: Unit in all_u:
 		if not (u in s.rows[u.row]):
 			continue
+		_src = u.uid
+		_why = {FrontCards.C_FLAK_TURRET: "turret", FrontCards.C_BURST_TROOPER: "grow", FrontCards.C_HILL_COMMANDER: "druid"}.get(u.card_id, "card")
 		match u.card_id:
 			FrontCards.C_FLAK_TURRET:
 				var rival := round_leader(s.idx)
