@@ -139,7 +139,27 @@ const C_AEGIS_CORE := 38
 
 const C_TROOPER_TOKEN := 90
 
+## A Conquest upgrade is a card of its own: the same id plus UP, one step stronger.
+const UP := 100
+const UP_POWER := 2
+## What else changes on upgraded cards that leave no unit: [op field, value, new text].
+const UP_SPELLS := {
+	C_FRAG: ["dmg", 4, "Deal 4 to up to 3 enemies in one row."],
+	C_OVERCHARGE: ["cap", 12, "Double an ally's Power (max +12)."],
+	C_TELEPORTER: ["dmg", 6, "Deal 6 to an enemy."],
+	C_BLACKOUT: ["dmg", 3, "Clear Weather against you. Deal 3 to 3 in a row."],
+	C_DROP_POD: ["power", 4, "Summons three 4-Power Sprouts!"],
+	C_FORTIFY: ["count", 4, "Shield 4 allies in a row (+1 while Shielded)."],
+}
+
 static var _defs: Dictionary = {}
+
+## The card an upgraded one came from; any other card is its own.
+static func base(id: int) -> int:
+	return id - UP if id >= UP else id
+
+static func can_upgrade(id: int) -> bool:
+	return get_card(id + UP).size() > 0
 
 static func _ensure() -> void:
 	if not _defs.is_empty():
@@ -318,6 +338,22 @@ static func _ensure() -> void:
 	]
 	for d: Dictionary in list:
 		_defs[int(d.id)] = d
+		if int(d.id) == C_TROOPER_TOKEN or (int(d.kind) != Kind.UNIT and not UP_SPELLS.has(int(d.id))):
+			continue
+		var u: Dictionary = d.duplicate(true)
+		u.id = int(d.id) + UP
+		u.name = str(d.name) + "+"
+		if int(d.kind) == Kind.UNIT:
+			# Spies stand on the rival's side: there, weaker is better.
+			u.power = int(d.power) + (-UP_POWER if int(d.target) == Tgt.RIVAL_SEAT else UP_POWER)
+			u.desc = str(d.desc).replace("(4)", "(2)")
+		else:
+			var change: Array = UP_SPELLS[int(d.id)]
+			u.desc = change[2]
+			for op: Dictionary in u.ops:
+				if op.has(change[0]):
+					op[change[0]] = change[1]
+		_defs[int(u.id)] = u
 
 static func _c(id: int, faction: int, title: String, cost: int, kind: int, row: int,
 		power: int, tgt: int, ace: bool, keywords: Array, desc: String, icon: String, ops: Array) -> Dictionary:

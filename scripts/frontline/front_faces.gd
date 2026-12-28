@@ -49,6 +49,25 @@ static func bake(host: Node) -> void:
 		gems[cols[i].to_html()] = g[i]
 	_busy = false
 
+## Also paints cards that are not in the standard set (upgrades), when they are needed.
+static func need(host: Node, ids: Array) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	while not ready() or _busy:
+		await host.get_tree().process_frame
+		if not is_instance_valid(host) or not host.is_inside_tree():
+			return
+	var missing: Array[int] = []
+	for id: int in ids:
+		if not cards.has(id) and not missing.has(id):
+			missing.append(id)
+	if missing.is_empty():
+		return
+	_busy = true
+	cards.merge(await _sheet(host, missing, Vector2(FrontArt.CARD_W, FrontArt.CARD_H), 0, 9))
+	tokens.merge(await _sheet(host, missing, TOKEN, 1, 10))
+	_busy = false
+
 static func _sheet(host: Node, ids: Array, size: Vector2, kind: int, per_row: int, cols: Array[Color] = []) -> Dictionary:
 	var cell := Vector2i(size * SCALE)
 	var vp := SubViewport.new()

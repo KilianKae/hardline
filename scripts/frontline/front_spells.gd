@@ -33,7 +33,7 @@ func faction_look(id: int) -> String:
 func look_of(ev: Dictionary) -> String:
 	match str(ev.get("why", "card")):
 		"wildfire", "turret", "explode": return "fire"
-	return LOOKS.get(card, faction_look(card))
+	return LOOKS.get(FrontCards.base(card), faction_look(card))
 
 func unit(uid: int) -> FrontUnit:
 	return view.units.get(uid)
@@ -100,7 +100,7 @@ func perform(ev: Dictionary, lead: float) -> void:
 					if u != null and src != uid:
 						u.lit_up(TINTS[faction_look(u.cid)])
 						fx.bolt("life" if faction_look(u.cid) == "life" else "holy", u.home, to, lead, 0.5, -60.0)
-					elif card == FrontCards.C_OVERCHARGE:
+					elif FrontCards.base(card) == FrontCards.C_OVERCHARGE:
 						FrontSound.play("surge")
 						_pillar(to, FrontFx.FIRE, 1.2)
 					else:
@@ -164,7 +164,7 @@ func impact(ev: Dictionary) -> void:
 			var u := unit(uid)
 			if u != null:
 				u.changed(GREEN)
-				u.lit_up(FrontFx.FIRE if card == FrontCards.C_OVERCHARGE else FrontFx.LIFE)
+				u.lit_up(FrontFx.FIRE if FrontCards.base(card) == FrontCards.C_OVERCHARGE else FrontFx.LIFE)
 			fx.ring(at + Vector2(0, 34), FrontFx.LIFE, 190, 0.5, true)
 			fx.motes(at, FrontFx.LIFE, 8 + n * 2)
 			fx.light(at, FrontFx.LIFE, 190, 0.7, 0.45)
@@ -176,7 +176,7 @@ func impact(ev: Dictionary) -> void:
 				"druid": tell("Archdruid lifts %s Front row: +%d each" % [own_word(seat), n], "up", GREEN)
 				"acorn": tell("Acorn Cache feeds %s: +%d" % [named(uid), n], "up", GREEN)
 				_: tell("%s gains +%d" % [named(uid), n], "up", GREEN)
-			if card != FrontCards.C_OVERCHARGE or str(ev.why) != "card":
+			if FrontCards.base(card) != FrontCards.C_OVERCHARGE or str(ev.why) != "card":
 				FrontSound.lift()
 		FrontSim.Ev.SHIELD:
 			var at := spot(uid, is_mine)
@@ -315,7 +315,7 @@ func _kill(ev: Dictionary, is_mine: bool, uid: int) -> void:
 	var look := look_of(ev)
 	var tint: Color = TINTS[look]
 	var nm := named(uid)
-	if card == FrontCards.C_BOUNTY and str(ev.why) == "card":
+	if FrontCards.base(card) == FrontCards.C_BOUNTY and str(ev.why) == "card":
 		_pillar(at, FrontFx.HOLY, 1.6)
 		FrontSound.play("smite")
 		_score(at, is_mine, -3)
@@ -351,9 +351,9 @@ func _arrive(ev: Dictionary, is_mine: bool) -> void:
 	fx.light(at, tint, 260 * heavy, 1.1, 0.6)
 	if int(ev.card_id) == FrontCards.C_TROOPER_TOKEN or int(d.faction) == 2:
 		fx.scraps("leaf", at, Color(0.45, 0.85, 0.32), 12, 200, 13)
-	elif int(ev.card_id) in [FrontCards.C_RECON_DRONE, FrontCards.C_GHOST_OP]:
+	elif FrontCards.base(int(ev.card_id)) in [FrontCards.C_RECON_DRONE, FrontCards.C_GHOST_OP]:
 		fx.scraps("feather", at, Color(0.13, 0.16, 0.27), 14, 230, 13)
-	if card == FrontCards.C_REPAIR_BAY:
+	if FrontCards.base(card) == FrontCards.C_REPAIR_BAY:
 		_pillar(at, FrontFx.HOLY, 1.3)
 		FrontSound.play("revive")
 		tell("Resurrect: %s returns to the Front" % str(d.name), "ankh", FrontArt.GOLD_BRIGHT)

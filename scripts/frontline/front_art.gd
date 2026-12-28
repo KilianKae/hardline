@@ -59,7 +59,7 @@ static func tex_parchment() -> Texture2D:
 static func tex_card(card_id: int) -> Texture2D:
 	if _tex_cards.has(card_id):
 		return _tex_cards[card_id] as Texture2D
-	var path := "res://assets/frontline/cards/card_%d.png" % card_id
+	var path := "res://assets/frontline/cards/card_%d.png" % FrontCards.base(card_id)
 	var t: Texture2D = load(path) as Texture2D if ResourceLoader.exists(path) else null
 	_tex_cards[card_id] = t
 	return t
@@ -143,6 +143,10 @@ static func row_icon(ci: CanvasItem, c: Vector2, r: float, row: int, col: Color)
 static func icon(ci: CanvasItem, what: String, c: Vector2, r: float, col: Color) -> void:
 	var w := maxf(1.2, r * 0.24)
 	match what:
+		"heart":
+			for x in [-0.42, 0.42]:
+				ci.draw_circle(c + Vector2(x, -0.28) * r, r * 0.52, col, true, -1.0, true)
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-0.88, -0.05) * r, c + Vector2(0.88, -0.05) * r, c + Vector2(0, 0.95) * r]), col)
 		"sword":
 			ci.draw_line(c + Vector2(-0.45, 0.45) * r, c + Vector2(0.85, -0.85) * r, col, w * 1.35, true)
 			ci.draw_line(c + Vector2(-0.75, 0.1) * r, c + Vector2(-0.1, 0.75) * r, col, w, true)
@@ -256,6 +260,8 @@ static func keyword_color(kw: String) -> Color:
 
 ## Compact, always-distinguishable board label (never truncates two cards to "Flame"!).
 static func board_label(card_id: int) -> String:
+	if card_id >= FrontCards.UP:
+		return board_label(FrontCards.base(card_id)) + "+"
 	match card_id:
 		FrontCards.C_BREACHER: return "F. Squire"
 		FrontCards.C_BARREL: return "Fire Imp"
@@ -585,7 +591,7 @@ static func _draw_illustration(ci: CanvasItem, r: Rect2, card_id: int, f: int,
 
 	# 2. Unique foreground illustration per card_id!
 	var hi := Color.WHITE
-	match card_id:
+	match FrontCards.base(card_id):
 		FrontCards.C_BREACHER:  # Flame Squire: squire helmet + angled flame shortsword
 			ci.draw_circle(c + Vector2(-rad * 0.35, -rad * 0.12), rad * 0.34, fdark)
 			ci.draw_rect(Rect2(c + Vector2(-rad * 0.55, -rad * 0.2), Vector2(rad * 0.4, rad * 0.12)), GOLD)

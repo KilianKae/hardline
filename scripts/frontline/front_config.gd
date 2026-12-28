@@ -31,6 +31,9 @@ static var quick := false
 static var quick_match := false
 static var matches_won := 0
 static var rounds_won := 0
+static var conquests_won := 0
+static var run: FrontRun          # the Conquest in progress, or null
+static var conquest := false      # the next table plays `run`
 static var _loaded := false
 static var _launch := false
 
@@ -39,7 +42,7 @@ static func bot_skill() -> int:
 
 ## Seats of the next table: a quick game is one duel, and grows with the players who join.
 static func table_seats() -> int:
-	return 2 if quick_match else FrontSim.even_seats(seats)
+	return 2 if quick_match or conquest else FrontSim.even_seats(seats)
 
 static func ensure() -> void:
 	if _loaded:
@@ -54,6 +57,10 @@ static func ensure() -> void:
 			pace = clampi(int(cfg.get_value("frontline", "pace", pace)), 0, 2)
 			matches_won = int(cfg.get_value("records", "matches_won", 0))
 			rounds_won = int(cfg.get_value("records", "rounds_won", 0))
+			conquests_won = int(cfg.get_value("records", "conquests_won", 0))
+			var saved: Variant = cfg.get_value("conquest", "run", {})
+			if saved is Dictionary and not saved.is_empty():
+				run = FrontRun.from_dict(saved)
 	for arg in OS.get_cmdline_user_args():
 		var key := arg.get_slice("=", 0)
 		var value := arg.substr(key.length() + 1)
@@ -88,4 +95,7 @@ static func save() -> void:
 	cfg.set_value("frontline", "pace", pace)
 	cfg.set_value("records", "matches_won", matches_won)
 	cfg.set_value("records", "rounds_won", rounds_won)
+	cfg.set_value("records", "conquests_won", conquests_won)
+	if run != null and not run.over:
+		cfg.set_value("conquest", "run", run.to_dict())
 	cfg.save(PATH)

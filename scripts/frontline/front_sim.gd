@@ -105,6 +105,7 @@ class Seat:
 	var margin := 0      # own Power minus the foes', over the match
 	var round_powers: Array[int] = []
 	var late_wins := 0   # rounds won as bits, later rounds worth more
+	var opening: Array[int] = []  # units that stand on the board as every round begins
 	var offer: Array[int] = []  # card ids to pick one from, between rounds
 	var step := 0     # counts this seat's duel's actions, to refuse stale plays
 	var done := false # its duel this round is decided
@@ -162,7 +163,8 @@ var _next_token_iid := 100000
 var _next_uid := 1
 var _rng := RandomNumberGenerator.new()
 
-func setup(p_seats: int, factions: Array, p_seed: int = 0) -> void:
+## `decks` replaces a seat's standard deck with a list of card ids (Conquest).
+func setup(p_seats: int, factions: Array, p_seed: int = 0, decks: Array = []) -> void:
 	seat_count = even_seats(p_seats)
 	_rng.seed = p_seed if p_seed != 0 else randi()
 	seats.clear()
@@ -179,7 +181,7 @@ func setup(p_seats: int, factions: Array, p_seed: int = 0) -> void:
 		var s := Seat.new()
 		s.idx = i
 		s.faction = clampi(int(factions[i]) if i < factions.size() else (i % 4), 0, 3)
-		for cid in FrontCards.build_deck(s.faction):
+		for cid: int in (decks[i] if i < decks.size() else FrontCards.build_deck(s.faction)):
 			s.deck_insts.append(CardInst.new(_next_iid, cid, i, false))
 			_next_iid += 1
 		shuffle_array(s.deck_insts, _rng)
@@ -344,7 +346,8 @@ func all_drafted() -> bool:
 	return seats.all(func(s: Seat) -> bool: return s.offer.is_empty())
 
 ## Begin next round (1..3): keep Carryover (KEEP) units, return others to home discard,
-## draw ROUND_DRAW before Rounds 2 & 3 (pure Gwent card economy — NO Mana!).
+## draw ROUND_DRAW before Rounds 2 & 3 (pure Gwent card economy — NO Mana!). Having the last
+## word is worth a lot, so chance decides who leads, and in a 1v1 the last round's winner.
 func start_round() -> Array:
 	var events: Array = []
 	round_no += 1
@@ -375,9 +378,16 @@ func start_round() -> Array:
 			var drawn := _draw_cards(s, ROUND_DRAW, events)
 			if drawn > 0:
 				events.append({"ev": Ev.DRAW, "seat": s.idx, "count": drawn})
+	for s in seats:
+		for id in s.opening:
+			var d := FrontCards.get_card(id)
+			_spawn_unit(s, int(d.row), CardInst.new(_next_token_iid, id, s.idx, true), int(d.power), "SHIELD" in (d.keywords as Array) or bool((d.ops as Array)[0].get("shield", false)), false, [])
+			_next_token_iid += 1
 	for i in range(seat_count):
 		if i < foes[i]:
-			var first := (round_no - 1) % 2 if seat_count == 2 else [i, foes[i]][_rng.randi_range(0, 1)] as int
+			var first: int = [i, foes[i]][_rng.randi_range(0, 1)]
+			if seat_count == 2 and round_no > 1 and seats[0].round_powers[-1] != seats[1].round_powers[-1]:
+				first = 0 if seats[0].round_powers[-1] > seats[1].round_powers[-1] else 1
 			turns[i] = first
 			turns[foes[i]] = first
 	return events
@@ -392,7 +402,7 @@ func _turn_energy() -> int:
 func _has_aegis_core(s: Seat) -> bool:
 	for r in range(2):
 		for u: Unit in s.rows[r]:
-			if u.card_id == FrontCards.C_AEGIS_CORE:
+			if FrontCards.base(u.card_id) == FrontCards.C_AEGIS_CORE:
 				return true
 	return false
 
@@ -665,7 +675,7 @@ func _exec_op(op_d: Dictionary, ctx: Dictionary, queue: Array, events: Array) ->
 				var best: Unit = null
 				for r in range(2):
 					for u: Unit in seats[t_seat].rows[r]:
-						if u.card_id != FrontCards.C_GHOST_OP and u.power <= int(op_d.max_pwr):
+						if FrontCards.base(u.card_id) != FrontCards.C_GHOST_OP and u.power <= int(op_d.max_pwr):
 							if best == null or u.power > best.power:
 								best = u
 				if best != null:
@@ -828,9 +838,9 @@ func _bounce_unit(seat_idx: int, u: Unit, events: Array) -> void:
 func _trigger_last_wish(s: Seat, u: Unit, queue: Array, events: Array) -> void:
 	var why := _why
 	var src := _src
-	_why = {FrontCards.C_BARREL: "explode", FrontCards.C_HOLO_DECOY: "decoy", FrontCards.C_SUPPLY_CRATE: "acorn"}.get(u.card_id, _why)
+	_why = {FrontCards.C_BARREL: "explode", FrontCards.C_HOLO_DECOY: "decoy", FrontCards.C_SUPPLY_CRATE: "acorn"}.get(FrontCards.base(u.card_id), _why)
 	_src = u.uid
-	match u.card_id:
+	match FrontCards.base(u.card_id):
 		FrontCards.C_BARREL:
 			var rival := foes[s.idx]
 			var tgt := _pick_unit(rival, -1, FrontCards.Row.FRONT, true)
@@ -870,8 +880,8 @@ func _end_of_turn_triggers(s: Seat, events: Array) -> void:
 		if not (u in s.rows[u.row]):
 			continue
 		_src = u.uid
-		_why = {FrontCards.C_FLAK_TURRET: "turret", FrontCards.C_BURST_TROOPER: "grow", FrontCards.C_HILL_COMMANDER: "druid"}.get(u.card_id, "card")
-		match u.card_id:
+		_why = {FrontCards.C_FLAK_TURRET: "turret", FrontCards.C_BURST_TROOPER: "grow", FrontCards.C_HILL_COMMANDER: "druid"}.get(FrontCards.base(u.card_id), "card")
+		match FrontCards.base(u.card_id):
 			FrontCards.C_FLAK_TURRET:
 				var rival := foes[s.idx]
 				var pool: Array = []
@@ -894,7 +904,7 @@ func _finish_duel(seat_idx: int, events: Array) -> void:
 	for s in pair:
 		for r in range(2):
 			for u: Unit in s.rows[r].duplicate():
-				if u.card_id in [FrontCards.C_BARREL, FrontCards.C_HOLO_DECOY, FrontCards.C_SUPPLY_CRATE]:
+				if FrontCards.base(u.card_id) in [FrontCards.C_BARREL, FrontCards.C_HOLO_DECOY, FrontCards.C_SUPPLY_CRATE]:
 					_trigger_last_wish(s, u, q, events)
 	if not q.is_empty():
 		_drain_queue(q, events)

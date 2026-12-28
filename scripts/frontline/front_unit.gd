@@ -218,7 +218,7 @@ func _draw_top() -> void:
 	var marks: Array = []
 	if bool(data.get("carry", false)):
 		marks.append(["lock", FrontArt.GOLD_BRIGHT])
-	match cid:
+	match FrontCards.base(cid):
 		FrontCards.C_FLAK_TURRET: marks.append(["target", Color("#ffb27a")])
 		FrontCards.C_BURST_TROOPER: marks.append(["up", Color("#9dff8f")])
 		FrontCards.C_HILL_COMMANDER: marks.append(["up", Color("#ffe58a")])

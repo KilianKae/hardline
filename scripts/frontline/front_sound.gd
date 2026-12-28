@@ -44,8 +44,8 @@ static func land(d: Dictionary, power: int) -> void:
 	cry(int(d.id))
 
 static func cry(card_id: int) -> void:
-	if CRIES.has(card_id):
-		play(CRIES[card_id], 0.0, 0.03)
+	if CRIES.has(FrontCards.base(card_id)):
+		play(CRIES[FrontCards.base(card_id)], 0.0, 0.03)
 
 ## A strike setting off; it swells into the hit.
 static func launch(look: String, why: String, src: int) -> void:

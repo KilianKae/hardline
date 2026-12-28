@@ -30,6 +30,10 @@ const DRAFT_WORTH := {
 var noise := 5.0
 var aim_miss := 0.7
 
+## Style, for Conquest's rivals: the lead it stops at, and how far behind it gives up.
+var pass_lead := PASS_LEAD
+var pass_behind := PASS_BEHIND
+
 var skill := 1
 var _rng := RandomNumberGenerator.new()
 
@@ -48,7 +52,7 @@ func pick_mulligan(hand: Array[int]) -> int:
 	var mask := 0
 	var swaps := 0
 	for i in range(hand.size()):
-		if swaps < FrontSim.MAX_MULLIGAN and hand[i] in weak:
+		if swaps < FrontSim.MAX_MULLIGAN and FrontCards.base(hand[i]) in weak:
 			mask |= 1 << i
 			swaps += 1
 	return mask
@@ -166,7 +170,7 @@ func _side_value(sim: FrontSim, seat_idx: int, foe: int) -> float:
 			v += (1.4 if u.shield else 0.0) + (1.2 if u.ward else 0.0) - (1.3 if u.marked else 0.0)
 			if u.carryover and later:
 				v += 0.7 * float(u.base_power)
-			match u.card_id:
+			match FrontCards.base(u.card_id):
 				FrontCards.C_FLAK_TURRET: v += 0.8 * turns
 				FrontCards.C_BURST_TROOPER: v += turns
 				FrontCards.C_HILL_COMMANDER: v += turns * float(maxi(1, front)) * 0.9
@@ -202,10 +206,10 @@ func _should_pass(sim: FrontSim, seat_idx: int, rival: int, plays: Array) -> boo
 	if skill == 1:
 		return my_p > 0 and lead >= 15 and s.hand_insts.size() <= 5
 	# Lead by about two cards and stop: the rival overspends or gives up the round.
-	if lead >= PASS_LEAD and s.hand_insts.size() >= rival_hand - 1:
+	if lead >= pass_lead and s.hand_insts.size() >= rival_hand - 1:
 		return true
 	# Hopeless: cut losses and win the next two with more cards.
-	return lead <= -(PASS_BEHIND if sim.seat_count == 2 else PASS_BEHIND_PARTY) and s.hand_insts.size() >= 2
+	return lead <= -(pass_behind if sim.seat_count == 2 else PASS_BEHIND_PARTY) and s.hand_insts.size() >= 2
 
 func _is_last_round(sim: FrontSim, seat_idx: int) -> bool:
 	return sim.round_no >= FrontSim.MAX_ROUNDS or (sim.seat_count == 2

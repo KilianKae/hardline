@@ -115,6 +115,14 @@ func _draw() -> void:
 	_draw_detail(s)
 	_draw_guide(s)
 
+func _duel_no() -> int:
+	var beaten: bool = game.phase == FrontServer.Phase.RESULTS and not game.results.is_empty() and int(game.results[0].seat) == int(game.my_seat)
+	return clampi(int(game.run.at) + (0 if beaten else 1), 1, FrontRun.RIVALS.size())
+
+func _lives(ci: CanvasItem, at: Vector2, r: float) -> void:
+	for i in range(FrontRun.LIVES):
+		FrontArt.icon(ci, "heart", at + Vector2(i * r * 2.6, 0), r, Color("#ff5a48") if i < int(game.run.lives) else Color(1, 0.9, 0.7, 0.16))
+
 func _draw_top(s: Vector2) -> void:
 	_line(Vector2(18, 32), "Frontline", 150, 23, FrontArt.GOLD, HORIZONTAL_ALIGNMENT_LEFT)
 	var rd := maxi(1, int(game.state.get("round", 0)))
@@ -125,6 +133,10 @@ func _draw_top(s: Vector2) -> void:
 		if i < rd:
 			draw_circle(c, 4.4, FrontArt.GOLD_BRIGHT if i == rd - 1 else FrontArt.GOLD_DARK, true, -1.0, true)
 	_line(Vector2(208, 30), "Round %d of %d" % [rd, FrontSim.MAX_ROUNDS], 130, 14, FrontArt.PAPER_WARM, HORIZONTAL_ALIGNMENT_LEFT, 3)
+	if game.run != null:
+		# The duel's place in the run. At the result the run has already moved on.
+		_line(Vector2(332, 30), "Duel %d of %d" % [_duel_no(), FrontRun.RIVALS.size()], 96, 14, FrontArt.PAPER_WARM, HORIZONTAL_ALIGNMENT_LEFT, 3)
+		_lives(self, Vector2(442, 25), 9.0)
 	_line(Vector2(s.x - 86, 30), "Esc  Menu", 72, 12, Color("#cbb896"), HORIZONTAL_ALIGNMENT_RIGHT, 3)
 	if not bool(game.state.get("no_timer", false)):
 		var left := maxf(0.0, game.turn_left if game.phase == FrontServer.Phase.PLAY else game.phase_left)
@@ -479,7 +491,7 @@ func _draw_result(s: Vector2) -> void:
 	var tie := not done and mine == theirs
 	var title := ""
 	if done:
-		title = "Victory" if place == 1 else ("%s place" % _ordinal(place) if many else "Defeat")
+		title = ("Conquest won" if game.run.is_won() else "Conquest lost") if game.run != null and game.run.over else "Victory" if place == 1 else ("%s place" % _ordinal(place) if many else "Defeat")
 	else:
 		title = "Round tied" if tie else ("Round won" if good else "Round lost")
 	var col := FrontArt.GOLD_BRIGHT if good or tie else LOSE
@@ -525,5 +537,17 @@ func _draw_result(s: Vector2) -> void:
 	var final := bool(game.state.get("match_over", false))
 	var label := "Play again" if done else ("See the result" if final else "Next round")
 	var sub := "Space" if bool(game.state.get("no_timer", false)) else "Space, or in %.0f" % maxf(0.0, game.phase_left)
+	if done and game.run != null:
+		var run: FrontRun = game.run
+		sub = "Space"
+		if run.over:
+			label = "Finish"
+		elif not run.reward.is_empty():
+			label = "Take reward"
+		elif good:
+			label = "Next duel"
+		else:
+			label = "Try again"
+			sub = "One life left. Space"
 	view._confirm_rect = Rect2(c.x - 120, box.end.y + 16, 240, 62)
 	_button(view._confirm_rect, label, sub, Color("#a8761d"), true, 0.22 + 0.08 * sin(_t * 3.0), over)

@@ -59,10 +59,10 @@ func confirm(i := -1) -> void:
 	chosen.emit(idx)
 
 func card_rect(i: int) -> Rect2:
-	var h := minf(size.y - LEAVE - 246.0, 300.0)
+	var h := minf(size.y - LEAVE - (266.0 if not badges.is_empty() else 246.0), 300.0)
 	var w := h * FrontArt.CARD_W / FrontArt.CARD_H
 	var pitch := minf(w + 52.0, (size.x - 80.0 - w) / maxf(1.0, cards.size() - 1))
-	return Rect2(size.x * 0.5 + (i - (cards.size() - 1) * 0.5) * pitch - w * 0.5, 128.0, w, h)
+	return Rect2(size.x * 0.5 + (i - (cards.size() - 1) * 0.5) * pitch - w * 0.5, 148.0 if not badges.is_empty() else 128.0, w, h)
 
 func _gui_input(event: InputEvent) -> void:
 	if not is_open():
@@ -115,7 +115,7 @@ func _draw_choice(i: int) -> void:
 		draw_texture_rect(tex, r, false, Color(1, 1, 1, enter) if on else Color(0.72, 0.72, 0.72, enter))
 	var f := FrontArt.title_font()
 	if i < badges.size() and badges[i] != "":
-		FrontArt.text(self, f, Vector2(base.position.x - 30, base.position.y - 12), badges[i], HORIZONTAL_ALIGNMENT_CENTER, base.size.x + 60, 14, Color(FrontArt.GOLD_BRIGHT, enter), 4)
+		FrontArt.text(self, f, Vector2(base.position.x - 30, base.position.y - 18), badges[i], HORIZONTAL_ALIGNMENT_CENTER, base.size.x + 60, 14, Color(FrontArt.GOLD_BRIGHT, enter), 4)
 	# What its words mean, under each card.
 	var w := minf(base.size.x + 40.0, 230.0)
 	var x := base.get_center().x - w * 0.5
