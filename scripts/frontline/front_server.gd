@@ -2,9 +2,9 @@ class_name FrontServer
 extends RefCounted
 ## Host-authoritative Frontline server (pure RefCounted, no nodes).
 ## A table is one or more duels side by side (FrontSim.foes), each with its own clock.
-## Phases: WARMUP -> MULLIGAN -> PLAY -> ROUND_END -> ... -> RESULTS -> next match.
+## Phases: WARMUP -> MULLIGAN -> PLAY -> ROUND_END -> DRAFT -> PLAY ... -> RESULTS -> next match.
 
-enum Phase { WARMUP, MULLIGAN, PLAY, ROUND_END, RESULTS }
+enum Phase { WARMUP, MULLIGAN, PLAY, ROUND_END, RESULTS, DRAFT }
 
 const WARMUP_TIME := 7.0
 const WARMUP_SOLO := 0.5
@@ -12,6 +12,7 @@ const JOIN_EXTEND := 5.0
 const MULLIGAN_TIME := 12.0
 const ROUND_END_TIME := 5.5
 const RESULTS_TIME := 14.0
+const DRAFT_TIME := 18.0
 const FLOW_INTERVAL := 0.8
 
 const HAND_DEAL := 0
@@ -117,6 +118,9 @@ func handle(from: int, msg: Array) -> void:
 				_check_ready_skip()
 		Proto.FR_MULLIGAN:
 			_on_mulligan(from, int(msg[1]))
+		Proto.FR_DRAFT:
+			if phase == Phase.DRAFT and players.has(from) and (players[from] as Rec).seat >= 0:
+				_draft((players[from] as Rec).seat, int(msg[1]))
 		Proto.FR_PLAY:
 			_on_play(from, int(msg[1]), int(msg[2]), int(msg[3]), int(msg[4]), int(msg[5]))
 
@@ -136,6 +140,8 @@ func peer_gone(id: int) -> void:
 		if phase == Phase.PLAY and _on_turn(rec.seat):
 			_schedule_bot(rec.seat)
 		_send_setup()
+		if phase == Phase.DRAFT and not sim.seats[rec.seat].offer.is_empty():
+			_draft(rec.seat, (brains[rec.seat] as FrontBot).pick_draft(sim, rec.seat))
 
 func _on_hello(from: int, proto_ver: int, pname: String) -> void:
 	if proto_ver != Proto.PROTOCOL:
@@ -188,6 +194,8 @@ func _send_welcome(to: int) -> void:
 	if sim != null and players.has(to):
 		_send_hand(to, HAND_SYNC)
 		Net.send_to(to, [Proto.FR_STATE, _state_dict()])
+		if phase == Phase.DRAFT and (players[to] as Rec).seat >= 0:
+			Net.send_to(to, [Proto.FR_OFFER, sim.seats[(players[to] as Rec).seat].offer.duplicate()])
 		_send_flow()
 
 # --- Tick loop ---------------------------------------------------------------------------
@@ -237,7 +245,14 @@ func step(delta: float) -> void:
 				if sim.match_over:
 					_enter_results()
 				else:
-					_begin_round()
+					_begin_draft()
+		Phase.DRAFT:
+			if not solo:
+				left -= dt
+			if left <= 0.0:
+				for i in range(sim.seat_count):
+					if phase == Phase.DRAFT and not sim.seats[i].offer.is_empty():
+						_draft(i, FrontBot.new(2, _rng.randi()).pick_draft(sim, i))
 		Phase.RESULTS:
 			if not solo or _all_humans_ready():
 				left -= dt
@@ -259,7 +274,7 @@ func _send_flow() -> void:
 		if r.bot:
 			continue
 		var t := left
-		if solo and phase in [Phase.PLAY, Phase.ROUND_END, Phase.RESULTS]:
+		if solo and phase in [Phase.PLAY, Phase.ROUND_END, Phase.DRAFT, Phase.RESULTS]:
 			t = -1.0
 		elif phase == Phase.PLAY and r.seat >= 0:
 			t = clocks[r.seat]
@@ -369,6 +384,32 @@ func _start_match() -> void:
 			sim.seats[i].mulligan_done = true
 	_send_setup()
 	_begin_round()
+
+## Between rounds everyone takes one card of a few. Bots choose at once.
+func _begin_draft() -> void:
+	_clear_ready()
+	phase = Phase.DRAFT
+	left = DRAFT_TIME
+	sim.make_offers()
+	for i: int in brains:
+		sim.pick_draft(i, (brains[i] as FrontBot).pick_draft(sim, i))
+	_send_state()
+	for r: Rec in players.values():
+		if not r.bot and r.seat >= 0:
+			Net.send_to(r.id, [Proto.FR_OFFER, sim.seats[r.seat].offer.duplicate()])
+	_send_flow()
+
+func _draft(seat_idx: int, idx: int) -> void:
+	if not sim.pick_draft(seat_idx, idx):
+		return
+	var rec: Rec = players[seat_ids[seat_idx]]
+	if not rec.bot:
+		Net.send_to(rec.id, [Proto.FR_OFFER, []])
+		_send_hand(rec.id, HAND_DRAW)
+	if sim.all_drafted():
+		_begin_round()
+	else:
+		_send_state()
 
 func _begin_round() -> void:
 	_clear_ready()

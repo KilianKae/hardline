@@ -13,6 +13,19 @@ const PASS_BEHIND := 15
 ## At a bigger table every round counts, so it holds on longer.
 const PASS_BEHIND_PARTY := 22
 
+## How often a drafted card's round is won, in percent, over 10,000 Hard duels.
+const DRAFT_WORTH := {
+	FrontCards.C_SUPPLY_CRATE: 65, FrontCards.C_JUGGERNAUT: 63, FrontCards.C_HEAVY_GUNNER: 63,
+	FrontCards.C_FLAK_TURRET: 59, FrontCards.C_RECON_DRONE: 58, FrontCards.C_ROCKET_TROOPER: 58,
+	FrontCards.C_DROP_POD: 58, FrontCards.C_GHOST_OP: 57, FrontCards.C_DEMOLITIONIST: 56,
+	FrontCards.C_LASER_SNIPER: 56, FrontCards.C_BARREL: 55, FrontCards.C_JAMMER: 53,
+	FrontCards.C_SHOTGUNNER: 53, FrontCards.C_RIOT_GUARD: 53, FrontCards.C_HILL_COMMANDER: 52,
+	FrontCards.C_JUMP_SQUAD: 52, FrontCards.C_REPAIR_BAY: 51, FrontCards.C_SMG_RUNNER: 47,
+	FrontCards.C_SQUAD_CAPTAIN: 47, FrontCards.C_BLACKOUT: 46, FrontCards.C_FIELD_MEDIC: 46,
+	FrontCards.C_EMP_PULSE: 46, FrontCards.C_BUNKER_WALL: 44, FrontCards.C_TELEPORTER: 44,
+	FrontCards.C_OVERCHARGE: 40, FrontCards.C_FORTIFY: 40, FrontCards.C_FRAG: 39,
+}  # the rest: 50
+
 ## How sloppy Normal is: Power it misjudges a play by, and how often it aims carelessly.
 var noise := 5.0
 var aim_miss := 0.7
@@ -39,6 +52,18 @@ func pick_mulligan(hand: Array[int]) -> int:
 			mask |= 1 << i
 			swaps += 1
 	return mask
+
+## Which offered card to take between rounds.
+func pick_draft(sim: FrontSim, seat_idx: int) -> int:
+	var offer := sim.seats[seat_idx].offer
+	var best := 0
+	var best_v := -INF
+	for i in range(offer.size()):
+		var v := float(DRAFT_WORTH.get(offer[i], 50)) + _rng.randf_range(0.0, [100.0, 14.0, 2.0][skill])
+		if v > best_v:
+			best_v = v
+			best = i
+	return best
 
 ## Returns {card_idx, row, target_seat, target_uid} where card_idx == -1 means PASS.
 func choose_action(sim: FrontSim, seat_idx: int) -> Dictionary:

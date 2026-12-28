@@ -153,5 +153,24 @@ func _run() -> void:
 		srv.sim.turn_seat = _game.my_seat
 		srv._on_turn_timeout(_game.my_seat)
 		_check(me.passed, "second timeout in a row should pass")
+	# The draft: time runs out, then a player leaves in the middle of it.
+	srv.sim.round_over = false
+	for how in ["timeout", "leave"]:
+		srv._bot_timers.clear()
+		await _wait(0.1)
+		while _game.is_playing_back():
+			await _wait(0.05)
+		srv._begin_draft()
+		await _wait(0.4)
+		_check(_game.choice.is_open() and _game.choice.cards.size() >= 3, "%s: the draft should open" % how)
+		var cards := me.hand_insts.size() + me.deck_insts.size() + me.discard_insts.size() + (me.rows[0] as Array).size() + (me.rows[1] as Array).size()
+		if how == "timeout":
+			srv.left = 0.0
+		else:
+			srv.peer_gone(Net.local_id)
+		await _wait(0.4)
+		_check(srv.phase == FrontServer.Phase.PLAY and me.offer.is_empty(), "%s: the next round should start" % how)
+		_check(how == "leave" or not _game.choice.visible, "%s: the draft should close" % how)
+		_check(me.hand_insts.size() + me.deck_insts.size() + me.discard_insts.size() + (me.rows[0] as Array).size() + (me.rows[1] as Array).size() == cards + 1, "%s: one card should be drafted" % how)
 	print("[frontline_aim] %s %s" % ["ALL PASSED" if _fails == 0 else "%d FAILURES" % _fails, str(ways)])
 	get_tree().quit(1 if _fails > 0 else 0)

@@ -7,6 +7,7 @@ var _cd := 0.25
 var _swapped := false
 var _plays := 0
 var _passes := 0
+var _drafts := 0
 var _done := false
 
 func _process(delta: float) -> void:
@@ -31,15 +32,19 @@ func _process(delta: float) -> void:
 		var srv: FrontServer = scene.get("server")
 		var rejected: int = srv.stats.rejected if srv != null else 0
 		var inv: String = srv.sim.check_invariants() if srv != null and srv.sim != null else ""
-		print("[frontline_human] COMPLETE! seats=%d plays=%d passes=%d swapped=%s rejected=%d inv='%s'" % [
-			FrontConfig.seats, _plays, _passes, str(_swapped), rejected, inv])
-		if rejected != 0 or inv != "" or _plays < 3:
+		print("[frontline_human] COMPLETE! seats=%d plays=%d passes=%d drafts=%d swapped=%s rejected=%d inv='%s'" % [
+			FrontConfig.seats, _plays, _passes, _drafts, str(_swapped), rejected, inv])
+		if rejected != 0 or inv != "" or _plays < 3 or _drafts != int(srv.sim.round_no) - 1:
 			printerr("[frontline_human] FAILED checks!")
 			get_tree().quit(1)
 		else:
 			print("[frontline_human] ALL PASSED")
 			get_tree().quit(0)
 		return
+	elif scene.choice.is_open():
+		_tap_key(KEY_RIGHT)
+		_tap_key(KEY_ENTER)
+		_drafts += 1
 	elif ph == FrontServer.Phase.WARMUP or ph == FrontServer.Phase.ROUND_END:
 		_tap_key(KEY_SPACE)
 	elif ph == FrontServer.Phase.PLAY and bool(scene.call("can_act")):

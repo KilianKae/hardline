@@ -417,7 +417,7 @@ func _draw_guide(_s: Vector2) -> void:
 	var steps := [
 		["crown", "Hold the most Power", "than your rival. Each round brings a new one." if many else "when both have passed. Win two rounds."],
 		["blades", "Play one card a turn", "Click it, or drag it onto its target."],
-		["lock", "Pass to save cards", "You draw only 2 more for each new round."],
+		["lock", "Pass to save cards", "You get only 2 more for each new round."],
 	]
 	var a := view.row_rect(true, 0)
 	var w := (a.size.x - 110.0) / 3.0

@@ -10,6 +10,7 @@ const MUSIC := "front_loop"
 
 var server: FrontServer
 var view: FrontView
+var choice := FrontChoice.new()
 var roster := {}
 var seat_ids: Array[int] = []
 var my_seat := -1
@@ -63,6 +64,9 @@ func _ready() -> void:
 	view.game = self
 	add_child(view)
 	view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(choice)
+	choice.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	choice.chosen.connect(_on_drafted)
 	PartyExitBar.attach(self, func() -> bool: return phase == FrontServer.Phase.RESULTS)
 	_build_pause()
 	Audio.play_music(MUSIC)
@@ -108,6 +112,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if paused:
 		return
+	if choice.is_open():
+		_choice_input(event)
+		return
 	if phase == FrontServer.Phase.WARMUP or phase == FrontServer.Phase.ROUND_END or phase == FrontServer.Phase.RESULTS:
 		if event.is_action_pressed("ui_accept") or (event is InputEventKey and event.pressed and event.keycode == KEY_SPACE):
 			send_ready()
@@ -132,6 +139,21 @@ func _unhandled_input(event: InputEvent) -> void:
 			fire_aim(aim_idx)
 		else:
 			click_hand_card(cursor)
+
+func _choice_input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_left"):
+		choice.step(-1)
+	elif event.is_action_pressed("ui_right"):
+		choice.step(1)
+	elif event is InputEventKey and event.pressed and event.keycode >= KEY_1 and event.keycode <= KEY_9:
+		choice.confirm(event.keycode - KEY_1)
+	elif event.is_action_pressed("ui_accept") or (event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_SPACE):
+		choice.confirm()
+
+func _on_drafted(idx: int) -> void:
+	view.deal_from(choice.cards[idx], choice.card_rect(idx))
+	choice.wait("Waiting for the others")
+	Net.send_to_host([Proto.FR_DRAFT, idx])
 
 ## Left/right: walks the targets while aiming, the hand otherwise.
 func _step_cursor(dir: int) -> void:
@@ -486,6 +508,8 @@ func _apply_message(msg: Array) -> void:
 			_apply_setup(msg[1])
 		Proto.FR_FLOW:
 			phase = int(msg[1])
+			if phase != FrontServer.Phase.DRAFT and choice.visible:
+				choice.close()
 			var t := float(msg[2])
 			if phase == FrontServer.Phase.PLAY:
 				turn_left = t
@@ -519,6 +543,12 @@ func _apply_message(msg: Array) -> void:
 			_start_playback(msg[1])
 		Proto.FR_RESULTS:
 			results = msg[1]
+		Proto.FR_OFFER:
+			var offer: Array = msg[1]
+			if offer.is_empty():
+				choice.wait("Waiting for the others")
+			else:
+				choice.open(offer, "Take a card", "It is yours for the rest of the match." if offer.size() == FrontSim.DRAFT_CARDS else "It is yours for the rest of the match. You lost the round, so you see one more.")
 
 func _apply_setup(setup: Dictionary) -> void:
 	turn_total = float(setup.get("turn_total", 14.0))
@@ -550,7 +580,9 @@ func _step_auto(delta: float) -> void:
 	if _auto_in > 0.0:
 		return
 	_auto_in = 0.35
-	if phase == FrontServer.Phase.PLAY and can_act():
+	if choice.is_open():
+		choice.confirm(randi() % choice.cards.size())
+	elif phase == FrontServer.Phase.PLAY and can_act():
 		if hand.is_empty():
 			action_pass()
 		elif aiming:

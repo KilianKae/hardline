@@ -339,20 +339,22 @@ const SW_RESULTS := 377 # [rows:Array]  [id, name, color, bot, score, wins, cras
 
 # Frontline tactical card game (380-399; scripts/frontline/). A Frontline
 # host's WELCOME state has game "frontline". The host owns every deck and
-# hand and resolves each turn (alternating in 1v1 Duel, simultaneous in Brawl).
+# hand and resolves each turn; a table is one or more 1v1 duels side by side.
 # Client -> host
 const FR_PLAY := 380     # [step:int, card_idx:int, row:int, target_seat:int, target_uid:int]  card_idx -1 = pass
 const FR_MULLIGAN := 381 # [mask:int]  bitmask of hand indices to redraw (0 = keep)
 const FR_DECK := 382     # [deck:int]  preferred faction 0..3 (-1 = random)
 const FR_LOOK := 383     # [color:int]  colour wish (-1 any), right after the welcome
 const FR_READY := 384    # []  skip warm-up / round-end / results
+const FR_DRAFT := 385    # [idx:int]  the offered card to take between rounds
 # Host -> client
-const FR_SETUP := 390    # [setup:Dictionary]  seats, roster, round, rounds, mode, match
+const FR_SETUP := 390    # [setup:Dictionary]  seats, roster, round, rounds, match
 const FR_FLOW := 391     # [phase:int, left:float]  FrontServer.Phase and its seconds left
 const FR_HAND := 392     # [hand:Array, deck_left:int, discard:Array, why:int]  private to one player
 const FR_STATE := 393    # [state:Dictionary]  public table: boards, energy, scores, crowns, step, timer
 const FR_EVENT := 394    # [events:Array]  turn resolution events for animations, vfx and log
 const FR_RESULTS := 395  # [rows:Array, final:bool]  rows in standing order
+const FR_OFFER := 396    # [cards:Array]  private: card ids to pick one from (empty = picked)
 
 const FROM_CLIENT := [HELLO, STATE, SHOT, THROW, BYE, PING, RELOAD, HIT,
 	VOTE, LOOK, EMOTE, R_STATE, R_GRAB, R_USE, R_HIT, R_VOTE, R_LOOK, R_HORN,
@@ -370,7 +372,7 @@ const FROM_CLIENT := [HELLO, STATE, SHOT, THROW, BYE, PING, RELOAD, HIT,
 	G_SHOT, G_AIM, G_LOOK,
 	A_AIM, A_FIRE, A_LOOK,
 	SW_INPUT, SW_LOOK,
-	FR_PLAY, FR_MULLIGAN, FR_DECK, FR_LOOK, FR_READY]
+	FR_PLAY, FR_MULLIGAN, FR_DECK, FR_LOOK, FR_READY, FR_DRAFT]
 
 const SCHEMA := {
 	HELLO: [TYPE_INT, TYPE_STRING],
@@ -579,12 +581,14 @@ const SCHEMA := {
 	FR_DECK: [TYPE_INT],
 	FR_LOOK: [TYPE_INT],
 	FR_READY: [],
+	FR_DRAFT: [TYPE_INT],
 	FR_SETUP: [TYPE_DICTIONARY],
 	FR_FLOW: [TYPE_INT, TYPE_FLOAT],
 	FR_HAND: [TYPE_ARRAY, TYPE_INT, TYPE_ARRAY, TYPE_INT],
 	FR_STATE: [TYPE_DICTIONARY],
 	FR_EVENT: [TYPE_ARRAY],
 	FR_RESULTS: [TYPE_ARRAY, TYPE_BOOL],
+	FR_OFFER: [TYPE_ARRAY],
 }
 
 ## Snapshot player row: [id, pos, aim, weapon, flags, hp, armor]

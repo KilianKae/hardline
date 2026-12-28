@@ -47,6 +47,7 @@ var _arrow := Node2D.new()
 var _cards := Node2D.new()
 var _hand: Array[HandCard] = []
 var _held: HandCard
+var _gift := {}                # {id, rect}: a drafted card on its way from the choice screen
 var _flights: Array = []       # {card, from, to, t, dur, solid, mine, burn}
 var _grounds := [-1, -1]
 var _reserve := []             # [is_own, row]: a slot kept free for a landing unit
@@ -670,6 +671,12 @@ func _sync_hand() -> void:
 		if got != null:
 			pool.erase(got)
 		else:
+			if int(_gift.get("id", -1)) == int(id):
+				got = _new_card(int(id), (_gift.rect as Rect2).get_center())
+				got.sc = (_gift.rect as Rect2).size.x / FrontArt.CARD_W
+				_gift = {}
+				next.append(got)
+				continue
 			got = _new_card(int(id), deck_spot())
 			got.flip = PI
 			got.sc = 0.45
@@ -738,6 +745,10 @@ func _step_hand(delta: float) -> void:
 		q.lift = 26.0 if picked else 7.0
 		q.put("shade", lerpf(1.0, 0.62, float(not act)))
 		q.put("glow", Color(1.6, 1.15, 0.4, 0.85) if picked and act else (Color(1.5, 1.1, 0.45, 0.42 + 0.12 * sin(_t * 3.0 + i * 0.5)) if act else Color(0, 0, 0, 0)))
+
+## A card taken on the choice screen comes to the hand from there.
+func deal_from(id: int, at: Rect2) -> void:
+	_gift = {"id": id, "rect": at}
 
 ## My card leaves the hand at once and waits over the table for the host's answer.
 func hold_card(idx: int) -> void:

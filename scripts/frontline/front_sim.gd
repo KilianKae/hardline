@@ -14,7 +14,12 @@ extends RefCounted
 
 const START_HAND := 8
 const HAND_CAP := 10
-const ROUND_DRAW := 2
+const ROUND_DRAW := 1
+## Between rounds everyone also takes one of these cards; whoever lost the round sees more.
+const DRAFT_CARDS := 3
+const DRAFT_CARDS_LOSER := 4
+## Too slow to be worth a pick: they pay off over a whole round, and late rounds are short.
+const DRAFT_NEVER := [FrontCards.C_NAPALM, FrontCards.C_HASTE_PAD]
 const MAX_MULLIGAN := 2
 const START_ENERGY := 0
 const MAX_ENERGY := 0
@@ -100,6 +105,7 @@ class Seat:
 	var margin := 0      # own Power minus the foes', over the match
 	var round_powers: Array[int] = []
 	var late_wins := 0   # rounds won as bits, later rounds worth more
+	var offer: Array[int] = []  # card ids to pick one from, between rounds
 	var step := 0     # counts this seat's duel's actions, to refuse stale plays
 	var done := false # its duel this round is decided
 
@@ -302,8 +308,43 @@ func all_mulligan_done() -> bool:
 			return false
 	return true
 
+## The round is over and another follows: puts cards from all four decks in front of every
+## seat, always one of its own faction among them.
+func make_offers() -> void:
+	var all := FrontCards.all_ids().filter(func(id: int) -> bool: return not id in DRAFT_NEVER)
+	for s in seats:
+		var lost := int(s.round_powers[-1]) < int(seats[foes[s.idx]].round_powers[-1])
+		var own := all.filter(func(id: int) -> bool: return int(FrontCards.get_card(id).faction) == s.faction)
+		s.offer.assign([own[_rng.randi_range(0, own.size() - 1)]])
+		var pool := all.duplicate()
+		shuffle_array(pool, _rng)
+		for id: int in pool:
+			if s.offer.size() >= (DRAFT_CARDS_LOSER if lost else DRAFT_CARDS):
+				break
+			if not s.offer.has(id):
+				s.offer.append(id)
+		shuffle_array(s.offer, _rng)
+
+## Takes one offered card for the rest of the match: a new card in hand, or at the bottom
+## of the deck if the hand is full.
+func pick_draft(seat_idx: int, idx: int) -> bool:
+	var s := seats[seat_idx]
+	if idx < 0 or idx >= s.offer.size():
+		return false
+	_initial_card_count += 1
+	var inst := CardInst.new(_initial_card_count, s.offer[idx], seat_idx)
+	if s.hand_insts.size() < HAND_CAP:
+		s.hand_insts.append(inst)
+	else:
+		s.deck_insts.insert(0, inst)
+	s.offer.clear()
+	return true
+
+func all_drafted() -> bool:
+	return seats.all(func(s: Seat) -> bool: return s.offer.is_empty())
+
 ## Begin next round (1..3): keep Carryover (KEEP) units, return others to home discard,
-## draw +2 cards before Rounds 2 & 3 (pure Gwent card economy — NO Mana!).
+## draw ROUND_DRAW before Rounds 2 & 3 (pure Gwent card economy — NO Mana!).
 func start_round() -> Array:
 	var events: Array = []
 	round_no += 1
@@ -1137,6 +1178,7 @@ func public_state() -> Dictionary:
 			"turn": turns[s.idx],
 			"step": s.step,
 			"done": s.done,
+			"drafting": not s.offer.is_empty(),
 			"mulligan_done": s.mulligan_done,
 			"rerolls_left": s.rerolls_left,
 			"crowns": s.crowns,

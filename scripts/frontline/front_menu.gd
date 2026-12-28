@@ -86,7 +86,7 @@ class HowToCanvas extends Control:
 		FrontArt.draw_round_rect(self, bot_r, Color(0.045, 0.035, 0.040, 0.90), 12, FrontArt.GOLD_DARK, 1.6)
 		draw_string(font, Vector2(18, 266), "HOW TO WIN", HORIZONTAL_ALIGNMENT_LEFT, s.x - 36, 15, FrontArt.GOLD)
 		var steps := [
-			"1. ONE HAND FOR 3 ROUNDS: Start with 8 cards, then draw +2 before Rounds 2 & 3.",
+			"1. ONE HAND FOR 3 ROUNDS: Start with 8 cards, then draw 1 and pick 1 before Rounds 2 & 3.",
 			"2. PLAY 1 CARD OR PASS: Hover a card to see what it will do. In round 1 you may swap 2 cards [R].",
 			"3. KNOW WHEN TO PASS: Ahead after your rival passed? Click WIN ROUND! [P] to take the Crown & save cards.",
 			"4. FIRST TO 2 ROUNDS WINS. At a bigger table you duel a new rival each round: most rounds won wins.",

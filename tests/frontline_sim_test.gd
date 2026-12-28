@@ -21,6 +21,7 @@ func _initialize() -> void:
 	_test_aiming_and_weather()
 	_test_forecast_matches_play()
 	_test_duels()
+	_test_draft()
 	_test_shuffle_uniformity()
 	_test_replay_determinism()
 	_test_trigger_loop_cap()
@@ -182,6 +183,46 @@ func _test_duels() -> void:
 			var f := sim.foes[i]
 			_check(sim.seats[i].crowns == int(sim.seats[i].round_powers[0] >= sim.seats[f].round_powers[0]), "Seat %d has the wrong crown" % i)
 
+## Before rounds 2 and 3 every seat takes a card. Returns what each took.
+func _draft(sim: FrontSim, bots: Array) -> Array:
+	var took := []
+	if sim.round_no > 0:
+		sim.make_offers()
+		for i in range(sim.seat_count):
+			took.append(bots[i].pick_draft(sim, i))
+			_check(sim.pick_draft(i, took[i]), "Seat %d could not draft" % i)
+	return took
+
+## Offers: distinct, one of the own faction, one more for whoever lost. A pick is one new
+## card, once.
+func _test_draft() -> void:
+	for k in range(200):
+		var sim := FrontSim.new()
+		sim.setup([2, 4][k % 2], [0, 1, 2, 3], 8000 + k)
+		sim.start_round()
+		for i in range(sim.seat_count):
+			sim.seats[i].round_powers.append([20, 9, 14, 14][i])
+		sim.round_over = true
+		sim.make_offers()
+		for s in sim.seats:
+			var lost: bool = s.round_powers[0] < sim.seats[sim.foes[s.idx]].round_powers[0]
+			_check(s.offer.size() == (4 if lost else 3), "Seat %d was offered %d cards" % [s.idx, s.offer.size()])
+			var seen := {}
+			for id in s.offer:
+				seen[id] = true
+				_check(not id in FrontSim.DRAFT_NEVER and id != FrontCards.C_TROOPER_TOKEN, "Offered card %d" % id)
+			_check(seen.size() == s.offer.size(), "The same card offered twice")
+			_check(s.offer.any(func(id: int) -> bool: return int(FrontCards.get_card(id).faction) == s.faction), "No card of the own faction")
+			_check(not sim.pick_draft(s.idx, s.offer.size()) and not sim.pick_draft(s.idx, -1), "Picked past the offer")
+			if k % 3 == 0:  # a full hand: the card goes to the deck
+				sim._draw_cards(s, 2, [])
+			var want := s.offer[k % 3]
+			var held := s.hand_insts.size()
+			_check(sim.pick_draft(s.idx, k % 3), "Legal pick refused")
+			_check((s.hand if held < FrontSim.HAND_CAP else s.deck).count(want) > 0 and s.hand_insts.size() == mini(held + 1, FrontSim.HAND_CAP), "The pick went missing")
+			_check(not sim.pick_draft(s.idx, 0), "Picked twice")
+		_check(sim.all_drafted() and sim.check_invariants() == "", "After the draft: %s" % sim.check_invariants())
+
 ## What a player is shown before a play must be what then happens, and a what-if must not
 ## touch the real table.
 func _test_forecast_matches_play() -> void:
@@ -234,7 +275,9 @@ func _test_replay_determinism() -> void:
 	for i in range(4):
 		bots.append(FrontBot.new(1, 500 + i))
 		sim_a.apply_mulligan(i, 0)
+	var picks: Array = []
 	while not sim_a.match_over:
+		picks.append(_draft(sim_a, bots))
 		sim_a.start_round()
 		while not sim_a.round_over:
 			for i in range(4):
@@ -251,6 +294,11 @@ func _test_replay_determinism() -> void:
 		sim_b.apply_mulligan(i, 0)
 	var ai := 0
 	while not sim_b.match_over and ai < actions.size():
+		var took: Array = picks.pop_front()
+		if not took.is_empty():
+			sim_b.make_offers()
+			for i in range(4):
+				sim_b.pick_draft(i, int(took[i]))
 		sim_b.start_round()
 		while not sim_b.round_over and ai < actions.size():
 			var m: Array = actions[ai]
@@ -306,6 +354,7 @@ func _test_10k_turns_invariants() -> void:
 		var guard := 0
 		while not sim.match_over and guard < 200:
 			guard += 1
+			_draft(sim, bots)
 			sim.start_round()
 			var step_g := 0
 			while not sim.round_over and step_g < 100:
@@ -344,6 +393,7 @@ func _test_balance_and_ladder() -> void:
 				sim.apply_mulligan(0, b0.pick_mulligan(sim.seats[0].hand))
 				sim.apply_mulligan(1, b1.pick_mulligan(sim.seats[1].hand))
 				while not sim.match_over:
+					_draft(sim, [b0, b1])
 					sim.start_round()
 					while not sim.round_over:
 						var cur := sim.turn_seat
@@ -374,6 +424,7 @@ func _test_balance_and_ladder() -> void:
 			sim.apply_mulligan(0, b0.pick_mulligan(sim.seats[0].hand))
 			sim.apply_mulligan(1, b1.pick_mulligan(sim.seats[1].hand))
 			while not sim.match_over:
+				_draft(sim, [b0, b1])
 				sim.start_round()
 				while not sim.round_over:
 					var cur := sim.turn_seat
