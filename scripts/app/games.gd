@@ -117,7 +117,7 @@ const LIST := [
 		"scene": "res://scenes/swerve.tscn", "join_title": "Swerveline", "flag": "--swerve",
 		"preview": "res://scripts/swerve/swerve_preview.gd"},
 	{"id": "frontline", "title": "FRONTLINE", "blurb": "Tactical card duel: deploy squads, cast strikes, know when to pass.",
-		"win": "Outscore the table over 3 rounds (or first to 2 crowns in 1v1).",
+		"win": "Three rounds, one rival at a time. Win the most rounds.",
 		"players": "2-8", "color": "#ff9f43", "menu": "res://scenes/frontline_menu.tscn",
 		"scene": "res://scenes/frontline.tscn", "join_title": "Frontline table", "flag": "--frontline",
 		"preview": "res://scripts/frontline/front_preview.gd"},

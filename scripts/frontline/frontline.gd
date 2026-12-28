@@ -17,7 +17,6 @@ var phase := FrontServer.Phase.WARMUP
 var phase_left := 0.0
 var turn_left := 14.0
 var turn_total := 14.0
-var simultaneous := false
 var state := {}
 var hand: Array = []
 var deck_left := 0
@@ -25,7 +24,7 @@ var discard: Array = []
 var results: Array = []
 
 var cursor := 0
-var target_seat := 0
+var target_seat := 0       # the seat I duel this round
 var aiming := false
 var has_played_once := false
 var pass_heard := false    # my own pass already sounded when I chose it
@@ -40,7 +39,6 @@ var _pause_first: Button
 ## Aim mode: the choices for the picked card (`FrontSim.play_options`) and the current one.
 var aim_opts: Array = []
 var aim_idx := 0
-var _picked_rival := false
 var _forecasts := {}
 var _table: FrontSim
 var _inbox: Array = []
@@ -121,8 +119,6 @@ func _unhandled_input(event: InputEvent) -> void:
 		_step_cursor(-1)
 	elif event.is_action_pressed("ui_right"):
 		_step_cursor(1)
-	elif event is InputEventKey and event.pressed and (event.keycode == KEY_Q or event.keycode == KEY_E):
-		cycle_rival(1 if event.keycode == KEY_E else -1)
 	elif event is InputEventKey and event.pressed and event.keycode == KEY_R:
 		reroll_selected()
 	elif event is InputEventKey and event.pressed and (event.keycode == KEY_P or event.keycode == KEY_X):
@@ -131,8 +127,6 @@ func _unhandled_input(event: InputEvent) -> void:
 		match event.button_index:
 			JOY_BUTTON_X: action_pass()
 			JOY_BUTTON_Y: reroll_selected()
-			JOY_BUTTON_LEFT_SHOULDER: cycle_rival(-1)
-			JOY_BUTTON_RIGHT_SHOULDER: cycle_rival(1)
 	elif event.is_action_pressed("ui_accept") or (event is InputEventKey and event.pressed and event.keycode == KEY_SPACE):
 		if aiming:
 			fire_aim(aim_idx)
@@ -166,25 +160,18 @@ func can_act() -> bool:
 	if phase != FrontServer.Phase.PLAY or my_seat < 0 or is_playing_back():
 		return false
 	var sd := seat_state(my_seat)
-	if sd.is_empty() or bool(sd.get("passed", false)) or bool(sd.get("locked", false)):
+	if sd.is_empty() or bool(sd.get("passed", false)):
 		return false
-	if _play_sent_step == int(state.get("step", -1)):
+	if _play_sent_step == my_step():
 		return false
-	if not simultaneous and int(state.get("turn_seat", -1)) != my_seat:
-		return false
-	return true
+	return int(sd.get("turn", -1)) == my_seat
 
 func has_any_playable_card() -> bool:
 	return not hand.is_empty()
 
-## My place this round at a full table (1 = leading); ties share the better place.
-func round_place() -> int:
-	var mine := int(seat_state(my_seat).get("power", 0))
-	var place := 1
-	for sd: Dictionary in (state.get("seats", []) as Array):
-		if int(sd.power) > mine:
-			place += 1
-	return place
+## How many actions my duel has seen; the host refuses a play made for an older one.
+func my_step() -> int:
+	return int(seat_state(my_seat).get("step", -1))
 
 # --- Choosing and forecasting ------------------------------------------------------------
 
@@ -311,27 +298,6 @@ func cancel_aim() -> void:
 		aiming = false
 		FrontSound.play("back")
 
-func select_rival(seat: int) -> void:
-	if seat >= 0 and seat != my_seat and seat < seat_ids.size():
-		target_seat = seat
-		_picked_rival = true
-		_forget_table()
-		if aiming:
-			aim_opts = options(cursor)
-			aim_idx = 0
-		FrontSound.play("tick")
-
-func cycle_rival(dir: int) -> void:
-	var n := seat_ids.size()
-	if n <= 1:
-		return
-	var s := target_seat
-	for _i in range(n):
-		s = (s + dir + n) % n
-		if s != my_seat:
-			select_rival(s)
-			return
-
 func can_swap() -> bool:
 	return can_act() and int(state.get("round", 0)) == 1 and not hand.is_empty() \
 		and int(seat_state(my_seat).get("rerolls_left", 0)) > 0 and deck_left > 0
@@ -352,7 +318,7 @@ func _play(idx: int, opt: Dictionary) -> void:
 	if not can_act() or idx < 0 or idx >= hand.size():
 		return
 	var cid := int(hand[idx])
-	var step := int(state.get("step", 0))
+	var step := my_step()
 	aiming = false
 	has_played_once = true
 	_play_sent_step = step
@@ -370,7 +336,7 @@ func action_pass() -> void:
 	if not can_act():
 		return
 	aiming = false
-	var step := int(state.get("step", 0))
+	var step := my_step()
 	_play_sent_step = step
 	pass_heard = true
 	FrontSound.play("pass")
@@ -383,6 +349,9 @@ func is_playing_back() -> bool:
 
 ## Each effect sets off, travels, and changes the board as it lands (FrontBeats).
 func _start_playback(events: Array) -> void:
+	if not FrontBeats.any_shown(events, my_seat, target_seat):
+		_show_on_board(events)  # another duel: only its scores show here
+		return
 	var plan := FrontBeats.plan(events, my_seat, target_seat)
 	_steps = plan.steps
 	_step_end = float(plan.total)
@@ -533,42 +502,25 @@ func _apply_message(msg: Array) -> void:
 			# A copy: acting out turns edits it, and on the host this is the sent dictionary.
 			state = (msg[1] as Dictionary).duplicate(true)
 			_forget_table()
-			turn_left = float(state.get("turn_left", turn_left))
+			var me := seat_state(my_seat)
+			turn_left = float(me.get("clock", turn_left))
 			turn_total = float(state.get("turn_total", turn_total))
+			target_seat = int(me.get("foe", target_seat))
 			var rd := int(state.get("round", 0))
 			if rd > 0 and rd != _last_round:
 				_last_round = rd
-				_picked_rival = false
-				var sub_s := "Most Power takes the round. Two rounds win." if seat_ids.size() == 2 else "The three strongest score 3, 2 and 1."
+				var sub_s := "Most Power takes the round. Two rounds win." if seat_ids.size() == 2 else "Your rival this round: %s" % seat_name(target_seat)
 				view.show_round_announce("Round %d" % rd if rd < 3 else "Final round", sub_s)
-			var st_step := int(state.get("step", -1))
-			if st_step != _last_step:
-				_last_step = st_step
+			if my_step() != _last_step:
+				_last_step = my_step()
 				_play_sent_step = -1
 				aiming = false
-			var ldr := int(state.get("leader", -1))
-			if target_seat == my_seat or target_seat < 0 or target_seat >= seat_ids.size():
-				target_seat = (my_seat + 1) % maxi(1, seat_ids.size())
-				_picked_rival = false
-			# Watch the rival to beat until the player picks one.
-			if not _picked_rival and not aiming:
-				target_seat = _top_rival(target_seat)
 		Proto.FR_EVENT:
 			_start_playback(msg[1])
 		Proto.FR_RESULTS:
 			results = msg[1]
 
-func _top_rival(fallback: int) -> int:
-	var best := fallback
-	var best_p := int(seat_state(fallback).get("power", 0))
-	for sd: Dictionary in (state.get("seats", []) as Array):
-		if int(sd.seat) != my_seat and int(sd.power) > best_p:
-			best = int(sd.seat)
-			best_p = int(sd.power)
-	return best
-
 func _apply_setup(setup: Dictionary) -> void:
-	simultaneous = bool(setup.get("simultaneous", false))
 	turn_total = float(setup.get("turn_total", 14.0))
 	roster.clear()
 	seat_ids.clear()

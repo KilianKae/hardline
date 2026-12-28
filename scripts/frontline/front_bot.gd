@@ -10,6 +10,8 @@ const CARD_VALUE := 6.5
 ## Hard's duel plan: stop at this lead, or give the round up this far behind.
 const PASS_LEAD := 11
 const PASS_BEHIND := 15
+## At a bigger table every round counts, so it holds on longer.
+const PASS_BEHIND_PARTY := 22
 
 ## How sloppy Normal is: Power it misjudges a play by, and how often it aims carelessly.
 var noise := 5.0
@@ -44,11 +46,11 @@ func choose_action(sim: FrontSim, seat_idx: int) -> Dictionary:
 	var hand := s.hand
 	if s.passed or hand.is_empty():
 		return _pass()
-	var rival := _best_rival(sim, seat_idx)
+	var rival := sim.foes[seat_idx]
 
 	# Easy plays any card at the default target, and only passes on a won round.
 	if skill == 0:
-		if _rivals_done(sim, seat_idx) and sim.seat_power(seat_idx) > sim.seat_power(rival):
+		if sim.seats[rival].passed and sim.seat_power(seat_idx) > sim.seat_power(rival):
 			return _pass()
 		var pick := _rng.randi_range(0, hand.size() - 1)
 		return _act(pick, sim.play_options(seat_idx, hand[pick], rival)[0])
@@ -57,7 +59,7 @@ func choose_action(sim: FrontSim, seat_idx: int) -> Dictionary:
 	if _should_pass(sim, seat_idx, rival, plays):
 		return _pass()
 	# Everyone else is done: win with the least, keep the rest for later rounds.
-	if skill == 2 and _rivals_done(sim, seat_idx):
+	if skill == 2 and sim.seats[rival].passed:
 		var cheapest := {}
 		for p: Dictionary in plays:
 			if int(p.gap) > 0 and (cheapest.is_empty() or float(p.keep) < float(cheapest.keep)):
@@ -107,7 +109,7 @@ func _score_plays(sim: FrontSim, seat_idx: int, hand: Array[int], rival: int) ->
 			if v > best_v:
 				best_v = v
 				best_o = o
-				best_gap = c.seat_power(seat_idx) - _top_rival_power(c, seat_idx)
+				best_gap = c.lead(seat_idx)
 		var keep := best_v + (4.0 if bool(d.ace) else 0.0)
 		if skill == 1:
 			best_v += _rng.randf_range(-noise, noise)
@@ -123,16 +125,7 @@ func _draw_value(sim: FrontSim, seat_idx: int) -> float:
 	return 0.9 * CARD_VALUE
 
 func _board_value(sim: FrontSim, seat_idx: int, rival: int) -> float:
-	var v := _side_value(sim, seat_idx, rival)
-	if sim.seat_count == 2:
-		return v - _side_value(sim, rival, seat_idx)
-	# At a full table hurting one rival helps everybody else too.
-	var mine := sim.seat_power(seat_idx)
-	for other in sim.seats:
-		if other.idx != seat_idx:
-			var near := absi(sim.seat_power(other.idx) - mine) <= 12
-			v -= (0.7 if near else 0.4) * _side_value(sim, other.idx, seat_idx)
-	return v
+	return _side_value(sim, seat_idx, rival) - _side_value(sim, rival, seat_idx)
 
 ## Power now, plus what the pieces on this side should still earn.
 func _side_value(sim: FrontSim, seat_idx: int, foe: int) -> float:
@@ -165,9 +158,9 @@ func _side_value(sim: FrontSim, seat_idx: int, foe: int) -> float:
 func _should_pass(sim: FrontSim, seat_idx: int, rival: int, plays: Array) -> bool:
 	var s := sim.seats[seat_idx]
 	var my_p := sim.seat_power(seat_idx)
-	var lead := my_p - _top_rival_power(sim, seat_idx)
+	var lead := sim.lead(seat_idx)
 	# Everyone else is done and I lead: the round is already mine.
-	if _rivals_done(sim, seat_idx):
+	if sim.seats[rival].passed:
 		if lead > 0:
 			return true
 		if _must_win(sim, seat_idx):
@@ -180,8 +173,6 @@ func _should_pass(sim: FrontSim, seat_idx: int, rival: int, plays: Array) -> boo
 		return float(-lead) > reach * CARD_VALUE or s.hand_insts.size() < 3
 	if _must_win(sim, seat_idx):
 		return false
-	if sim.seat_count > 2:
-		return my_p > 0 and lead >= 16 and s.hand_insts.size() <= 4
 	var rival_hand := sim.seats[rival].hand_insts.size()
 	if skill == 1:
 		return my_p > 0 and lead >= 15 and s.hand_insts.size() <= 5
@@ -189,7 +180,7 @@ func _should_pass(sim: FrontSim, seat_idx: int, rival: int, plays: Array) -> boo
 	if lead >= PASS_LEAD and s.hand_insts.size() >= rival_hand - 1:
 		return true
 	# Hopeless: cut losses and win the next two with more cards.
-	return lead <= -PASS_BEHIND and s.hand_insts.size() >= 2
+	return lead <= -(PASS_BEHIND if sim.seat_count == 2 else PASS_BEHIND_PARTY) and s.hand_insts.size() >= 2
 
 func _is_last_round(sim: FrontSim, seat_idx: int) -> bool:
 	return sim.round_no >= FrontSim.MAX_ROUNDS or (sim.seat_count == 2
@@ -199,16 +190,3 @@ func _must_win(sim: FrontSim, seat_idx: int) -> bool:
 	if sim.round_no >= FrontSim.MAX_ROUNDS:
 		return true
 	return sim.seat_count == 2 and sim.seats[1 - seat_idx].crowns >= FrontSim.DUEL_WIN_CROWNS - 1
-
-func _rivals_done(sim: FrontSim, seat_idx: int) -> bool:
-	for other in sim.seats:
-		if other.idx != seat_idx and not other.passed:
-			return false
-	return true
-
-func _top_rival_power(sim: FrontSim, seat_idx: int) -> int:
-	return sim.seat_power(sim.round_leader(seat_idx))
-
-func _best_rival(sim: FrontSim, seat_idx: int) -> int:
-	var ldr := sim.round_leader(seat_idx)
-	return ldr if ldr >= 0 else (seat_idx + 1) % sim.seat_count

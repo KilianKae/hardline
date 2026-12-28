@@ -100,7 +100,6 @@ func _glass(r: Rect2, edge: Color, radius := 10.0, ci: CanvasItem = self) -> voi
 func _draw() -> void:
 	if game == null:
 		return
-	view._rival_tab_rects.clear()
 	view._confirm_rect = Rect2()
 	var s := size
 	_draw_top(s)
@@ -132,14 +131,11 @@ func _draw_top(s: Vector2) -> void:
 		var hurry: bool = left <= 4.0 and game.phase == FrontServer.Phase.PLAY
 		_line(Vector2(s.x - 160, 34), "%d" % int(ceilf(left)), 60, 24, LOSE if hurry else FrontArt.GOLD_BRIGHT, HORIZONTAL_ALIGNMENT_RIGHT)
 
-	var rivals: Array = []
-	for sd: Dictionary in game.state.get("seats", []):
-		if int(sd.seat) != int(game.my_seat):
-			rivals.append(sd)
-	if rivals.size() == 1:
+	var foe: Dictionary = game.seat_state(game.target_seat)
+	if not foe.is_empty():
 		# Their hand, face down: how much they still have to play.
-		var n := int(rivals[0].hand_count)
-		var tex := FrontFaces.back(int(rivals[0].faction))
+		var n := int(foe.hand_count)
+		var tex := FrontFaces.back(int(foe.faction))
 		var c := rival_hand()
 		if tex != null:
 			for i in range(n):
@@ -147,22 +143,23 @@ func _draw_top(s: Vector2) -> void:
 				draw_set_transform(c + Vector2(off * 25.0, -absf(off) * 1.6), PI - off * 0.035, Vector2.ONE)
 				draw_texture_rect(tex, Rect2(-21, -29, 42, 58), false, Color(0.86, 0.86, 0.86))
 			draw_set_transform(Vector2.ZERO)
-		return
-	var room := s.x - 350.0 - 180.0
-	var tw := minf(168.0, (room - 6.0 * (rivals.size() - 1)) / maxf(1.0, rivals.size()))
-	for i in range(rivals.size()):
-		var sd: Dictionary = rivals[i]
-		var seat := int(sd.seat)
-		var r := Rect2(342.0 + i * (tw + 6.0), 6, tw, 40)
-		view._rival_tab_rects[seat] = r
-		var on: bool = seat == int(game.target_seat)
-		var col := FrontCards.faction_color(int(sd.faction))
-		_glass(r, FrontArt.GOLD_BRIGHT if on else col.darkened(0.25), 8)
-		draw_rect(Rect2(r.position + Vector2(5, 9), Vector2(3, 22)), col)
-		_line(r.position + Vector2(13, 18), str(game.seat_name(seat)), tw - 50, FrontArt.fit_size(_f(), str(game.seat_name(seat)), tw - 52, 13), FrontArt.PAPER, HORIZONTAL_ALIGNMENT_LEFT, 2)
-		var st := "Passed" if bool(sd.passed) else ("Ready" if bool(sd.locked) else "%d pts, %d cards" % [int(sd.points), int(sd.hand_count)])
-		_line(r.position + Vector2(13, 33), st, tw - 46, 10, LOSE if bool(sd.passed) else (WIN if bool(sd.locked) else Color("#cfc0a6")), HORIZONTAL_ALIGNMENT_LEFT, 0)
-		_line(r.position + Vector2(tw - 44, 28), str(int(sd.power)), 38, 21, FrontArt.GOLD_BRIGHT if seat == int(game.state.get("leader", -1)) else FrontArt.PAPER)
+	# The other duels of the round, small: who is ahead over there.
+	var others: Array = []
+	for sd: Dictionary in game.state.get("seats", []):
+		if int(sd.seat) < int(sd.foe) and not int(game.my_seat) in [int(sd.seat), int(sd.foe)]:
+			others.append([sd, game.seat_state(int(sd.foe))])
+	var x := s.x - 172.0
+	for k in range(others.size() - 1, -1, -1):
+		x -= 114.0
+		var r := Rect2(x, 6, 108, 40)
+		_glass(r, FrontArt.GOLD_DARK, 8)
+		for side in range(2):
+			var sd: Dictionary = others[k][side]
+			var ahead := int(sd.power) > int((others[k][1 - side] as Dictionary).power)
+			var nm := str(game.seat_name(int(sd.seat)))
+			var at := r.position + Vector2(5 + side * 50, 0)
+			_line(at + Vector2(0, 15), nm, 48, FrontArt.fit_size(_f(), nm, 46, 12), FrontCards.faction_color(int(sd.faction)).lightened(0.5), HORIZONTAL_ALIGNMENT_CENTER, 0)
+			_line(at + Vector2(0, 34), str(int(sd.power)), 48, 18, FrontArt.GOLD_BRIGHT if ahead else (Color("#8f836f") if bool(sd.done) else FrontArt.PAPER), HORIZONTAL_ALIGNMENT_CENTER, 2)
 
 func _draw_lane(i: int) -> void:
 	var own := i >= 2
@@ -224,16 +221,14 @@ func _draw_crest(is_mine: bool) -> void:
 		FrontArt.icon(self, "crown", c + Vector2(0, -58.5), 11.0, FrontArt.GOLD_BRIGHT)
 	var nm: String = "You" if is_mine else str(game.seat_name(game.target_seat))
 	_line(c + Vector2(-76, -72), nm, 152, FrontArt.fit_size(_f(), nm, 140, 17), FrontArt.PAPER)
-	# Rounds won, or points at a full table.
-	if game.seat_ids.size() > 2:
-		_line(c + Vector2(-76, 73), ("%s, %d pts" % [_ordinal(game.round_place()), int(sd.points)]) if is_mine else "%d pts" % int(sd.points), 152, 14, FrontArt.GOLD_BRIGHT)
-	else:
-		for w in range(FrontSim.DUEL_WIN_CROWNS):
-			var g := c + Vector2(-13 + w * 26, 66)
-			var got := int(sd.crowns) > w
-			draw_circle(g, 10.5, Color(0.04, 0.03, 0.03, 0.9), true, -1.0, true)
-			draw_circle(g, 10.5, FrontArt.GOLD if got else FrontArt.GOLD_DARK.darkened(0.25), false, 1.5, true)
-			FrontArt.icon(self, "crown", g, 6.2, FrontArt.GOLD_BRIGHT if got else Color(1, 0.9, 0.7, 0.13))
+	# Rounds won.
+	var most := crowns_shown()
+	for w in range(most):
+		var g := c + Vector2(-13 * (most - 1) + w * 26, 66)
+		var got := int(sd.crowns) > w
+		draw_circle(g, 10.5, Color(0.04, 0.03, 0.03, 0.9), true, -1.0, true)
+		draw_circle(g, 10.5, FrontArt.GOLD if got else FrontArt.GOLD_DARK.darkened(0.25), false, 1.5, true)
+		FrontArt.icon(self, "crown", g, 6.2, FrontArt.GOLD_BRIGHT if got else Color(1, 0.9, 0.7, 0.13))
 	if bool(sd.passed):
 		var pr := Rect2(c + Vector2(-42, 27), Vector2(84, 24))
 		_glass(pr, FrontArt.GOLD, 6)
@@ -247,6 +242,10 @@ func _draw_crest(is_mine: bool) -> void:
 			var pr := Rect2(c + Vector2(-50, 28), Vector2(100, 27))
 			_glass(pr, WIN if good else LOSE, 8)
 			_line(pr.position + Vector2(0, 20), "%+d  =  %d" % [d, int(sd.power) + d], 100, 17, WIN if good else LOSE, HORIZONTAL_ALIGNMENT_CENTER, 0)
+
+## Two rounds win a duel; at a bigger table all three count.
+func crowns_shown() -> int:
+	return FrontSim.DUEL_WIN_CROWNS if game.seat_ids.size() == 2 else FrontSim.MAX_ROUNDS
 
 func _draw_lead() -> void:
 	var d := int(roundf(_shown[0])) - int(roundf(_shown[1]))
@@ -299,18 +298,18 @@ func _coach() -> Array:
 	var rv_sd: Dictionary = game.seat_state(game.target_seat)
 	if my_sd.is_empty() or rv_sd.is_empty():
 		return ["", FrontArt.PAPER]
+	if bool(my_sd.get("done", false)):
+		var by := int(my_sd.power) - int(rv_sd.power)
+		return ["%s Waiting for the other duels." % ("This round is yours!" if by > 0 else ("A tie: you both take the round." if by == 0 else "%s takes this round." % game.seat_name(game.target_seat))), WIN if by >= 0 else LOSE]
 	if bool(my_sd.get("passed", false)):
-		return ["You passed. Your %d Power stands while the others finish." % int(my_sd.power), FrontArt.PAPER_WARM]
-	if bool(my_sd.get("locked", false)):
-		return ["Card chosen. Waiting for the rest of the table.", FrontArt.PAPER_WARM]
+		return ["You passed. Your %d Power stands while your rival finishes." % int(my_sd.power), FrontArt.PAPER_WARM]
 	if not game.can_act():
-		return ["%s is thinking" % str(game.seat_name(int(game.state.get("turn_seat", 0)))), Color("#cbb896")]
+		return ["%s is thinking" % str(game.seat_name(game.target_seat)), Color("#cbb896")]
 	if game.aiming and not game.aim_opts.is_empty():
 		return ["%s: choose a target. Right-click to cancel." % str(FrontCards.get_card(int(game.hand[game.cursor])).name), LOSE]
 	if game.hand.is_empty():
 		return ["Your hand is empty. Pass to end your round.", FrontArt.GOLD_BRIGHT]
-	var duel: bool = game.seat_ids.size() == 2
-	if duel and bool(rv_sd.get("passed", false)):
+	if bool(rv_sd.get("passed", false)):
 		var lead := int(my_sd.power) - int(rv_sd.power)
 		if lead > 0:
 			return ["%s has passed and you lead. Pass now to win the round and save your cards!" % game.seat_name(game.target_seat), WIN]
@@ -339,7 +338,7 @@ func _draw_buttons(s: Vector2) -> void:
 	var my_sd: Dictionary = game.seat_state(game.my_seat)
 	var rv_sd: Dictionary = game.seat_state(game.target_seat)
 	var on: bool = game.can_act()
-	var wins: bool = on and game.seat_ids.size() == 2 and bool(rv_sd.get("passed", false)) and int(my_sd.get("power", 0)) > int(rv_sd.get("power", 0))
+	var wins: bool = on and bool(rv_sd.get("passed", false)) and int(my_sd.get("power", 0)) > int(rv_sd.get("power", 0))
 	if wins:
 		_button(view._pass_rect, "Win round", "Pass and save cards  [P]", Color("#2f9a4a"), true, 0.45 + 0.15 * sin(_t * 5.0))
 	else:
@@ -416,7 +415,7 @@ func _draw_guide(_s: Vector2) -> void:
 		return
 	var many: bool = game.seat_ids.size() > 2
 	var steps := [
-		["crown", "Hold the most Power", "when the round ends. Top three score 3, 2, 1." if many else "when both have passed. Win two rounds."],
+		["crown", "Hold the most Power", "than your rival. Each round brings a new one." if many else "when both have passed. Win two rounds."],
 		["blades", "Play one card a turn", "Click it, or drag it onto its target."],
 		["lock", "Pass to save cards", "You draw only 2 more for each new round."],
 	]
@@ -476,13 +475,11 @@ func _draw_result(s: Vector2) -> void:
 			place = int(r.place)
 	var mine := int(game.seat_state(game.my_seat).get("power", 0))
 	var theirs := int(game.seat_state(game.target_seat).get("power", 0))
-	var good: bool = place == 1 if done else (game.round_place() == 1 if many else mine > theirs)
-	var tie := not done and not many and mine == theirs
+	var good: bool = place == 1 if done else (mine > theirs)
+	var tie := not done and mine == theirs
 	var title := ""
 	if done:
 		title = "Victory" if place == 1 else ("%s place" % _ordinal(place) if many else "Defeat")
-	elif many:
-		title = "%s this round" % _ordinal(game.round_place())
 	else:
 		title = "Round tied" if tie else ("Round won" if good else "Round lost")
 	var col := FrontArt.GOLD_BRIGHT if good or tie else LOSE
@@ -521,11 +518,9 @@ func _draw_result(s: Vector2) -> void:
 		var rp: Array = r.get("round_powers", [])
 		for i in range(rp.size()):
 			_line(line.position + Vector2(300 + i * 54, 25), str(int(rp[i])), 50, 19 if i == rp.size() - 1 else 15, FrontArt.PAPER if i == rp.size() - 1 else Color("#a8977a"), HORIZONTAL_ALIGNMENT_CENTER, 3, over)
-		if many:
-			_line(line.position + Vector2(466, 25), "%d pts" % int(r.points), 118, 18, FrontArt.GOLD_BRIGHT, HORIZONTAL_ALIGNMENT_RIGHT, 3, over)
-		else:
-			for i in range(FrontSim.DUEL_WIN_CROWNS):
-				FrontArt.icon(over, "crown", line.position + Vector2(544 + i * 28, 18), 10.0, FrontArt.GOLD_BRIGHT if int(r.crowns) > i else Color(1, 0.9, 0.7, 0.14))
+		var most := crowns_shown()
+		for i in range(most):
+			FrontArt.icon(over, "crown", line.position + Vector2(572 - (most - 1 - i) * 28, 18), 10.0, FrontArt.GOLD_BRIGHT if int(r.crowns) > i else Color(1, 0.9, 0.7, 0.14))
 		y += 40.0
 	var final := bool(game.state.get("match_over", false))
 	var label := "Play again" if done else ("See the result" if final else "Next round")

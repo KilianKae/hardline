@@ -81,12 +81,16 @@ static func plan(events: Array, seat: int, rival: int) -> Dictionary:
 
 ## True if the event touches one of the two boards on screen.
 static func shows(ev: Dictionary, seat: int, rival: int) -> bool:
-	if int(ev.ev) in [FrontSim.Ev.ROUND_END, FrontSim.Ev.MATCH_END]:
+	if int(ev.ev) == FrontSim.Ev.MATCH_END:
 		return true
 	for key: String in ["seat", "to_seat", "from_seat"]:
 		if ev.has(key) and int(ev[key]) in [seat, rival]:
 			return true
-	return int(ev.ev) == FrontSim.Ev.PLAY and hostile(int(ev.card_id)) and int(ev.target_seat) == seat
+	return false
+
+## True if any of these events belongs to the duel on screen.
+static func any_shown(events: Array, seat: int, rival: int) -> bool:
+	return events.any(func(ev: Dictionary) -> bool: return shows(ev, seat, rival))
 
 static func hostile(card_id: int) -> bool:
 	return int(FrontCards.get_card(card_id).get("target", 0)) in [FrontCards.Tgt.RIVAL_UNIT, FrontCards.Tgt.RIVAL_FRONT,

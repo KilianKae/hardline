@@ -215,7 +215,7 @@ func impact(ev: Dictionary) -> void:
 			if not is_mine:
 				FrontSound.play("card")
 		FrontSim.Ev.ROUND_END:
-			var scores: Array = ev.scores
+			var scores: Dictionary = ev.scores
 			var diff := int(scores[game.my_seat]) - int(scores[game.target_seat]) if int(game.my_seat) >= 0 else 0
 			view.surge_to(signf(diff) * 1.0)
 			fx.kick(9)
@@ -227,7 +227,7 @@ func impact(ev: Dictionary) -> void:
 				fx.sparks(at, view.side_glow(diff >= 0), 7, 520, way, 1.0)
 				fx.smoke(at, Color(0.15, 0.12, 0.11, 0.5), 1, 130, 70)
 				fx.light(at, view.side_glow(diff >= 0), 300, 0.45, 1.1)
-			var lost := int(game.my_seat) >= 0 and not (ev.winners as Array).has(int(game.my_seat))
+			var lost := diff < 0
 			FrontSound.play("round_loss" if lost else "round_win")
 		FrontSim.Ev.MATCH_END:
 			var lost := int(game.my_seat) >= 0 and int((ev.standings as Array)[0]) != int(game.my_seat)

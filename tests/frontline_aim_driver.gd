@@ -121,9 +121,9 @@ func _run() -> void:
 				await _shot("turn_%d_drag" % turn)
 				_button(_spot(pick), false)
 		await _wait(0.1)
-		_check(srv.stats.plays > plays or srv.sim.seats[_game.my_seat].pending != null, "%s should play the card" % way)
+		_check(srv.stats.plays > plays, "%s should play the card" % way)
 		ways[way] += 1
-		if not srv.simultaneous and srv.sim.step_no == step + 1 and not want.is_empty() \
+		if srv.sim.step_no == step + 1 and not want.is_empty() \
 				and not srv.sim.round_over and int(want.rival) != 0:
 			var got: int = srv.sim.seat_power(_game.target_seat) - before
 			# My own end-of-turn effects may add to the hit; never take from it.
@@ -147,11 +147,11 @@ func _run() -> void:
 	srv.sim.turn_seat = _game.my_seat
 	srv._bot_timers.clear()
 	var had := me.hand_insts.size()
-	srv._on_turn_timeout()
+	srv._on_turn_timeout(_game.my_seat)
 	_check(me.hand_insts.size() != had and not me.passed or me.hand_insts.is_empty(), "first timeout should play a card")
 	if not srv.sim.round_over and not me.passed:
 		srv.sim.turn_seat = _game.my_seat
-		srv._on_turn_timeout()
+		srv._on_turn_timeout(_game.my_seat)
 		_check(me.passed, "second timeout in a row should pass")
 	print("[frontline_aim] %s %s" % ["ALL PASSED" if _fails == 0 else "%d FAILURES" % _fails, str(ways)])
 	get_tree().quit(1 if _fails > 0 else 0)

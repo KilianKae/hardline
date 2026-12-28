@@ -56,7 +56,6 @@ var _last_sec := -1
 
 # Hit-test rects, in the places things settle at.
 var _hand_rects: Array[Rect2] = []
-var _rival_tab_rects: Dictionary = {}
 var _unit_rects: Array = []    # {rect, seat, uid, row, card_id}
 var _unit_pos: Dictionary = {}
 var _own_row_rects: Array[Rect2] = [Rect2(), Rect2()]
@@ -314,10 +313,6 @@ func _handle_click(mp: Vector2) -> void:
 	if _swap_rect.has_point(mp):
 		game.reroll_selected()
 		return
-	for s_idx in _rival_tab_rects.keys():
-		if (_rival_tab_rects[s_idx] as Rect2).has_point(mp):
-			game.select_rival(int(s_idx))
-			return
 	if game.aiming:
 		var hit := _aim_at(mp)
 		if hit >= 0:

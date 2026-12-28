@@ -1,6 +1,9 @@
 class_name FrontSim
 extends RefCounted
-## Pure deterministic card-game rules engine for Frontline (2-8 players).
+## Pure deterministic card-game rules engine for Frontline (2, 4, 6 or 8 players).
+## Every round is a set of separate 1v1 duels: each seat faces one foe (`foes`), with a new
+## foe every round at a bigger table. Duels run side by side, each with its own turns; a
+## card never reaches past the duel it is played in.
 ## Architecture (per card-game skill):
 ## - Every card instance has a unique `iid` and lives in EXACTLY ONE zone
 ##   (DECK, HAND, LIMBO, BOARD_FRONT, BOARD_BACK, DISCARD).
@@ -17,7 +20,6 @@ const START_ENERGY := 0
 const MAX_ENERGY := 0
 const MAX_ROUNDS := 3
 const DUEL_WIN_CROWNS := 2
-const BRAWL_PTS := [3, 2, 1]
 const MAX_QUEUE_DEPTH := 100
 const HARMFUL_HEXES := [FrontCards.Hex.NAPALM, FrontCards.Hex.EMP]
 const HELPFUL_HEXES := [FrontCards.Hex.HASTE, FrontCards.Hex.FORTIFY]
@@ -95,10 +97,11 @@ class Seat:
 	var mulligan_done := false
 	var rerolls_left := MAX_MULLIGAN
 	var crowns := 0
-	var points := 0
-	var total_power := 0
+	var margin := 0      # own Power minus the foes', over the match
 	var round_powers: Array[int] = []
-	var pending: Variant = null
+	var late_wins := 0   # rounds won as bits, later rounds worth more
+	var step := 0     # counts this seat's duel's actions, to refuse stale plays
+	var done := false # its duel this round is decided
 
 	## Compatibility getters returning card_id arrays (for UI/bots/wire).
 	var hand: Array[int]:
@@ -121,13 +124,21 @@ class Seat:
 			return out
 
 var seat_count := 2
-var simultaneous := false
 var seats: Array[Seat] = []
 var round_no := 0
 var round_mod := Mod.NONE
 var step_no := 0
-var turn_seat := 0
-var turn_in_round := 0
+## Seat -> the seat it fights this round, and the seat to act in that duel.
+var foes: Array[int] = []
+var turns: Array[int] = []
+var pairings: Array = []   # one `foes` list per round
+## The seat to act in seat 0's duel (the only one at a table for two).
+var turn_seat: int:
+	get:
+		return turns[0] if not turns.is_empty() else 0
+	set(v):
+		turns[0] = v
+		turns[foes[0]] = v
 var match_over := false
 var round_over := false
 var depth_cap_hits := 0
@@ -145,15 +156,12 @@ var _next_token_iid := 100000
 var _next_uid := 1
 var _rng := RandomNumberGenerator.new()
 
-func setup(p_seats: int, factions: Array, p_simultaneous: bool, p_seed: int = 0) -> void:
-	seat_count = clampi(p_seats, 2, 8)
-	simultaneous = p_simultaneous
+func setup(p_seats: int, factions: Array, p_seed: int = 0) -> void:
+	seat_count = even_seats(p_seats)
 	_rng.seed = p_seed if p_seed != 0 else randi()
 	seats.clear()
 	round_no = 0
 	step_no = 0
-	turn_seat = 0
-	turn_in_round = 0
 	match_over = false
 	round_over = false
 	depth_cap_hits = 0
@@ -172,6 +180,32 @@ func setup(p_seats: int, factions: Array, p_simultaneous: bool, p_seed: int = 0)
 		_draw_cards(s, START_HAND, [])
 		seats.append(s)
 	_initial_card_count = _next_iid - 1
+	_make_pairings()
+	foes.assign(pairings[0])
+	turns.clear()
+	for i in range(seat_count):
+		turns.append(mini(i, foes[i]))
+
+## Everyone needs a foe: an odd table gets one more seat.
+static func even_seats(n: int) -> int:
+	n = clampi(n, 2, 8)
+	return n + n % 2
+
+## A round robin over shuffled seats: nobody meets the same foe twice in a match of
+## MAX_ROUNDS rounds (from four seats up).
+func _make_pairings() -> void:
+	pairings.clear()
+	var ring: Array = range(seat_count)
+	if seat_count > 2:
+		shuffle_array(ring, _rng)
+	for _r in range(MAX_ROUNDS):
+		var f := []
+		f.resize(seat_count)
+		for i in range(seat_count / 2):
+			f[ring[i]] = ring[seat_count - 1 - i]
+			f[ring[seat_count - 1 - i]] = ring[i]
+		pairings.append(f)
+		ring.insert(1, ring.pop_back())  # the first stays, the rest move round
 
 ## Seeded Fisher-Yates shuffle (inclusive upper bound 0..i).
 static func shuffle_array(arr: Array, rng: RandomNumberGenerator) -> void:
@@ -274,12 +308,13 @@ func start_round() -> Array:
 	var events: Array = []
 	round_no += 1
 	round_over = false
-	turn_in_round = 0
 	step_no += 1
+	foes.assign(pairings[(round_no - 1) % pairings.size()])
 	round_mod = Mod.NONE
 	for s in seats:
 		s.passed = false
-		s.pending = null
+		s.done = false
+		s.step += 1
 		s.energy = 0
 		s.hexes = [FrontCards.Hex.NONE, FrontCards.Hex.NONE]
 		if round_no > 1:
@@ -299,7 +334,11 @@ func start_round() -> Array:
 			var drawn := _draw_cards(s, ROUND_DRAW, events)
 			if drawn > 0:
 				events.append({"ev": Ev.DRAW, "seat": s.idx, "count": drawn})
-	turn_seat = (round_no - 1) % seat_count
+	for i in range(seat_count):
+		if i < foes[i]:
+			var first := (round_no - 1) % 2 if seat_count == 2 else [i, foes[i]][_rng.randi_range(0, 1)] as int
+			turns[i] = first
+			turns[foes[i]] = first
 	return events
 
 func _retire_unit_inst(u: Unit) -> void:
@@ -339,17 +378,14 @@ func row_power(seat_idx: int, row: int) -> int:
 func seat_power(seat_idx: int) -> int:
 	return row_power(seat_idx, 0) + row_power(seat_idx, 1)
 
-func round_leader(exclude_seat: int = -1) -> int:
-	var best_s := -1
-	var best_p := -1
-	for s in seats:
-		if s.idx == exclude_seat:
-			continue
-		var p := seat_power(s.idx)
-		if p > best_p:
-			best_p = p
-			best_s = s.idx
-	return best_s
+## My lead over my foe.
+func lead(seat_idx: int) -> int:
+	return seat_power(seat_idx) - seat_power(foes[seat_idx])
+
+## The two seats of `seat_idx`'s duel, in seat order.
+func _duel(seat_idx: int) -> Array[Seat]:
+	var a := mini(seat_idx, foes[seat_idx])
+	return [seats[a], seats[foes[a]]]
 
 func all_passed() -> bool:
 	for s in seats:
@@ -373,9 +409,7 @@ func is_legal_action(seat_idx: int, card_idx: int, row: int, target_seat: int, _
 	var s := seats[seat_idx]
 	if s.passed:
 		return false
-	if not simultaneous and seat_idx != turn_seat:
-		return false
-	if simultaneous and s.pending != null:
+	if s.done or turns[seat_idx] != seat_idx:
 		return false
 	if card_idx == -1:
 		return true
@@ -394,90 +428,33 @@ func is_legal_action(seat_idx: int, card_idx: int, row: int, target_seat: int, _
 
 # --- Action Submission & Data-Driven Queue Resolution ------------------------------------
 
+## One action in `seat_idx`'s duel; the other duels do not notice.
 func submit_action(seat_idx: int, card_idx: int, row: int, target_seat: int, target_uid: int) -> Dictionary:
 	if not is_legal_action(seat_idx, card_idx, row, target_seat, target_uid):
-		return {"ok": false, "resolved": false, "events": []}
-	var act := {
-		"seat": seat_idx, "card_idx": card_idx, "row": clampi(row, 0, 1),
-		"target_seat": target_seat, "target_uid": target_uid,
-	}
-	if not simultaneous:
-		var evs := _resolve_batch([act])
-		return {"ok": true, "resolved": true, "events": evs}
-	seats[seat_idx].pending = act
-	for s in seats:
-		if not s.passed and s.pending == null:
-			return {"ok": true, "resolved": false, "events": []}
-	return {"ok": true, "resolved": true, "events": resolve_staged()}
-
-func resolve_staged() -> Array:
-	var batch: Array = []
-	for s in seats:
-		if s.passed:
-			continue
-		if s.pending != null:
-			batch.append(s.pending)
-			s.pending = null
-		else:
-			batch.append({"seat": s.idx, "card_idx": -1, "row": 0, "target_seat": -1, "target_uid": -1})
-	return _resolve_batch(batch)
-
-func _resolve_batch(batch: Array) -> Array:
+		return {"ok": false, "events": []}
 	var events: Array = []
-	var plays: Array = []
-	for act: Dictionary in batch:
-		var s := seats[int(act.seat)]
-		if int(act.card_idx) == -1:
+	var s := seats[seat_idx]
+	var foe := seats[foes[seat_idx]]
+	if card_idx == -1:
+		s.passed = true
+		events.append({"ev": Ev.PASS, "seat": s.idx})
+	else:
+		_execute_play({
+			"seat": seat_idx, "row": clampi(row, 0, 1), "target_seat": target_seat,
+			"target_uid": target_uid, "inst": s.hand_insts[card_idx],
+		}, events)
+		_end_of_turn_triggers(s, events)
+		if s.hand_insts.is_empty():
 			s.passed = true
 			events.append({"ev": Ev.PASS, "seat": s.idx})
-		else:
-			var inst := s.hand_insts[int(act.card_idx)]
-			var def := FrontCards.get_card(inst.card_id)
-			act["inst"] = inst
-			act["card_id"] = inst.card_id
-			act["cost"] = int(def.cost)
-			plays.append(act)
-	# Deterministic order: lowest Mana cost first, then seat index.
-	plays.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-		if int(a.cost) != int(b.cost):
-			return int(a.cost) < int(b.cost)
-		return int(a.seat) < int(b.seat))
-	for act: Dictionary in plays:
-		_execute_play(act, events)
-	# End-of-turn triggers in deterministic seat order.
-	if simultaneous:
-		for s in seats:
-			if not s.passed:
-				_end_of_turn_triggers(s, events)
-		turn_in_round += 1
-		for s in seats:
-			if not s.passed:
-				s.energy = _turn_energy()
-				if s.hand_insts.is_empty():
-					s.passed = true
-					events.append({"ev": Ev.PASS, "seat": s.idx})
-	else:
-		for act: Dictionary in batch:
-			var s := seats[int(act.seat)]
-			if not s.passed:
-				_end_of_turn_triggers(s, events)
-				if s.hand_insts.is_empty():
-					s.passed = true
-					events.append({"ev": Ev.PASS, "seat": s.idx})
-		if not all_passed():
-			var prev := turn_seat
-			for offset in range(1, seat_count + 1):
-				var nxt := (prev + offset) % seat_count
-				if not seats[nxt].passed:
-					if nxt <= prev:
-						turn_in_round += 1
-					turn_seat = nxt
-					seats[nxt].energy = _turn_energy()
-					break
+	var next := s.idx if foe.passed else foe.idx
 	step_no += 1
-	if all_passed():
-		_finish_round(events)
-	return events
+	for x: Seat in [s, foe]:
+		x.step += 1
+		turns[x.idx] = next
+	if s.passed and foe.passed:
+		_finish_duel(seat_idx, events)
+	return {"ok": true, "events": events}
 
 ## Pattern 1: Pay cost, move exact instance from HAND -> LIMBO, run op queue,
 ## then move remaining LIMBO instance -> owner DISCARD.
@@ -496,7 +473,7 @@ func _execute_play(act: Dictionary, events: Array) -> void:
 	s.limbo_insts.append(inst)
 
 	var row := int(act.row)
-	var t_seat := _pick_rival_seat(s.idx, int(act.target_seat))
+	var t_seat := foes[s.idx]
 	var t_uid := int(act.target_uid)
 	events.append({
 		"ev": Ev.PLAY, "seat": s.idx, "card_id": inst.card_id, "row": row,
@@ -635,7 +612,7 @@ func _exec_op(op_d: Dictionary, ctx: Dictionary, queue: Array, events: Array) ->
 
 		FrontCards.Op.BLACKOUT:
 			# Ends only the Weather working against the caster.
-			for other in seats:
+			for other in _duel(s.idx):
 				var bad := HARMFUL_HEXES if other.idx == s.idx else HELPFUL_HEXES
 				for r in range(2):
 					if int(other.hexes[r]) in bad:
@@ -680,14 +657,14 @@ func _exec_op(op_d: Dictionary, ctx: Dictionary, queue: Array, events: Array) ->
 
 		FrontCards.Op.BOUNTY:
 			var max_p := 0
-			for other in seats:
+			for other in _duel(s.idx):
 				for r in range(2):
 					for u: Unit in other.rows[r]:
 						if not u.shield:
 							max_p = maxi(max_p, unit_effective_power(other, u))
 			if max_p > 0:
 				var victims: Array = []
-				for other in seats:
+				for other in _duel(s.idx):
 					for r in range(2):
 						for u: Unit in other.rows[r]:
 							if not u.shield and unit_effective_power(other, u) == max_p:
@@ -814,11 +791,10 @@ func _trigger_last_wish(s: Seat, u: Unit, queue: Array, events: Array) -> void:
 	_src = u.uid
 	match u.card_id:
 		FrontCards.C_BARREL:
-			var rival := round_leader(s.idx)
-			if rival >= 0:
-				var tgt := _pick_unit(rival, -1, FrontCards.Row.FRONT, true)
-				if tgt != null:
-					_strike_unit(s.idx, rival, tgt, 3, queue, events)
+			var rival := foes[s.idx]
+			var tgt := _pick_unit(rival, -1, FrontCards.Row.FRONT, true)
+			if tgt != null:
+				_strike_unit(s.idx, rival, tgt, 3, queue, events)
 		FrontCards.C_HOLO_DECOY:
 			var drawn := _draw_cards(s, 1, events, queue)
 			if drawn > 0:
@@ -856,13 +832,12 @@ func _end_of_turn_triggers(s: Seat, events: Array) -> void:
 		_why = {FrontCards.C_FLAK_TURRET: "turret", FrontCards.C_BURST_TROOPER: "grow", FrontCards.C_HILL_COMMANDER: "druid"}.get(u.card_id, "card")
 		match u.card_id:
 			FrontCards.C_FLAK_TURRET:
-				var rival := round_leader(s.idx)
-				if rival >= 0:
-					var pool: Array = []
-					pool.append_array(seats[rival].rows[0])
-					pool.append_array(seats[rival].rows[1])
-					if not pool.is_empty():
-						_strike_unit(s.idx, rival, pool[_rng.randi_range(0, pool.size() - 1)], 1, q, events)
+				var rival := foes[s.idx]
+				var pool: Array = []
+				pool.append_array(seats[rival].rows[0])
+				pool.append_array(seats[rival].rows[1])
+				if not pool.is_empty():
+					_strike_unit(s.idx, rival, pool[_rng.randi_range(0, pool.size() - 1)], 1, q, events)
 			FrontCards.C_BURST_TROOPER:
 				_buff_unit(s, u, 1, events)
 			FrontCards.C_HILL_COMMANDER:
@@ -871,60 +846,42 @@ func _end_of_turn_triggers(s: Seat, events: Array) -> void:
 	if not q.is_empty():
 		_drain_queue(q, events)
 
-func _finish_round(events: Array) -> void:
-	round_over = true
+## Both have passed: the duel is scored, and with the last duel the round ends.
+func _finish_duel(seat_idx: int, events: Array) -> void:
+	var pair := _duel(seat_idx)
 	var q: Array = []
-	for s in seats:
+	for s in pair:
 		for r in range(2):
 			for u: Unit in s.rows[r].duplicate():
 				if u.card_id in [FrontCards.C_BARREL, FrontCards.C_HOLO_DECOY, FrontCards.C_SUPPLY_CRATE]:
 					_trigger_last_wish(s, u, q, events)
 	if not q.is_empty():
 		_drain_queue(q, events)
-	var scores: Array[int] = []
-	for s in seats:
+	var scores := {}
+	for s in pair:
 		var p := seat_power(s.idx)
-		scores.append(p)
-		s.total_power += p
+		scores[s.idx] = p
 		s.round_powers.append(p)
-	var order: Array[int] = []
-	for i in range(seat_count):
-		order.append(i)
-	order.sort_custom(func(a: int, b: int) -> bool: return scores[a] > scores[b])
-	var best_p := scores[order[0]]
-	var winners: Array[int] = []
-	for i in order:
-		if scores[i] == best_p:
-			winners.append(i)
-			seats[i].crowns += 1
-	if seat_count == 2:
-		for w in winners:
-			seats[w].points += 1
-	else:
-		var place := 0
-		for k in range(order.size()):
-			if k > 0 and scores[order[k]] < scores[order[k - 1]]:
-				place = k
-			if place < BRAWL_PTS.size():
-				seats[order[k]].points += BRAWL_PTS[place]
-	var crowns: Array[int] = []
-	var pts: Array[int] = []
+		s.done = true
+	for s in pair:
+		s.margin += int(scores[s.idx]) - int(scores[foes[s.idx]])
+		if int(scores[s.idx]) >= int(scores[foes[s.idx]]):  # a tie crowns both
+			s.crowns += 1
+			s.late_wins |= 1 << round_no
+	events.append({"ev": Ev.ROUND_END, "seat": pair[0].idx, "to_seat": pair[1].idx, "round": round_no, "scores": scores})
 	for s in seats:
-		crowns.append(s.crowns)
-		pts.append(s.points)
-	events.append({
-		"ev": Ev.ROUND_END, "round": round_no, "scores": scores,
-		"winners": winners, "crowns": crowns, "points": pts,
-	})
-	var done := round_no >= MAX_ROUNDS
+		if not s.done:
+			return
+	round_over = true
+	match_over = round_no >= MAX_ROUNDS
 	if seat_count == 2:
 		for s in seats:
-			if s.crowns >= DUEL_WIN_CROWNS:
-				done = true
-	if done:
-		match_over = true
+			match_over = match_over or s.crowns >= DUEL_WIN_CROWNS
+	if match_over:
 		events.append({"ev": Ev.MATCH_END, "standings": standings()})
 
+## Most rounds won; a tie goes to the later win, then to the biggest total lead over the
+## foes met. Not to Power: some decks win by keeping both sides low, or by giving up a round.
 func standings() -> Array[int]:
 	var order: Array[int] = []
 	for i in range(seat_count):
@@ -932,15 +889,11 @@ func standings() -> Array[int]:
 	order.sort_custom(func(a: int, b: int) -> bool:
 		var sa := seats[a]
 		var sb := seats[b]
-		if seat_count == 2:
-			if sa.crowns != sb.crowns:
-				return sa.crowns > sb.crowns
-		else:
-			if sa.points != sb.points:
-				return sa.points > sb.points
-			if sa.crowns != sb.crowns:
-				return sa.crowns > sb.crowns
-		return sa.total_power > sb.total_power)
+		if sa.crowns != sb.crowns:
+			return sa.crowns > sb.crowns
+		if sa.late_wins != sb.late_wins:
+			return sa.late_wins > sb.late_wins
+		return sa.margin > sb.margin if sa.margin != sb.margin else a < b)
 	return order
 
 # --- What-if copies (bot lookahead, player forecasts) --------------------------------------
@@ -949,11 +902,11 @@ func standings() -> Array[int]:
 func clone() -> FrontSim:
 	var c := FrontSim.new()
 	c.seat_count = seat_count
-	c.simultaneous = simultaneous
+	c.foes = foes.duplicate()
+	c.turns = turns.duplicate()
+	c.pairings = pairings
 	c.round_no = round_no
 	c.step_no = step_no
-	c.turn_seat = turn_seat
-	c.turn_in_round = turn_in_round
 	c._next_uid = _next_uid
 	c._next_token_iid = _next_token_iid
 	c._rng.seed = 1  # never the real stream: a what-if must not reveal coming randomness
@@ -966,8 +919,10 @@ func clone() -> FrontSim:
 		n.discard_insts = s.discard_insts.duplicate()
 		n.hexes = s.hexes.duplicate()
 		n.passed = s.passed
+		n.done = s.done
 		n.crowns = s.crowns
-		n.points = s.points
+		n.margin = s.margin
+		n.late_wins = s.late_wins
 		for r in range(2):
 			for u: Unit in s.rows[r]:
 				n.rows[r].append(u.copy())
@@ -980,7 +935,6 @@ static func from_public(state: Dictionary, my_seat: int, hand_ids: Array, discar
 	var c := FrontSim.new()
 	var list: Array = state.get("seats", [])
 	c.seat_count = list.size()
-	c.simultaneous = bool(state.get("simultaneous", false))
 	c.round_no = int(state.get("round", 1))
 	for sd: Dictionary in list:
 		var n := Seat.new()
@@ -988,6 +942,8 @@ static func from_public(state: Dictionary, my_seat: int, hand_ids: Array, discar
 		n.faction = int(sd.faction)
 		n.hexes = (sd.hexes as Array).duplicate()
 		n.passed = bool(sd.passed)
+		c.foes.append(int(sd.foe))
+		c.turns.append(int(sd.turn))
 		if n.idx == my_seat:
 			for cid in hand_ids:
 				n.hand_insts.append(CardInst.new(0, int(cid), n.idx))
@@ -1096,13 +1052,13 @@ func state_hash() -> int:
 	mix.call(round_no)
 	mix.call(round_mod)
 	mix.call(step_no)
-	mix.call(turn_seat)
 	mix.call(1 if match_over else 0)
 	for s in seats:
 		mix.call(s.energy)
 		mix.call(s.crowns)
-		mix.call(s.points)
-		mix.call(s.total_power)
+		mix.call(foes[s.idx])
+		mix.call(turns[s.idx])
+		mix.call(s.margin)
 		mix.call(1 if s.passed else 0)
 		mix.call(s.hexes[0] * 17 + s.hexes[1])
 		for inst in s.deck_insts:
@@ -1120,14 +1076,6 @@ func state_hash() -> int:
 	return int(st[0])
 
 # --- Target Selection & Public State -----------------------------------------------------
-
-func _pick_rival_seat(self_seat: int, req: int) -> int:
-	if req >= 0 and req < seat_count and req != self_seat:
-		return req
-	var ldr := round_leader(self_seat)
-	if ldr >= 0:
-		return ldr
-	return (self_seat + 1) % seat_count
 
 func _find_unit(seat_idx: int, uid: int) -> Unit:
 	if seat_idx < 0 or seat_idx >= seat_count or uid <= 0:
@@ -1185,11 +1133,13 @@ func public_state() -> Dictionary:
 			"discard_count": s.discard_insts.size(),
 			"energy": s.energy,
 			"passed": s.passed,
-			"locked": s.pending != null,
+			"foe": foes[s.idx],
+			"turn": turns[s.idx],
+			"step": s.step,
+			"done": s.done,
 			"mulligan_done": s.mulligan_done,
 			"rerolls_left": s.rerolls_left,
 			"crowns": s.crowns,
-			"points": s.points,
 			"power": seat_power(s.idx),
 			"row_powers": [row_power(s.idx, 0), row_power(s.idx, 1)],
 			"hexes": [s.hexes[0], s.hexes[1]],
@@ -1202,9 +1152,6 @@ func public_state() -> Dictionary:
 		"mod_name": MOD_NAMES[round_mod],
 		"mod_desc": MOD_DESCS[round_mod],
 		"step": step_no,
-		"turn_seat": turn_seat,
-		"simultaneous": simultaneous,
-		"leader": round_leader(),
 		"round_over": round_over,
 		"match_over": match_over,
 		"seats": seat_rows,

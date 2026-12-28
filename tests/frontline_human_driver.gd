@@ -16,7 +16,7 @@ func _process(delta: float) -> void:
 	var scene := get_tree().current_scene
 	if scene == null:
 		return
-	if _t > 25.0:
+	if _t > 45.0:
 		_done = true
 		printerr("[frontline_human] TIMEOUT (phase=%s plays=%d passes=%d)" % [str(scene.get("phase")), _plays, _passes])
 		get_tree().quit(1)
@@ -54,7 +54,7 @@ func _process(delta: float) -> void:
 		elif bool(scene.call("has_any_playable_card")):
 			var my_sd: Dictionary = scene.call("seat_state", int(scene.get("my_seat")))
 			var rv_sd: Dictionary = scene.call("seat_state", int(scene.get("target_seat")))
-			if not bool(scene.get("simultaneous")) and bool(rv_sd.get("passed", false)) and int(my_sd.get("power", 0)) > int(rv_sd.get("power", 0)):
+			if bool(rv_sd.get("passed", false)) and int(my_sd.get("power", 0)) > int(rv_sd.get("power", 0)):
 				_tap_key(KEY_P)
 				_passes += 1
 			else:

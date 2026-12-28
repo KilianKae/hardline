@@ -1,6 +1,7 @@
 class_name FrontServer
 extends RefCounted
 ## Host-authoritative Frontline server (pure RefCounted, no nodes).
+## A table is one or more duels side by side (FrontSim.foes), each with its own clock.
 ## Phases: WARMUP -> MULLIGAN -> PLAY -> ROUND_END -> ... -> RESULTS -> next match.
 
 enum Phase { WARMUP, MULLIGAN, PLAY, ROUND_END, RESULTS }
@@ -43,9 +44,8 @@ var phase := Phase.WARMUP
 var left := WARMUP_TIME
 var match_no := 1
 var seats := 4
-var simultaneous := true
 var turn_total := 14.0
-var turn_left := 14.0
+var clocks: Array[float] = []  # seat -> seconds left for the turn in its duel
 var _bot_timers := {}   # seat -> float seconds until bot acts
 var _flow_acc := 0.0
 var _rng := RandomNumberGenerator.new()
@@ -55,8 +55,7 @@ var stats := {"rounds": 0, "plays": 0, "passes": 0, "rejected": 0}
 func _init(p_table: Node = null) -> void:
 	table = p_table
 	FrontConfig.ensure()
-	seats = clampi(FrontConfig.seats, 2, 8)
-	simultaneous = FrontConfig.use_simultaneous(seats)
+	seats = FrontConfig.table_seats()
 	turn_total = FrontConfig.turn_seconds()
 	_rng.seed = FrontConfig.seed if FrontConfig.seed != 0 else randi()
 	left = FrontConfig.warmup if FrontConfig.warmup >= 0.0 else (WARMUP_SOLO if _is_solo_quick() else WARMUP_TIME)
@@ -134,7 +133,8 @@ func peer_gone(id: int) -> void:
 		rec.local = false
 		rec.name = rec.name + " (Bot)"
 		brains[rec.seat] = FrontBot.new(FrontConfig.bot_skill(), _rng.randi())
-		_schedule_bot(rec.seat)
+		if phase == Phase.PLAY and _on_turn(rec.seat):
+			_schedule_bot(rec.seat)
 		_send_setup()
 
 func _on_hello(from: int, proto_ver: int, pname: String) -> void:
@@ -154,8 +154,7 @@ func _on_hello(from: int, proto_ver: int, pname: String) -> void:
 		rec.color = _assign_color(-1)
 		players[from] = rec
 		if players.size() > seats:
-			seats = mini(8, players.size())
-			simultaneous = FrontConfig.use_simultaneous(seats)
+			seats = FrontSim.even_seats(players.size())
 		if left < JOIN_EXTEND and FrontConfig.warmup < 0.0:
 			left = JOIN_EXTEND
 		_send_welcome(from)
@@ -189,7 +188,7 @@ func _send_welcome(to: int) -> void:
 	if sim != null and players.has(to):
 		_send_hand(to, HAND_SYNC)
 		Net.send_to(to, [Proto.FR_STATE, _state_dict()])
-		Net.send_to(to, [Proto.FR_FLOW, phase, left])
+		_send_flow()
 
 # --- Tick loop ---------------------------------------------------------------------------
 
@@ -224,11 +223,13 @@ func step(delta: float) -> void:
 		Phase.PLAY:
 			var speed_mul := 2.5 if _all_humans_done_in_round() else 1.0
 			var eff_dt := dt * speed_mul
-			if not solo:
-				turn_left -= eff_dt
 			_step_bot_plays(eff_dt)
-			if not solo and turn_left <= 0.0 and phase == Phase.PLAY:
-				_on_turn_timeout()
+			if not solo and phase == Phase.PLAY:
+				for i in range(sim.seat_count):
+					clocks[i] -= eff_dt
+				for i in range(sim.seat_count):
+					if phase == Phase.PLAY and clocks[i] <= 0.0 and _on_turn(i):
+						_on_turn_timeout(i)
 		Phase.ROUND_END:
 			if not solo or _all_humans_ready():
 				left -= dt
@@ -245,8 +246,24 @@ func step(delta: float) -> void:
 				_start_match()
 	if _flow_acc >= FLOW_INTERVAL:
 		_flow_acc = 0.0
-		var send_t := -1.0 if solo and phase in [Phase.PLAY, Phase.ROUND_END, Phase.RESULTS] else (turn_left if phase == Phase.PLAY else left)
-		_broadcast([Proto.FR_FLOW, phase, send_t])
+		_send_flow()
+
+## This seat's duel waits for it.
+func _on_turn(seat_idx: int) -> bool:
+	return sim != null and not sim.round_over and not sim.seats[seat_idx].done and sim.turns[seat_idx] == seat_idx
+
+## The phase and its seconds left; during play, each player's own duel's clock.
+func _send_flow() -> void:
+	var solo := is_solo_bots()
+	for r: Rec in players.values():
+		if r.bot:
+			continue
+		var t := left
+		if solo and phase in [Phase.PLAY, Phase.ROUND_END, Phase.RESULTS]:
+			t = -1.0
+		elif phase == Phase.PLAY and r.seat >= 0:
+			t = clocks[r.seat]
+		Net.send_to(r.id, [Proto.FR_FLOW, phase, t])
 
 func _all_humans_ready() -> bool:
 	for r: Rec in players.values():
@@ -286,8 +303,7 @@ func _start_match() -> void:
 		if not r.bot:
 			humans.append(r)
 	seats = maxi(seats, humans.size())
-	seats = clampi(seats, 2, 8)
-	simultaneous = FrontConfig.use_simultaneous(seats)
+	seats = FrontSim.even_seats(seats)
 
 	# Remove old bots.
 	for k in players.keys().duplicate():
@@ -306,10 +322,12 @@ func _start_match() -> void:
 	for h in humans:
 		used_names[h.name] = true
 	var ni := 0
+	var bot_names := BOT_NAMES.duplicate()
+	FrontSim.shuffle_array(bot_names, _rng)
 	while seat_ids.size() < seats:
 		var bid := _next_bot_id
 		_next_bot_id -= 1
-		var bname: String = BOT_NAMES[ni % BOT_NAMES.size()]
+		var bname: String = bot_names[ni % bot_names.size()]
 		ni += 1
 		if used_names.has(bname):
 			bname += " %d" % ni
@@ -330,16 +348,18 @@ func _start_match() -> void:
 			factions.append(r.deck_pref)
 			f_counts[r.deck_pref] += 1
 		else:
-			# Pick least-used faction so every deck shows up!
-			var best_f := 0
-			for f in range(1, 4):
-				if f_counts[f] < f_counts[best_f]:
-					best_f = f
+			# A random one of the factions least seen at this table: against one player,
+			# any of the other three.
+			var free: Array = []
+			for f in range(4):
+				if f_counts[f] == f_counts.min():
+					free.append(f)
+			var best_f: int = free[_rng.randi_range(0, free.size() - 1)]
 			factions.append(best_f)
 			f_counts[best_f] += 1
 
 	sim = FrontSim.new()
-	sim.setup(seats, factions, simultaneous, _rng.randi())
+	sim.setup(seats, factions, _rng.randi())
 	# Bots do their smart mulligan immediately; humans get 2 instant Turn-1 rerolls inline!
 	for i in range(seats):
 		if brains.has(i):
@@ -354,14 +374,18 @@ func _begin_round() -> void:
 	_clear_ready()
 	var evs := sim.start_round()
 	phase = Phase.PLAY
-	turn_left = turn_total
+	clocks.clear()
+	for i in range(sim.seat_count):
+		clocks.append(turn_total)
 	_bot_timers.clear()
-	_schedule_active_bots()
+	for i in range(sim.seat_count):
+		if brains.has(i) and _on_turn(i):
+			_schedule_bot(i)
 	_send_all_hands(HAND_DRAW)
 	_send_state()
 	if not evs.is_empty():
 		_broadcast([Proto.FR_EVENT, evs])
-	_broadcast([Proto.FR_FLOW, phase, turn_left])
+	_send_flow()
 
 func _on_mulligan(from: int, mask: int) -> void:
 	if not players.has(from) or sim == null:
@@ -388,7 +412,7 @@ func _on_play(from: int, step_id: int, card_idx: int, row: int, target_seat: int
 		stats.rejected += 1
 		return
 	var rec: Rec = players[from]
-	if rec.seat < 0 or step_id != sim.step_no:
+	if rec.seat < 0 or step_id != sim.seats[rec.seat].step:
 		stats.rejected += 1
 		_send_hand(from, HAND_SYNC)
 		Net.send_to(from, [Proto.FR_STATE, _state_dict()])
@@ -410,56 +434,48 @@ func _apply_action(seat_idx: int, card_idx: int, row: int, target_seat: int, tar
 		stats.passes += 1
 	else:
 		stats.plays += 1
-	if bool(res.resolved):
-		_after_resolution(res.events)
-	else:
-		_send_state()
+	_after_resolution(seat_idx, res.events)
 
-## The longest any player at the table takes to see these events acted out.
-func _watch_time(evs: Array) -> float:
+## The longest either player of this duel takes to see these events acted out.
+func _watch_time(seat_idx: int, evs: Array) -> float:
 	var longest := 0.0
-	for r: Rec in players.values():
-		if not r.bot and r.seat >= 0:
-			longest = maxf(longest, float(FrontBeats.plan(evs, r.seat, sim.round_leader(r.seat)).total))
+	for s: int in [seat_idx, sim.foes[seat_idx]]:
+		if not (players[seat_ids[s]] as Rec).bot:
+			longest = maxf(longest, float(FrontBeats.plan(evs, s, sim.foes[s]).total))
 	return longest
 
 ## Events go out first: clients act them out on the old board, then take the new one.
-func _after_resolution(evs: Array) -> void:
+func _after_resolution(seat_idx: int, evs: Array) -> void:
 	# Watching the turn play out must not eat into the next player's clock.
-	var watch := _watch_time(evs)
-	turn_left = turn_total + watch
-	if not evs.is_empty():
-		_broadcast([Proto.FR_EVENT, evs])
-	_send_all_hands(HAND_PLAY)
+	var watch := _watch_time(seat_idx, evs)
+	var foe := sim.foes[seat_idx]
+	_broadcast([Proto.FR_EVENT, evs])
+	for s: int in [seat_idx, foe]:
+		clocks[s] = turn_total + watch
+		_send_hand(seat_ids[s], HAND_PLAY)
 	_send_state()
 	if sim.round_over:
 		stats.rounds += 1
 		phase = Phase.ROUND_END
 		left = ROUND_END_TIME + watch
+		_bot_timers.clear()
 		_broadcast([Proto.FR_RESULTS, _results_rows(), sim.match_over])
-		_broadcast([Proto.FR_FLOW, phase, left])
 	else:
-		_schedule_active_bots()
-		_broadcast([Proto.FR_FLOW, phase, turn_left])
+		for s: int in [seat_idx, foe]:
+			_bot_timers.erase(s)
+			if brains.has(s) and _on_turn(s):
+				_schedule_bot(s)
+	_send_flow()
 
 ## Out of time: the first miss plays a card for the player (passing would cost the whole
 ## round); a second miss in a row means nobody is there, so the seat passes.
-func _on_turn_timeout() -> void:
-	var step_was := sim.step_no
-	for seat_idx in range(sim.seat_count):
-		if sim.seats[seat_idx].passed or sim.seats[seat_idx].pending != null:
-			continue
-		if not simultaneous and seat_idx != sim.turn_seat:
-			continue
-		var rec: Rec = players.get(seat_ids[seat_idx])
-		var act := {"card_idx": -1, "row": 0, "target_seat": -1, "target_uid": -1}
-		if rec != null:
-			rec.timeouts += 1
-			if rec.timeouts < 2 or rec.bot:
-				act = FrontBot.new(1, _rng.randi()).choose_action(sim, seat_idx)
-		_apply_action(seat_idx, int(act.card_idx), int(act.row), int(act.target_seat), int(act.target_uid))
-		if sim.step_no != step_was:
-			return
+func _on_turn_timeout(seat_idx: int) -> void:
+	var rec: Rec = players[seat_ids[seat_idx]]
+	rec.timeouts += 1
+	var act := {"card_idx": -1, "row": 0, "target_seat": -1, "target_uid": -1}
+	if rec.timeouts < 2 or rec.bot:
+		act = FrontBot.new(1, _rng.randi()).choose_action(sim, seat_idx)
+	_apply_action(seat_idx, int(act.card_idx), int(act.row), int(act.target_seat), int(act.target_uid))
 
 func _enter_results() -> void:
 	phase = Phase.RESULTS
@@ -494,21 +510,9 @@ func _step_bot_mulligans(dt: float) -> void:
 				sim.apply_mulligan(s_idx, bot.pick_mulligan(sim.seats[s_idx].hand))
 				_send_state()
 
-func _schedule_active_bots() -> void:
-	_bot_timers.clear()
-	if sim == null or sim.round_over:
-		return
-	if simultaneous:
-		for s_idx in brains.keys():
-			if not sim.seats[s_idx].passed and sim.seats[s_idx].pending == null:
-				_schedule_bot(s_idx)
-	else:
-		if brains.has(sim.turn_seat) and not sim.seats[sim.turn_seat].passed:
-			_schedule_bot(sim.turn_seat)
-
 func _schedule_bot(s_idx: int) -> void:
-	# `turn_left` starts above `turn_total` by the time the last turn takes to watch.
-	_bot_timers[s_idx] = maxf(0.0, turn_left - turn_total) + _rng.randf_range(0.7, 1.3)
+	# The clock starts above `turn_total` by the time the last turn takes to watch.
+	_bot_timers[s_idx] = maxf(0.0, clocks[s_idx] - turn_total) + _rng.randf_range(0.7, 1.3)
 
 func _step_bot_plays(dt: float) -> void:
 	for s_idx in _bot_timers.keys().duplicate():
@@ -518,7 +522,7 @@ func _step_bot_plays(dt: float) -> void:
 		if float(_bot_timers[s_idx]) <= 0.0:
 			_bot_timers.erase(s_idx)
 			var bot: FrontBot = brains.get(s_idx)
-			if bot != null and not sim.seats[s_idx].passed:
+			if bot != null and _on_turn(s_idx):
 				var act := bot.choose_action(sim, s_idx)
 				_apply_action(s_idx, int(act.card_idx), int(act.row), int(act.target_seat), int(act.target_uid))
 
@@ -540,7 +544,7 @@ func _setup_dict() -> Dictionary:
 				"seat": r.seat, "wins": r.wins, "faction": maxi(0, r.deck_pref),
 			})
 	return {
-		"seats": seats, "roster": roster, "simultaneous": simultaneous,
+		"seats": seats, "roster": roster,
 		"match": match_no, "turn_total": turn_total, "max_rounds": FrontSim.MAX_ROUNDS,
 	}
 
@@ -550,7 +554,8 @@ func _state_dict() -> Dictionary:
 	var st := sim.public_state()
 	var solo := is_solo_bots()
 	st["no_timer"] = solo
-	st["turn_left"] = -1.0 if solo else turn_left
+	for sd: Dictionary in st.seats:
+		sd["clock"] = -1.0 if solo or int(sd.seat) >= clocks.size() else clocks[int(sd.seat)]
 	st["turn_total"] = turn_total
 	return st
 
@@ -567,7 +572,7 @@ func _results_rows() -> Array:
 		rows.append({
 			"place": place + 1, "seat": s_idx, "id": r.id, "name": r.name,
 			"color": r.color, "bot": r.bot, "faction": s.faction,
-			"crowns": s.crowns, "points": s.points, "total_power": s.total_power,
+			"crowns": s.crowns, "margin": s.margin,
 			"round_powers": s.round_powers.duplicate(), "wins": r.wins,
 		})
 	return rows

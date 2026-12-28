@@ -20,6 +20,7 @@ func _initialize() -> void:
 	_test_mechanics()
 	_test_aiming_and_weather()
 	_test_forecast_matches_play()
+	_test_duels()
 	_test_shuffle_uniformity()
 	_test_replay_determinism()
 	_test_trigger_loop_cap()
@@ -68,7 +69,7 @@ func _test_proto() -> void:
 
 func _test_mechanics() -> void:
 	var sim := FrontSim.new()
-	sim.setup(2, [FrontCards.Faction.ORDNANCE, FrontCards.Faction.OPTICS], false, 42)
+	sim.setup(2, [FrontCards.Faction.ORDNANCE, FrontCards.Faction.OPTICS], 42)
 	sim.apply_mulligan(0, 0)
 	sim.apply_mulligan(1, 0)
 	sim.start_round()
@@ -99,7 +100,7 @@ func _test_mechanics() -> void:
 
 	# Carryover test
 	var sim2 := FrontSim.new()
-	sim2.setup(2, [FrontCards.Faction.BASTION, FrontCards.Faction.VANGUARD], false, 99)
+	sim2.setup(2, [FrontCards.Faction.BASTION, FrontCards.Faction.VANGUARD], 99)
 	sim2.apply_mulligan(0, 0)
 	sim2.apply_mulligan(1, 0)
 	sim2.start_round()
@@ -117,7 +118,7 @@ func _test_mechanics() -> void:
 
 func _deal(fa: int, fb: int, a: Array[int], b: Array[int]) -> FrontSim:
 	var sim := FrontSim.new()
-	sim.setup(2, [fa, fb], false, 5)
+	sim.setup(2, [fa, fb], 5)
 	sim.start_round()
 	sim.force_hand_for_test(0, a)
 	sim.force_hand_for_test(1, b)
@@ -148,13 +149,46 @@ func _test_aiming_and_weather() -> void:
 	_check(ec.seats[0].hexes == [FrontCards.Hex.NONE, FrontCards.Hex.HASTE], "Eclipse should clear only bad Weather on me")
 	_check(ec.seats[1].hexes == [FrontCards.Hex.EMP, FrontCards.Hex.NONE], "Eclipse should clear only good Weather on rivals")
 
+## One foe a round: everybody has one, never the same twice from four seats up, and
+## nothing in one duel touches another.
+func _test_duels() -> void:
+	for n: int in [2, 4, 6, 8]:
+		for k in range(50):
+			var sim := FrontSim.new()
+			sim.setup(n, [0, 1, 2, 3, 0, 1, 2, 3], 60 + k)
+			var met := {}
+			for f: Array in sim.pairings:
+				for i in range(n):
+					_check(int(f[i]) != i and int(f[int(f[i])]) == i, "Bad pairing at %d seats" % n)
+					_check(n == 2 or not met.has([i, f[i]]), "Seat %d meets a foe twice at %d seats" % [i, n])
+					met[[i, f[i]]] = true
+	for k in range(60):
+		var sim := FrontSim.new()
+		sim.setup(4, [3, 0, 1, 2], 300 + k)
+		sim.start_round()
+		var bots: Array[FrontBot] = []
+		for i in range(4):
+			bots.append(FrontBot.new(0, 40 * k + i))
+		while not sim.round_over:
+			for i in range(4):
+				if sim.round_over or sim.seats[i].done or sim.turns[i] != i:
+					continue
+				var other: Array = range(4).filter(func(s: int) -> bool: return s != i and s != sim.foes[i])
+				var before := [sim.seat_power(other[0]), sim.seat_power(other[1]), sim.seats[other[0]].step]
+				var act := bots[i].choose_action(sim, i)
+				sim.submit_action(i, int(act.card_idx), int(act.row), other[0], int(act.target_uid))
+				_check(before == [sim.seat_power(other[0]), sim.seat_power(other[1]), sim.seats[other[0]].step], "A play reached into another duel")
+		for i in range(4):
+			var f := sim.foes[i]
+			_check(sim.seats[i].crowns == int(sim.seats[i].round_powers[0] >= sim.seats[f].round_powers[0]), "Seat %d has the wrong crown" % i)
+
 ## What a player is shown before a play must be what then happens, and a what-if must not
 ## touch the real table.
 func _test_forecast_matches_play() -> void:
 	var checked := 0
 	for m in range(40):
 		var sim := FrontSim.new()
-		sim.setup(2, [m % 4, (m / 4 + 1) % 4], false, 900 + m)
+		sim.setup(2, [m % 4, (m / 4 + 1) % 4], 900 + m)
 		var bots := [FrontBot.new(2, m + 1), FrontBot.new(1, m + 2)]
 		sim.start_round()
 		while not sim.round_over:
@@ -195,7 +229,7 @@ func _test_shuffle_uniformity() -> void:
 func _test_replay_determinism() -> void:
 	var actions: Array = []
 	var sim_a := FrontSim.new()
-	sim_a.setup(4, [0, 1, 2, 3], true, 7777)
+	sim_a.setup(4, [0, 1, 2, 3], 7777)
 	var bots: Array[FrontBot] = []
 	for i in range(4):
 		bots.append(FrontBot.new(1, 500 + i))
@@ -204,7 +238,7 @@ func _test_replay_determinism() -> void:
 		sim_a.start_round()
 		while not sim_a.round_over:
 			for i in range(4):
-				if not sim_a.seats[i].passed and sim_a.seats[i].pending == null:
+				if not sim_a.round_over and not sim_a.seats[i].done and sim_a.turns[i] == i:
 					var act := bots[i].choose_action(sim_a, i)
 					actions.append([i, int(act.card_idx), int(act.row), int(act.target_seat), int(act.target_uid)])
 					sim_a.submit_action(i, int(act.card_idx), int(act.row), int(act.target_seat), int(act.target_uid))
@@ -212,7 +246,7 @@ func _test_replay_determinism() -> void:
 
 	# Replay exact same inputs into a fresh sim with the same seed.
 	var sim_b := FrontSim.new()
-	sim_b.setup(4, [0, 1, 2, 3], true, 7777)
+	sim_b.setup(4, [0, 1, 2, 3], 7777)
 	for i in range(4):
 		sim_b.apply_mulligan(i, 0)
 	var ai := 0
@@ -229,7 +263,7 @@ func _test_replay_determinism() -> void:
 ## Skill Check #4: Trigger loop (A draws when B drawn, B draws when A drawn) stops at MAX_QUEUE_DEPTH with a log line.
 func _test_trigger_loop_cap() -> void:
 	var sim := FrontSim.new()
-	sim.setup(2, [FrontCards.Faction.OPTICS, FrontCards.Faction.ORDNANCE], false, 123)
+	sim.setup(2, [FrontCards.Faction.OPTICS, FrontCards.Faction.ORDNANCE], 123)
 	sim.apply_mulligan(0, 0)
 	sim.apply_mulligan(1, 0)
 	sim.start_round()
@@ -252,11 +286,9 @@ func _test_10k_turns_invariants() -> void:
 	var matches := 0
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 424242
-	var configs := [[2, false], [2, true], [4, true], [6, true], [8, true]]
+	var tables := [2, 4, 6, 8]
 	while turns < 10000:
-		var cfg: Array = configs[matches % configs.size()]
-		var n: int = cfg[0]
-		var simul: bool = cfg[1]
+		var n: int = tables[matches % tables.size()]
 		matches += 1
 		var sim := FrontSim.new()
 		var factions: Array = []
@@ -264,7 +296,7 @@ func _test_10k_turns_invariants() -> void:
 		for i in range(n):
 			factions.append((matches + i) % 4)
 			bots.append(FrontBot.new(rng.randi_range(0, 2), matches * 31 + i))
-		sim.setup(n, factions, simul, matches * 97 + n)
+		sim.setup(n, factions, matches * 97 + n)
 		for i in range(n):
 			sim.apply_mulligan(i, bots[i].pick_mulligan(sim.seats[i].hand))
 		var inv := sim.check_invariants()
@@ -278,25 +310,13 @@ func _test_10k_turns_invariants() -> void:
 			var step_g := 0
 			while not sim.round_over and step_g < 100:
 				step_g += 1
-				if simul:
-					for i in range(n):
-						if not sim.seats[i].passed and sim.seats[i].pending == null:
-							var act := bots[i].choose_action(sim, i)
-							var res := sim.submit_action(i, int(act.card_idx), int(act.row), int(act.target_seat), int(act.target_uid))
-							if not bool(res.ok):
-								_check(false, "Illegal move in match %d" % matches)
-								return
-							turns += 1
-							inv = sim.check_invariants()
-							if inv != "":
-								_check(false, "Zone invariant failed at turn %d: %s" % [turns, inv])
-								return
-				else:
-					var cur := sim.turn_seat
-					var act := bots[cur].choose_action(sim, cur)
-					var res := sim.submit_action(cur, int(act.card_idx), int(act.row), int(act.target_seat), int(act.target_uid))
+				for i in range(n):
+					if sim.round_over or sim.seats[i].done or sim.turns[i] != i:
+						continue
+					var act := bots[i].choose_action(sim, i)
+					var res := sim.submit_action(i, int(act.card_idx), int(act.row), int(act.target_seat), int(act.target_uid))
 					if not bool(res.ok):
-						_check(false, "Illegal move in Duel match %d" % matches)
+						_check(false, "Illegal move in match %d" % matches)
 						return
 					turns += 1
 					inv = sim.check_invariants()
@@ -310,7 +330,6 @@ func _test_balance_and_ladder() -> void:
 	# 1. Faction round-robin (60 matches per ordered pair = 720 1v1 Duel matches, Normal vs Normal).
 	var wins := [0, 0, 0, 0]
 	var games := [0, 0, 0, 0]
-	var pwr_sum := [0.0, 0.0, 0.0, 0.0]
 	var seed_n := 1000
 	for fa in range(4):
 		for fb in range(4):
@@ -319,7 +338,7 @@ func _test_balance_and_ladder() -> void:
 			for _k in range(50):
 				seed_n += 1
 				var sim := FrontSim.new()
-				sim.setup(2, [fa, fb], false, seed_n)
+				sim.setup(2, [fa, fb], seed_n)
 				var b0 := FrontBot.new(2, seed_n * 3)
 				var b1 := FrontBot.new(2, seed_n * 3 + 1)
 				sim.apply_mulligan(0, b0.pick_mulligan(sim.seats[0].hand))
@@ -334,13 +353,10 @@ func _test_balance_and_ladder() -> void:
 				games[fa] += 1
 				games[fb] += 1
 				wins[fa if st[0] == 0 else fb] += 1
-				pwr_sum[fa] += float(sim.seats[0].total_power)
-				pwr_sum[fb] += float(sim.seats[1].total_power)
 	var line := "[check:balance] 600 Hard-vs-Hard 1v1 Duels:"
 	for f in range(4):
 		var wr := 100.0 * float(wins[f]) / float(maxi(1, games[f]))
-		var avg_p: float = float(pwr_sum[f]) / float(maxi(1, games[f]))
-		line += "  %s=%.1f%% (avg %.1f pwr)" % [FrontCards.FACTION_NAMES[f], wr, avg_p]
+		line += "  %s=%.1f%%" % [FrontCards.FACTION_NAMES[f], wr]
 	print(line)
 
 	# 2. Bot skill ladder: Hard vs Normal, Normal vs Easy (120 matches each, mirrored decks).
@@ -352,7 +368,7 @@ func _test_balance_and_ladder() -> void:
 			var fa := m % 4
 			var flip := (m % 2) == 1
 			var sim := FrontSim.new()
-			sim.setup(2, [fa, fa], false, seed_n)
+			sim.setup(2, [fa, fa], seed_n)
 			var b0 := FrontBot.new(pair[1] if flip else pair[0], seed_n * 5)
 			var b1 := FrontBot.new(pair[0] if flip else pair[1], seed_n * 5 + 1)
 			sim.apply_mulligan(0, b0.pick_mulligan(sim.seats[0].hand))

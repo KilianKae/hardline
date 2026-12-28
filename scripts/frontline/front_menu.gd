@@ -1,7 +1,7 @@
 extends Control
 ## Frontline's tavern title screen (scenes/frontline_menu.tscn):
-## QUICK GAME (1v1 Duel or party), 4-faction deck picker with live 4-card
-## parchment showcase, CUSTOM GAME (2-8 seats), JOIN GAME, and visual HOW TO PLAY.
+## QUICK GAME (three rounds against one random rival), 4-faction deck picker with live 4-card
+## parchment showcase, CUSTOM GAME (2, 4, 6 or 8 seats, in duels), JOIN GAME, and visual HOW TO PLAY.
 
 const TABLE := "res://scenes/frontline.tscn"
 const Stepper = preload("res://scripts/ui/stepper.gd")
@@ -89,7 +89,7 @@ class HowToCanvas extends Control:
 			"1. ONE HAND FOR 3 ROUNDS: Start with 8 cards, then draw +2 before Rounds 2 & 3.",
 			"2. PLAY 1 CARD OR PASS: Hover a card to see what it will do. In round 1 you may swap 2 cards [R].",
 			"3. KNOW WHEN TO PASS: Ahead after your rival passed? Click WIN ROUND! [P] to take the Crown & save cards.",
-			"4. FIRST TO 2 ROUNDS WINS (1v1 Duel) — or most points over 3 rounds in 3–8 player Brawl.",
+			"4. FIRST TO 2 ROUNDS WINS. At a bigger table you duel a new rival each round: most rounds won wins.",
 			"5. NO TIMER VS BOTS. Online, run out of time once and a card is played for you; twice and you pass.",
 		]
 		var sy := 294.0
@@ -301,7 +301,7 @@ func _build_home() -> Control:
 	box.add_child(_showcase)
 	_refresh_deck_buttons()
 
-	var rec := UiTheme.label("Record: %d match wins · %d round crowns  ·  1v1 Duel or 3–8 Player Brawl" % [FrontConfig.matches_won, FrontConfig.rounds_won],
+	var rec := UiTheme.label("Record: %d match wins · %d round crowns  ·  3 rounds against a random rival" % [FrontConfig.matches_won, FrontConfig.rounds_won],
 		14, Color("#d4e6db"))
 	box.add_child(rec)
 	return box
@@ -339,16 +339,14 @@ func _build_custom() -> Control:
 	hdr.add_theme_font_override("font", _heavy)
 	box.add_child(hdr)
 
-	box.add_child(_stepper_row("Seats", ["2", "3", "4", "5", "6", "7", "8"], FrontConfig.seats - 2,
-		func(i: int) -> void: FrontConfig.seats = i + 2))
+	box.add_child(_stepper_row("Seats", ["2", "4", "6", "8"], FrontConfig.seats / 2 - 1,
+		func(i: int) -> void: FrontConfig.seats = i * 2 + 2))
 	box.add_child(_stepper_row("Your Deck", FrontCards.FACTION_NAMES, FrontConfig.deck,
 		func(i: int) -> void:
 			FrontConfig.deck = i
 			_refresh_deck_buttons()))
 	box.add_child(_stepper_row("Bot Skill", SKILLS, FrontConfig.skill,
 		func(i: int) -> void: FrontConfig.skill = i))
-	box.add_child(_stepper_row("Turn Mode", FrontConfig.MODE_NAMES, FrontConfig.mode,
-		func(i: int) -> void: FrontConfig.mode = i))
 	box.add_child(_stepper_row("Turn Timer", FrontConfig.PACE_NAMES, FrontConfig.pace,
 		func(i: int) -> void: FrontConfig.pace = i))
 
