@@ -4,7 +4,7 @@ extends Node
 
 const TIMEOUT := 420.0
 const START := "res://scenes/games_hub.tscn"
-const LEAVES := ["leave_match", "leave_race", "leave_game", "leave"]
+const LEAVES := ["leave_match", "leave_race", "leave_game", "leave", "_leave"]
 
 var role := "host"
 var index := 0
