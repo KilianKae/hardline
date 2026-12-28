@@ -13,17 +13,20 @@ const PASS_BEHIND := 15
 ## At a bigger table every round counts, so it holds on longer.
 const PASS_BEHIND_PARTY := 22
 
-## How often a drafted card's round is won, in percent, over 10,000 Hard duels.
+## How often a drafted card's round is won, in percent, over 19,000 Hard duels with random
+## picks (tools/frontline_balance.py --pilots hard --games 200 --draft).
 const DRAFT_WORTH := {
-	FrontCards.C_SUPPLY_CRATE: 65, FrontCards.C_JUGGERNAUT: 63, FrontCards.C_HEAVY_GUNNER: 63,
-	FrontCards.C_FLAK_TURRET: 59, FrontCards.C_RECON_DRONE: 58, FrontCards.C_ROCKET_TROOPER: 58,
-	FrontCards.C_DROP_POD: 58, FrontCards.C_GHOST_OP: 57, FrontCards.C_DEMOLITIONIST: 56,
-	FrontCards.C_LASER_SNIPER: 56, FrontCards.C_BARREL: 55, FrontCards.C_JAMMER: 53,
-	FrontCards.C_SHOTGUNNER: 53, FrontCards.C_RIOT_GUARD: 53, FrontCards.C_HILL_COMMANDER: 52,
-	FrontCards.C_JUMP_SQUAD: 52, FrontCards.C_REPAIR_BAY: 51, FrontCards.C_SMG_RUNNER: 47,
-	FrontCards.C_SQUAD_CAPTAIN: 47, FrontCards.C_BLACKOUT: 46, FrontCards.C_FIELD_MEDIC: 46,
-	FrontCards.C_EMP_PULSE: 46, FrontCards.C_BUNKER_WALL: 44, FrontCards.C_TELEPORTER: 44,
-	FrontCards.C_OVERCHARGE: 40, FrontCards.C_FORTIFY: 40, FrontCards.C_FRAG: 39,
+	FrontCards.C_AEGIS_CORE: 60, FrontCards.C_JUGGERNAUT: 57, FrontCards.C_DROP_POD: 57,
+	FrontCards.C_HEAVY_GUNNER: 56, FrontCards.C_LASER_SNIPER: 56, FrontCards.C_RECON_DRONE: 55,
+	FrontCards.C_ROCKET_TROOPER: 52, FrontCards.C_FLAK_TURRET: 52, FrontCards.C_GHOST_OP: 51,
+	FrontCards.C_BARREL: 51, FrontCards.C_REPAIR_BAY: 49, FrontCards.C_RIOT_GUARD: 49,
+	FrontCards.C_BURST_TROOPER: 49, FrontCards.C_BLACKOUT: 49, FrontCards.C_JAMMER: 49,
+	FrontCards.C_SQUAD_CAPTAIN: 48, FrontCards.C_ARMOR_TECH: 47, FrontCards.C_HILL_COMMANDER: 47,
+	FrontCards.C_JUMP_SQUAD: 47, FrontCards.C_HOLO_DECOY: 47, FrontCards.C_BOUNTY: 46,
+	FrontCards.C_FIELD_MEDIC: 45, FrontCards.C_BREACHER: 45, FrontCards.C_SUPPLY_CRATE: 44,
+	FrontCards.C_SMG_RUNNER: 44, FrontCards.C_SHOTGUNNER: 44, FrontCards.C_SPOTTER: 44,
+	FrontCards.C_OVERCHARGE: 42, FrontCards.C_EMP_PULSE: 41, FrontCards.C_BUNKER_WALL: 40,
+	FrontCards.C_TELEPORTER: 40, FrontCards.C_FORTIFY: 39, FrontCards.C_FRAG: 38,
 }  # the rest: 50
 
 ## How sloppy Normal is: Power it misjudges a play by, and how often it aims carelessly.
@@ -159,7 +162,6 @@ func _side_value(sim: FrontSim, seat_idx: int, foe: int) -> float:
 	var turns := 0.0 if s.passed else float(mini(4, s.hand_insts.size()))
 	var later := not _is_last_round(sim, seat_idx)
 	var front: int = s.rows[0].size()
-	var n: int = front + s.rows[1].size()
 	var foe_units: int = sim.seats[foe].rows[0].size() + sim.seats[foe].rows[1].size()
 	for r in range(2):
 		for u: FrontSim.Unit in s.rows[r]:
@@ -168,13 +170,12 @@ func _side_value(sim: FrontSim, seat_idx: int, foe: int) -> float:
 				v += 0.7 * float(u.base_power)
 			match u.card_id:
 				FrontCards.C_FLAK_TURRET: v += 0.8 * turns
-				FrontCards.C_BURST_TROOPER: v += turns
-				FrontCards.C_HILL_COMMANDER: v += turns * float(maxi(1, front)) * 0.9
-				FrontCards.C_SUPPLY_CRATE: v += 2.0 * float(mini(2, n))
+				FrontCards.C_BURST_TROOPER: v += minf(turns, float(maxi(0, FrontSim.ENT_MAX - u.power)))
+				FrontCards.C_HILL_COMMANDER: v += turns * float(clampi(front, 1, FrontSim.DRUID_ALLIES)) * 0.9
 				FrontCards.C_BARREL: v += 2.6 if foe_units > 0 else 1.5
 				FrontCards.C_HOLO_DECOY: v += 0.8 * CARD_VALUE if later else 0.0
 		match int(s.hexes[r]):
-			FrontCards.Hex.NAPALM: v -= turns * 0.9
+			FrontCards.Hex.NAPALM: v -= turns * 0.8 * FrontSim.WILDFIRE_DMG
 			FrontCards.Hex.EMP: v -= turns * 0.6
 			FrontCards.Hex.HASTE: v += turns * (0.8 if r == 0 else 0.3)
 			FrontCards.Hex.FORTIFY: v += turns * 0.25

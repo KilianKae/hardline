@@ -476,7 +476,7 @@ func _retotal(sd: Dictionary) -> void:
 			if hex == FrontCards.Hex.EMP:
 				p = maxi(1, p - 2)
 			elif hex == FrontCards.Hex.FORTIFY and bool(u.shield):
-				p += 1
+				p += 2
 			u.eff = maxi(0, p)
 			sum += int(u.eff)
 		(sd.row_powers as Array)[r] = sum

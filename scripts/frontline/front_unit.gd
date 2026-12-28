@@ -224,7 +224,6 @@ func _draw_top() -> void:
 		FrontCards.C_HILL_COMMANDER: marks.append(["up", Color("#ffe58a")])
 		FrontCards.C_BARREL: marks.append(["bomb", Color("#ffb27a")])
 		FrontCards.C_HOLO_DECOY: marks.append(["cards", Color("#a9dcff")])
-		FrontCards.C_SUPPLY_CRATE: marks.append(["up", Color("#e8c070")])
 	var m := Vector2(SZ.x * 0.5 - 13.0, -SZ.y * 0.5 + 13.0)
 	for e: Array in marks:
 		var big := 1.0 + _pulse * 0.6
@@ -244,7 +243,7 @@ func _draw_top() -> void:
 		_plate(Vector2(0, 26), "+2 DMG", c, 11)
 	if next_burn and not dead:
 		var bob := sin(_t * 5.0) * 2.0
-		_plate(Vector2(0, SZ.y * 0.5 - 25.0 + bob * 0.3), "-1", Color("#ff8a3c"), 13, "flame")
+		_plate(Vector2(0, SZ.y * 0.5 - 25.0 + bob * 0.3), "-%d" % FrontSim.WILDFIRE_DMG, Color("#ff8a3c"), 13, "flame")
 	if not hint.is_empty() and not dead:
 		_draw_hint(f)
 

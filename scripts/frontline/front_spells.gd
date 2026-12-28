@@ -4,7 +4,7 @@ extends RefCounted
 ## it lands (FrontBeats says when), always from the unit that causes it to the one it hits.
 
 const LOOKS := {
-	FrontCards.C_BREACHER: "melee", FrontCards.C_SHOTGUNNER: "melee", FrontCards.C_HEAVY_GUNNER: "melee",
+	FrontCards.C_BREACHER: "melee", FrontCards.C_SHOTGUNNER: "melee",
 	FrontCards.C_FRAG: "meteor", FrontCards.C_DEMOLITIONIST: "fire", FrontCards.C_ROCKET_TROOPER: "fire",
 	FrontCards.C_LASER_SNIPER: "ice", FrontCards.C_TELEPORTER: "ice", FrontCards.C_SPOTTER: "void", FrontCards.C_BLACKOUT: "void",
 	FrontCards.C_GHOST_OP: "void", FrontCards.C_RECON_DRONE: "feather",
@@ -173,8 +173,7 @@ func impact(ev: Dictionary) -> void:
 			match str(ev.why):
 				"bloom": tell("Wild Bloom: %s arrives with +%d" % [named(uid), n], "weather", GREEN)
 				"grow": tell("%s grows: +%d every turn" % [named(uid), n], "up", GREEN)
-				"druid": tell("Archdruid lifts %s Front row: +%d each" % [own_word(seat), n], "up", GREEN)
-				"acorn": tell("Acorn Cache feeds %s: +%d" % [named(uid), n], "up", GREEN)
+				"druid": tell("Archdruid lifts %s: +%d" % [named(uid), n], "up", GREEN)
 				_: tell("%s gains +%d" % [named(uid), n], "up", GREEN)
 			if card != FrontCards.C_OVERCHARGE or str(ev.why) != "card":
 				FrontSound.lift()
@@ -433,8 +432,8 @@ func _hex_lands(ev: Dictionary, is_mine: bool) -> void:
 	fx.kick(5)
 	fx.shock(r.get_center(), 0.7)
 	tell([
-		"", "Wildfire on %s: its strongest unit burns for 1 every turn", "Blizzard on %s: every unit there is 2 weaker",
-		"Wild Bloom on %s: units played there arrive with +1", "Sanctuary on %s: shielded units there get +1"][hex] % row, "weather", col)
+		"", "Wildfire on %s: its strongest unit burns for 2 every turn", "Blizzard on %s: every unit there is 2 weaker",
+		"Wild Bloom on %s: units played there arrive with +1", "Sanctuary on %s: shielded units there get +2"][hex] % row, "weather", col)
 
 ## Power is points: it visibly flows into, or bleeds out of, the score it belongs to.
 func _score(at: Vector2, is_mine: bool, n: int) -> void:
