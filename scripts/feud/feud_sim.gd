@@ -7,8 +7,8 @@ extends RefCounted
 const D = preload("res://scripts/feud/feud_data.gd")
 const DT := 0.1
 
-enum Ev { FALL, VOLLEY, CLASH, CHARGE, BUILT, PLACED, WRECK, FIELD, BURNT, TRAINED, SPOILS, COLLECT, SHOT, OVER }
-enum Do { IDLE, MOVE, FIGHT, ATTACK, BUILD, HELP, COLLECT }
+enum Ev { FALL, VOLLEY, CLASH, CHARGE, BUILT, PLACED, WRECK, FIELD, BURNT, TRAINED, SPOILS, COLLECT, SHOT, OVER, RAISE, BLOW }
+enum Do { IDLE, MOVE, FIGHT, ATTACK, BUILD, HELP, COLLECT, BLOW }
 
 class Realm:
 	var id := 0
@@ -58,6 +58,8 @@ class Company:
 	var vel := Vector2.ZERO
 	var lean := 0.0           # the turn it last took round somebody
 	var mark := Vector2.INF   # where it was at the last look at how it gets on
+	var rest := 0.0           # the Lord: seconds until his next great blow
+	var wind := 0.0           # seconds the sword has been up
 	var aside := 0.0          # seconds it still stands aside after being pushed
 	func data() -> Dictionary:
 		return D.UNITS[type]
@@ -346,6 +348,19 @@ func order_collect(ids: Array, at: Vector2, queue := false, radius := 16.0) -> v
 		if companies.has(id) and float((companies[id] as Company).data().labour) > 0.0:
 			_give(companies[id], {"do": Do.COLLECT, "pos": at, "radius": radius}, queue)
 
+func order_blow(id: int, at: Vector2) -> bool:
+	var c: Company = companies.get(id)
+	if c == null or c.type != D.Unit.LORD or c.rest > 0.0 or sides[c.side].food < D.BLOW_FOOD:
+		return false
+	# What he was building goes on afterwards.
+	var rest := c.orders.duplicate()
+	_give(c, {"do": Do.BLOW, "pos": at}, false)
+	for o: Dictionary in rest:
+		if int(o.do) in [Do.BUILD, Do.HELP]:
+			c.orders.append(o)
+	c.wind = 0.0
+	return true
+
 func order_stop(ids: Array) -> void:
 	for id: int in ids:
 		if companies.has(id):
@@ -505,6 +520,7 @@ func step() -> void:
 
 func _think(c: Company, jobs: Array) -> void:
 	c.cool = maxf(0.0, c.cool - DT)
+	c.rest = maxf(0.0, c.rest - DT)
 	c.fighting = maxf(0.0, c.fighting - DT)
 	c.working = false
 	c.moving = false
@@ -545,6 +561,8 @@ func _think(c: Company, jobs: Array) -> void:
 				_next_order(c)
 			elif _reach(c, b):
 				jobs.append(["help", b, float(c.data().labour), c])
+		Do.BLOW:
+			_blow(c, order.pos)
 		Do.COLLECT:
 			var p := _spoils_near(order.pos, float(order.radius), c.pos)
 			if p.is_empty():
@@ -967,6 +985,34 @@ func _engage(c: Company, from: Vector2, leash: float) -> bool:
 	if (ticks + c.id * 3) % 6 == 0:
 		events.append([Ev.CLASH, c.pos.lerp(at, 0.5) if foe != null else c.pos + c.dir * 2.0, c.side, foe != null])
 	return true
+
+func _blow(c: Company, at: Vector2) -> void:
+	if c.wind <= 0.0 and c.pos.distance_to(at) > D.BLOW_REACH:
+		if _go(c, at, 0.0):
+			_next_order(c)
+		return
+	if c.wind <= 0.0:
+		if sides[c.side].food < D.BLOW_FOOD or c.rest > 0.0:
+			_next_order(c)
+			return
+		sides[c.side].food -= D.BLOW_FOOD
+		events.append([Ev.RAISE, at, c.side])
+	c.dir = (at - c.pos).normalized() if at.distance_to(c.pos) > 0.5 else c.dir
+	c.wind += DT
+	if c.wind < D.BLOW_WIND:
+		return
+	c.wind = 0.0
+	c.rest = D.BLOW_REST
+	c.fighting = 1.5
+	events.append([Ev.BLOW, at, c.side])
+	for o: Company in companies.values():
+		var d := o.pos.distance_to(at) - float(o.data().radius) * 0.5
+		if o.side != c.side and d < D.BLOW_RADIUS:
+			_hurt(o, D.BLOW_HIT * (D.BLOW_LORD if o.type == D.Unit.LORD else 1.0) * lerpf(1.0, 0.6, clampf(d / D.BLOW_RADIUS, 0.0, 1.0)), c.side)
+	for b: Building in buildings.values():
+		if b.side != c.side and b.gap(at) < D.BLOW_RADIUS * 0.6:
+			_hurt_building(b, D.BLOW_HIT * D.BLOW_WALLS)
+	_next_order(c)
 
 func _shoot(from: Vector2, target: int, dmg: float, type: int, side: int, men: int) -> void:
 	var to := _pos_of(target)

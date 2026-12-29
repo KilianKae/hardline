@@ -2595,6 +2595,8 @@ It answers one question first: is it fun to win a fight and push back with the s
 - **Farms grow.** A farm ploughs up to eight fields around itself, one every 20 s, rich soil
   first (almost three times the yield). At four and eight fields it gets a barn and a windmill.
 - **Spoils.** The fallen leave 60% of their iron where they fell, wrecks half. Masons carry it home.
+- **The Lord's great blow** fells most of a company at once, takes 300 food and a rest of 14 s. The
+  sword is up for a moment first, so a watchful enemy walks out of it.
 - **Companies:** spearmen beat riders, riders beat archers and masons and burn fields, archers wear
   down spearmen from behind a line.
 - **The bot** plays by the same orders. Easy leaves you alone for seven minutes and keeps a small
@@ -2609,6 +2611,7 @@ gamepad controls and sounds of its own (it borrows Frontline's and Keepline's).
 | Left click, drag, double click | select one, a group, all of that kind on screen |
 | Right click | go, attack, help build, collect spoils; with a yard: where new companies gather |
 | Q E R T | mine, farm, yard, watchtower; with a yard: spearmen, archers, riders, masons |
+| V | with the Lord: his great blow, a circle he strikes at once for 300 food |
 | Hold right and draw | soldiers form a battle line along it; masons collect every spoil in the circle |
 | F, X | march and fight (click, or draw a line), stop |
 | G | with a yard: repeat its list for ever |

@@ -23,6 +23,8 @@ var _dist := 62.0
 var _want_dist := 62.0
 var _placing := -1
 var _fight := false
+var _blow := false                 # choosing where the Lord strikes
+var _shake := 0.0
 var _drag := Vector2.INF
 var _panning := false
 var _line := PackedVector2Array()  # the battle line being drawn, on the ground
@@ -163,6 +165,12 @@ func _react() -> void:
 					_warn("fight", e[1], "")
 			FeudSim.Ev.VOLLEY: _hear("throw", e[1], -11.0, 80)
 			FeudSim.Ev.CHARGE: _hear("front_land_heavy", e[1], -6.0, 200)
+			FeudSim.Ev.RAISE: _hear("front_turn", e[1], -2.0, 200)
+			FeudSim.Ev.BLOW:
+				_hear("front_land_heavy", e[1], 4.0, 100)
+				_hear("keep_crumble", e[1], -2.0, 100)
+				if (e[1] as Vector2).distance_to(_focus) < 40.0:
+					_shake = 0.35
 			FeudSim.Ev.FALL: _hear("front_destroy_%d" % (randi() % 2 + 1), e[1], -17.0, 160)
 			FeudSim.Ev.COLLECT:
 				if int(e[2]) == me:
@@ -209,6 +217,8 @@ func _aim_camera() -> void:
 	var at := Vector3(_focus.x, 0, _focus.y)
 	_cam.position = at + Vector3(0, sin(pitch), cos(pitch)) * _dist
 	_cam.look_at(at)
+	if _shake > 0.0:
+		_cam.position += Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * _shake * _shake * 3.0
 
 ## 0 close to the men, 1 high above.
 func zoom_out() -> float:
@@ -227,6 +237,7 @@ func _move_camera(delta: float) -> void:
 				move.y += float(m.y > size.y - 4.0) - float(m.y < 4.0)
 	_focus += move.limit_length(1.0) * delta * (18.0 + _dist * 0.85)
 	_focus = _focus.clamp(Vector2(8, 8), FeudMap.SIZE - Vector2(8, 2))
+	_shake = maxf(0.0, _shake - delta)
 	_dist = lerpf(_dist, _want_dist, 1.0 - exp(-delta * 12.0))
 	_aim_camera()
 
@@ -319,9 +330,10 @@ func drag_rect() -> Rect2:
 	return Rect2(_drag, _mouse_at - _drag).abs()
 
 func aiming() -> bool:
-	return _fight or _placing >= 0
+	return _fight or _blow or _placing >= 0
 
 func cancel_aim() -> void:
+	_blow = false
 	_fight = false
 	_placing = -1
 
@@ -337,6 +349,8 @@ func cursor_hint() -> String:
 				sum += sim.field_yield(f)
 			return "Grows to +%.1f food a second.  Green: rich soil.  Right click: cancel" % sum
 		return "Click to build the %s.  Shift: several.  Right click: cancel" % D.BUILDS[_placing].name
+	if _blow:
+		return "Click where the Lord strikes.  Right click: cancel"
 	if _fight:
 		return "Click where to fight, or hold and draw a line.  Right click: cancel"
 	if drawing():
@@ -354,6 +368,21 @@ func start_fight() -> void:
 	if not _mine().is_empty():
 		_placing = -1
 		_fight = true
+
+## The Lord's great blow: aim it, he walks up and strikes.
+func start_blow() -> void:
+	var lord := sim.lord(me)
+	if lord == null or not view.selected.has(lord.id):
+		return
+	if lord.rest > 0.0 or sim.sides[me].food < D.BLOW_FOOD:
+		hud.alert("The Lord must rest: %d s" % ceili(lord.rest) if lord.rest > 0.0 else "The great blow takes %d food" % int(D.BLOW_FOOD), FeudHud.BAD)
+		Audio.flat("denied", -8.0)
+		return
+	cancel_aim()
+	_blow = true
+
+func blow_aim() -> Vector2:
+	return to_ground(_mouse_at) if _blow else Vector2.INF
 
 func stop() -> void:
 	sim.order_stop(_mine())
@@ -562,7 +591,11 @@ func _mouse(e: InputEventMouseButton) -> void:
 					_begin_line(e.position)
 		MOUSE_BUTTON_LEFT:
 			if e.pressed:
-				if _placing >= 0:
+				if _blow:
+					if sim.order_blow(sim.lord(me).id, to_ground(e.position)):
+						Audio.flat("front_confirm", -6.0)
+					_blow = false
+				elif _placing >= 0:
 					_place(e.position)
 				elif _fight:
 					_begin_line(e.position)
@@ -616,6 +649,7 @@ func _key(e: InputEventKey) -> void:
 				hud.toggle_pause()
 		KEY_F: start_fight()
 		KEY_G: repeat()
+		KEY_V: start_blow()
 		KEY_X: stop()
 		KEY_C: select(sim.side_companies(me).filter(func(c: FeudSim.Company) -> bool: return D.is_soldier(c.type)).map(func(c: FeudSim.Company) -> int: return c.id))
 		KEY_TAB: select_idle()

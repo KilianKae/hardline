@@ -32,6 +32,7 @@ func _initialize() -> void:
 	fights()
 	spoils()
 	fire()
+	blow()
 	ending()
 	same()
 	print("[feud-test] %s" % ("all %d passed" % count if fails == 0 else "%d of %d FAILED" % [fails, count]))
@@ -173,6 +174,18 @@ func fire() -> void:
 		sim.order_move([r.id], FeudMap.block_center(farm.fields[0]), true)
 	run(sim, 20.0)
 	ok(int(sim.sides[0].stats.burnt) + int(sim.sides[1].stats.burnt) > 0, "riders burn fields (%d stood)" % had)
+
+func blow() -> void:
+	var sim := fresh()
+	var lord := sim.lord(0)
+	var foes := []
+	for i in 3:
+		foes.append(sim.add_company(1, D.Unit.SPEARS, lord.pos + Vector2(7 + i * 14, 0)))
+	var food := sim.sides[0].food
+	ok(sim.order_blow(lord.id, foes[0].pos), "the Lord can strike")
+	run(sim, 1.0)
+	ok(foes[0].hp < foes[0].hp_max * 0.35 and foes[2].hp == foes[2].hp_max, "his blow fells most of a company (%d men left), not those far off" % foes[0].men)
+	ok(sim.sides[0].food < food - D.BLOW_FOOD * 0.9 and not sim.order_blow(lord.id, foes[0].pos), "it takes food and then he rests")
 
 func ending() -> void:
 	var sim := fresh()

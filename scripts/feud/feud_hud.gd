@@ -182,12 +182,10 @@ func _build_map() -> void:
 func _build_card() -> void:
 	_card = _panel(10)
 	_root.add_child(_card)
-	_card.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	_card.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_card.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)   # beside the small map
 	_card.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_card.offset_bottom = -10
-	_card.offset_left = 60
-	_card.offset_right = 60
+	_card.offset_left = MAP_SIZE.x + 28
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 6)
 	_card.add_child(v)
@@ -308,7 +306,10 @@ func _refresh_card() -> void:
 	for t: int in counts:
 		names.append("%d %s" % [counts[t], D.UNITS[t].name] if t != D.Unit.LORD else "The Lord")
 	_title.text = ", ".join(names).to_upper() if key != "foe" else "ENEMY: " + ", ".join(names).to_upper()
-	_info.text = "Strength %d%%" % int(hp / maxf(1.0, hp_max) * 100.0) + ("  ·  " + str(D.UNITS[counts.keys()[0]].tip) if counts.size() == 1 else "")
+	var rest := ""
+	if counts.has(D.Unit.LORD) and key != "foe" and game.sim.lord(game.me) != null and game.sim.lord(game.me).rest > 0.0:
+		rest = "  ·  great blow in %d s" % ceili(game.sim.lord(game.me).rest)
+	_info.text = "Strength %d%%" % int(hp / maxf(1.0, hp_max) * 100.0) + rest + ("  ·  " + str(D.UNITS[counts.keys()[0]].tip) if counts.size() == 1 else "")
 	key += "u%s %s" % [counts.keys(), builders]
 	if key != _card_key:
 		_card_key = key
@@ -322,6 +323,8 @@ func _refresh_card() -> void:
 				_command(KEYS[i], D.BUILDS[t].name, D.BUILDS[t], func() -> void: game.start_placing(t))
 		else:
 			_command("F", "Fight there", {"tip": "Then click the ground: march, and fight whatever is on the way."}, func() -> void: game.start_fight())
+		if counts.has(D.Unit.LORD):
+			_command("V", "Great blow", {"iron": 0, "food": int(D.BLOW_FOOD), "tip": "Strikes everyone in a circle close to the Lord: a whole company at once. Then he rests %d s." % int(D.BLOW_REST)}, func() -> void: game.start_blow())
 		_command("X", "Stop", {"tip": "Drop all orders and hold here."}, func() -> void: game.stop())
 
 func _fill_building(b: FeudSim.Building) -> void:
@@ -366,7 +369,8 @@ func _command(key: String, text: String, d: Dictionary, cb: Callable) -> void:
 		var c := HBoxContainer.new()
 		c.alignment = BoxContainer.ALIGNMENT_CENTER
 		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		c.add_child(UiTheme.label("%d iron" % d.iron, 13, IRON))
+		if int(d.iron) > 0:
+			c.add_child(UiTheme.label("%d iron" % d.iron, 13, IRON))
 		if int(d.food) > 0:
 			c.add_child(UiTheme.label("%d food" % d.food, 13, FOOD))
 		v.add_child(c)
@@ -502,6 +506,15 @@ func _draw_marks() -> void:
 			var text := "%d" % int(p.iron)
 			marks.draw_string_outline(font, at + Vector2(-9, 5), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 5, Color(0, 0, 0, 0.75))
 			marks.draw_string(font, at + Vector2(-9, 5), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, IRON)
+	var blow: Vector2 = game.blow_aim()
+	if blow != Vector2.INF:
+		var lord := sim.lord(game.me)
+		if lord != null:
+			_circle(lord.pos, D.BLOW_REACH, Color(GOLD, 0.4), 1.5)
+			_circle(blow, D.BLOW_RADIUS, Color(BAD, 0.95), 2.5)
+	for c: FeudSim.Company in sim.companies.values():
+		if not c.orders.is_empty() and int(c.orders[0].do) == FeudSim.Do.BLOW and c.wind > 0.0:
+			_circle(c.orders[0].pos, D.BLOW_RADIUS, Color(BAD, 0.9), 3.0)
 	var plan: Dictionary = game.plan()
 	if plan.has("spots"):
 		var spots: PackedVector2Array = plan.spots
@@ -512,14 +525,18 @@ func _draw_marks() -> void:
 			marks.draw_colored_polygon(ring.slice(0, 12), Color(GOOD, 0.22))
 			marks.draw_polyline(ring, Color(GOOD, 0.95), 1.5, true)
 	elif plan.has("middle"):
-		var ring := PackedVector2Array()
-		for i in 33:
-			ring.append(game.to_screen((plan.middle as Vector2) + Vector2.from_angle(i * TAU / 32.0) * float(plan.radius)))
-		marks.draw_polyline(ring, Color(IRON, 0.95), 2.0, true)
+		_circle(plan.middle, plan.radius, Color(IRON, 0.95), 2.0)
 	var drag: Rect2 = game.drag_rect()
 	if drag.size.length() > 6.0:
 		marks.draw_rect(drag, Color(0.6, 1.0, 0.55, 0.12))
 		marks.draw_rect(drag, Color(0.7, 1.0, 0.65, 0.9), false, 1.5)
+
+## A circle on the ground.
+func _circle(at: Vector2, r: float, col: Color, wide: float) -> void:
+	var ring := PackedVector2Array()
+	for i in 33:
+		ring.append(game.to_screen(at + Vector2.from_angle(i * TAU / 32.0) * r))
+	marks.draw_polyline(ring, col, wide, true)
 
 func _goal(o: Dictionary) -> Vector2:
 	if int(o.do) == FeudSim.Do.ATTACK:
@@ -626,7 +643,7 @@ func _build_pause() -> void:
 	v.add_child(note)
 	_pause_first = UiTheme.button("RESUME", toggle_pause)
 	v.add_child(_pause_first)
-	var keys := UiTheme.label("WASD or the screen's edge: look around  ·  wheel: zoom\nLeft drag: select  ·  right click: go, work, attack\nHold right and draw: a battle line, or what masons collect\nF: fight there  ·  X: stop  ·  Shift: line up orders\nC: all soldiers  ·  Tab: idle builders  ·  Space: last alert\nCtrl + 1-9: make a group  ·  1-9: call it", 14, UiTheme.MUTED)
+	var keys := UiTheme.label("WASD or the screen's edge: look around  ·  wheel: zoom\nLeft drag: select  ·  right click: go, work, attack\nHold right and draw: a battle line, or what masons collect\nF: fight there  ·  V: the Lord's great blow  ·  X: stop  ·  Shift: line up orders\nC: all soldiers  ·  Tab: idle builders  ·  Space: last alert\nCtrl + 1-9: make a group  ·  1-9: call it", 14, UiTheme.MUTED)
 	keys.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(keys)
 	v.add_child(UiTheme.button("SHOW FIRST STEPS", func() -> void:

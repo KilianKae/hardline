@@ -337,6 +337,16 @@ func _event(e: Array) -> void:
 			for i in 3:
 				_dust.append([_at((e[1] as Vector2) + _scatter(1.6), 1.3), Vector3(_rng.randf_range(-2, 2), _rng.randf_range(1, 3), _rng.randf_range(-2, 2)), 0.0, 0.22, 0.16, Color(1.0, 0.85, 0.5, 1.0), 1.0, 0.0])
 			puff(e[1], 1, Color(0.55, 0.46, 0.33, 0.35), 1.2, 0.7)
+		FeudSim.Ev.RAISE:
+			for i in 10:
+				_dust.append([_at((e[1] as Vector2) + Vector2.from_angle(i * TAU / 10.0) * D.BLOW_RADIUS, 0.3), Vector3(0, 2.2, 0), 0.0, 0.7, 0.5, Color(1.0, 0.8, 0.3, 0.9), 1.0, 0.0])
+		FeudSim.Ev.BLOW:
+			_dust.append([_at(e[1], 1.0), Vector3.ZERO, 0.0, 0.22, 4.5, Color(1.0, 0.8, 0.45, 0.5), 0.6, 0.6])
+			for i in 26:
+				var out := Vector2.from_angle(i * TAU / 26.0)
+				_dust.append([_at((e[1] as Vector2) + out * 1.2, 0.5), Vector3(out.x * 11.0, 1.6, out.y * 11.0), 0.0, 0.8, 1.7, Color(0.66, 0.55, 0.38, 0.75), 0.0, 1.0])
+			for i in 14:
+				_dust.append([_at((e[1] as Vector2) + _scatter(3.0), 0.8), Vector3(_rng.randf_range(-5, 5), _rng.randf_range(5, 10), _rng.randf_range(-5, 5)), 0.0, 0.6, 0.25, Color(1.0, 0.8, 0.4, 1.0), 1.0, 0.0])
 		FeudSim.Ev.CHARGE:
 			puff(e[1], 9, Color(0.62, 0.52, 0.37, 0.6), 1.7, 0.9)
 		FeudSim.Ev.WRECK:

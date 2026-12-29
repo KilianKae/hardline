@@ -42,6 +42,7 @@ func think(sim: FeudSim) -> void:
 	var own := sim.side_companies(side)
 	var foes := sim.side_companies(1 - side)
 	sim.sides[side].bonus = HARD_BONUS if skill == 2 else 1.0
+	_lord(sim, foes)
 	_works(sim, own, foes)
 	_train(sim, own, foes)
 	_army(sim, own, foes)
@@ -64,12 +65,34 @@ func _near(list: Array, at: Vector2, radius: float) -> float:
 func _home() -> Vector2:
 	return FeudMap.center(FeudMap.base(side))
 
+## The Lord strikes when it is worth it: two companies at once, or anybody close when he is in need.
+func _lord(sim: FeudSim, foes: Array) -> void:
+	var lord := sim.lord(side)
+	if lord == null or lord.rest > 0.0 or sim.sides[side].food < D.BLOW_FOOD + (0.0 if lord.hp < lord.hp_max * 0.5 else 250.0):
+		return
+	if skill == 0 and _rng.randf() < 0.6:
+		return
+	var best := Vector2.INF
+	var most := 110.0 if lord.fighting > 0.0 else 200.0
+	for f: FeudSim.Company in foes:
+		if f.pos.distance_to(lord.pos) > D.BLOW_REACH + 3.0:
+			continue
+		var sum := 0.0
+		for g: FeudSim.Company in foes:
+			if g.pos.distance_to(f.pos) < D.BLOW_RADIUS:
+				sum += minf(worth(g), 400.0)
+		if sum > most:
+			most = sum
+			best = f.pos
+	if best != Vector2.INF:
+		sim.order_blow(lord.id, best)
+
 # --- Building ----------------------------------------------------------------------------
 
 func _works(sim: FeudSim, own: Array, foes: Array) -> void:
 	var free: Array = []
 	for c: FeudSim.Company in own:
-		if float(c.data().labour) <= 0.0:
+		if float(c.data().labour) <= 0.0 or not c.orders.is_empty() and int(c.orders[0].do) == Do.BLOW:
 			continue
 		var danger := 0.0
 		for f: FeudSim.Company in foes:

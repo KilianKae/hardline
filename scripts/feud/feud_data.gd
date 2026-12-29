@@ -79,6 +79,17 @@ const ARROW_SPEED := 30.0
 const CHARGE_RUN := 9.0             # metres at a run before a charge counts
 const CHARGE_HIT := 70.0
 
+## The Lord's great blow (as BAR's commander has his): strikes everyone in a circle close by, eats
+## into the food, and then needs a while.
+const BLOW_FOOD := 300.0
+const BLOW_REST := 14.0
+const BLOW_REACH := 9.0
+const BLOW_RADIUS := 5.0
+const BLOW_WIND := 0.6              # seconds he raises the sword: time to get away
+const BLOW_HIT := 420.0
+const BLOW_LORD := 0.5              # less against another Lord
+const BLOW_WALLS := 0.8
+
 static func versus(a: int, b: int) -> float:
 	return float((VERSUS.get(a, {}) as Dictionary).get(b, 1.0))
 
