@@ -1,6 +1,7 @@
 extends Control
 ## Frontline's start-screen vignette: two lands meeting at a burning front line, and a
-## strike that breaks a shield, then brings a unit down. The units are the table's own.
+## strike that breaks a shield, then brings a unit down. The units are the table's own; the
+## table lies on its side, because the picture is wide and low.
 
 const LOOP := 4.2
 const STRIKES: Array[float] = [0.6, 2.1]
@@ -25,12 +26,12 @@ func _ready() -> void:
 	FrontView.dress(_mat, 0, 0)
 	FrontView.dress(_mat, 1, 1)
 	_on.draw.connect(_draw_strikes)
+	_ground.rotation = PI * 0.5
 	for c: Control in [_ground, _on]:
 		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		c.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		add_child(c)
-	add_child(_table)
-	move_child(_table, 1)
+	_on.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	for n: Node in [_ground, _table, _on]:
+		add_child(n)
 	await FrontFaces.sample(self, CAST)
 	# Without a renderer nothing is painted, and the picture stays an empty field.
 	if not is_inside_tree() or not CAST.all(func(id: int) -> bool: return FrontFaces.tokens.has(id)):
@@ -46,17 +47,21 @@ func _process(delta: float) -> void:
 	var d := delta * (1.0 if hot else 0.55)
 	_t += d
 	# The shader's rims and hand shade are sized for a full table.
-	_mat.set_shader_parameter("px", size * 2.4)
-	_mat.set_shader_parameter("line_y", size.y * 2.4 * 0.5)
+	_ground.position = Vector2(size.x, 0)
+	_ground.size = Vector2(size.y, size.x)
+	_mat.set_shader_parameter("px", _ground.size * 2.4)
+	_mat.set_shader_parameter("line_y", size.x * 2.4 * 0.5)
 	if not _units.is_empty():
 		_step_units(d)
 	_on.queue_redraw()
 
 func _scale() -> float:
-	return clampf(size.y / 250.0, 0.45, 1.0)
+	return clampf(minf(size.x / 460.0, size.y / 134.0), 0.3, 1.2)
 
 func _spot(i: int) -> Vector2:
-	return Vector2(size.x * (0.36 if i % 2 == 0 else 0.64), size.y * (0.25 if i < 2 else 0.75))
+	# Theirs on the right, ours on the left; the two who fight stand at the front.
+	var out := (68.0 if i % 2 == 1 else 176.0) * _scale()
+	return Vector2(size.x * 0.5 + (out if i < 2 else -out), size.y * 0.51)
 
 func _place(i: int) -> void:
 	var power := int(FrontCards.get_card(CAST[i]).power)
@@ -81,6 +86,7 @@ func _step_units(d: float) -> void:
 			if _passed(STRIKES[0] + FLIGHT, k):
 				u.shield_hit()
 				u.struck(_spot(ME), 0.4)
+				u.lit_up(Color(0.7, 1.1, 1.6))  # softer than on the table: nothing blooms here
 			elif _passed(STRIKES[1] + FLIGHT, k):
 				u.struck(_spot(ME))
 				u.die(FrontFx.FIRE)
