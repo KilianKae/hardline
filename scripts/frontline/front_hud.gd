@@ -22,6 +22,13 @@ var _lead_rect := Rect2()
 var _line_rect := Rect2()
 var _panel_t := 0.0
 var _panel_phase := -1
+var _rank := [0.5, 0.5]     # how each medal looks: 0 iron (behind), 0.5 bronze, 1 gold (ahead)
+var _power := [0, 0]        # last seen, so every change makes the number jump
+var _tug := 0.0             # the marker under "Ahead by": -1 theirs, 1 mine
+var _clock_full := 1.0      # what the running clock started at
+var _clock_last := 0.0
+var _parts := {}            # name -> Texture2D from assets/frontline/hud
+static var _slice_idx := PackedInt32Array()
 
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -29,6 +36,9 @@ func _init() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	over.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	over.draw.connect(_draw_over)
+	# The metal is baked at three times its size.
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	over.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 
 ## One plain line in the middle of the table: who did what, to whom.
 func tell(text: String, icon := "", col := FrontArt.PAPER) -> void:
@@ -83,6 +93,17 @@ func _process(delta: float) -> void:
 		var p := float(sd.get("power", 0))
 		_shown[i] = move_toward(_shown[i], p, delta * maxf(7.0, absf(p - _shown[i]) * 5.0))
 		_bump[i] = maxf(0.0, _bump[i] - delta * 2.4)
+		if int(p) != int(_power[i]):
+			bump(i == 0, int(p) - int(_power[i]))
+			_power[i] = int(p)
+	var lead := roundf(_shown[0]) - roundf(_shown[1])
+	for i in range(2):
+		_rank[i] = move_toward(_rank[i], 0.5 + 0.5 * signf(lead if i == 0 else -lead), delta * 2.5)
+	_tug = lerpf(_tug, clampf(lead / 15.0, -1.0, 1.0), 1.0 - exp(-delta * 6.0))
+	var clock := _clock()
+	if clock > _clock_last + 0.5 or _clock_full < clock:
+		_clock_full = maxf(1.0, clock)
+	_clock_last = clock
 	_panel_t = 0.0 if int(game.phase) != _panel_phase else _panel_t + delta
 	_panel_phase = int(game.phase)
 	queue_redraw()
@@ -94,10 +115,54 @@ func _f() -> Font:
 func _line(at: Vector2, s: String, w: float, size_px: int, col: Color, align := HORIZONTAL_ALIGNMENT_CENTER, outline := 4, ci: CanvasItem = self) -> void:
 	FrontArt.text(ci, _f(), at, s, align, w, size_px, col, outline)
 
+## A baked piece of the table's metal (tools/gen_frontline_hud.gd).
+func _part(what: String) -> Texture2D:
+	if not _parts.has(what):
+		_parts[what] = load("res://assets/frontline/hud/%s.png" % what)
+	return _parts[what]
+
+## A round or fixed piece, `px` table units across its whole picture.
+func _piece(ci: CanvasItem, what: String, c: Vector2, px: Vector2, col := Color.WHITE) -> void:
+	ci.draw_texture_rect(_part(what), Rect2(c - px * 0.5, px), false, col)
+
+## A piece stretched over `r` with its corners kept, in one draw call. `tile` is its picture's
+## size, `pad` the shadow around it, `corner` what is never stretched (all in table units).
+func _slice(ci: CanvasItem, what: String, r: Rect2, tile: float, pad: float, corner: float, col: Color) -> void:
+	if _slice_idx.is_empty():
+		for y in range(3):
+			for x in range(3):
+				var i := y * 4 + x
+				_slice_idx.append_array([i, i + 1, i + 5, i, i + 5, i + 4])
+	var k := minf(1.0, minf(r.size.x, r.size.y) * 0.5 / (corner - pad))
+	var inner := Vector2.ONE * (corner - pad) * k
+	var cut := Vector2.ONE * corner / tile
+	for a in range(2):
+		# Too short to stretch: the halves meet in the middle, never squeezed into a blur.
+		var h := r.size[a] * 0.5
+		if k >= 1.0 and h < tile * 0.5 - pad:
+			inner[a] = h
+			cut[a] = (h + pad) / tile
+	var xs := [r.position.x - pad * k, r.position.x + inner.x, r.end.x - inner.x, r.end.x + pad * k]
+	var ys := [r.position.y - pad * k, r.position.y + inner.y, r.end.y - inner.y, r.end.y + pad * k]
+	var us := [0.0, cut.x, 1.0 - cut.x, 1.0]
+	var vs := [0.0, cut.y, 1.0 - cut.y, 1.0]
+	var pts := PackedVector2Array()
+	var uvs := PackedVector2Array()
+	for y in range(4):
+		for x in range(4):
+			pts.append(Vector2(xs[x], ys[y]))
+			uvs.append(Vector2(us[x], vs[y]))
+	RenderingServer.canvas_item_add_triangle_array(ci.get_canvas_item(), _slice_idx, pts, PackedColorArray([col]), uvs, PackedInt32Array(), PackedFloat32Array(), _part(what).get_rid())
+
+## Dark leather in a metal frame of the colour `edge`: every panel and chip on the table.
 func _glass(r: Rect2, edge: Color, radius := 10.0, ci: CanvasItem = self) -> void:
-	FrontArt.draw_round_rect(ci, Rect2(r.position + Vector2(0, 3), r.size), Color(0, 0, 0, 0.45), radius)
-	FrontArt.draw_round_rect(ci, r, GLASS, radius, edge, 2.0)
-	ci.draw_line(r.position + Vector2(radius, 3), Vector2(r.end.x - radius, r.position.y + 3), Color(1, 0.9, 0.7, 0.12), 1.0)
+	var rim := edge.lightened(0.12)
+	if radius <= 8.0:
+		_slice(ci, "chip", r, 44, 8, 18, Color(1, 1, 1, edge.a))
+		_slice(ci, "chip_rim", r, 44, 8, 18, rim)
+		return
+	_slice(ci, "panel", r, 64, 10, 26, Color(1, 1, 1, edge.a))
+	_slice(ci, "panel_rim", r, 64, 10, 26, rim)
 
 func _draw() -> void:
 	if game == null:
@@ -121,9 +186,41 @@ func _duel_no() -> int:
 	var beaten: bool = game.phase == FrontServer.Phase.RESULTS and not game.results.is_empty() and int(game.results[0].seat) == int(game.my_seat)
 	return clampi(int(game.run.at) + (0 if beaten else 1), 1, FrontRun.RIVALS.size())
 
+## A life: red while it beats, an empty dark one when lost.
+func _heart(ci: CanvasItem, at: Vector2, r: float, on: bool) -> void:
+	FrontArt.icon(ci, "heart", at + Vector2(0, 1), r * 1.28, Color(0.04, 0.02, 0.02, 0.92))
+	FrontArt.icon(ci, "heart", at, r, Color("#ff5a48") if on else Color("#4a3a34"))
+
 func _lives(ci: CanvasItem, at: Vector2, r: float) -> void:
 	for i in range(FrontRun.LIVES):
-		FrontArt.icon(ci, "heart", at + Vector2(i * r * 2.6, 0), r, Color("#ff5a48") if i < int(game.run.lives) else Color(1, 0.9, 0.7, 0.16))
+		_heart(ci, at + Vector2(i * r * 2.6, 0), r, i < int(game.run.lives))
+
+## A place for a won round: a dark hole the shape of a crown, or a shining crown on gold.
+func _socket(ci: CanvasItem, c: Vector2, r: float, won: bool, a := 1.0) -> void:
+	var px := Vector2.ONE * 36.0 * r / 11.7
+	if won:
+		ci.draw_texture_rect(FrontArt.fx("glow"), Rect2(c - Vector2.ONE * r * 2.2, Vector2.ONE * r * 4.4), false, Color(1.0, 0.75, 0.25, 0.42 * a))
+	_piece(ci, "socket_won" if won else "socket", c, px, Color(1, 1, 1, a))
+	FrontArt.icon(ci, "crown", c + Vector2(0, 1.0), r * 0.64, Color(0.16, 0.06, 0.0, 0.9 * a) if won else Color(0, 0, 0, 0.8 * a))
+	FrontArt.icon(ci, "crown", c, r * (0.64 if won else 0.58), Color(Color("#fff2b0") if won else Color("#8d6c4f"), a))
+
+func _clock() -> float:
+	return maxf(0.0, float(game.turn_left if game.phase == FrontServer.Phase.PLAY else game.phase_left))
+
+## The seconds left in a dial whose light runs out, red at the end.
+func _draw_clock(c: Vector2) -> void:
+	var left := _clock()
+	var hurry: bool = left <= 4.0 and game.phase == FrontServer.Phase.PLAY
+	var beat := maxf(0.0, 1.0 - fposmod(-left, 1.0) * 3.0) if hurry and left > 0.0 else 0.0
+	var col: Color = Color("#ff5a40") if hurry else FrontArt.GOLD
+	if hurry:
+		draw_texture_rect(FrontArt.fx("glow"), Rect2(c - Vector2.ONE * 40, Vector2.ONE * 80), false, Color(col, 0.35 + 0.3 * beat))
+	_piece(self, "dial", c, Vector2.ONE * 56.0)
+	var part := clampf(left / _clock_full, 0.0, 1.0)
+	draw_arc(c, 15.4, 0.0, TAU, 40, Color(1, 0.9, 0.7, 0.10), 2.6, true)
+	if part > 0.004:
+		draw_arc(c, 15.4, -PI * 0.5 - TAU * part, -PI * 0.5, 40, col, 2.8, true)
+	_line(c + Vector2(-20, 6.6), "%d" % int(ceilf(left)), 40, 18 + int(3.0 * beat), LOSE.lightened(0.35) if hurry else FrontArt.PAPER, HORIZONTAL_ALIGNMENT_CENTER, 4)
 
 func _draw_top(s: Vector2) -> void:
 	_line(Vector2(18, 32), "Frontline", 150, 23, FrontArt.GOLD, HORIZONTAL_ALIGNMENT_LEFT)
@@ -131,28 +228,27 @@ func _draw_top(s: Vector2) -> void:
 		return  # FrontCamp has the screen
 	var rd := maxi(1, int(game.state.get("round", 0)))
 	for i in range(FrontSim.MAX_ROUNDS):
-		var c := Vector2(148 + i * 22, 25)
-		draw_circle(c, 8.0, Color(0.03, 0.02, 0.02, 0.9), true, -1.0, true)
-		draw_circle(c, 8.0, FrontArt.GOLD if i < rd else FrontArt.GOLD_DARK.darkened(0.3), false, 1.6, true)
+		var c := Vector2(148 + i * 21, 24.5)
+		if i == rd - 1:
+			draw_texture_rect(FrontArt.fx("glow"), Rect2(c - Vector2.ONE * 19, Vector2.ONE * 38), false, Color(1.0, 0.75, 0.25, 0.55))
+		_piece(self, "pip", c, Vector2.ONE * 34.0)
 		if i < rd:
-			draw_circle(c, 4.4, FrontArt.GOLD_BRIGHT if i == rd - 1 else FrontArt.GOLD_DARK, true, -1.0, true)
-	_line(Vector2(208, 30), "Round %d of %d" % [rd, FrontSim.MAX_ROUNDS], 130, 14, FrontArt.PAPER_WARM, HORIZONTAL_ALIGNMENT_LEFT, 3)
+			_piece(self, "pip_lit", c, Vector2.ONE * 27.0, Color.WHITE if i == rd - 1 else Color(0.62, 0.55, 0.5))
+	_line(Vector2(208, 30), "Round %d of %d" % [rd, FrontSim.MAX_ROUNDS], 130, 14, FrontArt.PAPER_WARM, HORIZONTAL_ALIGNMENT_LEFT, 4)
 	if game.run != null:
 		# The duel's place in the run. At the result the run has already moved on.
-		_line(Vector2(332, 30), "Duel %d of %d" % [_duel_no(), FrontRun.RIVALS.size()], 96, 14, FrontArt.PAPER_WARM, HORIZONTAL_ALIGNMENT_LEFT, 3)
+		_line(Vector2(332, 30), "Duel %d of %d" % [_duel_no(), FrontRun.RIVALS.size()], 96, 14, FrontArt.PAPER_WARM, HORIZONTAL_ALIGNMENT_LEFT, 4)
 		_lives(self, Vector2(442, 25), 9.0)
 	elif game.coop and not (game.war as Dictionary).is_empty():
 		var moved: bool = game.phase == FrontServer.Phase.RESULTS and game.battle_won()
-		_line(Vector2(322, 30), "Battle %d of 6" % clampi(int(game.war.at) + (0 if moved else 1), 1, 6), 84, 13, FrontArt.PAPER_WARM, HORIZONTAL_ALIGNMENT_LEFT, 3)
+		_line(Vector2(322, 30), "Battle %d of 6" % clampi(int(game.war.at) + (0 if moved else 1), 1, 6), 84, 13, FrontArt.PAPER_WARM, HORIZONTAL_ALIGNMENT_LEFT, 4)
 		for i in range(int(game.war.max_lives)):
-			FrontArt.icon(self, "heart", Vector2(415 + i * 20, 25), 7.5, Color("#ff5a48") if i < int(game.war.lives) else Color(1, 0.9, 0.7, 0.16))
-	_line(Vector2(s.x - 86, 30), "Esc  Menu", 72, 12, Color("#cbb896"), HORIZONTAL_ALIGNMENT_RIGHT, 3)
-	if game.coop and not game.timed:
-		pass
-	elif not bool(game.state.get("no_timer", false)):
-		var left := maxf(0.0, game.turn_left if game.phase == FrontServer.Phase.PLAY else game.phase_left)
-		var hurry: bool = left <= 4.0 and game.phase == FrontServer.Phase.PLAY
-		_line(Vector2(s.x - 160, 34), "%d" % int(ceilf(left)), 60, 24, LOSE if hurry else FrontArt.GOLD_BRIGHT, HORIZONTAL_ALIGNMENT_RIGHT)
+			_heart(self, Vector2(415 + i * 20, 25), 7.5, i < int(game.war.lives))
+	_glass(Rect2(s.x - 84, 14, 30, 21), FrontArt.GOLD_DARK, 7)
+	_line(Vector2(s.x - 84, 29), "Esc", 30, 12, FrontArt.PAPER_WARM, HORIZONTAL_ALIGNMENT_CENTER, 0)
+	_line(Vector2(s.x - 50, 29), "Menu", 40, 13, Color("#dccaa8"), HORIZONTAL_ALIGNMENT_LEFT, 4)
+	if not (game.coop and not game.timed) and not bool(game.state.get("no_timer", false)):
+		_draw_clock(Vector2(s.x - 118, 25))
 
 	if game.coop:
 		return  # FrontWarHud fills the rest
@@ -183,7 +279,9 @@ func _draw_top(s: Vector2) -> void:
 			var ahead := int(sd.power) > int((others[k][1 - side] as Dictionary).power)
 			var nm := str(game.seat_name(int(sd.seat)))
 			var at := r.position + Vector2(5 + side * 50, 0)
-			_line(at + Vector2(0, 15), nm, 48, FrontArt.fit_size(_f(), nm, 46, 12), FrontCards.faction_color(int(sd.faction)).lightened(0.5), HORIZONTAL_ALIGNMENT_CENTER, 0)
+			if side == 1:
+				draw_line(Vector2(r.get_center().x, r.position.y + 7), Vector2(r.get_center().x, r.end.y - 7), Color(1, 0.85, 0.6, 0.2), 1.0)
+			_line(at + Vector2(0, 15), nm, 48, FrontArt.fit_size(_f(), nm, 46, 12), FrontCards.faction_color(int(sd.faction)).lightened(0.55), HORIZONTAL_ALIGNMENT_CENTER, 0)
 			_line(at + Vector2(0, 34), str(int(sd.power)), 48, 18, FrontArt.GOLD_BRIGHT if ahead else (Color("#8f836f") if bool(sd.done) else FrontArt.PAPER), HORIZONTAL_ALIGNMENT_CENTER, 2)
 
 func _draw_lane(i: int) -> void:
@@ -195,31 +293,35 @@ func _draw_lane(i: int) -> void:
 		return
 	var want := float((sd.row_powers as Array)[row])
 	_rows[i] = move_toward(_rows[i], want, get_process_delta_time() * maxf(8.0, absf(want - _rows[i]) * 6.0))
-	var c := Vector2(r.position.x + 33.0, r.get_center().y)
 	var col := FrontCards.faction_color(int(sd.faction))
 	var hex := int((sd.hexes as Array)[row])
-	draw_circle(c, 23.0, Color(0.03, 0.02, 0.025, 0.86), true, -1.0, true)
-	draw_circle(c, 23.0, col.lerp(FrontArt.GOLD, 0.35), false, 2.0, true)
-	_line(c + Vector2(-30, 9), str(int(roundf(_rows[i]))), 60, 25, FrontArt.PAPER)
-	var ic := c + Vector2(0, -r.size.y * 0.5 + 12.0)
-	FrontArt.row_icon(self, ic + Vector2(1, 1.5), 7.5, row, Color(0, 0, 0, 0.8))
-	FrontArt.row_icon(self, ic, 7.5, row, col.lerp(FrontArt.PAPER, 0.6))
-	_line(Vector2(r.position.x + 3, r.end.y - 8), ["Front", "Back"][row], 60, 12, col.lerp(FrontArt.PAPER, 0.62), HORIZONTAL_ALIGNMENT_CENTER, 3)
+	# One forged tag: the row's mark on top, its Power, its name.
+	var k := minf(1.0, r.size.y / 105.0)
+	draw_set_transform(Vector2(r.position.x + 33.0, r.get_center().y + 0.5), 0.0, Vector2.ONE * k)
+	_piece(self, "plaque_face", Vector2.ZERO, Vector2(80, 124), col.lightened(0.18))
+	_piece(self, "plaque", Vector2.ZERO, Vector2(80, 124))
+	FrontArt.row_icon(self, Vector2(0.6, -33.6), 8.2, row, Color(0, 0, 0, 0.85))
+	FrontArt.row_icon(self, Vector2(0, -35), 8.2, row, FrontArt.PAPER)
+	var n := str(int(roundf(_rows[i])))
+	_line(Vector2(-30, 18), n, 60, 37 if n.length() < 3 else 27, FrontArt.PAPER, HORIZONTAL_ALIGNMENT_CENTER, 7)
+	_line(Vector2(-30, 44.6), ["Front", "Back"][row], 60, 13, FrontArt.PAPER, HORIZONTAL_ALIGNMENT_CENTER, 4)
+	draw_set_transform(Vector2.ZERO)
 	if row == 0 and bool(sd.get("snared", false)):
 		var st := "Snare: %s next unit arrives with 1 Power" % ("your" if own else "their")
-		var sw := _f().get_string_size(st, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 34.0
-		var sr := Rect2(r.position.x + 66.0, r.position.y - 7.0, sw, 21)
-		_glass(sr, Color("#a4d8ff").darkened(0.25), 7)
-		FrontArt.icon(self, "hook", sr.position + Vector2(14, 10.5), 6.5, Color("#a4d8ff"))
-		_line(sr.position + Vector2(25, 15), st, sw, 12, Color("#a4d8ff"), HORIZONTAL_ALIGNMENT_LEFT, 0)
+		_tag(Vector2(r.position.x + 68.0, r.position.y - 7.0), st, "hook", Color("#a4d8ff"))
 	if hex != FrontCards.Hex.NONE:
 		var hc: Color = [Color.WHITE, Color("#ffb27a"), Color("#a4d8ff"), WIN, FrontArt.GOLD_BRIGHT][hex]
 		var t: String = ["", "Wildfire: strongest burns, -1 each turn", "Blizzard: every unit -2", "Wild Bloom: units played here +1", "Sanctuary: shielded units +2"][hex]
-		var w := _f().get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 34.0
-		var p := Rect2(r.end.x - w - 8.0, r.position.y - 7.0, w, 21)
-		_glass(p, hc.darkened(0.25), 7)
-		FrontArt.icon(self, "weather", p.position + Vector2(14, 10.5), 6.0, hc)
-		_line(p.position + Vector2(25, 15), t, w, 12, hc, HORIZONTAL_ALIGNMENT_LEFT, 0)
+		_tag(Vector2(r.end.x - _tag_w(t) - 8.0, r.position.y - 7.0), t, FrontArt.hex_icon(hex), hc)
+
+func _tag_w(t: String) -> float:
+	return _f().get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 44.0
+
+## A chip on a lane's edge: what lies on the lane, its badge a little larger than the chip.
+func _tag(at: Vector2, t: String, icon: String, col: Color) -> void:
+	_glass(Rect2(at, Vector2(_tag_w(t), 22)), col.darkened(0.3), 7)
+	_line(at + Vector2(32, 15.5), t, -1, 12, col.lightened(0.35), HORIZONTAL_ALIGNMENT_LEFT, 0)
+	FrontArt.badge(self, icon, at + Vector2(13, 11), 13.5, col.darkened(0.15), col.lightened(0.25))
 
 func _draw_crest(is_mine: bool) -> void:
 	var sd: Dictionary = game.seat_state(game.my_seat if is_mine else game.target_seat)
@@ -228,56 +330,66 @@ func _draw_crest(is_mine: bool) -> void:
 	var i := 0 if is_mine else 1
 	var c := crest(is_mine)
 	var col := FrontCards.faction_color(int(sd.faction))
-	var other := float(_shown[1 - i])
-	var ahead := float(_shown[i]) > other
-	var k := 1.0 + 0.16 * float(_bump[i])
-	draw_texture_rect(FrontArt.fx("glow"), Rect2(c - Vector2.ONE * 105, Vector2.ONE * 210), false, Color(0, 0, 0, 0.75))
-	if ahead:
-		var a := 0.16 + 0.05 * sin(_t * 2.2)
-		draw_texture_rect(FrontArt.fx("glow"), Rect2(c - Vector2.ONE * 92, Vector2.ONE * 184), false, Color(1.0, 0.72, 0.2, a))
-	draw_set_transform(c, 0.0, Vector2.ONE * k)
-	draw_circle(Vector2.ZERO, 52.0, Color("#1a1110"), true, -1.0, true)
-	draw_circle(Vector2.ZERO, 47.0, col.darkened(0.68), true, -1.0, true)
-	draw_texture_rect(FrontArt.fx("glow"), Rect2(-46, -62, 92, 92), false, Color(col.lightened(0.3), 0.42))
-	draw_circle(Vector2.ZERO, 51.0, (FrontArt.GOLD_BRIGHT if ahead else FrontArt.GOLD_DARK), false, 3.6, true)
-	draw_circle(Vector2.ZERO, 46.0, col.lightened(0.12), false, 1.8, true)
-	for a in range(12):
-		var v := Vector2.from_angle(TAU / 12.0 * a)
-		draw_line(v * 48.5, v * 53.5, FrontArt.GOLD_DARK.lightened(0.25), 2.0, true)
-	var fs := 50 if float(_shown[i]) < 100.0 else 40
-	var nc: Color = FrontArt.PAPER.lerp(_bump_col[i], float(_bump[i]))
-	_line(Vector2(-60, fs * 0.36), str(int(roundf(_shown[i]))), 120, fs, nc, HORIZONTAL_ALIGNMENT_CENTER, 9)
+	var rank := float(_rank[i])
+	var gold := clampf(rank * 2.0 - 1.0, 0.0, 1.0)
+	var iron := clampf(1.0 - rank * 2.0, 0.0, 1.0)
+	var hit := float(_bump[i])
+	var glow := FrontArt.fx("glow")
+	draw_texture_rect(glow, Rect2(c - Vector2.ONE * 105, Vector2.ONE * 210), false, Color(0, 0, 0, 0.8))
+	if gold > 0.0:
+		draw_texture_rect(glow, Rect2(c - Vector2.ONE * 100, Vector2.ONE * 200), false, Color(1.0, 0.70, 0.2, (0.36 + 0.08 * sin(_t * 2.2)) * gold))
+	draw_set_transform(c, 0.0, Vector2.ONE * (1.0 + 0.03 * gold - 0.05 * iron + 0.07 * hit * hit))
+	# Enamel in the faction's colour, its crest cut into it; dull on the side that is behind.
+	var enamel := col.lerp(Color(col.v, col.v, col.v) * 0.45, 0.42 * iron).darkened(0.06 + 0.32 * iron)
+	enamel.a = 1.0
+	_piece(self, "enamel", Vector2.ZERO, Vector2.ONE * 96.0, enamel)
+	FrontArt.emblem(self, int(sd.faction), Vector2(0.9, 1.3), 34.0, Color(enamel.lightened(0.55), 0.18))
+	FrontArt.emblem(self, int(sd.faction), Vector2.ZERO, 34.0, Color(enamel.darkened(0.62), 0.72))
+	var full := Vector2.ONE * 144.0
+	if gold < 1.0:
+		_piece(self, "ring_iron" if iron >= 1.0 else "ring_bronze", Vector2.ZERO, full)
+		if iron > 0.0 and iron < 1.0:
+			_piece(self, "ring_iron", Vector2.ZERO, full, Color(1, 1, 1, iron))
+	if gold > 0.0:
+		_piece(self, "ring_gold", Vector2.ZERO, full, Color(1, 1, 1, gold))
+		draw_set_transform(c, _t * 0.8, Vector2.ONE * (1.03 + 0.07 * hit * hit))
+		_piece(self, "sheen", Vector2.ZERO, full, Color(1, 1, 1, 0.8 * gold))
+	if hit > 0.0:
+		draw_set_transform(c, 0.0, Vector2.ONE)
+		var wave := Vector2.ONE * (126.0 + 80.0 * (1.0 - hit))
+		draw_texture_rect(FrontArt.fx("ring"), Rect2(-wave * 0.5, wave), false, Color(_bump_col[i], 0.8 * hit))
+	draw_set_transform(c, 0.0, Vector2.ONE * (1.0 + 0.42 * hit * hit))
+	var fs := 56 if float(_shown[i]) < 100.0 else 43
+	var nc: Color = FrontArt.PAPER.lerp(_bump_col[i], minf(1.0, hit * 1.3))
+	_line(Vector2(-60, fs * 0.35), str(int(roundf(_shown[i]))), 120, fs, nc, HORIZONTAL_ALIGNMENT_CENTER, 12)
 	draw_set_transform(Vector2.ZERO)
-	if ahead:
-		FrontArt.icon(self, "crown", c + Vector2(0, -57), 13.0, Color(0.1, 0.05, 0.0, 0.9))
-		FrontArt.icon(self, "crown", c + Vector2(0, -58.5), 11.0, FrontArt.GOLD_BRIGHT)
+	if gold > 0.0:
+		var up := 1.0 + 0.5 * (1.0 - gold)
+		FrontArt.icon(self, "crown", c + Vector2(0, -55.5), 15.5 * up, Color(0.10, 0.04, 0.0, 0.95 * gold))
+		FrontArt.icon(self, "crown", c + Vector2(0, -57), 12.5 * up, Color(FrontArt.GOLD_BRIGHT, gold))
 	var nm: String = ("Warband" if game.coop and view.band.heroes() > 1 else "You") if is_mine else str(game.seat_name(game.target_seat))
-	_line(c + Vector2(-76, -72), nm, 152, FrontArt.fit_size(_f(), nm, 140, 17), FrontArt.PAPER)
+	_line(c + Vector2(-76, -74), nm, 152, FrontArt.fit_size(_f(), nm, 140, 17), FrontArt.PAPER)
 	# Rounds won.
 	var most := crowns_shown()
 	for w in range(most):
-		var g := c + Vector2(-13 * (most - 1) + w * 26, 66)
-		var got := int(sd.crowns) > w
-		draw_circle(g, 10.5, Color(0.04, 0.03, 0.03, 0.9), true, -1.0, true)
-		draw_circle(g, 10.5, FrontArt.GOLD if got else FrontArt.GOLD_DARK.darkened(0.25), false, 1.5, true)
-		FrontArt.icon(self, "crown", g, 6.2, FrontArt.GOLD_BRIGHT if got else Color(1, 0.9, 0.7, 0.13))
+		_socket(self, c + Vector2(-14.0 * (most - 1) + w * 28.0, 67), 12.5, int(sd.crowns) > w)
 	var out := bool(sd.passed)
 	if game.coop and is_mine:
 		for h in range(view.band.heroes()):
 			out = out and bool(game.seat_state(h).passed)
 	if out:
-		var pr := Rect2(c + Vector2(-42, 27), Vector2(84, 24))
+		var pr := Rect2(c + Vector2(-42, 26), Vector2(84, 25))
 		_glass(pr, FrontArt.GOLD, 6)
-		_line(pr.position + Vector2(0, 17), "Passed", 84, 14, FrontArt.GOLD_BRIGHT, HORIZONTAL_ALIGNMENT_CENTER, 0)
+		_line(pr.position + Vector2(0, 17.5), "Passed", 84, 14, FrontArt.GOLD_BRIGHT, HORIZONTAL_ALIGNMENT_CENTER, 0)
 	# What the shown card would make of it.
 	var focus := view.focus_idx()
 	if focus >= 0:
 		var d := int(game.forecast(focus, game.shown_option(focus)).get("me" if is_mine else "rival", 0))
 		if d != 0:
 			var good := (d > 0) == is_mine
-			var pr := Rect2(c + Vector2(-50, 28), Vector2(100, 27))
+			var pr := Rect2(c + Vector2(-52, 26), Vector2(104, 28))
 			_glass(pr, WIN if good else LOSE, 8)
-			_line(pr.position + Vector2(0, 20), "%+d  =  %d" % [d, int(sd.power) + d], 100, 17, WIN if good else LOSE, HORIZONTAL_ALIGNMENT_CENTER, 0)
+			_line(pr.position + Vector2(0, 20.5), "%+d  =  %d" % [d, int(sd.power) + d], 104, 18, WIN.lightened(0.2) if good else LOSE.lightened(0.25), HORIZONTAL_ALIGNMENT_CENTER, 0)
 
 ## Two rounds win a duel; at a bigger table all three count.
 func crowns_shown() -> int:
@@ -286,11 +398,20 @@ func crowns_shown() -> int:
 func _draw_lead() -> void:
 	var d := int(roundf(_shown[0])) - int(roundf(_shown[1]))
 	var s := "Even" if d == 0 else ("Ahead by %d" % d if d > 0 else "Behind by %d" % -d)
-	var r := Rect2(15, view.line_y - 14, 128, 28)
-	var col := FrontArt.PAPER if d == 0 else (WIN if d > 0 else LOSE)
+	var r := Rect2(13, view.line_y - 17, 132, 34)
+	var col := FrontArt.PAPER_WARM if d == 0 else (WIN if d > 0 else LOSE)
 	_lead_rect = r
-	_glass(r, col.darkened(0.35), 8)
-	_line(r.position + Vector2(0, 19), s, r.size.x, 14, col, HORIZONTAL_ALIGNMENT_CENTER, 0)
+	_glass(r, FrontArt.GOLD_DARK if d == 0 else col.darkened(0.3), 9)
+	_line(r.position + Vector2(0, 18), s, r.size.x, 15, col.lightened(0.2), HORIZONTAL_ALIGNMENT_CENTER, 0)
+	# A tug-of-war under the words: the stud leaves the middle for the side that leads.
+	var m := Vector2(r.get_center().x, r.end.y - 9.0)
+	var half := r.size.x * 0.5 - 15.0
+	draw_line(m - Vector2(half, 0), m + Vector2(half, 0), Color(0, 0, 0, 0.9), 5.0)
+	draw_line(m - Vector2(half, 0), m + Vector2(half, 0), Color(1, 0.85, 0.65, 0.20), 2.6)
+	var to := m + Vector2(half * signf(_tug) * sqrt(absf(_tug)), 0)
+	draw_line(m, to, col, 3.0)
+	draw_line(m - Vector2(0, 4), m + Vector2(0, 4), Color(1, 0.85, 0.65, 0.5), 1.4)
+	_piece(self, "pip_lit", to, Vector2.ONE * 26.0)
 
 func _draw_line_text(s: Vector2) -> void:
 	var text := ""
@@ -318,7 +439,7 @@ func _draw_line_text(s: Vector2) -> void:
 	_line_rect = Rect2(mid - w * 0.5, view.line_y - 17, w, 34)
 	draw_set_transform(Vector2(mid, view.line_y), 0.0, Vector2.ONE * k)
 	var r := Rect2(-w * 0.5, -17, w, 34)
-	_glass(r, col.darkened(0.3), 9)
+	_glass(r, col.darkened(0.25), 9)
 	var x := r.position.x + 20.0
 	if icon != "":
 		FrontArt.icon(self, icon, Vector2(x + 6, 0), 9.0, col)
@@ -368,9 +489,8 @@ func _button(r: Rect2, title: String, sub: String, base: Color, on: bool, glow :
 	var hot := on and r.has_point(view._mouse)
 	if glow > 0.0:
 		ci.draw_texture_rect(FrontArt.fx("glow"), r.grow(46.0), false, Color(base.lightened(0.3), glow))
-	FrontArt.draw_round_rect(ci, Rect2(r.position + Vector2(0, 5), r.size), Color(0, 0, 0, 0.55), 12)
-	FrontArt.draw_round_rect(ci, r, base.darkened(0.45), 12, FrontArt.GOLD_BRIGHT if hot else (FrontArt.GOLD if on else FrontArt.GOLD_DARK.darkened(0.45)), 3.0)
-	FrontArt.draw_round_rect(ci, Rect2(r.position + Vector2(4, 4), Vector2(r.size.x - 8, r.size.y * 0.52)), Color(base.lightened(0.22 if hot else 0.05), 0.75), 9)
+	_slice(ci, "button", r, 72, 10, 28, base.lightened(0.28 if hot else 0.10))
+	_slice(ci, "button_rim", r, 72, 10, 28, FrontArt.GOLD_BRIGHT if hot else (FrontArt.GOLD if on else Color("#6d5a45")))
 	var one := sub == ""
 	_line(r.position + Vector2(0, r.size.y * (0.64 if one else 0.47)), title, r.size.x, FrontArt.fit_size(_f(), title, r.size.x - 18, 25), FrontArt.PAPER if on else Color("#8d7c66"), HORIZONTAL_ALIGNMENT_CENTER, 5, ci)
 	if not one:
@@ -550,7 +670,7 @@ func _draw_result(s: Vector2) -> void:
 			var v := Vector2.from_angle(a)
 			var n := v.orthogonal() * (0.10 + 0.05 * sin(i * 2.3))
 			var far := 520.0 * ease_u
-			over.draw_polygon(PackedVector2Array([Vector2.ZERO, (v + n) * far, (v - n) * far]), PackedColorArray([Color(1, 0.8, 0.35, 0.30), Color(1, 0.7, 0.2, 0), Color(1, 0.7, 0.2, 0)]))
+			over.draw_polygon(PackedVector2Array([Vector2.ZERO, (v + n) * far, (v - n) * far]), PackedColorArray([Color(1, 0.8, 0.35, 0.18), Color(1, 0.7, 0.2, 0), Color(1, 0.7, 0.2, 0)]))
 		over.draw_set_transform(Vector2.ZERO)
 	over.draw_texture_rect(FrontArt.fx("glow"), Rect2(c.x - 360, top - 150, 720, 260), false, Color(col.darkened(0.2), 0.4 * ease_u))
 	over.draw_set_transform(Vector2(c.x, top), 0.0, Vector2.ONE * (1.0 + 0.8 * pow(1.0 - u, 2.0)))
@@ -574,7 +694,7 @@ func _draw_result(s: Vector2) -> void:
 			_line(line.position + Vector2(300 + i * 54, 25), str(int(rp[i])), 50, 19 if i == rp.size() - 1 else 15, FrontArt.PAPER if i == rp.size() - 1 else Color("#a8977a"), HORIZONTAL_ALIGNMENT_CENTER, 3, over)
 		var most := crowns_shown()
 		for i in range(most):
-			FrontArt.icon(over, "crown", line.position + Vector2(572 - (most - 1 - i) * 28, 18), 10.0, FrontArt.GOLD_BRIGHT if int(r.crowns) > i else Color(1, 0.9, 0.7, 0.14))
+			_socket(over, line.position + Vector2(572 - (most - 1 - i) * 29, 18), 12.0, int(r.crowns) > i)
 		y += 40.0
 	var final := bool(game.state.get("match_over", false))
 	var label := "Play again" if done else ("See the result" if final else "Next round")

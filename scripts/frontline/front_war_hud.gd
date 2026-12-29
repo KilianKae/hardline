@@ -32,6 +32,8 @@ func _init() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	over.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	over.draw.connect(_draw_over)
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	over.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 
 func band() -> Dictionary:
 	return game.state.get("war", {})
@@ -250,9 +252,7 @@ func _draw_banner() -> void:
 		_text(Vector2(x, r.position.y + 28), "%s has passed: no more powers" % game.seat_name(game.target_seat), w, 15, FrontArt.PAPER_WARM)
 	else:
 		var c := r.position + Vector2(25, 22)
-		draw_circle(c, 17.0, Color(0.10, 0.04, 0.03, 0.95), true, -1.0, true)
-		draw_circle(c, 17.0, edge, false, 1.8, true)
-		FrontArt.icon(self, FrontWarband.POWER_ICONS[p], c, 9.5, edge.lightened(0.25))
+		FrontArt.badge(self, FrontWarband.POWER_ICONS[p], c, 17.0, edge, edge.lightened(0.4), Color(0.10, 0.04, 0.03, 0.95))
 		var when := "after this turn" if near else "in %d turns" % int(b.power_in)
 		var f := FrontArt.title_font()
 		var name_s: String = FrontWarband.POWER_NAMES[p]
@@ -346,8 +346,7 @@ func _draw_cry() -> void:
 	var hot := on and r.has_point(view._mouse)
 	if ready:
 		draw_texture_rect(FrontArt.fx("glow"), r.grow(44.0), false, Color(col.lightened(0.3), 0.40 + 0.15 * sin(_t * 4.0)))
-	FrontArt.draw_round_rect(self, Rect2(r.position + Vector2(0, 4), r.size), Color(0, 0, 0, 0.5), 11)
-	FrontArt.draw_round_rect(self, r, Color(0.05, 0.035, 0.04, 0.95), 11, FrontArt.GOLD_BRIGHT if hot or ready else FrontArt.GOLD_DARK, 2.4)
+	view.hud._glass(r, FrontArt.GOLD_BRIGHT if hot or ready else FrontArt.GOLD_DARK, 11, self)
 	if _charge > 0.02:
 		FrontArt.draw_round_rect(self, Rect2(r.position + Vector2(4, 4), Vector2(maxf(16.0, (r.size.x - 8) * clampf(_charge, 0.0, 1.0)), r.size.y - 8)), col.darkened(0.25 if ready else 0.55), 8)
 	FrontArt.icon(self, FrontWarband.CRY_ICONS[f], r.position + Vector2(20, 21), 10.0, FrontArt.PAPER if ready else Color("#a8977a"))
@@ -358,10 +357,9 @@ func _draw_cry() -> void:
 		var n := int(b.cry_cost)
 		for i in range(n):
 			var c := r.position + Vector2(r.size.x * 0.5 + (i - (n - 1) * 0.5) * 18.0, 46)
-			draw_circle(c, 5.5, Color(0, 0, 0, 0.7), true, -1.0, true)
+			view.hud._piece(self, "pip", c, Vector2.ONE * 27.0)
 			if i < int(b.charge):
-				draw_circle(c, 4.0, FrontArt.GOLD_BRIGHT, true, -1.0, true)
-			draw_circle(c, 5.5, FrontArt.GOLD_DARK, false, 1.3, true)
+				view.hud._piece(self, "pip_lit", c, Vector2.ONE * 22.0)
 
 ## [text, colour] for the line on the front, as FrontHud._coach.
 func coach() -> Array:
