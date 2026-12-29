@@ -120,7 +120,7 @@ func _test_mechanics() -> void:
 	sim2.submit_action(1, -1, 0, -1, -1)
 	_check(sim2.round_over, "Round 1 should end when both pass")
 	sim2.start_round()
-	_check(sim2.seat_power(0) == 4, "Stone Keep Carryover should persist (got %d)" % sim2.seat_power(0))
+	_check(sim2.seat_power(0) == int(FrontCards.get_card(FrontCards.C_BUNKER_WALL).power), "Stone Keep Carryover should persist (got %d)" % sim2.seat_power(0))
 	_check(sim2.seat_power(1) == 0, "Non-carryover unit should clear")
 	_check(sim2.check_invariants() == "", "Invariant failed after carryover: %s" % sim2.check_invariants())
 

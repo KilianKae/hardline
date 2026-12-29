@@ -2,6 +2,7 @@
 """Frontline balance report: win rates per faction, matchup and card.
 
   tools/frontline_balance.py [--pilots hard,expert] [--games 40] [--jobs 8] [--seed 1] [--cards] [--draft] [--only 2]
+  tools/frontline_balance.py --conquest
 
 Runs tests/frontline_balance.gd headless in parallel. --games is matches per ordered pair
 per job, so a matchup gets 2 x games x jobs matches.
@@ -14,15 +15,30 @@ GODOT = os.environ.get("GODOT_BIN", "/Applications/Godot.app/Contents/MacOS/Godo
 NAMES = ["SUNS", "TIDES", "LEAVES", "STARS"]
 
 
-def run(pilot, games, seed, draft, only):
-    p = subprocess.run([GODOT, "--headless", "--path", str(ROOT), "--script", "tests/frontline_balance.gd", "--",
-                        f"--pilot={pilot}", f"--games={games}", f"--seed={seed}", f"--draft={draft}", f"--only={only}"], capture_output=True, text=True)
+def lab(script, *args):
+    p = subprocess.run([GODOT, "--headless", "--path", str(ROOT), "--script", f"tests/{script}.gd", "--", *args],
+                       capture_output=True, text=True)
     for line in p.stdout.splitlines():
         if line.startswith("LAB "):
             if "SCRIPT ERROR" in p.stderr:
                 raise SystemExit(p.stderr[-3000:])
             return json.loads(line[4:])
     raise SystemExit(p.stdout[-2000:] + p.stderr[-3000:])
+
+
+def run(pilot, games, seed, draft, only):
+    return lab("frontline_balance", f"--pilot={pilot}", f"--games={games}", f"--seed={seed}", f"--draft={draft}", f"--only={only}")
+
+
+def conquest(jobs, seed):
+    with ThreadPoolExecutor(jobs) as ex:
+        parts = list(ex.map(lambda j: lab("frontline_conquest", f"--seed={seed * 100 + j}"), range(jobs)))
+    t = parts[0]
+    for p in parts[1:]:
+        t = add(t, p)
+    pct = lambda won, n: " ".join(f"{100 * w / max(1, k):.0f}%" for w, k in zip(won, n))
+    print(f"Conquest, Hard bot: {sum(t['runs'])} runs, {100 * sum(t['runs_won']) / sum(t['runs']):.0f}% won")
+    print(f"  by rival    {pct(t['won'], t['played'])}\n  by faction  {pct(t['runs_won'], t['runs'])}  ({', '.join(NAMES)})")
 
 
 def add(a, b):
@@ -55,7 +71,11 @@ ap.add_argument("--seed", type=int, default=1)
 ap.add_argument("--cards", action="store_true")
 ap.add_argument("--only", type=int, default=-1, help="only matches with this faction (0-3) in them")
 ap.add_argument("--draft", action="store_true", help="draft at random and print FrontBot.DRAFT_WORTH")
+ap.add_argument("--conquest", action="store_true", help="measure Conquest's rivals instead")
 args = ap.parse_args()
+if args.conquest:
+    conquest(args.jobs, args.seed)
+    raise SystemExit
 for pilot in args.pilots.split(","):
     # An expert match costs hundreds of ordinary ones.
     games = max(1, args.games // 10) if pilot == "expert" else args.games

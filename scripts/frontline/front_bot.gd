@@ -16,17 +16,18 @@ const PASS_BEHIND_PARTY := 22
 ## How often a drafted card's round is won, in percent, over 19,000 Hard duels with random
 ## picks (tools/frontline_balance.py --pilots hard --games 200 --draft).
 const DRAFT_WORTH := {
-	FrontCards.C_AEGIS_CORE: 60, FrontCards.C_JUGGERNAUT: 57, FrontCards.C_DROP_POD: 57,
-	FrontCards.C_HEAVY_GUNNER: 56, FrontCards.C_LASER_SNIPER: 56, FrontCards.C_RECON_DRONE: 55,
-	FrontCards.C_ROCKET_TROOPER: 52, FrontCards.C_FLAK_TURRET: 52, FrontCards.C_GHOST_OP: 51,
-	FrontCards.C_BARREL: 51, FrontCards.C_REPAIR_BAY: 49, FrontCards.C_RIOT_GUARD: 49,
+	FrontCards.C_AEGIS_CORE: 62, FrontCards.C_REPAIR_BAY: 59, FrontCards.C_DROP_POD: 57,
+	FrontCards.C_RECON_DRONE: 55, FrontCards.C_BARREL: 55, FrontCards.C_ROCKET_TROOPER: 54,
+	FrontCards.C_HEAVY_GUNNER: 54, FrontCards.C_LASER_SNIPER: 54, FrontCards.C_DEMOLITIONIST: 53,
+	FrontCards.C_FLAK_TURRET: 53, FrontCards.C_JUGGERNAUT: 53, FrontCards.C_ARMOR_TECH: 49,
 	FrontCards.C_BURST_TROOPER: 49, FrontCards.C_BLACKOUT: 49, FrontCards.C_JAMMER: 49,
-	FrontCards.C_SQUAD_CAPTAIN: 48, FrontCards.C_ARMOR_TECH: 47, FrontCards.C_HILL_COMMANDER: 47,
-	FrontCards.C_JUMP_SQUAD: 47, FrontCards.C_HOLO_DECOY: 47, FrontCards.C_BOUNTY: 46,
-	FrontCards.C_FIELD_MEDIC: 45, FrontCards.C_BREACHER: 45, FrontCards.C_SUPPLY_CRATE: 44,
-	FrontCards.C_SMG_RUNNER: 44, FrontCards.C_SHOTGUNNER: 44, FrontCards.C_SPOTTER: 44,
-	FrontCards.C_OVERCHARGE: 42, FrontCards.C_EMP_PULSE: 41, FrontCards.C_BUNKER_WALL: 40,
-	FrontCards.C_TELEPORTER: 40, FrontCards.C_FORTIFY: 39, FrontCards.C_FRAG: 38,
+	FrontCards.C_GHOST_OP: 48, FrontCards.C_BOUNTY: 47, FrontCards.C_HILL_COMMANDER: 47,
+	FrontCards.C_SQUAD_CAPTAIN: 47, FrontCards.C_HOLO_DECOY: 47, FrontCards.C_FIELD_MEDIC: 45,
+	FrontCards.C_JUMP_SQUAD: 44, FrontCards.C_SHOTGUNNER: 44, FrontCards.C_SPOTTER: 44,
+	FrontCards.C_BREACHER: 44, FrontCards.C_RIOT_GUARD: 43, FrontCards.C_SUPPLY_CRATE: 43,
+	FrontCards.C_TELEPORTER: 43, FrontCards.C_OVERCHARGE: 42, FrontCards.C_SMG_RUNNER: 42,
+	FrontCards.C_EMP_PULSE: 41, FrontCards.C_BUNKER_WALL: 40, FrontCards.C_FORTIFY: 39,
+	FrontCards.C_FRAG: 38,
 }  # the rest: 50
 
 ## How sloppy Normal is: Power it misjudges a play by, and how often it aims carelessly.

@@ -29,7 +29,7 @@ const MAX_QUEUE_DEPTH := 100
 ## Limits on what grows every turn.
 const ENT_GROWTH := 3
 const DRUID_ALLIES := 2
-const WILDFIRE_DMG := 2
+const WILDFIRE_DMG := 1
 const HARMFUL_HEXES := [FrontCards.Hex.NAPALM, FrontCards.Hex.EMP]
 const HELPFUL_HEXES := [FrontCards.Hex.HASTE, FrontCards.Hex.FORTIFY]
 
@@ -731,8 +731,9 @@ func _exec_op(op_d: Dictionary, ctx: Dictionary, queue: Array, events: Array) ->
 				s.discard_insts.remove_at(best_i)
 				var rd := FrontCards.get_card(rev_inst.card_id)
 				var born: Dictionary = (rd.ops as Array)[0]
-				_spawn_unit(s, int(op_d.row), rev_inst, int(rd.power), bool(born.get("shield", false)),
+				var back := _spawn_unit(s, int(op_d.row), rev_inst, int(rd.power), bool(born.get("shield", false)),
 					bool(born.get("carryover", false)), events)
+				_buff_unit(s, back, int(op_d.get("amount", 0)), events)
 
 		FrontCards.Op.SHIELD_ROW:
 			var shielded := 0

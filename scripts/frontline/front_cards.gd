@@ -71,7 +71,7 @@ const FACTION_DARKS := [
 const HEX_NAMES := ["", "WILDFIRE", "BLIZZARD", "WILD BLOOM", "SANCTUARY"]
 const HEX_DESCS := [
 	"",
-	"Deals 2 dmg to strongest unit here each turn",
+	"Deals 1 dmg to strongest unit here each turn",
 	"Chills all units here (-2 Power, min 1)",
 	"Units here got +1, and so does every unit played here",
 	"Shielded units here get +2 Power",
@@ -183,7 +183,7 @@ static func _ensure() -> void:
 			Tgt.NONE, false, ["EXPLODE"], "When round ends: deal 3 to enemy Front.", "flame", [
 				{"op": Op.DEPLOY, "row": Row.FRONT},
 			]),
-		_c(C_SHOTGUNNER, Faction.ORDNANCE, "Sun Knight", 0, Kind.UNIT, Row.FRONT, 5,
+		_c(C_SHOTGUNNER, Faction.ORDNANCE, "Sun Knight", 0, Kind.UNIT, Row.FRONT, 6,
 			Tgt.ALLY_UNIT, false, ["BOOST"], "Give another ally +2.", "sword", [
 				{"op": Op.DEPLOY, "row": Row.FRONT},
 				{"op": Op.BUFF_ALLY, "amount": 2},
@@ -197,7 +197,7 @@ static func _ensure() -> void:
 				{"op": Op.DEPLOY, "row": Row.BACK},
 			]),
 		_c(C_NAPALM, Faction.ORDNANCE, "Wildfire", 0, Kind.HEX, Row.ANY, 0,
-			Tgt.RIVAL_ROW, false, ["WEATHER"], "Burn a row: -2 to its strongest each turn.", "wildfire", [
+			Tgt.RIVAL_ROW, false, ["WEATHER"], "Burn a row: -1 to its strongest each turn.", "wildfire", [
 				{"op": Op.SET_HEX, "hex": Hex.NAPALM, "own": false},
 			]),
 		_c(C_DEMOLITIONIST, Faction.ORDNANCE, "Pyromancer", 0, Kind.UNIT, Row.BACK, 5,
@@ -268,7 +268,7 @@ static func _ensure() -> void:
 				{"op": Op.DEPLOY, "row": Row.FRONT},
 				{"op": Op.SUMMON_TOKEN, "row": Row.FRONT, "count": 1, "power": 3},
 			]),
-		_c(C_FIELD_MEDIC, Faction.VANGUARD, "Grove Healer", 0, Kind.UNIT, Row.BACK, 5,
+		_c(C_FIELD_MEDIC, Faction.VANGUARD, "Grove Healer", 0, Kind.UNIT, Row.BACK, 6,
 			Tgt.NONE, false, ["RALLY"], "+1 Power to 3 allies in Front.", "leaf", [
 				{"op": Op.DEPLOY, "row": Row.BACK},
 				{"op": Op.RALLY, "row": Row.FRONT, "amount": 1, "count": 3},
@@ -302,26 +302,26 @@ static func _ensure() -> void:
 			]),
 
 		# --- STARS (Paladins, Shields & Carryover) ---
-		_c(C_RIOT_GUARD, Faction.BASTION, "Shieldbearer", 0, Kind.UNIT, Row.FRONT, 5,
+		_c(C_RIOT_GUARD, Faction.BASTION, "Shieldbearer", 0, Kind.UNIT, Row.FRONT, 4,
 			Tgt.NONE, false, ["SHIELD"], "Blocks the first hit.", "shield", [
 				{"op": Op.DEPLOY, "row": Row.FRONT, "shield": true},
 			]),
-		_c(C_BUNKER_WALL, Faction.BASTION, "Stone Keep", 0, Kind.UNIT, Row.FRONT, 4,
+		_c(C_BUNKER_WALL, Faction.BASTION, "Stone Keep", 0, Kind.UNIT, Row.FRONT, 3,
 			Tgt.NONE, false, ["KEEP"], "Stays on board for the next round!", "tower", [
 				{"op": Op.DEPLOY, "row": Row.FRONT, "carryover": true},
 			]),
 		_c(C_ARMOR_TECH, Faction.BASTION, "Armorer", 0, Kind.UNIT, Row.BACK, 4,
-			Tgt.ALLY_UNIT, false, ["SHIELD"], "Give an ally Shield and +1.", "shield", [
+			Tgt.ALLY_UNIT, false, ["SHIELD"], "Give an ally Shield and +2.", "shield", [
 				{"op": Op.DEPLOY, "row": Row.BACK},
-				{"op": Op.BUFF_SHIELD_ALLY, "amount": 1},
+				{"op": Op.BUFF_SHIELD_ALLY, "amount": 2},
 			]),
 		_c(C_BOUNTY, Faction.BASTION, "Royal Scorch", 0, Kind.SPELL, Row.ANY, 0,
 			Tgt.NONE, false, ["SCORCH"], "Destroys the strongest unshielded enemy!", "crown", [
 				{"op": Op.BOUNTY},
 			]),
 		_c(C_REPAIR_BAY, Faction.BASTION, "Resurrect", 0, Kind.SPELL, Row.FRONT, 0,
-			Tgt.NONE, false, ["REVIVE"], "Revives strongest discarded unit.", "star", [
-				{"op": Op.REVIVE, "row": Row.FRONT},
+			Tgt.NONE, false, ["REVIVE"], "Revives your strongest discarded unit with +3.", "star", [
+				{"op": Op.REVIVE, "row": Row.FRONT, "amount": 3},
 			]),
 		_c(C_HEAVY_GUNNER, Faction.BASTION, "Royal Guard", 0, Kind.UNIT, Row.FRONT, 6,
 			Tgt.NONE, false, ["STRIKE"], "Deal 2 to every Front enemy.", "shield", [
@@ -333,7 +333,7 @@ static func _ensure() -> void:
 				{"op": Op.SET_HEX, "hex": Hex.FORTIFY, "own": true},
 				{"op": Op.SHIELD_ROW, "count": 3},
 			]),
-		_c(C_JUGGERNAUT, Faction.BASTION, "Star Titan", 0, Kind.UNIT, Row.FRONT, 7,
+		_c(C_JUGGERNAUT, Faction.BASTION, "Star Titan", 0, Kind.UNIT, Row.FRONT, 6,
 			Tgt.NONE, true, ["KEEP"], "Shield. Stays for the next round!", "titan", [
 				{"op": Op.DEPLOY, "row": Row.FRONT, "shield": true, "carryover": true},
 			]),
