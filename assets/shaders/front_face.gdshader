@@ -121,18 +121,18 @@ void fragment() {
 		if (ribbon > 0.0) {
 			vec2 q = p - vec2(px.x * 0.5, 136.0); float half_w = ribbon * 0.5;
 			// Swallow-tailed ends, a fold of light along the top and a stitched edge.
-			float dr = max(abs(q.x) - half_w - 1.0 + (6.0 - abs(q.y)) * 0.75, abs(q.y) - 6.6);
-			float ds = max(abs(q.x - 0.6) - half_w - 1.0 + (6.0 - abs(q.y - 1.6)) * 0.75, abs(q.y - 1.6) - 6.6);
+			float dr = max(abs(q.x) - half_w - 1.0 + (6.0 - abs(q.y)) * 0.75, abs(q.y) - 7.6);
+			float ds = max(abs(q.x - 0.6) - half_w - 1.0 + (6.0 - abs(q.y - 1.6)) * 0.75, abs(q.y - 1.6) - 7.6);
 			o = over(o, vec3(0.08, 0.04, 0.02), 0.55 * smoothstep(2.0, -1.5, ds));
 			vec3 cloth = seal.rgb * (1.12 - 0.05 * q.y) * (0.90 + 0.2 * vn(p * vec2(0.5, 2.2)));
 			o = over(o, cloth * 0.42, aa(dr)); o = over(o, cloth, aa(dr + 0.9));
-			o = over(o, cloth * 1.5 + 0.10, 0.6 * smoothstep(0.7, 0.2, abs(abs(q.y) - 4.9)) * aa(dr + 2.0));
+			o = over(o, cloth * 1.5 + 0.10, 0.6 * smoothstep(0.7, 0.2, abs(abs(q.y) - 6.2)) * aa(dr + 1.2));
 			// The wax seal that carries its icon.
-			vec2 w = q + vec2(half_w - 6.0, 0.0); float a = atan(w.y, w.x); float rs = 9.2 + 0.45 * sin(a * 5.0 + 1.0) + 0.3 * sin(a * 9.0);
+			vec2 w = q + vec2(half_w - 6.0, 0.0); float a = atan(w.y, w.x); float rs = 10.2 + 0.4 * sin(a * 5.0 + 1.0) + 0.25 * sin(a * 9.0);
 			float dw = length(w) - rs; vec2 g = normalize(w + 0.001);
 			o = over(o, vec3(0.08, 0.04, 0.02), 0.6 * smoothstep(2.0, -1.5, length(w - vec2(0.6, 1.5)) - rs));
 			vec3 n = normalize(vec3(g * (smoothstep(-1.8, 0.0, dw) - 0.9 * smoothstep(-3.6, -2.7, dw) * step(dw, -1.8)), 0.9));
-			float l = max(0.0, dot(n, L)); o = over(o, seal.rgb * (0.35 + 1.25 * l) + 0.35 * pow(l, 10.0), aa(dw));
+			float l = max(0.0, dot(n, L)); o = over(o, seal.rgb * (0.30 + 1.05 * l) * mix(0.72, 1.0, smoothstep(-3.2, -1.6, dw)) + 0.30 * pow(l, 10.0) * smoothstep(-3.6, -1.8, dw), aa(dw));
 		}
 		o = socket(o, p, vec2(px.x - 21.5, 21.5), 19.0, sort, sock.rgb, mix(trim * 0.9, trim * 1.15, rare));
 		if (has_power > 0.5) o = gem(o, p, vec2(21.0, 21.5), 19.5, col.rgb, mix(trim * 0.9, trim * 1.15, ace));
@@ -140,8 +140,17 @@ void fragment() {
 		float d = rr(p, full, 10.0); float in_card = aa(d); vec4 ar = vec4(4.5, 4.5, px - 9.0); float da = rr(p, ar, 7.0);
 		o = over(o, dark.rgb * 0.3, in_card);
 		vec3 pic = cover(p, ar) * 1.08; pic *= 1.0 - 0.60 * smoothstep(-8.0, 1.0, da); pic *= 1.0 - 0.80 * smoothstep(px.y - 32.0, px.y - 14.0, p.y);
-		o = over(o, pic, aa(da)); o = over(o, metal(p, d, rrg(p, full, 10.0), 5.2, mix(rim, trim, 0.25)), in_card * (1.0 - aa(d + 5.2)));
-		o = over(o, vec3(0.02), 0.8 * smoothstep(1.0, 0.2, abs(d + 5.5)));
+		// Common units stand in dark iron, rare ones in a wider, brighter frame with studs and a stone.
+		float w = mix(4.8, 6.4, rare);
+		o = over(o, pic, aa(da)); o = over(o, trim * 0.13, rare * 0.80 * smoothstep(px.y - 25.0, px.y - 12.0, p.y) * aa(da));
+		o = over(o, metal(p, d, rrg(p, full, 10.0), w, mix(rim * 0.82, rim * 1.22, rare)), in_card * (1.0 - aa(d + w)));
+		o = over(o, vec3(0.02), 0.85 * smoothstep(1.2, 0.3, abs(d + w + 0.4)));
+		o = over(o, vec3(0.02), 0.75 * smoothstep(1.3, 0.2, abs(d + 0.3)) * in_card);
+		if (rare > 0.5) {
+			o = over(o, trim * 1.15, 0.95 * smoothstep(0.95, 0.35, abs(d + w + 1.7)));
+			for (int i = 1; i < 4; i++) { vec2 c = vec2(i % 2 == 0 ? 7.0 : px.x - 7.0, i < 2 ? 7.0 : px.y - 7.0); float dc = length(p - c) - 5.0; o = over(o, vec3(0.02), 0.7 * smoothstep(1.4, 0.0, dc)); o = over(o, metal(p, dc, normalize(p - c + 0.01), 5.0, trim * 1.1), aa(dc)); }
+			o = stone(o, p, vec2(px.x * 0.5, 6.6), vec2(10.5, 6.4), mix(vec3(0.95, 0.18, 0.10), vec3(0.62, 0.30, 1.0), special), trim * 1.15);
+		}
 	} else if (kind == 2) {
 		float d = rr(p, full, 11.0); float in_card = aa(d); vec2 c = px * 0.5; vec2 q = p - c; float r = length(q); float a = atan(q.y, q.x);
 		vec3 f = dark.rgb * (0.40 + 0.55 * fbm(p * 0.08)); f += col.rgb * 0.16 * step(0.5, fract((p.x + p.y) / 12.0)) * step(0.5, fract((p.x - p.y) / 12.0));

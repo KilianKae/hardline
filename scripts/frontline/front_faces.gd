@@ -11,10 +11,13 @@ const BACK := -1
 
 # What fills the socket at a card's top right: front, back and any row, then spells.
 const ROW_FILLS: Array[Color] = [Color("#7a3a22"), Color("#2f5470"), Color("#4c4a58")]
+const ROW_ICONS: Array[String] = ["blades", "bow", "any"]  # as FrontArt.row_icon
 const SPELL_FILL := Color("#9a3cc4")
 const KEYWORD_Y := 136.0
+const KEYWORD_SIZE := 12
+const PALE := Color("#fffaf0")
 const TEXT_TOP := 148.0
-const TEXT_BOTTOM := 187.0
+const TEXT_BOTTOM := 185.5
 
 static var cards := {}    # card id -> Texture2D; BACK - faction for the backs
 static var tokens := {}   # card id -> Texture2D
@@ -22,7 +25,7 @@ static var gems := {}     # Color (html) -> Texture2D
 static var _busy := false
 
 static func ready() -> bool:
-	return not gems.is_empty()
+	return not cards.is_empty()
 
 static func clear() -> void:
 	cards.clear()
@@ -57,6 +60,23 @@ static func bake(host: Node) -> void:
 	for i: int in g:
 		gems[cols[i].to_html()] = g[i]
 	_busy = false
+
+## Only the tokens and gems of a few units, for the start screen's picture.
+static func sample(host: Node, ids: Array[int]) -> void:
+	if ready() or DisplayServer.get_name() == "headless":
+		return
+	var root := host.get_tree().root  # as in bake()
+	var cols: Array[Color] = []
+	for id in ids:
+		var c := FrontCards.faction_color(int(FrontCards.get_card(id).faction))
+		if not cols.has(c):
+			cols.append(c)
+	var t := await _sheet(root, ids, TOKEN, 1, ids.size())
+	var g := await _sheet(root, range(cols.size()), GEM, 3, cols.size(), cols)
+	tokens.merge(t)
+	for i: int in g:
+		if not gems.has(cols[i].to_html()):
+			gems[cols[i].to_html()] = g[i]
 
 ## Also paints cards that are not in the standard set (upgrades), when they are needed.
 static func need(host: Node, ids: Array) -> void:
@@ -157,16 +177,18 @@ static func _sock_fill(d: Dictionary) -> Color:
 ## Dark enough for pale letters.
 static func _seal_color(kw: String) -> Color:
 	var c := FrontArt.keyword_color(kw)
-	return c.darkened(0.12 + 0.35 * maxf(0.0, c.get_luminance() - 0.16))
+	return c.darkened(0.22 + 0.55 * maxf(0.0, c.get_luminance() - 0.12))
 
 static func _ribbon_w(kw: String) -> float:
-	return FrontArt.title_font().get_string_size(kw, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 36.0
+	return FrontArt.title_font().get_string_size(kw, HORIZONTAL_ALIGNMENT_LEFT, -1, KEYWORD_SIZE).x + 38.0
 
-## A pale symbol with a dark edge, as if set into the metal under it.
-static func _inlay(ci: CanvasItem, what: String, c: Vector2, r: float, col: Color, edge := 1.0) -> void:
-	for i in range(8):
-		FrontArt.icon(ci, what, c + Vector2.from_angle(PI * 0.25 * i) * edge + Vector2(0, edge * 0.3), r, Color(0.05, 0.02, 0.02, 0.6))
-	FrontArt.icon(ci, what, c, r, col)
+## A pale symbol in its bold cut, which FrontArt only picks for small sizes: hand cards are
+## painted large and shown small.
+static func _inlay(ci: CanvasItem, what: String, c: Vector2, r: float, col := PALE) -> void:
+	var k := maxf(1.0, r / 10.0)
+	ci.draw_set_transform(c, 0.0, Vector2.ONE * k)
+	FrontArt.icon(ci, what, Vector2.ZERO, r / k, col)
+	ci.draw_set_transform(Vector2.ZERO)
 
 ## The rule text in as few lines as fit, broken so that they are about equally long.
 static func _rule_lines(font: Font, s: String, width: float, size: int) -> Array[String]:
@@ -204,11 +226,9 @@ static func _card_text(ci: Control, d: Dictionary) -> void:
 			var power := str(int(d.power))
 			var ps := 27 if power.length() < 2 else 22
 			FrontArt.text(ci, bold, Vector2(1, 21.5 + ps * 0.345), power, HORIZONTAL_ALIGNMENT_CENTER, 40, ps, Color.WHITE, 6)
-			for i in range(8):
-				FrontArt.row_icon(ci, spot + Vector2.from_angle(PI * 0.25 * i) + Vector2(0, 0.3), 9.5, int(d.row), Color(0.05, 0.02, 0.02, 0.6))
-			FrontArt.row_icon(ci, spot, 9.5, int(d.row), FrontArt.PAPER)
-		FrontCards.Kind.HEX: _inlay(ci, FrontArt.hex_icon(_hex(d)), spot, 10.0, FrontArt.PAPER)
-		_: _inlay(ci, "spell", spot, 9.5, FrontArt.PAPER)
+			_inlay(ci, ROW_ICONS[clampi(int(d.row), 0, 2)], spot + Vector2(0, 0.2), 11.0)
+		FrontCards.Kind.HEX: _inlay(ci, FrontArt.hex_icon(_hex(d)), spot, 11.4)
+		_: _inlay(ci, "spell", spot, 10.6)
 	var kws: Array = d.keywords
 	var top := TEXT_TOP
 	if kws.is_empty():
@@ -216,8 +236,9 @@ static func _card_text(ci: Control, d: Dictionary) -> void:
 	else:
 		var kw := str(kws[0])
 		var left := (w - _ribbon_w(kw)) * 0.5
-		_inlay(ci, FrontArt.keyword_icon(kw), Vector2(left + 6.0, KEYWORD_Y), 5.6, Color("#fff4dc"), 0.6)
-		FrontArt.text(ci, bold, Vector2(left + 19.0, KEYWORD_Y + 3.9), kw, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("#fff4dc"), 2)
+		var hex := _hex(d)
+		_inlay(ci, FrontArt.hex_icon(hex) if hex > 0 else FrontArt.keyword_icon(kw), Vector2(left + 6.0, KEYWORD_Y), 7.4)
+		FrontArt.text(ci, bold, Vector2(left + 20.0, KEYWORD_Y + 4.2), kw, HORIZONTAL_ALIGNMENT_LEFT, -1, KEYWORD_SIZE, PALE, 3)
 	# The rule, in the middle of the parchment that is left.
 	var reg := FrontArt.body_font()
 	var size := 12
@@ -234,13 +255,11 @@ static func _card_text(ci: Control, d: Dictionary) -> void:
 ## The crest in the middle of a card back.
 static func _back_text(ci: Control, faction: int) -> void:
 	var c := Vector2(FrontArt.CARD_W, FrontArt.CARD_H) * 0.5
-	for i in range(8):
-		FrontArt.emblem(ci, faction, c + Vector2.from_angle(PI * 0.25 * i) * 1.6 + Vector2(0, 1), 24.0, Color(0.06, 0.03, 0.02, 0.7))
 	FrontArt.emblem(ci, faction, c, 24.0, FrontArt.GOLD_BRIGHT)
 
 static func _token_text(ci: Control, id: int) -> void:
 	var d := FrontCards.get_card(id)
 	var s := FrontArt.board_label(id)
 	var f := FrontArt.title_font()
-	FrontArt.text(ci, f, Vector2(5, TOKEN.y - 9.5), s, HORIZONTAL_ALIGNMENT_CENTER, TOKEN.x - 10,
-		FrontArt.fit_size(f, s, TOKEN.x - 16, 12), FrontArt.GOLD_BRIGHT if bool(d.ace) else Color("#fff6e2"), 3)
+	FrontArt.text(ci, f, Vector2(5, TOKEN.y - 10.5), s, HORIZONTAL_ALIGNMENT_CENTER, TOKEN.x - 10,
+		FrontArt.fit_size(f, s, TOKEN.x - 17, 12), FrontArt.GOLD_BRIGHT if bool(d.ace) else Color("#fff6e2"), 3)
