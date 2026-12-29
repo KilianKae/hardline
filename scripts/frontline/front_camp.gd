@@ -257,10 +257,19 @@ func _draw_camp(w: Dictionary, s: Vector2) -> void:
 		_text(Vector2(x, y + 17), "Your deck: %d cards" % deck.size(), room, 15, FrontArt.PAPER, HORIZONTAL_ALIGNMENT_LEFT)
 		_body(Vector2(x, y + 38), "Won so far: " + ", ".join(gains) if not gains.is_empty() else "Every victory adds a card to it.", room, 13, FrontArt.PAPER_WARM)
 	var cy := y + 60.0
-	_glass(Rect2(x, cy, room, 48), FrontCards.faction_color(mine).darkened(0.2))
+	var half := (room - 12.0) * 0.5
+	var n := maxi(1, who.size())
+	_glass(Rect2(x, cy, half, 48), FrontCards.faction_color(mine).darkened(0.2))
 	FrontArt.icon(self, FrontWarband.CRY_ICONS[mine], Vector2(x + 24, cy + 24), 11.0, FrontCards.faction_light(mine))
-	_text(Vector2(x + 46, cy + 20), "Your Warcry: %s" % FrontWarband.CRY_NAMES[mine], room - 56, 14, FrontArt.GOLD_BRIGHT, HORIZONTAL_ALIGNMENT_LEFT, 3)
-	draw_string(FrontArt.body_font(), Vector2(x + 46, cy + 38), FrontWarband.cry_text(mine, maxi(1, who.size())), HORIZONTAL_ALIGNMENT_LEFT, room - 56, 13, FrontArt.PAPER_WARM)
+	_text(Vector2(x + 46, cy + 20), "Your Warcry: %s" % FrontWarband.CRY_NAMES[mine] if not bool(w.morale) else "%s, ready at the start" % FrontWarband.CRY_NAMES[mine], half - 56, 14, FrontArt.GOLD_BRIGHT, HORIZONTAL_ALIGNMENT_LEFT, 3)
+	draw_string(FrontArt.body_font(), Vector2(x + 46, cy + 38), FrontWarband.cry_text(mine, n), HORIZONTAL_ALIGNMENT_LEFT, half - 56, 13, FrontArt.PAPER_WARM)
+	# The warband's goal for this battle.
+	var ox := x + half + 12.0
+	var o := int(w.oath)
+	_glass(Rect2(ox, cy, half, 48), FrontArt.GOLD_DARK)
+	FrontArt.icon(self, FrontWarband.OATHS[o].icon, Vector2(ox + 24, cy + 24), 11.0, FrontArt.GOLD_BRIGHT)
+	_text(Vector2(ox + 46, cy + 20), "%s: %s" % [FrontWarband.OATHS[o].name, FrontWarband.oath_text(o, n)], half - 56, FrontArt.fit_size(FrontArt.title_font(), "%s: %s" % [FrontWarband.OATHS[o].name, FrontWarband.oath_text(o, n)], half - 60, 14), FrontArt.GOLD_BRIGHT, HORIZONTAL_ALIGNMENT_LEFT, 3)
+	draw_string(FrontArt.body_font(), Vector2(ox + 46, cy + 38), "Keep it to begin the next battle with your Warcry ready." if int(w.at) < FrontRun.RIVALS.size() - 1 else "The last oath of the war. Keep it for the chronicle.", HORIZONTAL_ALIGNMENT_LEFT, half - 52, 12, FrontArt.PAPER_WARM)
 	# Bottom: difficulty or relics on the left, the way out into battle on the right.
 	var by := top + 326.0
 	_hearts(w, Vector2(left + 12, by + 26))
@@ -308,6 +317,11 @@ func _draw_foe(w: Dictionary, r: Rect2) -> void:
 	FrontArt.icon(self, FrontWarband.POWER_ICONS[p], pr.position + Vector2(25, 31), 13.0, Color("#ff9a7a"))
 	_text(pr.position + Vector2(50, 21), "%s, every %d turns" % [FrontWarband.POWER_NAMES[p], FrontWarband.POWER_EVERY], pr.size.x - 60, 15, Color("#ffb39a"), HORIZONTAL_ALIGNMENT_LEFT, 3)
 	var what := FrontWarband.power_text(p, n) if p != FrontWarband.Power.CROWN else "Borrows the other Warlords' powers in turn"
+	var end := int(foe.last)
+	var stand := "Last stand: %s" % (FrontWarband.POWER_NAMES[end] if end != p else "borrows their last stands too")
+	_text(Vector2(x, pr.end.y + 22), stand, r.size.x - 36, 14, Color("#ffb39a"), HORIZONTAL_ALIGNMENT_LEFT, 3)
+	if end != p:
+		_body(Vector2(x, pr.end.y + 39), FrontWarband.power_text(end, n), r.size.x - 36, 12, FrontArt.PAPER_WARM)
 	draw_string(FrontArt.body_font(), pr.position + Vector2(50, 38), what, HORIZONTAL_ALIGNMENT_LEFT, pr.size.x - 56, 13, FrontArt.PAPER)
 	draw_string(FrontArt.body_font(), pr.position + Vector2(50, 54), "Deal %d damage together to break it" % int(foe.need), HORIZONTAL_ALIGNMENT_LEFT, pr.size.x - 56, 13, FrontArt.PAPER_WARM)
 	var line := "Against %s: %d cards, plays %d a turn%s" % ["one hero" if n == 1 else "%d heroes" % n, int(foe.hand), int(foe.plays), ", units +%d Power" % int(foe.edge) if int(foe.edge) > 0 else (", units %d Power" % int(foe.edge) if int(foe.edge) < 0 else "")]

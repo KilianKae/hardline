@@ -42,6 +42,7 @@ static var warband := false       # the next hosted table is a co-op Conquest
 static var allies := 0
 static var grade := 1
 static var wars_won := 0
+static var war_best := -1         # the hardest grade a war was won on
 static var _loaded := false
 static var _launch := false
 
@@ -72,6 +73,7 @@ static func ensure() -> void:
 			allies = clampi(int(cfg.get_value("war", "allies", allies)), 0, FrontWar.MAX_HEROES - 1)
 			grade = clampi(int(cfg.get_value("war", "grade", grade)), 0, 2)
 			wars_won = int(cfg.get_value("records", "wars_won", 0))
+			war_best = clampi(int(cfg.get_value("records", "war_best", -1)), -1, 2)
 			var campaign: Variant = cfg.get_value("war", "war", {})
 			if campaign is Dictionary and not campaign.is_empty():
 				war = FrontWar.from_dict(campaign)
@@ -118,6 +120,7 @@ static func save() -> void:
 	cfg.set_value("war", "allies", allies)
 	cfg.set_value("war", "grade", grade)
 	cfg.set_value("records", "wars_won", wars_won)
+	cfg.set_value("records", "war_best", war_best)
 	if war != null and war.begun and not war.over:
 		cfg.set_value("war", "war", war.to_dict())
 	cfg.save(PATH)

@@ -125,7 +125,7 @@ func _forge(srv: FrontWarServer) -> void:
 	var before := [srv.stats.rejected, srv.war.grade, srv.ally_bots().size()]
 	for r in srv.humans():
 		if r.id != Net.local_id:
-			var what: int = [FrontWarServer.Ask.GRADE, FrontWarServer.Ask.ALLIES, FrontWarServer.Ask.NEW, FrontWarServer.Ask.GIVE, FrontWarServer.Ask.PING, 77, -5][randi() % 7]
+			var what: int = [FrontWarServer.Ask.GRADE, FrontWarServer.Ask.ALLIES, FrontWarServer.Ask.NEW, FrontWarServer.Ask.GIVE, FrontWarServer.Ask.PING, FrontWarServer.Ask.PLAN, 77, -5][randi() % 8]
 			srv.handle(r.id, [Proto.FR_ASK, what, wild[randi() % wild.size()], wild[randi() % wild.size()]])
 	_check(before[1] == srv.war.grade and before[2] == srv.ally_bots().size(), "a client changed what only the host may")
 	srv.stats.rejected = before[0]

@@ -16,6 +16,7 @@ var mouse := Vector2.INF  # over this unit, in table space
 var hint := {}            # what the shown choice does: FrontSpells.hints
 var lit := Color(1, 1, 1, 0)
 var chilled := 0.0        # wanted frost
+var threat := 0           # damage the Warlord's power will do to it, at a co-op table
 var next_burn := false    # Wildfire will burn this one next
 var dead := false
 
@@ -266,6 +267,14 @@ func _draw_top() -> void:
 	if next_burn and not dead:
 		var bob := sin(_t * 5.0) * 2.0
 		_plate(Vector2(0, SZ.y * 0.5 - 25.0 + bob * 0.3), "-%d" % FrontSim.WILDFIRE_DMG, Color("#ff8a3c"), 13, "flame")
+	if threat > 0 and hint.is_empty() and not dead:
+		var c := Color("#ff6a4d")
+		var r := 27.0 + 2.0 * sin(_t * 4.0)
+		for i in range(4):
+			var v := Vector2.from_angle(PI * 0.25 + PI * 0.5 * i)
+			_top.draw_arc(Vector2(0, 2), r, v.angle() - 0.42, v.angle() + 0.42, 10, Color(0, 0, 0, 0.6), 6.0, true)
+			_top.draw_arc(Vector2(0, 2), r, v.angle() - 0.42, v.angle() + 0.42, 10, c, 3.0, true)
+		_plate(Vector2(0, 2), "Safe" if bool(data.get("shield", false)) else "-%d" % threat, Color("#8fd0ff") if bool(data.get("shield", false)) else c, 14)
 	if not hint.is_empty() and not dead:
 		_draw_hint(f)
 

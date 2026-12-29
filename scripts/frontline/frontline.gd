@@ -50,6 +50,10 @@ var _auto: FrontBot
 var _auto_in := 0.0
 var run: FrontRun          # this table plays a Conquest (always solo, so always the host's)
 var coop := false          # this table plays a co-op Conquest (FrontWarServer)
+var hands: Array = []      # the cards of every hero, by seat
+var plans := {}            # hero seat -> {id, own, uid, row}: what a friend is about to play
+var _plan := []            # mine, as last sent
+var _plan_in := 0.0
 var war := {}              # its campaign, as the host last told it
 var ready_sent := false
 var timed := false         # the phase on screen has a clock
@@ -123,6 +127,8 @@ func _process(delta: float) -> void:
 	if run != null and phase == FrontServer.Phase.WARMUP and not run.reward.is_empty() and not choice.visible:
 		_conquest_next()  # resumed before the last reward was taken
 	_step_playback(delta)
+	if coop:
+		_share_plan(delta)
 	if _auto != null:
 		_step_auto(delta)
 
@@ -627,6 +633,9 @@ func _on_message(from: int, msg: Array) -> void:
 	# Keep order: while a turn is being acted out, everything after it waits.
 	if kind == Proto.FR_PING:
 		_on_ping(int(msg[1]), int(msg[2]), int(msg[3]), int(msg[4]))
+	elif kind == Proto.FR_PLAN:
+		if coop and int(msg[1]) != my_seat:
+			plans[int(msg[1])] = {"id": int(msg[2]), "own": int(msg[3]) != target_seat, "uid": int(msg[4]), "row": int(msg[5])}
 	elif is_playing_back():
 		_inbox.append(msg)
 	else:
@@ -661,6 +670,8 @@ func _apply_message(msg: Array) -> void:
 			else:
 				phase_left = t
 			_sync_war()
+		Proto.FR_BAND:
+			hands = msg[1]
 		Proto.FR_WAR:
 			war = msg[1]
 			_sync_war()
@@ -690,6 +701,9 @@ func _apply_message(msg: Array) -> void:
 				if coop:
 					var foe: Dictionary = FrontRun.RIVALS[mini(int(war.get("at", 0)), FrontRun.RIVALS.size() - 1)]
 					view.show_round_announce("Battle %d: %s" % [int(war.get("at", 0)) + 1, FrontRun.full_name(foe)] if rd == 1 else ("Round 2" if rd == 2 else "Final round"), str(foe.line) if rd == 1 else "Most Power takes the round. Two rounds win.", 3.4 if rd == 1 else 2.1)
+					if bool(state.war.rage):
+						var p := int(state.war.power)
+						view.last_stand("%s: %s" % [FrontWarband.POWER_NAMES[p], FrontWarband.power_text(p, int(state.war.heroes))])
 				elif run != null and rd == 1:
 					view.show_round_announce("Duel %d: %s" % [run.at + 1, FrontRun.full_name(run.rival())], str(run.rival().line), 3.4)
 				else:
@@ -784,6 +798,22 @@ func give(idx: int, to: int) -> void:
 func ping(is_own: bool, uid: int, row: int) -> void:
 	ask(FrontWarServer.Ask.PING, uid if uid >= 0 else -1 - ((0 if is_own else 2) + row))
 
+## Tells my friends which card I have in mind, a few times a second at most.
+func _share_plan(delta: float) -> void:
+	_plan_in -= delta
+	if _plan_in > 0.0 or solo_table() or phase != FrontServer.Phase.PLAY or my_seat < 0:
+		return
+	var idx: int = view.focus_idx()
+	var where := FrontWarServer.NOWHERE
+	if aiming and idx >= 0 and aim_idx < aim_opts.size():
+		var o: Dictionary = aim_opts[aim_idx]
+		where = int(o.uid) if int(o.uid) >= 0 else -1 - ((0 if int(o.seat) == my_seat else 2) + int(o.row))
+	var now := [idx, where]
+	if now != _plan:
+		_plan = now
+		_plan_in = 0.18
+		ask(FrontWarServer.Ask.PLAN, idx, where)
+
 func _on_ping(by: int, seat: int, uid: int, row: int) -> void:
 	if coop and phase == FrontServer.Phase.PLAY:
 		view.spells.ping(by, seat != target_seat, uid, row)
@@ -793,12 +823,18 @@ func _war_input(event: InputEvent) -> bool:
 		if event.keycode == KEY_C:
 			warcry()
 			return true
+		if event.keycode == KEY_TAB:
+			view.band.peek_next()
+			return true
 		if event.keycode >= KEY_1 and event.keycode <= KEY_4:
 			give(cursor if view._hover_hand < 0 else view._hover_hand, event.keycode - KEY_1)
 			return true
 	elif event is InputEventJoypadButton and event.pressed:
 		if event.button_index == JOY_BUTTON_RIGHT_SHOULDER:
 			warcry()
+			return true
+		if event.button_index == JOY_BUTTON_LEFT_STICK:
+			view.band.peek_next()
 			return true
 		if event.button_index == JOY_BUTTON_LEFT_SHOULDER:
 			give(cursor, _neediest())
@@ -816,6 +852,10 @@ func _keep_aim() -> void:
 	for i in range(aim_opts.size()):
 		if int(aim_opts[i].uid) == int(was.uid) and int(aim_opts[i].seat) == int(was.seat) and int(aim_opts[i].row) == int(was.row):
 			aim_idx = i
+
+## The round is over but the battle is not.
+func battle_open() -> bool:
+	return phase == FrontServer.Phase.ROUND_END and not bool(state.get("match_over", false))
 
 ## Opens my reward when both the campaign and the phase say it is time.
 func _sync_war() -> void:

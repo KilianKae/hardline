@@ -21,15 +21,16 @@ const ROADS := [
 	{"name": "Supply Train", "icon": "cards", "text": "Every hero starts the next battle with 2 more cards."},
 ]
 
-## How each rival fights a warband, in the order of FrontRun.RIVALS. `edge` is extra Power
+## How each rival fights a warband, in the order of FrontRun.RIVALS. `last` is the power of
+## its last stand, once it has lost a round. `edge` is extra Power
 ## for each of its units, `cards` its starting hand per card it plays in a turn.
 const WARLORDS := [
-	{"power": FrontWarband.Power.LEVY, "edge": 0, "cards": 6.0},
-	{"power": FrontWarband.Power.ROOTS, "edge": 0, "cards": 8.3},
-	{"power": FrontWarband.Power.CROWS, "edge": 0, "cards": 6.2},
-	{"power": FrontWarband.Power.WALL, "edge": 0, "cards": 9.2},
-	{"power": FrontWarband.Power.CINDER, "edge": 0, "cards": 7.0},
-	{"power": FrontWarband.Power.CROWN, "edge": 0, "cards": 7.0},
+	{"power": FrontWarband.Power.LEVY, "last": FrontWarband.Power.BANNER, "edge": 0, "cards": 6.0},
+	{"power": FrontWarband.Power.ROOTS, "last": FrontWarband.Power.VINES, "edge": 0, "cards": 8.3},
+	{"power": FrontWarband.Power.CROWS, "last": FrontWarband.Power.TALONS, "edge": 0, "cards": 6.2},
+	{"power": FrontWarband.Power.WALL, "last": FrontWarband.Power.VERDICT, "edge": 0, "cards": 9.2},
+	{"power": FrontWarband.Power.CINDER, "last": FrontWarband.Power.COMETS, "edge": 0, "cards": 7.0},
+	{"power": FrontWarband.Power.CROWN, "last": FrontWarband.Power.CROWN, "edge": 0, "cards": 7.0},
 ]
 ## What each further hero adds, for 1 to 4: the Warlord's cards a turn, Power on each of its
 ## units, the damage that breaks its power, and how full its starting hand is.
@@ -40,7 +41,7 @@ const HAND := [0.84, 0.92, 1.12, 1.28]
 
 const ALLY_NAMES := ["Isolde", "Bram", "Wren", "Corvin"]
 
-## {name, bot, run: FrontRun}. A hero's FrontRun holds only faction, deck and rewards here.
+## {name, bot, run: FrontRun, deeds: what they did in the whole war}. A hero's FrontRun holds only faction, deck and rewards here.
 var heroes: Array[Dictionary] = []
 var grade := 1
 var at := 0
@@ -54,10 +55,14 @@ var roads: Array[int] = []      # to vote on now
 var shrine: Array[int] = []     # relics to vote on now
 var path: Array[int] = []       # the road taken after each win, for the map
 var battles := 0
+var oath := 0               # FrontWarband.Oath of the battle ahead
+var morale := false         # the last oath was kept: the Warcry starts ready
+var oaths := 0              # kept so far
 
 static func create(p_grade := 1) -> FrontWar:
 	var w := FrontWar.new()
 	w.set_grade(p_grade)
+	w.oath = randi() % FrontWarband.OATHS.size()
 	return w
 
 func set_grade(g: int) -> void:
@@ -89,7 +94,7 @@ func enlist(hero_name: String, faction: int, bot: bool, taken: Array, rng: Rando
 	for _i in range(at):
 		r._make_reward(rng)
 		r.take(best_reward(r))
-	heroes.append({"name": hero_name, "bot": bot, "run": r})
+	heroes.append({"name": hero_name, "bot": bot, "run": r, "deeds": {}})
 	return heroes.size() - 1
 
 ## The strongest of a hero's rewards, for bots and for whoever does not choose in time.
@@ -116,7 +121,7 @@ static func foe(p_at: int, n: int, p_grade: int, harder: bool) -> Dictionary:
 	for _i in range(PLAYS[k]):
 		opening.append_array(r.get("opening", []))
 	return {"faction": r.faction, "deck": deck, "hand": roundi(float(w.cards) * PLAYS[k] * HAND[k]), "plays": PLAYS[k],
-		"edge": int(w.edge) + EDGE[k] + GRADE_EDGE[p_grade] + int(harder), "power": w.power, "need": NEED[k], "opening": opening}
+		"edge": int(w.edge) + EDGE[k] + GRADE_EDGE[p_grade] + int(harder), "power": w.power, "last": w.last, "need": NEED[k], "opening": opening}
 
 ## Sets the table for these heroes (indices into `heroes`).
 func deal(sim: FrontWarband, who: Array, p_seed: int) -> void:
@@ -126,6 +131,18 @@ func deal(sim: FrontWarband, who: Array, p_seed: int) -> void:
 		factions.append((heroes[i].run as FrontRun).faction)
 		decks.append((heroes[i].run as FrontRun).deck)
 	sim.muster(factions, decks, foe(at, who.size(), grade, warpath), relics, p_seed, 2 if supplies else 0)
+	sim.oath = oath
+	if morale:
+		sim.charge = sim.cry_cost()
+
+## Adds a battle to the chronicle: what each of these heroes did, and whether they kept the oath.
+func record(who: Array, sim: FrontWarband) -> void:
+	for i in range(who.size()):
+		var all: Dictionary = heroes[who[i]].deeds
+		for key: String in sim.deeds[i]:
+			all[key] = int(all.get(key, 0)) + int(sim.deeds[i][key])
+	morale = sim.oath_kept()
+	oaths += int(morale)
 
 func make_bot(p_seed := 0) -> FrontWarBot:
 	var r := rival()
@@ -145,6 +162,7 @@ func report(victory: bool, rng: RandomNumberGenerator) -> void:
 		over = lives <= 0
 		return
 	at += 1
+	oath = (oath + rng.randi_range(1, FrontWarband.OATHS.size() - 1)) % FrontWarband.OATHS.size()
 	warpath = false
 	supplies = false
 	over = is_won()
@@ -199,9 +217,10 @@ func take_relic(relic: int) -> void:
 func to_dict() -> Dictionary:
 	var hs: Array = []
 	for h in heroes:
-		hs.append({"name": h.name, "bot": h.bot, "run": (h.run as FrontRun).to_dict()})
+		hs.append({"name": h.name, "bot": h.bot, "run": (h.run as FrontRun).to_dict(), "deeds": h.deeds})
 	return {"heroes": hs, "grade": grade, "at": at, "lives": lives, "relics": relics, "warpath": warpath, "supplies": supplies,
-		"begun": begun, "over": over, "roads": roads, "shrine": shrine, "path": path, "battles": battles}
+		"begun": begun, "over": over, "roads": roads, "shrine": shrine, "path": path, "battles": battles,
+		"oath": oath, "oaths": oaths, "morale": morale}
 
 ## Null if it is not a war that can go on.
 static func from_dict(d: Dictionary) -> FrontWar:
@@ -213,7 +232,12 @@ static func from_dict(d: Dictionary) -> FrontWar:
 		var r := FrontRun.from_dict(h.run)
 		if r == null:
 			return null
-		w.heroes.append({"name": str(h.get("name", "Hero")), "bot": bool(h.get("bot", false)), "run": r})
+		w.heroes.append({"name": str(h.get("name", "Hero")), "bot": bool(h.get("bot", false)), "run": r, "deeds": {}})
+		var done: Variant = h.get("deeds", {})
+		if done is Dictionary:
+			for key: String in ["damage", "kills", "power", "helped", "broke"]:
+				if done.has(key):
+					w.heroes[-1].deeds[key] = maxi(0, int(done[key]))
 	for key: String in ["relics", "roads", "shrine", "path"]:
 		var top := FrontWarband.RELICS.size() if key in ["relics", "shrine"] else ROADS.size()
 		for v: Variant in d.get(key, []):
@@ -223,7 +247,9 @@ static func from_dict(d: Dictionary) -> FrontWar:
 	w.at = int(d.get("at", 0))
 	w.lives = int(d.get("lives", 0))
 	w.battles = int(d.get("battles", 0))
-	for key: String in ["warpath", "supplies", "begun"]:
+	w.oath = posmod(int(d.get("oath", 0)), FrontWarband.OATHS.size())
+	w.oaths = int(d.get("oaths", 0))
+	for key: String in ["warpath", "supplies", "begun", "morale"]:
 		w.set(key, bool(d.get(key, false)))
 	if bool(d.get("over", false)) or w.heroes.is_empty() or w.heroes.size() > MAX_HEROES or w.at < 0 or w.at >= FrontRun.RIVALS.size() or w.lives <= 0:
 		return null

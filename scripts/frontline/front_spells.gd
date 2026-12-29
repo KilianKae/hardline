@@ -160,10 +160,11 @@ func perform(ev: Dictionary, lead: float) -> void:
 
 		FrontSim.Ev.POWER:
 			var p := int(ev.power)
-			card = [FrontCards.C_BREACHER, FrontCards.C_BURST_TROOPER, FrontCards.C_LASER_SNIPER, FrontCards.C_RIOT_GUARD, FrontCards.C_FRAG, FrontCards.C_JUGGERNAUT][p]
+			card = [FrontCards.C_BREACHER, FrontCards.C_BURST_TROOPER, FrontCards.C_LASER_SNIPER, FrontCards.C_RIOT_GUARD, FrontCards.C_FRAG, FrontCards.C_JUGGERNAUT,
+				FrontCards.C_BREACHER, FrontCards.C_BURST_TROOPER, FrontCards.C_LASER_SNIPER, FrontCards.C_RIOT_GUARD, FrontCards.C_FRAG][p]
 			view.hud.announce(FrontWarband.POWER_NAMES[p], "%s: %s" % [game.seat_name(game.target_seat), FrontWarband.power_text(p, view.band.heroes())], RED, 1.5)
 			var tint: Color = TINTS[faction_look(card)]
-			fx.bolt("fire" if p == FrontWarband.Power.CINDER else "void", view.hud.crest(false), view.cast_point(false), lead, 1.6, -60.0)
+			fx.bolt("fire" if p in [FrontWarband.Power.CINDER, FrontWarband.Power.COMETS] else "void", view.hud.crest(false), view.cast_point(false), lead, 1.6, -60.0)
 			fx.light(view.cast_point(false), tint, 620, 1.4, 1.2)
 			FrontSound.new_cause()
 			FrontSound.play("rival")
