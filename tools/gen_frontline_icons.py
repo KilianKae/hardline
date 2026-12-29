@@ -501,7 +501,7 @@ def cell(name, bold, ink, uid):
 
 def disc(name, bold):
     """The badge: a dished plate, a turned metal rim, and the light on both."""
-    rim = 8.0 if bold else 7.0
+    rim = 9.5 if bold else 7.0
     mid = 50 - rim
     if name == "disc":
         return ('<g filter="url(#soft)" opacity="0.75" transform="translate(1.5,4.5)"><circle r="51"/></g>'
