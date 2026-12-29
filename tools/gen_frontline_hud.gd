@@ -19,6 +19,7 @@ const PARTS := {
 	"chip": [9, Vector2(44, 44), GREY], "chip_rim": [10, Vector2(44, 44), GREY],
 	"button": [11, Vector2(72, 72), GREY], "button_rim": [12, Vector2(72, 72), GREY],
 	"dial": [13, Vector2(56, 56), BRONZE], "pip": [14, Vector2(30, 30), BRONZE], "pip_lit": [15, Vector2(24, 24), GOLD],
+	"pip_now": [16, Vector2(36, 36), GOLD],
 }
 const OUT := "res://assets/frontline/hud/"
 

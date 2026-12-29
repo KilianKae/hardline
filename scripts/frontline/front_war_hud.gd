@@ -92,10 +92,10 @@ func _draw_oath() -> void:
 	var col: Color = FrontHud.WIN if st > 0 else (Color("#8f836f") if st < 0 else FrontArt.GOLD)
 	if _oath_pop > 0.0:
 		draw_texture_rect(FrontArt.fx("glow"), r.grow(36.0), false, Color(col, 0.6 * _oath_pop))
-	view.hud._glass(r, col.darkened(0.25), 9, self)
-	FrontArt.icon(self, FrontWarband.OATHS[o].icon, r.position + Vector2(18, 17), 7.5, col.lightened(0.2))
+	view.hud._glass(r, col.darkened(0.25), 11, self)
+	FrontArt.badge(self, FrontWarband.OATHS[o].icon, r.position + Vector2(16, 16), 13.0, col, col.lightened(0.35), col.darkened(0.82))
 	var nm: String = FrontWarband.OATHS[o].name
-	_text(r.position + Vector2(31, 22), nm, r.size.x - 36, FrontArt.fit_size(FrontArt.title_font(), nm, r.size.x - 40, 14), col.lightened(0.3), HORIZONTAL_ALIGNMENT_LEFT, 2)
+	_text(r.position + Vector2(33, 21), nm, r.size.x - 38, FrontArt.fit_size(FrontArt.title_font(), nm, r.size.x - 42, 14), col.lightened(0.3), HORIZONTAL_ALIGNMENT_LEFT, 2)
 	var y := r.position.y + 41.0
 	for l in FrontArt.wrap(FrontArt.body_font(), FrontWarband.oath_text(o, heroes()), r.size.x - 20, 12):
 		draw_string(FrontArt.body_font(), Vector2(r.position.x + 10, y), l, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 16, 12, FrontArt.PAPER_WARM)
@@ -103,6 +103,8 @@ func _draw_oath() -> void:
 	var goal := FrontWarband.oath_goal(o, heroes())
 	var line := "Out of reach" if st < 0 else ("Now win the battle" if st > 0 else ("%d / %d" % [mini(int(b.oath_have), goal), goal] if o in [FrontWarband.Oath.BREAK, FrontWarband.Oath.HELP, FrontWarband.Oath.CRUSH] else ""))
 	_text(Vector2(r.position.x + 10, r.end.y - 8), line, r.size.x - 20, 12, col.lightened(0.2), HORIZONTAL_ALIGNMENT_LEFT, 2)
+	if st == 0 and line != "":
+		view.hud._gauge(self, Rect2(r.position.x + 58, r.end.y - 16, r.size.x - 68, 9), float(b.oath_have) / maxf(1.0, goal), 0.0, 0.0, Color("#f0a92c"), false)
 
 ## Shows the next friend's cards, then nobody's.
 func peek_next() -> void:
@@ -162,8 +164,10 @@ func _draw_peek() -> void:
 	var r := peek_rect(cards.size())
 	var nm := str(game.seat_name(_peek))
 	var col: Color = game.hero_color(_peek)
+	view.hud._slice(over, "panel", r, 64, 10, 26, Color.WHITE)  # twice: nothing shines through
 	view.hud._glass(r, col, 14, over)
-	_text(r.position + Vector2(16, 29), "%s's hand" % nm if not cards.is_empty() else "%s has no cards left" % nm, r.size.x - 32, 19, col.lightened(0.45), HORIZONTAL_ALIGNMENT_LEFT, 3, over)
+	FrontPlate.crest(over, int(game.seat_state(_peek).get("faction", 0)), r.position + Vector2(25, 22), 14.0)
+	_text(r.position + Vector2(47, 29), "%s's hand" % nm if not cards.is_empty() else "%s has no cards left" % nm, r.size.x - 62, 19, col.lightened(0.45), HORIZONTAL_ALIGNMENT_LEFT, 3, over)
 	if game.can_give(_peek) and r.size.x > 520.0:
 		_text(r.position + Vector2(16, 29), "Drag a card onto %s to hand it over" % nm, r.size.x - 32, 14, FrontArt.PAPER_WARM, HORIZONTAL_ALIGNMENT_RIGHT, 3, over)
 
@@ -186,7 +190,7 @@ func _draw_plans() -> void:
 		var s := "%s: %s" % [game.seat_name(i), str(FrontCards.get_card(int(p.id)).name)]
 		var w := FrontArt.title_font().get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 18.0
 		var tag := Rect2(at + Vector2(-w * 0.5, 44.0 + 20.0 * i), Vector2(w, 21))
-		FrontArt.draw_round_rect(self, tag, Color(0.05, 0.03, 0.03, 0.94), 6, col, 1.4)
+		view.hud._glass(tag, col, 6, self)
 		_text(tag.position + Vector2(9, 15), s, w, 13, FrontArt.PAPER, HORIZONTAL_ALIGNMENT_LEFT, 2)
 
 func glow(seat: int) -> void:
@@ -249,6 +253,7 @@ func _draw_banner() -> void:
 	var x := r.position.x + 48.0
 	var w := r.size.x - 48.0 - side
 	if asleep:
+		FrontArt.badge(self, "lock", r.position + Vector2(25, 22), 17.0, FrontArt.GOLD_DARK, Color("#a8977a"), Color(0.07, 0.05, 0.04, 0.95))
 		_text(Vector2(x, r.position.y + 28), "%s has passed: no more powers" % game.seat_name(game.target_seat), w, 15, FrontArt.PAPER_WARM)
 	else:
 		var c := r.position + Vector2(25, 22)
@@ -261,19 +266,14 @@ func _draw_banner() -> void:
 		var line := "%s: %s" % [when, FrontWarband.power_text(p, heroes())]
 		_text(Vector2(x + nx, r.position.y + 18), line, w - nx, FrontArt.fit_size(f, line, w - nx - 6.0, 13), FrontArt.PAPER)
 		# How much more the heroes must hit to break it, and what the shown card adds.
-		var bar := Rect2(x, r.position.y + 25, w - 128.0, 13)
+		var bar := Rect2(x, r.position.y + 25, w - 128.0, 14)
 		bar.position.x += sin(_t * 70.0) * 3.0 * _hurt
-		FrontArt.draw_round_rect(self, bar, Color(0.02, 0.01, 0.01, 0.95), 6, FrontArt.GOLD_DARK, 1.2)
 		var focus := view.focus_idx()
 		var more := 0
 		if focus >= 0:
 			more = int(game.forecast(focus, game.shown_option(focus)).get("wear", 0))
 		var need := maxf(1.0, float(b.need))
-		var full := clampf((int(b.got) + more) / need, 0.0, 1.0)
-		if more > 0:
-			FrontArt.draw_round_rect(self, Rect2(bar.position, Vector2(maxf(12.0, bar.size.x * full), bar.size.y)), Color(1.0, 0.85, 0.5, 0.35 + 0.2 * sin(_t * 6.0)), 6)
-		if _bar > 0.01:
-			FrontArt.draw_round_rect(self, Rect2(bar.position, Vector2(maxf(12.0, bar.size.x * clampf(_bar, 0.0, 1.0)), bar.size.y)), Color("#ff9a3c").lerp(Color.WHITE, _hurt * 0.7), 6)
+		view.hud._gauge(self, bar, _bar, (int(b.got) + more) / need if more > 0 else 0.0, _hurt)
 		_text(Vector2(bar.end.x + 8, r.position.y + 37), "Breaks it!" if more > 0 and int(b.got) + more >= int(b.need) else "Break: %d / %d" % [int(b.got) + more, int(b.need)], 122, 13, FrontHud.WIN if more > 0 else FrontArt.PAPER_WARM)
 	var sx := r.end.x - side
 	draw_line(Vector2(sx, r.position.y + 8), Vector2(sx, r.end.y - 8), Color(1, 0.9, 0.7, 0.18), 1.0)
@@ -296,16 +296,19 @@ func _draw_plate(i: int) -> void:
 	if pop > 0.0 or hot:
 		draw_texture_rect(FrontArt.fx("glow"), r.grow(28.0), false, Color(col.lightened(0.3), 0.7 if hot else 0.6 * pop))
 	var edge := FrontArt.GOLD_BRIGHT if hot else (col.lightened(0.2) if give or on else col.darkened(0.45))
-	view.hud._glass(r, edge, 9, self)
-	# Their face, cut from the faction's best known card.
-	var pic := Rect2(r.position + Vector2(4, 4), Vector2(r.size.y - 8, r.size.y - 8))
+	if on:
+		draw_texture_rect(FrontArt.fx("glow"), r.grow_individual(22, 16, 22, 16), false, Color(FrontArt.GOLD, (0.34 if me else 0.16) + 0.08 * sin(_t * 4.0)))
+	view.hud._glass(r, FrontArt.GOLD_BRIGHT if on and me else edge, 9, self)
+	# Their face in a frame of their colour, cut from the faction's best known card, and its crest.
+	var pic := Rect2(r.position + Vector2(5, 5), Vector2(r.size.y - 10, r.size.y - 10))
 	var art := FrontArt.tex_card(FACES[int(sd.faction)])
-	var dim := 0.45 if out else 1.0
+	var dim := 0.4 if out else 1.0
 	if art != null:
 		var ts := art.get_size()
-		draw_texture_rect_region(art, pic, Rect2(ts.x * 0.15, ts.y * 0.05, ts.x * 0.7, ts.x * 0.7), Color(dim, dim, dim))
-	draw_rect(pic, col, false, 2.0)
-	var x := pic.end.x + 8.0
+		draw_texture_rect_region(art, pic.grow(-1.0), Rect2(ts.x * 0.15, ts.y * 0.05, ts.x * 0.7, ts.x * 0.7), Color(dim, dim, dim))
+	view.hud._slice(self, "chip_rim", pic, 44, 8, 18, col.darkened(0.45) if out else col.lightened(0.15))
+	FrontPlate.crest(self, int(sd.faction), pic.end - Vector2(3, 5), 9.0, 0.3 if out else 1.0)
+	var x := pic.end.x + 11.0
 	var w := r.end.x - x - 6.0
 	var nm: String = "You" if me else str(game.seat_name(i))
 	_text(Vector2(x, r.position.y + r.size.y * 0.42), nm, w - 34, FrontArt.fit_size(FrontArt.title_font(), nm, w - 38, 15), Color(col.lightened(0.45), 0.6 if out else 1.0))
@@ -330,8 +333,14 @@ func _draw_plate(i: int) -> void:
 			line = str(FrontCards.get_card(int(p.id)).name) + "?"
 			lc = col.lightened(0.55)
 	_text(Vector2(x, r.end.y - 9), line, w - 12, FrontArt.fit_size(FrontArt.title_font(), line, w - 14, 12), lc)
-	if on:
-		draw_circle(Vector2(r.end.x - 10, r.end.y - 13), 3.5 + 1.2 * sin(_t * 5.0), FrontArt.GOLD_BRIGHT, true, -1.0, true)
+	var mark := Vector2(r.end.x - 13, r.end.y - 13)
+	if give:
+		pass
+	elif on:
+		draw_texture_rect(FrontArt.fx("glow"), Rect2(mark - Vector2.ONE * 15, Vector2.ONE * 30), false, Color(1.0, 0.65, 0.2, 0.7 + 0.25 * sin(_t * 5.0)))
+		view.hud._piece(self, "pip_now", mark, Vector2.ONE * 27.0)
+	elif out:
+		FrontArt.icon(self, "lock", mark, 6.0, Color("#a8977a"))
 
 func _draw_cry() -> void:
 	var sd: Dictionary = game.seat_state(game.my_seat)
@@ -346,11 +355,11 @@ func _draw_cry() -> void:
 	var hot := on and r.has_point(view._mouse)
 	if ready:
 		draw_texture_rect(FrontArt.fx("glow"), r.grow(44.0), false, Color(col.lightened(0.3), 0.40 + 0.15 * sin(_t * 4.0)))
-	view.hud._glass(r, FrontArt.GOLD_BRIGHT if hot or ready else FrontArt.GOLD_DARK, 11, self)
-	if _charge > 0.02:
-		FrontArt.draw_round_rect(self, Rect2(r.position + Vector2(4, 4), Vector2(maxf(16.0, (r.size.x - 8) * clampf(_charge, 0.0, 1.0)), r.size.y - 8)), col.darkened(0.25 if ready else 0.55), 8)
-	FrontArt.icon(self, FrontWarband.CRY_ICONS[f], r.position + Vector2(20, 21), 10.0, FrontArt.PAPER if ready else Color("#a8977a"))
-	_text(r.position + Vector2(36, 27), FrontWarband.CRY_NAMES[f], r.size.x - 40, FrontArt.fit_size(FrontArt.title_font(), FrontWarband.CRY_NAMES[f], r.size.x - 46, 17), FrontArt.PAPER if ready else Color("#cbb896"))
+	# Leather that takes the faction's colour as it fills, and a button once it is full.
+	view.hud._slice(self, "button", r, 72, 10, 28, col.lightened(0.24 if hot else 0.08) if ready else Color("#33241d").lerp(col.darkened(0.45), clampf(_charge, 0.0, 1.0)))
+	view.hud._slice(self, "button_rim", r, 72, 10, 28, FrontArt.GOLD_BRIGHT if hot else (FrontArt.GOLD if ready else Color("#7d6345")))
+	FrontArt.badge(self, FrontWarband.CRY_ICONS[f], r.position + Vector2(23, 23), 13.0, FrontArt.GOLD if ready else Color("#8a6a45"), FrontArt.PAPER if ready else Color("#cbb896"), col.darkened(0.6))
+	_text(r.position + Vector2(40, 28), FrontWarband.CRY_NAMES[f], r.size.x - 44, FrontArt.fit_size(FrontArt.title_font(), FrontWarband.CRY_NAMES[f], r.size.x - 52, 17), FrontArt.PAPER if ready else Color("#d8c6a4"), HORIZONTAL_ALIGNMENT_LEFT, 4)
 	if ready:
 		_text(r.position + Vector2(0, 49), "Unleash it  [C]" if on else "Ready", r.size.x, 13, FrontArt.GOLD_BRIGHT, HORIZONTAL_ALIGNMENT_CENTER)
 	else:
@@ -359,7 +368,7 @@ func _draw_cry() -> void:
 			var c := r.position + Vector2(r.size.x * 0.5 + (i - (n - 1) * 0.5) * 18.0, 46)
 			view.hud._piece(self, "pip", c, Vector2.ONE * 27.0)
 			if i < int(b.charge):
-				view.hud._piece(self, "pip_lit", c, Vector2.ONE * 22.0)
+				view.hud._piece(self, "pip_now", c, Vector2.ONE * 27.0)
 
 ## [text, colour] for the line on the front, as FrontHud._coach.
 func coach() -> Array:
@@ -432,18 +441,13 @@ func _draw_over() -> void:
 		title = "The war is won" if bool(war.get("won", false)) else ("The war is lost" if bool(war.get("over", false)) else ("%s falls" % game.seat_name(game.target_seat) if good else "Driven back"))
 	else:
 		title = "Round tied" if mine == theirs else ("Round won" if good else "Round lost")
-	var col: Color = FrontArt.GOLD_BRIGHT if good else FrontHud.LOSE
+	var col: Color = FrontArt.GOLD_BRIGHT if good else FrontHud.BLOOD
 	var u := clampf(view.hud._panel_t / 0.45, 0.0, 1.0)
 	var k := 1.0 - pow(1.0 - u, 3.0)
 	over.draw_rect(Rect2(Vector2.ZERO, s), Color(0.02, 0.012, 0.015, 0.76 * k))
 	var c := s.x * 0.5
 	if good:
-		over.draw_set_transform(Vector2(c, 130))
-		for i in range(18):
-			var v := Vector2.from_angle(TAU / 18.0 * i + _t * 0.06)
-			var n := v.orthogonal() * (0.10 + 0.05 * sin(i * 2.3))
-			over.draw_polygon(PackedVector2Array([Vector2.ZERO, (v + n) * 560.0 * k, (v - n) * 560.0 * k]), PackedColorArray([Color(1, 0.8, 0.35, 0.26), Color(1, 0.7, 0.2, 0), Color(1, 0.7, 0.2, 0)]))
-		over.draw_set_transform(Vector2.ZERO)
+		view.hud.rays(over, Vector2(c, 130), 600.0 * k, 0.5)
 	FrontArt.icon(over, "crown" if good else "skull", Vector2(c, 72), 24.0, Color(col, u))
 	_text(Vector2(c - 500, 146), title, 1000, 56, Color(col, u), HORIZONTAL_ALIGNMENT_CENTER, 12, over)
 	var rounds: Array = []
@@ -490,6 +494,8 @@ func _draw_over() -> void:
 			var ts := art.get_size()
 			var h := ts.x * pic.size.y / pic.size.x
 			over.draw_texture_rect_region(art, pic, Rect2(0, (ts.y - h) * 0.25, ts.x, h), Color(1, 1, 1, enter))
+		if enter > 0.6:
+			FrontPlate.crest(over, int(sd.faction), pic.position + Vector2(16, 16), 15.0)
 		var nm: String = "You" if i == int(game.my_seat) else str(game.seat_name(i))
 		_text(Vector2(r.position.x, pic.end.y + 24), nm, w, FrontArt.fit_size(FrontArt.title_font(), nm, w - 20, 20), Color(hc.lightened(0.45), enter), HORIZONTAL_ALIGNMENT_CENTER, 4, over)
 		_text(Vector2(r.position.x, pic.end.y + 45), titles[i], w, 15, Color(FrontArt.GOLD_BRIGHT, enter), HORIZONTAL_ALIGNMENT_CENTER, 3, over)
@@ -540,7 +546,6 @@ func _draw_chronicle(c: float, top: float, u: float) -> void:
 			over.draw_texture_rect_region(art, pic, Rect2(0, (ts.y - h) * 0.25, ts.x, h), Color(tone, tone, tone, u))
 		if (beaten or fell) and show > 0.0:
 			var s := 14.0 * (1.0 + 1.6 * pow(1.0 - show, 2.0))
-			FrontArt.icon(over, "crown" if beaten else "skull", box.get_center() + Vector2(0, 1.5), s, Color(0, 0, 0, 0.7 * show))
 			FrontArt.icon(over, "crown" if beaten else "skull", box.get_center(), s, Color(FrontArt.GOLD_BRIGHT if beaten else FrontHud.LOSE, show))
 	if won:
 		# Gold leaf comes down over the victors.
@@ -548,8 +553,8 @@ func _draw_chronicle(c: float, top: float, u: float) -> void:
 			var k := fposmod(_t * (0.07 + 0.05 * fposmod(i * 0.37, 1.0)) + i * 0.173, 1.0)
 			var at := Vector2(size.x * fposmod(i * 0.618, 1.0) + sin(_t * 1.3 + i) * 24.0, k * (size.y + 40.0) - 20.0)
 			var turn := _t * (1.0 + fposmod(i * 0.29, 1.0) * 2.0) + i
-			over.draw_colored_polygon(PackedVector2Array([at + Vector2(6, 0).rotated(turn), at + Vector2(0, 3.5 * cos(turn * 1.7) + 0.6).rotated(turn),
-				at + Vector2(-6, 0).rotated(turn), at + Vector2(0, -3.5 * cos(turn * 1.7) - 0.6).rotated(turn)]), Color(1.0, 0.78 + 0.15 * sin(i), 0.35, 0.75 * u))
+			over.draw_colored_polygon(PackedVector2Array([at + Vector2(6, 0).rotated(turn), at + Vector2(0, 3.5 * absf(cos(turn * 1.7)) + 0.6).rotated(turn),
+				at + Vector2(-6, 0).rotated(turn), at + Vector2(0, -3.5 * absf(cos(turn * 1.7)) - 0.6).rotated(turn)]), Color(1.0, 0.78 + 0.15 * sin(i), 0.35, 0.75 * u))
 
 func _titles(deeds: Array) -> Array[String]:
 	var out: Array[String] = []

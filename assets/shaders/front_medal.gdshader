@@ -40,6 +40,7 @@ float shape(vec2 p) {
 	if (kind == 12) return frame(p, px / k * 0.5 - 10.0, 11.0, 4.6);
 	if (kind == 13) return abs(r - 19.4) - 2.0;
 	if (kind == 14) return abs(r - 6.4) - 1.5;
+	if (kind == 16) return abs(r - 8.2) - 1.7;
 	return 1.0;
 }
 
@@ -134,11 +135,15 @@ void fragment() {
 			float s = shape(p - vec2(0.8, 1.8));
 			o = over(o, vec3(0.0), 0.65 * smoothstep(2.0, -0.6, s) * cov(tag(p)));
 		}
-		if (kind == 3 || kind == 4 || kind == 13 || kind == 14) {
-			float R = kind == 13 ? 19.4 : (kind == 14 ? 6.4 : 10.2);
+		if (kind == 3 || kind == 4 || kind == 13 || kind == 14 || kind == 16) {
+			float R = kind == 13 ? 19.4 : (kind == 14 ? 6.4 : (kind == 16 ? 8.2 : 10.2));
 			o = vec4(0.0, 0.0, 0.0, 0.55 * smoothstep(5.0, -1.0, length(p - vec2(0.5, 2.0)) - R - 2.0));
 			vec3 c = vec3(0.045, 0.032, 0.030) * (0.5 + 1.1 * smoothstep(-R, R, p.x * 0.4 + p.y));
 			if (kind == 4) c = mix(vec3(0.95, 0.52, 0.10), vec3(0.30, 0.10, 0.02), smoothstep(1.0, R, length(p - vec2(0.0, 1.0))));
+			if (kind == 16) { // The round being played: molten gold in its ring.
+				c = mix(vec3(1.0, 0.95, 0.70), vec3(1.0, 0.56, 0.10), smoothstep(0.5, 5.5, length(p + vec2(0.8, 1.0))));
+				c = mix(c, vec3(0.55, 0.17, 0.02), smoothstep(4.0, 7.5, r));
+			}
 			o = over(o, c, cov(r - R));
 		}
 		if (!slice || kind == 12) o = over(o, vec3(0.03, 0.018, 0.015), cov(d - 1.1) * 0.95);
