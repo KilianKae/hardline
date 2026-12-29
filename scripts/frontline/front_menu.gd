@@ -455,7 +455,7 @@ func _build_left() -> Control:
 		conquests.add_child(b)
 	col.add_child(conquests)
 	col.add_child(_nav_btn("CUSTOM GAME", "custom", "scales"))
-	col.add_child(_nav_btn("JOIN GAME", "join", "hand"))
+	col.add_child(_nav_btn("JOIN GAME", "join", "flag"))
 	col.add_child(_nav_btn("HOW TO PLAY", "howto", "eye"))
 
 	var spacer := Control.new()
