@@ -308,6 +308,7 @@ def reset():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     sc = bpy.context.scene
     sc.render.engine = "CYCLES"
+    sc.render.resolution_x = sc.render.resolution_y = W   # project() needs the square picture from the start
     sc.cycles.samples = SAMPLES
     sc.cycles.use_denoising = True
     sc.cycles.max_bounces = 6

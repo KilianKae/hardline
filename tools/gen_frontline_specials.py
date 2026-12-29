@@ -160,7 +160,7 @@ def foliage(centers, n, size, cols, m, seed=1, flat=0.75, light_=(-0.4, -0.5, 0.
 # ---------------------------------------------------------------- Suns
 
 def war_drummer():
-    camera((0, -9.8, 1.0), (0, 0, 1.12), 57)
+    camera((0, -9.8, 1.2), (0, 0, 1.42), 56)
     world(0, 0.8)
     red = mat("redplate", "#c8201a", "#6e0c0c", rough=0.34, metal=0.65, scale=4, bump=0.2, edge="#ff9a5a", dirt=0.9)
     lac = mat("lacquer", "#a3161a", "#4a070b", rough=0.3, scale=3, bump=0.15, coat=0.6, edge="#e0583a")
@@ -225,13 +225,13 @@ def war_drummer():
         img = screen(img, tint(ring(cx, cy, r, 0.008) * k, "#ffd080"))
     img = over(img, sub)
     for i, (x, y) in enumerate(ends):
-        img = screen(img, flames(x, y + 0.05, 0.17, 0.30, 21 + i, tongues=2, detail=1.5) + flames(x, y + 0.05, 0.12, 0.2, 31 + i, tongues=1, detail=1.8) + glow(x, y, 0.14, "#ff8a2a", 0.7))
+        img = screen(img, flames(x, y + 0.055, 0.20, 0.26, 21 + i, tongues=2, detail=1.5) + flames(x, y + 0.05, 0.12, 0.2, 31 + i, tongues=1, detail=1.8) + glow(x, y, 0.14, "#ff8a2a", 0.7))
     img = screen(img, flames(0.5, 1.06, 1.1, 0.2, 14, tongues=9) * 0.8)
     img = screen(img, sparks(70, (0, 0, 1, 1), "#ffc060", (1.5, 6), 1.0, 3, 2.0))
     finish(img, 40, OUT)
 
 def phoenix():
-    camera((0, -11, 0.9), (0, 0, 1.0), 60)
+    camera((0, -11, 0.8), (0, 0, 0.8), 57)
     world(3, 0.8)
     m = painted("fireplume", rough=0.5, emitk=1.0)
     fl = [(0, "#5a0a06", 0.1), (0.3, "#b81e08", 0.35), (0.6, "#f0600c", 0.9), (0.85, "#ffb428", 1.8), (1, "#ffe890", 2.6)]
@@ -243,25 +243,24 @@ def phoenix():
     for i in range(11):
         a = -pi / 2 + (i - 5) * 0.135
         feather((0.03 * (i - 5), -0.35), a, 2.3 - 0.07 * abs(i - 5) ** 1.5, 0.15, fl, m, y=0.3 + 0.02 * abs(i - 5), bend=0.03 * (i - 5), seed=i, tip=0.7)
-    for s in (-1, 1):                         # two long streamers
-        for k, L in ((0, 1.0), (1, 0.7)):
-            P = spline([(s * 0.1, 0.35, -0.4), (s * (0.75 + 0.35 * k), 0.4, -1.1), (s * (1.35 + 0.5 * k), 0.4, -1.15 + 0.35 * k), (s * (1.75 + 0.35 * k), 0.4, -0.75 + 0.4 * k)], 26)
-            tube(P, [0.05, 0.05, 0.035, 0.02], shine("streamer", "#ff8a1c", 1.6), 8); d = P[-1] - P[-4]
-            feather((P[-1][0], P[-1][2]), math.atan2(d[2], d[0]), 0.5, 0.15, fl, m, y=0.38, tip=0.55, bend=0.2 * s)
-    join([tube(spline([(0, 0.05, -0.35), (0, 0, 0.05), (0, -0.05, 0.5), (0, -0.05, 0.95), (0.05, -0.1, 1.45), (0.13, -0.18, 1.85), (0.04, -0.3, 2.22)], 36), [0.08, 0.30, 0.52, 0.60, 0.36, 0.24, 0.22], None, 28), ball((-0.05, -0.36, 2.34), (0.31, 0.34, 0.29))], 0.03, 3,
+    for i, (a, L, bd) in enumerate(((-1.25, 3.0, 0.20), (-1.05, 2.8, 0.24), (-1.85, 2.9, -0.20), (-2.08, 2.6, -0.26), (-0.86, 2.4, 0.30))):
+        feather((0.0, -0.3), a, L, 0.13, fl, m, y=0.42 + 0.02 * i, bend=bd, seed=60 + i, tip=0.8)          # long sweeping plumes
+    join([tube(spline([(-0.10, 0.05, -0.35), (-0.05, 0, 0.05), (0, -0.05, 0.5), (0.02, -0.05, 0.95), (0.22, -0.1, 1.42), (0.34, -0.18, 1.85), (0.12, -0.3, 2.24)], 36), [0.08, 0.30, 0.52, 0.60, 0.36, 0.24, 0.22], None, 28), ball((-0.03, -0.36, 2.34), (0.31, 0.34, 0.29))], 0.03, 3,
                 mat("fbody", "#d8400c", "#7a1006", rough=0.6, scale=5, bump=0.3, emit="#ff5a10", emitk=0.25))
-    for row in range(15):                     # breast and neck feathers, upper rows over lower ones
-        z = -0.25 + row * 0.145; rad = np.interp(z, [-0.3, 0.05, 0.5, 0.95, 1.4, 1.8], [0.10, 0.31, 0.53, 0.60, 0.38, 0.25]); k = 3 + int(rad * 9)
-        cxx = np.interp(z, [1.0, 1.45, 1.85], [0, 0.05, 0.13])
+    for row in range(17):                     # breast and neck feathers, upper rows over lower ones
+        z = -0.25 + row * 0.145; rad = np.interp(z, [-0.3, 0.05, 0.5, 0.95, 1.4, 1.8, 2.1], [0.10, 0.31, 0.53, 0.60, 0.38, 0.26, 0.24]); k = 3 + int(rad * 9)
+        cxx = np.interp(z, [-0.3, 0.5, 0.95, 1.42, 1.85, 2.15], [-0.10, 0, 0.02, 0.22, 0.34, 0.18])
+        dep = lambda h: np.interp(h, [-0.3, 0.05, 0.5, 0.95, 1.42, 1.85, 2.15], [0.05, 0.31, 0.58, 0.65, 0.48, 0.44, 0.48])
         for i in range(k):
             u = (i + 0.5 * (row % 2) - (k - 1) / 2) / (k / 2) * 1.15; x = math.sin(u) * rad
-            feather((cxx + x, z + 0.12), -pi / 2 + u * 0.35, 0.22 + rad * 0.42, 0.05 + rad * 0.13, [(0, "#7a1006", 0.05), (0.5, "#e04a0a", 0.3), (1, "#ffc844", 1.2)], m, y=-math.cos(u) * rad * 0.95 - 0.09 - 0.012 * row, bend=0.05 * u, seed=row * 9 + i)
+            feather((cxx + x, z + 0.12), -pi / 2 + u * 0.35, 0.22 + rad * 0.42, 0.05 + rad * 0.13, [(0, "#a02008", 0.1), (0.45, "#f0700e", 0.6), (1, "#ffe070", 1.2 + 1.6 * math.exp(-((z - 0.75) / 0.45) ** 2 - (u / 0.8) ** 2))], m, y=-math.cos(u) * dep(z) - 0.04, lift=0.09 + max(0.0, dep(z - 0.25) - dep(z)), bend=0.05 * u, seed=row * 9 + i)
     b = gold()
-    tube(spline([(-0.12, -0.60, 2.40), (-0.32, -0.76, 2.38), (-0.46, -0.84, 2.20)], 14), [0.14, 0.10, 0.008], b, 14)
-    tube(spline([(-0.12, -0.58, 2.27), (-0.28, -0.70, 2.20)], 8), [0.09, 0.01], b, 12)
-    for s in (-1, 1): ball((-0.10 + s * 0.16, -0.635, 2.43), 0.055, shine("eye", "#fff0a0", 4), seg=14)
+    tube(spline([(-0.20, -0.52, 2.42), (-0.46, -0.58, 2.42), (-0.68, -0.60, 2.20)], 14), [0.14, 0.10, 0.008], b, 14)
+    tube(spline([(-0.20, -0.50, 2.27), (-0.48, -0.56, 2.22)], 8), [0.09, 0.01], b, 12)
+    ball((-0.10, -0.68, 2.42), (0.075, 0.03, 0.05), mat("void", "#0a0304", "#050102", rough=1.0, bump=0), seg=16); ball((-0.11, -0.71, 2.42), 0.036, shine("eye", "#ffd850", 2.5), seg=14)
     for i in range(7):                        # crest
         feather((0.03, 2.52), pi / 2 - 0.75 + i * 0.18, 0.85 - 0.06 * abs(i - 3), 0.075, fl, m, y=-0.28 + 0.03 * i, bend=-0.25, seed=i)
+    group([o for o in bpy.context.scene.objects if o.type == "MESH"], (0.05, 0, 0), (0, 0.10, 0.20))
     light((-4, -6, 5), (0, 0, 1), 500, "#ffe0a0", 2.0); light((0, -3, -3), (0, 0, 1), 250, "#ff7a20", 2.0)
     light((0, 4, 1), (0, 0, 1), 900, "#ff9a30", 2.0)
     sub = shoot(0.95, ink=0.7, inkcol="#2a0402")
@@ -272,6 +271,7 @@ def phoenix():
         img = screen(img, flames(x, y, w, h, 40 + i, tongues=3, detail=1.4) * 0.6)
     img = screen(img, flames(0.5, 1.03, 1.2, 0.40, 5, tongues=9) * 0.6)
     img = over(img, sub)
+    gx, gy = project((0.02, -0.6, 0.75)); img = screen(img, glow(gx, gy, 0.13, "#fff0a0", 0.6) + glow(gx, gy, 0.26, "#ff9a20", 0.3))
     img = screen(img, flames(0.5, 1.06, 0.8, 0.3, 15, tongues=7) * 0.8 + sparks(110, (0, 0, 1, 1), "#ffc860", (1.5, 6), 1.0, 3, 2.5))
     finish(img, 41, OUT)
 
@@ -296,9 +296,9 @@ def ember_priest():
     gem_star(8, 0.30, 0.17, 0.08, gold(), at=(0, -0.80, 1.02), rot=(-0.35, 0, 0)); ball((0, -0.90, 1.02), 0.085, mat("ruby", "#ff3a1a", "#a00808", rough=0.1, coat=1, emit="#ff2a08", emitk=1.2), seg=16)
     # The bowl of embers between the hands.
     bowl = lathe([(0.0, -0.30), (0.2, -0.29), (0.36, -0.18), (0.45, 0.0), (0.47, 0.1), (0.42, 0.1), (0.36, 0.0), (0.0, -0.06)], darkgold(), 64); bowl.location = (0, -1.5, 0.45)
-    o = ball((0, -1.5, 0.52), (0.38, 0.38, 0.13), mat("coal", "#2a0e08", "#0a0404", rough=0.9, scale=6, bump=1.0, cracks=1.0, crack_emit="#ff6a10", crack_scale=5, crack_w=0.12, emitk=14))
+    o = ball((0, -1.5, 0.52), (0.38, 0.38, 0.13), mat("coal", "#2a0e08", "#0a0404", rough=0.9, scale=6, bump=1.0, cracks=1.0, crack_emit="#ff6a10", crack_scale=5, crack_w=0.12, emitk=3))
     fx, fy = project((0, -1.5, 0.55))
-    light((0, -2.0, 1.15), (0, 0, 0), 110, "#ff8a2a", 0.25, "POINT")
+    light((0, -2.0, 1.25), (0, 0, 0), 80, "#ff8a2a", 0.25, "POINT")
     light((-4, -6, 5), (0, 0, 1), 330, "#ffd8b0", 2.0)
     light((3.5, 3.5, 3), (0, 0, 1), 800, "#ff6a18", 1.5); light((-3.5, 3.5, 3), (0, 0, 1), 700, "#ff8a28", 1.5)
     # Horned stole down the front.
@@ -307,7 +307,7 @@ def ember_priest():
     img = screen(img, glow(0.5, 0.3, 0.5, "#ff6a1a", 0.75) + rays(0.5, 0.28, "#ffb050", 0.6, 30, 4))
     img = screen(img, flames(0.1, 1.0, 0.45, 0.7, 6) * 0.7 + flames(0.92, 1.0, 0.45, 0.66, 7) * 0.7)
     img = over(img, sub)
-    img = screen(img, flames(fx, fy + 0.01, 0.19, 0.36, 25, tongues=1, detail=1.3) + flames(fx - 0.03, fy + 0.012, 0.14, 0.2, 27, tongues=1, detail=1.6) + flames(fx + 0.035, fy + 0.012, 0.14, 0.23, 28, tongues=1, detail=1.6) + glow(fx, fy - 0.06, 0.24, "#ff9a30", 0.65))
+    img = screen(img, flames(fx, fy + 0.01, 0.19, 0.36, 25, tongues=1, detail=1.3) + flames(fx - 0.045, fy + 0.0, 0.10, 0.2, 27, tongues=1, detail=1.6) + flames(fx + 0.045, fy + 0.0, 0.10, 0.23, 28, tongues=1, detail=1.6) + glow(fx, fy - 0.08, 0.24, "#ff8a20", 0.45))
     img = screen(img, sparks(80, (0, 0, 1, 1), "#ffb850", (1.5, 6), 1.0, 6, 2.0))
     finish(img, 42, OUT)
 
@@ -401,7 +401,7 @@ def riptide():
         S = [[(-0.6 + 1.22 * u + 0.05 * v, -0.10 - 0.28 * math.sin(pi * u) * math.sin(pi * v), 1.55 - 1.05 * v) for u in np.linspace(0, 1, 12)] for v in np.linspace(0, 1, 10)]
         loft(S, sail, closed=False)
         for s in (-1, 1): tube(spline([(s * 1.18, 0, 0.7), (s * 1.3, 0, 1.0), (s * 1.2, 0, 1.2), (s * 1.05, 0, 1.12)], 14), [0.06, 0.05, 0.04, 0.015], hull, 8)
-    group(new_objects(ship), (-0.42, -2.85, -0.55), (0.05, -0.22, 0.3), 0.50)
+    boat = new_objects(ship); group(boat, (-0.22, -2.85, -0.42), (0.05, -0.22, 0.3), 0.50)
     base = obj("foamball", *(lambda q: ([v.co[:] for v in q.data.vertices], [tuple(p.vertices) for p in q.data.polygons]))(ball((0, 0, 0), 1, seg=12)), fm)
     A = np.array(V).reshape(len(Y), n, 3); vv = []; ff = []; bv = verts(base); bf = [tuple(p.vertices) for p in base.data.polygons]
     for q in range(5200):
@@ -412,16 +412,15 @@ def riptide():
     spray = obj("spray", vv, ff, fm); bpy.data.objects.remove(base)
     light((-5, -5, 7), (0, 0, 1), 1000, "#e8f6ff", 2.0)
     light((-1.0, 3.5, 0.8), (0, 1, 1), 350, "#40d8ff", 1.0); light((5, 5, 5), (0, 0, 1), 1200, "#7ab8ff", 2)
-    sub = shoot(1.05, ink=0.45, inkcol="#04122c", hide=[spray]); foam = shoot(1.0, ink=0, only=[spray])
+    sub = shoot(1.05, ink=0.45, inkcol="#04122c", hide=[spray] + boat); lost = shoot(0.8, ink=0.5, only=boat); foam = shoot(1.0, ink=0, only=[spray])
     img = backdrop(17, [(0.5, 0.4, 0.4, 0.42)], soft=4, dim=0.9)
     img = screen(img, glow(0.36, 0.34, 0.45, "#3a9aff", 0.6) + glow(0.36, 0.34, 0.2, "#c8f0ff", 0.5) + rays(0.36, 0.34, "#90d0ff", 0.4, 24, 3))
-    x, y = grid(); hor = project((0, 40, -1.2))[1]
-    bx, by = project((0.0, 0, 0.35))              # the low moon seen through the barrel
-    img = mix(img, "#06183a", ell(bx, by, 0.24, 0.26, 0.6))
-    img = screen(img, glow(bx, by, 0.17, "#58c8ff", 0.9) + glow(bx, by, 0.07, "#f4fdff", 1.0) + rays(bx, by, "#a8e8ff", 0.7, 20, 7, reach=0.3))
-    img = mix(img, "#0c3a70", smooth(hor - 0.004, hor + 0.004, y) * ell(bx, hor + 0.1, 0.24, 0.2, 0.6))
-    img = screen(img, tint(smooth(0.5, 0.75, value_noise(x * 14, y * 110, 6)) * smooth(hor, hor + 0.01, y) * smooth(0.09, 0.0, np.abs(x - bx)), "#c8f4ff"))
-    img = over(over(img, sub), foam)
+    x, y = grid(); img = over(img, sub)
+    # The heart of the barrel: a cold light at its far end, the ship dark against it.
+    bx, by = 0.51, 0.55
+    img = mix(img, "#0a2e62", ell(bx, by, 0.17, 0.19, 0.7) * 0.8)
+    img = screen(img, glow(bx, by, 0.16, "#48c0ff", 0.85) + glow(bx, by - 0.01, 0.07, "#f4fdff", 1.0) + rays(bx, by, "#c8f0ff", 0.7, 20, 7, reach=0.3))
+    img = over(over(img, lost), foam)
     img = screen(img, tint(haze(None, 0.6, 7, 28, 0.4, 0.8, 1.0, ell(0.22, 0.42, 0.24, 0.3)), "#cfefff"))
     img = screen(img, np.repeat(haze(None, 0.5, 4, 8, 0.45, 0.85, 1.0, smooth(0.72, 1.0, grid()[1]))[..., None], 3, 2) * hexc("#c8ecff"))
     img = screen(img, sparks(150, (0, 0.05, 0.75, 0.8), "#eafaff", (1.5, 6), 0.9, 3, 1.5, angle=2.4))
@@ -540,47 +539,32 @@ def thought_thief():
     finish(img, 46, OUT)
 
 def ice_fisher():
-    camera((-0.5, -10, 1.3), (-0.42, 0, 0.62), 66)
+    camera((-0.65, -10, 2.0), (-0.65, 0, 0.66), 66)
     world(14, 0.9)
-    hide_ = mat("hide", "#5a4636", "#241a16", rough=0.8, scale=4, bump=0.5, edge="#b89a7a")
     cl = mat("fishcloth", "#2c5a94", "#0f2444", rough=0.75, scale=3, bump=0.3, edge="#8ac0f0", edgek=0.4)
-    fr = hair_mat("whitefur", "#6a7a90", "#f4faff")
-    # A hunched figure in furs, sitting side-on and looking down to the left.
-    def fig():
-        A = np.linspace(0, 2 * pi, 120, endpoint=False); R = []
-        for t in np.linspace(0, 1, 40):
-            z = 1.35 - 2.2 * t; b = np.interp(t, [0, 0.15, 0.5, 1], [0.3, 0.62, 0.95, 1.18]); x = np.interp(t, [0, 0.3, 1], [-0.32, 0.0, 0.05])
-            f = 1 + 0.06 * np.sin(A * 9 + t * 2) * t + 0.03 * np.sin(A * 17) * t
-            R.append(np.stack([x + b * f * np.cos(A), b * 0.85 * f * np.sin(A), np.full_like(A, z)], -1))
-        o = loft(R, cl, caps=True)
-        return o
-    fig()
-    def mantle():
-        A = np.linspace(0, 2 * pi, 120, endpoint=False); R = []
-        for t in np.linspace(0, 1, 24):
-            z = 1.62 - 1.05 * t ** 1.3; b = 0.30 + 0.70 * math.sin(t * pi / 2); f = 1 + 0.05 * np.sin(A * 7 + 1) * t
-            R.append(np.stack([-0.30 + 0.28 * t + b * f * np.cos(A), b * 0.92 * f * np.sin(A), np.full_like(A, z) - 0.06 * np.sin(A * 7)], -1))
-        o = loft(R, hide_); recalc(o); return o
-    fur(mantle(), fr, 5000, 0.30, 24, (0.02, 0, -0.12), 0.03, 0.012, 0.3)
-    hd = group(new_objects(lambda: hooded(cl, hide_, eye="#6ae8ff", eyek=2.5, mantle=False, hem=0.9, wide=0.5, seed=3)), (-0.55, 0, 0.05), (0, 0, 0))
-    hd.rotation_euler = (0.30, 0, -0.62); hd.location = (-0.50, 0.42, -0.06)
-    U = np.linspace(0, 2 * pi, 60); tr = tube([(0.47 * math.cos(u) * (1 - 0.22 * max(0, math.sin(u)) ** 2), -0.50 - 0.16 * max(0, math.sin(u)) ** 2, 1.74 + (0.62 * 1.12 * abs(math.sin(u)) ** 1.25 if math.sin(u) > 0 else -0.6 * abs(math.sin(u)) ** 0.9)) for u in U], 0.07, hide_, 10)
-    tr.parent = hd; recalc(tr); fur(tr, fr, 1500, 0.17, 24, (0, -0.02, 0), 0.03, 0.010, 0.2, lift=0.06)
+    white = mat("furtrim", "#f4faff", "#9ab4d0", rough=0.95, scale=9, bump=1.0, sss=0.2, dirt=0.4)
+    # A hooded figure turned towards the hole, one thick rim of white fur round the hood and the cape.
+    fig = new_objects(lambda: hooded(cl, white, eye="#6ae8ff", eyek=3, hem=-1.4, wide=1.25, seed=9))
+    def rim():
+        U = np.linspace(0, 2 * pi, 80); c = np.cos(U); q = np.sin(U); up = np.where(q > 0, np.abs(q) ** 1.25 * 1.12, -np.abs(q) ** 0.9 * 0.92); k = math.sin(0.42 * pi / 2)
+        P = [(0.62 * k * c[i] * 1.12 * (1 - 0.22 * max(0, q[i]) ** 2) * 0.93, -0.46 - 0.16 * max(0, q[i]) ** 2, 1.74 + 0.76 * k * up[i]) for i in range(80)]
+        join([tube(P, 0.105, None, 12)], 0.02, 1, white, disp=0.10, dscale=0.07)
+    fig += new_objects(rim)
+    group(fig, (0.15, 0, 0), (0.10, 0, -0.62))
     glove = mat("glove", "#6a4a32", "#2a1a12", rough=0.6, scale=6, bump=0.4, edge="#d0a878")
-    sleeve(cl, hide_, (-0.25, -0.75, 0.75), (-0.75, -1.05, 0.15), (-1.35, -0.75, 0.32), flare=0.27, droop=0.12)
-    hh = hand(glove, curl=0.75, scale=0.95, thumb=1); hh.location = (-1.52, -0.75, 0.38); hh.rotation_euler = (0, -1.3, -0.4)
-    rod = mat("rod", "#a87a48", "#4a2c16", rough=0.6, scale=4, bump=0.3, edge="#f0d0a0")
-    P = spline([(-0.85, -0.76, 0.02), (-1.55, -0.76, 0.46), (-2.05, -0.76, 1.12), (-2.32, -0.76, 1.75), (-2.40, -0.76, 1.88)], 40)
-    tube(P, [0.085, 0.07, 0.05, 0.022], rod, 10)
-    hole = (-2.42, -0.76)
-    tube([(hole[0], hole[1], 1.88), (hole[0], hole[1], -0.92)], 0.016, shine("line", "#d8fbff", 3), 6)
+    sleeve(cl, white, (-0.45, -0.45, 0.85), (-0.85, -0.95, 0.15), (-1.22, -1.0, 0.45), flare=0.30, droop=0.15)
+    ball((-1.36, -1.02, 0.56), (0.19, 0.17, 0.19), glove, seg=24)
+    rod = mat("rod", "#c89a60", "#5a3820", rough=0.6, scale=4, bump=0.3, edge="#f0d0a0")
+    hole = (-2.12, -1.0)
+    tube(spline([(-1.12, -1.02, 0.12), (-1.36, -1.08, 0.58), (-1.72, -1.04, 1.45), (-2.0, -1.0, 2.12), (-2.12, -1.0, 2.22)], 40), [0.085, 0.07, 0.05, 0.025], rod, 10)
+    tube([(hole[0], hole[1], 2.22), (hole[0], hole[1], -0.92)], 0.02, shine("line", "#d8fbff", 3), 6)
     # The ice, its hole and the light under it.
     icem = mat("lakeice", "#a8d8f0", "#3a78a8", rough=0.18, scale=1.2, bump=0.12, coat=0.6, cracks=0.8, crack_emit="#5ad8ff", crack_scale=0.8, crack_w=0.02, emitk=1.2, dirt=0.2)
     box((0, 0, -1.02), (22, 20, 0.2), icem, bevel=0)
-    w = plate([(0.58 * math.cos(a), 0.58 * math.sin(a)) for a in np.linspace(0, 2 * pi, 40, endpoint=False)], 0.02, shine("water", "#38c8f0", 2.4), (hole[0], hole[1], -0.90), (pi / 2, 0, 0))
+    plate([(0.70 * math.cos(a), 0.70 * math.sin(a)) for a in np.linspace(0, 2 * pi, 40, endpoint=False)], 0.02, shine("water", "#a8f4ff", 2.2), (hole[0], hole[1], -0.90), (pi / 2, 0, 0))
     rr = np.random.default_rng(6); sn = mat("snow", "#f0f8ff", "#a8c8e8", rough=0.9, scale=5, bump=0.4, sss=0.3)
     for i in range(16):
-        a = i * 2 * pi / 16; box((hole[0] + 0.66 * math.cos(a), hole[1] + 0.66 * math.sin(a), -0.86), (0.26, 0.24, rr.uniform(0.12, 0.3)), mat("iceblock", "#d0f0ff", "#58a8d8", rough=0.2, scale=2, bump=0.2, coat=0.5, edge="#ffffff", emit="#38b0e8", emitk=0.3), (rr.uniform(-.3, .3), rr.uniform(-.3, .3), a), 0.03)
+        a = i * 2 * pi / 16; box((hole[0] + 0.78 * math.cos(a), hole[1] + 0.78 * math.sin(a), -0.86), (0.30, 0.24, rr.uniform(0.12, 0.3)), mat("iceblock", "#d0f0ff", "#58a8d8", rough=0.2, scale=2, bump=0.2, coat=0.5, edge="#ffffff", emit="#38b0e8", emitk=0.3), (rr.uniform(-.3, .3), rr.uniform(-.3, .3), a), 0.03)
     join([ball((x, rr.uniform(-1.4, 0.6), -0.95), (rr.uniform(0.4, 0.9), rr.uniform(0.3, 0.6), rr.uniform(0.08, 0.2)), seg=20) for x in (0.0, 0.7, 1.4, 2.0, 2.7, 3.4, -3.8, -3.4)], 0.05, 3, sn, disp=0.08, dscale=0.3)
     # Today's catch, frozen stiff, and a lantern.
     light((hole[0], hole[1] - 0.1, -0.5), (0, 0, 0), 60, "#48d8ff", 0.4, "POINT")
@@ -595,7 +579,7 @@ def ice_fisher():
     img = screen(img, tint(a * 0.42, "#38e8b0") + tint(np.roll(a, int(-0.10 * fp.W), 0) * 0.30, "#7a58e8"))
     img = screen(img, glow(0.55, 0.36, 0.42, "#58a8f0", 0.55))
     img = over(img, sub)
-    img = screen(img, glow(hx, hy, 0.24, "#40d8ff", 0.7) + rays(hx, hy, "#a0f0ff", 0.6, 26, 5, -2.3, -0.8, 0.55))
+    img = screen(img, glow(hx, hy, 0.26, "#40d8ff", 0.75) + glow(hx, hy, 0.09, "#f0fdff", 0.7) + rays(hx, hy, "#a0f0ff", 0.6, 26, 5, -2.3, -0.8, 0.55))
     img = screen(img, sparks(120, (0, 0, 1, 1), "#f0faff", (1.5, 7), 0.9, 8, 0.4))
     finish(img, 47, OUT)
 
@@ -650,25 +634,25 @@ def elder_seed():
     img = backdrop(25, [(0.52, 0.48, 0.36, 0.42)], soft=5, dim=0.72)
     img = screen(img, glow(0.5, 0.42, 0.5, "#c8ff60", 0.7) + rays(0.5, -0.1, "#f4ffb0", 0.8, 26, 3, 0.6, 2.5, 1.4))
     img = over(img, sub)
-    img = screen(img, glow(0.5, 0.52, 0.34, "#a8ff3a", 0.32) + rays(0.5, 0.45, "#e0ff90", 0.25, 24, 8, near=0.2, reach=0.5))
+    img = screen(img, glow(0.5, 0.53, 0.30, "#d8ff50", 0.42) + rays(0.5, 0.45, "#e0ff90", 0.25, 24, 8, near=0.2, reach=0.5))
     img = over(img, leaves(16, (0, 0, 1, 1), ["#6fae28", "#a8d83c", "#3f7a1a"], (10, 24), 4, 1.2))
     img = screen(img, sparks(80, (0, 0, 1, 0.95), "#dcff70", (1.5, 6), 0.9, 5))
     finish(img, 48, OUT)
 
 def old_bear():
-    camera((0, -9, 1.0), (0, 0, 0.72), 66)
+    camera((0, -9, 0.6), (0, 0, 0.72), 64)
     world(24, 0.8)
     skin = mat("bearskin", "#4a382a", "#1c130d", rough=0.8, scale=5, bump=0.4)
-    f1 = hair_mat("bearfur", "#2a1a10", "#a8845a"); f2 = hair_mat("greyfur", "#5a4a3c", "#e0d4c0")
-    b = [ball((0, 0.9, -1.2), (1.8, 1.2, 1.35)), ball((-1.05, 0.7, -0.45), (0.85, 0.85, 0.85)), ball((1.05, 0.7, -0.45), (0.85, 0.85, 0.85)), ball((0, 1.0, 0.35), (1.25, 0.9, 0.85)), ball((0, 0.35, 0.1), (0.85, 0.7, 0.9)),
-         ball((0, 0, 1.0), (0.86, 0.85, 0.80)), ball((-0.48, -0.12, 0.72), (0.45, 0.5, 0.48)), ball((0.48, -0.12, 0.72), (0.45, 0.5, 0.48)),
-         ball((0, -0.45, 0.72), (0.46, 0.55, 0.38)), cap((0, -0.6, 0.76), (0, -1.12, 0.66), 0.36, 0.27), ball((0, -0.75, 0.46), (0.30, 0.45, 0.17)), ball((0, -0.42, 1.18), (0.42, 0.35, 0.3))]
-    for s in (-1, 1): b += [ball((s * 0.68, 0.12, 1.62), (0.29, 0.14, 0.29), rot=(0, s * 0.4, 0)), cap((s * 0.12, -0.62, 1.25), (s * 0.44, -0.55, 1.33), 0.12, 0.10)]
+    f1 = hair_mat("bearfur", "#1a100a", "#6e4e34"); f2 = hair_mat("greyfur", "#4a3c32", "#cfc4b4")
+    b = [ball((0, 1.1, -1.0), (2.1, 1.2, 1.5)), ball((-1.35, 1.0, 0.1), (0.95, 0.85, 1.05)), ball((1.35, 1.0, 0.1), (0.95, 0.85, 1.05)), ball((0, 1.45, 0.95), (1.45, 0.9, 1.0)), ball((0, 0.55, 0.1), (1.05, 0.8, 0.9)),
+         ball((0, 0, 0.98), (1.02, 0.85, 0.74)), ball((-0.62, -0.08, 0.66), (0.50, 0.5, 0.50)), ball((0.62, -0.08, 0.66), (0.50, 0.5, 0.50)),
+         ball((0, -0.45, 0.68), (0.54, 0.55, 0.38)), cap((0, -0.6, 0.70), (0, -1.14, 0.58), 0.41, 0.32), ball((0, -0.75, 0.38), (0.36, 0.48, 0.17)), ball((0, -0.42, 1.16), (0.50, 0.35, 0.28))]
+    for s in (-1, 1): b += [ball((s * 0.86, 0.15, 1.50), (0.27, 0.13, 0.27), rot=(0, s * 0.5, 0)), cap((s * 0.12, -0.66, 1.17), (s * 0.52, -0.58, 1.36), 0.14, 0.12)]
     o = join(b, 0.045, 5, skin)
     v = verts(o)
     # Eye sockets pressed in under the brow, hollows in the ears.
     for s in (-1, 1):
-        for c, r, k in (((s * 0.33, -0.78, 1.08), 0.17, 0.14), ((s * 0.70, -0.06, 1.64), 0.20, 0.15)):
+        for c, r, k in (((s * 0.33, -0.78, 1.08), 0.17, 0.14), ((s * 0.88, -0.03, 1.52), 0.18, 0.15)):
             d = np.linalg.norm(v - np.array(c), axis=1); v[:, 1] += k * np.exp(-(d / r) ** 2)
     set_verts(o, v)
     # Where fur is long, short or absent.
@@ -678,18 +662,18 @@ def old_bear():
     ln[(v[:, 1] < -1.28)] = 0
     g = o.vertex_groups.new(name="len")
     for i, q in enumerate(ln): g.add([i], float(q), "REPLACE")
-    gr = o.vertex_groups.new(name="grey"); gw = smooth(0.25, 0.7, snout + 0.55 * np.exp(-(np.abs(v[:, 0]) / 0.5) ** 2) * smooth(1.0, 1.2, v[:, 2]) * smooth(0.2, -0.3, v[:, 1]))
+    gr = o.vertex_groups.new(name="grey"); gw = smooth(0.25, 0.7, snout + 0.5 * np.exp(-(np.linalg.norm(np.abs(v) - np.array((0.36, 0.62, 1.30)), axis=1) / 0.16) ** 2))
     for i, q in enumerate(gw): gr.add([i], float(q), "REPLACE")
     p1 = fur(o, f1, 9000, 0.42, 34, (0, 0.05, -0.08), 0.03, 0.010, 0.35, None, 1, 0.10); p1.vertex_group_length = "len"
     p2 = fur(o, f2, 5000, 0.33, 30, (0, 0.05, -0.06), 0.025, 0.009, 0.35, None, 2, 0.09); p2.vertex_group_length = "len"; p2.vertex_group_density = "grey"
     nose = mat("nose", "#2a2224", "#0a0708", rough=0.25, scale=12, bump=0.4, coat=0.5, dirt=0.4)
-    join([ball((0, -1.40, 0.80), (0.20, 0.12, 0.13)), ball((-0.1, -1.40, 0.75), (0.10, 0.1, 0.09)), ball((0.1, -1.40, 0.75), (0.10, 0.1, 0.09))], 0.02, 2, nose)
+    join([ball((0, -1.42, 0.74), (0.23, 0.13, 0.14)), ball((-0.1, -1.42, 0.69), (0.10, 0.1, 0.09)), ball((0.1, -1.42, 0.69), (0.10, 0.1, 0.09))], 0.02, 2, nose)
     for s in (-1, 1):
-        ball((s * 0.075, -1.505, 0.755), (0.045, 0.03, 0.035), mat("void", "#0a0304", "#050102", rough=1, bump=0), seg=14)
-        ball((s * 0.30, -0.80, 1.085), 0.085, mat("eyeball", "#c8741a", "#5a2a08", rough=0.05, coat=1, bump=0, dirt=0.2, emit="#ff8a18", emitk=0.35), seg=24); ball((s * 0.30, -0.785, 1.125), (0.115, 0.105, 0.075), skin, rot=(0.25, s * 0.35, 0), seg=20)
+        ball((s * 0.085, -1.535, 0.695), (0.045, 0.03, 0.035), mat("void", "#0a0304", "#050102", rough=1, bump=0), seg=14)
+        ball((s * 0.30, -0.80, 1.085), 0.085, mat("eyeball", "#c8741a", "#5a2a08", rough=0.05, coat=1, bump=0, dirt=0.2, emit="#ff8a18", emitk=0.9), seg=24); ball((s * 0.30, -0.785, 1.125), (0.115, 0.105, 0.075), skin, rot=(0.25, s * 0.35, 0), seg=20)
         ball((s * 0.292, -0.875, 1.065), 0.040, mat("pupil", "#050302", rough=0.05, bump=0, coat=1), seg=14)
         ball((s * 0.292 - 0.022, -0.910, 1.085), 0.012, shine("glint", "#ffffff", 6), seg=8)
-    tube(spline([(-0.24, -1.33, 0.55), (-0.1, -1.44, 0.56), (0, -1.46, 0.63), (0.1, -1.44, 0.56), (0.24, -1.33, 0.55)], 20), 0.018, mat("void", "#0a0304", "#050102", rough=1, bump=0), 6)
+    tube(spline([(-0.32, -1.28, 0.40), (-0.12, -1.45, 0.45), (0, -1.48, 0.53), (0.12, -1.45, 0.45), (0.32, -1.28, 0.40)], 20), 0.024, mat("void", "#0a0304", "#050102", rough=1, bump=0), 6)
     # Old scars across one eye; moss and small flowers live on his shoulders.
     sc = mat("scar", "#d89a8a", "#8a4a40", rough=0.5, scale=8, bump=0.2)
     for k, dx in enumerate((0.0, 0.10, 0.2)):
@@ -697,12 +681,12 @@ def old_bear():
     lm = painted("leafage", rough=0.6, emitk=0.0)
     r = np.random.default_rng(3); cl = []
     for s in (-1, 1):
-        for i in range(9): cl.append((s * r.uniform(0.75, 1.75), r.uniform(-0.2, 0.6), 0.42 - abs(i % 3) * 0.10 - 0.2 * r.random(), r.uniform(0.16, 0.34)))
+        for i in range(9): cl.append((s * r.uniform(1.0, 2.0), r.uniform(0.3, 0.9), 1.05 - abs(i % 3) * 0.10 - 0.2 * r.random(), r.uniform(0.16, 0.34)))
     foliage(cl, 2600, 0.05, ["#0c1c06", "#27500f", "#5a8a22", "#a8c84a"], lm, 2, 0.5)
-    light((-4, -5, 6), (0, 0, 0.8), 900, "#fff0c8", 1.8); light((3.5, 3.5, 3.5), (0, 0, 0.8), 1500, "#d0ff90", 1.5); light((-3.5, 3.5, 3), (0, 0, 0.8), 1200, "#e8ffa8", 1.5)
+    light((-5, -4, 6), (0, 0, 0.8), 1000, "#fff0c8", 1.4); light((3.5, 3.5, 4), (0, 0, 0.8), 2600, "#d0ff90", 1.5); light((-3.5, 3.5, 4), (0, 0, 0.8), 2200, "#e8ffa8", 1.5)
     light((2, -6, 0), (0, 0, 0.8), 130, "#8ac070", 2)
     sub = shoot(1.15, ink=0.0)
-    img = backdrop(20, [(0.5, 0.55, 0.42, 0.42)], soft=5, dim=0.72, flip=True)
+    img = backdrop(20, [(0.55, 0.52, 0.5, 0.48), (0.75, 0.3, 0.25, 0.3)], soft=6, dim=0.7, flip=True)
     img = screen(img, glow(0.5, 0.3, 0.48, "#d8ff80", 0.65) + rays(0.55, -0.15, "#f8ffc0", 0.8, 26, 4, 0.6, 2.5, 1.4))
     img = over(img, sub)
     img = screen(img, rays(0.05, -0.2, "#f4ffc0", 0.35, 26, 9, 0.2, 1.4, 1.3))
@@ -756,35 +740,38 @@ def echo_grove():
     finish(img, 50, OUT)
 
 def grove_colossus():
-    camera((0, -11, -0.3), (0, 0, 1.0), 66)
+    camera((0, -11, -0.1), (0, 0, 1.18), 64)
     world(26, 0.7)
     bark = mat("colbark", "#8a6238", "#2c1a0d", rough=0.85, scale=1.6, bump=1.0, edge="#e0b070", weave=0.9, dirt=1.0)
     rock = mat("colrock", "#8a8a78", "#3c4034", rough=0.9, scale=2.0, bump=0.8, edge="#dcdcc0", cracks=0.7, crack_scale=1.0)
     lm = painted("leafage", rough=0.6)
     r = np.random.default_rng(6)
     # A hill of a giant: heavy shoulders, long arms, a small head sunk between them.
-    b = [ball((0, 0, 1.0), (1.05, 0.75, 1.0)), ball((0, 0.05, 1.75), (1.35, 0.8, 0.62)), cap((0, 0, 0.9), (0, 0, -0.1), 0.72, 0.68), ball((0, -0.45, 2.22), (0.48, 0.45, 0.55)), cap((0, -0.65, 2.0), (0, -0.85, 1.52), 0.32, 0.12)]
+    b = [ball((0, 0, 1.0), (1.05, 0.75, 1.0)), ball((0, 0.05, 1.75), (1.35, 0.8, 0.62)), cap((0, 0, 0.9), (0, 0, -0.1), 0.72, 0.68), cap((0, -0.1, 1.9), (0, -0.25, 2.4), 0.34, 0.26)]
     for s in (-1, 1):
         b += [ball((s * 1.35, 0, 1.75), (0.66, 0.62, 0.60)), cap((s * 1.5, 0, 1.6), (s * 1.95, -0.1, 0.55), 0.42, 0.36), cap((s * 1.95, -0.1, 0.55), (s * 1.75, -0.6, -0.7), 0.42, 0.55), ball((s * 1.7, -0.65, -0.85), (0.55, 0.5, 0.5)),
               cap((s * 0.5, 0, -0.1), (s * 0.72, -0.15, -1.1), 0.50, 0.46), cap((s * 0.72, -0.15, -1.1), (s * 0.78, 0, -2.3), 0.46, 0.62)]
         for i in range(4): b.append(cap((s * (1.45 + 0.17 * i), -0.95, -0.95), (s * (1.42 + 0.18 * i), -1.12, -1.35), 0.15, 0.09))
-        b.append(cap((s * 0.08, -0.90, 2.34), (s * 0.44, -0.78, 2.50), 0.10, 0.09))
         # Grown-together trunks wind over the limbs.
         for i in range(4):
             q = r.uniform(-0.2, 0.2, 3)
             b.append(tube(spline([(s * 0.2, -0.75, 0.2 + 0.3 * i), (s * 0.8, -0.80, 1.0 + 0.2 * i), (s * 1.5, -0.5 + q[0], 1.7), (s * 2.1, -0.35, 1.0 - 0.2 * i), (s * (1.9 + q[1]), -0.7, -0.2)], 40), [0.13, 0.15, 0.14, 0.12, 0.07], None, 10))
             b.append(tube(spline([(s * (0.2 + 0.2 * i), -0.6, 0.1), (s * (0.4 + 0.15 * i), -0.62, -0.8), (s * (0.5 + 0.2 * i), -0.62, -2.4)], 30), [0.10, 0.13, 0.16], None, 10))
     join(b, 0.045, 2, bark, disp=0.16, dscale=0.45, disp2=0.05, dscale2=0.1)
+    hb = mat("headbark", "#4a321e", "#170d07", rough=0.85, scale=2.2, bump=1.0, edge="#c8a060", dirt=1.0)
+    head = [ball((0, -0.45, 2.72), (0.42, 0.42, 0.50)), cap((0, -0.65, 2.55), (0, -0.88, 2.0), 0.30, 0.08)] + [cap((s * 0.06, -0.84, 2.80), (s * 0.46, -0.70, 3.00), 0.10, 0.08) for s in (-1, 1)]
+    head += [cap((s * 0.2, -0.75, 2.45), (s * 0.24, -0.85, 2.08), 0.13, 0.05) for s in (-1, 1)]
+    join(head, 0.035, 2, hb, disp=0.10, dscale=0.3)
     # Antler boughs and the crown of trees on his back.
     for s in (-1, 1):
-        for P, w in (([(s * 0.22, -0.3, 2.45), (s * 0.55, -0.3, 2.95), (s * 0.95, -0.25, 3.15), (s * 1.15, -0.25, 3.6)], 0.13), ([(s * 0.55, -0.3, 2.95), (s * 0.5, -0.3, 3.35), (s * 0.7, -0.3, 3.75)], 0.08), ([(s * 0.95, -0.25, 3.15), (s * 1.4, -0.2, 3.2), (s * 1.65, -0.2, 3.45)], 0.07)):
+        for P, w in (([(s * 0.22, -0.4, 3.0), (s * 0.5, -0.3, 3.35), (s * 0.85, -0.25, 3.45), (s * 1.05, -0.25, 3.8)], 0.13), ([(s * 0.5, -0.3, 3.35), (s * 0.45, -0.3, 3.65), (s * 0.6, -0.3, 3.95)], 0.08), ([(s * 0.85, -0.25, 3.45), (s * 1.25, -0.2, 3.45), (s * 1.5, -0.2, 3.65)], 0.07)):
             tube(spline(P, 24), [w, w * 0.8, w * 0.5, 0.012], bark, 10, wob=0.5)
-        for (x, y, z, h) in ((1.5, 0.3, 2.2, 1.0), (1.05, 0.5, 2.2, 1.25)): tube([(s * x, y, z - 0.3), (s * x * 1.03, y, z + h * 0.6)], [0.13, 0.06], bark, 8)
+        for (x, y, z, h) in ((1.7, 0.3, 2.1, 0.7), (1.4, 0.5, 2.1, 0.8)): tube([(s * x, y, z - 0.3), (s * x * 1.03, y, z + h * 0.6)], [0.13, 0.06], bark, 8)
     cl = []
     for s in (-1, 1):
-        cl += [(s * 1.5, 0.3, 2.95, 0.48), (s * 1.8, 0.2, 2.65, 0.40), (s * 1.2, 0.5, 3.15, 0.50), (s * 1.55, -0.15, 2.35, 0.36), (s * 1.95, -0.1, 2.15, 0.34), (s * 1.0, -0.35, 2.28, 0.26), (s * 0.7, 0.4, 2.9, 0.42), (s * 2.2, -0.2, 0.75, 0.24), (s * 1.95, -0.55, 0.15, 0.18), (s * 1.2, -0.25, 3.7, 0.17), (s * 0.7, -0.3, 3.8, 0.17), (s * 1.7, -0.2, 3.5, 0.17)]
+        cl += [(s * 1.7, 0.3, 2.72, 0.46), (s * 2.0, 0.2, 2.45, 0.38), (s * 1.4, 0.5, 2.80, 0.42), (s * 1.75, -0.15, 2.25, 0.34), (s * 2.1, -0.1, 2.05, 0.30), (s * 1.2, -0.3, 2.28, 0.22), (s * 2.2, -0.2, 0.75, 0.24), (s * 1.95, -0.55, 0.15, 0.18), (s * 1.08, -0.25, 3.88, 0.17), (s * 0.6, -0.3, 4.0, 0.17), (s * 1.55, -0.2, 3.72, 0.17)]
     foliage(cl, 1900, 0.075, ["#102808", "#2f6a18", "#86c030", "#f0f890"], lm, 3, 0.8)
-    for s in (-1, 1): ball((s * 0.19, -0.905, 2.24), (0.11, 0.06, 0.06), shine("coleye", "#a8ff3a", 3), rot=(0, s * -0.3, 0), seg=16)
+    for s in (-1, 1): ball((s * 0.19, -0.875, 2.72), (0.12, 0.06, 0.06), shine("coleye", "#a8ff3a", 3), rot=(0, s * -0.3, 0), seg=16)
     # The three he swallowed glow in his chest.
     for i, (x, z, q) in enumerate(((0, 1.25, 0.2), (-0.30, 0.82, 0.14), (0.30, 0.82, 0.14))):
         ball((x, -0.80, z), (q, 0.10, q), shine("heart", "#b8ff48", 2.6), seg=24); tube([((x + q * 1.15 * math.cos(a)), -0.84, z + q * 1.15 * math.sin(a)) for a in np.linspace(0, 2 * pi, 30)], 0.05, bark, 8)
@@ -795,7 +782,7 @@ def grove_colossus():
         fm = painted("leafage", rough=0.6); V = []; F = []; C = []; q = np.random.default_rng(4)
         d0, d1, d2 = (np.array(lin(c)[:3]) for c in ("#0c2410", "#2c5a24", "#9ac04a"))
         for i in range(46):
-            fx = q.uniform(-3.4, 3.4); fy = q.uniform(-2.4, -1.3); h = q.uniform(0.7, 1.25) * (1 + 0.25 * abs(fx) / 3.4); z0 = -2.55
+            fx = q.uniform(-3.4, 3.4); fy = q.uniform(-2.4, -1.3); h = q.uniform(0.7, 1.25) * (1 + 0.25 * abs(fx) / 3.4); z0 = -2.05
             for t in range(9):
                 zt = z0 + h * (0.12 + 0.88 * t / 9); r0 = h * 0.27 * (1 - t / 9.5); n_ = 15; k = len(V); V.append((fx, fy, zt + h * 0.20)); C.append([*d1, 1])
                 for j in range(n_):
@@ -805,8 +792,8 @@ def grove_colossus():
         obj("firs", V, F, fm, False, C)
     fo = new_objects(firs)
     sub = shoot(1.05, hide=fo); near = shoot(0.75, only=fo, ink=0.5)
-    img = backdrop(20, [(0.45, 0.55, 0.45, 0.42)], soft=6, dim=0.72, zoom=1.15, off=(0, -0.06))
-    img = screen(img, glow(0.5, 0.26, 0.46, "#fff0a0", 0.85) + rays(0.5, 0.24, "#fff8c0", 0.6, 26, 4))
+    img = backdrop(20, [(0.45, 0.52, 0.5, 0.48), (0.25, 0.3, 0.25, 0.3)], soft=6, dim=0.72, zoom=1.15, off=(0, -0.06))
+    img = screen(img, glow(0.5, 0.27, 0.52, "#ffe890", 0.9) + glow(0.5, 0.24, 0.24, "#fffbe0", 0.8) + rays(0.5, 0.24, "#fff8c0", 0.8, 26, 4))
     x, y = grid()
     img = over(img, sub)
     img = screen(img, tint(smooth(0.5, 0.9, y) * 0.35 + haze(None, 0.4, 3, 6, mask=smooth(0.45, 0.8, y)), "#cfe890"))
@@ -844,7 +831,7 @@ def last_bell():
         for x, z in p:
             r = np.interp(z, [-1.3, -1.12, -0.85, -0.4, 0.1], [1.43, 1.42, 1.2, 0.98, 0.84]) + 0.012
             q.append((x, -math.sqrt(r * r - x * x), z))
-        tube(q, [0.05, 0.035, 0.045, 0.03, 0.03, 0.004], shine("crack", "#ffdf7a", 5), 6)
+        tube(q, [0.05, 0.035, 0.045, 0.03, 0.03, 0.004], shine("crack", "#ffc030", 1.6), 6)
     group(new_objects(bell), (0, 0, 0.35), (0, -0.2, 0), 1.06)
     bm = box((0, 0, 2.72), (6.5, 0.45, 0.42), wood, bevel=0.06)
     # The broken arch around it.
@@ -995,10 +982,10 @@ def fate_keeper():
     light((0, -2.4, 1.6), (0, 0, 1.7), 26, "#fff0d0", 0.3, "POINT")
     # One hand holds the scales out in front.
     glove = mat("keeperglove", "#d8a850", "#7a4a18", rough=0.4, metal=0.8, scale=6, bump=0.2, edge="#fff0b0")
-    sleeve(cl, gold(), (0.75, 0, 0.95), (1.05, -0.6, 0.15), (0.42, -1.15, 0.36), flare=0.33, droop=0.65, seed=2)
-    sleeve(cl, gold(), (-0.75, 0, 0.95), (-1.05, -0.6, 0.15), (-0.42, -1.15, 0.36), flare=0.33, droop=0.65, seed=5)
-    for s in (-1, 1):
-        h = hand(glove, curl=0.62, scale=0.85, thumb=-s); h.location = (s * 0.15, -1.42, 0.42); h.rotation_euler = (0.3, -s * 1.2, 0)
+    sleeve(cl, gold(), (0.75, 0, 0.95), (1.05, -0.6, 0.20), (0.30, -1.15, 0.50), flare=0.33, droop=0.65, seed=2)
+    sleeve(cl, gold(), (-0.75, 0, 0.95), (-1.05, -0.6, 0.0), (-0.30, -1.15, 0.18), flare=0.33, droop=0.65, seed=5)
+    for k, z in ((-1, 0.18), (1, 0.50)):         # two plain fists, one above the other, round the stem
+        join([ball((k * 0.10, -1.40, z), (0.20, 0.16, 0.17), seg=20)] + [cap((-0.13, -1.70 + 0.02 * abs(i - 1.5), z - 0.115 + 0.077 * i), (0.13, -1.70 + 0.02 * abs(i - 1.5), z - 0.115 + 0.077 * i), 0.046, 0.046) for i in range(4)] + [cap((k * 0.16, -1.42, z), (k * 0.15, -1.66, z), 0.14, 0.12)], 0.016, 1, glove)
     def scales():
         tube([(0, 0, -0.75), (0, 0, 0.62)], [0.05, 0.04], gold(), 12); ball((0, 0, 0.45), 0.09, gold(), seg=20)
         ball((0, 0, -0.78), 0.09, gold(), seg=20)
