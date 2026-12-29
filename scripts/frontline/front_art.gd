@@ -133,7 +133,7 @@ static func wrap(font: Font, s: String, width: float, size: int) -> Array[String
 static func keyword_icon(kw: String) -> String:
 	return {"STRIKE": "sword", "SHIELD": "shield", "RALLY": "up", "SPY": "eye", "KEEP": "lock", "WEATHER": "weather",
 		"SWARM": "paw", "GROWS": "up", "SCORCH": "flame", "REVIVE": "ankh", "BOOST": "up", "CLEAR": "moon",
-		"STEAL": "hand", "EXPLODE": "bomb", "TURRET": "target"}.get(kw, "spell")
+		"STEAL": "hand", "DRAIN": "hand", "DRAW": "cards", "EXPLODE": "bomb", "TURRET": "target"}.get(kw, "spell")
 
 ## Front row: crossed blades. Back row: a bow. Any row: both ways.
 static func row_icon(ci: CanvasItem, c: Vector2, r: float, row: int, col: Color) -> void:
@@ -248,7 +248,7 @@ static func draw_round_rect(ci: CanvasItem, rect: Rect2, col: Color, radius: flo
 	ci.draw_style_box(sb, rect)
 
 static func keyword_color(kw: String) -> Color:
-	if kw in ["STRIKE", "SCORCH", "EXPLODE", "TURRET"]:
+	if kw in ["STRIKE", "SCORCH", "EXPLODE", "TURRET", "DRAIN"]:
 		return DMG_COL
 	if kw in ["SHIELD", "CLEAR"]:
 		return ENERGY

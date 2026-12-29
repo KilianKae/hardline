@@ -20,6 +20,8 @@ func _initialize() -> void:
 	_test_mechanics()
 	_test_aiming_and_weather()
 	_test_forecast_matches_play()
+	_test_effects()
+	_test_identities()
 	_test_duels()
 	_test_draft()
 	_test_upgrades()
@@ -118,7 +120,7 @@ func _test_mechanics() -> void:
 	sim2.submit_action(1, -1, 0, -1, -1)
 	_check(sim2.round_over, "Round 1 should end when both pass")
 	sim2.start_round()
-	_check(sim2.seat_power(0) == 4, "Stone Keep Carryover should persist (got %d)" % sim2.seat_power(0))
+	_check(sim2.seat_power(0) == int(FrontCards.get_card(FrontCards.C_BUNKER_WALL).power), "Stone Keep Carryover should persist (got %d)" % sim2.seat_power(0))
 	_check(sim2.seat_power(1) == 0, "Non-carryover unit should clear")
 	_check(sim2.check_invariants() == "", "Invariant failed after carryover: %s" % sim2.check_invariants())
 
@@ -142,11 +144,12 @@ func _test_aiming_and_weather() -> void:
 	_check(sim.play_options(0, FrontCards.C_TELEPORTER, 1).size() == 2, "Frostbolt should offer both enemy units")
 	_check(sim.play_options(0, FrontCards.C_HOLO_DECOY, 1).size() == 1, "Ice Decoy has nothing to choose")
 	var weak: FrontSim.Unit = sim.seats[1].rows[0][0]
+	var relic: int = FrontCards.get_card(FrontCards.C_AEGIS_CORE).power
 	sim.submit_action(0, 0, 0, 1, weak.uid)
-	_check(sim.seats[1].rows[0].is_empty() and sim.row_power(1, 1) == 5, "Frostbolt should hit the unit picked")
+	_check(sim.seats[1].rows[0].is_empty() and sim.row_power(1, 1) == relic, "Frostbolt should hit the unit picked")
 	sim.submit_action(1, -1, 0, -1, -1)
 	sim.submit_action(0, 0, 1, 1, -1)
-	_check(int(sim.seats[1].hexes[1]) == FrontCards.Hex.EMP and sim.row_power(1, 1) == 3, "Blizzard should chill the row picked")
+	_check(int(sim.seats[1].hexes[1]) == FrontCards.Hex.EMP and sim.row_power(1, 1) == relic - 2, "Blizzard should chill the row picked")
 	# Eclipse ends what hurts me and helps rivals, and keeps my Blizzard on them.
 	var ec := _deal(FrontCards.Faction.OPTICS, FrontCards.Faction.BASTION, [FrontCards.C_BLACKOUT], [])
 	ec.seats[0].hexes = [FrontCards.Hex.NAPALM, FrontCards.Hex.HASTE]
@@ -154,6 +157,93 @@ func _test_aiming_and_weather() -> void:
 	ec.submit_action(0, 0, 0, 1, -1)
 	_check(ec.seats[0].hexes == [FrontCards.Hex.NONE, FrontCards.Hex.HASTE], "Eclipse should clear only bad Weather on me")
 	_check(ec.seats[1].hexes == [FrontCards.Hex.EMP, FrontCards.Hex.NONE], "Eclipse should clear only good Weather on rivals")
+
+## The effects that tie a card to the state of the board, and the limits on growth.
+func _test_effects() -> void:
+	# Frost Mage gains exactly what it takes: 2 from a unit, nothing through a Shield.
+	var a := _deal(1, 3, [FrontCards.C_LASER_SNIPER, FrontCards.C_LASER_SNIPER], [FrontCards.C_BUNKER_WALL, FrontCards.C_RIOT_GUARD])
+	var mage: int = FrontCards.get_card(FrontCards.C_LASER_SNIPER).power
+	a.submit_action(0, 0, 1, 1, -1)
+	_check(a.seat_power(0) == mage, "Frost Mage gained Power from an empty board")
+	a.submit_action(1, 0, 0, 0, -1)
+	a.submit_action(0, 0, 1, 1, -1)
+	_check(a.seat_power(0) == mage * 2 + 2 and a.seat_power(1) == FrontCards.get_card(FrontCards.C_BUNKER_WALL).power - 2, "Frost Mage should drain 2")
+	var b := _deal(1, 3, [FrontCards.C_FRAG, FrontCards.C_LASER_SNIPER], [FrontCards.C_RIOT_GUARD])
+	b.turn_seat = 1
+	b.submit_action(1, 0, 0, 0, -1)
+	b.submit_action(0, 0, 1, 1, -1)
+	_check(b.seat_power(0) == mage, "Frost Mage drained through a Shield")
+	# Pyromancer draws only on a kill.
+	for kill: bool in [true, false]:
+		var p := _deal(0, 2, [FrontCards.C_DEMOLITIONIST, FrontCards.C_FRAG], [FrontCards.C_JUMP_SQUAD])
+		p.turn_seat = 1
+		p.submit_action(1, 0, 0, 0, -1)
+		var victim: FrontSim.Unit = p.seats[1].rows[0][0]
+		victim.power = 3 if kill else 4
+		p.submit_action(0, 0, 1, 1, victim.uid)
+		_check(p.seats[0].hand_insts.size() == (2 if kill else 1), "Pyromancer drew wrongly (kill %s)" % kill)
+	# Leaves: Acorn Cache needs two in Front, Pack Alpha hits once per Front unit up to 4.
+	for n in range(6):
+		var l := _deal(2, 3, [FrontCards.C_SUPPLY_CRATE, FrontCards.C_SQUAD_CAPTAIN, FrontCards.C_FIELD_MEDIC], [])
+		for _i in range(n):
+			l._spawn_unit(l.seats[0], 0, FrontSim.CardInst.new(0, FrontCards.C_TROOPER_TOKEN, 0, true), 3, false, false, [])
+		var foe := l._spawn_unit(l.seats[1], 0, FrontSim.CardInst.new(0, FrontCards.C_TROOPER_TOKEN, 1, true), 9, false, false, [])
+		var held := l.seats[0].hand_insts.size()
+		l.try_play(0, 0, 1, 1, -1)
+		_check(l.seats[0].hand_insts.size() == held - (0 if n >= 2 else 1), "Acorn Cache with %d in Front" % n)
+		l.try_play(0, 0, 0, 1, foe.uid)
+		_check(foe.power == 9 - mini(4, n + 1), "Pack Alpha with %d others in Front" % n)
+	# What grows each turn is limited, however wide the board.
+	var g := _deal(2, 3, [], [])
+	for i in range(6):
+		g._spawn_unit(g.seats[0], 0, FrontSim.CardInst.new(0, FrontCards.C_TROOPER_TOKEN, 0, true), 3, false, false, [])
+	g._spawn_unit(g.seats[0], 1, FrontSim.CardInst.new(0, FrontCards.C_HILL_COMMANDER, 0, true), 5, false, false, [])
+	var was := g.seat_power(0)
+	g._end_of_turn_triggers(g.seats[0], [])
+	_check(g.seat_power(0) == was + FrontSim.DRUID_ALLIES, "Archdruid should lift two allies")
+	var ent := _deal(2, 3, [], [])
+	ent._spawn_unit(ent.seats[0], 0, FrontSim.CardInst.new(0, FrontCards.C_BURST_TROOPER, 0, true), 5, false, false, [])
+	for _i in range(9):
+		ent._end_of_turn_triggers(ent.seats[0], [])
+	_check(ent.seat_power(0) == 5 + FrontSim.ENT_GROWTH, "Briar Ent should stop at %d" % (5 + FrontSim.ENT_GROWTH))
+	# Royal Guard sweeps the Front only; a revived Armorer brings no Shield it never had.
+	var k := _deal(3, 2, [FrontCards.C_HEAVY_GUNNER, FrontCards.C_REPAIR_BAY], [])
+	for row: int in [0, 0, 1]:
+		k._spawn_unit(k.seats[1], row, FrontSim.CardInst.new(0, FrontCards.C_TROOPER_TOKEN, 1, true), 3, false, false, [])
+	k.try_play(0, 0, 0, 1, -1)
+	_check(k.row_power(1, 0) == 2 and k.row_power(1, 1) == 3, "Royal Guard should deal 2 to each Front enemy")
+	# Royal Scorch takes one enemy, never an own unit, however strong.
+	var z := _deal(3, 2, [FrontCards.C_BOUNTY], [])
+	z._spawn_unit(z.seats[0], 0, FrontSim.CardInst.new(0, FrontCards.C_TROOPER_TOKEN, 0, true), 9, false, false, [])
+	for power: int in [6, 6, 3]:
+		z._spawn_unit(z.seats[1], 0, FrontSim.CardInst.new(0, FrontCards.C_TROOPER_TOKEN, 1, true), power, false, false, [])
+	z.try_play(0, 0, 0, 1, -1)
+	_check(z.seat_power(0) == 9 and z.seat_power(1) == 9, "Royal Scorch should destroy one 6-Power enemy only")
+	k.seats[0].discard_insts.append(FrontSim.CardInst.new(0, FrontCards.C_ARMOR_TECH, 0))
+	k.try_play(0, 0, 0, 1, -1)
+	_check(not (k.seats[0].rows[0][-1] as FrontSim.Unit).shield, "Armorer was revived with a Shield")
+
+## No faction may be a one-trick deck: each has the basic tools, in its own amount.
+func _test_identities() -> void:
+	for f in range(4):
+		var has := {}
+		for id in FrontCards.all_ids():
+			var d := FrontCards.get_card(id)
+			if int(d.faction) != f:
+				continue
+			if int(d.kind) == FrontCards.Kind.HEX:
+				has.weather = true
+			if id == FrontCards.C_HOLO_DECOY:
+				has.cards = true
+			for o: Dictionary in d.ops:
+				if int(o.op) in [FrontCards.Op.STRIKE, FrontCards.Op.STRIKE_ROW, FrontCards.Op.STRIKE_SPLASH, FrontCards.Op.BOUNTY]:
+					has.removal = true
+				if int(o.op) in [FrontCards.Op.RALLY, FrontCards.Op.BUFF_ALLY, FrontCards.Op.BUFF_SHIELD_ALLY, FrontCards.Op.DOUBLE_ALLY] or o.has("drain"):
+					has.power = true
+				if int(o.op) == FrontCards.Op.DRAW or o.has("on_kill_draw"):
+					has.cards = true
+		for tool: String in ["removal", "power", "cards", "weather"]:
+			_check(has.has(tool), "%s has no %s" % [FrontCards.FACTION_NAMES[f], tool])
 
 ## One foe a round: everybody has one, never the same twice from four seats up, and
 ## nothing in one duel touches another.
@@ -251,9 +341,9 @@ func _test_upgrades() -> void:
 	sim.start_round()
 	sim.turn_seat = 1
 	sim.submit_action(1, 0, 0, 0, -1)
-	_check(sim.seat_power(1) == 7, "Briar Ent+ should be 6 and grow to 7, is %d" % sim.seat_power(1))
+	_check(sim.seat_power(1) == 8, "Briar Ent+ should be 7 and grow to 8, is %d" % sim.seat_power(1))
 	sim.submit_action(0, 0, 1, 1, -1)
-	_check(sim.seat_power(0) == 8 and sim.seat_power(1) == 6, "Flame Tower+ should hit for 1")
+	_check(sim.seat_power(0) == 8 and sim.seat_power(1) == 7, "Flame Tower+ should hit for 1")
 
 ## Chance picks who leads round 1; after that the last round's winner does.
 func _test_lead() -> void:
@@ -491,12 +581,14 @@ func _test_balance_and_ladder() -> void:
 	for f in range(4):
 		var wr := 100.0 * float(wins[f]) / float(maxi(1, games[f]))
 		line += "  %s=%.1f%%" % [FrontCards.FACTION_NAMES[f], wr]
+		# 300 matches each: wide enough for luck. tools/frontline_balance.py measures closely.
+		_check(wr >= 40.0 and wr <= 60.0, "%s wins %.1f%% of its matches" % [FrontCards.FACTION_NAMES[f], wr])
 	print(line)
 
-	# 2. Bot skill ladder: Hard vs Normal, Normal vs Easy (120 matches each, mirrored decks).
+	# 2. Bot skill ladder: Hard vs Normal, Normal vs Easy (480 matches each, mirrored decks).
 	for pair in [[2, 1, "Hard vs Normal"], [1, 0, "Normal vs Easy"], [2, 0, "Hard vs Easy"]]:
 		var hi_w := 0
-		var total_m := 120
+		var total_m := 480
 		for m in range(total_m):
 			seed_n += 1
 			var fa := m % 4

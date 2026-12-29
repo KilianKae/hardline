@@ -1,13 +1,18 @@
 class_name FrontCards
 extends RefCounted
 ## Pure Gwent-style fantasy card definitions for Frontline (NO Mana — play any
-## 1 card per turn, or Pass!). 4 balanced decks (Suns, Tides, Leaves, Stars),
-## 16 cards per deck (7 Core x2 + 2 unique Aces).
+## 1 card per turn, or Pass!). 4 decks (Suns, Tides, Leaves, Stars) of 16 cards
+## (7 Core x2 + 2 unique Aces). 1 card is worth about 6-7 net Power, an Ace 9-10.
 ##
-## Power budget baseline (1 card ≈ 6-7 net Power value; Aces ≈ 9-10 value):
-##   All card descriptions use plain English with 6 intuitive abilities:
-##   STRIKE (deal dmg) · SHIELD (blocks 1st hit) · RALLY (boost row) ·
-##   SPY (plays on enemy side, draw 2) · KEEP (stays next round) · WEATHER.
+## Every faction can hit, raise Power, set Weather and find cards; what differs is how
+## well, and at what price. Keep a new card inside this table:
+##            best at                  can also                      weak at
+##   SUNS     direct damage            boost one ally, draw on kills protecting units
+##   TIDES    cards, chilling, theft   strike, shield, drain         raw Power
+##   LEAVES   many bodies, growth      hunt with a full Front, draw  protection, row damage
+##   STARS    shields, lasting units   smite, revive, one draw       cheap removal
+## No effect may grow without a limit: a turn's gain is a fixed number, not one per ally.
+## Measure every change with tools/frontline_balance.py.
 
 enum Faction { ORDNANCE, OPTICS, VANGUARD, BASTION }
 enum Kind { UNIT, SPELL, HEX }
@@ -31,6 +36,7 @@ enum Op {
 	SUMMON_TOKEN,
 	RALLY,
 	BUFF_SHIELD_ALLY,
+	BUFF_ALLY,
 	BOUNTY,
 	REVIVE,
 	SHIELD_ROW,
@@ -38,10 +44,10 @@ enum Op {
 
 const FACTION_NAMES := ["SUNS", "TIDES", "LEAVES", "STARS"]
 const FACTION_SUBS := [
-	"Fire, Knights & Direct Damage",
-	"Frost, Spies & Board Control",
-	"Beasts, Swarm & Row Buffs",
-	"Paladins, Shields & Carryover",
+	"Strikes first, boosts a champion",
+	"Draws, chills and steals",
+	"Swarms, grows and hunts in packs",
+	"Shields, lasts and judges",
 ]
 const FACTION_COLORS := [
 	Color("#e2512b"),  # Suns
@@ -67,8 +73,8 @@ const HEX_DESCS := [
 	"",
 	"Deals 1 dmg to strongest unit here each turn",
 	"Chills all units here (-2 Power, min 1)",
-	"Every unit played here gets +1 Power",
-	"Shielded units here get +1 Power",
+	"Units here got +1, and so does every unit played here",
+	"Shielded units here get +2 Power",
 ]
 const HEX_COLORS := [
 	Color.TRANSPARENT,
@@ -81,14 +87,16 @@ const HEX_COLORS := [
 const KEYWORD_HELP := {
 	"STRIKE": "Damages an enemy unit. You pick the target.",
 	"SHIELD": "Blocks the first hit or destroy effect.",
-	"RALLY": "Boosts the Power of your allies in Front.",
+	"RALLY": "Boosts several allies in Front.",
 	"SPY": "Plays onto the enemy board so you draw 2 cards!",
 	"KEEP": "Stays on the board into the next round.",
 	"WEATHER": "Enchants a row for the rest of this round.",
-	"SWARM": "Summons extra allies or grows with Front allies.",
-	"GROWS": "Gains +1 Power at the end of every turn.",
-	"SCORCH": "Destroys the strongest unshielded unit on the table, even yours!",
+	"SWARM": "Better with more allies in Front.",
+	"GROWS": "Gains +1 Power at the end of your turns.",
+	"SCORCH": "Destroys the strongest enemy without a Shield.",
 	"REVIVE": "Brings back your strongest unit from discard.",
+	"DRAIN": "Damages an enemy and gains what it took.",
+	"DRAW": "Puts more cards in your hand.",
 	"BOOST": "Increases a friendly unit's Power.",
 	"CLEAR": "Ends Blizzard and Wildfire on you, and Bloom and Sanctuary on rivals.",
 	"STEAL": "Takes control of an enemy unit (5 Power or less).",
@@ -144,12 +152,12 @@ const UP := 100
 const UP_POWER := 2
 ## What else changes on upgraded cards that leave no unit: [op field, value, new text].
 const UP_SPELLS := {
-	C_FRAG: ["dmg", 4, "Deal 4 to up to 3 enemies in one row."],
-	C_OVERCHARGE: ["cap", 12, "Double an ally's Power (max +12)."],
+	C_FRAG: ["dmg", 6, "Deal 6 to the 2 strongest enemies in a row."],
+	C_OVERCHARGE: ["cap", 12, "Double an ally's Power (max +12) and Shield it."],
 	C_TELEPORTER: ["dmg", 6, "Deal 6 to an enemy."],
-	C_BLACKOUT: ["dmg", 3, "Clear Weather against you. Deal 3 to 3 in a row."],
+	C_BLACKOUT: ["dmg", 4, "Clear Weather against you. Deal 4 to 3 in a row."],
 	C_DROP_POD: ["power", 4, "Summons three 4-Power Sprouts!"],
-	C_FORTIFY: ["count", 4, "Shield 4 allies in a row (+1 while Shielded)."],
+	C_FORTIFY: ["count", 5, "Shield 5 allies in a row. Shielded units there get +2."],
 }
 
 static var _defs: Dictionary = {}
@@ -176,13 +184,13 @@ static func _ensure() -> void:
 				{"op": Op.DEPLOY, "row": Row.FRONT},
 			]),
 		_c(C_SHOTGUNNER, Faction.ORDNANCE, "Sun Knight", 0, Kind.UNIT, Row.FRONT, 6,
-			Tgt.RIVAL_FRONT, false, ["STRIKE"], "Deals 2 to enemy Front.", "sword", [
+			Tgt.ALLY_UNIT, false, ["BOOST"], "Give another ally +2.", "sword", [
 				{"op": Op.DEPLOY, "row": Row.FRONT},
-				{"op": Op.STRIKE, "dmg": 2, "scope": "front"},
+				{"op": Op.BUFF_ALLY, "amount": 2},
 			]),
 		_c(C_FRAG, Faction.ORDNANCE, "Fireball", 0, Kind.SPELL, Row.ANY, 0,
-			Tgt.RIVAL_ROW, false, ["STRIKE"], "Deal 3 to up to 3 enemies in one row.", "flame", [
-				{"op": Op.STRIKE_ROW, "dmg": 3, "count": 3},
+			Tgt.RIVAL_ROW, false, ["STRIKE"], "Deal 4 to the 2 strongest enemies in a row.", "flame", [
+				{"op": Op.STRIKE_ROW, "dmg": 4, "count": 2},
 			]),
 		_c(C_FLAK_TURRET, Faction.ORDNANCE, "Flame Tower", 0, Kind.UNIT, Row.BACK, 6,
 			Tgt.NONE, false, ["TURRET"], "Every turn: deal 1 to a random enemy.", "tower", [
@@ -192,10 +200,10 @@ static func _ensure() -> void:
 			Tgt.RIVAL_ROW, false, ["WEATHER"], "Burn a row: -1 to its strongest each turn.", "wildfire", [
 				{"op": Op.SET_HEX, "hex": Hex.NAPALM, "own": false},
 			]),
-		_c(C_DEMOLITIONIST, Faction.ORDNANCE, "Pyromancer", 0, Kind.UNIT, Row.BACK, 6,
-			Tgt.RIVAL_UNIT, false, ["STRIKE"], "Deal 3 to an enemy. If it dies, +2.", "mage", [
+		_c(C_DEMOLITIONIST, Faction.ORDNANCE, "Pyromancer", 0, Kind.UNIT, Row.BACK, 5,
+			Tgt.RIVAL_UNIT, false, ["STRIKE", "DRAW"], "Deal 3 to an enemy. If it dies, draw 1.", "mage", [
 				{"op": Op.DEPLOY, "row": Row.BACK},
-				{"op": Op.STRIKE, "dmg": 3, "scope": "any", "on_kill_buff_self": 2},
+				{"op": Op.STRIKE, "dmg": 3, "scope": "any", "on_kill_draw": 1},
 			]),
 		_c(C_ROCKET_TROOPER, Faction.ORDNANCE, "Sun Dragon", 0, Kind.UNIT, Row.BACK, 7,
 			Tgt.RIVAL_UNIT, true, ["STRIKE"], "Deal 3 to an enemy and 1 to its row.", "dragon", [
@@ -203,8 +211,8 @@ static func _ensure() -> void:
 				{"op": Op.STRIKE_SPLASH, "dmg": 3, "splash": 1},
 			]),
 		_c(C_OVERCHARGE, Faction.ORDNANCE, "Solar Fury", 0, Kind.SPELL, Row.ANY, 0,
-			Tgt.ALLY_UNIT, true, ["BOOST"], "Double an ally's Power (max +7).", "bolt", [
-				{"op": Op.DOUBLE_ALLY, "cap": 7},
+			Tgt.ALLY_UNIT, true, ["BOOST", "SHIELD"], "Double an ally's Power (max +7) and Shield it.", "bolt", [
+				{"op": Op.DOUBLE_ALLY, "cap": 7, "shield": true},
 			]),
 
 		# --- TIDES (Frost, Spies & Board Control) ---
@@ -217,10 +225,10 @@ static func _ensure() -> void:
 			Tgt.NONE, false, ["SHIELD"], "Blocks 1st hit & cancels 1 enemy spell.", "ward", [
 				{"op": Op.DEPLOY, "row": Row.BACK, "shield": true, "ward": true},
 			]),
-		_c(C_LASER_SNIPER, Faction.OPTICS, "Frost Mage", 0, Kind.UNIT, Row.BACK, 3,
-			Tgt.RIVAL_UNIT, false, ["STRIKE"], "Deal 3 to an enemy.", "frost", [
+		_c(C_LASER_SNIPER, Faction.OPTICS, "Frost Mage", 0, Kind.UNIT, Row.BACK, 4,
+			Tgt.RIVAL_UNIT, false, ["DRAIN"], "Drain 2: an enemy loses it, this gains it.", "frost", [
 				{"op": Op.DEPLOY, "row": Row.BACK},
-				{"op": Op.STRIKE, "dmg": 3, "scope": "any"},
+				{"op": Op.STRIKE, "dmg": 2, "scope": "any", "drain": true},
 			]),
 		_c(C_TELEPORTER, Faction.OPTICS, "Frostbolt", 0, Kind.SPELL, Row.ANY, 0,
 			Tgt.RIVAL_UNIT, false, ["STRIKE"], "Deal 4 to an enemy.", "wave", [
@@ -240,9 +248,9 @@ static func _ensure() -> void:
 				{"op": Op.MARK},
 			]),
 		_c(C_BLACKOUT, Faction.OPTICS, "Eclipse", 0, Kind.SPELL, Row.ANY, 0,
-			Tgt.RIVAL_ROW, true, ["CLEAR"], "Clear Weather against you. Deal 2 to 3 in a row.", "moon", [
+			Tgt.RIVAL_ROW, true, ["CLEAR"], "Clear Weather against you. Deal 3 to 3 in a row.", "moon", [
 				{"op": Op.BLACKOUT},
-				{"op": Op.STRIKE_ROW, "dmg": 2, "count": 3},
+				{"op": Op.STRIKE_ROW, "dmg": 3, "count": 3},
 			]),
 		_c(C_GHOST_OP, Faction.OPTICS, "Phantom", 0, Kind.UNIT, Row.BACK, 4,
 			Tgt.RIVAL_SEAT, true, ["STEAL"], "Plays on enemy (4): steal a ≤5 enemy!", "raven", [
@@ -251,7 +259,7 @@ static func _ensure() -> void:
 			]),
 
 		# --- LEAVES (Beasts, Swarm & Row Buffs) ---
-		_c(C_SMG_RUNNER, Faction.VANGUARD, "Wolf Pup", 0, Kind.UNIT, Row.FRONT, 5,
+		_c(C_SMG_RUNNER, Faction.VANGUARD, "Wolf Pup", 0, Kind.UNIT, Row.FRONT, 4,
 			Tgt.NONE, false, ["SWARM"], "+2 Power if you have a Front ally.", "wolf", [
 				{"op": Op.DEPLOY, "row": Row.FRONT, "if_front_ally_buff": 2},
 			]),
@@ -260,76 +268,79 @@ static func _ensure() -> void:
 				{"op": Op.DEPLOY, "row": Row.FRONT},
 				{"op": Op.SUMMON_TOKEN, "row": Row.FRONT, "count": 1, "power": 3},
 			]),
-		_c(C_FIELD_MEDIC, Faction.VANGUARD, "Grove Healer", 0, Kind.UNIT, Row.BACK, 5,
-			Tgt.NONE, false, ["RALLY"], "+1 Power to all allies in Front.", "leaf", [
+		_c(C_FIELD_MEDIC, Faction.VANGUARD, "Grove Healer", 0, Kind.UNIT, Row.BACK, 6,
+			Tgt.NONE, false, ["RALLY"], "+1 Power to 3 allies in Front.", "leaf", [
 				{"op": Op.DEPLOY, "row": Row.BACK},
-				{"op": Op.RALLY, "row": Row.FRONT, "amount": 1, "exclude_self": false},
+				{"op": Op.RALLY, "row": Row.FRONT, "amount": 1, "count": 3},
 			]),
 		_c(C_SUPPLY_CRATE, Faction.VANGUARD, "Acorn Cache", 0, Kind.UNIT, Row.BACK, 4,
-			Tgt.NONE, false, ["BOOST"], "At round end: +2 to 2 random allies.", "acorn", [
+			Tgt.NONE, false, ["DRAW"], "Draw 1 if you have 2 Front allies.", "acorn", [
 				{"op": Op.DEPLOY, "row": Row.BACK},
+				{"op": Op.DRAW, "count": 1, "min_front": 2},
 			]),
-		_c(C_BURST_TROOPER, Faction.VANGUARD, "Briar Ent", 0, Kind.UNIT, Row.FRONT, 4,
-			Tgt.NONE, false, ["GROWS"], "Gains +1 Power every turn.", "tree", [
+		_c(C_BURST_TROOPER, Faction.VANGUARD, "Briar Ent", 0, Kind.UNIT, Row.FRONT, 5,
+			Tgt.NONE, false, ["GROWS"], "+1 Power every turn until it has 8.", "tree", [
 				{"op": Op.DEPLOY, "row": Row.FRONT},
 			]),
 		_c(C_HASTE_PAD, Faction.VANGUARD, "Wild Bloom", 0, Kind.HEX, Row.ANY, 0,
-			Tgt.OWN_ROW, false, ["WEATHER"], "One of your rows: +1 to each unit played.", "leaf", [
+			Tgt.OWN_ROW, false, ["WEATHER"], "Your row: +1 to units there and units played there.", "leaf", [
 				{"op": Op.SET_HEX, "hex": Hex.HASTE, "own": true},
+				{"op": Op.RALLY, "row": Row.ANY, "amount": 1},
 			]),
 		_c(C_SQUAD_CAPTAIN, Faction.VANGUARD, "Pack Alpha", 0, Kind.UNIT, Row.FRONT, 5,
-			Tgt.NONE, false, ["RALLY"], "+1 Power to all other Front allies.", "crown", [
+			Tgt.RIVAL_UNIT, false, ["STRIKE", "SWARM"], "Deal 1 to an enemy per unit in your Front (max 4).", "crown", [
 				{"op": Op.DEPLOY, "row": Row.FRONT},
-				{"op": Op.RALLY, "row": Row.FRONT, "amount": 1, "exclude_self": true},
+				{"op": Op.STRIKE, "dmg": 4, "scope": "any", "per_front": true},
 			]),
 		_c(C_DROP_POD, Faction.VANGUARD, "Stampede", 0, Kind.SPELL, Row.FRONT, 0,
 			Tgt.NONE, true, ["SWARM"], "Summons three 3-Power Sprouts!", "wolf", [
 				{"op": Op.SUMMON_TOKEN, "row": Row.FRONT, "count": 3, "power": 3},
 			]),
 		_c(C_HILL_COMMANDER, Faction.VANGUARD, "Archdruid", 0, Kind.UNIT, Row.BACK, 5,
-			Tgt.NONE, true, ["RALLY"], "Every turn: +1 to all Front allies.", "tree", [
+			Tgt.NONE, true, ["RALLY"], "Every turn: +1 to your 2 weakest Front allies.", "tree", [
 				{"op": Op.DEPLOY, "row": Row.BACK},
 			]),
 
 		# --- STARS (Paladins, Shields & Carryover) ---
-		_c(C_RIOT_GUARD, Faction.BASTION, "Shieldbearer", 0, Kind.UNIT, Row.FRONT, 5,
+		_c(C_RIOT_GUARD, Faction.BASTION, "Shieldbearer", 0, Kind.UNIT, Row.FRONT, 4,
 			Tgt.NONE, false, ["SHIELD"], "Blocks the first hit.", "shield", [
 				{"op": Op.DEPLOY, "row": Row.FRONT, "shield": true},
 			]),
-		_c(C_BUNKER_WALL, Faction.BASTION, "Stone Keep", 0, Kind.UNIT, Row.FRONT, 4,
+		_c(C_BUNKER_WALL, Faction.BASTION, "Stone Keep", 0, Kind.UNIT, Row.FRONT, 3,
 			Tgt.NONE, false, ["KEEP"], "Stays on board for the next round!", "tower", [
 				{"op": Op.DEPLOY, "row": Row.FRONT, "carryover": true},
 			]),
 		_c(C_ARMOR_TECH, Faction.BASTION, "Armorer", 0, Kind.UNIT, Row.BACK, 4,
-			Tgt.ALLY_UNIT, false, ["SHIELD"], "Give an ally Shield and +1.", "shield", [
+			Tgt.ALLY_UNIT, false, ["SHIELD"], "Give an ally Shield and +2.", "shield", [
 				{"op": Op.DEPLOY, "row": Row.BACK},
-				{"op": Op.BUFF_SHIELD_ALLY, "amount": 1},
+				{"op": Op.BUFF_SHIELD_ALLY, "amount": 2},
 			]),
 		_c(C_BOUNTY, Faction.BASTION, "Royal Scorch", 0, Kind.SPELL, Row.ANY, 0,
-			Tgt.NONE, false, ["SCORCH"], "Destroys strongest unshielded unit!", "crown", [
+			Tgt.NONE, false, ["SCORCH"], "Destroys the strongest unshielded enemy!", "crown", [
 				{"op": Op.BOUNTY},
 			]),
 		_c(C_REPAIR_BAY, Faction.BASTION, "Resurrect", 0, Kind.SPELL, Row.FRONT, 0,
-			Tgt.NONE, false, ["REVIVE"], "Revives strongest discarded unit.", "star", [
-				{"op": Op.REVIVE, "row": Row.FRONT},
+			Tgt.NONE, false, ["REVIVE"], "Revives your strongest discarded unit with +3.", "star", [
+				{"op": Op.REVIVE, "row": Row.FRONT, "amount": 3},
 			]),
 		_c(C_HEAVY_GUNNER, Faction.BASTION, "Royal Guard", 0, Kind.UNIT, Row.FRONT, 6,
-			Tgt.RIVAL_FRONT, false, ["SHIELD"], "Blocks 1st hit & deals 2 to Front.", "shield", [
-				{"op": Op.DEPLOY, "row": Row.FRONT, "shield": true},
-				{"op": Op.STRIKE, "dmg": 2, "scope": "front"},
+			Tgt.NONE, false, ["STRIKE"], "Deal 2 to every Front enemy.", "shield", [
+				{"op": Op.DEPLOY, "row": Row.FRONT},
+				{"op": Op.STRIKE_ROW, "dmg": 2, "count": 99},
 			]),
 		_c(C_FORTIFY, Faction.BASTION, "Sanctuary", 0, Kind.HEX, Row.ANY, 0,
-			Tgt.OWN_ROW, false, ["WEATHER"], "Shield 2 allies in a row (+1 while Shielded).", "star", [
+			Tgt.OWN_ROW, false, ["WEATHER", "SHIELD"], "Shield 3 allies in a row. Shielded units there get +2.", "star", [
 				{"op": Op.SET_HEX, "hex": Hex.FORTIFY, "own": true},
-				{"op": Op.SHIELD_ROW, "count": 2},
+				{"op": Op.SHIELD_ROW, "count": 3},
 			]),
-		_c(C_JUGGERNAUT, Faction.BASTION, "Star Titan", 0, Kind.UNIT, Row.FRONT, 7,
+		_c(C_JUGGERNAUT, Faction.BASTION, "Star Titan", 0, Kind.UNIT, Row.FRONT, 6,
 			Tgt.NONE, true, ["KEEP"], "Shield. Stays for the next round!", "titan", [
 				{"op": Op.DEPLOY, "row": Row.FRONT, "shield": true, "carryover": true},
 			]),
-		_c(C_AEGIS_CORE, Faction.BASTION, "Crown Relic", 0, Kind.UNIT, Row.BACK, 5,
-			Tgt.NONE, true, ["KEEP"], "Stays next round & keeps ally buffs!", "crown", [
+		_c(C_AEGIS_CORE, Faction.BASTION, "Crown Relic", 0, Kind.UNIT, Row.BACK, 4,
+			Tgt.NONE, true, ["KEEP", "DRAW"], "Draw 1. Stays for the next round!", "crown", [
 				{"op": Op.DEPLOY, "row": Row.BACK, "carryover": true},
+				{"op": Op.DRAW, "count": 1},
 			]),
 
 		# --- TOKEN ---
@@ -346,7 +357,7 @@ static func _ensure() -> void:
 		if int(d.kind) == Kind.UNIT:
 			# Spies stand on the rival's side: there, weaker is better.
 			u.power = int(d.power) + (-UP_POWER if int(d.target) == Tgt.RIVAL_SEAT else UP_POWER)
-			u.desc = str(d.desc).replace("(4)", "(2)")
+			u.desc = str(d.desc).replace("(4)", "(2)").replace("until it has 8", "until it has 10")
 		else:
 			var change: Array = UP_SPELLS[int(d.id)]
 			u.desc = change[2]

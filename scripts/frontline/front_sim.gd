@@ -26,6 +26,10 @@ const MAX_ENERGY := 0
 const MAX_ROUNDS := 3
 const DUEL_WIN_CROWNS := 2
 const MAX_QUEUE_DEPTH := 100
+## Limits on what grows every turn.
+const ENT_GROWTH := 3
+const DRUID_ALLIES := 2
+const WILDFIRE_DMG := 1
 const HARMFUL_HEXES := [FrontCards.Hex.NAPALM, FrontCards.Hex.EMP]
 const HELPFUL_HEXES := [FrontCards.Hex.HASTE, FrontCards.Hex.FORTIFY]
 
@@ -154,7 +158,7 @@ var last_depth_log := ""
 var on_draw_hooks: Array[Callable] = []
 
 ## Why the next effect happens and which unit causes it, stamped on the events so the
-## table can show it: card, bloom, wildfire, turret, grow, druid, explode, decoy, acorn.
+## table can show it: card, bloom, wildfire, turret, grow, druid, explode, decoy.
 var _why := "card"
 var _src := -1
 var _next_iid := 1
@@ -362,13 +366,11 @@ func start_round() -> Array:
 		s.energy = 0
 		s.hexes = [FrontCards.Hex.NONE, FrontCards.Hex.NONE]
 		if round_no > 1:
-			var keep_buffs := _has_aegis_core(s)
 			for r in range(2):
 				var kept: Array = []
 				for u: Unit in s.rows[r]:
 					if u.carryover:
-						if not keep_buffs:
-							u.power = u.base_power
+						u.power = u.base_power
 						u.carryover = false  # Resilience lasts one round transition
 						u.marked = false
 						kept.append(u)
@@ -381,7 +383,7 @@ func start_round() -> Array:
 	for s in seats:
 		for id in s.opening:
 			var d := FrontCards.get_card(id)
-			_spawn_unit(s, int(d.row), CardInst.new(_next_token_iid, id, s.idx, true), int(d.power), "SHIELD" in (d.keywords as Array) or bool((d.ops as Array)[0].get("shield", false)), false, [])
+			_spawn_unit(s, int(d.row), CardInst.new(_next_token_iid, id, s.idx, true), int(d.power), bool((d.ops as Array)[0].get("shield", false)), false, [])
 			_next_token_iid += 1
 	for i in range(seat_count):
 		if i < foes[i]:
@@ -399,13 +401,6 @@ func _retire_unit_inst(u: Unit) -> void:
 func _turn_energy() -> int:
 	return 0
 
-func _has_aegis_core(s: Seat) -> bool:
-	for r in range(2):
-		for u: Unit in s.rows[r]:
-			if FrontCards.base(u.card_id) == FrontCards.C_AEGIS_CORE:
-				return true
-	return false
-
 # --- Fixed-order Scoring Pipeline --------------------------------------------------------
 
 func unit_effective_power(s: Seat, u: Unit) -> int:
@@ -414,7 +409,7 @@ func unit_effective_power(s: Seat, u: Unit) -> int:
 	if hex == FrontCards.Hex.EMP:
 		p = maxi(1, p - 2)
 	elif hex == FrontCards.Hex.FORTIFY and u.shield:
-		p += 1
+		p += 2
 	return maxi(0, p)
 
 func row_power(seat_idx: int, row: int) -> int:
@@ -606,10 +601,15 @@ func _exec_op(op_d: Dictionary, ctx: Dictionary, queue: Array, events: Array) ->
 		FrontCards.Op.STRIKE:
 			var pref_r := FrontCards.Row.FRONT if str(op_d.get("scope", "any")) == "front" else -1
 			var target := _pick_unit(t_seat, t_uid, pref_r, true)
-			var killed := _strike_unit(s.idx, t_seat, target, int(op_d.dmg), queue, events)
-			var kill_buff := int(op_d.get("on_kill_buff_self", 0))
-			if killed and kill_buff > 0 and ctx.deployed_unit != null:
-				_buff_unit(s, ctx.deployed_unit, kill_buff, events)
+			var dmg := int(op_d.dmg)
+			if bool(op_d.get("per_front", false)):
+				dmg = mini(dmg, (s.rows[FrontCards.Row.FRONT] as Array).size())
+			var before := target.power if target != null else 0
+			var killed := _strike_unit(s.idx, t_seat, target, dmg, queue, events)
+			if bool(op_d.get("drain", false)) and target != null and ctx.deployed_unit != null:
+				_buff_unit(s, ctx.deployed_unit, before - target.power, events)
+			if killed and op_d.has("on_kill_draw"):
+				queue.append({"op": {"op": FrontCards.Op.DRAW, "count": int(op_d.on_kill_draw)}, "ctx": ctx})
 
 		FrontCards.Op.STRIKE_ROW:
 			var targets := _top_units_in_row(t_seat, row, int(op_d.count))
@@ -636,9 +636,13 @@ func _exec_op(op_d: Dictionary, ctx: Dictionary, queue: Array, events: Array) ->
 				var gain := mini(int(op_d.cap), ally.power)
 				if gain > 0:
 					_buff_unit(s, ally, gain, events)
+				if bool(op_d.get("shield", false)):
+					ally.shield = true
+					events.append({"ev": Ev.SHIELD, "seat": s.idx, "uid": ally.uid})
 
 		FrontCards.Op.DRAW:
-			var drawn := _draw_cards(s, int(op_d.count), events, queue)
+			var ready: bool = (s.rows[FrontCards.Row.FRONT] as Array).size() >= int(op_d.get("min_front", 0))
+			var drawn := _draw_cards(s, int(op_d.count), events, queue) if ready else 0
 			if drawn > 0:
 				events.append({"ev": Ev.DRAW, "seat": s.idx, "count": drawn})
 
@@ -692,36 +696,27 @@ func _exec_op(op_d: Dictionary, ctx: Dictionary, queue: Array, events: Array) ->
 				_spawn_unit(s, r, t_inst, int(op_d.power), false, false, events)
 
 		FrontCards.Op.RALLY:
-			var r := int(op_d.row)
-			var excl_uid := (ctx.deployed_unit as Unit).uid if bool(op_d.get("exclude_self", false)) and ctx.deployed_unit != null else -1
-			for ally: Unit in s.rows[r]:
-				if ally.uid != excl_uid:
-					_buff_unit(s, ally, int(op_d.amount), events)
+			var r := row if int(op_d.row) == FrontCards.Row.ANY else int(op_d.row)
+			for ally: Unit in (s.rows[r] as Array).slice(0, int(op_d.get("count", 99))):
+				_buff_unit(s, ally, int(op_d.amount), events)
 
-		FrontCards.Op.BUFF_SHIELD_ALLY:
+		FrontCards.Op.BUFF_SHIELD_ALLY, FrontCards.Op.BUFF_ALLY:
 			var excl_uid := (ctx.deployed_unit as Unit).uid if ctx.deployed_unit != null else -1
 			var ally := _pick_unit(s.idx, t_uid, -1, true, excl_uid)
 			if ally != null:
-				ally.shield = true
-				events.append({"ev": Ev.SHIELD, "seat": s.idx, "uid": ally.uid})
+				if int(op_d.op) == FrontCards.Op.BUFF_SHIELD_ALLY:
+					ally.shield = true
+					events.append({"ev": Ev.SHIELD, "seat": s.idx, "uid": ally.uid})
 				_buff_unit(s, ally, int(op_d.amount), events)
 
 		FrontCards.Op.BOUNTY:
-			var max_p := 0
-			for other in _duel(s.idx):
-				for r in range(2):
-					for u: Unit in other.rows[r]:
-						if not u.shield:
-							max_p = maxi(max_p, unit_effective_power(other, u))
-			if max_p > 0:
-				var victims: Array = []
-				for other in _duel(s.idx):
-					for r in range(2):
-						for u: Unit in other.rows[r]:
-							if not u.shield and unit_effective_power(other, u) == max_p:
-								victims.append([other.idx, u])
-				for v in victims:
-					_destroy_unit(int(v[0]), v[1], s.idx, queue, events)
+			var foe := seats[t_seat]
+			var victim: Unit = null
+			for u: Unit in foe.rows[0] + foe.rows[1]:
+				if not u.shield and (victim == null or unit_effective_power(foe, u) > unit_effective_power(foe, victim)):
+					victim = u
+			if victim != null:
+				_destroy_unit(t_seat, victim, s.idx, queue, events)
 
 		FrontCards.Op.REVIVE:
 			var best_i := -1
@@ -735,9 +730,10 @@ func _exec_op(op_d: Dictionary, ctx: Dictionary, queue: Array, events: Array) ->
 				var rev_inst := s.discard_insts[best_i]
 				s.discard_insts.remove_at(best_i)
 				var rd := FrontCards.get_card(rev_inst.card_id)
-				var has_sh: bool = "SHIELD" in (rd.keywords as Array)
-				var has_ca: bool = "KEEP" in (rd.keywords as Array)
-				_spawn_unit(s, int(op_d.row), rev_inst, int(rd.power), has_sh, has_ca, events)
+				var born: Dictionary = (rd.ops as Array)[0]
+				var back := _spawn_unit(s, int(op_d.row), rev_inst, int(rd.power), bool(born.get("shield", false)),
+					bool(born.get("carryover", false)), events)
+				_buff_unit(s, back, int(op_d.get("amount", 0)), events)
 
 		FrontCards.Op.SHIELD_ROW:
 			var shielded := 0
@@ -838,7 +834,7 @@ func _bounce_unit(seat_idx: int, u: Unit, events: Array) -> void:
 func _trigger_last_wish(s: Seat, u: Unit, queue: Array, events: Array) -> void:
 	var why := _why
 	var src := _src
-	_why = {FrontCards.C_BARREL: "explode", FrontCards.C_HOLO_DECOY: "decoy", FrontCards.C_SUPPLY_CRATE: "acorn"}.get(FrontCards.base(u.card_id), _why)
+	_why = {FrontCards.C_BARREL: "explode", FrontCards.C_HOLO_DECOY: "decoy"}.get(FrontCards.base(u.card_id), _why)
 	_src = u.uid
 	match FrontCards.base(u.card_id):
 		FrontCards.C_BARREL:
@@ -850,15 +846,6 @@ func _trigger_last_wish(s: Seat, u: Unit, queue: Array, events: Array) -> void:
 			var drawn := _draw_cards(s, 1, events, queue)
 			if drawn > 0:
 				events.append({"ev": Ev.DRAW, "seat": s.idx, "count": drawn, "why": _why, "src": _src})
-		FrontCards.C_SUPPLY_CRATE:
-			var allies: Array = []
-			for r in range(2):
-				for a: Unit in s.rows[r]:
-					allies.append(a)
-			for _i in range(mini(2, allies.size())):
-				var pick := _rng.randi_range(0, allies.size() - 1)
-				_buff_unit(s, allies[pick], 2, events)
-				allies.remove_at(pick)
 	_why = why
 	_src = src
 
@@ -870,7 +857,7 @@ func _end_of_turn_triggers(s: Seat, events: Array) -> void:
 			if hi != null:
 				_why = "wildfire"
 				_src = -1
-				_strike_unit(-1, s.idx, hi, 1, q, events)
+				_strike_unit(-1, s.idx, hi, WILDFIRE_DMG, q, events)
 	var all_u: Array = []
 	for r in range(2):
 		all_u.append_array(s.rows[r])
@@ -890,9 +877,13 @@ func _end_of_turn_triggers(s: Seat, events: Array) -> void:
 				if not pool.is_empty():
 					_strike_unit(s.idx, rival, pool[_rng.randi_range(0, pool.size() - 1)], 1, q, events)
 			FrontCards.C_BURST_TROOPER:
-				_buff_unit(s, u, 1, events)
+				if u.power < u.base_power + ENT_GROWTH:
+					_buff_unit(s, u, 1, events)
 			FrontCards.C_HILL_COMMANDER:
-				for ally: Unit in s.rows[FrontCards.Row.FRONT]:
+				var weakest: Array = s.rows[FrontCards.Row.FRONT].duplicate()
+				weakest.sort_custom(func(a: Unit, b: Unit) -> bool:
+					return a.power < b.power if a.power != b.power else a.uid < b.uid)
+				for ally: Unit in weakest.slice(0, DRUID_ALLIES):
 					_buff_unit(s, ally, 1, events)
 	if not q.is_empty():
 		_drain_queue(q, events)
@@ -904,7 +895,7 @@ func _finish_duel(seat_idx: int, events: Array) -> void:
 	for s in pair:
 		for r in range(2):
 			for u: Unit in s.rows[r].duplicate():
-				if FrontCards.base(u.card_id) in [FrontCards.C_BARREL, FrontCards.C_HOLO_DECOY, FrontCards.C_SUPPLY_CRATE]:
+				if FrontCards.base(u.card_id) in [FrontCards.C_BARREL, FrontCards.C_HOLO_DECOY]:
 					_trigger_last_wish(s, u, q, events)
 	if not q.is_empty():
 		_drain_queue(q, events)
