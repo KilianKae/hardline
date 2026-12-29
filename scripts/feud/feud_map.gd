@@ -19,6 +19,7 @@ const WOOD := [[26, 29, 5, 3], [39, 27, 4, 4], [30, 66, 7, 4], [10, 26, 6, 4], [
 const ROCKS := [[49, 24, 2, 3], [20, 17, 3, 2], [37, 47, 2, 2], [3, 36, 3, 3]]
 const RICH := [[23, 40, 6, 5], [45, 41, 6, 6], [41, 14, 6, 4], [20, 57, 5, 4]]
 const VEINS := [Vector2i(9, 39), Vector2i(20, 50), Vector2i(8, 53), Vector2i(31, 21), Vector2i(35, 59), Vector2i(49, 34), Vector2i(46, 9)]
+const TIGHT := [1.0, 2.4, 1.25, 1.0]     # what a step costs by the room around it (_room)
 const FORDS := [[12, 3], [36, 4], [60, 3]]  # [middle y, half height]
 
 var ground := PackedByteArray()   # per tile
@@ -26,6 +27,7 @@ var soil := PackedByteArray()     # per block: 0 barren, 1 poor, 2 rich
 var veins: Array[Vector2i] = []   # top left tile of each 2x2 vein
 var blocked := PackedByteArray()  # per tile: a building stands here
 var version := 0                  # counts what was built and torn down: old paths may be wrong
+var _room := PackedByteArray()    # per tile: 0 solid, 1 next to something solid, 2 one further, 3 open
 var _foot := AStarGrid2D.new()
 var _horse := AStarGrid2D.new()
 
@@ -61,15 +63,31 @@ func _init() -> void:
 		g.default_compute_heuristic = AStarGrid2D.HEURISTIC_OCTILE
 		g.default_estimate_heuristic = AStarGrid2D.HEURISTIC_OCTILE
 		g.update()
-	for y in H:
-		for x in W:
+	_room.resize(W * H)
+	_weigh(Rect2i(0, 0, W, H))
+
+## How close solid things are, and with it what a step costs: paths keep off walls and shores when
+## there is room, and still find the narrow way when there is not.
+func _weigh(r: Rect2i) -> void:
+	r = r.intersection(Rect2i(0, 0, W, H))
+	for y in range(r.position.y, r.end.y):
+		for x in range(r.position.x, r.end.x):
 			var t := Vector2i(x, y)
+			var room := 3
 			if solid(t):
-				_foot.set_point_solid(t)
-				_horse.set_point_solid(t)
+				room = 0
 			else:
-				_foot.set_point_weight_scale(t, 1.0 / pace(t, false))
-				_horse.set_point_weight_scale(t, 1.0 / pace(t, true))
+				for dy in range(-2, 3):
+					for dx in range(-2, 3):
+						var q := t + Vector2i(dx, dy)
+						if inside(q) and solid(q):
+							room = mini(room, maxi(absi(dx), absi(dy)))
+			_room[y * W + x] = room
+			_foot.set_point_solid(t, room == 0)
+			_horse.set_point_solid(t, room == 0)
+			if room > 0:
+				_foot.set_point_weight_scale(t, TIGHT[room] / pace(t, false))
+				_horse.set_point_weight_scale(t, TIGHT[room] / pace(t, true))
 
 static func river_x(y: float) -> float:
 	return W * 0.5 + 7.0 * sin((y - H * 0.5) / (H * 0.5) * PI)
@@ -148,8 +166,7 @@ func set_blocked(r: Rect2i, on: bool) -> void:
 	for y in range(r.position.y, r.end.y):
 		for x in range(r.position.x, r.end.x):
 			blocked[y * W + x] = 1 if on else 0
-			_foot.set_point_solid(Vector2i(x, y), on)
-			_horse.set_point_solid(Vector2i(x, y), on)
+	_weigh(r.grow(2))
 
 func vein_at(t: Vector2i) -> bool:
 	return veins.has(t)
@@ -177,43 +194,81 @@ func open_tile(t: Vector2i, from: Vector2) -> Vector2i:
 			return best
 	return t
 
+## The way from `from` to `to` (or as near to it as one can stand), as few straight legs.
 func path(from: Vector2, to: Vector2, horse: bool) -> PackedVector2Array:
-	var a := open_tile(tile(from), from)
 	var goal := tile(to)
 	var b := open_tile(goal, from)
 	var end := to if b == goal else center(b)
-	if clear(from, end):
+	var open := walk(from, end, horse)
+	if open < from.distance_to(end) * 1.02:
 		return PackedVector2Array([end])
-	var raw := (_horse if horse else _foot).get_point_path(a, b)
+	var raw := (_horse if horse else _foot).get_point_path(open_tile(tile(from), from), b)
 	if raw.is_empty():
 		return raw
 	raw[raw.size() - 1] = end
-	# Pull the string tight over open grass, a few tiles at a time.
+	# What each point is from the start, so a straight leg can be held against the steps it saves.
+	var cost := PackedFloat32Array([0.0])
+	for i in range(1, raw.size()):
+		cost.append(cost[i - 1] + raw[i].distance_to(raw[i - 1]) * _step_cost(tile(raw[i]), horse))
 	var out := PackedVector2Array()
 	var here := from
 	var i := 0
-	while i < raw.size():
-		var j := i
-		while j + 1 < raw.size() and j < i + 24:
-			var k := mini(j + 4, raw.size() - 1)
-			if not clear(here, raw[k]):
-				break
-			j = k
+	while i < raw.size() - 1:
+		var j := i + 1
+		var stride := 8
+		while stride > 0 and j < raw.size() - 1:
+			var k := mini(j + stride, raw.size() - 1)
+			if walk(here, raw[k], horse) <= (cost[k] - cost[i]) * 1.02 + 1.0:
+				j = k
+			else:
+				stride /= 2
 		out.append(raw[j])
 		here = raw[j]
-		i = j + 1
-	return out
+		i = j
+	return out if not out.is_empty() else PackedVector2Array([end])
 
-## A straight walk over open grass.
-func clear(a: Vector2, b: Vector2) -> bool:
+func _step_cost(t: Vector2i, horse: bool) -> float:
+	return TIGHT[_room[t.y * W + t.x]] / pace(t, horse)
+
+## What the straight line costs: its length on open grass, more in woods, fords and tight places,
+## INF when something solid is in the way.
+func walk(a: Vector2, b: Vector2, horse: bool) -> float:
 	var d := a.distance_to(b)
-	var n := int(ceil(d / 0.9)) + 1
-	var side := (b - a).normalized().orthogonal() * 0.7
-	for i in n + 1:
+	var n := int(ceil(d / 1.4)) + 1
+	var sum := 0.0
+	for i in range(1, n + 1):
 		var p := a.lerp(b, float(i) / n)
-		for q: Vector2 in [p - side, p + side]:
-			var t := tile(q)
-			var k := t.y * W + t.x
-			if blocked[k] != 0 or ground[k] != GRASS:
-				return false
+		var k := int(p.y / TILE) * W + int(p.x / TILE)
+		var room := _room[k]
+		if room == 0:
+			return INF
+		var g := ground[k]
+		sum += TIGHT[room] if g == GRASS else TIGHT[room] / (0.6 if g == FORD else (0.4 if horse else 0.65))
+	return sum / n * d
+
+## Nothing solid on the straight line.
+func no_wall(a: Vector2, b: Vector2) -> bool:
+	var n := int(ceil(a.distance_to(b) / 1.2)) + 1
+	for i in range(1, n + 1):
+		var p := a.lerp(b, float(i) / n)
+		if _room[int(p.y / TILE) * W + int(p.x / TILE)] == 0:
+			return false
 	return true
+
+func solid_at(p: Vector2) -> bool:
+	return _room[int(p.y / TILE) * W + int(p.x / TILE)] == 0
+
+## Tiles one can walk to from `t` in a few steps: this side of the river, not the other.
+func around(t: Vector2i, steps: int) -> Dictionary:
+	var seen := {t: 0}
+	var edge: Array[Vector2i] = [t]
+	for i in steps:
+		var next: Array[Vector2i] = []
+		for e in edge:
+			for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				var q := e + d
+				if inside(q) and not seen.has(q) and not solid(q):
+					seen[q] = i + 1
+					next.append(q)
+		edge = next
+	return seen

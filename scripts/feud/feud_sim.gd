@@ -54,7 +54,11 @@ class Company:
 	var fighting := 0.0       # seconds since it last struck or was struck, counting down
 	var working := false
 	var work_at := Vector2.ZERO
-	var stuck := 0
+	var stuck := 0            # seconds without getting anywhere
+	var vel := Vector2.ZERO
+	var lean := 0.0           # the turn it last took round somebody
+	var mark := Vector2.INF   # where it was at the last look at how it gets on
+	var aside := 0.0          # seconds it still stands aside after being pushed
 	func data() -> Dictionary:
 		return D.UNITS[type]
 
@@ -100,6 +104,8 @@ var ticks := 0
 var winner := -1
 var rng := RandomNumberGenerator.new()
 var _next := 1
+var _cells := {}      # square of CELL metres -> the companies in it, for finding neighbours
+const CELL := 10.0
 
 func start(seed_value := 1) -> void:
 	rng.seed = seed_value
@@ -201,7 +207,7 @@ func order_move(ids: Array, to: Vector2, fight := false, queue := false) -> void
 	var fwd := (to - mid).normalized()
 	if fwd == Vector2.ZERO:
 		fwd = Vector2.RIGHT
-	var spots := ranks(list.size(), to, fwd)
+	var spots := fit(ranks(list.size(), to, fwd), to, mid)
 	var rank := {D.Unit.SPEARS: 0, D.Unit.RIDERS: 1, D.Unit.LORD: 2, D.Unit.ARCHERS: 3, D.Unit.MASONS: 4}
 	var side := fwd.orthogonal()
 	list.sort_custom(func(a: Company, b: Company) -> bool:
@@ -228,6 +234,35 @@ static func ranks(n: int, to: Vector2, fwd: Vector2) -> PackedVector2Array:
 		var in_row := mini(wide, n - row * wide)
 		var p := to + side * ((i % wide) - (in_row - 1) * 0.5) * 5.6 - fwd * row * 5.2
 		out.append(p.clamp(Vector2(3, 3), FeudMap.SIZE - Vector2(3, 3)))
+	return out
+
+## Moves places nobody can stand on (or only across the river) to the nearest free ground by `to`.
+func fit(spots: PackedVector2Array, to: Vector2, from: Vector2) -> PackedVector2Array:
+	var middle := map.open_tile(FeudMap.tile(to), from)
+	var near := map.around(middle, 14)
+	var out := PackedVector2Array()
+	for p in spots:
+		var good := near.has(FeudMap.tile(p))
+		for q in out:
+			good = good and p.distance_squared_to(q) > 16.0
+		if not good:
+			var best := INF
+			var at := FeudMap.center(middle)
+			for t: Vector2i in near:
+				var c := FeudMap.center(t)
+				var d := c.distance_squared_to(p) + c.distance_squared_to(to) * 0.3
+				if d >= best:
+					continue
+				var taken := false
+				for q in out:
+					if c.distance_squared_to(q) < 20.0:
+						taken = true
+						break
+				if not taken:
+					best = d
+					at = c
+			p = at
+		out.append(p)
 	return out
 
 func order_attack(ids: Array, target: int, queue := false) -> void:
@@ -382,6 +417,7 @@ func step() -> void:
 	ticks += 1
 	time += DT
 	var jobs := [[], []]   # per side: [kind, object, labour]
+	_sort_cells()
 	for c: Company in companies.values():
 		_think(c, jobs[c.side])
 	_separate()
@@ -418,8 +454,11 @@ func _think(c: Company, jobs: Array) -> void:
 				return
 			if scan:
 				_look(c, c.post, 13.0)
-			if not _engage(c, c.post, 20.0) and c.pos.distance_to(c.post) > 1.5:
-				_go(c, c.post, 0.0)
+			if not _engage(c, c.post, 20.0) and c.pos.distance_to(c.post) > (1.5 if c.vel != Vector2.ZERO else 3.0):
+				if c.aside > 0.0:
+					c.aside -= DT
+				elif _go(c, c.post, 0.0):
+					c.post = c.pos
 		Do.MOVE:
 			c.foe = 0
 			if _go(c, order.pos, 0.0):
@@ -528,7 +567,7 @@ func _spoils_near(at: Vector2, radius: float, from: Vector2) -> Dictionary:
 func _collect(c: Company, p: Dictionary) -> void:
 	if c.pos.distance_to(p.pos) > 3.4:
 		_go(c, p.pos, 0.0)
-		if c.stuck > 25:   # out of reach: leave it
+		if c.stuck > 8:   # out of reach: leave it
 			spoils.erase(p)
 		return
 	var s := sides[c.side]
@@ -545,79 +584,201 @@ func _collect(c: Company, p: Dictionary) -> void:
 
 # --- Moving ------------------------------------------------------------------------------
 
-## One step towards `to`. True once there.
+## One step towards `to`. True once there, or as near as it gets.
 func _go(c: Company, to: Vector2, pace_limit: float) -> bool:
-	if c.pos.distance_to(to) < 1.0:
+	if c.pos.distance_to(to) < 0.8:
 		c.path = PackedVector2Array()
+		c.vel = Vector2.ZERO
 		return true
-	# A new path for a new goal, or when something was built or the old one ran out. A goal that
-	# only drifts (a foe on the move) is followed: straight when near, else every so often.
+	var horse: bool = c.data().horse
+	# A new path for a new goal, or when something was built, or when pushed off the old one. A goal
+	# that only drifts (a foe on the move) is followed: straight when near, else every so often.
 	var drift := c.goal.distance_to(to)
+	var again := false
 	if drift > 1.0 and drift < 8.0 and ticks < c.repath and not c.path.is_empty():
-		if c.path.size() == 1 and c.pos.distance_to(to) < 10.0:
+		if c.path.size() == 1 and c.pos.distance_to(to) < 12.0 and map.no_wall(c.pos, to):
 			c.path[0] = to
-	elif drift > 1.0 or c.path.is_empty() or (c.path_version != map.version and ticks > c.repath):
+	elif drift > 1.0 or (c.path_version != map.version and ticks > c.repath):
+		again = true
+	elif c.path.is_empty():
+		if ticks < c.repath:
+			return true
+		again = true
+	elif ticks > c.repath and (ticks + c.id) % 5 == 0 and not map.no_wall(c.pos, c.path[0]):
+		again = true
+	if again:
+		if drift > 1.0:
+			c.stuck = 0
+			c.mark = Vector2.INF
 		c.goal = to
-		c.path = map.path(c.pos, to, c.data().horse)
+		c.path = map.path(c.pos, to, horse)
 		c.path_version = map.version
 		c.repath = ticks + 8 + (c.id * 7) % 8
 	if c.path.is_empty():
 		return true
+	# Corners are passed, not touched: on to the next as soon as the way there is open.
+	while c.path.size() > 1 and (c.pos.distance_to(c.path[0]) < 0.8 or (ticks + c.id) % 3 == 0 and c.pos.distance_to(c.path[0]) < 14.0
+			and map.walk(c.pos, c.path[1], horse) <= map.walk(c.pos, c.path[0], horse) + map.walk(c.path[0], c.path[1], horse) + 0.3):
+		c.path.remove_at(0)
+	var at := c.path[0]
+	var last := c.path.size() == 1
+	var left := c.pos.distance_to(at)
 	var speed: float = c.data().speed
 	if pace_limit > 0.0:
 		speed = minf(speed, pace_limit)
-	speed *= map.pace(FeudMap.tile(c.pos), c.data().horse)
-	var left := speed * DT
-	var from := c.pos
-	while left > 0.0 and not c.path.is_empty():
-		var d := c.pos.distance_to(c.path[0])
-		if d <= left:
-			c.pos = c.path[0]
-			c.path.remove_at(0)
-			left -= d
-		else:
-			c.pos = c.pos.move_toward(c.path[0], left)
-			left = 0.0
-	var moved := c.pos - from
-	if moved.length() > 0.01:
-		c.dir = c.dir.slerp(moved.normalized(), 0.35).normalized() if absf(c.dir.angle_to(moved)) < 3.0 else moved.normalized()
+	speed *= map.pace(FeudMap.tile(c.pos), horse)
 	c.moving = true
 	c.speed_now = speed
+	# Getting on? If not for a while: another path, then shoulder through.
+	if (ticks + c.id) % 10 == 0:
+		if c.mark != Vector2.INF and c.pos.distance_to(c.mark) < speed * 0.3:
+			c.stuck += 1
+			if last and left < 7.0 and c.stuck > 1:   # somebody stands there: this will do
+				c.path = PackedVector2Array()
+				c.vel = Vector2.ZERO
+				c.stuck = 0
+				c.repath = ticks + 10
+				return true
+			if c.stuck % 3 == 2:
+				c.path = map.path(c.pos, to, horse)
+				c.lean = -c.lean
+		else:
+			c.stuck = 0
+		c.mark = c.pos
+	if last and left <= speed * DT:
+		c.pos = at
+		c.run += left
+		c.path = PackedVector2Array()
+		c.vel = Vector2.ZERO
+		return at.distance_to(to) < 6.0
+	var want := _steer(c, (at - c.pos) / maxf(left, 0.001), speed)
+	c.vel = c.vel.move_toward(want, float(c.data().speed) * 3.5 * DT)
+	var from := c.pos
+	var step := c.vel * DT
+	for by: Vector2 in [step, Vector2(step.x, 0), Vector2(0, step.y)]:   # along a wall, not into it
+		var p := (c.pos + by).clamp(Vector2(2, 2), FeudMap.SIZE - Vector2(2, 2))
+		if not map.solid_at(p) or map.solid_at(c.pos):
+			c.pos = p
+			break
+	var moved := c.pos - from
+	if moved.length() > 0.02:
+		c.dir = c.dir.slerp(moved.normalized(), 0.35).normalized() if absf(c.dir.angle_to(moved)) < 3.0 else moved.normalized()
 	c.run += moved.length()
-	return c.path.is_empty() and c.pos.distance_to(to) < 6.0
+	return false
 
-## Companies keep off each other, and off walls.
+const TURNS := [0.0, 0.35, -0.35, 0.75, -0.75, 1.2, -1.2, 1.7, -1.7]
+const AHEAD := 1.5    # seconds a company looks ahead for others
+
+## The velocity that gets on towards `dir` without running into anybody.
+func _steer(c: Company, dir: Vector2, speed: float) -> Vector2:
+	if c.stuck > 3:
+		return dir * speed
+	var near: Array[Company] = []
+	var cell := Vector2i(c.pos / CELL)
+	var r: float = c.data().radius
+	var reach := r + 2.6 + speed * AHEAD
+	for y in range(cell.y - 1, cell.y + 2):
+		for x in range(cell.x - 1, cell.x + 2):
+			var list: Variant = _cells.get(Vector2i(x, y))
+			if list == null:
+				continue
+			for o: Company in list:
+				if o != c and o.id != c.foe and o.pos.distance_squared_to(c.pos) < reach * reach and (o.pos - c.pos).dot(dir) > -r:
+					near.append(o)
+	if near.is_empty():
+		c.lean = 0.0
+		return dir * speed
+	var best := dir * speed
+	var score := -INF
+	var turned := 0.0
+	for turn: float in TURNS:
+		var d := dir.rotated(turn)
+		if turn != 0.0 and map.solid_at((c.pos + d * 2.6).clamp(Vector2.ONE, FeudMap.SIZE - Vector2.ONE)):
+			continue
+		var s := cos(turn) - (0.0 if turn == 0.0 or c.lean * turn > 0.0 else 0.12)
+		for o in near:
+			var gap := o.pos - c.pos
+			var v := d * speed - (o.vel if o.moving else Vector2.ZERO)
+			var need := (r + float(o.data().radius)) * 0.92
+			var vv := v.length_squared()
+			var t := clampf(gap.dot(v) / vv, 0.0, AHEAD) if vv > 0.01 else 0.0
+			var miss := (gap - v * t).length()
+			if miss >= need:
+				continue
+			var hit := (1.0 - miss / need) * (1.2 - t / AHEAD)
+			if t <= 0.0:   # touching already, and drawing apart
+				hit *= 0.25
+			elif o.side == c.side and not o.moving and o.foe == 0 and not o.working:
+				hit *= 0.45   # he will step aside
+			s -= hit * 2.0
+		if s > score:
+			score = s
+			best = d * speed
+			turned = turn
+		if turn == 0.0 and s > 0.98:
+			break
+	c.lean = turned
+	# Nowhere good to go: wait a moment rather than shove.
+	return best if score > -0.2 else best * 0.35
+
+func _sort_cells() -> void:
+	_cells.clear()
+	for c: Company in companies.values():
+		var k := Vector2i(c.pos / CELL)
+		if _cells.has(k):
+			_cells[k].append(c)
+		else:
+			_cells[k] = [c]
+
+## Companies keep off each other, and off walls. Whoever stands idle makes way for whoever walks.
 func _separate() -> void:
-	var list := companies.values()
-	var n := list.size()
-	var at := PackedVector2Array()
-	var radius := PackedFloat32Array()
-	for c: Company in list:
+	_sort_cells()
+	for c: Company in companies.values():
 		if not c.moving:
 			c.run = 0.0
-		at.append(c.pos)
-		radius.append(c.data().radius)
-	for i in n:
-		var p := at[i]
-		for j in range(i + 1, n):
-			var gap := p - at[j]
-			if gap.x > 5.4 or gap.x < -5.4 or gap.y > 5.4 or gap.y < -5.4:
-				continue
-			var a: Company = list[i]
-			var b: Company = list[j]
-			var need := (radius[i] + radius[j]) * (0.95 if a.side == b.side else 0.8)
-			var d := gap.length()
-			if d >= need:
-				continue
-			var off := gap / d if d > 0.01 else Vector2.RIGHT.rotated(a.id * 2.4)
-			var push := minf((need - d) * 0.5, 0.35)
-			# Whoever stands and fights or works gives way least.
-			_shove(a, off * push * (0.25 if (a.fighting > 0.0 or a.working) and not a.moving else 1.0))
-			_shove(b, -off * push * (0.25 if (b.fighting > 0.0 or b.working) and not b.moving else 1.0))
+			c.vel = Vector2.ZERO
+	for k: Vector2i in _cells:
+		var here: Array = _cells[k]
+		for i in here.size():
+			for j in range(i + 1, here.size()):
+				_part(here[i], here[j])
+		for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 1), Vector2i(0, 1), Vector2i(1, 1)]:
+			var there: Variant = _cells.get(k + d)
+			if there != null:
+				for a: Company in here:
+					for b: Company in there:
+						_part(a, b)
+
+func _part(a: Company, b: Company) -> void:
+	var gap := a.pos - b.pos
+	if gap.x > 5.4 or gap.x < -5.4 or gap.y > 5.4 or gap.y < -5.4:
+		return
+	var need := (float(a.data().radius) + float(b.data().radius)) * (0.92 if a.side == b.side else 0.8)
+	var d := gap.length()
+	if d >= need:
+		return
+	var off := gap / d if d > 0.01 else Vector2.RIGHT.rotated(a.id * 2.4)
+	var push := minf((need - d) * 0.5, 0.32)
+	var wa := _gives(a, b)
+	var wb := _gives(b, a)
+	_shove(a, off * push * wa)
+	_shove(b, -off * push * wb)
+
+## How far `c` lets `by` push it: hardly when it fights or works, gladly when it only stands there.
+func _gives(c: Company, by: Company) -> float:
+	if c.moving:
+		return 0.35 if c.stuck > 3 or not by.moving and by.side == c.side and by.fighting <= 0.0 and not by.working else 1.0
+	if c.fighting > 0.0 or c.working:
+		return 0.2
+	# Not for one who only strolls back to his own place, or two would push each other round for ever.
+	if by.moving and by.side == c.side and (not by.orders.is_empty() or by.foe != 0):
+		c.aside = 1.6
+		return 1.7
+	return 1.0
 
 func _shove(c: Company, by: Vector2) -> void:
 	var p := (c.pos + by).clamp(Vector2(2, 2), FeudMap.SIZE - Vector2(2, 2))
-	if not map.solid(FeudMap.tile(p)):
+	if not map.solid_at(p):
 		c.pos = p
 
 # --- Fighting ----------------------------------------------------------------------------
