@@ -671,15 +671,46 @@ func _draw_arrow() -> void:
 		_arrow.draw_texture_rect(glow, Rect2(p - Vector2.ONE * w * 1.7, Vector2.ONE * w * 3.4), false, Color(col, 0.22 * k))
 		_arrow.draw_colored_polygon(PackedVector2Array([p + d * w * 0.75, p - d * w * 0.35 + side * w * 0.85, p - d * w * 0.02, p - d * w * 0.35 - side * w * 0.85]), Color(col, 0.95 * k))
 	if int(opt.uid) >= 0 or _dragging:
+		# A slowly turning mark: four arcs, with a claw between them pointing in.
 		var r := 58.0 + 4.0 * sin(_t * 6.0)
 		for i in range(4):
 			var a := _t * 0.9 + PI * 0.5 * i
-			_arrow.draw_arc(dst, r, a, a + 0.85, 10, Color(col, 0.95), 4.0, true)
+			_arrow.draw_arc(dst, r, a + 0.24, a + PI * 0.5 - 0.24, 12, Color(col, 0.95), 3.5, true)
+			_arrow.draw_arc(dst, r + 6.0, a + 0.46, a + PI * 0.5 - 0.46, 8, Color(col, 0.5), 1.5, true)
+			var d := Vector2.from_angle(a)
+			var side := d.orthogonal() * 7.0
+			_arrow.draw_colored_polygon(PackedVector2Array([dst + d * (r - 17.0), dst + d * (r + 5.0) + side, dst + d * (r + 1.0), dst + d * (r + 5.0) - side]), Color(col, 0.95))
 
 # --- Hand and cards in the air ------------------------------------------------------------
 
 func deck_spot() -> Vector2:
 	return Vector2(size.x - 62.0, size.y - 66.0)
+
+## My deck, as thick as it is, with its count on a gem in the corner like a card's Power.
+func draw_deck(on: CanvasItem) -> void:
+	var f := int(game.seat_state(game.my_seat).get("faction", 0))
+	var back := FrontFaces.back(f)
+	if back == null:
+		return
+	var left := int(game.deck_left)
+	var c := deck_spot() + Vector2(8, 8)
+	var n := clampi(ceili(left / 2.0), 1, 5)
+	FrontArt.draw_round_rect(on, Rect2(c + Vector2(-32, -42), Vector2(70, 96)), Color(0, 0, 0, 0.42), 9)
+	for i in range(n):
+		var at := c + Vector2(-33 - i * 1.5, -46 - i * 2.5)
+		var tone := 1.0 if i == n - 1 else (0.42 if i % 2 == 0 else 0.62)
+		on.draw_texture_rect(back, Rect2(at, Vector2(66, 91)), false, Color(tone, tone, tone, 1.0 if left > 0 else 0.35))
+	var top := c + Vector2(-33 - (n - 1) * 1.5, -46 - (n - 1) * 2.5)
+	var hub := top + Vector2(10, 11)
+	var gem := FrontFaces.gem(FrontCards.faction_color(f))
+	if gem != null:
+		on.draw_texture_rect(gem, Rect2(hub - Vector2.ONE * 23, Vector2.ONE * 46), false)
+	FrontArt.text(on, FrontArt.title_font(), hub + Vector2(-23, 8), str(left), HORIZONTAL_ALIGNMENT_CENTER, 46, 25, Color.WHITE, 6)
+	var used := "Used %d" % game.discard.size()
+	var w := FrontArt.title_font().get_string_size(used, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+	var end := c + Vector2(-46, 36)
+	FrontArt.icon(on, "cards", end + Vector2(-w - 12, -5), 7.5, FrontArt.PAPER_WARM)
+	FrontArt.text(on, FrontArt.title_font(), end + Vector2(-w, 0), used, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, FrontArt.PAPER_WARM, 4)
 
 func _new_card(id: int, at: Vector2) -> HandCard:
 	var c := HandCard.new()
