@@ -21,8 +21,8 @@ enum Relic { DRUM, KITCHEN, TOTEM, RINGS, HAMMER, STANDARD, PIGEON, FEATHER }
 enum Oath { BREAK, SWIFT, HELP, CRUSH, QUIET, SPARE }
 
 const OATHS := [
-	{"name": "Oath of the Hammer", "icon": "bomb"}, {"name": "Oath of Haste", "icon": "blades"}, {"name": "Oath of Friends", "icon": "hand"},
-	{"name": "Oath of Thunder", "icon": "up"}, {"name": "Oath of Silence", "icon": "moon"}, {"name": "Oath of Thrift", "icon": "cards"},
+	{"name": "Oath of the Hammer", "icon": "bomb"}, {"name": "Oath of Haste", "icon": "hourglass"}, {"name": "Oath of Friends", "icon": "hand"},
+	{"name": "Oath of Thunder", "icon": "weather"}, {"name": "Oath of Silence", "icon": "moon"}, {"name": "Oath of Thrift", "icon": "lock"},
 ]
 const POWER_EVERY := 2
 const POWER_NAMES := ["Call the Levy", "Deep Roots", "Murder of Crows", "Shield Wall", "Cinderfall", "Hollow Crown",
@@ -35,13 +35,13 @@ const BLOCK_BREAKS := 2
 
 const RELICS := [
 	{"name": "War Drum", "icon": "drum", "text": "The Warcry needs 1 less help."},
-	{"name": "Field Kitchen", "icon": "cards", "text": "Every hero starts each battle with 1 more card."},
+	{"name": "Field Kitchen", "icon": "bell", "text": "Every hero starts each battle with 1 more card."},
 	{"name": "Wolf Totem", "icon": "paw", "text": "The first unit you play each round arrives with +3."},
 	{"name": "Twin Rings", "icon": "merge", "text": "Boosting another hero's unit gives it 1 more."},
-	{"name": "Breaker's Hammer", "icon": "blades", "text": "Enemy powers break with a quarter less damage."},
-	{"name": "Old Standard", "icon": "shield", "text": "A Shieldbearer holds your Front as each round begins."},
+	{"name": "Breaker's Hammer", "icon": "target", "text": "Enemy powers break with a quarter less damage."},
+	{"name": "Old Standard", "icon": "tower", "text": "A Shieldbearer holds your Front as each round begins."},
 	{"name": "Carrier Pigeon", "icon": "bird", "text": "Every hero may hand over 2 cards each round."},
-	{"name": "Phoenix Feather", "icon": "flame", "text": "Your next defeat costs no life. Then it burns up."},
+	{"name": "Phoenix Feather", "icon": "ankh", "text": "Your next defeat costs no life. Then it burns up."},
 ]
 
 var heroes := 1

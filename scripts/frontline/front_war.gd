@@ -15,9 +15,9 @@ const GRADE_EDGE := [-1, 0, 1]
 
 const ROADS := [
 	{"name": "Campfire", "icon": "heart", "text": "Rest. The warband wins back a lost life."},
-	{"name": "Forge", "icon": "blades", "text": "Every hero upgrades one more card."},
+	{"name": "Forge", "icon": "up", "text": "Every hero upgrades one more card."},
 	{"name": "Shrine", "icon": "spell", "text": "Choose a relic together. It lasts for the whole war."},
-	{"name": "Warpath", "icon": "skull", "text": "The next Warlord's units get +1 Power. Every hero takes a second reward."},
+	{"name": "Warpath", "icon": "blades", "text": "The next Warlord's units get +1 Power. Every hero takes a second reward."},
 	{"name": "Supply Train", "icon": "cards", "text": "Every hero starts the next battle with 2 more cards."},
 ]
 
