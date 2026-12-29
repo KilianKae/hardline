@@ -496,7 +496,7 @@ func _hex_lands(ev: Dictionary, is_mine: bool) -> void:
 	fx.kick(5)
 	fx.shock(r.get_center(), 0.7)
 	tell([
-		"", "Wildfire on %s: its strongest unit burns for 2 every turn", "Blizzard on %s: every unit there is 2 weaker",
+		"", "Wildfire on %s: its strongest unit burns for 1 every turn", "Blizzard on %s: every unit there is 2 weaker",
 		"Wild Bloom on %s: units played there arrive with +1", "Sanctuary on %s: shielded units there get +2"][hex] % row, "weather", col)
 
 ## Power is points: it visibly flows into, or bleeds out of, the score it belongs to.

@@ -12,27 +12,27 @@ const C := preload("res://scripts/frontline/front_cards.gd")
 
 ## skill: FrontBot's; pass_lead: the lead that is enough for them; pass_behind: how far
 ## behind they give a round up; hand: cards they start with (8 is normal); opening: units
-## they start every round with. Tuned so a Hard bot in my seat wins about 90, 80, 70, 75, 65
-## and 50 percent of the six, and one run in three.
+## they start every round with. Tuned so a Hard bot in my seat wins about 94, 83, 70, 65, 63
+## and 54 percent of the six, and one run in three (tools/frontline_balance.py --conquest).
 const RIVALS := [
 	{"name": "Tamsin", "title": "the Squire", "faction": 0, "face": C.C_BREACHER, "skill": 0, "hand": 6,
 		"line": "Plays whatever she draws first. Pass once you are safely ahead.",
 		"deck": [0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 8]},
-	{"name": "Old Bramble", "title": "the Ent-Keeper", "faction": 2, "face": C.C_BURST_TROOPER, "skill": 1, "hand": 6,
+	{"name": "Old Bramble", "title": "the Ent-Keeper", "faction": 2, "face": C.C_BURST_TROOPER, "skill": 1, "hand": 7,
 		"line": "His Briar Ents grow for three turns. Strike them early.",
 		"deck": [24, 24, 24, 24, 20, 20, 21, 21, 22, 22, 23, 23, 26, 26, 27, 28]},
 	{"name": "Sister Vale", "title": "of the Ravens", "faction": 1, "face": C.C_RECON_DRONE, "skill": 1, "hand": 7,
 		"line": "Her spies give you Power and her more cards. Make her spend them.",
 		"deck": [10, 10, 10, 10, 11, 11, 12, 12, 12, 13, 13, 15, 16, 16, 17, 18]},
-	{"name": "Captain Orsolo", "title": "the Wall", "faction": 3, "face": C.C_HEAVY_GUNNER, "skill": 2, "hand": 7, "pass_lead": 7,
+	{"name": "Captain Orsolo", "title": "the Wall", "faction": 3, "face": C.C_HEAVY_GUNNER, "skill": 2, "hand": 8, "pass_lead": 7,
 		"line": "Shields first, and he passes on a small lead to save his cards.",
 		"deck": [30, 30, 30, 31, 31, 32, 32, 35, 35, 35, 35, 36, 34, 33, 37, 38]},
 	{"name": "The Cinder Queen", "title": "", "faction": 0, "face": C.C_ROCKET_TROOPER, "skill": 2, "hand": 7, "pass_behind": 99,
 		"line": "Burns everything and never gives up a round. Let her overspend.",
-		"deck": [2, 2, 3, 1, 1, 4, 4, 4, 6, 6, 6, 6, 0, 7, 7, 8]},
+		"deck": [2, 2, 3, 1, 1, 4, 4, 4, 6, 6, 6, 6, 0, 0, 7, 8]},
 	{"name": "The Hollow King", "title": "", "faction": 3, "face": C.C_JUGGERNAUT, "skill": 2, "hand": 6, "opening": [C.C_RIOT_GUARD],
 		"line": "The best of all four decks, and a Shieldbearer guards him at the start of every round.",
-		"deck": [37, 38, 7, 28, 18, 17, 27, 35, 35, 4, 4, 23, 6, 12, 30, 34]},
+		"deck": [37, 38, 7, 28, 18, 17, 27, 35, 35, 35, 4, 4, 34, 6, 12, 34]},
 ]
 
 var faction := 0

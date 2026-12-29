@@ -169,9 +169,6 @@ func _run() -> void:
 		else:
 			srv.peer_gone(Net.local_id)
 		await _wait(0.4)
-		for _i in range(30):  # the screen follows the host a moment later
-			if how == "timeout" and _game.choice.visible:
-				await _wait(0.1)
 		_check(srv.phase == FrontServer.Phase.PLAY and me.offer.is_empty(), "%s: the next round should start" % how)
 		_check(how == "leave" or not _game.choice.visible, "%s: the draft should close" % how)
 		_check(me.hand_insts.size() + me.deck_insts.size() + me.discard_insts.size() + (me.rows[0] as Array).size() + (me.rows[1] as Array).size() == cards + 1, "%s: one card should be drafted" % how)

@@ -29,9 +29,9 @@ const MAX_QUEUE_DEPTH := 100
 ## Limits on what grows every turn.
 const ENT_GROWTH := 3
 const DRUID_ALLIES := 2
-const WILDFIRE_DMG := 2
 const SEED_GROWTH := 11
 const REST_MAX := 6
+const WILDFIRE_DMG := 1
 const HARMFUL_HEXES := [FrontCards.Hex.NAPALM, FrontCards.Hex.EMP]
 const HELPFUL_HEXES := [FrontCards.Hex.HASTE, FrontCards.Hex.FORTIFY]
 
@@ -791,6 +791,7 @@ func _exec_op(op_d: Dictionary, ctx: Dictionary, queue: Array, events: Array) ->
 				var back := _spawn_unit(s, int(op_d.row), rev_inst, int(rd.power), bool(born.get("shield", false)),
 					bool(born.get("carryover", false)), events)
 				back.timer = int(born.get("timer", 0))
+				_buff_unit(s, back, int(op_d.get("amount", 0)), events)
 
 		FrontCards.Op.SHIELD_ROW:
 			var shielded := 0

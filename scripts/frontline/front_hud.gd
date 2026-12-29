@@ -201,7 +201,7 @@ func _draw_lane(i: int) -> void:
 		_line(sr.position + Vector2(25, 15), st, sw, 12, Color("#a4d8ff"), HORIZONTAL_ALIGNMENT_LEFT, 0)
 	if hex != FrontCards.Hex.NONE:
 		var hc: Color = [Color.WHITE, Color("#ffb27a"), Color("#a4d8ff"), WIN, FrontArt.GOLD_BRIGHT][hex]
-		var t: String = ["", "Wildfire: strongest burns, -2 each turn", "Blizzard: every unit -2", "Wild Bloom: units played here +1", "Sanctuary: shielded units +2"][hex]
+		var t: String = ["", "Wildfire: strongest burns, -1 each turn", "Blizzard: every unit -2", "Wild Bloom: units played here +1", "Sanctuary: shielded units +2"][hex]
 		var w := _f().get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 34.0
 		var p := Rect2(r.end.x - w - 8.0, r.position.y - 7.0, w, 21)
 		_glass(p, hc.darkened(0.25), 7)
