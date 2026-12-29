@@ -5,6 +5,7 @@ extends Control
 
 const WIN := Color("#9dff8f")
 const LOSE := Color("#ff9080")
+const BLOOD := Color("#ff6248")   # the large words of a loss
 const GLASS := Color(0.045, 0.035, 0.040, 0.88)
 
 var view: FrontView
@@ -24,6 +25,7 @@ var _panel_t := 0.0
 var _panel_phase := -1
 var _rank := [0.5, 0.5]     # how each medal looks: 0 iron (behind), 0.5 bronze, 1 gold (ahead)
 var _power := [0, 0]        # last seen, so every change makes the number jump
+var _lift := [0.0, 0.0]     # the numbers make room for a plaque under them
 var _tug := 0.0             # the marker under "Ahead by": -1 theirs, 1 mine
 var _clock_full := 1.0      # what the running clock started at
 var _clock_last := 0.0
@@ -154,6 +156,36 @@ func _slice(ci: CanvasItem, what: String, r: Rect2, tile: float, pad: float, cor
 			uvs.append(Vector2(us[x], vs[y]))
 	RenderingServer.canvas_item_add_triangle_array(ci.get_canvas_item(), _slice_idx, pts, PackedColorArray([col]), uvs, PackedInt32Array(), PackedFloat32Array(), _part(what).get_rid())
 
+## A forged trough with embers in it. `more` is what would be added; at the notch it is full.
+func _gauge(ci: CanvasItem, r: Rect2, part: float, more := 0.0, heat := 0.0, col := Color("#ff8a2c"), notch := true) -> void:
+	_slice(ci, "chip", r, 44, 8, 18, Color.WHITE)
+	var box := r.grow(-2.0)
+	var goal := box.size.x - (9.0 if notch else 0.0)
+	var had := goal * clampf(part, 0.0, 1.0)
+	if more > part:
+		ci.draw_rect(Rect2(box.position, Vector2(goal * clampf(more, 0.0, 1.0), box.size.y)), Color(1.0, 0.86, 0.5, 0.40 + 0.18 * sin(_t * 6.0)))
+	if had > 1.0:
+		var hot := col.lerp(Color.WHITE, 0.45 + 0.4 * heat)
+		var low := col.darkened(0.55).lerp(Color.WHITE, 0.4 * heat)
+		var a := box.position
+		var mid := a + Vector2(0, box.size.y * 0.36)
+		var end := a + Vector2(0, box.size.y)
+		var w := Vector2(had, 0)
+		ci.draw_polygon(PackedVector2Array([a, a + w, mid + w, mid]), PackedColorArray([col.darkened(0.2), col, hot, col.lightened(0.15)]))
+		ci.draw_polygon(PackedVector2Array([mid, mid + w, end + w, end]), PackedColorArray([col.lightened(0.15), hot, col.darkened(0.1), low]))
+		var tip := mid + w
+		ci.draw_texture_rect(FrontArt.fx("glow"), Rect2(tip - Vector2(16, 12), Vector2(32, 24)), false, Color(col.lightened(0.3), 0.75))
+		ci.draw_line(a + w, end + w, Color(1.0, 0.95, 0.75, 0.9), 1.4)
+	_slice(ci, "chip_rim", r, 44, 8, 18, FrontArt.GOLD)
+	if notch:
+		var g := Vector2(box.position.x + goal, r.position.y)
+		var lit := part >= 1.0 or more >= 1.0
+		ci.draw_line(g, g + Vector2(0, r.size.y), Color(0.05, 0.02, 0.01), 4.0)
+		ci.draw_line(g + Vector2(0, 1), g + Vector2(0, r.size.y - 1), FrontArt.GOLD_BRIGHT if lit else FrontArt.GOLD, 1.8)
+		for y: float in [0.0, r.size.y]:
+			ci.draw_colored_polygon(PackedVector2Array([g + Vector2(-4.6, y), g + Vector2(0, y - 4.6), g + Vector2(4.6, y), g + Vector2(0, y + 4.6)]), Color(0.05, 0.02, 0.01))
+			ci.draw_colored_polygon(PackedVector2Array([g + Vector2(-3, y), g + Vector2(0, y - 3), g + Vector2(3, y), g + Vector2(0, y + 3)]), FrontArt.GOLD_BRIGHT)
+
 ## Dark leather in a metal frame of the colour `edge`: every panel and chip on the table.
 func _glass(r: Rect2, edge: Color, radius := 10.0, ci: CanvasItem = self) -> void:
 	var rim := edge.lightened(0.12)
@@ -188,7 +220,8 @@ func _duel_no() -> int:
 
 ## A life: red while it beats, an empty dark one when lost.
 func _heart(ci: CanvasItem, at: Vector2, r: float, on: bool) -> void:
-	FrontArt.icon(ci, "heart", at + Vector2(0, 1), r * 1.28, Color(0.04, 0.02, 0.02, 0.92))
+	if not on:
+		FrontArt.icon(ci, "heart", at + Vector2(0, 1), r * 1.28, Color(0.04, 0.02, 0.02, 0.92))
 	FrontArt.icon(ci, "heart", at, r, Color("#ff5a48") if on else Color("#4a3a34"))
 
 func _lives(ci: CanvasItem, at: Vector2, r: float) -> void:
@@ -201,7 +234,8 @@ func _socket(ci: CanvasItem, c: Vector2, r: float, won: bool, a := 1.0) -> void:
 	if won:
 		ci.draw_texture_rect(FrontArt.fx("glow"), Rect2(c - Vector2.ONE * r * 2.2, Vector2.ONE * r * 4.4), false, Color(1.0, 0.75, 0.25, 0.42 * a))
 	_piece(ci, "socket_won" if won else "socket", c, px, Color(1, 1, 1, a))
-	FrontArt.icon(ci, "crown", c + Vector2(0, 1.0), r * 0.64, Color(0.16, 0.06, 0.0, 0.9 * a) if won else Color(0, 0, 0, 0.8 * a))
+	if not won:
+		FrontArt.icon(ci, "crown", c + Vector2(0, 1.0), r * 0.64, Color(0, 0, 0, 0.8 * a))
 	FrontArt.icon(ci, "crown", c, r * (0.64 if won else 0.58), Color(Color("#fff2b0") if won else Color("#8d6c4f"), a))
 
 func _clock() -> float:
@@ -227,14 +261,17 @@ func _draw_top(s: Vector2) -> void:
 	if game.coop and int(game.phase) >= FrontServer.Phase.CAMP:
 		return  # FrontCamp has the screen
 	var rd := maxi(1, int(game.state.get("round", 0)))
+	# Rounds behind us are filled, the one we play burns, those to come are empty.
 	for i in range(FrontSim.MAX_ROUNDS):
-		var c := Vector2(148 + i * 21, 24.5)
+		var c := Vector2(146 + i * 23, 24.5)
 		if i == rd - 1:
-			draw_texture_rect(FrontArt.fx("glow"), Rect2(c - Vector2.ONE * 19, Vector2.ONE * 38), false, Color(1.0, 0.75, 0.25, 0.55))
-		_piece(self, "pip", c, Vector2.ONE * 34.0)
+			draw_texture_rect(FrontArt.fx("glow"), Rect2(c - Vector2.ONE * 25, Vector2.ONE * 50), false, Color(1.0, 0.62, 0.18, 0.75 + 0.15 * sin(_t * 2.6)))
+			_piece(self, "pip_now", c, Vector2.ONE * 44.0)
+			continue
+		_piece(self, "pip", c, Vector2.ONE * 34.0, Color.WHITE if i < rd else Color(0.8, 0.8, 0.85, 0.75))
 		if i < rd:
-			_piece(self, "pip_lit", c, Vector2.ONE * 27.0, Color.WHITE if i == rd - 1 else Color(0.62, 0.55, 0.5))
-	_line(Vector2(208, 30), "Round %d of %d" % [rd, FrontSim.MAX_ROUNDS], 130, 14, FrontArt.PAPER_WARM, HORIZONTAL_ALIGNMENT_LEFT, 4)
+			_piece(self, "pip_lit", c, Vector2.ONE * 25.0, Color(0.88, 0.80, 0.72))
+	_line(Vector2(210, 30), "Round %d of %d" % [rd, FrontSim.MAX_ROUNDS], 130, 14, FrontArt.PAPER_WARM, HORIZONTAL_ALIGNMENT_LEFT, 4)
 	if game.run != null:
 		# The duel's place in the run. At the result the run has already moved on.
 		_line(Vector2(332, 30), "Duel %d of %d" % [_duel_no(), FrontRun.RIVALS.size()], 96, 14, FrontArt.PAPER_WARM, HORIZONTAL_ALIGNMENT_LEFT, 4)
@@ -300,7 +337,6 @@ func _draw_lane(i: int) -> void:
 	draw_set_transform(Vector2(r.position.x + 33.0, r.get_center().y + 0.5), 0.0, Vector2.ONE * k)
 	_piece(self, "plaque_face", Vector2.ZERO, Vector2(80, 124), col.lightened(0.18))
 	_piece(self, "plaque", Vector2.ZERO, Vector2(80, 124))
-	FrontArt.row_icon(self, Vector2(0.6, -33.6), 8.2, row, Color(0, 0, 0, 0.85))
 	FrontArt.row_icon(self, Vector2(0, -35), 8.2, row, FrontArt.PAPER)
 	var n := str(int(roundf(_rows[i])))
 	_line(Vector2(-30, 18), n, 60, 37 if n.length() < 3 else 27, FrontArt.PAPER, HORIZONTAL_ALIGNMENT_CENTER, 7)
@@ -340,11 +376,11 @@ func _draw_crest(is_mine: bool) -> void:
 		draw_texture_rect(glow, Rect2(c - Vector2.ONE * 100, Vector2.ONE * 200), false, Color(1.0, 0.70, 0.2, (0.36 + 0.08 * sin(_t * 2.2)) * gold))
 	draw_set_transform(c, 0.0, Vector2.ONE * (1.0 + 0.03 * gold - 0.05 * iron + 0.07 * hit * hit))
 	# Enamel in the faction's colour, its crest cut into it; dull on the side that is behind.
-	var enamel := col.lerp(Color(col.v, col.v, col.v) * 0.45, 0.42 * iron).darkened(0.06 + 0.32 * iron)
-	enamel.a = 1.0
+	var enamel := col.lerp(Color(col.v, col.v, col.v), 0.16 * iron).darkened(0.04 + 0.14 * iron)
 	_piece(self, "enamel", Vector2.ZERO, Vector2.ONE * 96.0, enamel)
-	FrontArt.emblem(self, int(sd.faction), Vector2(0.9, 1.3), 34.0, Color(enamel.lightened(0.55), 0.18))
-	FrontArt.emblem(self, int(sd.faction), Vector2.ZERO, 34.0, Color(enamel.darkened(0.62), 0.72))
+	# Cut deep enough to show around the number: a lit lower edge, a dark floor.
+	FrontArt.emblem(self, int(sd.faction), Vector2(1.0, 1.4), 41.0, Color(col.lightened(0.62), 0.50 - 0.12 * iron))
+	FrontArt.emblem(self, int(sd.faction), Vector2.ZERO, 41.0, Color(enamel.darkened(0.66), 0.88))
 	var full := Vector2.ONE * 144.0
 	if gold < 1.0:
 		_piece(self, "ring_iron" if iron >= 1.0 else "ring_bronze", Vector2.ZERO, full)
@@ -358,38 +394,37 @@ func _draw_crest(is_mine: bool) -> void:
 		draw_set_transform(c, 0.0, Vector2.ONE)
 		var wave := Vector2.ONE * (126.0 + 80.0 * (1.0 - hit))
 		draw_texture_rect(FrontArt.fx("ring"), Rect2(-wave * 0.5, wave), false, Color(_bump_col[i], 0.8 * hit))
-	draw_set_transform(c, 0.0, Vector2.ONE * (1.0 + 0.42 * hit * hit))
+	var out := bool(sd.passed)
+	if game.coop and is_mine:
+		for h in range(view.band.heroes()):
+			out = out and bool(game.seat_state(h).passed)
+	# What the shown card would make of it.
+	var focus := view.focus_idx()
+	var d := int(game.forecast(focus, game.shown_option(focus)).get("me" if is_mine else "rival", 0)) if focus >= 0 else 0
+	_lift[i] = move_toward(_lift[i], 1.0 if out or d != 0 else 0.0, get_process_delta_time() * 8.0)
+	draw_set_transform(c - Vector2(0, 7.0 * float(_lift[i])), 0.0, Vector2.ONE * (1.0 - 0.08 * float(_lift[i]) + 0.42 * hit * hit))
 	var fs := 56 if float(_shown[i]) < 100.0 else 43
 	var nc: Color = FrontArt.PAPER.lerp(_bump_col[i], minf(1.0, hit * 1.3))
 	_line(Vector2(-60, fs * 0.35), str(int(roundf(_shown[i]))), 120, fs, nc, HORIZONTAL_ALIGNMENT_CENTER, 12)
 	draw_set_transform(Vector2.ZERO)
 	if gold > 0.0:
 		var up := 1.0 + 0.5 * (1.0 - gold)
-		FrontArt.icon(self, "crown", c + Vector2(0, -55.5), 15.5 * up, Color(0.10, 0.04, 0.0, 0.95 * gold))
-		FrontArt.icon(self, "crown", c + Vector2(0, -57), 12.5 * up, Color(FrontArt.GOLD_BRIGHT, gold))
+		FrontArt.icon(self, "crown", c + Vector2(0, -57), 13.5 * up, Color(FrontArt.GOLD_BRIGHT, gold))
 	var nm: String = ("Warband" if game.coop and view.band.heroes() > 1 else "You") if is_mine else str(game.seat_name(game.target_seat))
 	_line(c + Vector2(-76, -74), nm, 152, FrontArt.fit_size(_f(), nm, 140, 17), FrontArt.PAPER)
 	# Rounds won.
 	var most := crowns_shown()
 	for w in range(most):
 		_socket(self, c + Vector2(-14.0 * (most - 1) + w * 28.0, 67), 12.5, int(sd.crowns) > w)
-	var out := bool(sd.passed)
-	if game.coop and is_mine:
-		for h in range(view.band.heroes()):
-			out = out and bool(game.seat_state(h).passed)
-	if out:
-		var pr := Rect2(c + Vector2(-42, 26), Vector2(84, 25))
+	if d != 0:
+		var good := (d > 0) == is_mine
+		var pr := Rect2(c + Vector2(-52, 27), Vector2(104, 27))
+		_glass(pr, WIN if good else LOSE, 8)
+		_line(pr.position + Vector2(0, 20), "%+d  =  %d" % [d, int(sd.power) + d], 104, 18, WIN.lightened(0.2) if good else LOSE.lightened(0.25), HORIZONTAL_ALIGNMENT_CENTER, 0)
+	elif out:
+		var pr := Rect2(c + Vector2(-42, 29), Vector2(84, 24))
 		_glass(pr, FrontArt.GOLD, 6)
-		_line(pr.position + Vector2(0, 17.5), "Passed", 84, 14, FrontArt.GOLD_BRIGHT, HORIZONTAL_ALIGNMENT_CENTER, 0)
-	# What the shown card would make of it.
-	var focus := view.focus_idx()
-	if focus >= 0:
-		var d := int(game.forecast(focus, game.shown_option(focus)).get("me" if is_mine else "rival", 0))
-		if d != 0:
-			var good := (d > 0) == is_mine
-			var pr := Rect2(c + Vector2(-52, 26), Vector2(104, 28))
-			_glass(pr, WIN if good else LOSE, 8)
-			_line(pr.position + Vector2(0, 20.5), "%+d  =  %d" % [d, int(sd.power) + d], 104, 18, WIN.lightened(0.2) if good else LOSE.lightened(0.25), HORIZONTAL_ALIGNMENT_CENTER, 0)
+		_line(pr.position + Vector2(0, 17), "Passed", 84, 14, FrontArt.GOLD_BRIGHT, HORIZONTAL_ALIGNMENT_CENTER, 0)
 
 ## Two rounds win a duel; at a bigger table all three count.
 func crowns_shown() -> int:
@@ -492,7 +527,7 @@ func _button(r: Rect2, title: String, sub: String, base: Color, on: bool, glow :
 	_slice(ci, "button", r, 72, 10, 28, base.lightened(0.28 if hot else 0.10))
 	_slice(ci, "button_rim", r, 72, 10, 28, FrontArt.GOLD_BRIGHT if hot else (FrontArt.GOLD if on else Color("#6d5a45")))
 	var one := sub == ""
-	_line(r.position + Vector2(0, r.size.y * (0.64 if one else 0.47)), title, r.size.x, FrontArt.fit_size(_f(), title, r.size.x - 18, 25), FrontArt.PAPER if on else Color("#8d7c66"), HORIZONTAL_ALIGNMENT_CENTER, 5, ci)
+	_line(r.position + Vector2(0, r.size.y * (0.64 if one else 0.47)), title, r.size.x, FrontArt.fit_size(_f(), title, r.size.x - 22, 25 if r.size.y > 60.0 else 22), FrontArt.PAPER if on else Color("#8d7c66"), HORIZONTAL_ALIGNMENT_CENTER, 5, ci)
 	if not one:
 		_line(r.position + Vector2(0, r.size.y - 11), sub, r.size.x, FrontArt.fit_size(_f(), sub, r.size.x - 14, 12), FrontArt.PAPER_WARM if on else Color("#75654f"), HORIZONTAL_ALIGNMENT_CENTER, 3, ci)
 
@@ -537,26 +572,31 @@ func _draw_detail(s: Vector2) -> void:
 	var notes: Array = []
 	if u != null:
 		if u.flag.a > 0.0:
-			notes.append(["Played by %s" % ("you" if int(u.data.owner) == int(game.my_seat) else str(game.seat_name(int(u.data.owner)))), "It fights for all of you.", u.flag.lightened(0.3)])
+			notes.append(["Played by %s" % ("you" if int(u.data.owner) == int(game.my_seat) else str(game.seat_name(int(u.data.owner)))), "It fights for all of you.", u.flag.lightened(0.3), "hand"])
 		var eff := int(u.data.eff) if u.data.has("eff") else int(u.data.power)
 		if eff != int(u.data.base):
-			notes.append(["Power %d" % eff, "Printed %d" % int(u.data.base), WIN if eff > int(u.data.base) else LOSE])
+			notes.append(["Power %d" % eff, "Printed %d" % int(u.data.base), WIN if eff > int(u.data.base) else LOSE, "up" if eff > int(u.data.base) else "sword"])
 		if bool(u.data.get("shield", false)):
-			notes.append(["Shield up", "The next hit does nothing.", Color("#a4d8ff")])
+			notes.append(["Shield up", "The next hit does nothing.", Color("#a4d8ff"), "shield"])
 		if bool(u.data.get("ward", false)):
-			notes.append(["Rune Ward", "Cancels the next enemy spell on this row.", Color("#a4d8ff")])
+			notes.append(["Rune Ward", "Cancels the next enemy spell on this row.", Color("#a4d8ff"), "tower"])
 		if bool(u.data.get("marked", false)):
-			notes.append(["Marked", "Every strike hits it for 2 more.", LOSE])
+			notes.append(["Marked", "Every strike hits it for 2 more.", LOSE, "target"])
 		if bool(u.data.get("carry", false)):
-			notes.append(["Keep", "Stays for the next round%s." % (" with %d Power" % int(u.data.keep) if int(u.data.get("keep", 0)) > 0 else ""), FrontArt.GOLD_BRIGHT])
+			notes.append(["Keep", "Stays for the next round%s." % (" with %d Power" % int(u.data.keep) if int(u.data.get("keep", 0)) > 0 else ""), FrontArt.GOLD_BRIGHT, "lock"])
 		if int(u.data.get("timer", 0)) > 0:
-			notes.append(["Hatches in %d" % int(u.data.timer), "+%d Power at the end of its owner's turn." % FrontSim.SEED_GROWTH, WIN])
+			notes.append(["Hatches in %d" % int(u.data.timer), "+%d Power at the end of its owner's turn." % FrontSim.SEED_GROWTH, WIN, "seed"])
 		if FrontCards.base(id) in [FrontCards.C_SENTINEL, FrontCards.C_PHOENIX, FrontCards.C_BEAR]:
-			notes.append([str(d.name), str(d.desc), FrontArt.PAPER_WARM])
+			notes.append([str(d.name), str(d.desc), FrontArt.PAPER_WARM, "star" if (d.keywords as Array).is_empty() else FrontArt.keyword_icon(str(d.keywords[0]))])
 	if notes.is_empty():
 		for kw: String in d.keywords:
-			notes.append([kw.capitalize(), str(FrontCards.KEYWORD_HELP.get(kw, "")), FrontArt.keyword_color(kw).lightened(0.45)])
-		notes.append(["Front row" if int(d.row) == 0 else "Back row", "Hit first by most strikes." if int(d.row) == 0 else "Safe from Front strikes while the Front holds.", FrontArt.PAPER_WARM] if int(d.kind) == FrontCards.Kind.UNIT else ["Spell" if int(d.kind) == FrontCards.Kind.SPELL else "Weather", "Leaves no unit behind.", FrontArt.PAPER_WARM])
+			notes.append([kw.capitalize(), str(FrontCards.KEYWORD_HELP.get(kw, "")), FrontArt.keyword_color(kw).lightened(0.45), FrontArt.keyword_icon(kw)])
+		if int(d.kind) == FrontCards.Kind.UNIT:
+			var front := int(d.row) == 0
+			notes.append(["Front row" if front else "Back row", "Hit first by most strikes." if front else "Safe from Front strikes while the Front holds.", FrontArt.PAPER_WARM, "blades" if front else "bow"])
+		else:
+			var spell := int(d.kind) == FrontCards.Kind.SPELL
+			notes.append(["Spell" if spell else "Weather", "Leaves no unit behind.", FrontArt.PAPER_WARM, "spell" if spell else FrontArt.hex_icon(FrontFaces._hex(d))])
 	var bottom := s.y - 128.0
 	for n: Array in notes:
 		var lines := FrontArt.wrap(FrontArt.body_font(), n[1], w - 20.0, 12)
@@ -564,7 +604,9 @@ func _draw_detail(s: Vector2) -> void:
 		if y + h > bottom:
 			break
 		_glass(Rect2(x, y, w, h), (n[2] as Color).darkened(0.4), 8)
-		_line(Vector2(x + 10, y + 17), n[0], w - 20, 14, n[2], HORIZONTAL_ALIGNMENT_LEFT, 0)
+		var nc: Color = n[2]
+		FrontArt.badge(self, n[3], Vector2(x + 14, y + 12), 11.5, nc.darkened(0.2), nc.lightened(0.3), nc.darkened(0.82))
+		_line(Vector2(x + 30, y + 17), n[0], w - 36, FrontArt.fit_size(_f(), n[0], w - 38, 14), nc, HORIZONTAL_ALIGNMENT_LEFT, 0)
 		for i in range(lines.size()):
 			draw_string(FrontArt.body_font(), Vector2(x + 10, y + 32 + i * 14), lines[i], HORIZONTAL_ALIGNMENT_LEFT, w - 16, 12, FrontArt.PAPER_WARM)
 		y += h + 6.0
@@ -648,7 +690,7 @@ func _draw_result(s: Vector2) -> void:
 		title = ("Conquest won" if game.run.is_won() else "Conquest lost") if game.run != null and game.run.over else "Victory" if place == 1 else ("%s place" % _ordinal(place) if many else "Defeat")
 	else:
 		title = "Round tied" if tie else ("Round won" if good else "Round lost")
-	var col := FrontArt.GOLD_BRIGHT if good or tie else LOSE
+	var col := FrontArt.GOLD_BRIGHT if good or tie else BLOOD
 	var u := clampf(_panel_t / 0.45, 0.0, 1.0)
 	var ease_u := 1.0 - pow(1.0 - u, 3.0)
 	over.draw_rect(Rect2(Vector2.ZERO, s), Color(0.02, 0.012, 0.015, 0.66 * ease_u))
@@ -677,13 +719,17 @@ func _draw_result(s: Vector2) -> void:
 		var fc := FrontCards.faction_color(int(r.faction))
 		var me: bool = int(r.seat) == int(game.my_seat)
 		var line := Rect2(box.position.x + 12, y, box.size.x - 24, 36)
-		FrontArt.draw_round_rect(over, line, Color(fc.darkened(0.55), 0.9 if me else 0.4), 8, FrontArt.GOLD if me else Color.TRANSPARENT, 1.6)
-		_line(line.position + Vector2(14, 25), str(int(r.place)), 24, 20, FrontArt.GOLD_BRIGHT, HORIZONTAL_ALIGNMENT_LEFT, 3, over)
-		_line(line.position + Vector2(46, 25), "You" if me else str(r.name), 170, 18, FrontArt.PAPER, HORIZONTAL_ALIGNMENT_LEFT, 3, over)
-		_line(line.position + Vector2(206, 24), FrontCards.faction_name(int(r.faction)).capitalize(), 90, 14, fc.lightened(0.45), HORIZONTAL_ALIGNMENT_LEFT, 3, over)
+		_slice(over, "button", line, 72, 10, 28, fc.darkened(0.10 if me else 0.45))
+		if me:
+			_slice(over, "button_rim", line, 72, 10, 28, FrontArt.GOLD_BRIGHT)
+		_line(line.position + Vector2(8, 25), str(int(r.place)), 24, 20, FrontArt.GOLD_BRIGHT, HORIZONTAL_ALIGNMENT_CENTER, 5, over)
+		FrontPlate.crest(over, int(r.faction), line.position + Vector2(50, 18), 14.0)
+		var nm := "You" if me else str(r.name)
+		_line(line.position + Vector2(74, 25), nm, 150, FrontArt.fit_size(_f(), nm, 146, 18), FrontArt.PAPER, HORIZONTAL_ALIGNMENT_LEFT, 5, over)
+		_line(line.position + Vector2(228, 24), FrontCards.faction_name(int(r.faction)).capitalize(), 70, 14, fc.lightened(0.6), HORIZONTAL_ALIGNMENT_LEFT, 4, over)
 		var rp: Array = r.get("round_powers", [])
 		for i in range(rp.size()):
-			_line(line.position + Vector2(300 + i * 54, 25), str(int(rp[i])), 50, 19 if i == rp.size() - 1 else 15, FrontArt.PAPER if i == rp.size() - 1 else Color("#a8977a"), HORIZONTAL_ALIGNMENT_CENTER, 3, over)
+			_line(line.position + Vector2(300 + i * 54, 26 if i == rp.size() - 1 else 25), str(int(rp[i])), 50, 23 if i == rp.size() - 1 else 16, FrontArt.PAPER if i == rp.size() - 1 else Color("#cbb896"), HORIZONTAL_ALIGNMENT_CENTER, 5, over)
 		var most := crowns_shown()
 		for i in range(most):
 			_socket(over, line.position + Vector2(572 - (most - 1 - i) * 29, 18), 12.0, int(r.crowns) > i)
