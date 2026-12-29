@@ -5,7 +5,7 @@ extends RefCounted
 ## with Frontline's settings (FrontConfig.run), so a run can be left and resumed.
 
 const LIVES := 2
-const NEW_CARDS := 2     # choices after a win: this many new cards,
+const NEW_CARDS := 2     # choices after a win: this many new cards, one of them a special of my faction,
 const UPGRADES := 2      # and this many upgrades
 
 const C := preload("res://scripts/frontline/front_cards.gd")
@@ -88,9 +88,11 @@ func report(victory: bool, rng: RandomNumberGenerator) -> void:
 
 func _make_reward(rng: RandomNumberGenerator) -> void:
 	reward.clear()
-	var fresh := FrontCards.all_ids().filter(func(id: int) -> bool: return not id in FrontSim.DRAFT_NEVER)
+	var fresh := FrontCards.all_ids().filter(func(id: int) -> bool: return not id in FrontSim.DRAFT_NEVER and not FrontCards.is_special(id))
 	FrontSim.shuffle_array(fresh, rng)
-	reward.append_array(fresh.slice(0, NEW_CARDS))
+	var special := FrontCards.specials(faction).filter(func(id: int) -> bool: return not has(id))
+	FrontSim.shuffle_array(special, rng)
+	reward.append_array((special.slice(0, 1) + fresh).slice(0, NEW_CARDS))
 	var mine: Array[int] = []
 	for id in deck:
 		if id < FrontCards.UP and FrontCards.can_upgrade(id) and not mine.has(id):
@@ -99,16 +101,22 @@ func _make_reward(rng: RandomNumberGenerator) -> void:
 	for id: int in mine.slice(0, UPGRADES):
 		reward.append(id + FrontCards.UP)
 
-## How many cards a reward touches: an upgrade every copy, a new card two (Aces one).
+## True if the deck holds this card, upgraded or not.
+func has(id: int) -> bool:
+	return deck.has(id) or deck.has(id + FrontCards.UP)
+
+## How many cards a reward touches: an upgrade every copy, a new card two (Aces and specials one).
 func copies(id: int) -> int:
 	if id >= FrontCards.UP:
 		return deck.count(FrontCards.base(id))
-	return 1 if bool(FrontCards.get_card(id).ace) else 2
+	return 1 if bool(FrontCards.get_card(id).ace) or FrontCards.is_special(id) else 2
 
 func badge(id: int) -> String:
 	var n := copies(id)
 	if id >= FrontCards.UP:
 		return "Upgrade" if n == 1 else "Upgrade all %d" % n
+	if FrontCards.is_special(id):
+		return "Special card"
 	return "New card" if n == 1 else "%d new cards" % n
 
 func take(idx: int) -> void:

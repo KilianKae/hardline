@@ -8,6 +8,7 @@ const LOOKS := {
 	FrontCards.C_FRAG: "meteor", FrontCards.C_DEMOLITIONIST: "fire", FrontCards.C_ROCKET_TROOPER: "fire",
 	FrontCards.C_LASER_SNIPER: "ice", FrontCards.C_TELEPORTER: "ice", FrontCards.C_SPOTTER: "void", FrontCards.C_BLACKOUT: "void",
 	FrontCards.C_GHOST_OP: "void", FrontCards.C_RECON_DRONE: "feather",
+	FrontCards.C_TRIAL: "melee", FrontCards.C_PRIEST: "meteor", FrontCards.C_MIRROR: "void", FrontCards.C_THIEF: "void",
 }
 const TINTS := {"melee": FrontFx.HOLY, "meteor": FrontFx.FIRE, "fire": FrontFx.FIRE, "ice": FrontFx.ICE, "void": FrontFx.VOID,
 	"life": FrontFx.LIFE, "holy": FrontFx.HOLY, "feather": FrontFx.ICE}
@@ -33,6 +34,8 @@ func faction_look(id: int) -> String:
 func look_of(ev: Dictionary) -> String:
 	match str(ev.get("why", "card")):
 		"wildfire", "turret", "explode": return "fire"
+		"snare": return "ice"
+		"swap": return "holy"
 	return LOOKS.get(FrontCards.base(card), faction_look(card))
 
 func unit(uid: int) -> FrontUnit:
@@ -125,6 +128,18 @@ func perform(ev: Dictionary, lead: float) -> void:
 			fx.light(there.call(), FrontFx.VOID, 260, 1.0, 0.9)
 			tell("%s takes %s!" % ["Your Phantom" if int(ev.to_seat) == int(game.my_seat) else "Phantom", named(uid)], "hand", Color("#d6a8ff"))
 			FrontSound.play("steal")
+		FrontSim.Ev.MORPH:
+			fx.link(func() -> Vector2: return spot(uid, is_mine), func() -> Vector2: return spot(int(ev.of), not is_mine), FrontFx.VOID, lead + 0.2)
+			tell("%s becomes %s" % [named(uid), named(int(ev.of))], "mirror", Color("#d6a8ff"))
+			FrontSound.play("cast_void")
+		FrontSim.Ev.MERGE:
+			var into := int(ev.into)
+			fx.bolt("life", spot(uid, is_mine), spot(into, is_mine), lead, 0.8, -40.0)
+			tell("%s swallows %s" % [named(into), named(uid)], "merge", GREEN)
+		FrontSim.Ev.TAKE:
+			fx.bolt("void", view.hud.crest(not is_mine), view.hud.crest(is_mine), lead, 1.1, -160.0)
+			tell("%s take%s a card out of %s hand" % [seat_word(seat), "" if is_mine else "s", own_word(int(ev.from_seat))], "hand", Color("#d6a8ff"))
+			FrontSound.play("steal")
 		FrontSim.Ev.CANCEL:
 			var at := spot(uid, is_mine)
 			var u := unit(uid)
@@ -173,6 +188,9 @@ func impact(ev: Dictionary) -> void:
 			match str(ev.why):
 				"bloom": tell("Wild Bloom: %s arrives with +%d" % [named(uid), n], "weather", GREEN)
 				"grow": tell("%s grows: +%d every turn" % [named(uid), n], "up", GREEN)
+				"hatch": tell("%s hatches: +%d!" % [named(uid), n], "seed", GREEN)
+				"rest": tell("%s rests on the cards you kept: +%d" % [named(uid), n] if is_mine else "%s rests: +%d" % [named(uid), n], "paw", GREEN)
+				"swap": tell("%s takes over the difference: +%d" % [named(uid), n], "scales", GREEN)
 				"druid": tell("Archdruid lifts %s: +%d" % [named(uid), n], "up", GREEN)
 				_: tell("%s gains +%d" % [named(uid), n], "up", GREEN)
 			if FrontCards.base(card) != FrontCards.C_OVERCHARGE or str(ev.why) != "card":
@@ -185,6 +203,49 @@ func impact(ev: Dictionary) -> void:
 			FrontSound.shield()
 		FrontSim.Ev.HEX:
 			_hex_lands(ev, is_mine)
+		FrontSim.Ev.MORPH:
+			var at := spot(uid, is_mine)
+			fx.smoke(at, Color(0.16, 0.08, 0.26, 0.8), 6, 80)
+			fx.motes(at, FrontFx.VOID, 18)
+			fx.shock(at, 0.6)
+			fx.light(at, FrontFx.VOID, 260, 1.1, 0.7)
+			_score(at, is_mine, int(ev.unit.power))
+		FrontSim.Ev.MOVE:
+			var at := spot(uid, is_mine)
+			fx.scraps("snow", at, Color(0.8, 0.94, 1.0), 10, 170, 13)
+			fx.ring(at, FrontFx.ICE, 170)
+			tell("%s is washed into the %s row" % [named(uid), ["Front", "Back"][int(ev.row)]], "wave", BLUE)
+			FrontSound.play("swing", -4.0, 0.06)
+		FrontSim.Ev.MERGE:
+			fx.scraps("leaf", spot(uid, is_mine), Color(0.45, 0.85, 0.32), 14, 200, 13)
+		FrontSim.Ev.TAKE:
+			fx.motes(view.hud.crest(is_mine), FrontFx.VOID, 14)
+			fx.say(view.hud.crest(is_mine) + Vector2(20, -62), "+1 card", Color("#e0b8ff"), 20, "hand", 1.5)
+		FrontSim.Ev.BOUNCE:
+			var at := spot(uid, is_mine)
+			_pillar(at, FrontFx.FIRE, 1.3)
+			fx.scraps("feather", at, Color(1.0, 0.55, 0.15), 18, 240, 14)
+			fx.say(view.hud.crest(is_mine) + Vector2(20, -62), "+1 card", FrontArt.GOLD_BRIGHT, 20, "bird", 1.5)
+			tell("%s rises from the ashes, back to %s hand" % [FrontCards.get_card(int(ev.card_id)).name, own_word(seat)], "bird", Color("#ffb27a"))
+			FrontSound.play("revive")
+		FrontSim.Ev.SNARE:
+			var r := view.row_rect(is_mine, 0)
+			fx.shock(r.get_center(), 0.5)
+			for i in range(5):
+				fx.ring(Vector2(lerpf(r.position.x + 90, r.end.x - 60, i / 4.0), r.get_center().y), FrontFx.ICE, 150, 0.6, true)
+			tell("A snare waits: %s next unit arrives with 1 Power" % own_word(seat), "hook", BLUE)
+			FrontSound.play("mark")
+		FrontSim.Ev.KEEP:
+			var at := spot(uid, is_mine)
+			_pillar(at, FrontFx.HOLY, 1.2)
+			tell("%s stays for the next round with %d Power" % [named(uid), int(ev.keep)], "lock", FrontArt.GOLD_BRIGHT)
+		FrontSim.Ev.BELL:
+			var c := Vector2(view.size.x * 0.5, view.line_y)
+			fx.ring(c, FrontFx.HOLY, 700, 0.9)
+			fx.shock(c, 1.0, 0.8)
+			fx.kick(8)
+			tell("The Last Bell rings: %s may play only 1 more card" % ("you" if is_mine else seat_word(seat)), "bell", FrontArt.GOLD_BRIGHT)
+			FrontSound.play("round")
 		FrontSim.Ev.MARK:
 			var at := spot(uid, is_mine)
 			fx.ring(at, FrontFx.BLOOD, 200)
@@ -237,6 +298,7 @@ func _src_name(ev: Dictionary) -> String:
 		"wildfire": return "Wildfire"
 		"turret": return "Flame Tower"
 		"explode": return "Fire Imp's blast"
+		"snare": return "The snare"
 	return str(FrontCards.get_card(card).get("name", "Strike"))
 
 ## Sends a hit on its way.
@@ -305,6 +367,8 @@ func _hit(ev: Dictionary, is_mine: bool, uid: int) -> void:
 	fx.kick(2.0 + n * 1.1)
 	_score(at, is_mine, -n)
 	match why:
+		"snare": tell("%s is caught in the snare: -%d" % [named(uid), n], "hook", BLUE)
+		"swap": tell("%s gives up %d Power" % [named(uid), n], "scales", RED)
 		"wildfire": tell("Wildfire burns the strongest in %s row: %s -%d" % [own_word(int(ev.seat)), named(uid), n], "flame", RED)
 		_: tell("%s hits %s for %d" % [_src_name(ev), named(uid), n], "sword", RED)
 	FrontSound.hit(look, why, n)

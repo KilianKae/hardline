@@ -192,6 +192,13 @@ func _draw_lane(i: int) -> void:
 	FrontArt.row_icon(self, ic + Vector2(1, 1.5), 7.5, row, Color(0, 0, 0, 0.8))
 	FrontArt.row_icon(self, ic, 7.5, row, col.lerp(FrontArt.PAPER, 0.6))
 	_line(Vector2(r.position.x + 3, r.end.y - 8), ["Front", "Back"][row], 60, 12, col.lerp(FrontArt.PAPER, 0.62), HORIZONTAL_ALIGNMENT_CENTER, 3)
+	if row == 0 and bool(sd.get("snared", false)):
+		var st := "Snare: %s next unit arrives with 1 Power" % ("your" if own else "their")
+		var sw := _f().get_string_size(st, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 34.0
+		var sr := Rect2(r.position.x + 66.0, r.position.y - 7.0, sw, 21)
+		_glass(sr, Color("#a4d8ff").darkened(0.25), 7)
+		FrontArt.icon(self, "hook", sr.position + Vector2(14, 10.5), 6.5, Color("#a4d8ff"))
+		_line(sr.position + Vector2(25, 15), st, sw, 12, Color("#a4d8ff"), HORIZONTAL_ALIGNMENT_LEFT, 0)
 	if hex != FrontCards.Hex.NONE:
 		var hc: Color = [Color.WHITE, Color("#ffb27a"), Color("#a4d8ff"), WIN, FrontArt.GOLD_BRIGHT][hex]
 		var t: String = ["", "Wildfire: strongest burns, -2 each turn", "Blizzard: every unit -2", "Wild Bloom: units played here +1", "Sanctuary: shielded units +2"][hex]
@@ -321,6 +328,10 @@ func _coach() -> Array:
 		return ["%s: choose a target. Right-click to cancel." % str(FrontCards.get_card(int(game.hand[game.cursor])).name), LOSE]
 	if game.hand.is_empty():
 		return ["Your hand is empty. Pass to end your round.", FrontArt.GOLD_BRIGHT]
+	if bool(my_sd.get("again", false)) and view._hover_hand < 0:
+		return ["The drums roll on: play another card", FrontArt.GOLD_BRIGHT]
+	if int(my_sd.get("plays_left", -1)) == 1 and view._hover_hand < 0:
+		return ["The Last Bell has rung: this is your final card. Get past %d Power." % int(rv_sd.power), LOSE]
 	if bool(rv_sd.get("passed", false)):
 		var lead := int(my_sd.power) - int(rv_sd.power)
 		if lead > 0:
@@ -402,7 +413,11 @@ func _draw_detail(s: Vector2) -> void:
 		if bool(u.data.get("marked", false)):
 			notes.append(["Marked", "Every strike hits it for 2 more.", LOSE])
 		if bool(u.data.get("carry", false)):
-			notes.append(["Keep", "Stays for the next round.", FrontArt.GOLD_BRIGHT])
+			notes.append(["Keep", "Stays for the next round%s." % (" with %d Power" % int(u.data.keep) if int(u.data.get("keep", 0)) > 0 else ""), FrontArt.GOLD_BRIGHT])
+		if int(u.data.get("timer", 0)) > 0:
+			notes.append(["Hatches in %d" % int(u.data.timer), "+%d Power at the end of its owner's turn." % FrontSim.SEED_GROWTH, WIN])
+		if FrontCards.base(id) in [FrontCards.C_SENTINEL, FrontCards.C_PHOENIX, FrontCards.C_BEAR]:
+			notes.append([str(d.name), str(d.desc), FrontArt.PAPER_WARM])
 	if notes.is_empty():
 		for kw: String in d.keywords:
 			notes.append([kw.capitalize(), str(FrontCards.KEYWORD_HELP.get(kw, "")), FrontArt.keyword_color(kw).lightened(0.45)])

@@ -30,6 +30,8 @@ const MAX_QUEUE_DEPTH := 100
 const ENT_GROWTH := 3
 const DRUID_ALLIES := 2
 const WILDFIRE_DMG := 2
+const SEED_GROWTH := 11
+const REST_MAX := 6
 const HARMFUL_HEXES := [FrontCards.Hex.NAPALM, FrontCards.Hex.EMP]
 const HELPFUL_HEXES := [FrontCards.Hex.HASTE, FrontCards.Hex.FORTIFY]
 
@@ -41,6 +43,7 @@ const MOD_DESCS := [""]
 enum Ev {
 	PLAY, PASS, DAMAGE, DESTROY, BUFF, SHIELD, HEX, SUMMON,
 	DRAW, BOUNCE, STEAL, CANCEL, MARK, BURN, ROUND_END, MATCH_END,
+	MORPH, MOVE, MERGE, TAKE, SNARE, KEEP, BELL,
 }
 
 ## Unique card instance (lives in exactly one zone at all times).
@@ -68,6 +71,8 @@ class Unit:
 	var carryover := false
 	var marked := false
 	var ward := false
+	var timer := 0       # my turns until it hatches
+	var keep := 0        # Power it starts the next round with (0: its printed Power)
 
 	func copy() -> Unit:
 		var c := Unit.new()
@@ -82,6 +87,8 @@ class Unit:
 		c.carryover = carryover
 		c.marked = marked
 		c.ward = ward
+		c.timer = timer
+		c.keep = keep
 		return c
 
 	func to_dict() -> Dictionary:
@@ -89,7 +96,7 @@ class Unit:
 			"uid": uid, "iid": inst.iid if inst != null else 0,
 			"id": card_id, "owner": owner, "row": row,
 			"base": base_power, "power": power, "shield": shield,
-			"carry": carryover, "marked": marked, "ward": ward,
+			"carry": carryover, "marked": marked, "ward": ward, "timer": timer, "keep": keep,
 		}
 
 class Seat:
@@ -113,6 +120,9 @@ class Seat:
 	var offer: Array[int] = []  # card ids to pick one from, between rounds
 	var step := 0     # counts this seat's duel's actions, to refuse stale plays
 	var done := false # its duel this round is decided
+	var again := false    # plays another card before the foe's turn
+	var snared := false   # its next own unit arrives with 1 Power
+	var plays_left := -1  # cards it may still play this round (-1: any number)
 
 	## Compatibility getters returning card_id arrays (for UI/bots/wire).
 	var hand: Array[int]:
@@ -315,21 +325,33 @@ func all_mulligan_done() -> bool:
 	return true
 
 ## The round is over and another follows: puts cards from all four decks in front of every
-## seat, always one of its own faction among them.
+## seat: always one of its own faction, and one of its faction's specials it does not have.
 func make_offers() -> void:
 	var all := FrontCards.all_ids().filter(func(id: int) -> bool: return not id in DRAFT_NEVER)
 	for s in seats:
 		var lost := int(s.round_powers[-1]) < int(seats[foes[s.idx]].round_powers[-1])
-		var own := all.filter(func(id: int) -> bool: return int(FrontCards.get_card(id).faction) == s.faction)
+		var own := all.filter(func(id: int) -> bool: return int(FrontCards.get_card(id).faction) == s.faction and not FrontCards.is_special(id))
 		s.offer.assign([own[_rng.randi_range(0, own.size() - 1)]])
+		var special := FrontCards.specials(s.faction).filter(func(id: int) -> bool: return not _owns(s, id))
+		if not special.is_empty():
+			s.offer.append(special[_rng.randi_range(0, special.size() - 1)])
 		var pool := all.duplicate()
 		shuffle_array(pool, _rng)
 		for id: int in pool:
 			if s.offer.size() >= (DRAFT_CARDS_LOSER if lost else DRAFT_CARDS):
 				break
-			if not s.offer.has(id):
+			if not s.offer.has(id) and not FrontCards.is_special(id):
 				s.offer.append(id)
 		shuffle_array(s.offer, _rng)
+
+## True if this card, upgraded or not, came from the seat's own deck, wherever it is now.
+func _owns(s: Seat, id: int) -> bool:
+	var insts: Array = []
+	for x in seats:
+		insts += x.deck_insts + x.hand_insts + x.discard_insts
+		for u: Unit in x.rows[0] + x.rows[1]:
+			insts.append(u.inst)
+	return insts.any(func(c: CardInst) -> bool: return c.home_seat == s.idx and FrontCards.base(c.card_id) == id)
 
 ## Takes one offered card for the rest of the match: a new card in hand, or at the bottom
 ## of the deck if the hand is full.
@@ -362,6 +384,9 @@ func start_round() -> Array:
 	for s in seats:
 		s.passed = false
 		s.done = false
+		s.again = false
+		s.snared = false
+		s.plays_left = -1
 		s.step += 1
 		s.energy = 0
 		s.hexes = [FrontCards.Hex.NONE, FrontCards.Hex.NONE]
@@ -370,7 +395,8 @@ func start_round() -> Array:
 				var kept: Array = []
 				for u: Unit in s.rows[r]:
 					if u.carryover:
-						u.power = u.base_power
+						u.power = u.keep if u.keep > 0 else u.base_power
+						u.keep = 0
 						u.carryover = false  # Resilience lasts one round transition
 						u.marked = false
 						kept.append(u)
@@ -481,19 +507,23 @@ func submit_action(seat_idx: int, card_idx: int, row: int, target_seat: int, tar
 	var events: Array = []
 	var s := seats[seat_idx]
 	var foe := seats[foes[seat_idx]]
+	var again := false
 	if card_idx == -1:
-		s.passed = true
-		events.append({"ev": Ev.PASS, "seat": s.idx})
+		_pass(s, events)
 	else:
+		s.again = false
 		_execute_play({
 			"seat": seat_idx, "row": clampi(row, 0, 1), "target_seat": target_seat,
 			"target_uid": target_uid, "inst": s.hand_insts[card_idx],
 		}, events)
-		_end_of_turn_triggers(s, events)
-		if s.hand_insts.is_empty():
-			s.passed = true
-			events.append({"ev": Ev.PASS, "seat": s.idx})
-	var next := s.idx if foe.passed else foe.idx
+		s.plays_left = maxi(-1, s.plays_left - 1)
+		again = s.again and not s.passed and s.plays_left != 0 and not s.hand_insts.is_empty()
+		if not again:
+			_end_of_turn_triggers(s, events)
+		if not s.passed and (s.plays_left == 0 or s.hand_insts.is_empty()):
+			_pass(s, events)
+	s.again = again
+	var next := s.idx if foe.passed or again else foe.idx
 	step_no += 1
 	for x: Seat in [s, foe]:
 		x.step += 1
@@ -501,6 +531,23 @@ func submit_action(seat_idx: int, card_idx: int, row: int, target_seat: int, tar
 	if s.passed and foe.passed:
 		_finish_duel(seat_idx, events)
 	return {"ok": true, "events": events}
+
+## No more cards from this seat this round. Resting units grow with the cards it saved.
+func _pass(s: Seat, events: Array) -> void:
+	s.passed = true
+	events.append({"ev": Ev.PASS, "seat": s.idx})
+	for u: Unit in _resting(s):
+		_why = "rest"
+		_src = u.uid
+		_buff_unit(s, u, mini(REST_MAX, s.hand_insts.size()), events)
+
+func _resting(s: Seat) -> Array:
+	return (s.rows[0] + s.rows[1]).filter(func(u: Unit) -> bool: return FrontCards.base(u.card_id) == FrontCards.C_BEAR)
+
+## The Power this seat gains by passing now.
+func pass_gain(seat_idx: int) -> int:
+	var s := seats[seat_idx]
+	return 0 if s.passed else _resting(s).size() * mini(REST_MAX, s.hand_insts.size())
 
 ## Pattern 1: Pay cost, move exact instance from HAND -> LIMBO, run op queue,
 ## then move remaining LIMBO instance -> owner DISCARD.
@@ -531,7 +578,7 @@ func _execute_play(act: Dictionary, events: Array) -> void:
 		var target_r := row
 		if int(def.target) in [FrontCards.Tgt.RIVAL_UNIT, FrontCards.Tgt.RIVAL_FRONT]:
 			# No pick (or a stale one) falls back to the same unit the strike will hit.
-			var tu := _pick_unit(t_seat, t_uid, FrontCards.Row.FRONT if int(def.target) == FrontCards.Tgt.RIVAL_FRONT else -1, true)
+			var tu := _aim(t_seat, t_uid, FrontCards.Row.FRONT if int(def.target) == FrontCards.Tgt.RIVAL_FRONT else -1)
 			if tu != null:
 				target_r = tu.row
 		if _consume_jammer(t_seat, target_r, s.idx, inst.card_id, events):
@@ -588,6 +635,16 @@ func _exec_op(op_d: Dictionary, ctx: Dictionary, queue: Array, events: Array) ->
 			var u := _spawn_unit(s, r, inst, int(def.power),
 				bool(op_d.get("shield", false)), bool(op_d.get("carryover", false)), events, bool(op_d.get("ward", false)))
 			ctx.deployed_unit = u
+			u.timer = int(op_d.get("timer", 0))
+			if s.snared:
+				s.snared = false
+				_why = "snare"
+				_src = -1
+				var lost := maxi(0, int(def.power) - 1)
+				u.power -= lost
+				if lost > 0:
+					events.append({"ev": Ev.DAMAGE, "seat": s.idx, "uid": u.uid, "amount": lost, "by_seat": t_seat, "blocked": false, "why": _why, "src": -1})
+				_why = "card"
 			var fb := int(op_d.get("if_front_ally_buff", 0))
 			if fb > 0 and had_front:
 				_buff_unit(s, u, fb, events)
@@ -600,7 +657,7 @@ func _exec_op(op_d: Dictionary, ctx: Dictionary, queue: Array, events: Array) ->
 
 		FrontCards.Op.STRIKE:
 			var pref_r := FrontCards.Row.FRONT if str(op_d.get("scope", "any")) == "front" else -1
-			var target := _pick_unit(t_seat, t_uid, pref_r, true)
+			var target := _aim(t_seat, t_uid, pref_r)
 			var dmg := int(op_d.dmg)
 			if bool(op_d.get("per_front", false)):
 				dmg = mini(dmg, (s.rows[FrontCards.Row.FRONT] as Array).size())
@@ -619,7 +676,7 @@ func _exec_op(op_d: Dictionary, ctx: Dictionary, queue: Array, events: Array) ->
 				_strike_unit(s.idx, t_seat, u, int(op_d.dmg), queue, events)
 
 		FrontCards.Op.STRIKE_SPLASH:
-			var target := _pick_unit(t_seat, t_uid, -1, true)
+			var target := _aim(t_seat, t_uid, -1)
 			if target != null:
 				var splash_row := target.row
 				var others: Array = []
@@ -647,7 +704,7 @@ func _exec_op(op_d: Dictionary, ctx: Dictionary, queue: Array, events: Array) ->
 				events.append({"ev": Ev.DRAW, "seat": s.idx, "count": drawn})
 
 		FrontCards.Op.BOUNCE_OR_STRIKE:
-			var target := _pick_unit(t_seat, t_uid, -1, true)
+			var target := _aim(t_seat, t_uid, -1)
 			if target != null:
 				var tdef := FrontCards.get_card(target.card_id)
 				if int(tdef.get("cost", 99)) <= int(op_d.max_cost) and not target.inst.is_token:
@@ -660,7 +717,7 @@ func _exec_op(op_d: Dictionary, ctx: Dictionary, queue: Array, events: Array) ->
 			_apply_hex(dst_seat, row, int(op_d.hex), s.idx, events)
 
 		FrontCards.Op.MARK:
-			var target := _pick_unit(t_seat, t_uid, -1, true)
+			var target := _aim(t_seat, t_uid, -1)
 			if target != null:
 				target.marked = true
 				events.append({"ev": Ev.MARK, "seat": t_seat, "uid": target.uid, "by_seat": s.idx})
@@ -679,7 +736,7 @@ func _exec_op(op_d: Dictionary, ctx: Dictionary, queue: Array, events: Array) ->
 				var best: Unit = null
 				for r in range(2):
 					for u: Unit in seats[t_seat].rows[r]:
-						if FrontCards.base(u.card_id) != FrontCards.C_GHOST_OP and u.power <= int(op_d.max_pwr):
+						if FrontCards.base(u.card_id) != FrontCards.C_GHOST_OP and u != ctx.deployed_unit and u.power <= int(op_d.max_pwr):
 							if best == null or u.power > best.power:
 								best = u
 				if best != null:
@@ -731,8 +788,9 @@ func _exec_op(op_d: Dictionary, ctx: Dictionary, queue: Array, events: Array) ->
 				s.discard_insts.remove_at(best_i)
 				var rd := FrontCards.get_card(rev_inst.card_id)
 				var born: Dictionary = (rd.ops as Array)[0]
-				_spawn_unit(s, int(op_d.row), rev_inst, int(rd.power), bool(born.get("shield", false)),
+				var back := _spawn_unit(s, int(op_d.row), rev_inst, int(rd.power), bool(born.get("shield", false)),
 					bool(born.get("carryover", false)), events)
+				back.timer = int(born.get("timer", 0))
 
 		FrontCards.Op.SHIELD_ROW:
 			var shielded := 0
@@ -741,6 +799,131 @@ func _exec_op(op_d: Dictionary, ctx: Dictionary, queue: Array, events: Array) ->
 					ally.shield = true
 					shielded += 1
 					events.append({"ev": Ev.SHIELD, "seat": s.idx, "uid": ally.uid})
+
+		FrontCards.Op.AGAIN:
+			s.again = true
+
+		FrontCards.Op.SACRIFICE:
+			var me: Unit = ctx.deployed_unit
+			var ally := _pick_unit(s.idx, t_uid, -1, false, me.uid if me != null else -1)
+			var foe_units: Array = seats[t_seat].rows[0] + seats[t_seat].rows[1]
+			if ally != null and not foe_units.is_empty():
+				_src = ally.uid
+				foe_units.sort_custom(func(a: Unit, b: Unit) -> bool: return a.power > b.power if a.power != b.power else a.uid < b.uid)
+				_destroy_unit(s.idx, ally, s.idx, queue, events)
+				for u: Unit in foe_units.slice(0, int(op_d.count)):
+					if u in seats[t_seat].rows[u.row]:  # the ally's own last effect may have taken it
+						_strike_unit(s.idx, t_seat, u, int(op_d.dmg), queue, events)
+
+		FrontCards.Op.DUEL:
+			var mine := _pick_unit(s.idx, -1, -1, true)
+			var target := _aim(t_seat, t_uid, -1)
+			if mine != null and target != null:
+				_src = mine.uid
+				_buff_unit(s, mine, int(op_d.boost), events)
+				if not _strike_unit(s.idx, t_seat, target, mine.power, queue, events):
+					_src = target.uid
+					_strike_unit(t_seat, s.idx, mine, target.power, queue, events)
+
+		FrontCards.Op.PUSH_ROW:
+			var r := row if not (seats[t_seat].rows[row] as Array).is_empty() else 1 - row
+			for u: Unit in (seats[t_seat].rows[r] as Array).duplicate():
+				if u in seats[t_seat].rows[r] and not _strike_unit(s.idx, t_seat, u, int(op_d.dmg), queue, events):
+					seats[t_seat].rows[r].erase(u)
+					u.row = 1 - r
+					seats[t_seat].rows[u.row].append(u)
+					events.append({"ev": Ev.MOVE, "seat": t_seat, "uid": u.uid, "row": u.row, "by_seat": s.idx})
+
+		FrontCards.Op.COPY:
+			var target := _aim(t_seat, t_uid, -1)
+			var me: Unit = ctx.deployed_unit
+			if target != null and me != null:
+				# An upgraded copier adds its own extra Power to what it copies.
+				var extra := FrontCards.UP_POWER if int(def.id) >= FrontCards.UP else 0
+				me.card_id = target.card_id
+				me.base_power = target.base_power
+				me.power = mini(int(op_d.cap), target.power) + extra
+				me.shield = target.shield
+				me.carryover = target.carryover
+				me.keep = target.keep
+				me.ward = target.ward
+				me.timer = target.timer
+				events.append({"ev": Ev.MORPH, "seat": s.idx, "uid": me.uid, "of": target.uid, "unit": me.to_dict()})
+
+		FrontCards.Op.TAKE_CARD:
+			var foe := seats[t_seat]
+			if not foe.hand_insts.is_empty() and s.hand_insts.size() < HAND_CAP:
+				s.hand_insts.append(foe.hand_insts.pop_at(_rng.randi_range(0, foe.hand_insts.size() - 1)))
+				# Everyone sees the events: which card it was stays between the two hands.
+				events.append({"ev": Ev.TAKE, "seat": s.idx, "from_seat": t_seat})
+				if _draw_cards(foe, 1, events, queue) > 0:
+					events.append({"ev": Ev.DRAW, "seat": t_seat, "count": 1})
+
+		FrontCards.Op.SNARE:
+			if not seats[t_seat].passed:
+				seats[t_seat].snared = true
+				events.append({"ev": Ev.SNARE, "seat": t_seat, "by_seat": s.idx})
+
+		FrontCards.Op.ECHO:
+			var ally := _pick_unit(s.idx, t_uid, -1, true)
+			if ally != null:
+				_buff_unit(s, ally, int(op_d.amount), events)
+				var ad := FrontCards.get_card(ally.card_id)
+				var again := {"seat": s.idx, "inst": ally.inst, "def": ad, "row": int(ad.row),
+					"t_seat": t_seat, "t_uid": -1, "deployed_unit": ally}
+				for o: Dictionary in ad.ops:
+					if int(o.op) == FrontCards.Op.DEPLOY:
+						_src = ally.uid
+						if (s.rows[FrontCards.Row.FRONT] as Array).any(func(u: Unit) -> bool: return u != ally):
+							_buff_unit(s, ally, int(o.get("if_front_ally_buff", 0)), events)
+					elif int(o.op) != FrontCards.Op.DEPLOY_SPY:
+						queue.append({"op": o, "ctx": again})
+
+		FrontCards.Op.MERGE:
+			var me: Unit = ctx.deployed_unit
+			var food: Array = s.rows[FrontCards.Row.FRONT].filter(func(u: Unit) -> bool: return u != me)
+			food.sort_custom(func(a: Unit, b: Unit) -> bool: return a.power < b.power if a.power != b.power else a.uid < b.uid)
+			var gain := 0
+			for u: Unit in food.slice(0, int(op_d.count)):
+				gain += u.power + int(op_d.amount)
+				s.rows[u.row].erase(u)
+				_retire_unit_inst(u)
+				events.append({"ev": Ev.MERGE, "seat": s.idx, "uid": u.uid, "into": me.uid})
+			_buff_unit(s, me, gain, events)
+
+		FrontCards.Op.BELL:
+			var drawn := _draw_cards(s, int(op_d.draw), events, queue)
+			if drawn > 0:
+				events.append({"ev": Ev.DRAW, "seat": s.idx, "count": drawn})
+			var foe := seats[t_seat]
+			if not foe.passed:
+				foe.plays_left = 1
+				events.append({"ev": Ev.BELL, "seat": t_seat, "by_seat": s.idx})
+			_pass(s, events)
+
+		FrontCards.Op.BLESS:
+			var ally := _pick_unit(s.idx, t_uid, -1, true)
+			if ally != null:
+				_buff_unit(s, ally, int(op_d.amount), events)
+				ally.carryover = true
+				ally.keep = mini(int(op_d.cap), ally.power)
+				events.append({"ev": Ev.KEEP, "seat": s.idx, "uid": ally.uid, "keep": ally.keep})
+
+		FrontCards.Op.SWAP_POWER:
+			var target := _aim(t_seat, t_uid, -1)
+			var me: Unit = ctx.deployed_unit
+			if target != null and me != null:
+				var d := mini(int(op_d.cap), target.power - me.power)
+				if d > 0:
+					# Not a hit: Shields and marks do not count.
+					_why = "swap"
+					target.power -= d
+					events.append({"ev": Ev.DAMAGE, "seat": t_seat, "uid": target.uid, "amount": d, "by_seat": s.idx, "blocked": false, "why": _why, "src": _src})
+					_src = target.uid
+					_buff_unit(s, me, d, events)
+
+		FrontCards.Op.BUFF_SELF:
+			_buff_unit(s, ctx.deployed_unit, int(op_d.amount), events)
 
 # --- Helpers & Triggers ------------------------------------------------------------------
 
@@ -812,9 +995,14 @@ func _destroy_unit(seat_idx: int, u: Unit, by_seat: int, queue: Array, events: A
 	if not (u in s.rows[u.row]):
 		return
 	s.rows[u.row].erase(u)
-	_retire_unit_inst(u)
 	events.append({"ev": Ev.DESTROY, "seat": seat_idx, "uid": u.uid, "card_id": u.card_id, "by_seat": by_seat,
 		"why": _why, "src": _src})
+	var home := seats[u.inst.home_seat]
+	if FrontCards.base(u.card_id) == FrontCards.C_PHOENIX and not u.inst.is_token and home.hand_insts.size() < HAND_CAP:
+		home.hand_insts.append(u.inst)
+		events.append({"ev": Ev.BOUNCE, "seat": home.idx, "uid": u.uid, "card_id": u.inst.card_id})
+	else:
+		_retire_unit_inst(u)
 	_trigger_last_wish(s, u, queue, events)
 
 func _bounce_unit(seat_idx: int, u: Unit, events: Array) -> void:
@@ -878,6 +1066,12 @@ func _end_of_turn_triggers(s: Seat, events: Array) -> void:
 			FrontCards.C_BURST_TROOPER:
 				if u.power < u.base_power + ENT_GROWTH:
 					_buff_unit(s, u, 1, events)
+			FrontCards.C_SEED:
+				if u.timer > 0:
+					u.timer -= 1
+					if u.timer == 0:
+						_why = "hatch"
+						_buff_unit(s, u, SEED_GROWTH, events)
 			FrontCards.C_HILL_COMMANDER:
 				var weakest: Array = s.rows[FrontCards.Row.FRONT].duplicate()
 				weakest.sort_custom(func(a: Unit, b: Unit) -> bool:
@@ -961,6 +1155,9 @@ func clone() -> FrontSim:
 		n.hexes = s.hexes.duplicate()
 		n.passed = s.passed
 		n.done = s.done
+		n.again = s.again
+		n.snared = s.snared
+		n.plays_left = s.plays_left
 		n.crowns = s.crowns
 		n.margin = s.margin
 		n.late_wins = s.late_wins
@@ -983,6 +1180,8 @@ static func from_public(state: Dictionary, my_seat: int, hand_ids: Array, discar
 		n.faction = int(sd.faction)
 		n.hexes = (sd.hexes as Array).duplicate()
 		n.passed = bool(sd.passed)
+		n.snared = bool(sd.snared)
+		n.plays_left = int(sd.plays_left)
 		c.foes.append(int(sd.foe))
 		c.turns.append(int(sd.turn))
 		if n.idx == my_seat:
@@ -1004,6 +1203,8 @@ static func from_public(state: Dictionary, my_seat: int, hand_ids: Array, discar
 				u.carryover = bool(ud.carry)
 				u.marked = bool(ud.marked)
 				u.ward = bool(ud.ward)
+				u.timer = int(ud.timer)
+				u.keep = int(ud.keep)
 				n.rows[r].append(u)
 				c._next_uid = maxi(c._next_uid, u.uid + 1)
 		c.seats.append(n)
@@ -1041,6 +1242,13 @@ func play_options(seat_idx: int, card_id: int, target_seat: int) -> Array:
 					pool.append_array(rows[1])
 				pool.sort_custom(func(a: Unit, b: Unit) -> bool:
 					return a.power > b.power if a.power != b.power else a.uid < b.uid)
+				if tgt != FrontCards.Tgt.ALLY_UNIT and not _guards(side).is_empty():
+					pool = _guards(side)
+				if FrontCards.base(card_id) == FrontCards.C_PRIEST:
+					pool.reverse()  # give up the weakest
+				if FrontCards.base(card_id) == FrontCards.C_ECHO:
+					# Allies with something to repeat first.
+					pool = pool.filter(_has_arrival) + pool.filter(func(u: Unit) -> bool: return not _has_arrival(u))
 				for u: Unit in pool:
 					out.append({"seat": side, "uid": u.uid, "row": u.row if int(def.kind) != FrontCards.Kind.UNIT else home})
 			FrontCards.Tgt.RIVAL_ROW, FrontCards.Tgt.OWN_ROW:
@@ -1101,6 +1309,7 @@ func state_hash() -> int:
 		mix.call(turns[s.idx])
 		mix.call(s.margin)
 		mix.call(1 if s.passed else 0)
+		mix.call((1 if s.snared else 0) + (2 if s.again else 0) + s.plays_left * 4)
 		mix.call(s.hexes[0] * 17 + s.hexes[1])
 		for inst in s.deck_insts:
 			mix.call(inst.iid * 31 + inst.card_id)
@@ -1114,6 +1323,7 @@ func state_hash() -> int:
 		for r in range(2):
 			for u: Unit in s.rows[r]:
 				mix.call(u.uid * 43 + u.card_id * 13 + u.power * 7 + (1 if u.shield else 0))
+				mix.call(u.timer * 31 + u.keep)
 	return int(st[0])
 
 # --- Target Selection & Public State -----------------------------------------------------
@@ -1126,6 +1336,28 @@ func _find_unit(seat_idx: int, uid: int) -> Unit:
 			if u.uid == uid:
 				return u
 	return null
+
+## Who draws all aim on this side.
+func _guards(seat_idx: int) -> Array:
+	return (seats[seat_idx].rows[0] + seats[seat_idx].rows[1]).filter(func(u: Unit) -> bool:
+		return FrontCards.base(u.card_id) == FrontCards.C_SENTINEL)
+
+## The enemy a card hits when it aims at `uid`: `_pick_unit`, unless somebody stands guard.
+func _aim(seat_idx: int, uid: int, prefer_row: int) -> Unit:
+	var guards := _guards(seat_idx)
+	if guards.is_empty():
+		return _pick_unit(seat_idx, uid, prefer_row, true)
+	var best: Unit = guards[0]
+	for u: Unit in guards:
+		if u.uid == uid:
+			return u
+		if u.power > best.power:
+			best = u
+	return best
+
+func _has_arrival(u: Unit) -> bool:
+	return (FrontCards.get_card(u.card_id).ops as Array).any(func(o: Dictionary) -> bool:
+		return int(o.op) not in [FrontCards.Op.DEPLOY, FrontCards.Op.DEPLOY_SPY] or o.has("if_front_ally_buff"))
 
 func _pick_unit(seat_idx: int, uid: int, prefer_row: int, highest: bool, exclude_uid: int = -1) -> Unit:
 	if seat_idx < 0 or seat_idx >= seat_count:
@@ -1178,6 +1410,9 @@ func public_state() -> Dictionary:
 			"turn": turns[s.idx],
 			"step": s.step,
 			"done": s.done,
+			"again": s.again,
+			"snared": s.snared,
+			"plays_left": s.plays_left,
 			"drafting": not s.offer.is_empty(),
 			"mulligan_done": s.mulligan_done,
 			"rerolls_left": s.rerolls_left,

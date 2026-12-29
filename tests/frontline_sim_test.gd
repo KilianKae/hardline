@@ -7,6 +7,8 @@ extends SceneTree
 ##   4. Trigger loop depth cap: A draws when B drawn, B when A -> stops at 100 with log.
 ##   5. Balance & skill audit: 4-faction round-robin win rates + Easy/Normal/Hard ladder.
 
+const C := preload("res://scripts/frontline/front_cards.gd")
+
 var _fails := 0
 
 func _check(cond: bool, msg: String) -> void:
@@ -15,23 +17,35 @@ func _check(cond: bool, msg: String) -> void:
 		printerr("[FAIL] ", msg)
 
 func _initialize() -> void:
-	_test_decks()
-	_test_proto()
-	_test_mechanics()
-	_test_aiming_and_weather()
-	_test_forecast_matches_play()
-	_test_effects()
-	_test_identities()
-	_test_duels()
-	_test_draft()
-	_test_upgrades()
-	_test_run()
-	_test_lead()
-	_test_shuffle_uniformity()
-	_test_replay_determinism()
-	_test_trigger_loop_cap()
-	_test_10k_turns_invariants()
-	_test_balance_and_ladder()
+	# --part=rules, turns, balance or ladder runs one part; several can run side by side.
+	var part := "all"
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--part="):
+			part = a.substr(7)
+	if part in ["all", "rules"]:
+		_test_decks()
+		_test_proto()
+		_test_mechanics()
+		_test_aiming_and_weather()
+		_test_forecast_matches_play()
+		_test_effects()
+		_test_identities()
+		_test_duels()
+		_test_draft()
+		_test_upgrades()
+		_test_specials()
+		_test_special_supply()
+		_test_run()
+		_test_lead()
+		_test_shuffle_uniformity()
+		_test_replay_determinism()
+		_test_trigger_loop_cap()
+	if part in ["all", "turns"]:
+		_test_10k_turns_invariants()
+	if part in ["all", "balance"]:
+		_test_balance()
+	if part in ["all", "ladder"]:
+		_test_ladder()
 	if _fails == 0:
 		print("[frontline_sim_test] ALL PASSED")
 		quit(0)
@@ -41,7 +55,7 @@ func _initialize() -> void:
 
 func _test_decks() -> void:
 	var all := FrontCards.all_ids()
-	_check(all.size() == 36, "Expected 36 unique cards, got %d" % all.size())
+	_check(all.size() == 52, "Expected 36 cards and 16 specials, got %d" % all.size())
 	for f in range(4):
 		var deck := FrontCards.build_deck(f)
 		_check(deck.size() == 16, "Faction %d deck size %d != 16" % [f, deck.size()])
@@ -329,11 +343,13 @@ func _test_upgrades() -> void:
 		n += 1
 		var u := FrontCards.get_card(id + FrontCards.UP)
 		_check(FrontCards.base(int(u.id)) == id and u.name == d.name + "+", "%s: wrong upgrade" % d.name)
+		if id == FrontCards.C_KEEPER:
+			continue  # stays weak for the swap and grows after it
 		if int(d.kind) == FrontCards.Kind.UNIT:
 			_check(int(u.power) == int(d.power) + (-2 if int(d.target) == FrontCards.Tgt.RIVAL_SEAT else 2), "%s: wrong Power" % u.name)
 		else:
 			_check(str(u.ops) != str(d.ops) and u.desc != d.desc, "%s is no stronger" % u.name)
-	_check(n == 31, "31 upgrades expected, got %d" % n)
+	_check(n == 47, "47 upgrades expected, got %d" % n)
 	_check(not FrontCards.all_ids().any(func(id: int) -> bool: return id >= FrontCards.UP), "Upgrades must stay out of the draft")
 	# Triggers still know the upgraded card.
 	var sim := FrontSim.new()
@@ -344,6 +360,239 @@ func _test_upgrades() -> void:
 	_check(sim.seat_power(1) == 8, "Briar Ent+ should be 7 and grow to 8, is %d" % sim.seat_power(1))
 	sim.submit_action(0, 0, 1, 1, -1)
 	_check(sim.seat_power(0) == 8 and sim.seat_power(1) == 7, "Flame Tower+ should hit for 1")
+
+## A board to try one card on: [card, row, power] for each side, `hand` for seat 0.
+func _board(mine: Array, theirs: Array, hand: Array, foe_hand: Array = []) -> FrontSim:
+	var sim := FrontSim.new()
+	sim.setup(2, [0, 3], 5, [hand + [0, 0, 0, 0, 0, 0], foe_hand + [30, 30, 30, 30, 30, 30]])
+	sim.start_round()
+	sim.turn_seat = 0
+	for i in range(2):
+		var s := sim.seats[i]
+		s.deck_insts.append_array(s.hand_insts)
+		s.hand_insts.clear()
+		for id: int in [hand, foe_hand][i]:
+			for c in s.deck_insts:
+				if c.card_id == id:
+					s.deck_insts.erase(c)
+					s.hand_insts.append(c)
+					break
+		for e: Array in [mine, theirs][i]:
+			# Real cards, so that the zones still add up.
+			sim._initial_card_count += 1
+			var born: Dictionary = (FrontCards.get_card(e[0]).ops as Array)[0]
+			var u := sim._spawn_unit(s, e[1], FrontSim.CardInst.new(sim._initial_card_count, e[0], i), e[2], bool(born.get("shield", false)), false, [])
+			u.timer = int(born.get("timer", 0))
+	return sim
+
+func _powers(sim: FrontSim, seat: int, row: int) -> Array:
+	return sim.seats[seat].rows[row].map(func(u: FrontSim.Unit) -> int: return u.power)
+
+func _uid(sim: FrontSim, seat: int, row: int, i: int) -> int:
+	return (sim.seats[seat].rows[row][i] as FrontSim.Unit).uid
+
+func _has(res: Dictionary, ev: int) -> bool:
+	return (res.events as Array).any(func(e: Dictionary) -> bool: return int(e.ev) == ev)
+
+## Each special card's own rule, and what happens where it meets the others.
+func _test_specials() -> void:
+	var tested := {}
+	var ok := func(id: int, cond: bool, msg: String) -> void:
+		tested[id] = true
+		_check(cond, "%s: %s" % [C.get_card(id).name, msg])
+	var guard := C.C_RIOT_GUARD
+	var squire := C.C_BREACHER
+
+	# War Drummer: the turn goes on once, end-of-turn effects run once, and the last card ends it.
+	var s := _board([[C.C_BURST_TROOPER, 0, 5]], [], [C.C_DRUMMER, C.C_BARREL, C.C_BARREL], [guard])
+	s.submit_action(0, 0, 0, 1, -1)
+	ok.call(C.C_DRUMMER, s.turn_seat == 0 and _powers(s, 0, 0) == [5, 7], "the turn should go on, without its end")
+	s.submit_action(0, 0, 0, 1, -1)
+	ok.call(C.C_DRUMMER, s.turn_seat == 1 and _powers(s, 0, 0) == [6, 7, 5], "one more card only")
+	s = _board([], [], [C.C_DRUMMER], [guard])
+	s.submit_action(0, 0, 0, 1, -1)
+	ok.call(C.C_DRUMMER, s.seats[0].passed and s.turn_seat == 1, "an empty hand ends the round for its owner")
+
+	# Phoenix: back to its owner's hand however it dies, also as a copy.
+	s = _board([[C.C_PHOENIX, 1, 3]], [[squire, 0, 5]], [C.C_BARREL], [C.C_TELEPORTER, guard])
+	s.submit_action(0, 0, 0, 1, -1)
+	s.submit_action(1, 0, 0, 0, _uid(s, 0, 1, 0))
+	ok.call(C.C_PHOENIX, s.seats[0].hand == [C.C_PHOENIX] and s.seats[0].rows[1].is_empty(), "should return to hand")
+	ok.call(C.C_PHOENIX, s.check_invariants() == "", s.check_invariants())
+
+	# Ember Priest: 6 to each of the two strongest for one ally, whatever Shield it has.
+	s = _board([[guard, 0, 3], [squire, 0, 4]], [[squire, 0, 9], [squire, 1, 8], [squire, 1, 3]], [C.C_PRIEST, C.C_BARREL])
+	ok.call(C.C_PRIEST, int(s.play_options(0, C.C_PRIEST, 1)[0].uid) == _uid(s, 0, 0, 0), "should offer the weakest ally first")
+	s.submit_action(0, 0, 1, 0, _uid(s, 0, 0, 0))
+	ok.call(C.C_PRIEST, _powers(s, 0, 0) == [4] and _powers(s, 1, 0) == [3] and _powers(s, 1, 1) == [2, 3], "wrong hits")
+	s = _board([[C.C_PHOENIX, 1, 6]], [[squire, 0, 4]], [C.C_PRIEST, C.C_BARREL])
+	s.submit_action(0, 0, 1, 0, _uid(s, 0, 1, 0))
+	ok.call(C.C_PRIEST, s.seats[0].hand.has(C.C_PHOENIX) and s.seat_power(1) == 0, "a burnt Phoenix should return")
+	for c: Array in [[[], [[squire, 0, 4]]], [[[squire, 0, 4]], []]]:
+		s = _board(c[0], c[1], [C.C_PRIEST, C.C_BARREL])
+		var had := s.seat_power(0)
+		s.submit_action(0, 0, 1, 0, -1)
+		ok.call(C.C_PRIEST, s.seat_power(0) == had + C.get_card(C.C_PRIEST).power and s.seat_power(1) in [0, 4], "needs both an ally and an enemy")
+
+	# Trial by Fire: a kill is free; a survivor hits back with what it has left.
+	for c: Array in [[7, 6, false, [10], []], [5, 12, false, [4], [4]], [7, 5, true, [5], [5]]]:
+		s = _board([[squire, 0, c[0]], [squire, 0, 1]], [[squire, 0, c[1]]], [C.C_TRIAL, C.C_BARREL])
+		(s.seats[1].rows[0][0] as FrontSim.Unit).shield = c[2]
+		s.submit_action(0, 0, 0, 1, _uid(s, 1, 0, 0))
+		ok.call(C.C_TRIAL, _powers(s, 0, 0) == c[3] + [1] and _powers(s, 1, 0) == c[4], "%s gave %s and %s" % [c, _powers(s, 0, 0), _powers(s, 1, 0)])
+
+	# Riptide: survivors change rows, the dead do not, and a Shield takes the hit.
+	s = _board([], [[squire, 0, 5], [squire, 0, 4], [guard, 0, 4], [squire, 1, 6]], [C.C_RIPTIDE, C.C_BARREL])
+	s.submit_action(0, 0, 0, 1, -1)
+	ok.call(C.C_RIPTIDE, _powers(s, 1, 0) == [] and _powers(s, 1, 1) == [6, 1, 4], "washed to %s" % str(_powers(s, 1, 1)))
+	ok.call(C.C_RIPTIDE, (s.seats[1].rows[1] as Array).all(func(u: FrontSim.Unit) -> bool: return u.row == 1), "units must know their row")
+
+	# Mirror Shade: Power up to 9, Shield, and what the enemy does every turn.
+	s = _board([], [[guard, 0, 12]], [C.C_MIRROR, C.C_BARREL])
+	s.submit_action(0, 0, 1, 1, -1)
+	ok.call(C.C_MIRROR, _powers(s, 0, 1) == [9] and (s.seats[0].rows[1][0] as FrontSim.Unit).shield, "should copy up to 9 and the Shield")
+	s = _board([], [[C.C_BURST_TROOPER, 0, 5]], [C.C_MIRROR, C.C_BARREL])
+	s.submit_action(0, 0, 1, 1, -1)
+	ok.call(C.C_MIRROR, _powers(s, 0, 1) == [6], "a copied Briar Ent should grow")
+	s = _board([], [], [C.C_MIRROR, C.C_BARREL])
+	s.submit_action(0, 0, 1, 1, -1)
+	ok.call(C.C_MIRROR, s.seat_power(0) == 2, "with nothing to copy it stays itself")
+
+	# Thought Thief: hands stay in balance, the card is named to nobody, and it goes home in the end.
+	s = _board([], [], [C.C_THIEF, C.C_BARREL], [C.C_JUGGERNAUT])
+	var res := s.submit_action(0, 0, 1, 1, -1)
+	ok.call(C.C_THIEF, s.seats[0].hand.has(C.C_JUGGERNAUT) and s.seats[1].hand_insts.size() == 1, "should take the card and give one draw")
+	ok.call(C.C_THIEF, not str(res.events).contains(str(C.C_JUGGERNAUT)), "the events must not name the card")
+	ok.call(C.C_THIEF, s.check_invariants() == "", s.check_invariants())
+	s = _board([], [], [C.C_THIEF, C.C_BARREL], [])
+	s.submit_action(0, 0, 1, 1, -1)
+	ok.call(C.C_THIEF, s.seats[0].hand_insts.size() == 1 and s.seats[1].hand_insts.is_empty(), "an empty hand has nothing to take")
+
+	# Ice Fisher: the next own unit, once; spells and spies do not spring it.
+	s = _board([], [], [C.C_FISHER, C.C_BARREL, C.C_BARREL, C.C_BARREL], [C.C_RECON_DRONE, guard, guard, guard])
+	s.submit_action(0, 0, 1, 1, -1)
+	s.submit_action(1, 0, 1, 0, -1)
+	ok.call(C.C_FISHER, s.seats[1].snared and s.seat_power(0) == 10, "a spy should not spring the snare")
+	s.submit_action(0, 0, 0, 1, -1)
+	s.submit_action(1, 0, 0, 0, -1)
+	s.submit_action(0, 0, 0, 1, -1)
+	s.submit_action(1, 0, 0, 0, -1)
+	ok.call(C.C_FISHER, _powers(s, 1, 0) == [1, C.get_card(guard).power] and not s.seats[1].snared, "should catch one unit: %s" % str(_powers(s, 1, 0)))
+
+	# Elder Seed: the turn it is played counts; passing stops it.
+	s = _board([], [], [C.C_SEED, C.C_BARREL, C.C_BARREL, C.C_BARREL], [guard, guard, guard, guard])
+	var grown: Array = []
+	for _i in range(3):
+		s.submit_action(0, 0, int(C.get_card(s.seats[0].hand[0]).row), 1, -1)
+		grown.append(s.row_power(0, 1))
+		s.submit_action(1, 0, 0, 0, -1)
+	ok.call(C.C_SEED, grown == [3, 3, 14], "grew %s" % str(grown))
+
+	# Old Bear: 1 per card kept, at most 6, however the pass comes about.
+	s = _board([[C.C_BEAR, 0, 5]], [], [C.C_BARREL, C.C_BARREL, C.C_BELL])
+	_check(s.pass_gain(0) == 3, "Old Bear: 3 cards, %d promised" % s.pass_gain(0))
+	s.submit_action(0, 2, 0, 1, -1)
+	ok.call(C.C_BEAR, s.seat_power(0) == 8, "Last Bell should let it rest, has %d" % s.seat_power(0))
+	s = _board([[C.C_BEAR, 0, 5]], [], [])
+	s._draw_cards(s.seats[0], 8, [])
+	s.submit_action(0, -1, 0, -1, -1)
+	ok.call(C.C_BEAR, s.seat_power(0) == 5 + mini(FrontSim.REST_MAX, s.seats[0].hand_insts.size()), "wrong rest")
+
+	# Echo Grove: the arrival again, but not the deployment; a rival's spy on my side works for me.
+	s = _board([[C.C_HEAVY_GUNNER, 0, 6]], [[squire, 0, 5], [squire, 0, 5]], [C.C_ECHO, C.C_BARREL])
+	s.submit_action(0, 0, 0, 0, -1)
+	ok.call(C.C_ECHO, _powers(s, 0, 0) == [9] and _powers(s, 1, 0) == [3, 3], "Royal Guard should strike again")
+	s = _board([[C.C_RECON_DRONE, 1, 5]], [], [C.C_ECHO, C.C_BARREL])
+	s.submit_action(0, 0, 0, 0, -1)
+	ok.call(C.C_ECHO, s.seats[0].hand_insts.size() == 3 and s.seat_power(0) == 8 and s.seat_power(1) == 0, "the spy should draw for me")
+	s = _board([[squire, 0, 9], [C.C_HEAVY_GUNNER, 0, 2], [guard, 0, 12]], [], [C.C_ECHO])
+	ok.call(C.C_ECHO, int(s.play_options(0, C.C_ECHO, 1)[0].uid) == _uid(s, 0, 0, 0) and int(s.play_options(0, C.C_ECHO, 1)[2].uid) == _uid(s, 0, 0, 2), "allies with an arrival come first")
+
+	# Grove Colossus: three weakest, their Power and 2 each; nothing lost but the bodies.
+	s = _board([[squire, 0, 1], [squire, 0, 4], [squire, 0, 2], [squire, 0, 9], [squire, 1, 1]], [], [C.C_COLOSSUS, C.C_BARREL])
+	s.submit_action(0, 0, 0, 1, -1)
+	ok.call(C.C_COLOSSUS, _powers(s, 0, 0) == [9, 5 + 7 + 6] and _powers(s, 0, 1) == [1], "merged to %s" % str(_powers(s, 0, 0)))
+	ok.call(C.C_COLOSSUS, s.check_invariants() == "", s.check_invariants())
+
+	# Last Bell: I am out, they get one card, and even a War Drummer does not add another.
+	s = _board([[squire, 0, 20]], [], [C.C_BELL, C.C_BARREL], [C.C_DRUMMER, guard, guard])
+	s.submit_action(0, 0, 0, 1, -1)
+	ok.call(C.C_BELL, s.seats[0].passed and s.turn_seat == 1 and not s.round_over, "the rival should move once more")
+	s.submit_action(1, 0, 0, 0, -1)
+	ok.call(C.C_BELL, s.round_over and s.seats[1].hand_insts.size() == 2 and s.seats[0].crowns == 1, "the round should be over")
+	s.start_round()
+	ok.call(C.C_BELL, s.seats[1].plays_left == -1, "the next round is free again")
+
+	# Oath Sentinel: every aimed card goes to it, row effects do not.
+	s = _board([[squire, 0, 5]], [[squire, 0, 9], [C.C_SENTINEL, 0, 5]], [C.C_TELEPORTER, C.C_BREACHER, C.C_TRIAL, C.C_KEEPER, C.C_SPOTTER, C.C_FRAG])
+	for id: int in [C.C_TELEPORTER, C.C_BREACHER, C.C_TRIAL, C.C_KEEPER, C.C_SPOTTER]:
+		var opts := s.play_options(0, id, 1)
+		ok.call(C.C_SENTINEL, opts.size() == 1 and int(opts[0].uid) == _uid(s, 1, 0, 1), "%s can aim past it" % C.get_card(id).name)
+	s.try_play(0, 0, 0, 1, _uid(s, 1, 0, 0))
+	ok.call(C.C_SENTINEL, _powers(s, 1, 0) == [9, 5] and not (s.seats[1].rows[0][1] as FrontSim.Unit).shield, "should take the hit aimed at another")
+	s.try_play(0, 4, 0, 1, -1)
+	ok.call(C.C_SENTINEL, _powers(s, 1, 0) == [5, 1], "Fireball should hit both")
+
+	# Star Blessing: the Power of that moment, up to 12, for one more round.
+	for power: int in [6, 11]:
+		s = _board([[squire, 0, power]], [], [C.C_BLESSING, C.C_BARREL], [guard])
+		s.submit_action(0, 0, 0, 0, -1)
+		(s.seats[0].rows[0][0] as FrontSim.Unit).power = 2
+		s.submit_action(1, -1, 0, -1, -1)
+		s.submit_action(0, -1, 0, -1, -1)
+		s.start_round()
+		ok.call(C.C_BLESSING, s.seat_power(0) == mini(12, power + 4), "%d came back as %d" % [power, s.seat_power(0)])
+		(s.seats[0].rows[0][0] as FrontSim.Unit).power = 1
+		s.submit_action(s.turn_seat, -1, 0, -1, -1)
+		s.submit_action(s.turn_seat, -1, 0, -1, -1)
+		s.start_round()
+		ok.call(C.C_BLESSING, s.seat_power(0) == 0, "should stay only once")
+
+	# Fate Keeper: 4 at most, through a Shield, and never to my loss.
+	for c: Array in [[6, 6, 3], [12, 7, 8], [2, 3, 2]]:
+		for up: int in [0, C.UP]:
+			s = _board([], [[guard, 0, c[0]]], [C.C_KEEPER + up, C.C_BARREL])
+			s.submit_action(0, 0, 1, 1, -1)
+			ok.call(C.C_KEEPER, _powers(s, 0, 1) == [c[1] + (2 if up else 0)] and _powers(s, 1, 0) == [c[2]] and (s.seats[1].rows[0][0] as FrontSim.Unit).shield, "%s gave %s, %s" % [c, _powers(s, 0, 1), _powers(s, 1, 0)])
+
+	# A Rune Ward still stops the spells that aim at the enemy, and all 16 were looked at.
+	for id: int in [C.C_TRIAL, C.C_RIPTIDE]:
+		s = _board([[squire, 0, 3]], [[C.C_JAMMER, 1, 6]], [id, C.C_BARREL])
+		(s.seats[1].rows[1][0] as FrontSim.Unit).ward = true
+		res = s.submit_action(0, 0, 1, 1, -1)
+		ok.call(id, _has(res, FrontSim.Ev.CANCEL) and _powers(s, 1, 1) == [6], "a Rune Ward should cancel it")
+	_check(tested.size() == 16, "Only %d specials tested" % tested.size())
+	for f in range(4):
+		for id: int in C.specials(f):
+			_check(int(C.get_card(id).faction) == f and C.is_special(id) and C.is_special(id + C.UP), "Special %d is in the wrong place" % id)
+			for up: int in [id, id + C.UP]:
+				var d := C.get_card(up)
+				_check(str(d.desc).length() <= 58, "%s: too much text for the card" % d.name)
+			for kw: String in C.get_card(id).keywords:
+				_check(C.KEYWORD_HELP.has(kw), "%s is not explained" % kw)
+
+## Where specials come from: no starting deck, one of the own faction in every offer, never
+## one that is already owned.
+func _test_special_supply() -> void:
+	for f in range(4):
+		_check(not FrontCards.build_deck(f).any(FrontCards.is_special), "A starting deck holds a special")
+	for k in range(200):
+		var sim := FrontSim.new()
+		sim.setup(2, [k % 4, (k + 1) % 4], 9100 + k)
+		sim.start_round()
+		var got := [{}, {}]
+		for turn in range(5):
+			for i in range(2):
+				sim.seats[i].round_powers.append(10 + (i + k + turn) % 3)
+			sim.make_offers()
+			for i in range(2):
+				var sp := sim.seats[i].offer.filter(FrontCards.is_special)
+				_check(sp.size() == (1 if turn < 4 else 0), "Offer %d has %d specials" % [turn, sp.size()])
+				for id: int in sp:
+					_check(int(FrontCards.get_card(id).faction) == sim.seats[i].faction and not got[i].has(id), "Wrong special %d" % id)
+					got[i][id] = true
+				sim.pick_draft(i, sim.seats[i].offer.find(sp[0]) if not sp.is_empty() else 0)
+		_check(sim.check_invariants() == "", sim.check_invariants())
 
 ## Chance picks who leads round 1; after that the last round's winner does.
 func _test_lead() -> void:
@@ -374,6 +623,8 @@ func _test_run() -> void:
 			if run.over:
 				break
 			_check(run.reward.size() == 4 or run.reward.size() == 3, "Rewards: %s" % str(run.reward))
+			var sp := run.reward.filter(func(i: int) -> bool: return FrontCards.is_special(i) and i < FrontCards.UP)
+			_check(sp.size() == (1 if FrontCards.specials(run.faction).any(func(i: int) -> bool: return not run.has(i)) else 0) and sp.all(func(i: int) -> bool: return not run.has(i) and run.copies(i) == 1), "Specials in the reward: %s" % str(run.reward))
 			var pick := rng.randi_range(0, run.reward.size() - 1)
 			var id := run.reward[pick]
 			var n := run.copies(id)
@@ -549,7 +800,7 @@ func _test_10k_turns_invariants() -> void:
 	print("[check:10k_turns] %d turns across %d matches (2p-8p): 0 zone invariant failures" % [turns, matches])
 
 ## Skill Check #5: 4-Faction balance & Easy/Normal/Hard skill separation audit.
-func _test_balance_and_ladder() -> void:
+func _test_balance() -> void:
 	# 1. Faction round-robin (60 matches per ordered pair = 720 1v1 Duel matches, Normal vs Normal).
 	var wins := [0, 0, 0, 0]
 	var games := [0, 0, 0, 0]
@@ -585,6 +836,8 @@ func _test_balance_and_ladder() -> void:
 		_check(wr >= 40.0 and wr <= 60.0, "%s wins %.1f%% of its matches" % [FrontCards.FACTION_NAMES[f], wr])
 	print(line)
 
+func _test_ladder() -> void:
+	var seed_n := 1600
 	# 2. Bot skill ladder: Hard vs Normal, Normal vs Easy (480 matches each, mirrored decks).
 	for pair in [[2, 1, "Hard vs Normal"], [1, 0, "Normal vs Easy"], [2, 0, "Hard vs Easy"]]:
 		var hi_w := 0

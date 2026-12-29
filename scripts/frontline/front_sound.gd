@@ -8,7 +8,7 @@ const LANDS := ["land_suns", "land_tides", "land_leaves", "land_stars"]
 const WEATHER := ["clear", "wildfire", "blizzard", "bloom", "sanctuary"]
 const CRIES := {
 	FrontCards.C_SMG_RUNNER: "wolf", FrontCards.C_SQUAD_CAPTAIN: "wolf", FrontCards.C_DROP_POD: "wolf",
-	FrontCards.C_RECON_DRONE: "raven", FrontCards.C_ROCKET_TROOPER: "dragon",
+	FrontCards.C_RECON_DRONE: "raven", FrontCards.C_ROCKET_TROOPER: "dragon", FrontCards.C_PHOENIX: "dragon",
 }
 const LIFT_STEPS := 6
 const LIFT_GAP_MS := 900      # buffs closer than this climb the harp together

@@ -68,6 +68,23 @@ static func plan(events: Array, seat: int, rival: int) -> Dictionary:
 					t = hit + 0.85
 				FrontSim.Ev.DRAW, FrontSim.Ev.BURN, FrontSim.Ev.BOUNCE:
 					t += 0.34
+				FrontSim.Ev.MORPH:
+					hit = t + 0.45
+					t = hit + 0.45
+				FrontSim.Ev.MOVE:
+					t += 0.10 if int(next.get("ev", -1)) == kind else 0.45
+				FrontSim.Ev.MERGE:
+					hit = t + 0.30
+					t = t + 0.14 if int(next.get("ev", -1)) == kind else hit + 0.10
+				FrontSim.Ev.TAKE:
+					hit = t + 0.50
+					t = hit + 0.40
+				FrontSim.Ev.SNARE, FrontSim.Ev.KEEP:
+					hit = t + 0.25
+					t = hit + 0.45
+				FrontSim.Ev.BELL:
+					hit = t + 0.15
+					t = hit + 0.90
 				FrontSim.Ev.ROUND_END:
 					t += 1.5
 			last_hit = hit
