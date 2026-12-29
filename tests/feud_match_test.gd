@@ -68,8 +68,8 @@ static func play(seed_value: int, skills: Array, log_on := false, brief := false
 				FeudSim.Ev.FALL: key = "blood"
 				FeudSim.Ev.BURNT: key = "burnt"
 				FeudSim.Ev.COLLECT: key = "spoils"
-				FeudSim.Ev.TRAINED: key = "company"
-				FeudSim.Ev.BUILT: key = {D.Build.YARD: "yard", D.Build.CASTLE: "castle", D.Build.DEEP: "deep"}.get(int(e[3]), "")
+				FeudSim.Ev.TRAINED: key = "company" if not D.UNITS[int(e[3])].has("great") else str(D.UNITS[int(e[3])].name)
+				FeudSim.Ev.BUILT: key = {D.Build.YARD: "yard", D.Build.CASTLE: "castle", D.Build.DEEP: "deep", D.Build.WORKS: "works"}.get(int(e[3]), "")
 			if key != "" and not firsts.has(key):
 				firsts[key] = clock(sim.time)
 		if log_on and sim.ticks % 600 == 0:
@@ -135,6 +135,10 @@ static func duels2() -> void:
 		var na := 3
 		var nb := maxi(1, roundi(na * worth[p[0]] / worth[p[1]]))
 		print("[feud-duel] %d %s v %d %s: %+.2f" % [na, D.UNITS[p[0]].short, nb, D.UNITS[p[1]].short, duel({p[0]: na}, {p[1]: nb})])
+	for t: int in [9, 10, 11]:
+		var n := {2: roundi(worth[t] / worth[2]), 4: roundi(worth[t] / worth[4]), 5: maxi(1, roundi(worth[t] / worth[5])), 7: maxi(1, roundi(worth[t] / worth[7])), 8: maxi(1, roundi(worth[t] / worth[8]))}
+		for f: int in n:
+			print("[feud-duel] 1 %s v %d %s: %+.2f" % [D.UNITS[t].short, n[f], D.UNITS[f].short, duel({t: 1}, {f: n[f]})])
 	print("[feud-duel] mixed Castle (2 arms 2 bolts 1 knights) v 6 spears 6 archers 5 riders: %+.2f" % duel({5: 2, 6: 2, 7: 1}, {2: 6, 3: 6, 4: 5}))
 
 static func duels() -> void:

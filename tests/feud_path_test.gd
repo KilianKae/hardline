@@ -22,6 +22,7 @@ func _initialize() -> void:
 	cross()
 	ring()
 	river()
+	yard()
 	print("[feud-path] %s, %d ms" % ["all passed" if fails == 0 else "%d FAILED" % fails, Time.get_ticks_msec() - t0])
 	quit(0 if fails == 0 else 1)
 
@@ -168,6 +169,20 @@ func ring() -> void:
 		if sim.companies.has(id) and sim.companies[id].fighting > 0.6:
 			on += 1
 	ok(on >= 5, "around one foe: %d of 8 strike" % on)
+
+## Houses built round a spot: whoever stands there gets out, and so do those trained inside.
+func yard() -> void:
+	var sim := fresh()
+	var mid := Vector2i(42, 49)
+	var c := sim.add_company(0, U.SPEARS, FeudMap.center(mid))
+	for t: Vector2i in [Vector2i(-4, -1), Vector2i(2, -1), Vector2i(-1, -4), Vector2i(-1, 2), Vector2i(-5, -5), Vector2i(2, -5), Vector2i(-5, 3), Vector2i(2, 3)]:
+		sim._add_building(0, D.Build.FARM, mid + t).progress = 1.0
+	ok(sim.map.is_open(FeudMap.tile(c.pos)), "nobody stays walled in")
+	sim._muster(sim.side_buildings(0, D.Build.FARM)[1], U.RIDERS)
+	var all := true
+	for o: FeudSim.Company in sim.side_companies(0):
+		all = all and (o.type == U.LORD or sim.map.is_open(FeudMap.tile(o.pos)))
+	ok(all, "nobody is trained into a walled-in yard")
 
 func river() -> void:
 	var sim := fresh()

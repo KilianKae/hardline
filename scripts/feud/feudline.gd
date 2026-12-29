@@ -171,7 +171,7 @@ func _react() -> void:
 				_hear("keep_crumble", e[1], -2.0, 100)
 				if (e[1] as Vector2).distance_to(_focus) < 40.0:
 					_shake = 0.35
-			FeudSim.Ev.SHOT: _hear("keep_brick", e[1], 1.0, 120)
+			FeudSim.Ev.SHOT: _hear("keep_brick" if e[3] < 6.0 else "keep_crumble", e[1], 1.0, 120)
 			FeudSim.Ev.FALL: _hear("front_destroy_%d" % (randi() % 2 + 1), e[1], -17.0, 160)
 			FeudSim.Ev.COLLECT:
 				if int(e[2]) == me:
@@ -183,12 +183,26 @@ func _react() -> void:
 				if int(e[2]) == me:
 					_hear("front_confirm", e[1], -6.0)
 					hud.alert("%s finished" % D.BUILDS[int(e[3])].name)
+			FeudSim.Ev.BELL:
+				var mine := int(e[2]) == me
+				hud.alert("The bell rings: %s %s" % ["you begin the" if mine else "THE ENEMY BEGINS", str(D.UNITS[int(e[3])].name).trim_prefix("The ").to_upper()], FeudHud.GOLD if mine else FeudHud.BAD)
+				Audio.flat("front_rival", -2.0)
+				Audio.flat("front_confirm", -2.0)
+				if not mine:
+					pings.append([e[1], 0.0])
+					_last_alert = e[1]
+			FeudSim.Ev.WILD:
+				hud.alert("The elephants run wild!", FeudHud.GOLD)
+				_hear("front_land_heavy", e[1], 3.0)
 			FeudSim.Ev.CRAFT:
 				if int(e[2]) == me:
 					Audio.flat("front_confirm", -4.0)
 					hud.alert("The smith is done: %s %s" % [D.CRAFTS[int(e[3])].name, D.NUMERALS[int(e[4])]], FeudHud.GOLD)
 			FeudSim.Ev.TRAINED:
-				if int(e[2]) == me:
+				if D.UNITS[int(e[3])].has("great"):
+					hud.alert("%s: the %s is ready" % ["YOURS" if int(e[2]) == me else "THE ENEMY", str(D.UNITS[int(e[3])].name).trim_prefix("The ")], FeudHud.GOLD if int(e[2]) == me else FeudHud.BAD)
+					Audio.flat("front_rival", -2.0)
+				elif int(e[2]) == me:
 					Audio.flat("front_pick", -12.0)
 			FeudSim.Ev.BURNT:
 				_hear("front_burn", e[1], -3.0, 300)
@@ -196,7 +210,9 @@ func _react() -> void:
 					_warn("burn", e[1], "Riders are burning your fields!")
 			FeudSim.Ev.WRECK:
 				_hear("keep_crumble", e[1], 0.0, 200)
-				if int(e[2]) == me:
+				if int(e[3]) < 0:
+					_shake = 0.5 if (e[1] as Vector2).distance_to(_focus) < 50.0 else 0.0
+				elif int(e[2]) == me:
 					_warn("wreck", e[1], "%s lost" % D.BUILDS[int(e[3])].name)
 	var lord := sim.lord(me)
 	if lord != null and lord.fighting > 0.5 and lord.hp < lord.hp_max * 0.6:
@@ -295,7 +311,7 @@ func select(ids: Array, add := false) -> void:
 
 func idle_builders() -> Array:
 	return sim.side_companies(me).filter(func(c: FeudSim.Company) -> bool:
-		return float(c.data().labour) > 0.0 and c.orders.is_empty() and not c.working and not c.moving)
+		return float(c.data().labour) > 0.0 and c.orders.is_empty() and not c.working and not c.moving and c.inside == 0)
 
 func select_idle() -> void:
 	var list := idle_builders()
@@ -313,10 +329,12 @@ func _under(screen: Vector2) -> int:
 	var best := 0
 	var near := INF
 	for c: FeudSim.Company in sim.companies.values():
+		if c.inside != 0:
+			continue
 		var p := view.company_pos(c.id, blend)
 		var mid := to_screen(p, 1.2)
 		var r := maxf(18.0, mid.distance_to(to_screen(p + Vector2(float(c.data().radius) + 0.4, 0), 1.2)))
-		var sign := to_screen(p, 3.6 if c.type != D.Unit.LORD else 5.2)
+		var sign := to_screen(p, c.data().get("tall", 3.6 if c.type != D.Unit.LORD else 5.2))
 		var d := minf(mid.distance_to(screen), sign.distance_to(screen) + r - 16.0)
 		if d < r and d < near:
 			near = d
@@ -522,7 +540,13 @@ func _act(screen: Vector2) -> void:
 		if not soldiers.is_empty() and not builders.is_empty():
 			sim.order_move(builders, p, false, more)
 		return
-	if b != null and not builders.is_empty() and (not b.done() or b.hp < b.hp_max - 1.0 or D.TRAINS.has(b.type) or b.type == D.Build.SMITHY):
+	var lord := sim.lord(me)
+	if b != null and b.type == D.Build.KEEP and lord != null and builders.has(lord.id) and b.hp > b.hp_max - 1.0:
+		sim.order_shelter(lord.id)
+		builders.erase(lord.id)
+		if not builders.is_empty():
+			sim.order_move(builders, p, false, more)
+	elif b != null and not builders.is_empty() and (not b.done() or b.hp < b.hp_max - 1.0 or D.TRAINS.has(b.type) or b.type == D.Build.SMITHY):
 		sim.order_help(builders, b.id, more)
 	elif not builders.is_empty() and _spoils_at(p):
 		sim.order_collect(builders, p, more)

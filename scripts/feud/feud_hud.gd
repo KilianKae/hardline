@@ -307,7 +307,9 @@ func _refresh_card() -> void:
 		return
 	var names: PackedStringArray = []
 	for t: int in counts:
-		names.append("%d %s" % [counts[t], D.UNITS[t].name] if t != D.Unit.LORD else "The Lord")
+		names.append("%d %s" % [counts[t], str(D.UNITS[t].name).trim_prefix("The ")] if t != D.Unit.LORD else "The Lord")
+	if names.size() > 4:
+		names = PackedStringArray(["%d companies" % ids.size()])
 	_title.text = ", ".join(names).to_upper() if key != "foe" else "ENEMY: " + ", ".join(names).to_upper()
 	var rest := ""
 	if counts.has(D.Unit.LORD) and key != "foe" and game.sim.lord(game.me) != null and game.sim.lord(game.me).rest > 0.0:
@@ -374,7 +376,7 @@ func _clear(box: Container) -> void:
 
 func _command(key: String, text: String, d: Dictionary, cb: Callable) -> void:
 	var b := _small("", cb)
-	b.custom_minimum_size = Vector2(110 if d.has("iron") else 74, 48)
+	b.custom_minimum_size = Vector2(maxf(110.0 if d.has("iron") else 74.0, UiTheme.bold_font().get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 44.0), 48)
 	b.tooltip_text = ("%d iron, %d food.  " % [d.iron, d.food] if d.has("iron") else "") + str(d.get("tip", ""))
 	var v := VBoxContainer.new()
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -468,6 +470,21 @@ static func icon(on: CanvasItem, type: int, at: Vector2, r: float, col: Color) -
 			on.draw_line(at + Vector2(0, -r), at + Vector2(0, r), col, r * 0.3)
 			on.draw_arc(at + Vector2(0, r * 0.35), r, PI * 1.12, PI * 1.88, 10, col, r * 0.28)
 			on.draw_line(at + Vector2(-r * 0.9, 0), at + Vector2(r * 0.9, 0), col, r * 0.12)
+		D.Unit.BASTION:
+			on.draw_rect(Rect2(at + Vector2(-r * 0.7, -r * 0.45), Vector2(r * 1.4, r * 1.1)), col)
+			for i in 3:
+				on.draw_rect(Rect2(at + Vector2(-r * 0.7 + i * r * 0.525, -r * 0.95), Vector2(r * 0.35, r * 0.55)), col)
+			on.draw_circle(at + Vector2(-r * 0.5, r * 0.85), r * 0.3, col)
+			on.draw_circle(at + Vector2(r * 0.5, r * 0.85), r * 0.3, col)
+		D.Unit.ELEPHANTS:
+			on.draw_circle(at + Vector2(-r * 0.25, -r * 0.2), r * 0.75, col)
+			on.draw_arc(at + Vector2(r * 0.95, -r * 0.1), r * 0.6, PI * 0.35, PI * 1.05, 8, col, r * 0.32)
+			on.draw_rect(Rect2(at + Vector2(-r * 0.9, 0), Vector2(r * 0.4, r * 0.95)), col)
+			on.draw_rect(Rect2(at + Vector2(-r * 0.05, 0), Vector2(r * 0.4, r * 0.95)), col)
+		D.Unit.WARWOLF:
+			on.draw_line(at + Vector2(-r, r * 0.2), at + Vector2(r * 0.7, -r * 0.9), col, r * 0.34)
+			on.draw_circle(at + Vector2(r * 0.8, -r * 0.8), r * 0.38, col)
+			on.draw_colored_polygon(PackedVector2Array([at + Vector2(-r * 0.8, r), at + Vector2(0, -r * 0.4), at + Vector2(r * 0.8, r)]), col)
 		D.Unit.KNIGHTS:
 			on.draw_colored_polygon(PackedVector2Array([at + Vector2(-r * 0.7, r), at + Vector2(-r * 0.75, -r * 0.3), at + Vector2(-r * 0.1, -r), at + Vector2(r * 0.95, -r * 0.05), at + Vector2(r * 0.65, r * 0.4), at + Vector2(r * 0.05, r * 0.15), at + Vector2(r * 0.35, r)]), col)
 		D.Unit.TREBUCHET:
@@ -522,10 +539,10 @@ func _draw_marks() -> void:
 		elif b.hp < b.hp_max * 0.98 or chosen.has(b.id):
 			_bar(at, 54.0, b.hp / b.hp_max, GOOD if b.side == game.me else BAD)
 	for c: FeudSim.Company in sim.companies.values():
-		var at: Vector2 = game.to_screen(view.company_pos(c.id, game.blend), 3.6 if c.type != D.Unit.LORD else 5.2)
+		var at: Vector2 = game.to_screen(view.company_pos(c.id, game.blend) if c.inside == 0 else sim.buildings[c.inside].pos, 12.0 if c.inside != 0 else c.data().get("tall", 3.6 if c.type != D.Unit.LORD else 5.2))
 		if not screen.has_point(at):
 			continue
-		var r := lerpf(8.0, 10.0, big) * (1.3 if c.type == D.Unit.LORD else 1.0)
+		var r := lerpf(8.0, 10.0, big) * (1.3 if c.type == D.Unit.LORD else (1.7 if c.data().has("great") else 1.0))
 		var side: Color = FeudView.SIDE_COLORS[c.side]
 		var on := chosen.has(c.id)
 		marks.draw_circle(at, r * 1.45, Color(0.05, 0.04, 0.03, 0.85))
@@ -533,7 +550,7 @@ func _draw_marks() -> void:
 		marks.draw_arc(at, r * 1.45, 0, TAU, 20, Color.WHITE if on else Color(1, 1, 1, 0.35), 2.0 if on else 1.0, true)
 		icon(marks, c.type, at, r * 0.72, Color("#fff4dd"))
 		if c.hp < c.hp_max * 0.99 or on:
-			_bar(at + Vector2(0, r * 1.45 + 5.0), 34.0, c.hp / c.hp_max, GOOD if c.hp > c.hp_max * 0.4 else FOOD)
+			_bar(at + Vector2(0, r * 1.45 + 5.0), 34.0 if not c.data().has("great") else 90.0, c.hp / c.hp_max, GOOD if c.hp > c.hp_max * 0.4 else FOOD)
 	# What lies on the field, when there is someone to carry it.
 	var font := UiTheme.bold_font()
 	for p: Dictionary in sim.spoils:
@@ -634,9 +651,17 @@ func _draw_map() -> void:
 		var s := Vector2(b.size) * FeudMap.TILE * k
 		var c: Color = FeudView.SIDE_COLORS[b.side]
 		minimap.draw_rect(Rect2(b.pos * k - s * 0.5, s).grow(0.5), c.darkened(0.15))
+	for b: FeudSim.Building in sim.buildings.values():   # a Great Work in the making
+		if b.rung and fmod(sim.time, 1.0) < 0.6:
+			minimap.draw_circle(b.pos * k, 8.0, Color.WHITE, false, 2.0)
 	for c: FeudSim.Company in sim.companies.values():
 		var at := c.pos * k
 		var big := c.type == D.Unit.LORD
+		if c.data().has("great"):
+			minimap.draw_circle(at, 7.0, Color.BLACK)
+			minimap.draw_circle(at, 5.6, FeudView.SIDE_COLORS[c.side])
+			icon(minimap, c.type, at, 3.8, Color.WHITE)
+			continue
 		minimap.draw_circle(at, 3.6 if big else 2.7, Color.BLACK)
 		minimap.draw_circle(at, 2.8 if big else 1.9, Color("#ffd84a") if big and c.side == game.me else (FeudView.SIDE_COLORS[c.side] as Color).lightened(0.25))
 	for a: Array in game.pings:

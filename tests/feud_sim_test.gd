@@ -34,6 +34,8 @@ func _initialize() -> void:
 	fire()
 	blow()
 	castle()
+	shelter()
+	great()
 	smith()
 	manor()
 	ending()
@@ -216,6 +218,39 @@ func castle() -> void:
 	sim.order_attack([t.id], tower.id)
 	run(sim, 70.0)
 	ok(not sim.buildings.has(tower.id) and t.hp == t.hp_max, "a trebuchet brings down a tower from out of its reach")
+
+func shelter() -> void:
+	var sim := fresh()
+	var lord := sim.lord(1)
+	sim.order_shelter(lord.id)
+	run(sim, 6.0)
+	ok(lord.inside != 0, "the Lord takes shelter in his Keep")
+	for i in 6:
+		sim.add_company(0, D.Unit.ARMS, lord.pos + Vector2(-14, i * 5 - 12))
+	sim.order_attack(sim.side_companies(0).map(func(c: FeudSim.Company) -> int: return c.id), lord.id)
+	run(sim, 10.0)
+	ok(lord.hp == lord.hp_max and sim.side_buildings(1, D.Build.KEEP)[0].hp < sim.side_buildings(1, D.Build.KEEP)[0].hp_max, "they strike the walls, not him")
+	run(sim, 60.0)
+	ok(sim.side_buildings(1, D.Build.KEEP).is_empty() and sim.winner == 0, "when the Keep is down he falls")
+
+func great() -> void:
+	var sim := fresh()
+	var home := FeudMap.center(FeudMap.base(0))
+	sim.sides[0].iron = 2000.0
+	sim.sides[0].food = 6000.0
+	stand(sim, 0, D.Build.CASTLE, home + Vector2(-2, 22))
+	var w := stand(sim, 0, D.Build.WORKS, home + Vector2(26, 4))
+	sim.train(w.id, D.Unit.WARWOLF)
+	sim.step()
+	ok(sim.events.any(func(e: Array) -> bool: return e[0] == FeudSim.Ev.BELL), "a bell rings when a Great Work is begun")
+	var e := sim.add_company(0, D.Unit.ELEPHANTS, Vector2(84, 98))
+	e.hp = e.hp_max * 0.2
+	var friend := sim.add_company(0, D.Unit.SPEARS, Vector2(88, 98))
+	run(sim, 4.0)
+	ok(friend.hp < friend.hp_max, "dying elephants trample friends too")
+	run(sim, 20.0)
+	var lying: float = sim.spoils.reduce(func(t: float, p: Dictionary) -> float: return t + float(p.iron), 0.0)
+	ok(not sim.companies.has(e.id) and lying > 700.0, "and leave a mountain of iron (%.0f)" % lying)
 
 func stand(sim: FeudSim, side: int, type: int, at: Vector2) -> FeudSim.Building:
 	var b := sim._add_building(side, type, sim.snap(type, at))

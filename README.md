@@ -2605,18 +2605,25 @@ It answers one question first: is it fun to win a fight and push back with the s
 - **The smithy** improves blades, arrows and mail for the whole army, 10% a level, three levels each
   (from level II a Castle is needed). **Manors** (with a Castle) take over a farm: up to 12 fields
   at 1.6 times the yield.
+- **Great Works** (tier 3): a Great Yard raises a **Walking Keep** (a fortress that shoots all round as
+  it rolls; trebuchets and men-at-arms break it), **War Elephants** (trample companies; spears hurt
+  them most, and near death they run wild among friend and foe) or **the Warwolf** (throws houses
+  half across the valley; riders reach it). A bell tells both sides when one is begun, and a fallen
+  one leaves over a thousand iron.
+- **The Keep shelters the Lord** (right click it): nobody touches him until it falls, so ending a
+  war takes a siege.
 - **The bot** plays by the same orders. Easy leaves you alone for seven minutes and keeps a small
   army, Normal raids and answers what you train, Hard also gets 25% more from its land. QUICK GAME
   uses the shared ladder (`SkillLadder`).
 
-Not there yet: the Great Works of tier 3, fog of war, more players,
+Not there yet: fog of war, more players,
 gamepad controls and sounds of its own (it borrows Frontline's and Keepline's).
 
 | Control | Does |
 | --- | --- |
 | Left click, drag, double click | select one, a group, all of that kind on screen |
 | Right click | go, attack, help build, collect spoils; with a yard: where new companies gather |
-| Q E R T G B H N | mine, farm, yard, watchtower, castle, deep mine, smithy, manor |
+| Q E R T G B H N J | mine, farm, yard, watchtower, castle, deep mine, smithy, manor, great yard |
 | Q E R T | with a yard: spearmen, archers, riders, masons; with a castle: men-at-arms, crossbowmen, knights, trebuchet |
 | V | with the Lord: his great blow, a circle he strikes at once for 300 food |
 | Hold right and draw | soldiers form a battle line along it; masons collect every spoil in the circle |

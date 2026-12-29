@@ -333,13 +333,13 @@ func _event(e: Array) -> void:
 				_dead.pop_front()
 			puff(e[1], 3, Color(0.4, 0.33, 0.24, 0.5), 0.7, 0.8)
 		FeudSim.Ev.VOLLEY:
-			if int(e[6]) == D.Unit.TREBUCHET:
-				_volleys.append([e[1], e[2], 0.0, e[3], true])
+			if D.UNITS[int(e[6])].has("splash"):
+				_volleys.append([e[1], e[2], 0.0, e[3], true, float(D.UNITS[int(e[6])].get("scale", 1.0))])
 			else:
 				for i in mini(int(e[4]), 10):
 					_volleys.append([(e[1] as Vector2) + _scatter(1.8), (e[2] as Vector2) + _scatter(1.9), -_rng.randf() * 0.18, e[3], false])
 		FeudSim.Ev.SHOT:
-			puff(e[1], 12, Color(0.5, 0.42, 0.3, 0.7), 2.6, 1.3)
+			puff(e[1], int(3.0 * e[3]), Color(0.5, 0.42, 0.3, 0.7), 0.7 * e[3], 1.3)
 			for i in 10:
 				_dust.append([_at(e[1], 0.6), Vector3(_rng.randf_range(-6, 6), _rng.randf_range(4, 9), _rng.randf_range(-6, 6)), 0.0, 0.7, 0.45, Color(0.35, 0.3, 0.24, 1.0), 0.0, 0.0])
 		FeudSim.Ev.CLASH:
@@ -358,6 +358,8 @@ func _event(e: Array) -> void:
 				_dust.append([_at((e[1] as Vector2) + _scatter(3.0), 0.8), Vector3(_rng.randf_range(-5, 5), _rng.randf_range(5, 10), _rng.randf_range(-5, 5)), 0.0, 0.6, 0.25, Color(1.0, 0.8, 0.4, 1.0), 1.0, 0.0])
 		FeudSim.Ev.CHARGE:
 			puff(e[1], 9, Color(0.62, 0.52, 0.37, 0.6), 1.7, 0.9)
+		FeudSim.Ev.WILD:
+			puff(e[1], 14, Color(0.6, 0.45, 0.3, 0.7), 3.0, 1.4)
 		FeudSim.Ev.WRECK:
 			var r := (e[4] as Vector2i).x
 			for i in 6 * r:
@@ -415,7 +417,10 @@ func _slot(c: FeudSim.Company, i: int, face: Vector2) -> Vector2:
 		D.Unit.MASONS:
 			wide = 2
 			gap = Vector2(1.3, 1.3)
-		D.Unit.TREBUCHET: return Vector2.ZERO
+		D.Unit.TREBUCHET, D.Unit.BASTION, D.Unit.WARWOLF: return Vector2.ZERO
+		D.Unit.ELEPHANTS:
+			wide = 3
+			gap = Vector2(3.4, 5.0)
 		D.Unit.ARMS:
 			wide = 4
 			gap = Vector2(1.15, 1.3)
@@ -451,7 +456,7 @@ func _body(b: FeudSim.Building) -> void:
 	k.root.position = _at(b.pos)
 	# The gate faces the middle of the valley, a little towards the camera.
 	k.model.rotation.y = 0.35 if b.side == 0 else -0.35
-	if b.type in [D.Build.YARD, D.Build.KEEP, D.Build.CASTLE]:
+	if b.type in [D.Build.YARD, D.Build.KEEP, D.Build.CASTLE, D.Build.WORKS]:
 		k.model.rotation.y = 0.0
 	add_child(k.root)
 	_bodies[b.id] = k
@@ -507,7 +512,7 @@ func _draw_companies(delta: float, k: float) -> void:
 	var ease_turn := 1.0 - exp(-delta * 8.0)
 	for c: FeudSim.Company in sim.companies.values():
 		var w: Crowd = _crowds.get(c.id)
-		if w == null:
+		if w == null or c.inside != 0:
 			continue
 		var mid := w.prev.lerp(w.now, k)
 		if absf(w.face.angle_to(c.dir)) < 3.1:
@@ -544,7 +549,7 @@ func _draw_companies(delta: float, k: float) -> void:
 			if n >= mm.instance_count:
 				break
 			count[c.type] = n + 1
-			var s := MAN * (1.12 if c.type == D.Unit.LORD else 1.0)
+			var s := MAN * (1.12 if c.type == D.Unit.LORD else float(c.data().get("scale", 1.0)))
 			mm.set_instance_transform(n, Transform3D(Basis(Vector3.UP, atan2(d.x, d.y)).scaled(Vector3(s, s, s)), _at(p, height(p))))
 			mm.set_instance_custom_data(n, Color(_t * (13.0 if horse else 11.0) + i * 1.7, w.walk[i], hit, c.side + 0.49 * w.flash))
 			if c.moving and horse and w.walk[i] > 0.6 and _rng.randf() < delta * 1.6:
@@ -696,7 +701,7 @@ func _draw_arrows(delta: float) -> void:
 		if a[4]:
 			if stones < 40:
 				var up := from.distance_to(to) * 1.1 * t * (1.0 - t) + 6.0 * (1.0 - t)
-				_stones.set_instance_transform(stones, Transform3D(Basis(Vector3(1, 0.4, 0).normalized(), t * 9.0), _at(from.lerp(to, t), up)))
+				_stones.set_instance_transform(stones, Transform3D(Basis(Vector3(1, 0.4, 0).normalized(), t * 9.0).scaled(Vector3.ONE * float(a[5])), _at(from.lerp(to, t), up)))
 				stones += 1
 			continue
 		var arc := from.distance_to(to) * 0.22

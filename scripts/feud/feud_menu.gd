@@ -277,7 +277,8 @@ func _build_howto() -> Control:
 			["Hands", "Builders do the work: more masons on one site finish it sooner, and use up the stores sooner. Yards train by themselves; masons sent to a yard speed it up."],
 			["Spoils", "The fallen leave 60% of their iron on the field, wrecks half. Whoever holds the ground sends masons to collect it. Win a fight near your own land and you can push back with their iron."],
 			["Who beats whom", "Spearmen beat riders. Riders beat archers and masons, and burn fields. Archers wear down spearmen, but need someone in front of them."],
-			["The Castle", "Tier 2. Men-at-arms shrug off arrows, crossbows pierce mail, knights break a line at a gallop unless it is spears, trebuchets outrange every wall. It also lets you dig mines deeper (three times the iron) and turn farms into manors. A smithy improves blades, arrows and mail for everybody."]]:
+			["The Castle", "Tier 2. Men-at-arms shrug off arrows, crossbows pierce mail, knights break a line at a gallop unless it is spears, trebuchets outrange every wall. It also lets you dig mines deeper (three times the iron) and turn farms into manors. A smithy improves blades, arrows and mail for everybody."],
+			["Great Works", "Tier 3. A Walking Keep, War Elephants or the Warwolf, raised in a Great Yard. A bell warns both sides. Each has a cheap answer: men-at-arms and trebuchets, spears, riders. Your Lord is safe in his Keep (right click it) until it falls."]]:
 		v.add_child(UiTheme.bold(part[0], 17, GOLD))
 		v.add_child(_text(part[1]))
 	v.add_child(UiTheme.bold("Controls", 17, GOLD))
@@ -285,7 +286,7 @@ func _build_howto() -> Control:
 	g.columns = 4
 	g.add_theme_constant_override("h_separation", 14)
 	g.add_theme_constant_override("v_separation", 5)
-	for k: Array in [["Left drag", "select"], ["Right click", "go, attack, help, collect"], ["Q E R T G B H N", "build, or train"], ["Shift", "line up several orders"],
+	for k: Array in [["Left drag", "select"], ["Right click", "go, attack, help, collect"], ["Q E R T G B H N J", "build, or train"], ["Shift", "line up several orders"],
 			["Hold right, draw", "a battle line"], ["F", "march and fight"], ["V", "the Lord's great blow"], ["X", "stop"], ["C", "all soldiers"], ["Tab", "next idle builder"],
 			["WASD, edges", "look around"], ["Wheel", "zoom"], ["Ctrl + 1-9", "make a group"], ["Space", "go to the last alert"]]:
 		g.add_child(UiTheme.keycap(k[0], 13, GOLD))

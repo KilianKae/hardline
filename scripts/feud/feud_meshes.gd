@@ -221,7 +221,7 @@ static func _soldier(k: FeudMeshes, type: int) -> void:
 			k.tube(Vector3(0, 2.7, -0.05), 0.07, 0.16, 0.42, CLOTH, 5)   # plume
 			k.box(Vector3(-0.42, 1.35, 0.2), Vector3(0.08, 0.75, 0.55), CLOTH)
 			_spear(k, Vector3(0.42, 1.95, 0.5), 3.9, 1.4)
-		D.Unit.TREBUCHET:
+		D.Unit.TREBUCHET, D.Unit.WARWOLF:
 			for x: float in [-1.0, 1.0]:
 				k.box(Vector3(x, 0.25, 0), Vector3(0.3, 0.3, 4.6), WOOD)
 				for z: float in [-1.0, 1.0]:
@@ -245,6 +245,67 @@ static func _soldier(k: FeudMeshes, type: int) -> void:
 			k.at = Transform3D.IDENTITY
 			k.tube(Vector3(-1.0, 0.5, -2.2), 0.05, 0.04, 3.2, WOOD_DARK, 4)
 			k.flag(Vector3(-1.0, 2.9, -2.2), Vector2(1.1, 0.75))
+		D.Unit.BASTION:
+			for x: float in [-1.0, 1.0]:
+				for z: float in [-2.2, 0.0, 2.2]:
+					k.at = Transform3D(Basis(Vector3.BACK, PI * 0.5), Vector3(x * 2.75, 0.85, z))
+					k.tube(Vector3(0, -0.2, 0), 0.9, 0.9, 0.4, WOOD_DARK, 10)
+					k.tube(Vector3(0, -0.26, 0), 0.3, 0.3, 0.52, IRON, 7)
+			k.at = Transform3D.IDENTITY
+			k.box(Vector3(0, 0.8, 0), Vector3(5.2, 0.5, 6.8), WOOD_DARK)
+			k.box(Vector3(0, 1.3, 0), Vector3(5.0, 2.8, 6.2), WOOD, 0.95)
+			for z: float in [-2.6, -1.3, 0.0, 1.3, 2.6]:   # iron bands
+				for x: float in [-2.48, 2.48]:
+					k.box(Vector3(x, 1.3, z), Vector3(0.12, 2.8, 0.3), IRON)
+			for x: float in [-1.5, 0.0, 1.5]:
+				k.box(Vector3(x, 1.7, 3.12), Vector3(0.9, 2.0, 0.08), CLOTH)
+			k.box(Vector3(0, 4.1, 0), Vector3(5.6, 0.3, 6.8), WOOD_DARK)
+			_crown(k, Vector3(0, 4.4, 0), 2.6, 7, WOOD_PALE)
+			k.box(Vector3(0, 4.2, -0.8), Vector3(3.2, 2.9, 3.4), WOOD_PALE, 0.96)
+			for z: float in [-2.0, 0.4]:
+				for x: float in [-1.62, 1.62]:
+					k.box(Vector3(x, 5.3, z), Vector3(0.06, 0.9, 0.4), Color("#1d1712"))
+			k.box(Vector3(0, 7.1, -0.8), Vector3(3.8, 0.25, 4.0), WOOD_DARK)
+			_crown(k, Vector3(0, 7.3, -0.8), 1.7, 5, WOOD_PALE)
+			for p: Vector3 in [Vector3(-1.9, 4.4, 2.2), Vector3(1.9, 4.4, 2.2), Vector3(0, 4.4, 2.4), Vector3(-0.8, 7.35, -0.2), Vector3(0.8, 7.35, -0.4)]:
+				k.box(p + Vector3(0, 0.0, 0), Vector3(0.5, 0.9, 0.34), CLOTH)
+				k.box(p + Vector3(0, 0.9, 0), Vector3(0.28, 0.34, 0.28), STEEL)
+			k.at = Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0, 2.0, 3.0))   # the ram
+			k.tube(Vector3.ZERO, 0.3, 0.3, 1.9, WOOD_DARK, 7)
+			k.tube(Vector3(0, 1.9, 0), 0.42, 0.1, 0.6, IRON, 7)
+			k.at = Transform3D.IDENTITY
+			k.tube(Vector3(0, 7.3, -1.6), 0.09, 0.06, 3.8, WOOD_DARK, 5)
+			k.flag(Vector3(0, 9.5, -1.6), Vector2(2.6, 1.5))
+		D.Unit.ELEPHANTS:
+			var hide := Color("#8b8580")
+			for i in 4:
+				k.part = 5.0 if i % 3 == 0 else 6.0
+				k.box(Vector3(-0.62 if i % 2 == 0 else 0.62, 0, -1.05 if i < 2 else 1.05), Vector3(0.55, 1.5, 0.6), hide.darkened(0.15), 1.1)
+			k.part = 0.0
+			k.box(Vector3(0, 1.35, 0), Vector3(1.9, 1.75, 3.1), hide, 0.82)
+			k.box(Vector3(0, 1.2, -0.1), Vector3(2.0, 1.75, 1.9), CLOTH, 0.84)
+			k.box(Vector3(0, 1.75, 1.95), Vector3(1.15, 1.25, 1.1), hide, 0.85)   # head
+			k.box(Vector3(0, 2.35, 2.52), Vector3(0.75, 0.5, 0.08), CLOTH)
+			for x: float in [-0.95, 0.95]:
+				k.box(Vector3(x, 1.75, 1.6), Vector3(0.62, 1.1, 0.12), hide.lightened(0.08), 1.15)   # ears
+				k.at = Transform3D(Basis(Vector3.RIGHT, 1.15), Vector3(x * 0.42, 1.75, 2.45))
+				k.tube(Vector3.ZERO, 0.11, 0.02, 1.35, Color("#efe6cf"), 5)
+			k.at = Transform3D.IDENTITY
+			k.part = 3.0
+			for i in 4:   # trunk
+				k.box(Vector3(0, 1.65 - i * 0.42, 2.6 + i * 0.1), Vector3(0.4 - i * 0.06, 0.46, 0.38 - i * 0.05), hide.darkened(0.06))
+			k.part = 0.0
+			k.box(Vector3(0, 3.0, -0.15), Vector3(1.6, 0.16, 1.8), WOOD_DARK)   # howdah
+			for x: float in [-0.75, 0.75]:
+				k.box(Vector3(x, 3.1, -0.15), Vector3(0.12, 0.6, 1.8), WOOD_PALE)
+			for z: float in [-1.0, 0.7]:
+				k.box(Vector3(0, 3.1, z), Vector3(1.6, 0.6, 0.12), WOOD_PALE)
+			for p: Vector3 in [Vector3(-0.35, 3.1, 0.2), Vector3(0.35, 3.1, -0.5)]:
+				k.box(p, Vector3(0.45, 0.95, 0.32), CLOTH)
+				k.box(p + Vector3(0, 0.95, 0), Vector3(0.27, 0.32, 0.27), STEEL)
+			_spear(k, Vector3(0.6, 4.0, 0.2), 2.6, 0.7)
+			k.tube(Vector3(-0.6, 3.1, -0.9), 0.05, 0.04, 2.6, WOOD_PALE, 4)
+			k.flag(Vector3(-0.6, 4.7, -0.9), Vector2(1.2, 0.9))
 		D.Unit.MASONS:
 			_man(k, 0.0, Color("#c9b68d"), true, Color("#b8a47a"))
 			k.box(Vector3(0, 0.62, 0.18), Vector3(0.4, 0.62, 0.06), CLOTH)
@@ -382,6 +443,29 @@ static func _building(k: FeudMeshes, type: int, level: int) -> void:
 				k.tube(p, 0.65, 0.1, 1.1, Color("#d2ae58"), 7)
 			k.tube(Vector3(2.75, 0, 2.6), 0.07, 0.05, 3.8, WOOD_DARK, 4)
 			k.flag(Vector3(2.75, 2.8, 2.6), Vector2(1.2, 0.85))
+		D.Build.WORKS:
+			k.box(Vector3(0, -0.4, 0), Vector3(11.8, 0.48, 11.8), Color("#86704c"))
+			for x: float in [-5.2, 5.2]:   # two sheds and a crane over the slip
+				k.box(Vector3(x * 0.86, 0, 0), Vector3(2.2, 3.2, 9.6), WOOD)
+				k.at = Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3(x * 0.86, 3.15, 0))
+				k.roof(Vector3.ZERO, Vector3(10.4, 1.7, 3.0), TILE_ROOF, WOOD_DARK)
+				k.at = Transform3D.IDENTITY
+			for z: float in [-3.6, 0.0, 3.6]:
+				k.box(Vector3(0, 0.05, z), Vector3(5.6, 0.25, 0.5), WOOD_DARK)
+			for x: float in [-1.7, 1.7]:
+				k.box(Vector3(x, 0, -4.4), Vector3(0.45, 9.0, 0.45), WOOD_DARK)
+			k.box(Vector3(0, 8.6, -4.4), Vector3(4.4, 0.5, 0.6), WOOD)
+			k.at = Transform3D(Basis(Vector3.RIGHT, 1.25), Vector3(0, 8.8, -4.8))
+			k.box(Vector3.ZERO, Vector3(0.4, 7.2, 0.4), WOOD_PALE)
+			k.at = Transform3D.IDENTITY
+			k.box(Vector3(0, 5.2, 2.0), Vector3(0.07, 5.6, 0.07), LEATHER)
+			k.box(Vector3(0, 4.4, 2.0), Vector3(1.0, 0.9, 1.0), IRON)
+			k.box(Vector3(0, 0, -5.4), Vector3(1.5, 6.4, 1.2), STONE)   # the bell
+			k.tube(Vector3(0, 6.4, -5.4), 1.15, 0.0, 1.3, TILE_ROOF, 4)
+			k.tube(Vector3(0, 5.0, -4.65), 0.55, 0.3, 0.8, Color("#d9a441"), 8)
+			for x: float in [-5.0, 5.0]:
+				k.tube(Vector3(x, 0, 5.3), 0.09, 0.07, 6.6, WOOD_DARK, 5)
+				k.flag(Vector3(x, 5.0, 5.3), Vector2(2.0, 1.4))
 		D.Build.CASTLE:
 			k.box(Vector3(0, -0.5, 0), Vector3(11.4, 0.9, 11.4), STONE_DARK, 0.97)
 			for s: float in [-1.0, 1.0]:   # the outer wall

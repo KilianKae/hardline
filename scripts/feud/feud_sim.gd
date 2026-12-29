@@ -7,8 +7,8 @@ extends RefCounted
 const D = preload("res://scripts/feud/feud_data.gd")
 const DT := 0.1
 
-enum Ev { FALL, VOLLEY, CLASH, CHARGE, BUILT, PLACED, WRECK, FIELD, BURNT, TRAINED, SPOILS, COLLECT, SHOT, OVER, RAISE, BLOW, CRAFT }
-enum Do { IDLE, MOVE, FIGHT, ATTACK, BUILD, HELP, COLLECT, BLOW }
+enum Ev { FALL, VOLLEY, CLASH, CHARGE, BUILT, PLACED, WRECK, FIELD, BURNT, TRAINED, SPOILS, COLLECT, SHOT, OVER, RAISE, BLOW, CRAFT, BELL, WILD }
+enum Do { IDLE, MOVE, FIGHT, ATTACK, BUILD, HELP, COLLECT, BLOW, SHELTER }
 
 class Realm:
 	var id := 0
@@ -65,6 +65,7 @@ class Company:
 	var reach := 0.0
 	var labour := 0.0
 	var horse := false
+	var inside := 0           # the Lord: the Keep he shelters in
 	var pile := {}            # the spoils it carries home
 	var site := 0             # the building it chose to help with, 0: none
 	var rest := 0.0           # the Lord: seconds until his next great blow
@@ -85,6 +86,7 @@ class Building:
 	var progress := 0.0       # 1: done
 	var queue: Array[int] = []
 	var train := 0.0
+	var rung := false         # the bell has told of the Great Work in hand
 	var again := false        # what comes out goes to the end of the list once more
 	var rally := Vector2.INF
 	var fields: Array[Vector2i] = []
@@ -168,7 +170,7 @@ func add_company(side: int, type: int, pos: Vector2) -> Company:
 	c.radius = c.data().radius
 	c.reach = c.data().range
 	c.labour = c.data().labour
-	c.horse = c.data().horse
+	c.horse = c.data().horse or c.data().has("wheels")
 	c.men = c.men_max
 	companies[c.id] = c
 	return c
@@ -192,7 +194,7 @@ func _add_building(side: int, type: int, at: Vector2i) -> Building:
 			_drop_field(Vector2i(x, y) / 2)
 	# Nobody is walled in.
 	for c: Company in companies.values():
-		if b.gap(c.pos) <= 0.0:
+		if not map.is_open(FeudMap.tile(c.pos)) and c.inside == 0:
 			c.pos = FeudMap.center(map.open_tile(FeudMap.tile(c.pos), c.pos))
 	return b
 
@@ -200,6 +202,7 @@ func _add_building(side: int, type: int, at: Vector2i) -> Building:
 
 func _give(c: Company, order: Dictionary, queue: bool) -> void:
 	if not queue:
+		c.inside = 0
 		c.orders.clear()
 		c.foe = 0
 		c.burn = Vector2i(-1, -1)
@@ -208,7 +211,7 @@ func _give(c: Company, order: Dictionary, queue: bool) -> void:
 	c.orders.append(order)
 
 ## Who stands in front.
-const RANK := {D.Unit.ARMS: 0, D.Unit.SPEARS: 1, D.Unit.KNIGHTS: 2, D.Unit.RIDERS: 3, D.Unit.LORD: 4, D.Unit.ARCHERS: 5, D.Unit.CROSSBOWS: 6, D.Unit.TREBUCHET: 7, D.Unit.MASONS: 8}
+const RANK := {D.Unit.ARMS: 0, D.Unit.SPEARS: 1, D.Unit.KNIGHTS: 2, D.Unit.RIDERS: 3, D.Unit.LORD: 4, D.Unit.ARCHERS: 5, D.Unit.CROSSBOWS: 6, D.Unit.TREBUCHET: 7, D.Unit.MASONS: 8, D.Unit.BASTION: 0, D.Unit.ELEPHANTS: 0, D.Unit.WARWOLF: 9}
 
 ## Sends companies to `to` in ranks: spears in front, archers behind. `fight` stops for enemies on
 ## the way, and keeps the group together.
@@ -375,11 +378,19 @@ func order_blow(id: int, at: Vector2) -> bool:
 	c.wind = 0.0
 	return true
 
+## Only the Lord, and only into his own Keep.
+func order_shelter(id: int) -> void:
+	var c: Company = companies.get(id)
+	var keeps := side_buildings(c.side, D.Build.KEEP) if c != null else []
+	if c != null and c.type == D.Unit.LORD and not keeps.is_empty():
+		_give(c, {"do": Do.SHELTER, "target": keeps[0].id, "pos": keeps[0].pos}, false)
+
 func order_stop(ids: Array) -> void:
 	for id: int in ids:
 		if companies.has(id):
 			var c: Company = companies[id]
 			c.orders.clear()
+			c.inside = 0
 			c.foe = 0
 			c.burn = Vector2i(-1, -1)
 			c.path = PackedVector2Array()
@@ -584,6 +595,11 @@ func _think(c: Company, jobs: Array) -> void:
 	c.speed_now = 0.0
 	if c.type == D.Unit.LORD and c.fighting <= 0.0:
 		c.hp = minf(c.hp_max, c.hp + 5.0 * DT)
+	if c.data().has("guns"):
+		_guns(c)
+	if c.type == D.Unit.ELEPHANTS and c.hp < c.hp_max * D.WILD:
+		_wild(c)
+		return
 	var order: Dictionary = c.orders[0] if not c.orders.is_empty() else {"do": Do.IDLE}
 	var scan := (ticks + c.id) % 4 == 0
 	match int(order.do):
@@ -608,6 +624,8 @@ func _think(c: Company, jobs: Array) -> void:
 				_next_order(c)
 		Do.ATTACK:
 			c.foe = int(order.target)
+			if companies.has(c.foe) and companies[c.foe].inside != 0:   # he hides: at the walls, then
+				c.foe = companies[c.foe].inside
 			if not _engage(c, c.pos, INF):
 				_next_order(c)
 		Do.BUILD:
@@ -618,6 +636,15 @@ func _think(c: Company, jobs: Array) -> void:
 				_next_order(c)
 			elif _reach(c, b):
 				jobs.append(["help", b, c.labour, c])
+		Do.SHELTER:
+			var keep: Building = buildings.get(int(order.target))
+			if keep == null:
+				c.inside = 0
+				_next_order(c)
+			elif c.inside != 0:
+				c.hp = minf(c.hp_max, c.hp + 15.0 * DT)
+			elif _reach(c, keep):
+				c.inside = keep.id
 		Do.BLOW:
 			_blow(c, order.pos)
 		Do.COLLECT:
@@ -901,6 +928,8 @@ func near(at: Vector2, r: float) -> Array[Company]:
 func _sort_cells() -> void:
 	_cells.clear()
 	for c: Company in companies.values():
+		if c.inside != 0:
+			continue
 		var k := Vector2i(c.pos / CELL)
 		if _cells.has(k):
 			_cells[k].append(c)
@@ -928,9 +957,9 @@ func _separate() -> void:
 
 func _part(a: Company, b: Company) -> void:
 	var gap := a.pos - b.pos
-	if gap.x > 5.4 or gap.x < -5.4 or gap.y > 5.4 or gap.y < -5.4:
-		return
 	var need := (a.radius + b.radius) * (0.92 if a.side == b.side else 0.8)
+	if gap.x > need or gap.x < -need or gap.y > need or gap.y < -need:
+		return
 	var d := gap.length()
 	if d >= need:
 		return
@@ -972,7 +1001,7 @@ func _pos_of(id: int) -> Vector2:
 	return (buildings[id] as Building).pos
 
 func _alive(id: int) -> bool:
-	return id != 0 and (companies.has(id) or buildings.has(id))
+	return id != 0 and (companies.has(id) and companies[id].inside == 0 or buildings.has(id))
 
 func _gap_to(c: Company, id: int) -> float:
 	if companies.has(id):
@@ -1077,6 +1106,8 @@ func _engage(c: Company, from: Vector2, leash: float) -> bool:
 	var might := float(d.dps) * c.men / c.men_max * (D.HUNGRY if sides[c.side].hungry and D.is_soldier(c.type) else 1.0)
 	if D.is_soldier(c.type) and shoot <= 0.0:
 		might *= 1.0 + D.CRAFT_GAIN * sides[c.side].craft[D.Craft.BLADES]
+	if c.data().has("guns"):
+		return true
 	if shoot > 0.0:
 		if c.cool <= 0.0:
 			c.cool = c.data().get("volley", D.VOLLEY)
@@ -1093,12 +1124,46 @@ func _engage(c: Company, from: Vector2, leash: float) -> bool:
 				dmg += charge * D.versus(c.type, foe.type) * c.men / c.men_max
 			events.append([Ev.CHARGE, foe.pos, c.side])
 		_hurt(foe, dmg, c.side)
+		if c.data().has("trample"):
+			for o in near(foe.pos, float(c.data().trample) + 1.0):
+				if o.side != c.side and o != foe:
+					_hurt(o, dmg * 0.5, c.side)
 	else:
 		_hurt_building(buildings[c.foe], might * DT * float(d.raze))
 	c.run = 0.0
 	if (ticks + c.id * 3) % 6 == 0:
 		events.append([Ev.CLASH, c.pos.lerp(at, 0.5) if foe != null else c.pos + c.dir * 2.0, c.side, foe != null])
 	return true
+
+## A Walking Keep shoots at the nearest few, whatever else it does.
+func _guns(c: Company) -> void:
+	if c.cool > 0.0:
+		return
+	var foes := near(c.pos, 27.0).filter(func(o: Company) -> bool: return o.side != c.side)
+	if foes.is_empty():
+		return
+	foes.sort_custom(func(a: Company, b: Company) -> bool: return a.pos.distance_squared_to(c.pos) < b.pos.distance_squared_to(c.pos))
+	var n: int = c.data().guns
+	c.cool = c.data().volley
+	c.fighting = 1.5
+	for i in mini(n, foes.size()):
+		_shoot(c.pos, foes[i].id, float(c.data().dps) * c.cool / n, c.type, c.side, 5)
+
+## Elephants near death: no order reaches them, and they trample whoever is there.
+func _wild(c: Company) -> void:
+	if c.wind <= 0.0:
+		c.wind = 1.0
+		c.orders.clear()
+		c.foe = 0
+		events.append([Ev.WILD, c.pos, c.side])
+	if c.path.is_empty() or c.pos.distance_to(c.goal) < 3.0 or c.goal == Vector2.INF:
+		c.post = (c.pos + Vector2.from_angle(rng.randf() * TAU) * 22.0).clamp(Vector2(8, 8), FeudMap.SIZE - Vector2(8, 8))
+	_go(c, c.post, 0.0)
+	c.fighting = 1.5
+	for o in near(c.pos, 6.5):
+		if o != c:
+			_hurt(o, float(c.data().dps) * 0.45 * DT, 1 - o.side)
+	_hurt(c, c.hp_max * 0.006 * DT * 10.0 * 0.5, 1 - c.side)   # and soon they lie down
 
 func _blow(c: Company, at: Vector2) -> void:
 	if c.wind <= 0.0 and c.pos.distance_to(at) > D.BLOW_REACH:
@@ -1121,7 +1186,7 @@ func _blow(c: Company, at: Vector2) -> void:
 	events.append([Ev.BLOW, at, c.side])
 	for o: Company in companies.values():
 		var d := o.pos.distance_to(at) - o.radius * 0.5
-		if o.side != c.side and d < D.BLOW_RADIUS:
+		if o.side != c.side and o.inside == 0 and d < D.BLOW_RADIUS:
 			_hurt(o, D.BLOW_HIT * (D.BLOW_LORD if o.type == D.Unit.LORD else 1.0) * lerpf(1.0, 0.6, clampf(d / D.BLOW_RADIUS, 0.0, 1.0)), c.side)
 	for b: Building in buildings.values():
 		if b.side != c.side and b.gap(at) < D.BLOW_RADIUS * 0.6:
@@ -1130,7 +1195,7 @@ func _blow(c: Company, at: Vector2) -> void:
 
 func _shoot(from: Vector2, target: int, dmg: float, type: int, side: int, men: int) -> void:
 	var to := _pos_of(target)
-	var flight := maxf(0.35, from.distance_to(to) / (D.ARROW_SPEED if type != D.Unit.TREBUCHET else 18.0))
+	var flight := maxf(0.35, from.distance_to(to) / (18.0 if D.UNITS[type].has("splash") else D.ARROW_SPEED))
 	if companies.has(target):
 		var t: Company = companies[target]
 		if t.moving:   # aimed ahead of a walking company
@@ -1150,7 +1215,7 @@ func _land_arrows() -> void:
 		var id := int(a.target)
 		var splash := float(D.UNITS[a.type].get("splash", 0.0))
 		if splash > 0.0:
-			events.append([Ev.SHOT, a.pos, a.side])
+			events.append([Ev.SHOT, a.pos, a.side, splash])
 			for o: Company in near(a.pos, splash + 2.0):
 				if o.side != a.side:
 					var d := maxf(0.0, o.pos.distance_to(a.pos) - o.radius)
@@ -1160,7 +1225,7 @@ func _land_arrows() -> void:
 				if b.side != a.side and b.gap(a.pos) < splash * 0.5:
 					_hurt_building(b, float(a.dmg) * float(D.UNITS[a.type].raze))
 			continue
-		if companies.has(id):
+		if companies.has(id) and companies[id].inside == 0:
 			var c: Company = companies[id]
 			var miss := c.pos.distance_to(a.pos)
 			var k := clampf(1.4 - miss / 5.0, 0.25, 1.0) * D.versus(a.type, c.type)
@@ -1181,10 +1246,16 @@ func _hurt(c: Company, dmg: float, by: int) -> void:
 		c.men -= 1
 		var iron := float(c.data().iron) / c.men_max
 		var at := c.pos + Vector2.from_angle(rng.randf() * TAU) * rng.randf() * c.radius
-		sides[c.side].stats.lost += iron
-		sides[by].stats.killed += iron
+		if iron > 150.0:   # a Great Work bursts apart
+			for i in 6:
+				_drop_spoils(at + Vector2.from_angle(i * TAU / 6.0) * 4.6, iron * D.SPOILS / 6.0)
+			events.append([Ev.WRECK, at, c.side, -1, Vector2i(4, 4)])
+			iron *= 0.0
+		sides[c.side].stats.lost += float(c.data().iron) / c.men_max
+		sides[by].stats.killed += float(c.data().iron) / c.men_max
 		events.append([Ev.FALL, at, c.side, c.type, c.dir])
-		_drop_spoils(at, iron * D.SPOILS)
+		if iron > 0.0:
+			_drop_spoils(at, iron * D.SPOILS)
 
 func _drop_spoils(at: Vector2, iron: float) -> void:
 	at = at.clamp(Vector2(2, 2), FeudMap.SIZE - Vector2(2, 2))
@@ -1339,9 +1410,13 @@ func _economy(s: Realm, jobs: Array) -> void:
 			if b.done():
 				_finish(b)
 		elif not b.queue.is_empty():
+			if not b.rung and b.queue[0] < D.SMITH and D.UNITS[b.queue[0]].has("great"):
+				b.rung = true
+				events.append([Ev.BELL, b.pos, b.side, b.queue[0]])
 			b.train += p[1] * k
 			if b.train >= 1.0:
 				b.train = 0.0
+				b.rung = false
 				var type: int = b.queue.pop_front()
 				if b.again and type < D.SMITH:
 					b.queue.append(type)

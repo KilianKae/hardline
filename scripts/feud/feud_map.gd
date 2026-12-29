@@ -28,6 +28,7 @@ var veins: Array[Vector2i] = []   # top left tile of each 2x2 vein
 var blocked := PackedByteArray()  # per tile: a building stands here
 var version := 0                  # counts what was built and torn down: old paths may be wrong
 var _room := PackedByteArray()    # per tile: 0 solid, 1 next to something solid, 2 one further, 3 open
+var _open := PackedByteArray()    # per tile: 1 when it is joined to the fords, not a walled-in yard
 var _foot := AStarGrid2D.new()
 var _horse := AStarGrid2D.new()
 
@@ -65,6 +66,34 @@ func _init() -> void:
 		g.update()
 	_room.resize(W * H)
 	_weigh(Rect2i(0, 0, W, H))
+	_flood()
+
+## Finds all ground joined to the middle ford, where nobody can build.
+func _flood() -> void:
+	_open.resize(W * H)
+	_open.fill(0)
+	var first := int(FORDS[1][0]) * W + int(river_x(FORDS[1][0]))
+	var edge := PackedInt32Array([first])
+	_open[first] = 1
+	while not edge.is_empty():
+		var i := edge[edge.size() - 1]
+		edge.resize(edge.size() - 1)
+		var x := i % W
+		if x > 0 and _open[i - 1] == 0 and _room[i - 1] > 0:
+			_open[i - 1] = 1
+			edge.append(i - 1)
+		if x < W - 1 and _open[i + 1] == 0 and _room[i + 1] > 0:
+			_open[i + 1] = 1
+			edge.append(i + 1)
+		if i >= W and _open[i - W] == 0 and _room[i - W] > 0:
+			_open[i - W] = 1
+			edge.append(i - W)
+		if i < W * (H - 1) and _open[i + W] == 0 and _room[i + W] > 0:
+			_open[i + W] = 1
+			edge.append(i + W)
+
+func is_open(t: Vector2i) -> bool:
+	return _open[t.y * W + t.x] == 1
 
 ## How close solid things are, and with it what a step costs: paths keep off walls and shores when
 ## there is room, and still find the narrow way when there is not.
@@ -167,15 +196,16 @@ func set_blocked(r: Rect2i, on: bool) -> void:
 		for x in range(r.position.x, r.end.x):
 			blocked[y * W + x] = 1 if on else 0
 	_weigh(r.grow(2))
+	_flood()
 
 func vein_at(t: Vector2i) -> bool:
 	return veins.has(t)
 
 # --- Paths -------------------------------------------------------------------------------
 
-## The nearest tile to `t` you can stand on, from the side of `from`.
+## The nearest tile to `t` you can walk away from, from the side of `from`.
 func open_tile(t: Vector2i, from: Vector2) -> Vector2i:
-	if not solid(t):
+	if is_open(t):
 		return t
 	for r in range(1, 14):
 		var best := Vector2i(-1, -1)
@@ -185,7 +215,7 @@ func open_tile(t: Vector2i, from: Vector2) -> Vector2i:
 				if maxi(absi(x - t.x), absi(y - t.y)) != r:
 					continue
 				var c := Vector2i(x, y)
-				if inside(c) and not solid(c):
+				if inside(c) and is_open(c):
 					var s := center(c).distance_squared_to(from)
 					if s < score:
 						score = s
