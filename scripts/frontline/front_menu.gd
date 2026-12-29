@@ -6,7 +6,7 @@ extends Control
 
 const TABLE := "res://scenes/frontline.tscn"
 const Stepper = preload("res://scripts/ui/stepper.gd")
-const PAGES := ["home", "conquest", "custom", "join", "howto"]
+const PAGES := ["home", "conquest", "warband", "custom", "join", "howto"]
 const SKILLS := ["Easy", "Normal", "Hard"]
 const ACCENT := Color("#e29a3b")
 
@@ -112,6 +112,8 @@ var _address_edit: LineEdit
 var _port_edit: LineEdit
 var _run_go: Button
 var _run_drop: Button
+var _war_go: Button
+var _war_note: Label
 var _busy := false
 var _elapsed := 0.0
 
@@ -127,6 +129,9 @@ func _ready() -> void:
 	FrontConfig.ensure()
 	var from_run := FrontConfig.conquest
 	FrontConfig.conquest = false
+	var from_war := FrontConfig.warband and not Settings.auto_host
+	if from_war:
+		FrontConfig.warband = false
 	theme = UiTheme.get_theme()
 	_heavy = UiTheme.display_font()
 	_bold = UiTheme.bold_font()
@@ -145,7 +150,7 @@ func _ready() -> void:
 		Settings.menu_notice = ""
 	elif Party.active():
 		_set_status("Party of %d: pick your deck, then QUICK GAME starts Frontline for everyone." % Party.get_party().roster.size(), FrontArt.GOLD)
-	_open_page("conquest" if from_run else (Settings.menu_page if Settings.menu_page in PAGES else "home"))
+	_open_page("conquest" if from_run else "warband" if from_war else (Settings.menu_page if Settings.menu_page in PAGES else "home"))
 	if from_run:
 		if FrontConfig.run != null and FrontConfig.run.over:
 			if FrontConfig.run.is_won():
@@ -207,6 +212,7 @@ func _build() -> void:
 
 	_pages.home = _build_home()
 	_pages.conquest = _build_conquest()
+	_pages.warband = _build_warband()
 	_pages.custom = _build_custom()
 	_pages.join = _build_join()
 	_pages.howto = _build_howto()
@@ -254,7 +260,12 @@ func _build_left() -> Control:
 	tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_play.add_child(tag)
 
-	col.add_child(_nav_btn("CONQUEST", "conquest"))
+	var conquests := HBoxContainer.new()
+	conquests.add_theme_constant_override("separation", 8)
+	for b: Button in [_nav_btn("CONQUEST", "conquest"), _nav_btn("CO-OP CONQUEST", "warband")]:
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		conquests.add_child(b)
+	col.add_child(conquests)
 	col.add_child(_nav_btn("CUSTOM GAME", "custom"))
 	col.add_child(_nav_btn("JOIN GAME", "join"))
 	col.add_child(_nav_btn("HOW TO PLAY", "howto"))
@@ -375,7 +386,7 @@ func _play_conquest() -> void:
 	if _busy:
 		return
 	if Party.active():
-		_set_status("Conquest is for one player. Leave the party to play it.", UiTheme.ACCENT)
+		_set_status("This Conquest is for one player. With friends, choose CO-OP CONQUEST.", UiTheme.ACCENT)
 		return
 	if FrontConfig.run == null:
 		FrontConfig.run = FrontRun.start(FrontConfig.deck)
@@ -393,6 +404,67 @@ func _drop_run() -> void:
 	FrontConfig.save()
 	_sync_run()
 	_run_go.grab_focus()
+
+func _build_warband() -> Control:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 12)
+	var hdr := UiTheme.label("CO-OP CONQUEST", 22, FrontArt.GOLD)
+	hdr.add_theme_font_override("font", _heavy)
+	box.add_child(hdr)
+	box.add_child(UiTheme.label("One to four heroes share one side of the table against the six Warlords.", 16, FrontArt.PAPER))
+	for e: Array in [
+		["ONE BOARD", "Every hero has their own deck and hand, but all your units stand and count together."],
+		["PLAY TOGETHER", "You all play in the same turn, in any order. Then the Warlord answers."],
+		["BREAK THEIR POWER", "Each Warlord gathers a power. Deal enough damage together to break it in time."],
+		["CALL THE WARCRY", "Helping each other fills it. Any hero can spend it, and each faction's is different."],
+		["CHOOSE THE ROAD", "After a win, take your own reward, then vote on the way ahead."],
+		["EVERY HERO COUNTS", "The Warlords grow stronger with every hero. Bots can fill empty seats."],
+	]:
+		var row := PanelContainer.new()
+		row.add_theme_stylebox_override("panel", UiTheme.box(Color(0.045, 0.035, 0.040, 0.88), FrontArt.GOLD_DARK, 9, 1, 8))
+		var v := HBoxContainer.new()
+		v.add_theme_constant_override("separation", 12)
+		row.add_child(v)
+		var t := UiTheme.label(e[0], 14, FrontArt.GOLD_BRIGHT)
+		t.add_theme_font_override("font", _bold)
+		t.custom_minimum_size.x = 172
+		v.add_child(t)
+		var l := UiTheme.label(e[1], 14, FrontArt.PAPER_WARM)
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		v.add_child(l)
+		box.add_child(row)
+	_war_note = UiTheme.label("", 14, FrontArt.PAPER)
+	box.add_child(_war_note)
+	var actions := HBoxContainer.new()
+	actions.add_theme_constant_override("separation", 12)
+	_war_go = _btn("", _play_warband.bind(false), 300)
+	actions.add_child(_war_go)
+	actions.add_child(_btn("HOST ON STEAM", _play_warband.bind(true), 190))
+	(actions.get_child(1) as Button).visible = not Party.active()
+	box.add_child(actions)
+	return box
+
+func _sync_war() -> void:
+	var war := FrontConfig.war
+	var going := war != null and war.begun and not war.over
+	_war_go.text = "PLAY WITH THE PARTY" if Party.active() else ("CONTINUE THE WAR" if going else "GATHER A WARBAND")
+	_war_note.text = "Your war: battle %d of %d, %d %s left. " % [war.at + 1, FrontRun.RIVALS.size(), war.lives, "life" if war.lives == 1 else "lives"] if going else ""
+	_war_note.text += "Friends join from JOIN GAME, or start from a party." if not Party.active() else "Wars won: %d" % FrontConfig.wars_won
+
+func _play_warband(steam: bool) -> void:
+	if _busy:
+		return
+	if Party.active() and Party.get_party().roster.size() > FrontWar.MAX_HEROES:
+		_set_status("A warband has room for %d heroes, and your party is bigger." % FrontWar.MAX_HEROES, UiTheme.ACCENT)
+		return
+	FrontConfig.warband = true
+	if steam:
+		_host_steam()
+	else:
+		_host_lan()
+	if not _busy:
+		FrontConfig.warband = false  # no port or no Steam: still here
 
 func _build_custom() -> Control:
 	var box := VBoxContainer.new()
@@ -491,6 +563,8 @@ func _open_page(key: String) -> void:
 		(_pages[k] as Control).visible = (k == key)
 	if key == "conquest":
 		_sync_run()
+	elif key == "warband":
+		_sync_war()
 
 # --- Session actions ---------------------------------------------------------------------
 

@@ -6,7 +6,7 @@ extends RefCounted
 ## before the game sees it, and only accepts each kind from the side that
 ## may send it. Raise PROTOCOL for any layout or meaning change.
 
-const PROTOCOL := 21
+const PROTOCOL := 22
 
 # Client -> host
 const HELLO := 1     # [protocol:int, name:String]
@@ -347,6 +347,7 @@ const FR_DECK := 382     # [deck:int]  preferred faction 0..3 (-1 = random)
 const FR_LOOK := 383     # [color:int]  colour wish (-1 any), right after the welcome
 const FR_READY := 384    # []  skip warm-up / round-end / results
 const FR_DRAFT := 385    # [idx:int]  the offered card to take between rounds
+const FR_ASK := 386      # [what:int, a:int, b:int]  co-op Conquest: FrontWarServer.Ask
 # Host -> client
 const FR_SETUP := 390    # [setup:Dictionary]  seats, roster, round, rounds, match
 const FR_FLOW := 391     # [phase:int, left:float]  FrontServer.Phase and its seconds left
@@ -355,6 +356,8 @@ const FR_STATE := 393    # [state:Dictionary]  public table: boards, energy, sco
 const FR_EVENT := 394    # [events:Array]  turn resolution events for animations, vfx and log
 const FR_RESULTS := 395  # [rows:Array, final:bool]  rows in standing order
 const FR_OFFER := 396    # [cards:Array]  private: card ids to pick one from (empty = picked)
+const FR_WAR := 397      # [war:Dictionary]  co-op Conquest: the campaign, votes, and this player's own reward
+const FR_PING := 398     # [by_seat:int, seat:int, uid:int, row:int]  co-op Conquest: a hero points at something
 
 const FROM_CLIENT := [HELLO, STATE, SHOT, THROW, BYE, PING, RELOAD, HIT,
 	VOTE, LOOK, EMOTE, R_STATE, R_GRAB, R_USE, R_HIT, R_VOTE, R_LOOK, R_HORN,
@@ -372,7 +375,7 @@ const FROM_CLIENT := [HELLO, STATE, SHOT, THROW, BYE, PING, RELOAD, HIT,
 	G_SHOT, G_AIM, G_LOOK,
 	A_AIM, A_FIRE, A_LOOK,
 	SW_INPUT, SW_LOOK,
-	FR_PLAY, FR_MULLIGAN, FR_DECK, FR_LOOK, FR_READY, FR_DRAFT]
+	FR_PLAY, FR_MULLIGAN, FR_DECK, FR_LOOK, FR_READY, FR_DRAFT, FR_ASK]
 
 const SCHEMA := {
 	HELLO: [TYPE_INT, TYPE_STRING],
@@ -582,6 +585,7 @@ const SCHEMA := {
 	FR_LOOK: [TYPE_INT],
 	FR_READY: [],
 	FR_DRAFT: [TYPE_INT],
+	FR_ASK: [TYPE_INT, TYPE_INT, TYPE_INT],
 	FR_SETUP: [TYPE_DICTIONARY],
 	FR_FLOW: [TYPE_INT, TYPE_FLOAT],
 	FR_HAND: [TYPE_ARRAY, TYPE_INT, TYPE_ARRAY, TYPE_INT],
@@ -589,6 +593,8 @@ const SCHEMA := {
 	FR_EVENT: [TYPE_ARRAY],
 	FR_RESULTS: [TYPE_ARRAY, TYPE_BOOL],
 	FR_OFFER: [TYPE_ARRAY],
+	FR_WAR: [TYPE_DICTIONARY],
+	FR_PING: [TYPE_INT, TYPE_INT, TYPE_INT, TYPE_INT],
 }
 
 ## Snapshot player row: [id, pos, aim, weapon, flags, hp, armor]

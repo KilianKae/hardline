@@ -3,6 +3,7 @@
 
   tools/frontline_balance.py [--pilots hard,expert] [--games 40] [--jobs 8] [--seed 1] [--cards] [--draft] [--only 2]
   tools/frontline_balance.py --conquest
+  tools/frontline_balance.py --war [--seconds 40] [--grade 1]
 
 Runs tests/frontline_balance.gd headless in parallel. --games is matches per ordered pair
 per job, so a matchup gets 2 x games x jobs matches.
@@ -41,6 +42,23 @@ def conquest(jobs, seed):
     print(f"  by rival    {pct(t['won'], t['played'])}\n  by faction  {pct(t['runs_won'], t['runs'])}  ({', '.join(NAMES)})")
 
 
+def war(jobs, seed, seconds, skill, grade):
+    """Co-op Conquest for 1 to 4 heroes: the jobs are shared between the four sizes."""
+    todo = [(n, k) for k in range(max(1, jobs // 4)) for n in range(1, 5)]
+    with ThreadPoolExecutor(len(todo)) as ex:
+        parts = list(ex.map(lambda t: lab("frontline_warband", "--lab", f"--heroes={t[0]}", f"--seconds={seconds}",
+                                          f"--skill={skill}", f"--grade={grade}", f"--seed={seed * 100 + t[1] * 4 + t[0]}"), todo))
+    for n in range(1, 5):
+        t = None
+        for (m, _), p in zip(todo, parts):
+            if m == n:
+                t = p if t is None else add(t, p)
+        b = max(1, sum(t["played"]))
+        print(f"{n} heroes: {t['wars']} wars, {100 * t['wars_won'] / max(1, t['wars']):.0f}% won; battles " +
+              " ".join(f"{100 * w / max(1, k):.0f}%" for w, k in zip(t["won"], t["played"])) + f" ({b})"
+              f"; a battle: {t['rounds'] / b:.1f} rounds, {t['turns'] / b:.0f} actions, {t['fired'] / b:.1f} powers, {t['broke'] / b:.1f} broken, {t['cries'] / b:.1f} cries")
+
+
 def add(a, b):
     if isinstance(b, dict):
         return {k: add(a[k], b[k]) if k in a and k in b else a.get(k, b.get(k)) for k in {**a, **b}}
@@ -72,7 +90,14 @@ ap.add_argument("--cards", action="store_true")
 ap.add_argument("--only", type=int, default=-1, help="only matches with this faction (0-3) in them")
 ap.add_argument("--draft", action="store_true", help="draft at random and print FrontBot.DRAFT_WORTH")
 ap.add_argument("--conquest", action="store_true", help="measure Conquest's rivals instead")
+ap.add_argument("--war", action="store_true", help="measure co-op Conquest for 1 to 4 heroes instead")
+ap.add_argument("--seconds", type=int, default=40)
+ap.add_argument("--skill", type=int, default=2, help="the heroes' bot skill for --war")
+ap.add_argument("--grade", type=int, default=1, help="0 Story, 1 Normal, 2 Heroic for --war")
 args = ap.parse_args()
+if args.war:
+    war(args.jobs, args.seed, args.seconds, args.skill, args.grade)
+    raise SystemExit
 if args.conquest:
     conquest(args.jobs, args.seed)
     raise SystemExit

@@ -49,6 +49,14 @@ var _step_end := 0.0
 var _auto: FrontBot
 var _auto_in := 0.0
 var run: FrontRun          # this table plays a Conquest (always solo, so always the host's)
+var coop := false          # this table plays a co-op Conquest (FrontWarServer)
+var war := {}              # its campaign, as the host last told it
+var ready_sent := false
+var timed := false         # the phase on screen has a clock
+var gifting := false       # dragging a card that can only be handed to a friend
+var _camp: FrontCamp
+var _cry_sent := false
+var _took: Array = []      # the reward I have just chosen from
 
 func _ready() -> void:
 	Settings.last_game = "frontline"
@@ -58,18 +66,28 @@ func _ready() -> void:
 	if not Net.active():
 		Net.host_lan(Settings.port)
 	if Net.is_host():
-		server = FrontServer.new(self)
+		coop = FrontConfig.warband
+		server = FrontWarServer.new(self) if coop else FrontServer.new(self)
 		run = server.run
 		Lan.game_tag = "frontline" if run == null else "conquest"
-		Lan.game_map = "%d seats" % server.seats
+		Lan.game_map = "co-op Conquest" if coop else "%d seats" % server.seats
+	else:
+		coop = bool((Net.welcome_state.get("setup", {}) as Dictionary).get("war", false))
+	if coop:
+		phase = FrontServer.Phase.CAMP
 	view = FrontView.new()
 	view.game = self
 	add_child(view)
 	view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	if coop:
+		_camp = FrontCamp.new()
+		_camp.game = self
+		add_child(_camp)
+		_camp.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(choice)
 	choice.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	choice.chosen.connect(_on_drafted)
-	PartyExitBar.attach(self, func() -> bool: return phase == FrontServer.Phase.RESULTS)
+	PartyExitBar.attach(self, func() -> bool: return phase in [FrontServer.Phase.RESULTS, FrontServer.Phase.CAMP])
 	if run != null:
 		FrontFaces.need(self, run.deck)
 	_build_pause()
@@ -81,7 +99,7 @@ func _ready() -> void:
 		server.add_local(Net.local_id, Settings.player_name)
 	Net.set_dispatch(true)
 	if Settings.bot:
-		_auto = FrontBot.new(2)
+		_auto = FrontWarBot.new(2) if coop else FrontBot.new(2)
 
 func _exit_tree() -> void:
 	Lan.game_tag = ""
@@ -121,12 +139,18 @@ func _unhandled_input(event: InputEvent) -> void:
 	if choice.is_open():
 		_choice_input(event)
 		return
+	if _camp != null and _camp.shown():
+		if _camp.visible:
+			_camp.key(event)
+		return
 	if phase == FrontServer.Phase.WARMUP or phase == FrontServer.Phase.ROUND_END or phase == FrontServer.Phase.RESULTS:
 		if event.is_action_pressed("ui_accept") or (event is InputEventKey and event.pressed and event.keycode == KEY_SPACE):
 			send_ready()
 			get_viewport().set_input_as_handled()
 		return
 	if phase != FrontServer.Phase.PLAY:
+		return
+	if coop and _war_input(event):
 		return
 	if event.is_action_pressed("ui_left"):
 		_step_cursor(-1)
@@ -164,6 +188,11 @@ func _on_drafted(idx: int) -> void:
 		choice.close()
 		send_ready()
 		return
+	if coop and phase == FrontServer.Phase.SPOILS:
+		_took = war.reward
+		choice.close()
+		ask(FrontWarServer.Ask.PICK, idx)
+		return
 	view.deal_from(choice.cards[idx], choice.card_rect(idx))
 	choice.wait("Waiting for the others")
 	Net.send_to_host([Proto.FR_DRAFT, idx])
@@ -192,7 +221,8 @@ func seat_name(seat: int) -> String:
 	return str(roster.get(seat_ids[seat], {}).get("name", "Rival"))
 
 func can_act() -> bool:
-	if phase != FrontServer.Phase.PLAY or my_seat < 0 or is_playing_back():
+	# With friends, their cards may still be landing while I choose mine.
+	if phase != FrontServer.Phase.PLAY or my_seat < 0 or (is_playing_back() and not coop):
 		return false
 	var sd := seat_state(my_seat)
 	if sd.is_empty() or bool(sd.get("passed", false)):
@@ -212,7 +242,11 @@ func my_step() -> int:
 
 func _my_table() -> FrontSim:
 	if _table == null and not (state.get("seats", []) as Array).is_empty():
-		_table = FrontSim.from_public(state, my_seat, hand, discard)
+		if coop:
+			_table = FrontWarband.new()
+			_table.read_public(state, my_seat, hand, discard)
+		else:
+			_table = FrontSim.from_public(state, my_seat, hand, discard)
 	return _table
 
 ## The board, hand or rival changed: old forecasts no longer hold.
@@ -242,10 +276,13 @@ func forecast(hand_idx: int, opt: Dictionary = {}) -> Dictionary:
 	var tags := {}
 	var arrive: Array = []
 	var cancelled := false
+	var wear := 0
 	for ev: Dictionary in after.try_play(my_seat, hand_idx, int(o.row), int(o.seat), int(o.uid)):
 		var uid := int(ev.get("uid", -1))
 		match int(ev.ev):
 			FrontSim.Ev.DAMAGE:
+				if int(ev.seat) == target_seat:
+					wear += FrontWarband.BLOCK_BREAKS if bool(ev.blocked) else int(ev.amount)
 				var sum := int(ev.amount) + int((tags.get(uid, {}) as Dictionary).get("sum", 0))
 				tags[uid] = {"kind": "block", "tag": "BLOCKED", "col": FrontArt.SHIELD_COL, "line": "Blocked"} if bool(ev.blocked) \
 					else {"kind": "hit", "tag": "-%d" % sum, "sum": sum, "col": FrontArt.DMG_COL}
@@ -281,7 +318,7 @@ func forecast(hand_idx: int, opt: Dictionary = {}) -> Dictionary:
 	var out := {
 		"me": after.seat_power(my_seat) - before.seat_power(my_seat),
 		"rival": after.seat_power(target_seat) - before.seat_power(target_seat),
-		"tags": tags, "cancelled": cancelled, "arrive": arrive,
+		"tags": tags, "cancelled": cancelled, "arrive": arrive, "wear": wear,
 	}
 	_forecasts[key] = out
 	return out
@@ -312,6 +349,11 @@ func click_hand_card(idx: int) -> void:
 
 ## Starts aiming for a drag; the drop fires or cancels.
 func begin_drag(idx: int) -> void:
+	gifting = coop and not can_act() and can_give_any() and idx >= 0 and idx < hand.size()
+	if gifting:
+		cursor = idx
+		FrontSound.play("pick")
+		return
 	if not can_act() or idx < 0 or idx >= hand.size():
 		return
 	cursor = idx
@@ -355,6 +397,9 @@ func reroll_selected() -> void:
 func send_ready() -> void:
 	if run != null and phase == FrontServer.Phase.RESULTS and _conquest_next():
 		return
+	if ready_sent and coop:
+		return
+	ready_sent = true
 	FrontSound.play("confirm")
 	Net.send_to_host([Proto.FR_READY])
 
@@ -406,6 +451,8 @@ func is_playing_back() -> bool:
 
 ## Each effect sets off, travels, and changes the board as it lands (FrontBeats).
 func _start_playback(events: Array) -> void:
+	if coop:
+		events = FrontBeats.for_hero(events, my_seat, target_seat)
 	if not FrontBeats.any_shown(events, my_seat, target_seat):
 		_show_on_board(events)  # another duel: only its scores show here
 		return
@@ -433,6 +480,8 @@ func _step_playback(delta: float) -> void:
 					view.sync_units()
 					if seen:
 						view.spells.impact(s.ev)
+		if coop:
+			_keep_aim()
 		if _step_t < _step_end:
 			return
 		_steps = []
@@ -445,6 +494,9 @@ func _show_on_board(events: Array) -> void:
 	for ev: Dictionary in events:
 		var kind := int(ev.ev)
 		var sd := seat_state(int(ev.get("to_seat", ev.get("seat", -1))))
+		# Hands and passes belong to one hero, the board to all of them.
+		if ev.has("who") and kind in [FrontSim.Ev.PASS, FrontSim.Ev.PLAY, FrontSim.Ev.DRAW, FrontSim.Ev.BOUNCE, FrontSim.Ev.TAKE]:
+			sd = seat_state(int(ev.who))
 		if sd.is_empty():
 			continue
 		match kind:
@@ -459,9 +511,10 @@ func _show_on_board(events: Array) -> void:
 			FrontSim.Ev.SUMMON:
 				var p := int(ev.power)
 				((sd.rows as Array)[int(ev.row)] as Array).append({
-					"uid": int(ev.uid), "id": int(ev.card_id), "owner": int(ev.seat), "row": int(ev.row),
+					"uid": int(ev.uid), "id": int(ev.card_id), "owner": int(ev.get("who", ev.seat)), "row": int(ev.row),
 					"base": p, "power": p, "eff": p, "shield": bool(ev.get("shield", false)),
-					"carry": bool(ev.get("carry", false)), "marked": false, "ward": bool(ev.get("ward", false))})
+					"carry": bool(ev.get("carry", false)), "marked": false, "ward": bool(ev.get("ward", false)),
+					"keep": 0, "timer": 0})
 			FrontSim.Ev.STEAL:
 				var u := _take_unit(seat_state(int(ev.from_seat)), int(ev.uid))
 				if not u.is_empty():
@@ -473,8 +526,25 @@ func _show_on_board(events: Array) -> void:
 				sd.hand_count = int(sd.hand_count) + 1
 			FrontSim.Ev.TAKE:
 				sd.hand_count = int(sd.hand_count) + 1
-				var from := seat_state(int(ev.from_seat))
+				var from := seat_state(int(ev.get("whom", ev.from_seat)))
 				from.hand_count = maxi(0, int(from.hand_count) - 1)
+			FrontSim.Ev.GIFT:
+				var giver := seat_state(int(ev.who))
+				giver.hand_count = maxi(0, int(giver.hand_count) - 1)
+				var taker := seat_state(int(ev.to))
+				taker.hand_count = int(taker.hand_count) + 1
+				continue
+			FrontSim.Ev.CRY:
+				state.war.charge = 0
+				continue
+			FrontSim.Ev.BREAK:
+				state.war.got = 0
+				state.war.power_in = FrontWarband.POWER_EVERY + 1
+				continue
+			FrontSim.Ev.POWER:
+				state.war.got = 0
+				state.war.power_in = FrontWarband.POWER_EVERY
+				continue
 			FrontSim.Ev.SNARE:
 				sd.snared = true
 			FrontSim.Ev.BELL:
@@ -495,6 +565,8 @@ func _show_on_board(events: Array) -> void:
 						if int(u.uid) == int(ev.get("uid", -1)):
 							u.ward = false
 			FrontSim.Ev.DAMAGE, FrontSim.Ev.BUFF, FrontSim.Ev.SHIELD, FrontSim.Ev.MARK, FrontSim.Ev.KEEP:
+				if coop and kind == FrontSim.Ev.DAMAGE and int(ev.seat) == target_seat:
+					state.war.got = int(state.war.got) + (FrontWarband.BLOCK_BREAKS if bool(ev.blocked) else int(ev.amount))
 				if kind == FrontSim.Ev.DAMAGE and str(ev.why) == "snare":
 					sd.snared = false
 				for row: Array in (sd.rows as Array):
@@ -515,6 +587,8 @@ func _show_on_board(events: Array) -> void:
 						else:
 							u.marked = true
 		_retotal(sd)
+	if coop:
+		_forget_table()
 
 func _take_unit(sd: Dictionary, uid: int) -> Dictionary:
 	for row: Array in (sd.get("rows", []) as Array):
@@ -551,7 +625,9 @@ func _on_message(from: int, msg: Array) -> void:
 		server.handle(from, msg)
 		return
 	# Keep order: while a turn is being acted out, everything after it waits.
-	if is_playing_back():
+	if kind == Proto.FR_PING:
+		_on_ping(int(msg[1]), int(msg[2]), int(msg[3]), int(msg[4]))
+	elif is_playing_back():
 		_inbox.append(msg)
 	else:
 		_apply_message(msg)
@@ -569,12 +645,25 @@ func _apply_message(msg: Array) -> void:
 		Proto.FR_FLOW:
 			if int(msg[1]) != phase and int(msg[1]) != FrontServer.Phase.DRAFT and choice.visible:
 				choice.close()
+			if int(msg[1]) != phase:
+				ready_sent = false
+				if int(msg[1]) >= FrontServer.Phase.CAMP:
+					state = {}
+					hand = []
+					my_seat = -1
+					_last_round = 0
+					_forget_table()
 			phase = int(msg[1])
 			var t := float(msg[2])
+			timed = t >= 0.0
 			if phase == FrontServer.Phase.PLAY:
 				turn_left = t
 			else:
 				phase_left = t
+			_sync_war()
+		Proto.FR_WAR:
+			war = msg[1]
+			_sync_war()
 		Proto.FR_HAND:
 			hand = (msg[1] as Array).duplicate()
 			deck_left = int(msg[2])
@@ -585,6 +674,10 @@ func _apply_message(msg: Array) -> void:
 		Proto.FR_STATE:
 			# A copy: acting out turns edits it, and on the host this is the sent dictionary.
 			state = (msg[1] as Dictionary).duplicate(true)
+			if coop:
+				_cry_sent = false
+				for i in range(int(state.war.heroes)):
+					state.seats[i].rows = state.seats[0].rows
 			_forget_table()
 			var me := seat_state(my_seat)
 			turn_left = float(me.get("clock", turn_left))
@@ -594,7 +687,10 @@ func _apply_message(msg: Array) -> void:
 			if rd > 0 and rd != _last_round:
 				_last_round = rd
 				var sub_s := "Most Power takes the round. Two rounds win." if seat_ids.size() == 2 else "Your rival this round: %s" % seat_name(target_seat)
-				if run != null and rd == 1:
+				if coop:
+					var foe: Dictionary = FrontRun.RIVALS[mini(int(war.get("at", 0)), FrontRun.RIVALS.size() - 1)]
+					view.show_round_announce("Battle %d: %s" % [int(war.get("at", 0)) + 1, FrontRun.full_name(foe)] if rd == 1 else ("Round 2" if rd == 2 else "Final round"), str(foe.line) if rd == 1 else "Most Power takes the round. Two rounds win.", 3.4 if rd == 1 else 2.1)
+				elif run != null and rd == 1:
 					view.show_round_announce("Duel %d: %s" % [run.at + 1, FrontRun.full_name(run.rival())], str(run.rival().line), 3.4)
 				else:
 					view.show_round_announce("Round %d" % rd if rd < 3 else "Final round", sub_s)
@@ -602,6 +698,7 @@ func _apply_message(msg: Array) -> void:
 				_last_step = my_step()
 				_play_sent_step = -1
 				aiming = false
+			_keep_aim()
 		Proto.FR_EVENT:
 			_start_playback(msg[1])
 		Proto.FR_RESULTS:
@@ -630,6 +727,113 @@ func _apply_setup(setup: Dictionary) -> void:
 	if my_seat >= 0 and (target_seat == my_seat or target_seat >= seat_ids.size()):
 		target_seat = (my_seat + 1) % maxi(1, seat_ids.size())
 
+# --- Co-op Conquest ------------------------------------------------------------------------
+
+func ask(what: int, a := 0, b := 0) -> void:
+	Net.send_to_host([Proto.FR_ASK, what, a, b])
+
+func solo_table() -> bool:
+	return (war.get("who", []) as Array).filter(func(h: Dictionary) -> bool: return not bool(h.bot)).size() <= 1
+
+func hero_color(seat: int) -> Color:
+	var id: int = seat_ids[seat] if seat >= 0 and seat < seat_ids.size() else -1
+	return Player.COLORS[posmod(int(roster.get(id, {}).get("color", 0)), Player.COLORS.size())]
+
+func battle_won() -> bool:
+	return not results.is_empty() and int(results[0].seat) != target_seat
+
+func can_cry() -> bool:
+	if not coop or phase != FrontServer.Phase.PLAY or _cry_sent or my_seat < 0 or not state.has("war"):
+		return false
+	return not bool(state.war.enemy_turn) and not bool(state.get("round_over", false)) and int(state.war.charge) >= int(state.war.cry_cost)
+
+func warcry() -> void:
+	if can_cry():
+		_cry_sent = true
+		ask(FrontWarServer.Ask.CRY)
+
+func can_give(to: int) -> bool:
+	if not coop or phase != FrontServer.Phase.PLAY or my_seat < 0 or to == my_seat or not state.has("war") or hand.is_empty():
+		return false
+	if to < 0 or to >= int(state.war.heroes) or int((state.war.gifts as Array)[my_seat]) <= 0 or _play_sent_step == my_step():
+		return false
+	var sd := seat_state(to)
+	return not bool(sd.passed) and int(sd.hand_count) < FrontSim.HAND_CAP
+
+func can_give_any() -> bool:
+	return _neediest() >= 0
+
+## The friend with the fewest cards who can take one, or -1.
+func _neediest() -> int:
+	var best := -1
+	for i in range(int((state.get("war", {}) as Dictionary).get("heroes", 0))):
+		if can_give(i) and (best < 0 or int(seat_state(i).hand_count) < int(seat_state(best).hand_count)):
+			best = i
+	return best
+
+func give(idx: int, to: int) -> void:
+	aiming = false
+	gifting = false
+	if not can_give(to) or idx < 0 or idx >= hand.size():
+		return
+	_play_sent_step = my_step()  # one thing at a time: the host counts my hand's cards
+	FrontSound.play("play", 0.0, 0.04)
+	ask(FrontWarServer.Ask.GIVE, idx, to)
+
+## Points at a unit, or at a lane (uid -1), for everyone to see.
+func ping(is_own: bool, uid: int, row: int) -> void:
+	ask(FrontWarServer.Ask.PING, uid if uid >= 0 else -1 - ((0 if is_own else 2) + row))
+
+func _on_ping(by: int, seat: int, uid: int, row: int) -> void:
+	if coop and phase == FrontServer.Phase.PLAY:
+		view.spells.ping(by, seat != target_seat, uid, row)
+
+func _war_input(event: InputEvent) -> bool:
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_C:
+			warcry()
+			return true
+		if event.keycode >= KEY_1 and event.keycode <= KEY_4:
+			give(cursor if view._hover_hand < 0 else view._hover_hand, event.keycode - KEY_1)
+			return true
+	elif event is InputEventJoypadButton and event.pressed:
+		if event.button_index == JOY_BUTTON_RIGHT_SHOULDER:
+			warcry()
+			return true
+		if event.button_index == JOY_BUTTON_LEFT_SHOULDER:
+			give(cursor, _neediest())
+			return true
+	return false
+
+## The board changed under my aim: keep the same target if it is still there.
+func _keep_aim() -> void:
+	if not aiming or not coop:
+		return
+	var was: Dictionary = aim_opts[aim_idx]
+	aim_opts = options(cursor)
+	aiming = not aim_opts.is_empty()
+	aim_idx = 0
+	for i in range(aim_opts.size()):
+		if int(aim_opts[i].uid) == int(was.uid) and int(aim_opts[i].seat) == int(was.seat) and int(aim_opts[i].row) == int(was.row):
+			aim_idx = i
+
+## Opens my reward when both the campaign and the phase say it is time.
+func _sync_war() -> void:
+	if not coop or war.is_empty():
+		return
+	var reward: Array = war.reward
+	if reward.is_empty():
+		_took = []
+	# Upgraded cards are painted when needed: mine, and those the others will play or hand me.
+	var cards: Array = war.deck.duplicate()
+	for h: Dictionary in war.who:
+		cards.append_array(h.won)
+	FrontFaces.need(self, cards)
+	if phase == FrontServer.Phase.SPOILS and not reward.is_empty() and reward != _took and not choice.is_open():
+		FrontFaces.need(self, reward)
+		var forged: bool = reward.all(func(id: int) -> bool: return id >= FrontCards.UP)
+		choice.open(reward, "The forge is hot" if forged else "Choose your reward", "Upgrade one kind of card in your deck." if forged else "It joins your deck for the rest of the war. Everyone chooses their own.", war.badges)
+
 func _on_peer_gone(id: int) -> void:
 	if server != null:
 		server.peer_gone(id)
@@ -645,6 +849,15 @@ func _step_auto(delta: float) -> void:
 	_auto_in = 0.35
 	if choice.is_open():
 		choice.confirm(randi() % choice.cards.size())
+	elif _camp != null and _camp.shown():
+		if phase == FrontServer.Phase.CAMP:
+			send_ready()
+		elif phase != FrontServer.Phase.SPOILS and not (war.get("votes", {}) as Dictionary).has(Net.local_id):
+			ask(FrontWarServer.Ask.VOTE, randi() % 3)
+	elif can_cry() and randf() < 0.3:
+		warcry()
+	elif coop and randf() < 0.1 and can_give_any() and not hand.is_empty() and not aiming:
+		give(randi() % hand.size(), _neediest())
 	elif phase == FrontServer.Phase.PLAY and can_act():
 		if hand.is_empty():
 			action_pass()
@@ -652,7 +865,7 @@ func _step_auto(delta: float) -> void:
 			fire_aim(randi() % aim_opts.size())
 		else:
 			click_hand_card(randi() % hand.size())
-	elif phase == FrontServer.Phase.ROUND_END or (run != null and phase == FrontServer.Phase.RESULTS):
+	elif phase == FrontServer.Phase.ROUND_END or ((run != null or coop) and phase == FrontServer.Phase.RESULTS):
 		send_ready()
 
 # --- Pause menu --------------------------------------------------------------------------

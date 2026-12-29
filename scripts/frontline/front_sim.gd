@@ -44,6 +44,7 @@ enum Ev {
 	PLAY, PASS, DAMAGE, DESTROY, BUFF, SHIELD, HEX, SUMMON,
 	DRAW, BOUNCE, STEAL, CANCEL, MARK, BURN, ROUND_END, MATCH_END,
 	MORPH, MOVE, MERGE, TAKE, SNARE, KEEP, BELL,
+	POWER, BREAK, CRY, GIFT,  # co-op Conquest (FrontWarband)
 }
 
 ## Unique card instance (lives in exactly one zone at all times).
@@ -102,6 +103,7 @@ class Unit:
 class Seat:
 	var idx := 0
 	var faction := 0
+	var hand_cap := HAND_CAP
 	var deck_insts: Array[CardInst] = []
 	var hand_insts: Array[CardInst] = []
 	var limbo_insts: Array[CardInst] = []
@@ -265,7 +267,7 @@ func _draw_cards(s: Seat, count: int, events: Array, queue: Array = []) -> int:
 				s.deck_insts.append(s.discard_insts.pop_back())
 			shuffle_array(s.deck_insts, _rng)
 		var inst: CardInst = s.deck_insts.pop_back()
-		if s.hand_insts.size() >= HAND_CAP:
+		if s.hand_insts.size() >= s.hand_cap:
 			s.discard_insts.append(inst)
 			events.append({"ev": Ev.BURN, "seat": s.idx, "card_id": inst.card_id})
 			for hook in on_draw_hooks:
@@ -349,7 +351,7 @@ func _owns(s: Seat, id: int) -> bool:
 	var insts: Array = []
 	for x in seats:
 		insts += x.deck_insts + x.hand_insts + x.discard_insts
-		for u: Unit in x.rows[0] + x.rows[1]:
+		for u: Unit in (x.rows[0] + x.rows[1] if _has_board(x.idx) else []):
 			insts.append(u.inst)
 	return insts.any(func(c: CardInst) -> bool: return c.home_seat == s.idx and FrontCards.base(c.card_id) == id)
 
@@ -361,7 +363,7 @@ func pick_draft(seat_idx: int, idx: int) -> bool:
 		return false
 	_initial_card_count += 1
 	var inst := CardInst.new(_initial_card_count, s.offer[idx], seat_idx)
-	if s.hand_insts.size() < HAND_CAP:
+	if s.hand_insts.size() < s.hand_cap:
 		s.hand_insts.append(inst)
 	else:
 		s.deck_insts.insert(0, inst)
@@ -458,6 +460,15 @@ func lead(seat_idx: int) -> int:
 func _duel(seat_idx: int) -> Array[Seat]:
 	var a := mini(seat_idx, foes[seat_idx])
 	return [seats[a], seats[foes[a]]]
+
+## False for a seat that stands on another seat's rows (FrontWarband), so that walks over
+## every board count each unit once.
+func _has_board(_seat_idx: int) -> bool:
+	return true
+
+## True if two rounds win: two sides, however many play on them.
+func best_of() -> bool:
+	return seat_count == 2
 
 func all_passed() -> bool:
 	for s in seats:
@@ -853,7 +864,7 @@ func _exec_op(op_d: Dictionary, ctx: Dictionary, queue: Array, events: Array) ->
 
 		FrontCards.Op.TAKE_CARD:
 			var foe := seats[t_seat]
-			if not foe.hand_insts.is_empty() and s.hand_insts.size() < HAND_CAP:
+			if not foe.hand_insts.is_empty() and s.hand_insts.size() < s.hand_cap:
 				s.hand_insts.append(foe.hand_insts.pop_at(_rng.randi_range(0, foe.hand_insts.size() - 1)))
 				# Everyone sees the events: which card it was stays between the two hands.
 				events.append({"ev": Ev.TAKE, "seat": s.idx, "from_seat": t_seat})
@@ -999,7 +1010,7 @@ func _destroy_unit(seat_idx: int, u: Unit, by_seat: int, queue: Array, events: A
 	events.append({"ev": Ev.DESTROY, "seat": seat_idx, "uid": u.uid, "card_id": u.card_id, "by_seat": by_seat,
 		"why": _why, "src": _src})
 	var home := seats[u.inst.home_seat]
-	if FrontCards.base(u.card_id) == FrontCards.C_PHOENIX and not u.inst.is_token and home.hand_insts.size() < HAND_CAP:
+	if FrontCards.base(u.card_id) == FrontCards.C_PHOENIX and not u.inst.is_token and home.hand_insts.size() < home.hand_cap:
 		home.hand_insts.append(u.inst)
 		events.append({"ev": Ev.BOUNCE, "seat": home.idx, "uid": u.uid, "card_id": u.inst.card_id})
 	else:
@@ -1012,7 +1023,7 @@ func _bounce_unit(seat_idx: int, u: Unit, events: Array) -> void:
 		return
 	s.rows[u.row].erase(u)
 	var home := seats[u.inst.home_seat]
-	if home.hand_insts.size() >= HAND_CAP:
+	if home.hand_insts.size() >= home.hand_cap:
 		home.discard_insts.append(u.inst)
 		events.append({"ev": Ev.BURN, "seat": home.idx, "card_id": u.card_id})
 	else:
@@ -1134,9 +1145,12 @@ func standings() -> Array[int]:
 
 # --- What-if copies (bot lookahead, player forecasts) --------------------------------------
 
+func _blank() -> FrontSim:
+	return FrontSim.new()
+
 ## Copy to try plays on. Card instances never change, so only units and lists are copied.
 func clone() -> FrontSim:
-	var c := FrontSim.new()
+	var c := _blank()
 	c.seat_count = seat_count
 	c.foes = foes.duplicate()
 	c.turns = turns.duplicate()
@@ -1162,7 +1176,8 @@ func clone() -> FrontSim:
 		n.crowns = s.crowns
 		n.margin = s.margin
 		n.late_wins = s.late_wins
-		for r in range(2):
+		n.hand_cap = s.hand_cap
+		for r in range(2 if _has_board(s.idx) else 0):
 			for u: Unit in s.rows[r]:
 				n.rows[r].append(u.copy())
 		c.seats.append(n)
@@ -1172,6 +1187,11 @@ func clone() -> FrontSim:
 ## discard), so a client can forecast its own plays with the real rules.
 static func from_public(state: Dictionary, my_seat: int, hand_ids: Array, discard_ids: Array) -> FrontSim:
 	var c := FrontSim.new()
+	c.read_public(state, my_seat, hand_ids, discard_ids)
+	return c
+
+func read_public(state: Dictionary, my_seat: int, hand_ids: Array, discard_ids: Array) -> void:
+	var c := self
 	var list: Array = state.get("seats", [])
 	c.seat_count = list.size()
 	c.round_no = int(state.get("round", 1))
@@ -1209,7 +1229,6 @@ static func from_public(state: Dictionary, my_seat: int, hand_ids: Array, discar
 				n.rows[r].append(u)
 				c._next_uid = maxi(c._next_uid, u.uid + 1)
 		c.seats.append(n)
-	return c
 
 ## Resolves one card on this (cloned) table without turn flow; returns its events.
 func try_play(seat_idx: int, card_idx: int, row: int, target_seat: int, target_uid: int, with_turn_end := false) -> Array:
@@ -1279,7 +1298,7 @@ func check_invariants() -> String:
 				if seen.has(inst.iid):
 					return "Duplicate iid %d in seat %d %s (already in %s)" % [inst.iid, s.idx, zname, str(seen[inst.iid])]
 				seen[inst.iid] = "s%d:%s" % [s.idx, zname]
-		for r in range(2):
+		for r in range(2 if _has_board(s.idx) else 0):
 			for u: Unit in s.rows[r]:
 				if u.inst == null:
 					return "Unit uid %d missing CardInst" % u.uid
@@ -1321,7 +1340,7 @@ func state_hash() -> int:
 		for inst in s.discard_insts:
 			mix.call(inst.iid * 41 + inst.card_id)
 		mix.call(1009)
-		for r in range(2):
+		for r in range(2 if _has_board(s.idx) else 0):
 			for u: Unit in s.rows[r]:
 				mix.call(u.uid * 43 + u.card_id * 13 + u.power * 7 + (1 if u.shield else 0))
 				mix.call(u.timer * 31 + u.keep)

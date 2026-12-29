@@ -11,6 +11,7 @@ var data := {}
 var home := Vector2.ZERO
 var fit := 1.0            # size of this lane's tokens
 var mine := true
+var flag := Color.TRANSPARENT  # the hero who played it, at a co-op table
 var mouse := Vector2.INF  # over this unit, in table space
 var hint := {}            # what the shown choice does: FrontSpells.hints
 var lit := Color(1, 1, 1, 0)
@@ -246,6 +247,12 @@ func _draw_top() -> void:
 		else:
 			FrontArt.icon(_top, e[0], m, 6.3 * big, e[1])
 		m.y += 23.0
+
+	if flag.a > 0.0:
+		# A pennant in its hero's colour.
+		var p := Vector2(-SZ.x * 0.5 + 6.0, -SZ.y * 0.5 + 34.0)
+		_top.draw_colored_polygon(PackedVector2Array([p, p + Vector2(17, 0), p + Vector2(17, 22), p + Vector2(8.5, 15), p + Vector2(0, 22)]), flag.darkened(0.1))
+		_top.draw_polyline(PackedVector2Array([p, p + Vector2(17, 0), p + Vector2(17, 22), p + Vector2(8.5, 15), p + Vector2(0, 22), p]), Color(0.05, 0.03, 0.03, 0.95), 1.6, true)
 
 	if _mark > 0.0:
 		var r := lerpf(120.0, 45.0, _mark)

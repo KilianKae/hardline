@@ -235,13 +235,13 @@ func _should_pass(sim: FrontSim, seat_idx: int, rival: int, plays: Array) -> boo
 	if lead >= pass_lead and s.hand_insts.size() >= rival_hand - 1:
 		return true
 	# Hopeless: cut losses and win the next two with more cards.
-	return lead <= -(pass_behind if sim.seat_count == 2 else PASS_BEHIND_PARTY) and s.hand_insts.size() >= 2
+	return lead <= -(pass_behind if sim.best_of() else PASS_BEHIND_PARTY) and s.hand_insts.size() >= 2
 
 func _is_last_round(sim: FrontSim, seat_idx: int) -> bool:
-	return sim.round_no >= FrontSim.MAX_ROUNDS or (sim.seat_count == 2
-		and sim.seats[0].crowns >= 1 and sim.seats[1].crowns >= 1 and seat_idx >= 0)
+	return sim.round_no >= FrontSim.MAX_ROUNDS or (sim.best_of()
+		and sim.seats[seat_idx].crowns >= 1 and sim.seats[sim.foes[seat_idx]].crowns >= 1)
 
 func _must_win(sim: FrontSim, seat_idx: int) -> bool:
 	if sim.round_no >= FrontSim.MAX_ROUNDS:
 		return true
-	return sim.seat_count == 2 and sim.seats[1 - seat_idx].crowns >= FrontSim.DUEL_WIN_CROWNS - 1
+	return sim.best_of() and sim.seats[sim.foes[seat_idx]].crowns >= FrontSim.DUEL_WIN_CROWNS - 1

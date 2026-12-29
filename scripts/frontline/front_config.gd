@@ -14,6 +14,9 @@ extends RefCounted
 ##   --front-speed=<x>       every timer runs this many times faster (tests)
 ##   --front-seed=<n>        deterministic RNG seed (tests)
 ##   --front-quick           play as QUICK GAME (bots from SkillLadder)
+##   --front-war             the hosted table is a co-op Conquest
+##   --front-allies=<0..3>   its bot heroes at the start
+##   --front-grade=<0..2>    its difficulty: story, normal, heroic
 
 const PATH := "user://frontline.cfg"
 const PACE_NAMES := ["Relaxed", "Normal", "Fast"]
@@ -34,6 +37,11 @@ static var rounds_won := 0
 static var conquests_won := 0
 static var run: FrontRun          # the Conquest in progress, or null
 static var conquest := false      # the next table plays `run`
+static var war: FrontWar          # the co-op Conquest in progress, or null
+static var warband := false       # the next hosted table is a co-op Conquest
+static var allies := 0
+static var grade := 1
+static var wars_won := 0
 static var _loaded := false
 static var _launch := false
 
@@ -61,6 +69,12 @@ static func ensure() -> void:
 			var saved: Variant = cfg.get_value("conquest", "run", {})
 			if saved is Dictionary and not saved.is_empty():
 				run = FrontRun.from_dict(saved)
+			allies = clampi(int(cfg.get_value("war", "allies", allies)), 0, FrontWar.MAX_HEROES - 1)
+			grade = clampi(int(cfg.get_value("war", "grade", grade)), 0, 2)
+			wars_won = int(cfg.get_value("records", "wars_won", 0))
+			var campaign: Variant = cfg.get_value("war", "war", {})
+			if campaign is Dictionary and not campaign.is_empty():
+				war = FrontWar.from_dict(campaign)
 	for arg in OS.get_cmdline_user_args():
 		var key := arg.get_slice("=", 0)
 		var value := arg.substr(key.length() + 1)
@@ -73,6 +87,9 @@ static func ensure() -> void:
 			"--front-warmup": warmup = value.to_float()
 			"--front-speed": speed = clampf(value.to_float(), 0.1, 50.0)
 			"--front-seed": seed = value.to_int()
+			"--front-war": warband = true
+			"--front-allies": allies = clampi(value.to_int(), 0, FrontWar.MAX_HEROES - 1)
+			"--front-grade": grade = clampi(value.to_int(), 0, 2)
 			"--front-quick":
 				quick = true
 				quick_match = true
@@ -98,4 +115,9 @@ static func save() -> void:
 	cfg.set_value("records", "conquests_won", conquests_won)
 	if run != null and not run.over:
 		cfg.set_value("conquest", "run", run.to_dict())
+	cfg.set_value("war", "allies", allies)
+	cfg.set_value("war", "grade", grade)
+	cfg.set_value("records", "wars_won", wars_won)
+	if war != null and war.begun and not war.over:
+		cfg.set_value("war", "war", war.to_dict())
 	cfg.save(PATH)

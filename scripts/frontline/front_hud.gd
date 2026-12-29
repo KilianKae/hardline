@@ -60,6 +60,8 @@ func labels() -> PackedVector4Array:
 	return out
 
 func rival_hand() -> Vector2:
+	if game.coop:
+		return crest(false)
 	return Vector2(size.x * 0.5, 8.0)
 
 func _process(delta: float) -> void:
@@ -103,7 +105,7 @@ func _draw() -> void:
 	view._confirm_rect = Rect2()
 	var s := size
 	_draw_top(s)
-	if game.phase == FrontServer.Phase.WARMUP:
+	if game.phase == FrontServer.Phase.WARMUP or game.coop and game.phase in [FrontServer.Phase.CAMP, FrontServer.Phase.SPOILS, FrontServer.Phase.ROAD, FrontServer.Phase.SHRINE]:
 		return
 	for i in range(4):
 		_draw_lane(i)
@@ -125,6 +127,8 @@ func _lives(ci: CanvasItem, at: Vector2, r: float) -> void:
 
 func _draw_top(s: Vector2) -> void:
 	_line(Vector2(18, 32), "Frontline", 150, 23, FrontArt.GOLD, HORIZONTAL_ALIGNMENT_LEFT)
+	if game.coop and int(game.phase) >= FrontServer.Phase.CAMP:
+		return  # FrontCamp has the screen
 	var rd := maxi(1, int(game.state.get("round", 0)))
 	for i in range(FrontSim.MAX_ROUNDS):
 		var c := Vector2(148 + i * 22, 25)
@@ -137,12 +141,21 @@ func _draw_top(s: Vector2) -> void:
 		# The duel's place in the run. At the result the run has already moved on.
 		_line(Vector2(332, 30), "Duel %d of %d" % [_duel_no(), FrontRun.RIVALS.size()], 96, 14, FrontArt.PAPER_WARM, HORIZONTAL_ALIGNMENT_LEFT, 3)
 		_lives(self, Vector2(442, 25), 9.0)
+	elif game.coop and not (game.war as Dictionary).is_empty():
+		var moved: bool = game.phase == FrontServer.Phase.RESULTS and game.battle_won()
+		_line(Vector2(322, 30), "Battle %d of 6" % clampi(int(game.war.at) + (0 if moved else 1), 1, 6), 84, 13, FrontArt.PAPER_WARM, HORIZONTAL_ALIGNMENT_LEFT, 3)
+		for i in range(int(game.war.max_lives)):
+			FrontArt.icon(self, "heart", Vector2(415 + i * 20, 25), 7.5, Color("#ff5a48") if i < int(game.war.lives) else Color(1, 0.9, 0.7, 0.16))
 	_line(Vector2(s.x - 86, 30), "Esc  Menu", 72, 12, Color("#cbb896"), HORIZONTAL_ALIGNMENT_RIGHT, 3)
-	if not bool(game.state.get("no_timer", false)):
+	if game.coop and not game.timed:
+		pass
+	elif not bool(game.state.get("no_timer", false)):
 		var left := maxf(0.0, game.turn_left if game.phase == FrontServer.Phase.PLAY else game.phase_left)
 		var hurry: bool = left <= 4.0 and game.phase == FrontServer.Phase.PLAY
 		_line(Vector2(s.x - 160, 34), "%d" % int(ceilf(left)), 60, 24, LOSE if hurry else FrontArt.GOLD_BRIGHT, HORIZONTAL_ALIGNMENT_RIGHT)
 
+	if game.coop:
+		return  # FrontWarHud fills the rest
 	var foe: Dictionary = game.seat_state(game.target_seat)
 	if not foe.is_empty():
 		# Their hand, face down: how much they still have to play.
@@ -238,7 +251,7 @@ func _draw_crest(is_mine: bool) -> void:
 	if ahead:
 		FrontArt.icon(self, "crown", c + Vector2(0, -57), 13.0, Color(0.1, 0.05, 0.0, 0.9))
 		FrontArt.icon(self, "crown", c + Vector2(0, -58.5), 11.0, FrontArt.GOLD_BRIGHT)
-	var nm: String = "You" if is_mine else str(game.seat_name(game.target_seat))
+	var nm: String = ("Warband" if game.coop and view.band.heroes() > 1 else "You") if is_mine else str(game.seat_name(game.target_seat))
 	_line(c + Vector2(-76, -72), nm, 152, FrontArt.fit_size(_f(), nm, 140, 17), FrontArt.PAPER)
 	# Rounds won.
 	var most := crowns_shown()
@@ -248,7 +261,11 @@ func _draw_crest(is_mine: bool) -> void:
 		draw_circle(g, 10.5, Color(0.04, 0.03, 0.03, 0.9), true, -1.0, true)
 		draw_circle(g, 10.5, FrontArt.GOLD if got else FrontArt.GOLD_DARK.darkened(0.25), false, 1.5, true)
 		FrontArt.icon(self, "crown", g, 6.2, FrontArt.GOLD_BRIGHT if got else Color(1, 0.9, 0.7, 0.13))
-	if bool(sd.passed):
+	var out := bool(sd.passed)
+	if game.coop and is_mine:
+		for h in range(view.band.heroes()):
+			out = out and bool(game.seat_state(h).passed)
+	if out:
 		var pr := Rect2(c + Vector2(-42, 27), Vector2(84, 24))
 		_glass(pr, FrontArt.GOLD, 6)
 		_line(pr.position + Vector2(0, 17), "Passed", 84, 14, FrontArt.GOLD_BRIGHT, HORIZONTAL_ALIGNMENT_CENTER, 0)
@@ -264,7 +281,7 @@ func _draw_crest(is_mine: bool) -> void:
 
 ## Two rounds win a duel; at a bigger table all three count.
 func crowns_shown() -> int:
-	return FrontSim.DUEL_WIN_CROWNS if game.seat_ids.size() == 2 else FrontSim.MAX_ROUNDS
+	return FrontSim.DUEL_WIN_CROWNS if game.seat_ids.size() == 2 or game.coop else FrontSim.MAX_ROUNDS
 
 func _draw_lead() -> void:
 	var d := int(roundf(_shown[0])) - int(roundf(_shown[1]))
@@ -311,6 +328,8 @@ func _draw_line_text(s: Vector2) -> void:
 
 ## [text, colour]: what the player can do now, when nothing is happening.
 func _coach() -> Array:
+	if game.coop:
+		return view.band.coach()
 	if game.phase != FrontServer.Phase.PLAY:
 		return ["", FrontArt.PAPER]
 	var my_sd: Dictionary = game.seat_state(game.my_seat)
@@ -401,8 +420,12 @@ func _draw_detail(s: Vector2) -> void:
 			y = view._pass_rect.end.y + 12.0
 	else:
 		y = view._pass_rect.end.y + 12.0
+	if game.coop:
+		y = view.band.cry_rect.end.y + 10.0
 	var notes: Array = []
 	if u != null:
+		if u.flag.a > 0.0:
+			notes.append(["Played by %s" % ("you" if int(u.data.owner) == int(game.my_seat) else str(game.seat_name(int(u.data.owner)))), "It fights for all of you.", u.flag.lightened(0.3)])
 		var eff := int(u.data.eff) if u.data.has("eff") else int(u.data.power)
 		if eff != int(u.data.base):
 			notes.append(["Power %d" % eff, "Printed %d" % int(u.data.base), WIN if eff > int(u.data.base) else LOSE])
@@ -438,7 +461,9 @@ func _draw_detail(s: Vector2) -> void:
 func _draw_guide(_s: Vector2) -> void:
 	if game.phase != FrontServer.Phase.PLAY or game.has_played_once or int(game.state.get("round", 0)) != 1 or not _ann.is_empty() or view.focus_idx() >= 0:
 		return
-	if int(game.seat_state(game.my_seat).get("power", 0)) + int(game.seat_state(game.target_seat).get("power", 0)) > 0:
+	if game.coop and (int(game.state.war.turn) > 1 or not view._row_units(true, 1).is_empty() or view._reserve == [true, 1]):
+		return
+	if not game.coop and int(game.seat_state(game.my_seat).get("power", 0)) + int(game.seat_state(game.target_seat).get("power", 0)) > 0:
 		return
 	var many: bool = game.seat_ids.size() > 2
 	var steps := [
@@ -446,7 +471,9 @@ func _draw_guide(_s: Vector2) -> void:
 		["blades", "Play one card a turn", "Click it, or drag it onto its target."],
 		["lock", "Pass to save cards", "You get only 2 more for each new round."],
 	]
-	var a := view.row_rect(true, 0)
+	if game.coop:
+		steps = view.band.guide()
+	var a := view.row_rect(true, 1 if game.coop else 0)
 	var w := (a.size.x - 110.0) / 3.0
 	for i in range(3):
 		var r := Rect2(a.position.x + 78.0 + i * (w + 8.0), a.get_center().y - 36.0, w, 72)
@@ -471,7 +498,7 @@ func _draw_over() -> void:
 		FrontServer.Phase.WARMUP:
 			_headline(s * 0.5, "To the front", FrontArt.GOLD_BRIGHT, "%d seats. Starting in %.0f. Press Space to begin now." % [game.roster.size(), maxf(0.0, game.phase_left)], 1.0, 1.0)
 		FrontServer.Phase.ROUND_END, FrontServer.Phase.RESULTS:
-			if not game.is_playing_back():
+			if not game.is_playing_back() and not game.coop:
 				_draw_result(s)
 	if not _ann.is_empty():
 		var t := float(_ann.t)

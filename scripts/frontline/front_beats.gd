@@ -8,6 +8,9 @@ const MAX_TIME := 7.0
 const FLY_OWN := 0.42
 const FLY_RIVAL := 1.30   # shown face up first, long enough to read
 const TRAVEL := 0.34
+## At a co-op table many cards go by: a friend's needs a glance, the Warlord's a little more.
+const FLY_FRIEND := 0.62
+const FLY_WARLORD := 1.0
 
 ## {steps: [{ev, at, hit}], total}: an effect sets off at `at` and lands at `hit`.
 ## `seat` is who watches and `rival` whose board they see; the rest passes quickly.
@@ -33,7 +36,7 @@ static func plan(events: Array, seat: int, rival: int) -> Dictionary:
 				at = t
 			match kind:
 				FrontSim.Ev.PLAY:
-					hit = t + (FLY_OWN if int(ev.seat) == seat else FLY_RIVAL)
+					hit = t + (float(ev.fly) if ev.has("fly") else FLY_OWN if int(ev.seat) == seat else FLY_RIVAL)
 					t = hit
 				FrontSim.Ev.PASS:
 					t += 0.6
@@ -85,6 +88,18 @@ static func plan(events: Array, seat: int, rival: int) -> Dictionary:
 				FrontSim.Ev.BELL:
 					hit = t + 0.15
 					t = hit + 0.90
+				FrontSim.Ev.POWER:
+					hit = t + 0.55
+					t = hit + 0.65
+				FrontSim.Ev.BREAK:
+					hit = t + 0.20
+					t = hit + 0.90
+				FrontSim.Ev.CRY:
+					hit = t + 0.45
+					t = hit + 0.35
+				FrontSim.Ev.GIFT:
+					hit = t + 0.45
+					t = hit + 0.15
 				FrontSim.Ev.ROUND_END:
 					t += 1.5
 			last_hit = hit
@@ -95,6 +110,25 @@ static func plan(events: Array, seat: int, rival: int) -> Dictionary:
 		s.at = float(s.at) * squeeze
 		s.hit = float(s.hit) * squeeze
 	return {"steps": steps, "total": t * squeeze}
+
+## The events as hero `me` of `heroes` sees them: whatever the warband does happens on my own
+## side, and `who` still says which hero it was.
+static func for_hero(events: Array, me: int, heroes: int) -> Array:
+	var out: Array = []
+	for e: Dictionary in events:
+		var ev := e.duplicate()
+		ev["who"] = int(e.get("seat", -1))
+		for key: String in ["seat", "to_seat", "from_seat", "by_seat"]:
+			if ev.has(key) and int(ev[key]) >= 0 and int(ev[key]) < heroes:
+				ev[key] = me
+		if int(ev.ev) == FrontSim.Ev.PLAY and int(ev.who) != me:
+			ev["fly"] = FLY_FRIEND if int(ev.who) < heroes else FLY_WARLORD
+		if e.has("by_seat"):
+			ev["who_by"] = int(e.by_seat)
+		if e.has("from_seat"):
+			ev["whom"] = int(e.from_seat)
+		out.append(ev)
+	return out
 
 ## True if the event touches one of the two boards on screen.
 static func shows(ev: Dictionary, seat: int, rival: int) -> bool:

@@ -4,7 +4,8 @@ extends RefCounted
 ## A table is one or more duels side by side (FrontSim.foes), each with its own clock.
 ## Phases: WARMUP -> MULLIGAN -> PLAY -> ROUND_END -> DRAFT -> PLAY ... -> RESULTS -> next match.
 
-enum Phase { WARMUP, MULLIGAN, PLAY, ROUND_END, RESULTS, DRAFT }
+enum Phase { WARMUP, MULLIGAN, PLAY, ROUND_END, RESULTS, DRAFT,
+	CAMP, SPOILS, ROAD, SHRINE }  # these four: co-op Conquest only (FrontWarServer)
 
 const WARMUP_TIME := 7.0
 const WARMUP_SOLO := 0.5
@@ -281,7 +282,7 @@ func _send_flow() -> void:
 		if r.bot:
 			continue
 		var t := left
-		if solo and phase in [Phase.PLAY, Phase.ROUND_END, Phase.DRAFT, Phase.RESULTS]:
+		if solo and phase not in [Phase.WARMUP, Phase.MULLIGAN] or phase == Phase.CAMP:
 			t = -1.0
 		elif phase == Phase.PLAY and r.seat >= 0:
 			t = clocks[r.seat]

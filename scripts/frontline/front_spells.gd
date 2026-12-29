@@ -57,6 +57,10 @@ func named(uid: int) -> String:
 	var u := unit(uid)
 	return u.label() if u != null else "unit"
 
+## Who did it: at a co-op table the warband shares my side, and `who` names the hero.
+func hero(ev: Dictionary) -> int:
+	return int(ev.get("who", ev.get("seat", -1)))
+
 func seat_word(seat: int) -> String:
 	return "You" if seat == int(game.my_seat) else str(game.seat_name(seat))
 
@@ -73,7 +77,12 @@ func perform(ev: Dictionary, lead: float) -> void:
 	match int(ev.ev):
 		FrontSim.Ev.PLAY:
 			card = int(ev.card_id)
-			_who = seat_word(seat)
+			var me := hero(ev) == int(game.my_seat)
+			_who = seat_word(hero(ev))
+			var from := Vector2.INF
+			if is_mine and not me:
+				from = view.band.plate(hero(ev)).get_center()
+				view.band.glow(hero(ev))
 			var d := FrontCards.get_card(card)
 			var solid := int(d.kind) == FrontCards.Kind.UNIT
 			var spy := int(d.target) == FrontCards.Tgt.RIVAL_SEAT
@@ -81,8 +90,8 @@ func perform(ev: Dictionary, lead: float) -> void:
 			var to := view.landing_spot(side, int(d.row)) if solid else view.cast_point(is_mine)
 			if int(d.kind) == FrontCards.Kind.HEX:
 				to = view.row_center(int(d.target) == FrontCards.Tgt.OWN_ROW and is_mine or int(d.target) != FrontCards.Tgt.OWN_ROW and not is_mine, int(ev.row))
-			view.fly(card, is_mine, to, lead, solid)
-			tell("%s %s %s" % [_who, "play" if is_mine and solid else ("plays" if solid else ("cast" if is_mine else "casts")), str(d.name)], "blades" if solid else "spell",
+			view.fly(card, is_mine, to, lead, solid, from)
+			tell("%s %s %s" % [_who, "play" if me and solid else ("plays" if solid else ("cast" if me else "casts")), str(d.name)], "blades" if solid else "spell",
 				FrontCards.faction_light(int(d.faction)))
 			FrontSound.new_cause()
 			if not is_mine:
@@ -138,7 +147,7 @@ func perform(ev: Dictionary, lead: float) -> void:
 			tell("%s swallows %s" % [named(into), named(uid)], "merge", GREEN)
 		FrontSim.Ev.TAKE:
 			fx.bolt("void", view.hud.crest(not is_mine), view.hud.crest(is_mine), lead, 1.1, -160.0)
-			tell("%s take%s a card out of %s hand" % [seat_word(seat), "" if is_mine else "s", own_word(int(ev.from_seat))], "hand", Color("#d6a8ff"))
+			tell("%s take%s a card out of %s hand" % [seat_word(hero(ev)), "" if hero(ev) == int(game.my_seat) else "s", own_word(int(ev.get("whom", ev.from_seat)))], "hand", Color("#d6a8ff"))
 			FrontSound.play("steal")
 		FrontSim.Ev.CANCEL:
 			var at := spot(uid, is_mine)
@@ -148,6 +157,46 @@ func perform(ev: Dictionary, lead: float) -> void:
 			fx.bit(fx.add, "rune", at, Vector2.ONE * 60, Color(0.5, 1.5, 3.4), 0.9, {"to": Vector2.ONE * 330, "spin": 1.5})
 			fx.link(func() -> Vector2: return at, func() -> Vector2: return view.cast_point(not is_mine), FrontFx.ICE, 0.5)
 			tell("Rune Ward cancels %s" % str(FrontCards.get_card(int(ev.card_id)).name), "shield", BLUE)
+
+		FrontSim.Ev.POWER:
+			var p := int(ev.power)
+			card = [FrontCards.C_BREACHER, FrontCards.C_BURST_TROOPER, FrontCards.C_LASER_SNIPER, FrontCards.C_RIOT_GUARD, FrontCards.C_FRAG, FrontCards.C_JUGGERNAUT][p]
+			view.hud.announce(FrontWarband.POWER_NAMES[p], "%s: %s" % [game.seat_name(game.target_seat), FrontWarband.power_text(p, view.band.heroes())], RED, 1.5)
+			var tint: Color = TINTS[faction_look(card)]
+			fx.bolt("fire" if p == FrontWarband.Power.CINDER else "void", view.hud.crest(false), view.cast_point(false), lead, 1.6, -60.0)
+			fx.light(view.cast_point(false), tint, 620, 1.4, 1.2)
+			FrontSound.new_cause()
+			FrontSound.play("rival")
+			FrontSound.play("cast_void")
+		FrontSim.Ev.CRY:
+			var f := int(ev.faction)
+			card = [FrontCards.C_FRAG, FrontCards.C_LASER_SNIPER, FrontCards.C_DROP_POD, FrontCards.C_RIOT_GUARD][f]
+			view.hud.announce(FrontWarband.CRY_NAMES[f], "%s call%s it: %s" % [seat_word(hero(ev)), "" if hero(ev) == int(game.my_seat) else "s", FrontWarband.cry_text(f, view.band.heroes())], FrontCards.faction_light(f), 1.6)
+			view.band.glow(hero(ev))
+			for i in range(view.band.heroes()):
+				fx.bolt("holy", view.band.plate(i).get_center(), view.cast_point(true), lead, 1.0, -50.0 + 40.0 * i)
+			FrontSound.new_cause()
+			FrontSound.play("surge")
+		FrontSim.Ev.GIFT:
+			var a := view.band.plate(hero(ev)).get_center()
+			var b := view.band.plate(int(ev.to)).get_center()
+			fx.bolt("holy", a, b, lead, 0.9, -110.0)
+			view.band.glow(int(ev.to))
+			var to_me := int(ev.to) == int(game.my_seat)
+			tell("%s hand%s %s a card" % [seat_word(hero(ev)), "" if hero(ev) == int(game.my_seat) else "s", "you" if to_me else game.seat_name(int(ev.to))], "hand", FrontArt.GOLD_BRIGHT)
+			FrontSound.play("card")
+
+## A friend points at a unit or a lane.
+func ping(by: int, is_own: bool, uid: int, row: int) -> void:
+	var at := view.unit_pos_or_row(uid, is_own, row)
+	var col: Color = game.hero_color(by)
+	var hdr := Color(col.r * 2.2, col.g * 2.2, col.b * 2.2)
+	for i in range(3):
+		fx.bit(fx.add, "ring", at, Vector2.ONE * 40.0, hdr, 0.9, {"to": Vector2.ONE * 210.0, "wait": 0.22 * i})
+	fx.light(at, hdr, 220, 0.9, 0.9)
+	fx.say(at + Vector2(0, -48), "%s: %s" % [seat_word(by), "help here" if is_own else "strike here"], col.lightened(0.4), 20, "hand" if is_own else "target", 1.9)
+	view.band.glow(by)
+	FrontSound.play("mark", -3.0)
 
 func impact(ev: Dictionary) -> void:
 	var seat := int(ev.get("seat", -1))
@@ -163,11 +212,11 @@ func impact(ev: Dictionary) -> void:
 		FrontSim.Ev.PASS:
 			var c := view.hud.crest(is_mine)
 			fx.ring(c, Color(1.6, 1.3, 0.8), 260)
-			tell("%s: no more cards this round" % ("You pass" if is_mine else "%s passes" % seat_word(seat)), "lock", FrontArt.GOLD)
+			tell("%s: no more cards this round" % ("You pass" if hero(ev) == int(game.my_seat) else "%s passes" % seat_word(hero(ev))), "lock", FrontArt.GOLD)
 			FrontSound.new_cause()
-			if not (is_mine and game.pass_heard):
+			if not (hero(ev) == int(game.my_seat) and game.pass_heard):
 				FrontSound.play("pass")
-			if is_mine:
+			if hero(ev) == int(game.my_seat):
 				game.pass_heard = false
 		FrontSim.Ev.DAMAGE:
 			_hit(ev, is_mine, uid)
@@ -226,7 +275,7 @@ func impact(ev: Dictionary) -> void:
 			_pillar(at, FrontFx.FIRE, 1.3)
 			fx.scraps("feather", at, Color(1.0, 0.55, 0.15), 18, 240, 14)
 			fx.say(view.hud.crest(is_mine) + Vector2(20, -62), "+1 card", FrontArt.GOLD_BRIGHT, 20, "bird", 1.5)
-			tell("%s rises from the ashes, back to %s hand" % [FrontCards.get_card(int(ev.card_id)).name, own_word(seat)], "bird", Color("#ffb27a"))
+			tell("%s rises from the ashes, back to %s hand" % [FrontCards.get_card(int(ev.card_id)).name, own_word(hero(ev))], "bird", Color("#ffb27a"))
 			FrontSound.play("revive")
 		FrontSim.Ev.SNARE:
 			var r := view.row_rect(is_mine, 0)
@@ -270,10 +319,36 @@ func impact(ev: Dictionary) -> void:
 		FrontSim.Ev.DRAW:
 			var n := int(ev.count)
 			fx.say(view.hud.crest(is_mine) + Vector2(20, -62), "+%d card%s" % [n, "" if n == 1 else "s"], FrontArt.GOLD_BRIGHT, 20, "cards", 1.5)
-			tell("%s draw%s %d card%s" % [seat_word(seat), "" if is_mine else "s", n, "" if n == 1 else "s"], "cards", FrontArt.GOLD_BRIGHT)
+			tell("%s draw%s %d card%s" % [seat_word(hero(ev)), "" if hero(ev) == int(game.my_seat) else "s", n, "" if n == 1 else "s"], "cards", FrontArt.GOLD_BRIGHT)
 			fx.motes(view.hud.crest(is_mine), FrontFx.HOLY, 14)
-			if not is_mine:
+			if hero(ev) != int(game.my_seat):
 				FrontSound.play("card")
+		FrontSim.Ev.POWER:
+			fx.kick(12)
+			fx.split = 1.0
+			fx.shock(view.cast_point(false), 1.0, 0.8)
+			fx.ring(view.cast_point(false), FrontFx.BLOOD, 760, 0.8)
+			FrontSound.play("land_heavy")
+		FrontSim.Ev.CRY:
+			fx.kick(9)
+			fx.shock(view.cast_point(true), 1.0, 0.8)
+			fx.ring(view.cast_point(true), TINTS[faction_look(card)], 820, 0.8)
+			fx.motes(view.cast_point(true), TINTS[faction_look(card)], 40, 300, 160)
+			FrontSound.play(FrontSound.LANDS[int(ev.faction)])
+		FrontSim.Ev.GIFT:
+			fx.say(view.band.plate(int(ev.to)).get_center() + Vector2(-140, 0), "+1 card", FrontArt.GOLD_BRIGHT, 20, "cards", 1.5)
+		FrontSim.Ev.BREAK:
+			var at := view.band.banner().get_center() + Vector2(0, 40)
+			view.band.shake_bar()
+			fx.scraps("shard", at, Color(1.0, 0.75, 0.4), 40, 420, 18)
+			fx.sparks(at, FrontFx.HOLY, 40, 560)
+			fx.shock(at, 1.0, 0.8)
+			fx.light(at, FrontFx.HOLY, 620, 1.8, 1.0)
+			fx.kick(9)
+			var by := hero_by(ev)
+			view.hud.announce("Power broken!", "%s shatter%s %s. The Warcry grows." % [by, "" if by == "You" else "s", FrontWarband.POWER_NAMES[int(ev.power)]], GREEN, 1.5)
+			FrontSound.play("ward")
+			FrontSound.play("smite")
 		FrontSim.Ev.ROUND_END:
 			var scores: Dictionary = ev.scores
 			var diff := int(scores[game.my_seat]) - int(scores[game.target_seat]) if int(game.my_seat) >= 0 else 0
@@ -290,8 +365,13 @@ func impact(ev: Dictionary) -> void:
 			var lost := diff < 0
 			FrontSound.play("round_loss" if lost else "round_win")
 		FrontSim.Ev.MATCH_END:
-			var lost := int(game.my_seat) >= 0 and int((ev.standings as Array)[0]) != int(game.my_seat)
+			var first := int((ev.standings as Array)[0])
+			var lost := int(game.my_seat) >= 0 and (first == int(game.target_seat) if game.coop else first != int(game.my_seat))
 			FrontSound.play("match_loss" if lost else "match_win")
+
+func hero_by(ev: Dictionary) -> String:
+	var by := int(ev.get("who_by", -1))
+	return seat_word(by) if by >= 0 else "Your army"
 
 func _src_name(ev: Dictionary) -> String:
 	match str(ev.get("why", "card")):
@@ -299,6 +379,8 @@ func _src_name(ev: Dictionary) -> String:
 		"turret": return "Flame Tower"
 		"explode": return "Fire Imp's blast"
 		"snare": return "The snare"
+		"cry": return "The Warcry"
+		"power": return str(game.seat_name(game.target_seat))
 	return str(FrontCards.get_card(card).get("name", "Strike"))
 
 ## Sends a hit on its way.

@@ -28,6 +28,7 @@ var game: Node
 var fx := FrontFx.new()
 var spells: FrontSpells
 var hud: FrontHud
+var band: FrontWarHud           # only at a co-op Conquest table
 var units := {}               # uid -> FrontUnit on screen
 var line_y := 300.0
 var _t := 0.0
@@ -103,11 +104,18 @@ func _ready() -> void:
 	hud.view = self
 	hud.game = game
 	add_child(hud)
+	if game.coop:
+		band = FrontWarHud.new()
+		band.view = self
+		band.game = game
+		add_child(band)
 	_arrow.material = additive
 	_arrow.draw.connect(_draw_arrow)
 	add_child(_arrow)
 	add_child(_cards)
 	add_child(hud.over)
+	if band != null:
+		add_child(band.over)
 	spells = FrontSpells.new(self)
 	if DisplayServer.get_name() != "headless":
 		# Bright effects bloom; text and cards stay below 1 and stay sharp.
@@ -230,7 +238,7 @@ func _gui_input(event: InputEvent) -> void:
 		_mouse = mp
 		if _press_hand >= 0 and not _dragging and mp.distance_to(_press_at) > DRAG_START:
 			game.begin_drag(_press_hand)
-			_dragging = game.aiming
+			_dragging = game.aiming or game.gifting
 			if not _dragging:
 				_press_hand = -1
 		if game.aiming:
@@ -252,6 +260,9 @@ func _gui_input(event: InputEvent) -> void:
 		if event.button_index == MOUSE_BUTTON_RIGHT:
 			_press_hand = -1
 			_dragging = false
+			game.gifting = false
+			if band != null and not game.aiming:
+				_ping_at(event.position)
 			game.cancel_aim()
 		elif event.button_index == MOUSE_BUTTON_LEFT:
 			_press_hand = -1
@@ -278,6 +289,15 @@ func _release(mp: Vector2) -> void:
 	if not dragged:
 		game.click_hand_card(idx)
 		return
+	if band != null:
+		var to := band.plate_at(mp)
+		if to >= 0 and game.can_give(to):
+			game.give(idx, to)
+			return
+		if game.gifting:
+			game.gifting = false
+			FrontSound.play("back")
+			return
 	# A drop on a target aims there. With a single choice, anywhere on the table will do.
 	var hit := _aim_at(mp)
 	if hit < 0 and game.aim_opts.size() == 1 and mp.y < size.y - HAND_H:
@@ -286,6 +306,16 @@ func _release(mp: Vector2) -> void:
 		game.fire_aim(hit)
 	else:
 		game.cancel_aim()
+
+func _ping_at(mp: Vector2) -> void:
+	for item: Dictionary in _unit_rects:
+		if (item.rect as Rect2).has_point(mp):
+			game.ping(int(item.seat) == int(game.my_seat), int(item.uid), int(item.row))
+			return
+	for r in range(2):
+		if _own_row_rects[r].has_point(mp) or _rival_row_rects[r].has_point(mp):
+			game.ping(_own_row_rects[r].has_point(mp), -1, r)
+			return
 
 ## The aim choice under the mouse: a unit first, then its row.
 func _aim_at(mp: Vector2) -> int:
@@ -310,6 +340,9 @@ func _handle_click(mp: Vector2) -> void:
 		return
 	if _pass_rect.has_point(mp):
 		game.action_pass()
+		return
+	if band != null and band.cry_rect.has_point(mp):
+		game.warcry()
 		return
 	if _swap_rect.has_point(mp):
 		game.reroll_selected()
@@ -378,6 +411,8 @@ func _step_shaders() -> void:
 	for i in range(2):
 		var sd: Dictionary = game.seat_state(game.my_seat if i == 0 else game.target_seat)
 		var f := int(sd.get("faction", FrontConfig.deck if i == 0 else 1))
+		if band != null and int(game.phase) == FrontServer.Phase.CAMP and i == 1:
+			f = int(FrontRun.RIVALS[clampi(int(game.war.get("at", 0)), 0, FrontRun.RIVALS.size() - 1)].faction)
 		if _grounds[i] != f:
 			_grounds[i] = f
 			dress(m, i, f)
@@ -508,6 +543,7 @@ func sync_units() -> void:
 			u.home = spots[k]
 			u.fit = fit
 			u.mine = own
+			u.flag = game.hero_color(int(d.owner)) if band != null and own and band.heroes() > 1 else Color.TRANSPARENT
 			u.mouse = _mouse if uid == hover_uid else Vector2.INF
 			u.chilled = 1.0 if hex == FrontCards.Hex.EMP else 0.0
 			u.next_burn = uid == top_uid
@@ -725,7 +761,10 @@ func _step_hand(delta: float) -> void:
 			to.y -= 12.0
 		elif not act:
 			to.y += 16.0
-		if _dragging and i == int(game.cursor):
+		if _dragging and band != null and i == int(game.cursor) and (game.gifting or _mouse.x > size.x - RIGHT):
+			to = _mouse
+			sc = 0.6
+		elif _dragging and i == int(game.cursor):
 			to = Vector2(lerpf(to.x, _mouse.x, 0.25), minf(to.y, lerpf(to.y, _mouse.y, 0.12)))
 		var k := 1.0 - exp(-delta * (17.0 if picked else 11.0))
 		var was := c.pos
@@ -762,11 +801,14 @@ func hold_card(idx: int) -> void:
 	_hand.remove_at(idx)
 
 ## Carries a card to `to`, landing in `sec`. A rival's is held up first, to be read.
-func fly(id: int, is_mine: bool, to: Vector2, sec: float, solid: bool) -> void:
+func fly(id: int, is_mine: bool, to: Vector2, sec: float, solid: bool, origin := Vector2.INF) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	var c: HandCard
-	if is_mine and _held != null and _held.id == id:
+	if origin != Vector2.INF:
+		c = _new_card(id, origin)
+		c.sc = 0.4
+	elif is_mine and _held != null and _held.id == id:
 		c = _held
 		_held = null
 	else:
