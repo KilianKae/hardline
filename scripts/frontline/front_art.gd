@@ -29,6 +29,8 @@ const SHIELD_COL := Color("#3898ff")
 const MARK_COL := Color("#e0314b")
 const BUFF_COL := Color("#1e9a52")
 const DMG_COL := Color("#d93829")
+const SPECIAL := Color("#b48cff")
+const SPECIAL_BRIGHT := Color("#eadcff")
 
 const CARD_W := 142.0
 const CARD_H := 196.0
@@ -133,7 +135,9 @@ static func wrap(font: Font, s: String, width: float, size: int) -> Array[String
 static func keyword_icon(kw: String) -> String:
 	return {"STRIKE": "sword", "SHIELD": "shield", "RALLY": "up", "SPY": "eye", "KEEP": "lock", "WEATHER": "weather",
 		"SWARM": "paw", "GROWS": "up", "SCORCH": "flame", "REVIVE": "ankh", "BOOST": "up", "CLEAR": "moon",
-		"STEAL": "hand", "DRAIN": "hand", "DRAW": "cards", "EXPLODE": "bomb", "TURRET": "target"}.get(kw, "spell")
+		"STEAL": "hand", "DRAIN": "hand", "DRAW": "cards", "EXPLODE": "bomb", "TURRET": "target",
+		"QUICK": "drum", "REBORN": "bird", "SACRIFICE": "flame", "DUEL": "blades", "TIDE": "wave", "COPY": "mirror", "THIEF": "hand",
+		"SNARE": "hook", "HATCH": "seed", "REST": "paw", "ECHO": "echo", "MERGE": "merge", "BELL": "bell", "GUARD": "tower", "SWAP": "scales"}.get(kw, "spell")
 
 ## Front row: crossed blades. Back row: a bow. Any row: both ways.
 static func row_icon(ci: CanvasItem, c: Vector2, r: float, row: int, col: Color) -> void:
@@ -218,6 +222,61 @@ static func icon(ci: CanvasItem, what: String, c: Vector2, r: float, col: Color)
 		"cards":
 			ci.draw_rect(Rect2(c + Vector2(-0.75, -0.65) * r, Vector2(0.95, 1.4) * r), Color(col, col.a * 0.55))
 			ci.draw_rect(Rect2(c + Vector2(-0.2, -0.85) * r, Vector2(0.95, 1.4) * r), col)
+		"drum":
+			ci.draw_rect(Rect2(c + Vector2(-0.7, -0.05) * r, Vector2(1.4, 0.85) * r), col)
+			ci.draw_line(c + Vector2(-0.8, -0.05) * r, c + Vector2(0.8, -0.05) * r, col, w, true)
+			for m in [-1.0, 1.0]:
+				ci.draw_line(c + Vector2(0.15 * m, -0.25) * r, c + Vector2(0.85 * m, -0.95) * r, col, w, true)
+		"bird":
+			for m in [-1.0, 1.0]:
+				ci.draw_colored_polygon(PackedVector2Array([c + Vector2(0, 0.25) * r, c + Vector2(0.3 * m, -0.35) * r, c + Vector2(1.0 * m, -0.75) * r, c + Vector2(0.75 * m, 0.1) * r]), col)
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -0.6) * r, c + Vector2(0.24, 0.1) * r, c + Vector2(0, 1.0) * r, c + Vector2(-0.24, 0.1) * r]), col)
+		"wave":
+			for y in [-0.45, 0.3]:
+				var pts := PackedVector2Array()
+				for i in range(13):
+					pts.append(c + Vector2(-0.95 + i * 0.158, y + 0.26 * sin(i * TAU / 6.0)) * r)
+				ci.draw_polyline(pts, col, w * 1.2, true)
+		"mirror":
+			for m in [-1.0, 1.0]:
+				ci.draw_colored_polygon(PackedVector2Array([c + Vector2(0.18 * m, -0.75) * r, c + Vector2(0.95 * m, 0.0) * r, c + Vector2(0.18 * m, 0.75) * r]), Color(col, col.a * (1.0 if m < 0.0 else 0.55)))
+			ci.draw_line(c + Vector2(0, -0.95) * r, c + Vector2(0, 0.95) * r, col, w * 0.6, true)
+		"hook":
+			ci.draw_line(c + Vector2(0.35, -0.95) * r, c + Vector2(0.35, 0.3) * r, col, w, true)
+			ci.draw_arc(c + Vector2(-0.12, 0.3) * r, r * 0.47, 0, PI, 12, col, w, true)
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-0.59, -0.15) * r, c + Vector2(-0.88, 0.4) * r, c + Vector2(-0.3, 0.4) * r]), col)
+		"seed":
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(0, 0.95) * r, c + Vector2(-0.5, 0.5) * r, c + Vector2(-0.35, 0.05) * r, c + Vector2(0.35, 0.05) * r, c + Vector2(0.5, 0.5) * r]), col)
+			ci.draw_line(c + Vector2(0, 0.1) * r, c + Vector2(0, -0.45) * r, col, w * 0.8, true)
+			for m in [-1.0, 1.0]:
+				ci.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -0.35) * r, c + Vector2(0.3 * m, -0.9) * r, c + Vector2(0.85 * m, -0.85) * r, c + Vector2(0.55 * m, -0.35) * r]), col)
+		"echo":
+			for i in range(3):
+				ci.draw_arc(c + Vector2(-0.7, 0) * r, r * (0.35 + 0.55 * i), -0.75, 0.75, 12, Color(col, col.a * (1.0 - 0.22 * i)), w, true)
+			ci.draw_circle(c + Vector2(-0.7, 0) * r, r * 0.17, col, true, -1.0, true)
+		"merge":
+			for a in [-PI * 0.5, PI / 6.0, PI * 5.0 / 6.0]:
+				var v := Vector2.from_angle(a) * r
+				ci.draw_circle(c + v * 0.78, r * 0.24, col, true, -1.0, true)
+				ci.draw_line(c + v * 0.6, c, col, w * 0.8, true)
+			ci.draw_circle(c, r * 0.4, col, true, -1.0, true)
+		"bell":
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-0.2, -0.75) * r, c + Vector2(0.2, -0.75) * r, c + Vector2(0.5, -0.35) * r,
+				c + Vector2(0.55, 0.25) * r, c + Vector2(0.85, 0.55) * r, c + Vector2(-0.85, 0.55) * r, c + Vector2(-0.55, 0.25) * r, c + Vector2(-0.5, -0.35) * r]), col)
+			ci.draw_circle(c + Vector2(0, 0.75) * r, r * 0.2, col, true, -1.0, true)
+			ci.draw_circle(c + Vector2(0, -0.85) * r, r * 0.13, col, true, -1.0, true)
+		"tower":
+			ci.draw_rect(Rect2(c + Vector2(-0.55, -0.3) * r, Vector2(1.1, 1.2) * r), col)
+			for x in [-0.75, -0.2, 0.35]:
+				ci.draw_rect(Rect2(c + Vector2(x, -0.85) * r, Vector2(0.4, 0.4) * r), col)
+			ci.draw_rect(Rect2(c + Vector2(-0.75, -0.5) * r, Vector2(1.5, 0.3) * r), col)
+		"scales":
+			ci.draw_line(c + Vector2(0, -0.85) * r, c + Vector2(0, 0.85) * r, col, w * 0.8, true)
+			ci.draw_line(c + Vector2(-0.8, -0.55) * r, c + Vector2(0.8, -0.55) * r, col, w * 0.8, true)
+			ci.draw_line(c + Vector2(-0.4, 0.85) * r, c + Vector2(0.4, 0.85) * r, col, w, true)
+			for m in [-1.0, 1.0]:
+				ci.draw_colored_polygon(PackedVector2Array([c + Vector2(0.8 * m - 0.36, 0.1) * r, c + Vector2(0.8 * m + 0.36, 0.1) * r, c + Vector2(0.8 * m, 0.45) * r]), col)
+				ci.draw_line(c + Vector2(0.8 * m, -0.5) * r, c + Vector2(0.8 * m, 0.1) * r, col, w * 0.5, true)
 		"crown":
 			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-0.95, -0.55) * r, c + Vector2(-0.42, 0.02) * r, c + Vector2(0, -0.9) * r,
 				c + Vector2(0.42, 0.02) * r, c + Vector2(0.95, -0.55) * r, c + Vector2(0.75, 0.75) * r, c + Vector2(-0.75, 0.75) * r]), col)
@@ -248,13 +307,13 @@ static func draw_round_rect(ci: CanvasItem, rect: Rect2, col: Color, radius: flo
 	ci.draw_style_box(sb, rect)
 
 static func keyword_color(kw: String) -> Color:
-	if kw in ["STRIKE", "SCORCH", "EXPLODE", "TURRET", "DRAIN"]:
+	if kw in ["STRIKE", "SCORCH", "EXPLODE", "TURRET", "DRAIN", "SACRIFICE", "DUEL"]:
 		return DMG_COL
-	if kw in ["SHIELD", "CLEAR"]:
+	if kw in ["SHIELD", "CLEAR", "TIDE", "SNARE"]:
 		return ENERGY
-	if kw in ["RALLY", "SWARM", "GROWS", "BOOST"]:
+	if kw in ["RALLY", "SWARM", "GROWS", "BOOST", "HATCH", "REST", "ECHO", "MERGE"]:
 		return BUFF_COL
-	if kw in ["KEEP", "REVIVE"]:
+	if kw in ["KEEP", "REVIVE", "QUICK", "REBORN", "GUARD", "BELL", "SWAP"]:
 		return Color("#b57600")
 	return Color("#5b4299")
 
@@ -288,6 +347,13 @@ static func board_label(card_id: int) -> String:
 		FrontCards.C_HEAVY_GUNNER: return "R. Guard"
 		FrontCards.C_JUGGERNAUT: return "Star Titan"
 		FrontCards.C_AEGIS_CORE: return "Crown Relic"
+		FrontCards.C_DRUMMER: return "Drummer"
+		FrontCards.C_PRIEST: return "E. Priest"
+		FrontCards.C_MIRROR: return "Mirror"
+		FrontCards.C_THIEF: return "T. Thief"
+		FrontCards.C_COLOSSUS: return "Colossus"
+		FrontCards.C_SENTINEL: return "Sentinel"
+		FrontCards.C_KEEPER: return "F. Keeper"
 		FrontCards.C_TROOPER_TOKEN: return "Sprout"
 	return str(FrontCards.get_card(card_id).get("name", "?")).left(10)
 

@@ -66,6 +66,12 @@ func _init(u: Dictionary) -> void:
 func label() -> String:
 	return str(FrontCards.get_card(cid).get("name", "unit"))
 
+## Turns into another card where it stands.
+func become(id: int) -> void:
+	cid = id
+	quad.set_card(cid, true)
+	lit_up(Color(1.2, 1.6, 2.6))
+
 ## Falls from above and lands `sec` from now.
 func slam() -> void:
 	_drop = 1.0
@@ -224,12 +230,21 @@ func _draw_top() -> void:
 		FrontCards.C_HILL_COMMANDER: marks.append(["up", Color("#ffe58a")])
 		FrontCards.C_BARREL: marks.append(["bomb", Color("#ffb27a")])
 		FrontCards.C_HOLO_DECOY: marks.append(["cards", Color("#a9dcff")])
+		FrontCards.C_PHOENIX: marks.append(["bird", Color("#ffb27a")])
+		FrontCards.C_BEAR: marks.append(["paw", Color("#9dff8f")])
+		FrontCards.C_SENTINEL: marks.append(["tower", FrontArt.GOLD_BRIGHT])
+		FrontCards.C_SEED:
+			if int(data.get("timer", 0)) > 0:
+				marks.append([str(int(data.timer)), Color("#9dff8f")])
 	var m := Vector2(SZ.x * 0.5 - 13.0, -SZ.y * 0.5 + 13.0)
 	for e: Array in marks:
 		var big := 1.0 + _pulse * 0.6
 		_top.draw_circle(m, 10.5 * big, Color(0.05, 0.03, 0.03, 0.88), true, -1.0, true)
 		_top.draw_circle(m, 10.5 * big, FrontArt.GOLD_DARK, false, 1.4, true)
-		FrontArt.icon(_top, e[0], m, 6.3 * big, e[1])
+		if str(e[0]).is_valid_int():
+			_top.draw_string(f, m + Vector2(-12, 5.5), e[0], HORIZONTAL_ALIGNMENT_CENTER, 24, 16, e[1])
+		else:
+			FrontArt.icon(_top, e[0], m, 6.3 * big, e[1])
 		m.y += 23.0
 
 	if _mark > 0.0:

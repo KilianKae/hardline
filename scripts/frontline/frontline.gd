@@ -254,6 +254,13 @@ func forecast(hand_idx: int, opt: Dictionary = {}) -> Dictionary:
 			FrontSim.Ev.BUFF: tags[uid] = {"kind": "buff", "tag": "+%d" % int(ev.amount), "col": FrontArt.BUFF_COL}
 			FrontSim.Ev.SHIELD: tags[uid] = {"kind": "shield", "tag": "", "col": FrontArt.SHIELD_COL, "line": "Shield"}
 			FrontSim.Ev.MARK: tags[uid] = {"kind": "mark", "tag": "", "col": FrontArt.MARK_COL, "line": "Marked"}
+			FrontSim.Ev.MERGE: tags[uid] = {"kind": "steal", "tag": "", "col": FrontArt.BUFF_COL, "line": "Merges"}
+			FrontSim.Ev.MOVE:
+				if not tags.has(uid):
+					tags[uid] = {"kind": "mark", "tag": "", "col": FrontArt.ENERGY}
+				tags[uid].line = "To %s" % ["Front", "Back"][int(ev.row)]
+			FrontSim.Ev.KEEP: tags[uid].line = "Keeps %d" % int(ev.keep)
+			FrontSim.Ev.MORPH: arrive[-1].id = int(ev.unit.id)
 			FrontSim.Ev.SUMMON: arrive.append({"id": int(ev.card_id), "seat": int(ev.seat), "row": int(ev.row)})
 			FrontSim.Ev.CANCEL: cancelled = true
 	# Weather changes units without an event of its own: show every unit's new Power.
@@ -460,14 +467,36 @@ func _show_on_board(events: Array) -> void:
 				if not u.is_empty():
 					((sd.rows as Array)[int(u.row)] as Array).append(u)
 				_retotal(seat_state(int(ev.from_seat)))
-			FrontSim.Ev.DESTROY:
+			FrontSim.Ev.DESTROY, FrontSim.Ev.MERGE:
 				_take_unit(sd, int(ev.uid))
+			FrontSim.Ev.BOUNCE:
+				sd.hand_count = int(sd.hand_count) + 1
+			FrontSim.Ev.TAKE:
+				sd.hand_count = int(sd.hand_count) + 1
+				var from := seat_state(int(ev.from_seat))
+				from.hand_count = maxi(0, int(from.hand_count) - 1)
+			FrontSim.Ev.SNARE:
+				sd.snared = true
+			FrontSim.Ev.BELL:
+				sd.plays_left = 1
+			FrontSim.Ev.MOVE:
+				var moved := _take_unit(sd, int(ev.uid))
+				if not moved.is_empty():
+					moved.row = int(ev.row)
+					((sd.rows as Array)[int(ev.row)] as Array).append(moved)
+			FrontSim.Ev.MORPH:
+				for row: Array in (sd.rows as Array):
+					for u: Dictionary in row:
+						if int(u.uid) == int(ev.uid):
+							u.merge(ev.unit, true)
 			FrontSim.Ev.CANCEL:
 				for row: Array in (sd.rows as Array):
 					for u: Dictionary in row:
 						if int(u.uid) == int(ev.get("uid", -1)):
 							u.ward = false
-			FrontSim.Ev.DAMAGE, FrontSim.Ev.BUFF, FrontSim.Ev.SHIELD, FrontSim.Ev.MARK:
+			FrontSim.Ev.DAMAGE, FrontSim.Ev.BUFF, FrontSim.Ev.SHIELD, FrontSim.Ev.MARK, FrontSim.Ev.KEEP:
+				if kind == FrontSim.Ev.DAMAGE and str(ev.why) == "snare":
+					sd.snared = false
 				for row: Array in (sd.rows as Array):
 					for u: Dictionary in row:
 						if int(u.uid) != int(ev.uid):
@@ -480,6 +509,9 @@ func _show_on_board(events: Array) -> void:
 								u.shield = false
 						elif kind == FrontSim.Ev.SHIELD:
 							u.shield = true
+						elif kind == FrontSim.Ev.KEEP:
+							u.carry = true
+							u.keep = int(ev.keep)
 						else:
 							u.marked = true
 		_retotal(sd)
