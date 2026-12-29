@@ -13,6 +13,14 @@ extends RefCounted
 ##   STARS    shields, lasting units   smite, revive, one draw       cheap removal
 ## No effect may grow without a limit: a turn's gain is a fixed number, not one per ally.
 ## Measure every change with tools/frontline_balance.py.
+##
+## Each faction also has 4 special cards (40-55). They are in no starting deck: one is offered
+## in every draft and Conquest reward of its faction. Worth no more than a normal card: each
+## opens a way to play that no other card does.
+##   SUNS     a second card this turn, a unit that comes back, sacrifice, a duel
+##   TIDES    moving a row, copying, taking from a hand, a snare for the next unit
+##   LEAVES   hatching later, a reward for passing, repeating an arrival, merging
+##   STARS    ending the round, drawing all aim, keeping Power, swapping Power
 
 enum Faction { ORDNANCE, OPTICS, VANGUARD, BASTION }
 enum Kind { UNIT, SPELL, HEX }
@@ -40,6 +48,19 @@ enum Op {
 	BOUNTY,
 	REVIVE,
 	SHIELD_ROW,
+	AGAIN,
+	SACRIFICE,
+	DUEL,
+	PUSH_ROW,
+	COPY,
+	TAKE_CARD,
+	SNARE,
+	ECHO,
+	MERGE,
+	BELL,
+	BLESS,
+	SWAP_POWER,
+	BUFF_SELF,
 }
 
 const FACTION_NAMES := ["SUNS", "TIDES", "LEAVES", "STARS"]
@@ -102,6 +123,21 @@ const KEYWORD_HELP := {
 	"STEAL": "Takes control of an enemy unit (5 Power or less).",
 	"EXPLODE": "Deals 3 damage to enemy Front when destroyed or at round end.",
 	"TURRET": "Deals 1 damage to a random enemy every turn.",
+	"QUICK": "Your turn goes on: play one more card before your rival.",
+	"REBORN": "Destroyed, it goes back to its owner's hand, ready to be played again.",
+	"SACRIFICE": "You lose the ally, Shield or not. Without one, or without an enemy, nothing happens.",
+	"DUEL": "Your strongest unit strikes with all its Power, and is struck back if the enemy survives.",
+	"TIDE": "Moves units into the other row, into or out of Weather.",
+	"COPY": "Same Power (up to 9), Shield and lasting effect as the enemy you pick.",
+	"THIEF": "The card is yours to play. You see it once it is in your hand.",
+	"SNARE": "Waits for the next unit your rival plays on their own side this round.",
+	"HATCH": "Counts down at the end of your turns, not once you have passed.",
+	"REST": "Passing early, with cards in hand, makes it stronger.",
+	"ECHO": "Strikes, draws, summons and boosts all happen again.",
+	"MERGE": "Takes all their Power. The swallowed units go to your discard.",
+	"BELL": "Best when you lead by more than one card can make up.",
+	"GUARD": "Cards that pick an enemy must pick this one. Row effects still hit everyone.",
+	"SWAP": "It never makes the enemy stronger. Shields do not stop it.",
 }
 
 # Stable card IDs.
@@ -145,6 +181,26 @@ const C_FORTIFY := 36
 const C_JUGGERNAUT := 37
 const C_AEGIS_CORE := 38
 
+## Special cards: 4 per faction, in faction order.
+const FIRST_SPECIAL := 40
+const LAST_SPECIAL := 55
+const C_DRUMMER := 40
+const C_PHOENIX := 41
+const C_PRIEST := 42
+const C_TRIAL := 43
+const C_RIPTIDE := 44
+const C_MIRROR := 45
+const C_THIEF := 46
+const C_FISHER := 47
+const C_SEED := 48
+const C_BEAR := 49
+const C_ECHO := 50
+const C_COLOSSUS := 51
+const C_BELL := 52
+const C_SENTINEL := 53
+const C_BLESSING := 54
+const C_KEEPER := 55
+
 const C_TROOPER_TOKEN := 90
 
 ## A Conquest upgrade is a card of its own: the same id plus UP, one step stronger.
@@ -158,6 +214,11 @@ const UP_SPELLS := {
 	C_BLACKOUT: ["dmg", 4, "Clear Weather against you. Deal 4 to 3 in a row."],
 	C_DROP_POD: ["power", 4, "Summons three 4-Power Sprouts!"],
 	C_FORTIFY: ["count", 5, "Shield 5 allies in a row. Shielded units there get +2."],
+	C_TRIAL: ["boost", 6, "Your best unit gets +6 and hits. A survivor hits back."],
+	C_RIPTIDE: ["dmg", 5, "Deal 5 to a row and wash it into the other row."],
+	C_ECHO: ["amount", 5, "+5 to an ally, and it repeats its arrival effect."],
+	C_BELL: ["draw", 2, "Draw 2 and pass. Your rival may play only 1 more card."],
+	C_BLESSING: ["amount", 6, "+6 to an ally. It keeps its Power for next round."],
 }
 
 static var _defs: Dictionary = {}
@@ -343,6 +404,85 @@ static func _ensure() -> void:
 				{"op": Op.DRAW, "count": 1},
 			]),
 
+		# --- SPECIALS: SUNS (Risk) ---
+		_c(C_DRUMMER, Faction.ORDNANCE, "War Drummer", 0, Kind.UNIT, Row.FRONT, 7,
+			Tgt.NONE, false, ["QUICK"], "Play another card right away.", "drum", [
+				{"op": Op.DEPLOY, "row": Row.FRONT},
+				{"op": Op.AGAIN},
+			]),
+		_c(C_PHOENIX, Faction.ORDNANCE, "Phoenix", 0, Kind.UNIT, Row.BACK, 6,
+			Tgt.NONE, false, ["REBORN"], "When destroyed, it returns to your hand.", "bird", [
+				{"op": Op.DEPLOY, "row": Row.BACK},
+			]),
+		_c(C_PRIEST, Faction.ORDNANCE, "Ember Priest", 0, Kind.UNIT, Row.BACK, 5,
+			Tgt.ALLY_UNIT, false, ["SACRIFICE"], "Destroys an ally to deal 6 to the 2 strongest enemies.", "flame", [
+				{"op": Op.DEPLOY, "row": Row.BACK},
+				{"op": Op.SACRIFICE, "dmg": 6, "count": 2},
+			]),
+		_c(C_TRIAL, Faction.ORDNANCE, "Trial by Fire", 0, Kind.SPELL, Row.ANY, 0,
+			Tgt.RIVAL_UNIT, false, ["DUEL"], "Your best unit gets +3 and hits. A survivor hits back.", "blades", [
+				{"op": Op.DUEL, "boost": 3},
+			]),
+
+		# --- SPECIALS: TIDES (Tricks) ---
+		_c(C_RIPTIDE, Faction.OPTICS, "Riptide", 0, Kind.SPELL, Row.ANY, 0,
+			Tgt.RIVAL_ROW, false, ["TIDE"], "Deal 4 to a row and wash it into the other row.", "wave", [
+				{"op": Op.PUSH_ROW, "dmg": 4},
+			]),
+		_c(C_MIRROR, Faction.OPTICS, "Mirror Shade", 0, Kind.UNIT, Row.BACK, 2,
+			Tgt.RIVAL_UNIT, false, ["COPY"], "Becomes an exact copy of an enemy.", "mirror", [
+				{"op": Op.DEPLOY, "row": Row.BACK},
+				{"op": Op.COPY, "cap": 9},
+			]),
+		_c(C_THIEF, Faction.OPTICS, "Thought Thief", 0, Kind.UNIT, Row.BACK, 3,
+			Tgt.NONE, false, ["THIEF"], "Take a random card from your rival. They draw 1.", "hand", [
+				{"op": Op.DEPLOY, "row": Row.BACK},
+				{"op": Op.TAKE_CARD},
+			]),
+		_c(C_FISHER, Faction.OPTICS, "Ice Fisher", 0, Kind.UNIT, Row.BACK, 5,
+			Tgt.NONE, false, ["SNARE"], "Your rival's next unit arrives with 1 Power.", "hook", [
+				{"op": Op.DEPLOY, "row": Row.BACK},
+				{"op": Op.SNARE},
+			]),
+
+		# --- SPECIALS: LEAVES (Patience) ---
+		_c(C_SEED, Faction.VANGUARD, "Elder Seed", 0, Kind.UNIT, Row.BACK, 3,
+			Tgt.NONE, false, ["HATCH"], "After 3 of your turns it grows by 11.", "seed", [
+				{"op": Op.DEPLOY, "row": Row.BACK, "timer": 3},
+			]),
+		_c(C_BEAR, Faction.VANGUARD, "Old Bear", 0, Kind.UNIT, Row.FRONT, 6,
+			Tgt.NONE, false, ["REST"], "When you pass: +1 per card in your hand (max 6).", "paw", [
+				{"op": Op.DEPLOY, "row": Row.FRONT},
+			]),
+		_c(C_ECHO, Faction.VANGUARD, "Echo Grove", 0, Kind.SPELL, Row.ANY, 0,
+			Tgt.ALLY_UNIT, false, ["ECHO"], "+3 to an ally, and it repeats its arrival effect.", "echo", [
+				{"op": Op.ECHO, "amount": 3},
+			]),
+		_c(C_COLOSSUS, Faction.VANGUARD, "Grove Colossus", 0, Kind.UNIT, Row.FRONT, 5,
+			Tgt.NONE, false, ["MERGE"], "Swallows your 3 weakest Front allies: +2 for each.", "tree", [
+				{"op": Op.DEPLOY, "row": Row.FRONT},
+				{"op": Op.MERGE, "count": 3, "amount": 2},
+			]),
+
+		# --- SPECIALS: STARS (Judgement) ---
+		_c(C_BELL, Faction.BASTION, "Last Bell", 0, Kind.SPELL, Row.ANY, 0,
+			Tgt.NONE, false, ["BELL"], "Draw 1 and pass. Your rival may play only 1 more card.", "bell", [
+				{"op": Op.BELL, "draw": 1},
+			]),
+		_c(C_SENTINEL, Faction.BASTION, "Oath Sentinel", 0, Kind.UNIT, Row.FRONT, 5,
+			Tgt.NONE, false, ["GUARD", "SHIELD"], "Shield. Enemies can only aim at this unit.", "shield", [
+				{"op": Op.DEPLOY, "row": Row.FRONT, "shield": true},
+			]),
+		_c(C_BLESSING, Faction.BASTION, "Star Blessing", 0, Kind.SPELL, Row.ANY, 0,
+			Tgt.ALLY_UNIT, false, ["KEEP", "BOOST"], "+4 to an ally. It keeps its Power for next round.", "star", [
+				{"op": Op.BLESS, "amount": 4, "cap": 12},
+			]),
+		_c(C_KEEPER, Faction.BASTION, "Fate Keeper", 0, Kind.UNIT, Row.BACK, 3,
+			Tgt.RIVAL_UNIT, false, ["SWAP"], "Swaps its Power with an enemy (max 4).", "scales", [
+				{"op": Op.DEPLOY, "row": Row.BACK},
+				{"op": Op.SWAP_POWER, "cap": 4},
+			]),
+
 		# --- TOKEN ---
 		_c(C_TROOPER_TOKEN, Faction.VANGUARD, "Sprout", 0, Kind.UNIT, Row.FRONT, 3,
 			Tgt.NONE, false, ["SWARM"], "Summoned forest ally.", "leaf", []),
@@ -358,6 +498,12 @@ static func _ensure() -> void:
 			# Spies stand on the rival's side: there, weaker is better.
 			u.power = int(d.power) + (-UP_POWER if int(d.target) == Tgt.RIVAL_SEAT else UP_POWER)
 			u.desc = str(d.desc).replace("(4)", "(2)").replace("until it has 8", "until it has 10")
+			if int(d.id) == C_MIRROR:
+				u.desc = "Becomes a copy of an enemy, with +%d." % UP_POWER
+			elif int(d.id) == C_KEEPER:
+				u.desc = "Swaps Power with an enemy (max 4), then gets +%d." % UP_POWER
+				u.power = int(d.power)
+				(u.ops as Array).append({"op": Op.BUFF_SELF, "amount": UP_POWER})
 		else:
 			var change: Array = UP_SPELLS[int(d.id)]
 			u.desc = change[2]
@@ -386,6 +532,13 @@ static func all_ids() -> Array[int]:
 			out.append(int(k))
 	out.sort()
 	return out
+
+static func is_special(id: int) -> bool:
+	return base(id) >= FIRST_SPECIAL and base(id) <= LAST_SPECIAL
+
+## The special cards of one faction.
+static func specials(faction: int) -> Array:
+	return range(FIRST_SPECIAL + faction * 4, FIRST_SPECIAL + faction * 4 + 4)
 
 static func build_deck(faction: int) -> Array[int]:
 	_ensure()

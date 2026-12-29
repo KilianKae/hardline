@@ -502,6 +502,8 @@ func sync_units() -> void:
 				u.position = spots[k]
 				units[uid] = u
 				_units.add_child(u)
+			if u.cid != int(d.id):
+				u.become(int(d.id))
 			u.data = d
 			u.home = spots[k]
 			u.fit = fit
@@ -585,7 +587,7 @@ func option_row(hand_idx: int, opt: Dictionary) -> Array:
 	var d := FrontCards.get_card(int(game.hand[hand_idx]))
 	if int(d.kind) == FrontCards.Kind.UNIT:
 		return [int(opt.seat) if int(d.target) == FrontCards.Tgt.RIVAL_SEAT else int(game.my_seat), int(d.row)]
-	if int(d.target) == FrontCards.Tgt.NONE and FrontCards.Op.BOUNTY == int((d.ops as Array)[0].op):
+	if int(d.target) == FrontCards.Tgt.NONE and int((d.ops as Array)[0].op) in [FrontCards.Op.BOUNTY, FrontCards.Op.BELL]:
 		return [-1, 0]
 	if int(d.target) == FrontCards.Tgt.NONE:
 		return [int(game.my_seat), int(opt.row)]

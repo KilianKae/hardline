@@ -9,6 +9,14 @@ const SHOWS := {
 		[1, C.C_DEMOLITIONIST, 1, C.C_SPOTTER], [0, C.C_TELEPORTER, 0, C.C_SHOTGUNNER], [1, C.C_NAPALM, 1, -1], [0, C.C_GHOST_OP, 1, -1], [0, C.C_BLACKOUT, 0, -1]]],
 	"life": [2, 3, [[1, C.C_RIOT_GUARD, 0, -1], [0, C.C_HASTE_PAD, 0, -1], [1, C.C_BUNKER_WALL, 0, -1], [0, C.C_JUMP_SQUAD, 0, -1], [1, C.C_FORTIFY, 0, -1],
 		[0, C.C_HILL_COMMANDER, 1, -1], [1, C.C_ARMOR_TECH, 1, C.C_BUNKER_WALL], [0, C.C_DROP_POD, 0, -1], [1, C.C_BOUNTY, 0, -1], [1, C.C_REPAIR_BAY, 0, -1], [1, C.C_JUGGERNAUT, 0, -1]]],
+	"risk": [0, 2, [[1, C.C_BURST_TROOPER, 0, -1], [0, C.C_DRUMMER, 0, -1], [0, C.C_PHOENIX, 1, -1], [1, C.C_SQUAD_CAPTAIN, 0, C.C_DRUMMER],
+		[0, C.C_PRIEST, 1, C.C_PHOENIX], [1, C.C_FIELD_MEDIC, 1, -1], [0, C.C_TRIAL, 0, C.C_FIELD_MEDIC], [1, C.C_BEAR, 0, -1]]],
+	"tricks": [1, 0, [[1, C.C_ROCKET_TROOPER, 1, -1], [0, C.C_MIRROR, 1, C.C_ROCKET_TROOPER], [1, C.C_BREACHER, 0, C.C_ROCKET_TROOPER], [0, C.C_THIEF, 1, -1],
+		[1, C.C_SHOTGUNNER, 0, C.C_BREACHER], [0, C.C_RIPTIDE, 0, -1], [0, C.C_FISHER, 1, -1], [1, C.C_BARREL, 0, -1]]],
+	"patience": [2, 3, [[1, C.C_HEAVY_GUNNER, 0, -1], [0, C.C_SEED, 1, -1], [1, C.C_BUNKER_WALL, 0, -1], [0, C.C_JUMP_SQUAD, 0, -1], [0, C.C_ECHO, 0, C.C_JUMP_SQUAD],
+		[1, C.C_KEEPER, 1, C.C_JUMP_SQUAD], [0, C.C_BEAR, 0, -1], [0, C.C_COLOSSUS, 0, -1]]],
+	"judgement": [3, 1, [[1, C.C_JAMMER, 1, -1], [0, C.C_SENTINEL, 0, -1], [1, C.C_LASER_SNIPER, 1, C.C_SENTINEL], [0, C.C_KEEPER, 1, C.C_LASER_SNIPER], [0, C.C_HEAVY_GUNNER, 0, -1],
+		[1, C.C_FISHER, 1, -1], [0, C.C_BLESSING, 0, C.C_HEAVY_GUNNER], [0, C.C_BELL, 0, -1], [1, C.C_HOLO_DECOY, 0, -1]]],
 }
 
 const MAX_FRAMES := 1900  # a broken run still ends

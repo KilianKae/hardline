@@ -7,6 +7,7 @@ uniform vec2 px = vec2(142.0, 196.0);
 uniform vec4 col : source_color = vec4(0.8, 0.3, 0.2, 1.0);
 uniform vec4 dark : source_color = vec4(0.3, 0.1, 0.05, 1.0);
 uniform float ace = 0.0;
+uniform float special = 0.0;
 uniform float has_power = 1.0;
 uniform sampler2D art : source_color, filter_linear_mipmap;
 
@@ -46,7 +47,8 @@ vec3 cover(vec2 p, vec4 r) { float a = r.z / r.w; vec2 u = (p - r.xy) / r.zw - 0
 void fragment() {
 	vec2 p = UV * px; vec4 o = vec4(0.0);
 	vec3 gold = vec3(0.86, 0.57, 0.17); vec3 iron = mix(vec3(0.42, 0.38, 0.36), col.rgb, 0.30);
-	vec3 rim = mix(iron, gold, ace);
+	vec3 rim = mix(mix(iron, gold, ace), vec3(0.58, 0.42, 0.98), special);
+	vec3 trim = mix(gold, vec3(0.78, 0.68, 1.0), special);
 	vec4 full = vec4(0.5, 0.5, px - 1.0);
 	if (kind == 0) {
 		float d = rr(p, full, 11.0); float in_card = aa(d);
@@ -61,14 +63,14 @@ void fragment() {
 		o = over(o, metal(p, abs(p.y - 119.0) - 1.6, vec2(0.0, sign(p.y - 119.0)), 1.6, rim), aa(abs(p.y - 119.0) - 1.6) * aa(dp));
 		o = over(o, metal(p, d, rrg(p, full, 11.0), 6.6, rim), in_card * (1.0 - aa(d + 6.6)));
 		o = over(o, vec3(0.03, 0.02, 0.02), 0.75 * smoothstep(1.1, 0.2, abs(d + 7.0)));
-		for (int i = 0; i < 4; i++) { vec2 c = vec2(i % 2 == 0 ? 7.5 : px.x - 7.5, i < 2 ? 7.5 : px.y - 7.5); float dc = length(p - c) - 4.6; o = over(o, metal(p, dc, normalize(p - c + 0.01), 4.6, mix(gold * 0.8, gold, ace)), aa(dc)); float ds = length(p - c) - 1.7; o = over(o, col.rgb * 1.25, aa(ds)); }
-		o = plate(o, p, vec4(3.0, 107.0, px.x - 6.0, 23.0), 6.0, 2.2, dark.rgb * mix(0.55, 0.38, ace), mix(gold * 0.85, gold * 1.1, ace));
-		if (has_power > 0.5) o = gem(o, p, vec2(21.0, 21.5), 19.5, col.rgb, mix(gold * 0.9, gold * 1.15, ace));
+		for (int i = 0; i < 4; i++) { vec2 c = vec2(i % 2 == 0 ? 7.5 : px.x - 7.5, i < 2 ? 7.5 : px.y - 7.5); float dc = length(p - c) - 4.6; o = over(o, metal(p, dc, normalize(p - c + 0.01), 4.6, mix(trim * 0.8, trim, ace)), aa(dc)); float ds = length(p - c) - 1.7; o = over(o, col.rgb * 1.25, aa(ds)); }
+		o = plate(o, p, vec4(3.0, 107.0, px.x - 6.0, 23.0), 6.0, 2.2, dark.rgb * mix(0.55, 0.38, ace), mix(trim * 0.85, trim * 1.1, ace));
+		if (has_power > 0.5) o = gem(o, p, vec2(21.0, 21.5), 19.5, col.rgb, mix(trim * 0.9, trim * 1.15, ace));
 	} else if (kind == 1) {
 		float d = rr(p, full, 10.0); float in_card = aa(d); vec4 ar = vec4(4.5, 4.5, px - 9.0); float da = rr(p, ar, 7.0);
 		o = over(o, dark.rgb * 0.3, in_card);
 		vec3 pic = cover(p, ar) * 1.08; pic *= 1.0 - 0.60 * smoothstep(-8.0, 1.0, da); pic *= 1.0 - 0.80 * smoothstep(px.y - 32.0, px.y - 14.0, p.y);
-		o = over(o, pic, aa(da)); o = over(o, metal(p, d, rrg(p, full, 10.0), 5.2, mix(rim, gold, 0.25)), in_card * (1.0 - aa(d + 5.2)));
+		o = over(o, pic, aa(da)); o = over(o, metal(p, d, rrg(p, full, 10.0), 5.2, mix(rim, trim, 0.25)), in_card * (1.0 - aa(d + 5.2)));
 		o = over(o, vec3(0.02), 0.8 * smoothstep(1.0, 0.2, abs(d + 5.5)));
 	} else if (kind == 2) {
 		float d = rr(p, full, 11.0); float in_card = aa(d); vec2 c = px * 0.5; vec2 q = p - c; float r = length(q); float a = atan(q.y, q.x);

@@ -12,6 +12,8 @@ const PASS_LEAD := 11
 const PASS_BEHIND := 15
 ## At a bigger table every round counts, so it holds on longer.
 const PASS_BEHIND_PARTY := 22
+## The lead at which one more card rarely saves the rival: time to ring the Last Bell.
+const BELL_LEAD := 7
 
 ## How often a drafted card's round is won, in percent, over 19,000 Hard duels with random
 ## picks (tools/frontline_balance.py --pilots hard --games 200 --draft).
@@ -28,6 +30,11 @@ const DRAFT_WORTH := {
 	FrontCards.C_TELEPORTER: 43, FrontCards.C_OVERCHARGE: 42, FrontCards.C_SMG_RUNNER: 42,
 	FrontCards.C_EMP_PULSE: 41, FrontCards.C_BUNKER_WALL: 40, FrontCards.C_FORTIFY: 39,
 	FrontCards.C_FRAG: 38,
+	# Specials only meet their own faction, so these compare them with its normal cards.
+	FrontCards.C_THIEF: 52, FrontCards.C_MIRROR: 50, FrontCards.C_PHOENIX: 49, FrontCards.C_KEEPER: 49,
+	FrontCards.C_RIPTIDE: 48, FrontCards.C_FISHER: 48, FrontCards.C_BEAR: 48, FrontCards.C_DRUMMER: 47,
+	FrontCards.C_ECHO: 47, FrontCards.C_BLESSING: 47, FrontCards.C_SENTINEL: 46, FrontCards.C_TRIAL: 46,
+	FrontCards.C_COLOSSUS: 45, FrontCards.C_PRIEST: 44, FrontCards.C_SEED: 44, FrontCards.C_BELL: 40,
 }  # the rest: 50
 
 ## How sloppy Normal is: Power it misjudges a play by, and how often it aims carelessly.
@@ -83,13 +90,17 @@ func choose_action(sim: FrontSim, seat_idx: int) -> Dictionary:
 
 	# Easy plays any card at the default target, and only passes on a won round.
 	if skill == 0:
-		if sim.seats[rival].passed and sim.seat_power(seat_idx) > sim.seat_power(rival):
+		if sim.seats[rival].passed and sim.lead(seat_idx) + sim.pass_gain(seat_idx) > 0:
 			return _pass()
 		var pick := _rng.randi_range(0, hand.size() - 1)
 		return _act(pick, sim.play_options(seat_idx, hand[pick], rival)[0])
 
 	var plays := _score_plays(sim, seat_idx, hand, rival)
 	if _should_pass(sim, seat_idx, rival, plays):
+		# Ringing the Last Bell is a pass that also holds the rival back.
+		for p: Dictionary in plays:
+			if FrontCards.base(hand[int(p.act.card_idx)]) == FrontCards.C_BELL and sim.lead(seat_idx) > 0 and not sim.seats[rival].passed:
+				return p.act
 		return _pass()
 	# Everyone else is done: win with the least, keep the rest for later rounds.
 	if skill == 2 and sim.seats[rival].passed:
@@ -143,7 +154,10 @@ func _score_plays(sim: FrontSim, seat_idx: int, hand: Array[int], rival: int) ->
 				best_v = v
 				best_o = o
 				best_gap = c.lead(seat_idx)
-		var keep := best_v + (4.0 if bool(d.ace) else 0.0)
+		if FrontCards.base(cid) == FrontCards.C_BELL:
+			# Worth nothing on the board: it wins the round now, or it is thrown away.
+			best_v = 20.0 if best_gap >= BELL_LEAD and not sim.seats[rival].passed else -20.0
+		var keep := best_v + (4.0 if bool(d.ace) or FrontCards.is_special(cid) else 0.0)
 		if skill == 1:
 			best_v += _rng.randf_range(-noise, noise)
 		elif sim.round_no == 1 and bool(d.ace):
@@ -165,6 +179,10 @@ func _side_value(sim: FrontSim, seat_idx: int, foe: int) -> float:
 	var s := sim.seats[seat_idx]
 	var v := float(sim.seat_power(seat_idx))
 	var turns := 0.0 if s.passed else float(mini(4, s.hand_insts.size()))
+	if s.plays_left >= 0:
+		turns = minf(turns, s.plays_left)
+	if s.snared and turns > 0.0:
+		v -= 3.5
 	var later := not _is_last_round(sim, seat_idx)
 	var front: int = s.rows[0].size()
 	var foe_units: int = sim.seats[foe].rows[0].size() + sim.seats[foe].rows[1].size()
@@ -172,13 +190,17 @@ func _side_value(sim: FrontSim, seat_idx: int, foe: int) -> float:
 		for u: FrontSim.Unit in s.rows[r]:
 			v += (1.4 if u.shield else 0.0) + (1.2 if u.ward else 0.0) - (1.3 if u.marked else 0.0)
 			if u.carryover and later:
-				v += 0.7 * float(u.base_power)
+				v += 0.7 * float(u.keep if u.keep > 0 else u.base_power)
 			match FrontCards.base(u.card_id):
 				FrontCards.C_FLAK_TURRET: v += 0.8 * turns
 				FrontCards.C_BURST_TROOPER: v += minf(turns, float(maxi(0, u.base_power + FrontSim.ENT_GROWTH - u.power)))
 				FrontCards.C_HILL_COMMANDER: v += turns * float(clampi(front, 1, FrontSim.DRUID_ALLIES)) * 0.9
 				FrontCards.C_BARREL: v += 2.6 if foe_units > 0 else 1.5
 				FrontCards.C_HOLO_DECOY: v += 0.8 * CARD_VALUE if later else 0.0
+				FrontCards.C_PHOENIX: v += 2.0
+				FrontCards.C_SENTINEL: v += 1.5 if front > 1 else 0.0
+				FrontCards.C_BEAR: v += 0.6 * minf(FrontSim.REST_MAX, s.hand_insts.size()) if turns > 0.0 else 0.0
+				FrontCards.C_SEED: v += 0.65 * FrontSim.SEED_GROWTH if u.timer > 0 and turns + 1.0 >= u.timer else 0.0
 		match int(s.hexes[r]):
 			FrontCards.Hex.NAPALM: v -= turns * 0.8 * FrontSim.WILDFIRE_DMG
 			FrontCards.Hex.EMP: v -= turns * 0.6
@@ -189,7 +211,7 @@ func _side_value(sim: FrontSim, seat_idx: int, foe: int) -> float:
 func _should_pass(sim: FrontSim, seat_idx: int, rival: int, plays: Array) -> bool:
 	var s := sim.seats[seat_idx]
 	var my_p := sim.seat_power(seat_idx)
-	var lead := sim.lead(seat_idx)
+	var lead := sim.lead(seat_idx) + sim.pass_gain(seat_idx)
 	# Everyone else is done and I lead: the round is already mine.
 	if sim.seats[rival].passed:
 		if lead > 0:
@@ -200,6 +222,8 @@ func _should_pass(sim: FrontSim, seat_idx: int, rival: int, plays: Array) -> boo
 		for p: Dictionary in plays:
 			if int(p.gap) > 0:
 				return false
+		if s.plays_left == 1:
+			return true
 		var reach := 1.0 if skill == 1 else 2.0
 		return float(-lead) > reach * CARD_VALUE or s.hand_insts.size() < 3
 	if _must_win(sim, seat_idx):

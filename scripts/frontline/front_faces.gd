@@ -93,6 +93,7 @@ static func _sheet(host: Node, ids: Array, size: Vector2, kind: int, per_row: in
 		m.set_shader_parameter("col", cols[i] if kind == 3 else FrontCards.faction_color(f))
 		m.set_shader_parameter("dark", FrontCards.faction_dark(f))
 		m.set_shader_parameter("ace", 1.0 if bool(d.get("ace", false)) else 0.0)
+		m.set_shader_parameter("special", 1.0 if FrontCards.is_special(id) else 0.0)
 		m.set_shader_parameter("has_power", 1.0 if int(d.get("kind", 0)) == FrontCards.Kind.UNIT else 0.0)
 		m.set_shader_parameter("art", FrontArt.tex_card(id))
 		r.material = m
@@ -130,7 +131,7 @@ static func _card_text(ci: Control, d: Dictionary) -> void:
 	var ace := bool(d.ace)
 	var ts := FrontArt.fit_size(bold, str(d.name), w - 18.0, 14)
 	FrontArt.text(ci, bold, Vector2(3, 123.0), str(d.name), HORIZONTAL_ALIGNMENT_CENTER, w - 6, ts,
-		FrontArt.GOLD_BRIGHT if ace else Color("#fff6e2"), 3)
+		FrontArt.GOLD_BRIGHT if ace else (FrontArt.SPECIAL_BRIGHT if FrontCards.is_special(int(d.id)) else Color("#fff6e2")), 3)
 	if int(d.kind) == FrontCards.Kind.UNIT:
 		FrontArt.text(ci, bold, Vector2(1, 30.0), str(int(d.power)), HORIZONTAL_ALIGNMENT_CENTER, 40, 26, Color.WHITE, 5)
 	# Where it goes, as the same row mark the board uses.
