@@ -58,6 +58,11 @@ python3 tools/gen_sprites.py   # assets/sprites/*.svg (clean vector, Godot impor
 python3 tools/gen_audio.py     # assets/sfx/*.wav + assets/music/arena_loop.wav (pure-stdlib synth)
 python3 tools/gen_map.py       # maps/*.txt (the five maps) + validator report; fails loudly
 $GODOT --headless --path . -s res://tools/make_splash.gd   # assets/splash.png (boot splash) from logo.svg
+python3 tools/gen_frontline_icons.py   # assets/frontline/icons/*.png (Frontline's icons, crests and badges; needs rsvg-convert)
+tools/godot_quiet.sh --path . --resolution 320x180 -s res://tools/gen_frontline_hud.gd      # assets/frontline/hud (medals, plaques, buttons)
+tools/godot_quiet.sh --path . --resolution 320x180 -s res://tools/gen_frontline_plates.gd   # assets/frontline/ui (menu plates, rims, medals)
+tools/godot_quiet.sh --path . --resolution 1600x900 -s res://tests/frontline_sheet.gd -- --out=/abs/dir   # all Frontline icons, badges and cards on pages to judge
+tools/godot_quiet.sh --path . --resolution 1600x900 -s res://tests/frontline_look.gd -- --look=frontline_menu --at=3 --out=/abs/dir/menu   # screenshots of a Frontline scene
 ```
 
 `gen_sprites.py` also writes the logo (`logo.svg`) and the app icon (`icon_game.svg`, copied to

@@ -43,9 +43,11 @@ const ICONS: Array[String] = [
 	"heart", "sword", "blades", "bow", "any", "shield", "up", "eye", "lock", "weather", "spell", "paw",
 	"flame", "ankh", "moon", "hand", "bomb", "target", "skull", "cards", "drum", "bird", "wave", "mirror",
 	"hook", "seed", "echo", "merge", "bell", "tower", "scales", "crown", "sun", "snow", "bloom", "temple",
-	"hourglass", "leaf", "drop", "star"]
+	"hourglass", "leaf", "drop", "star", "arrow", "flag"]
 ## The faction crests in the order of the factions, then the layers of a badge.
 const PARTS: Array[String] = ["emblem_suns", "emblem_tides", "emblem_leaves", "emblem_stars", "disc", "disc_rim", "disc_light"]
+const ROW_ICONS: Array[String] = ["blades", "bow", "any"]
+const HEX_ICONS: Array[String] = ["weather", "flame", "snow", "bloom", "temple"]
 const ICON_COLS := 12
 const BOLD_SIZES: Array[int] = [16, 20, 24, 32, 48, 64]
 const FINE_SIZES: Array[int] = [32, 48, 64, 96, 128, 192]
@@ -149,20 +151,22 @@ static func wrap(font: Font, s: String, width: float, size: int) -> Array[String
 		out.append(cur)
 	return out
 
-static func keyword_icon(kw: String) -> String:
-	return {"STRIKE": "sword", "SHIELD": "shield", "RALLY": "up", "SPY": "eye", "KEEP": "lock", "WEATHER": "weather",
+const KEYWORD_ICONS := {"STRIKE": "sword", "SHIELD": "shield", "RALLY": "up", "SPY": "eye", "KEEP": "lock", "WEATHER": "weather",
 		"SWARM": "paw", "GROWS": "up", "SCORCH": "flame", "REVIVE": "ankh", "BOOST": "up", "CLEAR": "moon",
 		"STEAL": "hand", "DRAIN": "hand", "DRAW": "cards", "EXPLODE": "bomb", "TURRET": "target",
 		"QUICK": "drum", "REBORN": "bird", "SACRIFICE": "flame", "DUEL": "blades", "TIDE": "wave", "COPY": "mirror", "THIEF": "hand",
-		"SNARE": "hook", "HATCH": "seed", "REST": "paw", "ECHO": "echo", "MERGE": "merge", "BELL": "bell", "GUARD": "tower", "SWAP": "scales"}.get(kw, "spell")
+		"SNARE": "hook", "HATCH": "seed", "REST": "paw", "ECHO": "echo", "MERGE": "merge", "BELL": "bell", "GUARD": "tower", "SWAP": "scales"}
+
+static func keyword_icon(kw: String) -> String:
+	return KEYWORD_ICONS.get(kw, "spell")
 
 ## Front row: crossed blades. Back row: a bow. Any row: both ways.
 static func row_icon(ci: CanvasItem, c: Vector2, r: float, row: int, col: Color) -> void:
-	icon(ci, ["blades", "bow", "any"][clampi(row, 0, 2)], c, r, col)
+	icon(ci, ROW_ICONS[clampi(row, 0, 2)], c, r, col)
 
 ## The mark of a kind of weather (FrontCards.Hex); "weather" stands for any.
 static func hex_icon(hex: int) -> String:
-	return ["weather", "flame", "snow", "bloom", "temple"][clampi(hex, 0, 4)]
+	return HEX_ICONS[clampi(hex, 0, 4)]
 
 ## A faction's crest: sun, tide, oak leaf, star.
 static func emblem(ci: CanvasItem, faction: int, c: Vector2, r: float, col: Color) -> void:
@@ -175,7 +179,8 @@ static func badge(ci: CanvasItem, what: String, c: Vector2, r: float, rim := GOL
 	var k := minf(1.5, 1.0 / maxf(0.01, maxf(rim.r, maxf(rim.g, rim.b))))
 	_cell(ci, "disc_rim", 0, c, r, Color(rim.r * k, rim.g * k, rim.b * k, rim.a))
 	_cell(ci, "disc_light", 0, c, r, Color(1, 1, 1, rim.a))
-	icon(ci, what, c, r * 0.66, col)
+	# A small badge gives its symbol more of the dish.
+	icon(ci, what, c, r * (0.7 if r < 16.0 else 0.67), col)
 
 ## Engraved symbols (tools/gen_frontline_icons.py), so a mechanic always has the same mark.
 ## Light colours get a dark outline, dark ones (ink on parchment, shadows) do not.
@@ -198,7 +203,8 @@ static func _cell(ci: CanvasItem, what: String, ink: int, c: Vector2, r: float, 
 		return
 	var half := r * 1.28
 	var px := half * 2.0 * ci.get_global_transform_with_canvas().get_scale().x * ci.get_viewport().get_final_transform().get_scale().x
-	var bold := r <= 10.0
+	# Below about 34 pixels the fine lines of the bevelled design close up.
+	var bold := r <= 10.0 or px < 34.0
 	var sizes := BOLD_SIZES if bold else FINE_SIZES
 	var i := 0
 	while i < sizes.size() - 1 and sizes[i] < px * 0.96:
@@ -215,7 +221,7 @@ static func draw_round_rect(ci: CanvasItem, rect: Rect2, col: Color, radius: flo
 		border_col: Color = Color.TRANSPARENT, border_w: float = 0.0) -> void:
 	var r := int(radius)
 	var bw := int(border_w)
-	var key := "%d:%d:%d:%d" % [col.to_rgba32(), border_col.to_rgba32(), r, bw]
+	var key := Vector4i(col.to_rgba32(), border_col.to_rgba32(), r, bw)
 	var sb: StyleBoxFlat = _box_cache.get(key)
 	if sb == null:
 		if _box_cache.size() > 768:
