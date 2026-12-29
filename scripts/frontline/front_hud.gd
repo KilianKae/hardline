@@ -165,18 +165,18 @@ func _gauge(ci: CanvasItem, r: Rect2, part: float, more := 0.0, heat := 0.0, col
 	if more > part:
 		ci.draw_rect(Rect2(box.position, Vector2(goal * clampf(more, 0.0, 1.0), box.size.y)), Color(1.0, 0.86, 0.5, 0.40 + 0.18 * sin(_t * 6.0)))
 	if had > 1.0:
-		var hot := col.lerp(Color.WHITE, 0.45 + 0.4 * heat)
-		var low := col.darkened(0.55).lerp(Color.WHITE, 0.4 * heat)
+		var hot := col.lerp(Color("#ffe08a"), 0.55).lerp(Color.WHITE, 0.6 * heat)
+		var low := col.darkened(0.72).lerp(Color.WHITE, 0.4 * heat)
 		var a := box.position
 		var mid := a + Vector2(0, box.size.y * 0.36)
 		var end := a + Vector2(0, box.size.y)
 		var w := Vector2(had, 0)
-		ci.draw_polygon(PackedVector2Array([a, a + w, mid + w, mid]), PackedColorArray([col.darkened(0.2), col, hot, col.lightened(0.15)]))
-		ci.draw_polygon(PackedVector2Array([mid, mid + w, end + w, end]), PackedColorArray([col.lightened(0.15), hot, col.darkened(0.1), low]))
+		ci.draw_polygon(PackedVector2Array([a, a + w, mid + w, mid]), PackedColorArray([low.lightened(0.12), col, hot, col.darkened(0.12)]))
+		ci.draw_polygon(PackedVector2Array([mid, mid + w, end + w, end]), PackedColorArray([col.darkened(0.12), hot, col.darkened(0.35), low]))
 		var tip := mid + w
-		ci.draw_texture_rect(FrontArt.fx("glow"), Rect2(tip - Vector2(16, 12), Vector2(32, 24)), false, Color(col.lightened(0.3), 0.75))
+		ci.draw_texture_rect(FrontArt.fx("glow"), Rect2(tip - Vector2(1.2, 0.9) * r.size.y, Vector2(2.4, 1.8) * r.size.y), false, Color(col.lightened(0.3), 0.75))
 		ci.draw_line(a + w, end + w, Color(1.0, 0.95, 0.75, 0.9), 1.4)
-	_slice(ci, "chip_rim", r, 44, 8, 18, FrontArt.GOLD)
+	_slice(ci, "button_rim", r.grow(1.0), 72, 10, 28, Color("#e0a552"))
 	if notch:
 		var g := Vector2(box.position.x + goal, r.position.y)
 		var lit := part >= 1.0 or more >= 1.0
@@ -605,7 +605,7 @@ func _draw_detail(s: Vector2) -> void:
 			break
 		_glass(Rect2(x, y, w, h), (n[2] as Color).darkened(0.4), 8)
 		var nc: Color = n[2]
-		FrontArt.badge(self, n[3], Vector2(x + 14, y + 12), 11.5, nc.darkened(0.2), nc.lightened(0.3), nc.darkened(0.82))
+		FrontArt.badge(self, n[3], Vector2(x + 14.5, y + 11.5), 10.5, nc.darkened(0.2), nc.lightened(0.3), nc.darkened(0.82))
 		_line(Vector2(x + 30, y + 17), n[0], w - 36, FrontArt.fit_size(_f(), n[0], w - 38, 14), nc, HORIZONTAL_ALIGNMENT_LEFT, 0)
 		for i in range(lines.size()):
 			draw_string(FrontArt.body_font(), Vector2(x + 10, y + 32 + i * 14), lines[i], HORIZONTAL_ALIGNMENT_LEFT, w - 16, 12, FrontArt.PAPER_WARM)
@@ -673,6 +673,23 @@ func _headline(c: Vector2, title: String, col: Color, sub: String, fade: float, 
 	over.draw_set_transform(Vector2.ZERO)
 	_line(c + Vector2(-600, 48), sub, 1200, 19, Color(FrontArt.PAPER, fade), HORIZONTAL_ALIGNMENT_CENTER, 5, over)
 
+## Light behind a victory: soft beams that turn slowly.
+func rays(ci: CanvasItem, c: Vector2, far: float, a: float) -> void:
+	var on := Color(1.0, 0.8, 0.35, a)
+	var off := Color(1.0, 0.7, 0.2, 0.0)
+	for i in range(18):
+		var v := Vector2.from_angle(TAU / 18.0 * i + _t * 0.06)
+		var n := v.orthogonal() * (0.12 + 0.05 * sin(i * 2.3))
+		var half := Color(on, a * 0.55)
+		for side: float in [-1.0, 1.0]:
+			# Bright along the middle, nothing at the edges and the far end.
+			var e := v + n * 1.5 * side
+			var near := c + v * far * 0.05
+			var mid := c + v * far * 0.6
+			ci.draw_primitive(PackedVector2Array([near, c + e * far * 0.05, mid]), PackedColorArray([on, off, half]), PackedVector2Array())
+			ci.draw_primitive(PackedVector2Array([c + e * far * 0.05, c + e * far * 0.6, mid]), PackedColorArray([off, off, half]), PackedVector2Array())
+			ci.draw_primitive(PackedVector2Array([mid, c + e * far * 0.6, c + v * far]), PackedColorArray([half, off, off]), PackedVector2Array())
+
 func _draw_result(s: Vector2) -> void:
 	var rows: Array = game.results
 	var done: bool = game.phase == FrontServer.Phase.RESULTS
@@ -698,14 +715,7 @@ func _draw_result(s: Vector2) -> void:
 	var c := Vector2(s.x * 0.5, s.y * 0.5)
 	var top := c.y - h * 0.5 + 26.0
 	if good:
-		over.draw_set_transform(Vector2(c.x, top - 20))
-		for i in range(18):
-			var a := TAU / 18.0 * i + _t * 0.06
-			var v := Vector2.from_angle(a)
-			var n := v.orthogonal() * (0.10 + 0.05 * sin(i * 2.3))
-			var far := 520.0 * ease_u
-			over.draw_polygon(PackedVector2Array([Vector2.ZERO, (v + n) * far, (v - n) * far]), PackedColorArray([Color(1, 0.8, 0.35, 0.18), Color(1, 0.7, 0.2, 0), Color(1, 0.7, 0.2, 0)]))
-		over.draw_set_transform(Vector2.ZERO)
+		rays(over, Vector2(c.x, top - 20), 560.0 * ease_u, 0.42)
 	over.draw_texture_rect(FrontArt.fx("glow"), Rect2(c.x - 360, top - 150, 720, 260), false, Color(col.darkened(0.2), 0.4 * ease_u))
 	over.draw_set_transform(Vector2(c.x, top), 0.0, Vector2.ONE * (1.0 + 0.8 * pow(1.0 - u, 2.0)))
 	FrontArt.icon(over, "crown" if good or tie else "skull", Vector2(0, -78), 26.0, Color(col, u))
@@ -719,9 +729,7 @@ func _draw_result(s: Vector2) -> void:
 		var fc := FrontCards.faction_color(int(r.faction))
 		var me: bool = int(r.seat) == int(game.my_seat)
 		var line := Rect2(box.position.x + 12, y, box.size.x - 24, 36)
-		_slice(over, "button", line, 72, 10, 28, fc.darkened(0.10 if me else 0.45))
-		if me:
-			_slice(over, "button_rim", line, 72, 10, 28, FrontArt.GOLD_BRIGHT)
+		FrontPlate.plate(over, line, fc.darkened(0.12 if me else 0.42), FrontPlate.Rim.GOLD if me else FrontPlate.Rim.IRON, FrontPlate.BRONZE.darkened(0.35))
 		_line(line.position + Vector2(8, 25), str(int(r.place)), 24, 20, FrontArt.GOLD_BRIGHT, HORIZONTAL_ALIGNMENT_CENTER, 5, over)
 		FrontPlate.crest(over, int(r.faction), line.position + Vector2(50, 18), 14.0)
 		var nm := "You" if me else str(r.name)

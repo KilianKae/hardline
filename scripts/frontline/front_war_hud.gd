@@ -266,7 +266,7 @@ func _draw_banner() -> void:
 		var line := "%s: %s" % [when, FrontWarband.power_text(p, heroes())]
 		_text(Vector2(x + nx, r.position.y + 18), line, w - nx, FrontArt.fit_size(f, line, w - nx - 6.0, 13), FrontArt.PAPER)
 		# How much more the heroes must hit to break it, and what the shown card adds.
-		var bar := Rect2(x, r.position.y + 25, w - 128.0, 13)
+		var bar := Rect2(x, r.position.y + 25, w - 128.0, 14)
 		bar.position.x += sin(_t * 70.0) * 3.0 * _hurt
 		var focus := view.focus_idx()
 		var more := 0
@@ -447,12 +447,7 @@ func _draw_over() -> void:
 	over.draw_rect(Rect2(Vector2.ZERO, s), Color(0.02, 0.012, 0.015, 0.76 * k))
 	var c := s.x * 0.5
 	if good:
-		over.draw_set_transform(Vector2(c, 130))
-		for i in range(18):
-			var v := Vector2.from_angle(TAU / 18.0 * i + _t * 0.06)
-			var n := v.orthogonal() * (0.10 + 0.05 * sin(i * 2.3))
-			over.draw_polygon(PackedVector2Array([Vector2.ZERO, (v + n) * 560.0 * k, (v - n) * 560.0 * k]), PackedColorArray([Color(1, 0.8, 0.35, 0.26), Color(1, 0.7, 0.2, 0), Color(1, 0.7, 0.2, 0)]))
-		over.draw_set_transform(Vector2.ZERO)
+		view.hud.rays(over, Vector2(c, 130), 600.0 * k, 0.5)
 	FrontArt.icon(over, "crown" if good else "skull", Vector2(c, 72), 24.0, Color(col, u))
 	_text(Vector2(c - 500, 146), title, 1000, 56, Color(col, u), HORIZONTAL_ALIGNMENT_CENTER, 12, over)
 	var rounds: Array = []
