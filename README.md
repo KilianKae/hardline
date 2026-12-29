@@ -2612,6 +2612,8 @@ It answers one question first: is it fun to win a fight and push back with the s
   one leaves over a thousand iron.
 - **The Keep shelters the Lord** (right click it): nobody touches him until it falls, so ending a
   war takes a siege.
+- **Veterans**: a company that fells more iron than it cost earns up to three chevrons (+8% dealt and
+  -8% suffered each). At rest beside a yard its ranks fill again for 70% of the price.
 - **Market**: trades by itself, at a loss, when one store is much fuller than the other. The answer to
   2,000 idle iron and no bread.
 - **Fog of war**: you see what your men and houses see. Riders and watchtowers look furthest, houses

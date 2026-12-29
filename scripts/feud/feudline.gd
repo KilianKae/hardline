@@ -198,6 +198,9 @@ func _react() -> void:
 				if not mine:
 					pings.append([e[1], 0.0])
 					_last_alert = e[1]
+			FeudSim.Ev.RANK:
+				if int(e[2]) == me:
+					_hear("front_confirm", e[1], -8.0, 400)
 			FeudSim.Ev.WILD:
 				hud.alert("The elephants run wild!", FeudHud.GOLD)
 				_hear("front_land_heavy", e[1], 3.0)

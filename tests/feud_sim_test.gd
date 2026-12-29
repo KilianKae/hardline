@@ -40,6 +40,7 @@ func _initialize() -> void:
 	smith()
 	manor()
 	market()
+	veterans()
 	ending()
 	same()
 	print("[feud-test] %s" % ("all %d passed" % count if fails == 0 else "%d of %d FAILED" % [fails, count]))
@@ -252,6 +253,24 @@ func fog() -> void:
 	sim.buildings.erase(sim.side_buildings(1, D.Build.KEEP)[0].id)
 	run(sim, 1.0)
 	ok(sim.spots(0, sim.lord(1)), "a Lord without a Keep is seen from everywhere")
+
+func veterans() -> void:
+	var sim := fresh()
+	var home := FeudMap.center(FeudMap.base(0))
+	var arms := sim.add_company(0, D.Unit.ARMS, Vector2(110, 40))
+	for i in 5:
+		sim.add_company(1, D.Unit.ARCHERS, Vector2(120, 32 + i * 4))
+	sim.order_move([arms.id], Vector2(120, 40), true)
+	run(sim, 40.0)
+	ok(arms.rank >= 1, "a company that fells its own price becomes veteran (rank %d)" % arms.rank)
+	var yard := stand(sim, 0, D.Build.YARD, home + Vector2(24, 4))
+	var c := sim.add_company(0, D.Unit.SPEARS, yard.pos + Vector2(10, 0))
+	c.hp = c.hp_max * 0.3
+	c.men = 3
+	var iron := sim.sides[0].iron
+	run(sim, 30.0)
+	ok(c.men == c.men_max and c.hp > c.hp_max * 0.99, "ranks fill beside a yard (%d men)" % c.men)
+	ok(sim.sides[0].iron < iron, "for a price")
 
 func market() -> void:
 	var sim := fresh()

@@ -425,6 +425,9 @@ func _event(e: Array) -> void:
 				_dust.append([_at((e[1] as Vector2) + _scatter(3.0), 0.8), Vector3(_rng.randf_range(-5, 5), _rng.randf_range(5, 10), _rng.randf_range(-5, 5)), 0.0, 0.6, 0.25, Color(1.0, 0.8, 0.4, 1.0), 1.0, 0.0])
 		FeudSim.Ev.CHARGE:
 			puff(e[1], 9, Color(0.62, 0.52, 0.37, 0.6), 1.7, 0.9)
+		FeudSim.Ev.RANK:
+			for i in 12:
+				_dust.append([_at((e[1] as Vector2) + _scatter(2.0), 1.8), Vector3(0, 2.0, 0), 0.0, 0.9, 0.4, Color(1.0, 0.86, 0.4, 1.0), 1.0, 0.0])
 		FeudSim.Ev.WILD:
 			puff(e[1], 14, Color(0.6, 0.45, 0.3, 0.7), 3.0, 1.4)
 		FeudSim.Ev.WRECK:
@@ -630,6 +633,8 @@ func _draw_companies(delta: float, k: float) -> void:
 			mm.set_instance_custom_data(n, Color(_t * (13.0 if horse else 11.0) + i * 1.7, w.walk[i], hit, c.side + 0.49 * w.flash))
 			if c.moving and horse and w.walk[i] > 0.6 and _rng.randf() < delta * 1.6:
 				puff(p, 1, Color(0.6, 0.5, 0.36, 0.35), 0.8, 0.7)
+		if c.refilling and _rng.randf() < delta * 5.0:
+			_dust.append([_at(mid + _scatter(1.6), 1.6), Vector3(0, 1.3, 0), 0.0, 0.8, 0.3, Color(0.6, 1.0, 0.5, 0.9), 1.0, 0.0])
 		w.flash = maxf(0.0, w.flash - delta * 5.0)
 		if rings < 200:
 			var on := selected.has(c.id)

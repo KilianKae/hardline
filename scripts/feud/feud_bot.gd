@@ -31,6 +31,7 @@ var _rng := RandomNumberGenerator.new()
 var _raiders: Array = []
 var _strike: Array = []   # the companies out attacking; the rest gather at the rally point
 var _raid_next := 200.0
+var _mending := {}        # hurt companies on their way to a yard, or beside it
 var _met := {}            # id of an enemy company -> when it was last seen
 var _prey_at := Vector2.INF   # where their Lord was last seen
 var _siege := false       # the last march: at their Lord, or at the Keep he hides in
@@ -467,6 +468,10 @@ func _army(sim: FeudSim, own: Array, foes: Array, known: Array) -> void:
 	_raiders = _raiders.filter(func(id: int) -> bool: return sim.companies.has(id))
 	var army: Array = own.filter(func(c: FeudSim.Company) -> bool: return D.is_soldier(c.type) and not _raiders.has(c.id))
 	var enemy: Array = foes.filter(func(c: FeudSim.Company) -> bool: return D.is_soldier(c.type))
+	if skill > 0 and not _siege:
+		army = _mend(sim, army, foes)
+	else:
+		_mending.clear()
 	if army.is_empty():
 		state = GATHER
 		return
@@ -575,6 +580,33 @@ func _finish(sim: FeudSim, army: Array, prey: FeudSim.Company, mine: float) -> v
 			if c.orders.is_empty() or int(c.orders[0].do) != Do.ATTACK or int(c.orders[0].target) != prize:
 				sim.order_attack([c.id], prize)
 	_send(sim, far, target)
+
+## Mauled companies go home to fill their ranks; the others are returned.
+func _mend(sim: FeudSim, army: Array, foes: Array) -> Array:
+	var yards := sim.side_buildings(side).filter(func(b: FeudSim.Building) -> bool: return b.done() and D.TRAINS.has(b.type))
+	if yards.is_empty() or sim.sides[side].food < 60.0 and sim.sides[side].iron < 20.0:
+		_mending.clear()
+		return army
+	var fit: Array = []
+	for c: FeudSim.Company in army:
+		var share := c.hp / c.hp_max
+		if share > 0.9 or not _mending.has(c.id) and share > 0.4:
+			_mending.erase(c.id)
+			fit.append(c)
+			continue
+		var best: FeudSim.Building = null
+		for b: FeudSim.Building in yards:
+			if best == null or b.pos.distance_to(c.pos) < best.pos.distance_to(c.pos):
+				best = b
+		# Far off, cornered, or the yard itself is under attack: better to fight.
+		if best.gap(c.pos) > 120.0 or c.foe != 0 and float(c.data().speed) < 3.5 or not _safe(foes, best.pos):
+			_mending.erase(c.id)
+			fit.append(c)
+			continue
+		_mending[c.id] = true
+		if best.gap(c.pos) > D.REFILL_NEAR - 1.0 and (c.orders.is_empty() or int(c.orders[0].do) != Do.MOVE):
+			sim.order_move([c.id], best.pos + (c.pos - best.pos).normalized() * (best.size.x + 4.0))
+	return fit
 
 ## Where it believes their Lord is.
 func _hunted(sim: FeudSim, prey: FeudSim.Company) -> Vector2:

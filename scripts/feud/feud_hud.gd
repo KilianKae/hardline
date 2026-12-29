@@ -326,6 +326,12 @@ func _refresh_card() -> void:
 	var rest := ""
 	if counts.has(D.Unit.LORD) and key != "foe" and game.sim.lord(game.me) != null and game.sim.lord(game.me).rest > 0.0:
 		rest = "  ·  great blow in %d s" % ceili(game.sim.lord(game.me).rest)
+	if ids.size() == 1 and game.sim.companies.has(ids[0]):
+		var one: FeudSim.Company = game.sim.companies[ids[0]]
+		if one.rank > 0:
+			rest += "  ·  veterans %s, +%d%%" % [D.NUMERALS[one.rank], roundi(D.RANK_GAIN * one.rank * 100.0)]
+		if one.refilling:
+			rest += "  ·  filling their ranks"
 	_info.text = "Strength %d%%" % int(hp / maxf(1.0, hp_max) * 100.0) + rest + ("  ·  " + str(D.UNITS[counts.keys()[0]].tip) if counts.size() == 1 else "")
 	key += "u%s %s %s" % [counts.keys(), builders, castle]
 	if key != _card_key:
@@ -563,6 +569,11 @@ func _draw_marks() -> void:
 		marks.draw_circle(at, r * 1.3, side.darkened(0.25))
 		marks.draw_arc(at, r * 1.45, 0, TAU, 20, Color.WHITE if on else Color(1, 1, 1, 0.35), 2.0 if on else 1.0, true)
 		icon(marks, c.type, at, r * 0.72, Color("#fff4dd"))
+		for i in c.rank:   # a chevron for every rank
+			var tip := at + Vector2(0, -r * 1.6 - 3.0 - i * 5.0)
+			var chevron := PackedVector2Array([tip + Vector2(-6, 4), tip, tip + Vector2(6, 4)])
+			marks.draw_polyline(chevron, Color(0, 0, 0, 0.8), 4.5, true)
+			marks.draw_polyline(chevron, GOLD, 2.2, true)
 		if c.hp < c.hp_max * 0.99 or on:
 			_bar(at + Vector2(0, r * 1.45 + 5.0), 34.0 if not c.data().has("great") else 90.0, c.hp / c.hp_max, GOOD if c.hp > c.hp_max * 0.4 else FOOD)
 	# What lies on the field, when there is someone to carry it.

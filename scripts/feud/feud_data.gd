@@ -147,6 +147,14 @@ const ARROW_SPEED := 30.0
 const SIGHT := 30.0               # metres a company sees; a building sees SIGHT_HOUSE
 const SIGHT_HOUSE := 24.0
 const SIGHT_SITE := 10.0          # while it is being built
+## Veterans: iron felled, as a multiple of their own price, for each rank. A rank adds RANK_GAIN to
+## what they deal and takes as much off what they suffer.
+const RANK_AT := [1.0, 2.5, 5.0]
+const RANK_GAIN := 0.08
+## Beside a yard, a Castle or a Great Yard a resting company fills its ranks again.
+const REFILL := 0.035              # share of its strength a second
+const REFILL_NEAR := 9.0           # metres from the walls
+const REFILL_COST := 0.7           # of the price of the men who come back
 const WILD := 0.22                 # elephants run wild below this share of their health
 const CHARGE_RUN := 9.0             # metres at a run before a charge counts
 
