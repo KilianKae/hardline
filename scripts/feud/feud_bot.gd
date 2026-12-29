@@ -32,6 +32,7 @@ var _raiders: Array = []
 var _strike: Array = []   # the companies out attacking; the rest gather at the rally point
 var _raid_next := 200.0
 var _mending := {}        # hurt companies on their way to a yard, or beside it
+var _behind := false      # hard: outnumbered by what it has seen, so soldiers before great houses
 var _met := {}            # id of an enemy company -> when it was last seen
 var _prey_at := Vector2.INF   # where their Lord was last seen
 var _siege := false       # the last march: at their Lord, or at the Keep he hides in
@@ -58,6 +59,8 @@ func think(sim: FeudSim) -> void:
 			_prey_at = c.pos
 	var known := _known(sim)
 	sim.sides[side].bonus = HARD_BONUS if skill == 2 else 1.0
+	var men := func(c: FeudSim.Company) -> bool: return D.is_soldier(c.type)
+	_behind = skill == 2 and sim.time < 780.0 and _sum(own.filter(men)) < _sum(known.filter(men)) * (1.15 if _behind else 0.95)
 	_lord(sim, foes)
 	_works(sim, own, foes)
 	_train(sim, own, known)
@@ -136,7 +139,7 @@ func _works(sim: FeudSim, own: Array, foes: Array) -> void:
 		var lending := false
 		if not c.orders.is_empty() and int(c.orders[0].do) == Do.HELP:
 			var b: FeudSim.Building = sim.buildings.get(int(c.orders[0].target))
-			lending = b != null and b.done() and not b.queue.is_empty()
+			lending = b != null and (b.done() and not b.queue.is_empty() or _behind and not b.done() and b.type in [D.Build.CASTLE, D.Build.WORKS])
 		if c.inside != 0:   # the danger is over
 			sim.order_stop([c.id])
 		if (c.orders.is_empty() and not c.working) or lending:
@@ -147,6 +150,8 @@ func _works(sim: FeudSim, own: Array, foes: Array) -> void:
 		# Finish what is started before starting more.
 		var started: FeudSim.Building = null
 		for b: FeudSim.Building in sim.side_buildings(side):
+			if _behind and b.type in [D.Build.CASTLE, D.Build.WORKS]:
+				continue
 			if not b.done() and _hands(own, b) < (2 if not b.type in [D.Build.CASTLE, D.Build.WORKS] else 4) and _safe(foes, b.pos) and (started == null or b.pos.distance_to(c.pos) < started.pos.distance_to(c.pos)):
 				started = b
 		if started != null:
@@ -202,7 +207,7 @@ func _wanted(sim: FeudSim) -> int:
 		return D.Build.FARM
 	# The Castle: once the land carries it, and sooner when the stores overflow.
 	var castle := sim.has_done(side, D.Build.CASTLE)
-	if _count(sim, D.Build.CASTLE) < 1 and yards >= 2 and mines >= 4 and farms >= 4 and sim.time > float(CASTLE_AT[skill]) and (s.iron > 120.0 and s.food > 250.0 or s.iron > 700.0):
+	if not _behind and _count(sim, D.Build.CASTLE) < 1 and yards >= 2 and mines >= 4 and farms >= 4 and sim.time > float(CASTLE_AT[skill]) and (s.iron > 120.0 and s.food > 250.0 or s.iron > 700.0):
 		return D.Build.CASTLE
 	if castle and _count(sim, D.Build.WORKS) < 1 and sim.time > float(WORKS_AT[skill]) and s.iron_in > 18.0 and s.iron > 200.0:
 		return D.Build.WORKS
@@ -369,6 +374,8 @@ func _train(sim: FeudSim, own: Array, foes: Array) -> void:
 	# Ahead, and still without a Castle: put food by for it instead of ever more levies.
 	if skill > 0 and sim.time > float(CASTLE_AT[skill]) + 60.0 and sim.sides[side].food < 1000.0 and not sim.has_done(side, D.Build.CASTLE) and _sum(own) > _sum(foes) * 1.1 + 200.0:
 		saving = true
+	if _behind:
+		saving = false
 	var castles := sim.side_buildings(side, D.Build.CASTLE).filter(func(b: FeudSim.Building) -> bool: return b.done())
 	for b: FeudSim.Building in sim.side_buildings(side, D.Build.WORKS):
 		b.rally = _rally(sim)
