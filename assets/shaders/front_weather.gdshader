@@ -20,11 +20,12 @@ void fragment() {
 	float sweep = smoothstep(0.0, 0.25, amount * 1.25 - abs(UV.x - 0.5) * 2.0 * 0.999 + 0.0);
 	if (kind == 1) {
 		float base = 1.02 - y; vec2 f = vec2(p.x * 0.022, p.y * 0.017 + t * 1.55); float n = fbm(f + vec2(fbm(f * 1.4 + 5.0), 0.0) * 0.9);
-		float hi = mix(0.80, 0.26, front) * (0.55 + 0.75 * vn(vec2(p.x * 0.011, t * 0.5)));
+		float hi = mix(0.80, 0.20, front) * (0.55 + 0.75 * vn(vec2(p.x * 0.011, t * 0.5)));
 		float k = smoothstep(0.0, 0.34, n * 1.25 - base / hi * 0.80 + 0.06) * smoothstep(-0.32, 0.05, 1.12 - y) * smoothstep(-0.25, 0.10, y + 0.18);
 		k *= smoothstep(6.0, -14.0, abs(p.x - px.x * 0.5) - px.x * 0.5 + pad + 4.0) * smoothstep(0.0, 0.05, 1.10 - y);
-		vec3 c = mix(vec3(0.70, 0.05, 0.01), vec3(1.7, 0.48, 0.06), smoothstep(0.10, 0.62, k)); c = mix(c, vec3(2.3, 1.25, 0.35), smoothstep(0.80, 1.05, k));
-		float a = k * mix(0.55, 0.60, front); o = vec4(c * a, a * 0.50);
+		vec3 c = mix(vec3(0.70, 0.05, 0.01), vec3(1.30, 0.28, 0.03), smoothstep(0.10, 0.62, k)); c = mix(c, vec3(1.75, 0.66, 0.10), smoothstep(0.86, 1.10, k)); c *= 0.22 + 1.45 * smoothstep(0.22, 0.80, fbm(f * vec2(2.4, 1.5) + vec2(9.0, t * 0.5)));
+		float a = k * mix(0.55, 0.24, front); // in front of the units only a thin lick: their names stay readable
+	 o = vec4(c * a, a * 0.50);
 		if (front < 0.5) { float s = ins * (0.55 + 0.3 * fbm(p * 0.03)); o += vec4(vec3(0.40, 0.07, 0.01) * s * (0.6 + 0.4 * y), s * 0.42) * (1.0 - o.a); }
 	} else if (kind == 2) {
 		if (front < 0.5) {

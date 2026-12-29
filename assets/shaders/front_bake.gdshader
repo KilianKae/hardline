@@ -7,6 +7,8 @@ render_mode blend_disabled, unshaded;
 uniform int kind = 0;
 uniform int pass_no = 0;
 uniform vec2 px = vec2(256.0);
+uniform sampler2D crest : repeat_disable, filter_linear; // icon sheet with the Stars' crest
+uniform vec4 crest_cell;                                 // its cell: x, y, w, h
 
 float h1(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 vec2 h2(vec2 p) { return vec2(h1(p), h1(p + 17.17)); }
@@ -68,11 +70,12 @@ float hgt(int k, vec2 p, out vec3 m) {
 	vec2 c = abs(fract(g) - 0.5); float e = 0.5 - max(c.x, c.y);
 	float chip = 0.035 * fbm(p * 22.0, 3);
 	float slab = smoothstep(0.012 + chip, 0.045 + chip, e);
-	float inlay = smoothstep(0.012, 0.0, abs(length(fract(g) - 0.5) - 0.27)) * step(0.62, h1(floor(g) + 1.7));
-	float star = 0.0; vec2 q = fract(g) - 0.5; float a = atan(q.y, q.x);
-	star = smoothstep(0.02, 0.0, length(q) - 0.10 - 0.09 * pow(abs(cos(a * 2.0)), 8.0)) * step(0.62, h1(floor(g) + 1.7));
+	float inlay = smoothstep(0.012, 0.0, abs(length(fract(g) - 0.5) - 0.205)) * step(0.80, h1(floor(g) + 1.7));
+	vec2 q = (fract(g) - 0.5) / 0.40 + 0.5; vec4 cr = vec4(0.0);
+	if (min(q.x, q.y) > 0.0 && max(q.x, q.y) < 1.0) cr = textureLod(crest, crest_cell.xy + q * crest_cell.zw, 0.0) * step(0.80, h1(floor(g) + 1.7));
+	float star = cr.a; float facet = cr.a * (cr.r - 0.75);
 	m = vec3(slab, max(inlay, star), h1(floor(g)));
-	return slab * (0.5 + 0.1 * h1(floor(g))) + 0.09 * fbm(p * 12.0, 5) - 0.05 * max(inlay, star);
+	return slab * (0.5 + 0.1 * h1(floor(g))) + 0.09 * fbm(p * 12.0, 5) - 0.05 * max(inlay, star) + 0.03 * facet;
 }
 
 vec4 ground(int k, vec2 uv) {

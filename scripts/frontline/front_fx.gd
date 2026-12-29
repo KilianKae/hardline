@@ -71,7 +71,8 @@ var flash := Color(1, 1, 1, 0)
 var split := 0.0
 var shake := 0.0
 var punch := 0.0
-var _texts: Array = []      # {pos, text, col, size, t, dur, icon}
+var _texts: Array = []      # {pos, rise, rect, text, col, size, t, dur, icon, seen}: rect is where it comes to rest
+var hushed: Array[Rect2] = []  # units that show an outcome: no words over them
 var _links: Array = []      # {from: Callable, to: Callable, col, t, dur, width}
 var _later: Array = []
 
@@ -135,6 +136,11 @@ func step(delta: float) -> void:
 			list[i].t = float(list[i].t) + delta
 			if float(list[i].t) >= float(list[i].dur):
 				list.remove_at(i)
+	for t: Dictionary in _texts:
+		var hush := false
+		for r in hushed:
+			hush = hush or r.intersects(t.rect)
+		t.seen = move_toward(float(t.seen), 0.0 if hush else 1.0, delta * 8.0)
 	flash.a = maxf(0.0, flash.a - delta * 1.6)
 	split = maxf(0.0, split - delta * 3.2)
 	shake = maxf(0.0, shake - delta * (12.0 + shake * 5.0))
@@ -283,22 +289,55 @@ func _draw_links() -> void:
 			add.draw_polyline(pts, Color(l.col, 0.20 * fade), float(l.width) * 0.6, true)
 			add.draw_polyline(pts, Color(l.col, 0.85 * fade), 2.6, true)
 
-## A number or word that jumps out of a unit. `icon` is a FrontArt.icon name.
-func say(pos: Vector2, text: String, col: Color, size := 30, icon := "", dur := 1.15) -> void:
-	for t: Dictionary in _texts:
-		if (t.pos as Vector2).distance_to(pos) < 26.0 and float(t.t) < 0.7:
-			pos.y -= 27.0
-	if icon == "weather":
-		icon = FrontArt.hex_icon(maxi(0, FrontCards.HEX_NAMES.find(text)))  # each weather has its own mark
-	_texts.append({"pos": pos, "text": text, "col": col, "size": size, "t": 0.0, "dur": dur, "icon": icon})
+## A number or word that jumps out of a unit. `icon` is a FrontArt.icon name. It comes to rest
+## `rise` above `pos`, but always below the top bar and clear of the words already there.
+func say(pos: Vector2, text: String, col: Color, size := 30, icon := "", dur := 1.15, rise := 34.0) -> void:
+	var w := FrontArt.title_font().get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	if icon != "":
+		w += _badge_r(size) * 2.0 + 6.0
+	var h := size * 0.92
+	var top := FrontView.TOP + 4.0
+	var want := Rect2(pos.x - w * 0.5, maxf(top, pos.y - rise - size * 0.74), w, h)
+	var r := want
+	var way := -1.0
+	for _i in range(8):
+		var other := Rect2()
+		for t: Dictionary in _texts:
+			if float(t.dur) - float(t.t) > 0.25 and (t.rect as Rect2).intersects(r):
+				other = t.rect
+				break
+		if other.size.x <= 0.0:
+			break
+		if way < 0.0:
+			r.position.y = other.position.y - h - 2.0
+			if r.position.y < top:
+				way = 1.0
+				r.position.y = want.position.y
+		else:
+			r.position.y = other.end.y + 2.0
+	if r != want:
+		rise = minf(rise, 10.0)  # no jumping through its neighbour
+	_texts.append({"pos": Vector2(pos.x, r.position.y + size * 0.74 + rise), "rise": rise, "rect": r, "text": text, "col": col, "size": size, "t": 0.0, "dur": dur, "icon": icon, "seen": 1.0})
+
+## A word that stays in its place, beside a score. A new one takes the place of the last.
+func note(pos: Vector2, text: String, col: Color, icon: String) -> void:
+	for i in range(_texts.size() - 1, -1, -1):
+		if float(_texts[i].rise) == 0.0 and (_texts[i].pos as Vector2).distance_to(pos) < 40.0:
+			_texts.remove_at(i)
+	say(pos, text, col, 18, icon, 1.7, 0.0)
+
+func _badge_r(size: int) -> float:
+	return maxf(11.0, size * 0.52)
 
 func _draw_numbers() -> void:
 	var f := FrontArt.title_font()
 	for t: Dictionary in _texts:
 		var u := float(t.t) / float(t.dur)
 		var pop := 1.0 + 0.95 * pow(maxf(0.0, 1.0 - u * 6.5), 2.0) - 0.10 * sin(clampf(u * 7.0, 0.0, 1.0) * PI)
-		var fade := clampf((1.0 - u) * 3.6, 0.0, 1.0)
-		var at: Vector2 = t.pos + Vector2(0, -34.0 * (1.0 - pow(1.0 - u, 2.4)))
+		var fade := clampf((1.0 - u) * 3.6, 0.0, 1.0) * float(t.seen)
+		if fade <= 0.0:
+			continue
+		var at: Vector2 = t.pos + Vector2(0, -float(t.rise) * (1.0 - pow(1.0 - u, 2.4)))
 		numbers.draw_set_transform(at, 0.0, Vector2.ONE * pop)
 		var size := int(t.size)
 		var w := f.get_string_size(str(t.text), HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
@@ -306,7 +345,7 @@ func _draw_numbers() -> void:
 		var x := -w * 0.5
 		if str(t.icon) != "":
 			# The symbol sits on a small medallion, and both together are centred.
-			var r := maxf(11.0, size * 0.52)
+			var r := _badge_r(size)
 			x += r + 3.0
 			var c := Vector2(x - r - 6.0, -size * 0.34)
 			numbers.draw_circle(c + Vector2(0, 2), r + 2.0, Color(0, 0, 0, 0.5 * fade), true, -1.0, true)
