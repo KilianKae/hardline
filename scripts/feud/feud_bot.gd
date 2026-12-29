@@ -339,6 +339,18 @@ func _army(sim: FeudSim, own: Array, foes: Array) -> void:
 	var mine := _sum(army)
 	var theirs := _sum(enemy)
 	var rally := _rally(sim)
+	# The war is won: everybody at their Lord, no more regrouping.
+	var prey := sim.lord(1 - side)
+	if prey != null and skill > 0 and sim.time > 480.0 and mine > theirs * 2.5 + 700.0:
+		state = ATTACK
+		target = prey.pos
+		_strike = _ids(army)
+		for c: FeudSim.Company in army:
+			if c.pos.distance_to(prey.pos) < 24.0:
+				if c.orders.is_empty() or int(c.orders[0].do) != Do.ATTACK:
+					sim.order_attack([c.id], prey.id)
+		_send(sim, army.filter(func(c: FeudSim.Company) -> bool: return c.pos.distance_to(prey.pos) >= 24.0), prey.pos)
+		return
 	# Someone at the door? Meet them together, or not at all (unless it is the Keep).
 	var intruder := Vector2.INF
 	var near := 34.0

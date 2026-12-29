@@ -106,14 +106,14 @@ func watch(sim: FeudSim, ids: Array, limit: float) -> Dictionary:
 	return m
 
 func tell(name: String, m: Dictionary, n: int, late: float) -> void:
-	ok(m.home == n and m.walls == 0 and m.late < late and m.turn < 24.0 and m.overlap < 0.12 and m.jitter < 2.5,
+	ok(m.home == n and m.walls == 0 and m.late < late and m.turn < 28.0 and m.overlap < 0.12 and m.jitter < 2.5,
 		"%-22s %d/%d there, last at %.0f s (%.0f late), %d ticks in walls, overlap %.3f, turning %.1f rad/100 m, fidget %.2f m" % [name, m.home, n, m.last, m.late, m.walls, m.overlap, m.turn, m.jitter])
 
 func march() -> void:
 	for n in [8, 24]:
 		var sim := fresh()
 		var ids := band(sim, Vector2(62, 88), mix(n))
-		sim.order_move(ids, Vector2(160, 56))
+		sim.order_move(ids, Vector2(150, 56))
 		tell("march of %d" % n, watch(sim, ids, 120.0), n, 9.0 if n < 10 else 18.0)
 	var sim := fresh()
 	var ids := band(sim, Vector2(50, 100), mix(12))

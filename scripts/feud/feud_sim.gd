@@ -56,8 +56,16 @@ class Company:
 	var work_at := Vector2.ZERO
 	var stuck := 0            # seconds without getting anywhere
 	var vel := Vector2.ZERO
-	var lean := 0.0           # the turn it last took round somebody
+	var lean := 0.0           # the turn it takes round somebody
+	var ease := 1.0           # and how much it slows down for them
 	var mark := Vector2.INF   # where it was at the last look at how it gets on
+	var speed := 0.0          # from its data, looked up once
+	var radius := 0.0
+	var reach := 0.0
+	var labour := 0.0
+	var horse := false
+	var pile := {}            # the spoils it carries home
+	var site := 0             # the building it chose to help with, 0: none
 	var rest := 0.0           # the Lord: seconds until his next great blow
 	var wind := 0.0           # seconds the sword has been up
 	var aside := 0.0          # seconds it still stands aside after being pushed
@@ -155,6 +163,11 @@ func add_company(side: int, type: int, pos: Vector2) -> Company:
 	c.hp_max = c.data().hp
 	c.hp = c.hp_max
 	c.men_max = c.data().men
+	c.speed = c.data().speed
+	c.radius = c.data().radius
+	c.reach = c.data().range
+	c.labour = c.data().labour
+	c.horse = c.data().horse
 	c.men = c.men_max
 	companies[c.id] = c
 	return c
@@ -206,7 +219,7 @@ func order_move(ids: Array, to: Vector2, fight := false, queue := false) -> void
 	var pace := INF
 	for c in list:
 		mid += _last_place(c, queue) / list.size()
-		pace = minf(pace, float(c.data().speed))
+		pace = minf(pace, c.speed)
 	var fwd := (to - mid).normalized()
 	if fwd == Vector2.ZERO:
 		fwd = Vector2.RIGHT
@@ -248,7 +261,7 @@ func order_line(ids: Array, line: PackedVector2Array, fight := false, queue := f
 	var pace := INF
 	for c in list:
 		mid += _last_place(c, queue) / list.size()
-		pace = minf(pace, float(c.data().speed))
+		pace = minf(pace, c.speed)
 	var plan := line_spots(line, list.size(), mid)
 	var spots := fit(plan[0], plan[2], mid)
 	var wide: int = plan[1]
@@ -531,7 +544,7 @@ func _think(c: Company, jobs: Array) -> void:
 	var scan := (ticks + c.id) % 4 == 0
 	match int(order.do):
 		Do.IDLE:
-			if float(c.data().labour) > 0.0 and c.foe == 0 and _idle_work(c, jobs, scan):
+			if c.labour > 0.0 and c.foe == 0 and _idle_work(c, jobs, scan):
 				return
 			if scan:
 				_look(c, c.post, 13.0)
@@ -560,11 +573,13 @@ func _think(c: Company, jobs: Array) -> void:
 			if b == null or not _needs_help(b, true):
 				_next_order(c)
 			elif _reach(c, b):
-				jobs.append(["help", b, float(c.data().labour), c])
+				jobs.append(["help", b, c.labour, c])
 		Do.BLOW:
 			_blow(c, order.pos)
 		Do.COLLECT:
-			var p := _spoils_near(order.pos, float(order.radius), c.pos)
+			if float(c.pile.get("iron", 0.0)) <= 0.01:
+				c.pile = _spoils_near(order.pos, float(order.radius), c.pos)
+			var p := c.pile
 			if p.is_empty():
 				_next_order(c)
 			else:
@@ -589,7 +604,7 @@ func _do_build(c: Company, order: Dictionary, jobs: Array) -> void:
 			if b.done():
 				_next_order(c)
 			elif _reach(c, b):
-				jobs.append(["help", b, float(c.data().labour), c])
+				jobs.append(["help", b, c.labour, c])
 			return
 	if why_not(c.side, type, at) != "":
 		_next_order(c)
@@ -610,20 +625,25 @@ func _needs_help(b: Building, yards: bool) -> bool:
 func _idle_work(c: Company, jobs: Array, scan: bool) -> bool:
 	if scan or c.burn.x >= 0:
 		c.burn = Vector2i(-1, -1)
-	var best: Building = null
-	var near := 16.0
-	for b: Building in buildings.values():
-		if b.side == c.side and _needs_help(b, false) and b.hurt <= 0.0:
-			var d := b.gap(c.post)
-			if d < near:
-				near = d
-				best = b
+	var best: Building = buildings.get(c.site)
+	if scan or best != null and not _needs_help(best, false):
+		best = null
+		var near := 16.0
+		for b: Building in buildings.values():
+			if b.side == c.side and _needs_help(b, false) and b.hurt <= 0.0:
+				var d := b.gap(c.post)
+				if d < near:
+					near = d
+					best = b
+		c.site = best.id if best != null else 0
 	if best != null:
 		if _reach(c, best):
-			jobs.append(["help", best, float(c.data().labour), c])
+			jobs.append(["help", best, c.labour, c])
 		return true
-	var p := _spoils_near(c.post, 16.0, c.pos)
-	if not p.is_empty():
+	if scan and float(c.pile.get("iron", 0.0)) <= 0.01:
+		c.pile = _spoils_near(c.post, 16.0, c.pos)
+	var p := c.pile
+	if float(p.get("iron", 0.0)) > 0.01 and (p.pos as Vector2).distance_to(c.post) < 18.0:
 		_collect(c, p)
 		return true
 	return false
@@ -654,9 +674,10 @@ func _collect(c: Company, p: Dictionary) -> void:
 		_go(c, p.pos, 0.0)
 		if c.stuck > 8:   # out of reach: leave it
 			spoils.erase(p)
+			p.iron = 0.0
 		return
 	var s := sides[c.side]
-	var take := minf(p.iron, float(c.data().labour) * D.COLLECT_PER_LABOUR * DT)
+	var take := minf(p.iron, c.labour * D.COLLECT_PER_LABOUR * DT)
 	p.iron = float(p.iron) - take
 	s.iron = minf(D.IRON_CAP, s.iron + take)
 	s.stats.spoils += take
@@ -664,6 +685,8 @@ func _collect(c: Company, p: Dictionary) -> void:
 	c.working = true
 	c.work_at = p.pos
 	if float(p.iron) <= 0.01:
+		p.iron = 0.0
+		c.pile = {}
 		spoils.erase(p)
 		events.append([Ev.COLLECT, p.pos, c.side])
 
@@ -675,7 +698,7 @@ func _go(c: Company, to: Vector2, pace_limit: float) -> bool:
 		c.path = PackedVector2Array()
 		c.vel = Vector2.ZERO
 		return true
-	var horse: bool = c.data().horse
+	var horse := c.horse
 	# A new path for a new goal, or when something was built, or when pushed off the old one. A goal
 	# that only drifts (a foe on the move) is followed: straight when near, else every so often.
 	var drift := c.goal.distance_to(to)
@@ -708,7 +731,7 @@ func _go(c: Company, to: Vector2, pace_limit: float) -> bool:
 	var at := c.path[0]
 	var last := c.path.size() == 1
 	var left := c.pos.distance_to(at)
-	var speed: float = c.data().speed
+	var speed := c.speed
 	if pace_limit > 0.0:
 		speed = minf(speed, pace_limit)
 	speed *= map.pace(FeudMap.tile(c.pos), horse)
@@ -736,8 +759,10 @@ func _go(c: Company, to: Vector2, pace_limit: float) -> bool:
 		c.path = PackedVector2Array()
 		c.vel = Vector2.ZERO
 		return at.distance_to(to) < 6.0
-	var want := _steer(c, (at - c.pos) / maxf(left, 0.001), speed)
-	c.vel = c.vel.move_toward(want, float(c.data().speed) * 3.5 * DT)
+	if (ticks + c.id) % 2 == 0 or c.vel == Vector2.ZERO:   # the turn round others holds for two steps
+		_steer(c, (at - c.pos) / maxf(left, 0.001), speed)
+	var want := ((at - c.pos) / maxf(left, 0.001)).rotated(c.lean) * speed * c.ease
+	c.vel = c.vel.move_toward(want, c.speed * 3.5 * DT)
 	var from := c.pos
 	var step := c.vel * DT
 	for by: Vector2 in [step, Vector2(step.x, 0), Vector2(0, step.y)]:   # along a wall, not into it
@@ -754,13 +779,15 @@ func _go(c: Company, to: Vector2, pace_limit: float) -> bool:
 const TURNS := [0.0, 0.35, -0.35, 0.75, -0.75, 1.2, -1.2, 1.7, -1.7]
 const AHEAD := 1.5    # seconds a company looks ahead for others
 
-## The velocity that gets on towards `dir` without running into anybody.
-func _steer(c: Company, dir: Vector2, speed: float) -> Vector2:
+## Sets the turn (and slowing down) that gets on towards `dir` without running into anybody.
+func _steer(c: Company, dir: Vector2, speed: float) -> void:
+	c.ease = 1.0
 	if c.stuck > 3:
-		return dir * speed
-	var near: Array[Company] = []
+		c.lean = 0.0
+		return
+	var others: Array[Company] = []
 	var cell := Vector2i(c.pos / CELL)
-	var r: float = c.data().radius
+	var r := c.radius
 	var reach := r + 2.6 + speed * AHEAD
 	for y in range(cell.y - 1, cell.y + 2):
 		for x in range(cell.x - 1, cell.x + 2):
@@ -769,11 +796,10 @@ func _steer(c: Company, dir: Vector2, speed: float) -> Vector2:
 				continue
 			for o: Company in list:
 				if o != c and o.id != c.foe and o.pos.distance_squared_to(c.pos) < reach * reach and (o.pos - c.pos).dot(dir) > -r:
-					near.append(o)
-	if near.is_empty():
+					others.append(o)
+	if others.is_empty():
 		c.lean = 0.0
-		return dir * speed
-	var best := dir * speed
+		return
 	var score := -INF
 	var turned := 0.0
 	for turn: float in TURNS:
@@ -781,10 +807,10 @@ func _steer(c: Company, dir: Vector2, speed: float) -> Vector2:
 		if turn != 0.0 and map.solid_at((c.pos + d * 2.6).clamp(Vector2.ONE, FeudMap.SIZE - Vector2.ONE)):
 			continue
 		var s := cos(turn) - (0.0 if turn == 0.0 or c.lean * turn > 0.0 else 0.12)
-		for o in near:
+		for o in others:
 			var gap := o.pos - c.pos
 			var v := d * speed - (o.vel if o.moving else Vector2.ZERO)
-			var need := (r + float(o.data().radius)) * 0.92
+			var need := (r + o.radius) * 0.92
 			var vv := v.length_squared()
 			var t := clampf(gap.dot(v) / vv, 0.0, AHEAD) if vv > 0.01 else 0.0
 			var miss := (gap - v * t).length()
@@ -798,13 +824,26 @@ func _steer(c: Company, dir: Vector2, speed: float) -> Vector2:
 			s -= hit * 2.0
 		if s > score:
 			score = s
-			best = d * speed
 			turned = turn
 		if turn == 0.0 and s > 0.98:
 			break
 	c.lean = turned
 	# Nowhere good to go: wait a moment rather than shove.
-	return best if score > -0.2 else best * 0.35
+	c.ease = 1.0 if score > -0.2 else 0.35
+
+## The companies within `r` metres of `at` (as they stood when the step began).
+func near(at: Vector2, r: float) -> Array[Company]:
+	var out: Array[Company] = []
+	var lo := Vector2i((at - Vector2(r, r)) / CELL)
+	var hi := Vector2i((at + Vector2(r, r)) / CELL)
+	for y in range(lo.y, hi.y + 1):
+		for x in range(lo.x, hi.x + 1):
+			var list: Variant = _cells.get(Vector2i(x, y))
+			if list != null:
+				for c: Company in list:
+					if c.pos.distance_squared_to(at) <= r * r:
+						out.append(c)
+	return out
 
 func _sort_cells() -> void:
 	_cells.clear()
@@ -838,7 +877,7 @@ func _part(a: Company, b: Company) -> void:
 	var gap := a.pos - b.pos
 	if gap.x > 5.4 or gap.x < -5.4 or gap.y > 5.4 or gap.y < -5.4:
 		return
-	var need := (float(a.data().radius) + float(b.data().radius)) * (0.92 if a.side == b.side else 0.8)
+	var need := (a.radius + b.radius) * (0.92 if a.side == b.side else 0.8)
 	var d := gap.length()
 	if d >= need:
 		return
@@ -846,8 +885,14 @@ func _part(a: Company, b: Company) -> void:
 	var push := minf((need - d) * 0.5, 0.32)
 	var wa := _gives(a, b)
 	var wb := _gives(b, a)
-	_shove(a, off * push * wa)
-	_shove(b, -off * push * wb)
+	_shove(a, _aside(off, b) * push * wa if wa > 1.5 else off * push * wa)
+	_shove(b, _aside(-off, a) * push * wb if wb > 1.5 else -off * push * wb)
+
+## Out of a walker's way, not along in front of him.
+func _aside(off: Vector2, walker: Company) -> Vector2:
+	var way := walker.vel.normalized()
+	var side := way.orthogonal() * (1.0 if off.dot(way.orthogonal()) >= 0.0 else -1.0)
+	return (off + side * 1.6).normalized()
 
 ## How far `c` lets `by` push it: hardly when it fights or works, gladly when it only stands there.
 func _gives(c: Company, by: Company) -> float:
@@ -879,22 +924,19 @@ func _alive(id: int) -> bool:
 func _gap_to(c: Company, id: int) -> float:
 	if companies.has(id):
 		var o: Company = companies[id]
-		return maxf(0.0, c.pos.distance_to(o.pos) - float(c.data().radius) - float(o.data().radius))
-	return maxf(0.0, (buildings[id] as Building).gap(c.pos) - float(c.data().radius))
+		return maxf(0.0, c.pos.distance_to(o.pos) - c.radius - o.radius)
+	return maxf(0.0, (buildings[id] as Building).gap(c.pos) - c.radius)
 
 ## Finds the best enemy in reach of `from`: men before walls, and the ones it is good against.
 func _look(c: Company, from: Vector2, sight: float) -> void:
 	if c.type == D.Unit.MASONS:
 		c.foe = 0
 		return
-	var reach := maxf(sight, float(c.data().range) + 3.0)
+	var reach := maxf(sight, c.reach + 3.0)
 	var best := 0
 	var score := INF
-	for o: Company in companies.values():
+	for o: Company in near(from, reach + 2.0):
 		if o.side == c.side:
-			continue
-		var d := o.pos.distance_to(from)
-		if d > reach + 2.0:
 			continue
 		var s := o.pos.distance_to(c.pos) - D.versus(c.type, o.type) * 5.0
 		if o.id == c.foe:
@@ -1006,7 +1048,7 @@ func _blow(c: Company, at: Vector2) -> void:
 	c.fighting = 1.5
 	events.append([Ev.BLOW, at, c.side])
 	for o: Company in companies.values():
-		var d := o.pos.distance_to(at) - float(o.data().radius) * 0.5
+		var d := o.pos.distance_to(at) - o.radius * 0.5
 		if o.side != c.side and d < D.BLOW_RADIUS:
 			_hurt(o, D.BLOW_HIT * (D.BLOW_LORD if o.type == D.Unit.LORD else 1.0) * lerpf(1.0, 0.6, clampf(d / D.BLOW_RADIUS, 0.0, 1.0)), c.side)
 	for b: Building in buildings.values():
@@ -1051,7 +1093,7 @@ func _hurt(c: Company, dmg: float, by: int) -> void:
 	while c.men > men:
 		c.men -= 1
 		var iron := float(c.data().iron) / c.men_max
-		var at := c.pos + Vector2.from_angle(rng.randf() * TAU) * rng.randf() * float(c.data().radius)
+		var at := c.pos + Vector2.from_angle(rng.randf() * TAU) * rng.randf() * c.radius
 		sides[c.side].stats.lost += iron
 		sides[by].stats.killed += iron
 		events.append([Ev.FALL, at, c.side, c.type, c.dir])
@@ -1117,12 +1159,12 @@ func _run_building(b: Building, jobs: Array) -> void:
 			_plough(b)
 	if float(b.data().dps) > 0.0 and b.cool <= 0.0 and (ticks + b.id) % 3 == 0:
 		var best := 0
-		var near: float = b.data().range
-		for c: Company in companies.values():
+		var gap: float = b.data().range
+		for c: Company in near(b.pos, gap + 6.0):
 			if c.side != b.side:
 				var d := b.gap(c.pos)
-				if d < near:
-					near = d
+				if d < gap:
+					gap = d
 					best = c.id
 		if best != 0:
 			b.cool = D.VOLLEY

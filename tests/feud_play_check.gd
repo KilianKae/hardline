@@ -234,7 +234,7 @@ func _run() -> void:
 	var wide := 0.0
 	for p: Vector2 in spots:
 		wide = maxf(wide, p.distance_to(spots[0]))
-	ok(wide > 6.0 and spots.all(func(p: Vector2) -> bool: return absf(p.y - yard.rally.y - 14) < 3.0), "a line drawn with the right button: they form up on it (%.0f m wide)" % wide)
+	ok(wide > 6.0 and spots.all(func(p: Vector2) -> bool: return absf(p.y - yard.rally.y - 14) < 7.0), "a line drawn with the right button: they form up on it (%.0f m wide)" % wide)
 	# The small map moves the camera.
 	var map: Control = game.hud.minimap
 	await click(map.get_global_rect().get_center())

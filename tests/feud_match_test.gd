@@ -86,18 +86,27 @@ static func play(seed_value: int, skills: Array, log_on := false, brief := false
 	print("    %d ticks in %d ms, slowest %d us" % [sim.ticks, Time.get_ticks_msec() - t0, slowest])
 	return sim
 
+## The mean of five fights from slightly different places: one alone may go either way.
+static func duel(a: Dictionary, b: Dictionary) -> float:
+	var sum := 0.0
+	for i in 5:
+		sum += _duel(a, b, i + 1) / 5.0
+	return sum
+
 ## Fights `a` against `b` (type -> count) on open ground; returns the share of worth left, + for a.
-static func duel(a: Dictionary, b: Dictionary, seed_value := 1) -> float:
+static func _duel(a: Dictionary, b: Dictionary, seed_value: int) -> float:
 	var sim := FeudSim.new()
 	sim.start(seed_value)
 	var total := [0.0, 0.0]
 	var mid := Vector2(82, 98)
+	var luck := RandomNumberGenerator.new()
+	luck.seed = seed_value
 	for s in 2:
 		var ids := []
 		var army: Dictionary = [a, b][s]
 		for type: int in army:
 			for i in int(army[type]):
-				var c := sim.add_company(s, type, mid + Vector2(-20 if s == 0 else 20, (ids.size() % 6 - 2.5) * 5.0) + Vector2((ids.size() / 6) * (-5 if s == 0 else 5), 0))
+				var c := sim.add_company(s, type, mid + Vector2(-20 if s == 0 else 20, (ids.size() % 6 - 2.5) * 5.0) + Vector2((ids.size() / 6) * (-5 if s == 0 else 5), 0) + Vector2(luck.randf_range(-1.5, 1.5), luck.randf_range(-1.5, 1.5)))
 				ids.append(c.id)
 				total[s] += FeudBot.worth(c)
 		sim.order_move(ids, mid + Vector2(20 if s == 0 else -20, 0), true)
