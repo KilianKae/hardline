@@ -1,6 +1,7 @@
 extends Node
 ## See frontline_showcase.gd. A step is [seat, card id, row, target unit's card id or -1].
 
+const Look = preload("res://tests/frontline_look_driver.gd")
 const C = preload("res://scripts/frontline/front_cards.gd")
 const SHOWS := {
 	"fire": [0, 1, [[1, C.C_JAMMER, 1, -1], [0, C.C_BREACHER, 0, -1], [1, C.C_HOLO_DECOY, 0, -1], [0, C.C_FLAK_TURRET, 1, -1],
@@ -27,11 +28,11 @@ var _shots := ""
 
 func _process(_delta: float) -> void:
 	_frames += 1
+	Look.draw_anyway()
 	if _frames > MAX_FRAMES:
 		printerr("[showcase] ran out of frames")
 		get_tree().quit(1)
 	elif _shots != "" and _frames % 5 == 0:
-		await RenderingServer.frame_post_draw
 		var img := get_viewport().get_texture().get_image()
 		if get_viewport().use_hdr_2d:
 			img.linear_to_srgb()

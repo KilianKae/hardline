@@ -143,6 +143,20 @@ static func keyword_icon(kw: String) -> String:
 static func row_icon(ci: CanvasItem, c: Vector2, r: float, row: int, col: Color) -> void:
 	icon(ci, ["blades", "bow", "any"][clampi(row, 0, 2)], c, r, col)
 
+## The mark of a kind of weather (FrontCards.Hex); "weather" stands for any.
+static func hex_icon(hex: int) -> String:
+	return ["weather", "flame", "weather", "seed", "tower"][clampi(hex, 0, 4)]
+
+## A faction's crest: sun, tide, leaf, star.
+static func emblem(ci: CanvasItem, faction: int, c: Vector2, r: float, col: Color) -> void:
+	_draw_suit_pip(ci, faction, c, r, col)
+
+## A symbol on a small dark metal disc with a rim: rows, card types, marks on units.
+static func badge(ci: CanvasItem, what: String, c: Vector2, r: float, rim := GOLD_DARK, col := PAPER, fill := Color(0.05, 0.03, 0.02, 0.9)) -> void:
+	ci.draw_circle(c, r, fill, true, -1.0, true)
+	ci.draw_circle(c, r, rim, false, maxf(1.0, r * 0.14), true)
+	icon(ci, what, c, r * 0.61, col)
+
 ## Small line-and-fill symbols, so a mechanic always has the same mark.
 static func icon(ci: CanvasItem, what: String, c: Vector2, r: float, col: Color) -> void:
 	var w := maxf(1.2, r * 0.24)
