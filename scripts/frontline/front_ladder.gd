@@ -26,7 +26,7 @@ func _draw() -> void:
 		var f := int(d.faction)
 		var fc := FrontCards.faction_color(f)
 		var r := Rect2(0, i * (ROW + 6.0), size.x, ROW)
-		var dim := 1.0 if next or run == null else (0.55 if beaten else 0.78)
+		var dim := 1.0 if next or run == null else (0.62 if beaten else 0.88)
 		var ground := fc.lerp(FrontPlate.DARK, 0.30 if next else (0.86 if beaten else 0.62)).darkened(0.30)
 		if next:
 			FrontPlate.glow(self, r, Color(1.0, 0.80, 0.36, 0.6 + 0.2 * sin(_t * 3.0)))

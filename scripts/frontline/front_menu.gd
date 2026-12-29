@@ -51,7 +51,16 @@ class DeckShowcase extends Control:
 		var cy := s.y * 0.52
 		for i in range(cards.size()):
 			var bob := sin(_t * 1.8 + float(i) * 0.9) * 3.0
-			FrontArt.draw_card(self, int(cards[i]), Vector2(sx + float(i) * (cw + gap), cy + bob), sc, i == 3, true, i == 3)
+			var at := Vector2(sx + float(i) * (cw + gap), cy + bob)
+			if i == 3:
+				gild(self, at, sc, 0.8 + 0.2 * sin(_t * 1.8))
+			FrontArt.draw_card(self, int(cards[i]), at, sc)
+
+	## Golden light around the card that matters most.
+	static func gild(on: CanvasItem, at: Vector2, sc: float, a := 1.0) -> void:
+		var box := Vector2(FrontArt.CARD_W, FrontArt.CARD_H) * sc
+		on.draw_texture_rect(FrontArt.fx("glow"), Rect2(at - box * 0.5, box).grow(46.0), false, Color(1.0, 0.72, 0.25, 0.42 * a))
+		FrontPlate.glow(on, Rect2(at - box * 0.5, box), Color(1.0, 0.78, 0.32, a))
 
 class HowToCanvas extends Control:
 	func _process(_delta: float) -> void:
@@ -64,7 +73,8 @@ class HowToCanvas extends Control:
 		# Top card anatomy box
 		FrontPlate.plate(self, Rect2(0, 0, s.x, 224), FrontPlate.DARK, FrontPlate.Rim.STUDS)
 		var c1 := Vector2(100, 112)
-		FrontArt.draw_card(self, FrontCards.C_SHOTGUNNER, c1, 0.95, true, true, true)
+		DeckShowcase.gild(self, c1, 0.95)
+		FrontArt.draw_card(self, FrontCards.C_SHOTGUNNER, c1, 0.95)
 		# Callouts beside card 1
 		var cx := 192.0
 		var cw := s.x - cx - 22.0
@@ -108,18 +118,110 @@ class HowToCanvas extends Control:
 			FrontArt.text(self, font, at + Vector2(28, -3), steps[i][0], HORIZONTAL_ALIGNMENT_LEFT, s.x - 90, 15, FrontArt.GOLD_BRIGHT, 3)
 			draw_string(reg, at + Vector2(28, 15), steps[i][1], HORIZONTAL_ALIGNMENT_LEFT, s.x - 90, 14, FrontArt.PAPER_WARM)
 
-## A plate button with a small medallion on its left.
+## A plate button with a small medallion on its left. The button of the open page stays lit.
 class IconButton extends Button:
 	var mark := ""
 	var mark_r := 13.0
+	var open := false
+	func light(on: bool) -> void:
+		if on == open:
+			return
+		open = on
+		FrontPlate.button_styles(self, Color("#7d4a20") if on else FrontPlate.LEATHER, FrontPlate.LEATHER_HOT, FrontPlate.LEATHER_DEEP,
+			FrontPlate.Rim.GOLD if on else FrontPlate.Rim.IRON, FrontPlate.Rim.GOLD, 46.0)
+		if on:
+			add_theme_color_override("font_color", FrontArt.GOLD_BRIGHT)
+		else:
+			remove_theme_color_override("font_color")
+		queue_redraw()
 	func _draw() -> void:
 		if mark == "":
 			return
-		var lit := is_hovered() or has_focus()
+		var lit := (is_hovered() or has_focus() or open) and not disabled
 		var c := Vector2(mark_r + 12.0, size.y * 0.5 + (1.0 if button_pressed else 0.0))
-		FrontArt.badge(self, mark, c, mark_r, FrontArt.GOLD if lit else FrontPlate.BRONZE.darkened(0.1), FrontArt.GOLD_BRIGHT if lit else FrontArt.PAPER_WARM)
+		var rim := FrontArt.GOLD if lit else FrontPlate.BRONZE.darkened(0.5 if disabled else 0.1)
+		if open:
+			FrontArt.badge(self, mark, c, mark_r, rim, Color("#fff6d8"), Color("#c07a1c"))
+		else:
+			FrontArt.badge(self, mark, c, mark_r, rim, FrontArt.GOLD_BRIGHT if lit else FrontArt.PAPER_WARM.darkened(0.45 if disabled else 0.0))
 
-## One faction's deck: its crest, its enamel, and its emblem large and faint behind.
+## A table found on the LAN: its host, its seats and who sits there, its address.
+class TableButton extends IconButton:
+	var seats := 2
+	var players := 1
+	var kind := ""
+	var address := ""
+	func _draw() -> void:
+		super()
+		var mid := size.y * 0.5
+		var x := size.x * 0.44
+		for i in range(seats):
+			FrontPlate.medal(self, Vector2(x + i * 19.0, mid), 7.5, Color("#e0a52c") if i < players else Color("#1c1210"), Color.WHITE if i < players else Color(0.55, 0.5, 0.45))
+		var w := size.x * 0.32
+		FrontArt.text(self, FrontArt.title_font(), Vector2(size.x - w - 18.0, mid - 3), kind, HORIZONTAL_ALIGNMENT_RIGHT, w, 15, FrontArt.GOLD_BRIGHT, 4)
+		draw_string(FrontArt.body_font(), Vector2(size.x - w - 18.0, mid + 15), address, HORIZONTAL_ALIGNMENT_RIGHT, w, 13, FrontArt.PAPER_WARM)
+
+## The picker of the custom game page, in gold; with the crest of the deck it shows.
+class GoldStepper extends Stepper:
+	var crests := false
+	func _draw() -> void:
+		var lit := has_focus() or is_hovered()
+		var mid := size.y * 0.5
+		for side: float in [-1.0, 1.0]:
+			var x := 18.0 if side < 0.0 else size.x - 18.0
+			var tip := PackedVector2Array([Vector2(x - side * 4.0, mid - 7), Vector2(x + side * 4.0, mid), Vector2(x - side * 4.0, mid + 7)])
+			draw_polyline(tip, Color(0.04, 0.02, 0.02, 0.8), 6.0, true)
+			draw_polyline(tip, FrontArt.GOLD_BRIGHT if lit else FrontArt.GOLD.darkened(0.15), 2.8, true)
+		if crests:
+			var w := get_theme_font("font").get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, get_theme_font_size("font_size")).x
+			FrontPlate.crest(self, index, Vector2(size.x * 0.5 - w * 0.5 - 24.0, mid), 15.0)
+
+## The table a custom game opens: my crest, and every rival across from their opponent.
+class TablePreview extends Control:
+	func _process(_delta: float) -> void:
+		if is_visible_in_tree():
+			queue_redraw()
+	func _draw() -> void:
+		var pairs := FrontConfig.seats / 2
+		FrontPlate.plate(self, Rect2(Vector2.ZERO, size), FrontPlate.LEATHER.darkened(0.25), FrontPlate.Rim.STUDS)
+		var c := size * 0.5
+		draw_texture_rect(FrontArt.fx("glow"), Rect2(c - Vector2(c.x, c.x), Vector2.ONE * size.x), false, Color(FrontCards.faction_light(FrontConfig.deck), 0.16))
+		var pitch := minf(80.0, (size.x - 36.0) / pairs)
+		var r := minf(33.0, pitch * 0.42)
+		var dy := size.y * 0.27
+		for i in range(pairs):
+			var x := c.x + (i - (pairs - 1) * 0.5) * pitch
+			draw_line(Vector2(x, c.y - dy + r), Vector2(x, c.y + dy - r), Color(0.04, 0.02, 0.01, 0.55), 5.0, true)
+			draw_line(Vector2(x, c.y - dy + r), Vector2(x, c.y + dy - r), FrontArt.GOLD_DARK, 1.5, true)
+			FrontArt.icon(self, "blades", Vector2(x, c.y), r * 0.62, FrontArt.GOLD_BRIGHT if i == 0 else FrontArt.PAPER_WARM)
+			_unknown(Vector2(x, c.y - dy), r)
+			if i > 0:
+				_unknown(Vector2(x, c.y + dy), r)
+				continue
+			var me := Vector2(x, c.y + dy)
+			draw_texture_rect(FrontArt.fx("glow"), Rect2(me - Vector2.ONE * r * 2.2, Vector2.ONE * r * 4.4), false, Color(1.0, 0.78, 0.32, 0.6))
+			FrontPlate.crest(self, FrontConfig.deck, me, r * 1.12)
+	func _unknown(at: Vector2, r: float) -> void:
+		FrontPlate.medal(self, at, r, Color("#43302a"), Color(0.72, 0.66, 0.6))
+		FrontArt.text(self, FrontArt.title_font(), at + Vector2(-r, r * 0.36), "?", HORIZONTAL_ALIGNMENT_CENTER, r * 2.0, int(r), FrontArt.PAPER_WARM, 4)
+
+## No table found yet: a call going out into the dark.
+class QuietList extends Control:
+	var _t := 0.0
+	func _process(delta: float) -> void:
+		if is_visible_in_tree():
+			_t += delta
+			queue_redraw()
+	func _draw() -> void:
+		FrontPlate.plate(self, Rect2(Vector2.ZERO, size), FrontPlate.DARK, FrontPlate.Rim.IRON, FrontPlate.BRONZE.darkened(0.3))
+		var c := Vector2(size.x * 0.5, size.y * 0.42)
+		for i in range(3):
+			var u := fposmod(_t * 0.28 + i / 3.0, 1.0)
+			draw_arc(c, 30.0 + u * 44.0, 0.0, TAU, 64, Color(FrontArt.GOLD, 0.5 * (1.0 - u) * minf(1.0, u * 6.0)), 1.8, true)
+		FrontArt.badge(self, "echo", c, 28.0, FrontPlate.BRONZE, FrontArt.PAPER_WARM)
+		FrontArt.text(self, FrontArt.title_font(), Vector2(0, size.y - 30.0), "No Frontline tables found on LAN yet.", HORIZONTAL_ALIGNMENT_CENTER, size.x, 16, FrontArt.PAPER_WARM, 4)
+
+## One faction's deck: its crest, its enamel, and its emblem pressed into the leather.
 class DeckButton extends Button:
 	var faction := 0
 	var _mark := Control.new()
@@ -138,8 +240,8 @@ class DeckButton extends Button:
 		FrontPlate.button_styles(self, _enamel(col, 0.82 if on else 0.36), _enamel(col, 0.92 if on else 0.60), _enamel(col, 0.30),
 			FrontPlate.Rim.STUDS if on else FrontPlate.Rim.IRON, FrontPlate.Rim.STUDS if on else FrontPlate.Rim.GOLD, 78.0)
 		if on:
-			(get_theme_stylebox("normal") as FrontPlate).halo = Color(1.0, 0.80, 0.36, 0.55)
-			(get_theme_stylebox("hover") as FrontPlate).halo = Color(1.0, 0.80, 0.36, 0.55)
+			(get_theme_stylebox("normal") as FrontPlate).halo = Color(1.0, 0.80, 0.36, 0.95)
+			(get_theme_stylebox("hover") as FrontPlate).halo = Color(1.0, 0.80, 0.36, 0.95)
 		queue_redraw()
 	static func _enamel(c: Color, k: float) -> Color:
 		return Color(c.r * k, c.g * k, c.b * k)
@@ -150,7 +252,13 @@ class DeckButton extends Button:
 		var lit := 1.0 if on else (0.85 if is_hovered() or has_focus() else 0.55)
 		var s := _mark.size
 		var mid := s.y * 0.5
-		FrontArt.emblem(_mark, faction, Vector2(s.x - 46.0, mid + 4.0), 50.0, Color(FrontCards.faction_light(faction), 0.24 if on else 0.12))
+		var seal := Vector2(s.x - 30.0, mid - 12.0)  # clear of the long line below
+		if on:
+			_mark.draw_texture_rect(FrontArt.fx("glow"), Rect2(seal - Vector2.ONE * 44, Vector2.ONE * 88), false, Color(1.0, 0.78, 0.32, 0.45))
+			FrontArt.emblem(_mark, faction, seal, 18.0, Color(1.0, 0.80, 0.36, 0.9))
+		else:
+			FrontArt.emblem(_mark, faction, seal + Vector2.ONE, 18.0, Color(FrontCards.faction_light(faction), 0.16))
+			FrontArt.emblem(_mark, faction, seal, 18.0, Color(0.02, 0.01, 0.01, 0.55))
 		FrontPlate.crest(_mark, faction, Vector2(41, mid), 28.0, lit)
 		var f := FrontArt.title_font()
 		var w := s.x - 80.0 - 10.0
@@ -175,6 +283,10 @@ var _cancel: Button
 var _deck_btns: Array[DeckButton] = []
 var _showcase: DeckShowcase
 var _lan_list: VBoxContainer
+var _lan_quiet: QuietList
+var _connect: Button
+var _deck_step: GoldStepper
+var _nav := {}
 var _address_edit: LineEdit
 var _port_edit: LineEdit
 var _run_go: Button
@@ -413,14 +525,26 @@ func _refresh_deck_buttons() -> void:
 		_showcase.faction = FrontConfig.deck
 		_showcase.queue_redraw()
 
-func _stepper_row(label: String, opts: Array, current: int, cb: Callable) -> HBoxContainer:
+## The mark and the name of a setting; its control goes to the right.
+func _setting(mark: String, label: String) -> HBoxContainer:
 	var r := HBoxContainer.new()
 	r.add_theme_constant_override("separation", 12)
+	r.add_child(_medallion(mark, 15.0))
 	var l := UiTheme.label(label, 17, FrontArt.PAPER)
-	l.custom_minimum_size.x = 140
+	l.custom_minimum_size.x = 104
 	r.add_child(l)
-	var st := Stepper.new()
-	st.setup(opts, current, 260.0)
+	return r
+
+func _medallion(mark: String, r: float) -> Control:
+	var m := Control.new()
+	m.custom_minimum_size.x = r * 2.0
+	m.draw.connect(func() -> void: FrontArt.badge(m, mark, m.size * 0.5, r, FrontArt.GOLD, FrontArt.GOLD_BRIGHT))
+	return m
+
+func _stepper_row(mark: String, label: String, opts: Array, current: int, cb: Callable) -> HBoxContainer:
+	var r := _setting(mark, label)
+	var st := GoldStepper.new()
+	st.setup(opts, current, 240.0)
 	st.changed.connect(cb)
 	r.add_child(st)
 	return r
@@ -428,6 +552,7 @@ func _stepper_row(label: String, opts: Array, current: int, cb: Callable) -> HBo
 func _build_conquest() -> Control:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 10)
+	box.add_child(_heading("CONQUEST"))
 	var ladder := FrontLadder.new()
 	ladder.custom_minimum_size.y = FrontRun.RIVALS.size() * (FrontLadder.ROW + 6.0) + 28.0
 	box.add_child(ladder)
@@ -445,7 +570,7 @@ func _build_conquest() -> Control:
 func _sync_run() -> void:
 	var run := FrontConfig.run
 	_run_drop.visible = run != null
-	_run_drop.text = "GIVE UP RUN"
+	_ask_drop(false)
 	_run_go.text = "CONTINUE: DUEL %d" % (run.at + 1) if run != null else "START WITH THE %s DECK" % FrontCards.faction_name(FrontConfig.deck)
 
 func _play_conquest() -> void:
@@ -464,12 +589,19 @@ func _play_conquest() -> void:
 ## The first click asks, the second gives up.
 func _drop_run() -> void:
 	if _run_drop.text == "GIVE UP RUN":
-		_run_drop.text = "REALLY GIVE UP?"
+		_ask_drop(true)
 		return
 	FrontConfig.run = null
 	FrontConfig.save()
 	_sync_run()
 	_run_go.grab_focus()
+
+## Turns red while it waits for the second click.
+func _ask_drop(sure: bool) -> void:
+	_run_drop.text = "REALLY GIVE UP?" if sure else "GIVE UP RUN"
+	var tint := Color("#7a2416") if sure else FrontPlate.LEATHER
+	FrontPlate.button_styles(_run_drop, tint, Color("#a03320") if sure else FrontPlate.LEATHER_HOT, FrontPlate.LEATHER_DEEP,
+		FrontPlate.Rim.GOLD if sure else FrontPlate.Rim.IRON, FrontPlate.Rim.GOLD, 16.0)
 
 func _build_warband() -> Control:
 	var box := VBoxContainer.new()
@@ -477,12 +609,12 @@ func _build_warband() -> Control:
 	box.add_child(_heading("CO-OP CONQUEST"))
 	box.add_child(UiTheme.label("One to four heroes share one side of the table against the six Warlords.", 16, FrontArt.PAPER, 4))
 	for e: Array in [
-		["shield", "ONE BOARD", "Every hero has their own deck and hand, but all your units stand and count together."],
-		["blades", "PLAY TOGETHER", "You all play in the same turn, in any order. Then the Warlord answers."],
+		["merge", "ONE BOARD", "Every hero has their own deck and hand, but all your units stand and count together."],
+		["cards", "PLAY TOGETHER", "You all play in the same turn, in any order. Then the Warlord answers."],
 		["bomb", "BREAK THEIR POWER", "Each Warlord gathers a power. Deal enough damage together to break it in time."],
 		["drum", "CALL THE WARCRY", "Helping each other fills it. Any hero can spend it, and each faction's is different."],
-		["scales", "CHOOSE THE ROAD", "After a win, take your own reward, then vote on the way ahead."],
-		["crown", "EVERY HERO COUNTS", "The Warlords grow stronger with every hero. Bots can fill empty seats."],
+		["any", "CHOOSE THE ROAD", "After a win, take your own reward, then vote on the way ahead."],
+		["up", "EVERY HERO COUNTS", "The Warlords grow stronger with every hero. Bots can fill empty seats."],
 	]:
 		var row := PanelContainer.new()
 		row.custom_minimum_size.y = 44
@@ -490,10 +622,7 @@ func _build_warband() -> Control:
 		var v := HBoxContainer.new()
 		v.add_theme_constant_override("separation", 12)
 		row.add_child(v)
-		var m := Control.new()
-		m.custom_minimum_size.x = 30
-		m.draw.connect(func() -> void: FrontArt.badge(m, e[0], m.size * 0.5, 15.0, FrontArt.GOLD, FrontArt.GOLD_BRIGHT))
-		v.add_child(m)
+		v.add_child(_medallion(e[0], 15.0))
 		var t := UiTheme.label(e[1], 14, FrontArt.GOLD_BRIGHT)
 		t.custom_minimum_size.x = 160
 		v.add_child(t)
@@ -506,6 +635,7 @@ func _build_warband() -> Control:
 		v.add_child(l)
 		box.add_child(row)
 	_war_note = UiTheme.label("", 14, FrontArt.PAPER, 4)
+	_war_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(_war_note)
 	var actions := HBoxContainer.new()
 	actions.add_theme_constant_override("separation", 12)
@@ -546,28 +676,32 @@ func _build_custom() -> Control:
 	box.add_theme_constant_override("separation", 12)
 	box.add_child(_heading("CUSTOM TABLE"))
 	var panel := PanelContainer.new()
-	panel.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	box.add_child(panel)
 	var rows := VBoxContainer.new()
 	rows.add_theme_constant_override("separation", 12)
-	panel.add_child(rows)
+	var halves := HBoxContainer.new()
+	halves.add_theme_constant_override("separation", 20)
+	panel.add_child(halves)
+	halves.add_child(rows)
+	var preview := TablePreview.new()
+	preview.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	halves.add_child(preview)
 
-	rows.add_child(_stepper_row("Seats", ["2", "4", "6", "8"], FrontConfig.seats / 2 - 1,
+	rows.add_child(_stepper_row("merge", "Seats", ["2", "4", "6", "8"], FrontConfig.seats / 2 - 1,
 		func(i: int) -> void: FrontConfig.seats = i * 2 + 2))
-	rows.add_child(_stepper_row("Your Deck", FrontCards.FACTION_NAMES, FrontConfig.deck,
+	var deck_row := _stepper_row("cards", "Your Deck", FrontCards.FACTION_NAMES, FrontConfig.deck,
 		func(i: int) -> void:
 			FrontConfig.deck = i
-			_refresh_deck_buttons()))
-	rows.add_child(_stepper_row("Bot Skill", SKILLS, FrontConfig.skill,
+			_refresh_deck_buttons())
+	_deck_step = deck_row.get_child(2)
+	_deck_step.crests = true
+	rows.add_child(deck_row)
+	rows.add_child(_stepper_row("skull", "Bot Skill", SKILLS, FrontConfig.skill,
 		func(i: int) -> void: FrontConfig.skill = i))
-	rows.add_child(_stepper_row("Turn Timer", FrontConfig.PACE_NAMES, FrontConfig.pace,
+	rows.add_child(_stepper_row("hourglass", "Turn Timer", FrontConfig.PACE_NAMES, FrontConfig.pace,
 		func(i: int) -> void: FrontConfig.pace = i))
 
-	var port_row := HBoxContainer.new()
-	port_row.add_theme_constant_override("separation", 12)
-	var pl := UiTheme.label("LAN Port", 17, FrontArt.PAPER)
-	pl.custom_minimum_size.x = 140
-	port_row.add_child(pl)
+	var port_row := _setting("echo", "LAN Port")
 	_port_edit = LineEdit.new()
 	_port_edit.text = str(Settings.port)
 	_port_edit.custom_minimum_size = Vector2(120, 40)
@@ -576,7 +710,9 @@ func _build_custom() -> Control:
 
 	var actions := HBoxContainer.new()
 	actions.add_theme_constant_override("separation", 12)
-	actions.add_child(_btn("HOST LAN", _host_lan, 160))
+	var host := _btn("HOST LAN", _host_lan, 190)
+	_burnish(host)
+	actions.add_child(host)
 	actions.add_child(_btn("HOST STEAM LOBBY", _host_steam, 190))
 	box.add_child(actions)
 	return box
@@ -588,23 +724,32 @@ func _build_join() -> Control:
 
 	var ip_row := HBoxContainer.new()
 	ip_row.add_theme_constant_override("separation", 8)
+	ip_row.add_child(_medallion("target", 17.0))
 	_address_edit = LineEdit.new()
 	_address_edit.placeholder_text = "127.0.0.1"
 	_address_edit.text = Settings.last_address
 	_address_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ip_row.add_child(_address_edit)
-	ip_row.add_child(_btn("CONNECT", func() -> void:
+	_connect = _btn("CONNECT", func() -> void:
 		var a := _address_edit.text.strip_edges()
 		if a == "":
 			a = "127.0.0.1"
 		Settings.last_address = a
-		_join_address(a, Settings.port), 130))
+		_join_address(a, Settings.port), 130)
+	_burnish(_connect)
+	ip_row.add_child(_connect)
 	box.add_child(ip_row)
 
 	box.add_child(_heading("Tables on your LAN:", 16, FrontArt.PAPER_WARM))
 	_lan_list = VBoxContainer.new()
 	_lan_list.add_theme_constant_override("separation", 8)
 	box.add_child(_lan_list)
+	_lan_quiet = QuietList.new()
+	_lan_quiet.custom_minimum_size.y = 230
+	box.add_child(_lan_quiet)
+	# The text field keeps left and right for its cursor, so the way to CONNECT is down.
+	_address_edit.focus_neighbor_bottom = _address_edit.get_path_to(_connect)
+	_connect.focus_neighbor_top = _connect.get_path_to(_address_edit)
 	return box
 
 func _build_howto() -> Control:
@@ -624,6 +769,7 @@ func _heading(text: String, px := 23, col := FrontArt.GOLD) -> Heading:
 func _nav_btn(label: String, key: String, mark := "") -> Button:
 	var b := _btn(label, func() -> void: _open_page(key), 0, mark)
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_nav[key] = b
 	return b
 
 func _btn(label: String, cb: Callable, min_w: int, mark := "") -> Button:
@@ -648,10 +794,14 @@ func _open_page(key: String) -> void:
 	_page = key
 	for k: String in PAGES:
 		(_pages[k] as Control).visible = (k == key)
+		if _nav.has(k):
+			(_nav[k] as IconButton).light(k == key)
 	if key == "conquest":
 		_sync_run()
 	elif key == "warband":
 		_sync_war()
+	elif key == "custom":
+		_deck_step.set_index(FrontConfig.deck)
 
 # --- Session actions ---------------------------------------------------------------------
 
@@ -706,18 +856,34 @@ func _cancel_session() -> void:
 func _sync_games() -> void:
 	if _lan_list == null:
 		return
+	var held := ""  # the table in focus keeps it
 	for ch in _lan_list.get_children():
+		if (ch as Control).has_focus():
+			held = (ch as TableButton).address
+		_lan_list.remove_child(ch)
 		ch.queue_free()
-	var found := 0
 	for g: Dictionary in Lan.games.values():
 		if str(g.get("mode", "")) != "frontline":
 			continue
-		found += 1
-		var b := _btn("%s  (%s · %s:%d)" % [str(g.get("name", "Table")), str(g.get("map", "")), str(g.address), int(g.port)],
-			func() -> void: _join_address(str(g.address), int(g.port)), 0)
+		var b := TableButton.new()
+		b.text = str(g.get("name", "Table"))
+		b.kind = str(g.get("map", ""))
+		b.address = "%s:%d" % [str(g.address), int(g.port)]
+		var coop := not b.kind.left(1).is_valid_int()
+		b.mark = "shield" if coop else "crown"
+		b.mark_r = 17.0
+		b.seats = clampi(FrontWar.MAX_HEROES if coop else b.kind.to_int(), 2, 8)
+		b.players = int(g.get("players", 1))
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.custom_minimum_size.y = 56
+		FrontPlate.button_styles(b, FrontPlate.LEATHER, FrontPlate.LEATHER_HOT, FrontPlate.LEATHER_DEEP, FrontPlate.Rim.IRON, FrontPlate.Rim.GOLD, 60.0)
+		b.pressed.connect(func() -> void:
+			FrontSound.play("tick", 3.0)
+			_join_address(str(g.address), int(g.port)))
 		_lan_list.add_child(b)
-	if found == 0:
-		_lan_list.add_child(UiTheme.label("No Frontline tables found on LAN yet.", 14, Color("#d8c9ab"), 4))
+		if b.address == held:
+			b.grab_focus()
+	_lan_quiet.visible = _lan_list.get_child_count() == 0
 
 func _go_to_game() -> void:
 	get_tree().change_scene_to_file(TABLE)

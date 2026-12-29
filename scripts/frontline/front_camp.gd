@@ -5,6 +5,11 @@ extends Control
 ## Drawn by hand; whatever can be pressed is a spot (id -> rect) for mouse, keys and pad.
 
 const ROW_W := 1180.0
+## The marks of roads, relics and oaths, in the order of their tables. They can stand side
+## by side here, also next to the Warcry's, so no two of them share one.
+const ROAD_MARKS := ["heart", "up", "spell", "blades", "cards"]
+const RELIC_MARKS := ["drum", "bell", "leaf", "merge", "target", "tower", "bird", "ankh"]
+const OATH_MARKS := ["bomb", "hourglass", "hand", "weather", "moon", "lock"]
 
 var game: Node
 var _t := 0.0
@@ -183,6 +188,7 @@ func _draw() -> void:
 	_text(Vector2(c - 600, 48), title, 1200, 38, FrontArt.GOLD_BRIGHT, HORIZONTAL_ALIGNMENT_CENTER, 9)
 	_text(Vector2(c - 600, 72), sub, 1200, 15, FrontArt.PAPER_WARM)
 	if not bool(game.solo_table()) and game.timed and _phase != FrontServer.Phase.CAMP:
+		FrontArt.icon(self, "hourglass", Vector2(s.x - 88, 34), 14.0, FrontArt.PAPER_WARM)
 		_text(Vector2(s.x - 120, 44), "%d" % int(ceilf(game.phase_left)), 90, 28, FrontArt.GOLD_BRIGHT, HORIZONTAL_ALIGNMENT_RIGHT)
 	_draw_map(w, c, 88.0)
 	if _phase == FrontServer.Phase.CAMP:
@@ -207,7 +213,7 @@ func _draw_map(w: Dictionary, c: float, top: float) -> void:
 			draw_line(a, b, FrontArt.GOLD if beaten else Color("#5d4526"), 3.0, true)
 			if beaten and i < path.size():
 				var m := (a + b) * 0.5
-				FrontArt.badge(self, FrontWar.ROADS[int(path[i])].icon, m, 15.0, FrontArt.GOLD, FrontArt.GOLD_BRIGHT)
+				FrontArt.badge(self, ROAD_MARKS[int(path[i])], m, 15.0, FrontArt.GOLD, FrontArt.GOLD_BRIGHT)
 		var r := Rect2(at - box * 0.5, box)
 		var fc := FrontCards.faction_color(int(d.faction))
 		var boss := i == n - 1
@@ -245,8 +251,9 @@ func _draw_camp(w: Dictionary, s: Vector2) -> void:
 				_press_spot("bot-", Rect2(r.position.x + 10, r.end.y - 38, cw - 20, 28), "Send away", "", Color("#3b302a"), false, 13)
 		else:
 			FrontPlate.plate(self, r, Color(FrontPlate.DARK.darkened(0.25), 0.7), FrontPlate.Rim.IRON, Color("#6d5a45"))
-			_text(r.position + Vector2(0, 70), "Open seat", cw, 16, Color("#cbb896"))
-			_body(r.position + Vector2(10, 96), "Friends can join you here.", cw - 20, 13, Color("#a8977a"), HORIZONTAL_ALIGNMENT_CENTER)
+			FrontPlate.medal(self, Vector2(r.get_center().x, r.position.y + 34), 17.0, Color("#1a1110"), Color(0.5, 0.45, 0.4))
+			_text(r.position + Vector2(0, 78), "Open seat", cw, 16, Color("#cbb896"))
+			_body(r.position + Vector2(10, 100), "Friends can join you here.", cw - 20, 13, Color("#a8977a"), HORIZONTAL_ALIGNMENT_CENTER)
 			if boss and i == who.size():
 				_press_spot("bot+", Rect2(r.position.x + 10, r.end.y - 44, cw - 20, 32), "Add a bot", "", Color("#6b3f16"), false, 14)
 	var me := {}
@@ -260,6 +267,8 @@ func _draw_camp(w: Dictionary, s: Vector2) -> void:
 	if not bool(w.begun):
 		for f in range(4):
 			_press_spot("deck%d" % f, Rect2(x + f * (cw + 12.0), y, cw, 46), FrontCards.faction_name(f).capitalize(), str(FrontCards.FACTION_SUBS[f]), FrontCards.faction_color(f).darkened(0.35), f == mine, 17)
+			var name_w := FrontArt.title_font().get_string_size(FrontCards.faction_name(f).capitalize(), HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x
+			FrontPlate.crest(self, f, Vector2(x + f * (cw + 12.0) + cw * 0.5 - name_w * 0.5 - 15.0, y + 14.0), 9.5, 1.0 if f == mine else 0.75)
 	else:
 		var deck: Array = w.deck
 		var gains: Array[String] = []
@@ -278,7 +287,7 @@ func _draw_camp(w: Dictionary, s: Vector2) -> void:
 	var ox := x + half + 12.0
 	var o := int(w.oath)
 	_glass(Rect2(ox, cy, half, 48), FrontArt.GOLD_DARK)
-	FrontArt.badge(self, FrontWarband.OATHS[o].icon, Vector2(ox + 26, cy + 24), 16.0, FrontArt.GOLD, FrontArt.GOLD_BRIGHT)
+	FrontArt.badge(self, OATH_MARKS[o], Vector2(ox + 26, cy + 24), 16.0, FrontArt.GOLD, FrontArt.GOLD_BRIGHT)
 	_text(Vector2(ox + 50, cy + 20), "%s: %s" % [FrontWarband.OATHS[o].name, FrontWarband.oath_text(o, n)], half - 60, FrontArt.fit_size(FrontArt.title_font(), "%s: %s" % [FrontWarband.OATHS[o].name, FrontWarband.oath_text(o, n)], half - 62, 14), FrontArt.GOLD_BRIGHT, HORIZONTAL_ALIGNMENT_LEFT, 3)
 	draw_string(FrontArt.body_font(), Vector2(ox + 50, cy + 38), "Keep it to begin the next battle with your Warcry ready." if int(w.at) < FrontRun.RIVALS.size() - 1 else "The last oath of the war. Keep it for the chronicle.", HORIZONTAL_ALIGNMENT_LEFT, half - 60, 12, FrontArt.PAPER_WARM)
 	# Bottom: difficulty or relics on the left, the way out into battle on the right.
@@ -296,7 +305,7 @@ func _draw_camp(w: Dictionary, s: Vector2) -> void:
 	else:
 		_text(Vector2(gx, by + 31), FrontWar.GRADES[int(w.grade)], 80, 15, FrontArt.PAPER_WARM, HORIZONTAL_ALIGNMENT_LEFT)
 		if boss:
-			_press_spot("drop", Rect2(gx + 90, by + 6, 210, 40), "Really give this war up?" if _drop_asked else "Start a new war", "", Color("#3b302a"), false, 14)
+			_press_spot("drop", Rect2(gx + 90, by + 6, 210, 40), "Really give this war up?" if _drop_asked else "Start a new war", "", Color("#a03320") if _drop_asked else Color("#3b302a"), _drop_asked, 14)
 	_relics(w, Vector2(left, by + 62), s.x - left * 2.0)
 	if boss and not Party.active() and who.filter(func(h: Dictionary) -> bool: return not bool(h.bot)).size() < FrontWar.MAX_HEROES:
 		_body(Vector2(s.x - left - 330, by + 80), "Friends join from JOIN GAME in Frontline's menu. A bot makes room for them.", 330, 13, Color("#a8977a"), HORIZONTAL_ALIGNMENT_CENTER)
@@ -307,7 +316,7 @@ func _draw_camp(w: Dictionary, s: Vector2) -> void:
 		_glass(Rect2(s.x - left - 330, by - 4, 330, 60), FrontArt.GOLD_DARK)
 		_text(Vector2(s.x - left - 330, by + 32), note, 330, FrontArt.fit_size(FrontArt.title_font(), note, 310, 17), FrontArt.PAPER_WARM)
 	else:
-		_press_spot("go", Rect2(s.x - left - 330, by - 4, 330, 60), "March to battle" if game.solo_table() else "I am ready", note, Color("#a8761d"), true, 24)
+		_press_spot("go", Rect2(s.x - left - 330, by - 4, 330, 60), "March to battle" if game.solo_table() else "I am ready", note, FrontPlate.BURNISHED, true, 24)
 
 func _draw_foe(w: Dictionary, r: Rect2) -> void:
 	var d: Dictionary = FrontRun.RIVALS[mini(int(w.at), FrontRun.RIVALS.size() - 1)]
@@ -361,12 +370,12 @@ func _hearts(w: Dictionary, at: Vector2) -> void:
 func _relics(w: Dictionary, at: Vector2, room: float) -> void:
 	var x := at.x
 	if bool(w.warpath) or bool(w.supplies):
-		var d: Dictionary = FrontWar.ROADS[FrontWar.Road.WARPATH if bool(w.warpath) else FrontWar.Road.MUSTER]
-		x = _chip(Vector2(x, at.y), d.icon, d.name, Color("#ff9a7a") if bool(w.warpath) else FrontArt.GOLD_BRIGHT)
+		var road := FrontWar.Road.WARPATH if bool(w.warpath) else FrontWar.Road.MUSTER
+		x = _chip(Vector2(x, at.y), ROAD_MARKS[road], FrontWar.ROADS[road].name, Color("#ff9a7a") if bool(w.warpath) else FrontArt.GOLD_BRIGHT)
 	for r: int in w.relics:
 		if x > at.x + room - 120.0:
 			break
-		x = _chip(Vector2(x, at.y), FrontWarband.RELICS[r].icon, FrontWarband.RELICS[r].name, FrontArt.SPECIAL_BRIGHT)
+		x = _chip(Vector2(x, at.y), RELIC_MARKS[r], FrontWarband.RELICS[r].name, FrontArt.SPECIAL_BRIGHT)
 
 func _chip(at: Vector2, icon: String, s: String, col: Color) -> float:
 	var w := FrontArt.title_font().get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 48.0
@@ -395,7 +404,7 @@ func _draw_votes(w: Dictionary, s: Vector2) -> void:
 		var ic := Vector2(r.get_center().x, r.position.y + 78)
 		var tint := FrontArt.GOLD_BRIGHT if road else FrontArt.SPECIAL_BRIGHT
 		draw_texture_rect(FrontArt.fx("glow"), Rect2(ic - Vector2.ONE * 90, Vector2.ONE * 180), false, Color(tint.darkened(0.3), 0.4))
-		FrontArt.badge(self, d.icon, ic, 48.0, FrontArt.GOLD if road else FrontArt.SPECIAL, tint)
+		FrontArt.badge(self, (ROAD_MARKS if road else RELIC_MARKS)[int(list[i])], ic, 48.0, FrontArt.GOLD if road else FrontArt.SPECIAL, tint)
 		_text(Vector2(r.position.x, r.position.y + 158), d.name, cw, 25, FrontArt.GOLD_BRIGHT if mine or hot else FrontArt.PAPER, HORIZONTAL_ALIGNMENT_CENTER, 6)
 		_body(Vector2(r.position.x + 22, r.position.y + 184), d.text, cw - 44, 16, FrontArt.PAPER_WARM, HORIZONTAL_ALIGNMENT_CENTER)
 		# Who wants this one.

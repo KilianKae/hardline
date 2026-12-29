@@ -59,10 +59,10 @@ func confirm(i := -1) -> void:
 	chosen.emit(idx)
 
 func card_rect(i: int) -> Rect2:
-	var h := minf(size.y - LEAVE - (266.0 if not badges.is_empty() else 246.0), 300.0)
+	var h := minf(size.y - LEAVE - (276.0 if not badges.is_empty() else 246.0), 300.0)
 	var w := h * FrontArt.CARD_W / FrontArt.CARD_H
 	var pitch := minf(w + 52.0, (size.x - 80.0 - w) / maxf(1.0, cards.size() - 1))
-	return Rect2(size.x * 0.5 + (i - (cards.size() - 1) * 0.5) * pitch - w * 0.5, 148.0 if not badges.is_empty() else 128.0, w, h)
+	return Rect2(size.x * 0.5 + (i - (cards.size() - 1) * 0.5) * pitch - w * 0.5, 158.0 if not badges.is_empty() else 128.0, w, h)
 
 func _gui_input(event: InputEvent) -> void:
 	if not is_open():
@@ -118,7 +118,7 @@ func _draw_choice(i: int) -> void:
 	var enter := 1.0 - pow(1.0 - clampf((_t - 0.07 * i) / 0.35, 0.0, 1.0), 3.0)
 	var base := card_rect(i)
 	var r := base.grow(6.0 * _rise[i])
-	r.position.y += 40.0 * (1.0 - enter) - 6.0 * _rise[i]
+	r.position.y += 40.0 * (1.0 - enter) - 2.0 * _rise[i]
 	var col := FrontCards.faction_color(int(d.faction))
 	if on:
 		draw_texture_rect(FrontArt.fx("glow"), r.grow(80.0), false, Color(FrontArt.GOLD_BRIGHT, 0.34 * enter))
@@ -132,7 +132,7 @@ func _draw_choice(i: int) -> void:
 		var up := cards[i] >= FrontCards.UP
 		var tint := Color("#8dffa8") if up else (FrontArt.SPECIAL_BRIGHT if FrontCards.is_special(cards[i]) else FrontArt.GOLD_BRIGHT)
 		var bw := f.get_string_size(badges[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 52.0
-		var chip := Rect2(base.get_center().x - bw * 0.5, base.position.y - 41.0, bw, 27)
+		var chip := Rect2(base.get_center().x - bw * 0.5, base.position.y - 42.0, bw, 27)
 		FrontPlate.plate(self, chip, Color(FrontPlate.DARK, enter), FrontPlate.Rim.GOLD if on else FrontPlate.Rim.IRON, Color(FrontPlate.BRONZE, enter))
 		FrontArt.badge(self, "up" if up else ("spell" if FrontCards.is_special(cards[i]) else "cards"), chip.position + Vector2(14, 14), 16.0, Color(tint.darkened(0.2), enter), Color(tint, enter))
 		FrontArt.text(self, f, chip.position + Vector2(36, 19), badges[i], HORIZONTAL_ALIGNMENT_LEFT, bw, 15, Color(tint, enter), 3)

@@ -97,8 +97,12 @@ static func crest(on: CanvasItem, faction: int, c: Vector2, r: float, lit := 1.0
 
 ## A life: full, or the dark place where one was.
 static func heart(on: CanvasItem, c: Vector2, r: float, full: bool) -> void:
-	FrontArt.icon(on, "heart", c + Vector2(0, 1.0), r * 1.24, Color(0.04, 0.01, 0.01, 0.9))
-	FrontArt.icon(on, "heart", c, r, Color("#ff4f3d") if full else Color("#43302a"))
+	if full:
+		FrontArt.icon(on, "heart", c, r * 1.1, Color("#ff4f3d"))
+		return
+	# An empty socket: a dull rim around a dark hole.
+	FrontArt.icon(on, "heart", c, r * 1.16, Color("#8d6a4a"))
+	FrontArt.icon(on, "heart", c, r * 0.86, Color("#1c100e"))
 
 ## A gold rule that fades out, with a lozenge at its strong end.
 static func rule(on: CanvasItem, from: Vector2, to: Vector2, a := 1.0) -> void:
@@ -128,6 +132,7 @@ static func make_theme() -> Theme:
 	for st in ["font_hover_color", "font_focus_color", "font_hover_pressed_color"]:
 		t.set_color(st, "Button", FrontArt.GOLD_BRIGHT)
 	t.set_color("font_pressed_color", "Button", FrontArt.GOLD)
+	t.set_color("font_disabled_color", "Button", Color("#8f836f"))
 	button_styles(t, LEATHER, LEATHER_HOT, LEATHER_DEEP, Rim.IRON, Rim.GOLD, 16.0)
 	var field := style(Color("#1d1516"), Rim.IRON, BRONZE.darkened(0.25), Color.TRANSPARENT, 14, 6)
 	t.set_stylebox("normal", "LineEdit", field)
