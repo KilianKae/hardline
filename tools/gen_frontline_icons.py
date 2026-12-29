@@ -70,6 +70,11 @@ def star(n, r1, r2, start=-90.0):
     return out
 
 
+def star_path(n, r1, r2, start):
+    pts = [polar(start + i * 180.0 / n, r1 if i % 2 == 0 else r2) for i in range(n * 2)]
+    return "M" + " L".join(f"{x:.1f},{y:.1f}" for x, y in pts) + "Z"
+
+
 # --- Icons: b is True for the bold design -------------------------------------------------------
 
 def heart(b):
@@ -114,10 +119,10 @@ def bow(b):
 
 def any_(b):
     if b:
-        return [P("M0,-52 L36,-16 L14,-16 L14,-5 L-14,-5 L-14,-16 L-36,-16Z", 1.0), P("M0,52 L36,16 L14,16 L14,5 L-14,5 L-14,16 L-36,16Z", 0.8)]
-    return [P("M0,-52 L-34,-17 L-12,-17 L-12,-8 L0,-8Z", 1.0, sep=False), P("M0,-52 L34,-17 L12,-17 L12,-8 L0,-8Z", 0.72, sep=False),
-            P("M0,52 L-34,17 L-12,17 L-12,8 L0,8Z", 0.9, sep=False), P("M0,52 L34,17 L12,17 L12,8 L0,8Z", 0.6, sep=False),
-            P("M-44,0 L44,0", 0.95, w=6)]
+        return [P("M0,-57 L43,-17 H16 V-5 H-16 V-17 H-43Z", 1.0), P("M0,57 L43,17 H16 V5 H-16 V17 H-43Z", 0.86)]
+    return [P("M0,-56 L-40,-18 L-14,-18 L-14,-9 L0,-9Z", 1.0, sep=False), P("M0,-56 L40,-18 L14,-18 L14,-9 L0,-9Z", 0.74, sep=False),
+            P("M0,56 L-40,18 L-14,18 L-14,9 L0,9Z", 0.92, sep=False), P("M0,56 L40,18 L14,18 L14,9 L0,9Z", 0.64, sep=False),
+            P("M-46,0 L46,0", 0.95, w=8)]
 
 HEATER = "M-42,-42 Q-20,-38 0,-50 Q20,-38 42,-42 C45,-4 34,30 0,51 C-34,30 -45,-4 -42,-42Z"
 
@@ -130,16 +135,16 @@ def shield(b):
 
 def up(b):
     out = []
-    for y, t in ((-48, 1.0), (-2, 0.88)):
-        h = 24 if b else 21
-        out += [P(f"M0,{y} L-44,{y + 34} L-44,{y + 34 + h - 8} L-34,{y + 34 + h - 8} L0,{y + h}Z", t, sep=False),
-                P(f"M0,{y} L44,{y + 34} L44,{y + 34 + h - 8} L34,{y + 34 + h - 8} L0,{y + h}Z", t * 0.68, sep=False)]
-    return out
+    h = 27 if b else 25
+    for y, t in ((-50, 1.0), (0, 0.9)):
+        out += [P(f"M0,{y} L-46,{y + 32} L-46,{y + 32 + h - 7} L-37,{y + 32 + h - 7} L0,{y + h}Z", t, sep=False),
+                P(f"M0,{y} L46,{y + 32} L46,{y + 32 + h - 7} L37,{y + 32 + h - 7} L0,{y + h}Z", t * 0.7, sep=False)]
+    return moved(out, "translate(0,-3)")
 
 def eye(b):
-    lid = "M-52,2 C-32,-36 32,-36 52,2 C32,38 -32,38 -52,2Z"
+    lid = "M-57,1 C-34,-46 34,-46 57,1 C34,48 -34,48 -57,1Z"
     if b:
-        return [P(lid, 1.0), C(0, 1, 21, cut=True), C(0, 1, 12, 1.0, sep=False)]
+        return [P(lid, 1.0), C(0, 1, 24, cut=True), C(0, 1, 13.5, 1.0, sep=False)]
     return [P("M-54,-10 C-34,-46 34,-46 54,-10 C30,-34 -30,-34 -54,-10Z", 0.8), P("M-52,4 C-32,-32 32,-32 52,4 C32,38 -32,38 -52,4Z", 1.0),
             C(0, 2, 22, cut=True), C(0, 2, 18.5, 0.78, sep=False), C(0, 2, 8.5, cut=True), C(-6, -5, 5, 1.0, sep=False)]
 
@@ -150,9 +155,12 @@ def lock(b):
             P("M0,8 A8.5,8.5 0 0 1 5.5,23 L9,36 H-9 L-5.5,23 A8.5,8.5 0 0 1 0,8Z", cut=True)]
 
 def weather(b):
-    cloud = "M-31,13 C-54,13 -56,-15 -35,-19 C-36,-44 -4,-54 8,-34 C25,-44 43,-30 39,-15 C56,-11 53,13 34,13Z"
-    bolt = "M8,-12 L-19,22 L-3,22 L-13,54 L24,11 L6,11 L20,-12Z" if not b else "M4,-14 L-25,23 L-5,23 L-14,57 L31,9 L10,9 L23,-14Z"
-    return [P(cloud, 0.8), P(bolt, 1.0)] + ([] if b else [P("M-35,28 L-41,42 M34,28 L28,42", 0.7, w=6)])
+    if b:
+        # The bolt hangs under a flat cloud: laid over it, both melt into one lump.
+        return [P("M-34,4 C-60,4 -60,-28 -37,-30 C-34,-58 4,-62 14,-41 C32,-50 48,-36 44,-24 C60,-19 56,4 38,4Z", 0.72),
+                P("M2,-12 L-21,28 L-3,28 L-13,60 L27,16 L9,16 L23,-12Z", 1.0)]
+    return [P("M-31,9 C-56,9 -58,-20 -36,-24 C-36,-50 -4,-59 9,-39 C27,-48 45,-34 41,-19 C58,-14 55,9 35,9Z", 0.8),
+            P("M7,-18 L-20,20 L-3,20 L-13,54 L25,9 L7,9 L21,-18Z", 1.0), P("M-32,23 L-40,42 M36,23 L28,42", 0.8, w=7.5)]
 
 def sun(b):
     out = []
@@ -165,33 +173,31 @@ def sun(b):
 
 def snow(b):
     out = []
-    for i in range(3 if b else 6):
-        tf = f"rotate({i * 60 - 90})"
-        if b:
-            out += [P("M-49,0 H49", 1.0, w=11, sep=False, tf=tf)]
-        else:
-            out += [P("M8,0 H50 M30,0 L41,-13 M30,0 L41,13 M17,0 L25,-10 M17,0 L25,10", 1.0 if i in (5, 0, 4) else 0.8, w=6.5, sep=False, tf=tf)]
     if b:
-        out += [P("M28,0 L42,-14 M28,0 L42,14", 1.0, w=8, sep=False, tf=f"rotate({i * 60 - 90})") for i in range(6)]
-    return out + ([] if b else [P("M0,-9 L8,-4.5 L8,4.5 L0,9 L-8,4.5 L-8,-4.5Z", 1.0)])
+        out += [P("M-51,0 H51", 1.0, w=12, sep=False, tf=f"rotate({i * 60 - 90})") for i in range(3)]
+        return out + [P("M25,0 L40,-16 M25,0 L40,16", 1.0, w=8.5, sep=False, tf=f"rotate({i * 60 - 90})") for i in range(6)]
+    for i in range(6):
+        out.append(P("M8,0 H51 M25,0 L40,-15 M25,0 L40,15", 1.0 if i in (5, 0, 4) else 0.84, w=8.5, sep=False, tf=f"rotate({i * 60 - 90})"))
+    return out + [P("M0,-15 L13,-7.5 L13,7.5 L0,15 L-13,7.5 L-13,-7.5Z", 1.0)]
 
 SPARK = "M0,-54 C5,-16 16,-5 54,0 C16,5 5,16 0,54 C-5,16 -16,5 -54,0 C-16,-5 -5,-16 0,-54Z"
 
 def spell(b):
     if b:
         return [P("M0,-46 L11,-11 L46,0 L11,11 L0,46 L-11,11 L-46,0 L-11,-11Z", 0.75, tf="rotate(45) scale(0.84)"),
-                P("M0,-56 C6,-22 22,-6 56,0 C22,6 6,22 0,56 C-6,22 -22,6 -56,0 C-22,-6 -6,-22 0,-56Z", 1.0)]
+                P("M0,-60 C8,-24 24,-8 60,0 C24,8 8,24 0,60 C-8,24 -24,8 -60,0 C-24,-8 -8,-24 0,-60Z", 1.0)]
     return [P("M0,-46 L7,-10 L46,0 L10,7 L0,46 L-7,10 L-46,0 L-10,-7Z", 0.68, tf="rotate(45) scale(0.86)"),
             P(SPARK, 1.0), P("M0,-54 C5,-16 16,-5 54,0 C16,5 5,16 0,54 L0,0Z", 0.7, sep=False), P("M0,0 L54,0 C16,5 5,16 0,54Z", 0.55, sep=False),
             P("M0,0 L-54,0 C-16,5 -5,16 0,54Z", 0.82, sep=False), C(0, 0, 7, 1.0)]
 
 def paw(b):
-    out = [P("M0,0 C14,0 20,12 28,20 C38,31 32,47 17,46 C10,45 6,42 0,42 C-6,42 -10,45 -17,46 C-32,47 -38,31 -28,20 C-20,12 -14,0 0,0Z", 1.0)]
-    for x, y, a, t in ((-39, -5, -24, 1.0), (-16, -27, -8, 1.0), (16, -27, 8, 0.86), (39, -5, 24, 0.76)):
-        out.append(E(0, 0, 10.5 if not b else 11, 15 if not b else 14, t, tf=f"translate({x},{y}) rotate({a})"))
-        if not b:
-            out.append(P("M-4.5,-19 L0,-31 L4.5,-19Z", t * 0.85, tf=f"translate({x},{y}) rotate({a})"))
-    return moved(out, "translate(0,2)")
+    out = [P("M0,-3 C15,-3 21,10 29,18 C40,30 33,47 17,46 C10,45 6,42 0,42 C-6,42 -10,45 -17,46 C-33,47 -40,30 -29,18 C-21,10 -15,-3 0,-3Z", 1.0)]
+    for x, y, a, t in ((-41, -8, -24, 1.0), (-16, -31, -8, 1.0), (16, -31, 8, 0.88), (41, -8, 24, 0.8)):
+        # The fine toes end in a claw of one piece with them.
+        toe = E(0, 0, 11.5, 14.5, t) if b else P("M0,-25 C3,-18 12,-12 12,0 C12,9 7,15 0,15 C-7,15 -12,9 -12,0 C-12,-12 -3,-18 0,-25Z", t)
+        toe.tf = f"translate({x},{y}) rotate({a})"
+        out.append(toe)
+    return moved(out, "translate(0,3)")
 
 def flame(b):
     o = "M8,-55 C8,-34 38,-20 39,12 C40,36 22,51 0,51 C-23,51 -39,35 -38,11 C-37,-6 -26,-14 -25,-34 C-15,-28 -10,-18 -10,-8 C0,-18 8,-32 8,-55Z"
@@ -201,38 +207,37 @@ def flame(b):
     return [P(o, 0.82), P(i, 1.0), P("M22,-14 C30,0 33,10 28,24", w=2.6, cut=True)]
 
 def ankh(b):
-    k = 4 if b else 0
-    return [P("M0,-4 C-14,-14 -21,-24 -21,-34 A20,16 0 0 1 21,-34 C21,-24 14,-14 0,-4Z", 1.0, w=11 + k, sep=False),
-            P(f"M-{5 + k * .4},0 L{5 + k * .4},0 L{10 + k * .5},52 L-{10 + k * .5},52Z", 0.74, sep=False),
-            P(f"M-{38},-{8 + k * .4} L0,-{3 + k * .3} L{38},-{8 + k * .4} L38,{11 + k * .4} L0,{6 + k * .3} L-38,{11 + k * .4}Z", 0.94, tf="translate(0,4)")]
+    w, k = (15, 8.5) if b else (12.5, 6.5)
+    return [P("M0,-4 C-16,-14 -22,-23 -22,-33 A22,17 0 0 1 22,-33 C22,-23 16,-14 0,-4Z", 1.0, w=w, sep=False),
+            P(f"M-{k},0 L{k},0 L{k + 6},55 L-{k + 6},55Z", 0.76, sep=False),
+            P(f"M-43,-{k + 3} L0,-{k - 1} L43,-{k + 3} L43,{k + 3} L0,{k - 1} L-43,{k + 3}Z", 0.95, tf="translate(0,7)")]
 
 def moon(b):
     c = P("M12,-49 A50,50 0 1 0 48,19 A40,40 0 1 1 12,-49Z", 1.0)
     return [c] if b else [c] + moved(star(5, [13], 5.5), "translate(24,-15)")
 
 def hand(b):
-    # A grasping hand: all fingers hook the same way.
-    w = 14 if b else 12.5
-    f = [("M-15,14 C-32,-6 -34,-30 -13,-38", 1.0), ("M-2,8 C-17,-18 -13,-44 11,-49", 1.0),
-         ("M12,10 C9,-14 16,-34 35,-36", 0.88), ("M24,20 C27,0 36,-12 51,-9", 0.76)]
-    out = [P(d, t, w=w) for d, t in f]
-    out.append(P("M-22,10 C-14,0 20,0 30,12 C32,26 20,34 18,52 L-15,52 C-15,42 -20,36 -26,28 C-29,22 -28,14 -22,10Z", 0.9, sep=not b))
-    out.append(P("M-14,35 C-36,33 -49,18 -42,-3", 1.0, w=w + 1, sep=not b))
-    return out + ([] if b else [P("M-6,21 C2,27 12,25 18,17", w=2.6, cut=True)])
+    # A closed fist: four fingers side by side, the thumb laid over them.
+    w = 19 if b else 18.5
+    out = [P("M-28,18 H30 L25,60 H-23Z", 0.72, sep=not b), P("M-43,-8 H40 V14 C40,32 30,38 18,38 H-18 C-34,38 -43,28 -43,12Z", 0.9, sep=False)]
+    for x, y, t in ((-33, -33, 1.0), (-11, -41, 1.0), (11, -39, 0.94), (32, -30, 0.86)):
+        out.append(P(f"M{x},{y} V-3", t, w=w))
+    if not b:
+        out.append(P("M-41,-17 H-25 M-19,-20 H-3 M3,-19 H19 M25,-15 H40", w=2.6, cut=True))
+    return moved(out + [P("M37,4 C28,16 10,19 -17,17", 1.0, w=20 if b else 18)], "rotate(-10) translate(1,-1)")
 
 def bomb(b):
-    out = [P("M13,-25 L26,-38 L38,-26 L25,-13Z", 0.72), C(-9, 13, 36 if b else 35, 0.86)]
+    out = [P("M13,-25 L26,-38 L38,-26 L25,-13Z", 0.72), C(-9, 13, 40 if b else 38, 0.95 if b else 0.88)]
     out.append(P("M28,-32 C32,-46 42,-44 45,-36" if b else "M31,-31 C34,-48 46,-46 44,-32", 0.8, w=7 if b else 4.5))
     if b:
         return out + [P("M-30,8 A23,23 0 0 1 -14,-9", w=9, cut=True)]
     return out + moved(star(6, [15, 12], 5), "translate(43,-28)") + [P("M-33,8 A26,26 0 0 1 -14,-13", 1.0, w=7)]
 
 def target(b):
-    out = [C(0, 0, 31, 0.9, w=11 if b else 8)]
+    out = [C(0, 0, 30, 0.95, w=13 if b else 11)]
     for i in range(4):
-        h = 9 if b else 8
-        out.append(P(f"M54,-{h} L54,{h} L16,3 L16,-3Z" if not b else "M54,-7 L54,7 L20,7 L20,-7Z", (0.7, 0.7, 1.0, 1.0)[i], tf=f"rotate({i * 90})"))
-    return out + ([C(0, 0, 8, 1.0)] if b else [C(0, 0, 6, 1.0)])
+        out.append(P("M56,-8 L56,8 L18,6 L18,-6Z" if b else "M56,-9 L56,9 L15,3.5 L15,-3.5Z", (0.76, 0.76, 1.0, 1.0)[i], tf=f"rotate({i * 90})"))
+    return out + [C(0, 0, 8.5 if b else 7.5, 1.0)]
 
 def skull(b):
     out = [P("M0,-50 C32,-50 45,-28 43,-4 C42,8 34,13 31,20 C29,27 24,30 16,30 L-16,30 C-24,30 -29,27 -31,20 C-34,13 -42,8 -43,-4 C-45,-28 -32,-50 0,-50Z", 1.0)]
@@ -245,24 +250,19 @@ def skull(b):
                   P("M0,8 L7,21 L0,18 L-7,21Z", cut=True), P("M-11,27 V48 M0,27 V50 M11,27 V48", w=2.8, cut=True)]
 
 def cards(b):
-    r = "M-23,-36 H23 Q28,-36 28,-31 V31 Q28,36 23,36 H-23 Q-28,36 -28,31 V-31 Q-28,-36 -23,-36Z"
-    out = [P(r, 0.62, tf="translate(-17,-4) rotate(-16)")]
-    if not b:
-        out.append(P(r, 0.8, tf="translate(-2,-5) rotate(-1)"))
-    return out + [P(r, 1.0, tf="translate(16,5) rotate(14)"),
-                  P("M0,-20 L14,0 L0,20 L-14,0Z", cut=True, tf="translate(16,5) rotate(14)")]
+    r = "M-25,-39 H25 Q31,-39 31,-33 V33 Q31,39 25,39 H-25 Q-31,39 -31,33 V-33 Q-31,-39 -25,-39Z"
+    # Two cards are enough: a third is only a sliver between them.
+    return [P(r, 0.66, tf="translate(-18,-5) rotate(-18)"), P(r, 1.0, tf="translate(17,5) rotate(12)"),
+            P("M0,-24 L17,0 L0,24 L-17,0Z" if b else "M0,-22 L15,0 L0,22 L-15,0Z", cut=True, tf="translate(17,5) rotate(12)")]
 
 def drum(b):
-    out = [P("M-41,-3 C-40,12 40,12 41,-3 L35,36 C30,54 -30,54 -35,36Z", 0.78)]
-    if b:
-        out += [P("M-27,16 L-14,38 L0,17 L14,38 L27,16", w=6, cut=True)]
-    else:
-        out += [P("M-37,14 L-24,40 L-9,18 L4,44 L17,18 L28,38 L37,14", w=3.2, cut=True)]
-    out.append(E(0, -4, 42, 14, 1.0))
+    out = [P("M-46,0 C-45,14 45,14 46,0 L40,38 C34,56 -34,56 -40,38Z", 0.78),
+           P("M-46,28 C-34,42 34,42 46,28" if b else "M-40,17 L-26,42 L-10,21 L4,46 L18,21 L30,40 L40,17", w=6 if b else 4.5, cut=True),
+           E(0, -3, 47, 16, 1.0)]
     for m in (-1, 1):
-        out.append(P(f"M{46 * m},-50 L{12 * m},-13", 1.0 if m < 0 else 0.86, w=9 if b else 6.5))
+        out.append(P(f"M{48 * m},-52 L{14 * m},-14", 1.0 if m < 0 else 0.88, w=11.5 if b else 8.5))
         if not b:
-            out.append(C(12 * m, -13, 7.5, 1.0 if m < 0 else 0.86))
+            out.append(C(14 * m, -14, 8.5, 1.0 if m < 0 else 0.88))
     return out
 
 def bird(b):
@@ -286,19 +286,19 @@ def wave(b):
     return moved(out + [P("M-34,18 C-24,8 -22,-24 6,-34", w=3, cut=True), P("M-54,40 C-36,47 -18,38 0,38 C18,38 34,46 54,39 L54,48 C36,55 18,47 0,47 C-18,47 -36,56 -54,49Z", 0.74)], "translate(0,-2)")
 
 def mirror(b):
+    # A looking-glass on a foot. With a handle it looks like a lens.
     if b:
-        p = [P("M-7,24 H7 V56 H-7Z", 0.75), E(0, -16, 34, 38, 1.0), E(0, -16, 24, 28, cut=True), P("M-14,-10 L6,-34 M-4,2 L14,-19", 1.0, w=8, sep=False)]
-    else:
-        p = [P("M-5,24 L5,24 L8,48 Q0,60 -8,48Z", 0.72), E(0, -17, 33, 37, 0.8), E(0, -17, 23, 27, 1.0),
-             P("M0,-17 m-23,0 a23,27 0 0 0 40,18 L-15,-37 a23,27 0 0 0 -8,20Z", 0.72, sep=False),
-             P("M-12,-10 L8,-35 M-3,3 L15,-20", w=3.4, cut=True), P("M-13,22 Q0,32 13,22 L9,33 Q0,38 -9,33Z", 0.95), C(0, -57, 5, 1.0)]
-    return moved(p, "rotate(24)")
+        return [P("M-8,28 H8 V44 H32 V57 H-32 V44 H-8Z", 0.85), E(0, -14, 37, 42, 1.0), E(0, -14, 25, 30, cut=True),
+                P("M-11,-9 L10,-32", 1.0, w=10, sep=False)]
+    return [P("M-7,28 H7 L9,42 C22,43 32,48 34,57 H-34 C-32,48 -22,43 -9,42Z", 0.85), E(0, -14, 37, 41, 0.92), E(0, -14, 27, 31, cut=True),
+            E(0, -14, 23.5, 27.5, 0.5, sep=False), P("M-15,-8 L8,-36 M-3,5 L16,-18", 1.0, w=7, sep=False),
+            P("M0,-64 L9,-54 L0,-46 L-9,-54Z", 1.0), P("M-44,-14 a7,7 0 1 0 14,0 a7,7 0 1 0 -14,0Z M30,-14 a7,7 0 1 0 14,0 a7,7 0 1 0 -14,0Z", 0.9)]
 
 def hook(b):
-    w = 13 if b else 10
-    out = [P("M14,-24 V14 C14,46 -32,46 -32,12", 0.92, w=w, cap="butt"),
-           P("M-27,-22 C-33,-6 -44,4 -46,18 C-38,16 -34,16 -26,17 C-22,16 -15,18 -9,22 C-10,6 -22,-4 -27,-22Z", 1.0, sep=False)]
-    return moved(out + [C(14, -36, 11, 1.0, w=9 if b else 7)], "translate(9,2)")
+    w = 16.5 if b else 14
+    out = [P("M15,-22 V13 C15,45 -29,45 -29,12", 0.92, w=w, cap="butt"),
+           P("M-24,-28 C-32,-9 -46,0 -50,20 C-41,17 -36,16 -27,17 C-20,17 -11,20 -4,25 C-5,6 -18,-6 -24,-28Z", 1.0, sep=False)]
+    return moved(out + [C(15, -35, 12, 1.0, w=11 if b else 9)], "translate(11,1) scale(1.1)")
 
 def seed(b):
     leaf = "M1,-4 C-2,-34 22,-50 52,-48 C50,-20 30,2 1,-4Z"
@@ -309,18 +309,22 @@ def seed(b):
     return out + [P("M8,-9 C18,-18 28,-28 42,-39", w=2.8, cut=True), P("M8,-9 C18,-18 28,-28 42,-39", w=2.8, cut=True, tf="translate(-1,3) scale(-0.86,0.86)")]
 
 def echo(b):
-    out = [C(-37, 0, 12 if b else 10.5, 1.0)]
-    for r, t in ((30, 1.0), (55, 0.86), (80, 0.72)):
-        x, y = polar(43, r)
-        out.append(P(f"M{-40 + x:.1f},{-y:.1f} A{r},{r} 0 0 1 {-40 + x:.1f},{y:.1f}", t, w=(13 if b else 10), cap="round" if b else "butt"))
-    return out if not b else [out[0], out[1], P(f"M{-40 + polar(43, 62)[0]:.1f},{-polar(43, 62)[1]:.1f} A62,62 0 0 1 {-40 + polar(43, 62)[0]:.1f},{polar(43, 62)[1]:.1f}", 0.88, w=13)]
+    # Sickles, not even bands: thick in the middle they stay bright when they are small.
+    def sickle(x, r, a, thick, tone):
+        h, s = r * math.sin(math.radians(a)), r * (1 - math.cos(math.radians(a)))
+        inner = (h * h + (s - thick) ** 2) / (2 * (s - thick))
+        return P(f"M{x - s:.1f},{-h:.1f} A{r},{r} 0 0 1 {x - s:.1f},{h:.1f} A{inner:.1f},{inner:.1f} 0 0 0 {x - s:.1f},{-h:.1f}Z", tone, w=0)
+    if b:
+        return [C(-38, 0, 15, 1.0), P("M-12,-29 A38,38 0 0 1 -12,29", 1.0, w=15), P("M14,-48 A62,62 0 0 1 14,48", 0.9, w=16)]
+    return [C(-41, 0, 13, 1.0), sickle(-5, 34, 62, 13, 1.0), sickle(25, 52, 58, 16, 0.92), sickle(55, 70, 52, 16, 0.8)]
 
 def merge(b):
     # Two rings linked into one.
-    w = 13 if b else 11
-    out = [C(-18, -8, 26, 1.0, w=w), C(18, 8, 26, 0.78, w=w)]
-    a0, a1 = polar(-20, 26), polar(50, 26)
-    return out + [P(f"M{-18 + a0[0]:.1f},{-8 + a0[1]:.1f} A26,26 0 0 1 {-18 + a1[0]:.1f},{-8 + a1[1]:.1f}", 1.0, w=w, cap="butt")]
+    w, r = (17, 24) if b else (14.5, 25.5)
+    x, y = 20, 7
+    out = [C(-x, -y, r, 1.0, w=w), C(x, y, r, 0.9 if b else 0.78, w=w)]
+    a0, a1 = polar(-22, r), polar(48, r)
+    return out + [P(f"M{-x + a0[0]:.1f},{-y + a0[1]:.1f} A{r},{r} 0 0 1 {-x + a1[0]:.1f},{-y + a1[1]:.1f}", 1.0, w=w, cap="butt")]
 
 def bell(b):
     body = "M0,-42 C22,-42 27,-24 29,-4 C30,10 34,18 43,25 L-43,25 C-34,18 -30,10 -29,-4 C-27,-24 -22,-42 0,-42Z"
@@ -339,15 +343,16 @@ def tower(b):
 
 def scales(b):
     if b:
-        out = [P("M0,-44 V38", 0.9, w=11, cap="butt"), P("M-36,-28 H36", 1.0, w=10), P("M-24,48 H24", 0.9, w=11)]
+        out = [P("M0,-46 V40", 0.95, w=13, cap="butt"), P("M-26,49 H26", 0.95, w=13), P("M-40,-31 H40", 1.0, w=12, sep=False)]
         for m in (-1, 1):
-            out += [P(f"M{34 * m - 20},4 H{34 * m + 20} C{34 * m + 18},24 {34 * m - 18},24 {34 * m - 20},4Z", 1.0 if m < 0 else 0.8), P(f"M{34 * m},-26 V4", 0.9, w=6, sep=False)]
+            out += [P(f"M{36 * m},-26 V6", 1.0 if m < 0 else 0.85, w=8, sep=False),
+                    P(f"M{36 * m - 23},3 H{36 * m + 23} C{36 * m + 21},29 {36 * m - 21},29 {36 * m - 23},3Z", 1.0 if m < 0 else 0.85)]
         return out
-    out = [P("M-4,-38 H4 L6,40 H-6Z", 0.8), P("M-26,50 Q-24,38 0,37 Q24,38 26,50Z", 0.9)]
+    out = [P("M-5.5,-38 H5.5 L8,40 H-8Z", 0.85), P("M-31,53 Q-28,38 0,37 Q28,38 31,53Z", 0.92)]
     for m in (-1, 1):
-        out += [P(f"M{35 * m},-29 L{35 * m - 16},6 M{35 * m},-29 L{35 * m + 16},6", 0.85, w=2.8),
-                P(f"M{35 * m - 20},5 H{35 * m + 20} C{35 * m + 17},25 {35 * m - 17},25 {35 * m - 20},5Z", 1.0 if m < 0 else 0.74)]
-    return out + [P("M-41,-26 C-28,-39 -14,-28 0,-33 C14,-28 28,-39 41,-26 C28,-28 14,-18 0,-22 C-14,-18 -28,-28 -41,-26Z", 1.0), C(0, -43, 8, 1.0)]
+        out += [P(f"M{37 * m},-29 L{37 * m - 16},6 M{37 * m},-29 L{37 * m + 16},6", 0.95, w=4.5),
+                P(f"M{37 * m - 22},4 H{37 * m + 22} C{37 * m + 19},29 {37 * m - 19},29 {37 * m - 22},4Z", 1.0 if m < 0 else 0.78)]
+    return out + [P("M-45,-26 C-30,-42 -14,-30 0,-36 C14,-30 30,-42 45,-26 C30,-26 14,-16 0,-20 C-14,-16 -30,-26 -45,-26Z", 1.0), C(0, -45, 9.5, 1.0)]
 
 def crown(b):
     if b:
@@ -369,12 +374,11 @@ def bloom(b):
 
 def temple(b):
     if b:
-        return [P("M0,-50 L50,-18 V-8 H-50 V-18Z", 1.0), P("M-32,-2 V36 M0,-2 V36 M32,-2 V36", 0.86, w=14, cap="butt"), P("M-50,36 H50 V50 H-50Z", 1.0)]
-    out = [P("M0,-51 L51,-21 L46,-14 L0,-14 L-46,-14 L-51,-21Z", 1.0), P("M0,-40 L27,-22 H-27Z", cut=True), C(0, -28, 4.5, 1.0, sep=False),
-           P("M-44,-10 H44 V-3 H-44Z", 0.8)]
-    for x, t in ((-33, 1.0), (-11, 0.95), (11, 0.85), (33, 0.72)):
-        out.append(P(f"M{x - 7},1 H{x + 7} L{x + 6},31 H{x - 6}Z", t))
-    return out + [P("M-44,35 H44 V41 H-44Z", 0.9), P("M-52,45 H52 V52 H-52Z", 0.78)]
+        return [P("M0,-54 L53,-22 V-9 H-53 V-22Z", 1.0), P("M-33,-3 V35 M0,-3 V35 M33,-3 V35", 0.9, w=15, cap="butt"), P("M-53,36 H53 V52 H-53Z", 1.0)]
+    out = [P("M0,-54 L54,-23 L51,-10 H-51 L-54,-23Z", 1.0), P("M0,-41 L27,-23 H-27Z", cut=True), C(0, -29, 5, 1.0, sep=False)]
+    for x, t in ((-34, 1.0), (0, 0.9), (34, 0.76)):
+        out.append(P(f"M{x - 10},-5 H{x + 10} V1 L{x + 7},4 V26 L{x + 10},29 V34 H{x - 10} V29 L{x - 7},26 V4 L{x - 10},1Z", t))
+    return out + [P("M-46,38 H46 V44 L54,46 V54 H-54 V46 L-46,44Z", 0.88)]
 
 def hourglass(b):
     w = 11 if b else 9
@@ -397,7 +401,25 @@ def drop(b):
     return [P(DROP, 0.86 if not b else 1.0), P("M-21,15 C-21,29 -13,37 -2,39", w=9 if b else 6.5, cut=True)] + ([] if b else
             [P("M0,-54 C10,-30 36,-8 36,17 C36,38 20,51 0,51 C22,30 18,-10 0,-54Z", 0.66, sep=False)])
 
-def star5(b): return moved(star(5, [55], 26 if b else 22), "translate(0,4)")
+def star5(b):
+    if b:
+        # Facets turn to grey dust when small: one bright shape with a shaded side.
+        d = star_path(5, 59, 28, -90)
+        return moved([P(d, 1.0, sep=False), P(" L".join(d.split(" L")[:6]) + "Z", 0.74, sep=False)], "translate(0,4)")
+    return moved(star(5, [58], 24), "translate(0,4)")
+
+def arrow(b):
+    if b:
+        return [P("M-54,-13 H4 V-39 L56,0 L4,39 V13 H-54 L-43,0Z", 1.0)]
+    return [P("M-56,-13 H2 V-42 L57,0 H-43Z", 1.0, sep=False), P("M-56,13 H2 V42 L57,0 H-43Z", 0.68, sep=False)]
+
+def flag(b):
+    # A swallow-tailed banner on its pole.
+    if b:
+        return [P("M-37,-50 V56", 0.85, w=13), P("M-26,-49 H54 L36,-21 L54,8 H-26Z", 1.0)]
+    return [P("M-40,-46 H-31 V58 H-40Z", 0.85), C(-35.5, -52, 8.5, 1.0),
+            P("M-26,-43 C-8,-54 8,-34 24,-41 C36,-46 46,-46 57,-42 L39,-17 L55,11 C42,7 34,8 24,12 C8,18 -8,-1 -26,10Z", 1.0),
+            P("M5,-41.5 C12,-39 18,-38.5 24,-41 C36,-46 46,-46 57,-42 L39,-17 L55,11 C42,7 34,8 24,12 C18,14 11,13 5,11Z", 0.74, sep=False)]
 
 
 # Faction crests.
@@ -434,8 +456,10 @@ def leaves(b):
     return moved(out, "rotate(14)")
 
 def stars(b):
-    s = star(8, [56, 43] if not b else [58, 46], 21 if not b else 26)
-    return s if b else s + [C(0, 0, 9, 1.0)]
+    if b:
+        # Four long points over four short ones, like the spell mark but with eight clear tips.
+        return [P(star_path(4, 44, 19, -45), 0.7), P(star_path(4, 61, 16, -90), 1.0)]
+    return star(8, [56, 43], 21) + [C(0, 0, 9, 1.0)]
 
 
 # --- Rendering ----------------------------------------------------------------------------------

@@ -43,7 +43,7 @@ const ICONS: Array[String] = [
 	"heart", "sword", "blades", "bow", "any", "shield", "up", "eye", "lock", "weather", "spell", "paw",
 	"flame", "ankh", "moon", "hand", "bomb", "target", "skull", "cards", "drum", "bird", "wave", "mirror",
 	"hook", "seed", "echo", "merge", "bell", "tower", "scales", "crown", "sun", "snow", "bloom", "temple",
-	"hourglass", "leaf", "drop", "star"]
+	"hourglass", "leaf", "drop", "star", "arrow", "flag"]
 ## The faction crests in the order of the factions, then the layers of a badge.
 const PARTS: Array[String] = ["emblem_suns", "emblem_tides", "emblem_leaves", "emblem_stars", "disc", "disc_rim", "disc_light"]
 const ICON_COLS := 12
@@ -175,7 +175,8 @@ static func badge(ci: CanvasItem, what: String, c: Vector2, r: float, rim := GOL
 	var k := minf(1.5, 1.0 / maxf(0.01, maxf(rim.r, maxf(rim.g, rim.b))))
 	_cell(ci, "disc_rim", 0, c, r, Color(rim.r * k, rim.g * k, rim.b * k, rim.a))
 	_cell(ci, "disc_light", 0, c, r, Color(1, 1, 1, rim.a))
-	icon(ci, what, c, r * 0.66, col)
+	# A small badge gives its symbol more of the dish.
+	icon(ci, what, c, r * (0.74 if r < 16.0 else 0.68), col)
 
 ## Engraved symbols (tools/gen_frontline_icons.py), so a mechanic always has the same mark.
 ## Light colours get a dark outline, dark ones (ink on parchment, shadows) do not.
@@ -198,7 +199,8 @@ static func _cell(ci: CanvasItem, what: String, ink: int, c: Vector2, r: float, 
 		return
 	var half := r * 1.28
 	var px := half * 2.0 * ci.get_global_transform_with_canvas().get_scale().x * ci.get_viewport().get_final_transform().get_scale().x
-	var bold := r <= 10.0
+	# Below about 34 pixels the fine lines of the bevelled design close up.
+	var bold := r <= 10.0 or px < 34.0
 	var sizes := BOLD_SIZES if bold else FINE_SIZES
 	var i := 0
 	while i < sizes.size() - 1 and sizes[i] < px * 0.96:

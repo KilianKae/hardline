@@ -32,7 +32,7 @@ func _run() -> void:
 			break
 		_draw_now()
 		await process_frame
-	for shot: String in ["icons", "badges", "cards", "tokens"]:
+	for shot: String in ["icons", "badges", "cards", "tokens", "rows"]:
 		page.queue_redraw()
 		for _i in range(4):
 			await process_frame
@@ -56,6 +56,9 @@ func _draw(ci: Control) -> void:
 		return
 	if _mode == 1:
 		_draw_badges(ci)
+		return
+	if _mode == 4:
+		_draw_rows(ci)
 		return
 	var ids: Array = [0, 1, 4, 5, 8, 12, 14, 17, 22, 26, 27, 30, 36, 38, 40, 43, 45, 49, 51, 54]
 	var per := 7 if _mode == 2 else 10
@@ -108,6 +111,25 @@ func _draw_badges(ci: Control) -> void:
 			for f in range(4):
 				_art.emblem(ci, f, Vector2(x + r, y + 186), r, _cards.faction_dark(f) if g == 1 else _cards.faction_light(f))
 				x += r * 2.0 + 14.0
+
+## All icons side by side at one size after the other: none may look smaller or fainter.
+func _draw_rows(ci: Control) -> void:
+	var names: Array = _art.ICONS + _art.PARTS.slice(0, 4)
+	ci.draw_rect(Rect2(0, 262, ci.size.x, 262), Color("#f2e6cb"))
+	_busy_ground(ci, Rect2(0, 524, ci.size.x, 196))
+	for g in range(3):
+		var y := 262.0 * g + 4.0
+		for r: float in [24.0, 14.0, 10.0, 8.0, 6.5]:
+			if g == 2 and r == 24.0:
+				continue
+			var per := 23 if r > 10.0 else names.size()
+			for i in range(names.size()):
+				var at := Vector2((i % per + 0.5) * ci.size.x / per, y + r * 1.15 + floori(float(i) / per) * r * 2.35)
+				if i < _art.ICONS.size():
+					_art.icon(ci, names[i], at, r, _art.INK if g == 1 else _art.PAPER)
+				else:
+					_art.emblem(ci, i - _art.ICONS.size(), at, r, _art.INK if g == 1 else _art.PAPER)
+			y += ceilf(float(names.size()) / per) * r * 2.35 + 3.0
 
 func _busy_ground(ci: Control, r: Rect2) -> void:
 	ci.draw_rect(r, Color("#ff9a3c"))
