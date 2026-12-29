@@ -39,6 +39,7 @@ func _initialize() -> void:
 	great()
 	smith()
 	manor()
+	market()
 	ending()
 	same()
 	print("[feud-test] %s" % ("all %d passed" % count if fails == 0 else "%d of %d FAILED" % [fails, count]))
@@ -251,6 +252,23 @@ func fog() -> void:
 	sim.buildings.erase(sim.side_buildings(1, D.Build.KEEP)[0].id)
 	run(sim, 1.0)
 	ok(sim.spots(0, sim.lord(1)), "a Lord without a Keep is seen from everywhere")
+
+func market() -> void:
+	var sim := fresh()
+	stand(sim, 0, D.Build.MARKET, FeudMap.center(FeudMap.base(0)) + Vector2(24, 4))
+	var s := sim.sides[0]
+	s.iron = 1800.0
+	s.food = 100.0
+	run(sim, 60.0)
+	ok(s.food > 500.0 and s.iron < 1700.0, "a market sells iron when food is short (%.0f, %.0f)" % [s.iron, s.food])
+	s.iron = 50.0
+	s.food = 5000.0
+	run(sim, 60.0)
+	ok(s.iron > 170.0 and s.food < 4500.0, "and food when iron is short (%.0f, %.0f)" % [s.iron, s.food])
+	s.iron = 1000.0
+	s.food = 3000.0
+	run(sim, 1.0)
+	ok(s.trade == 0, "level stores are left alone")
 
 func shelter() -> void:
 	var sim := fresh()

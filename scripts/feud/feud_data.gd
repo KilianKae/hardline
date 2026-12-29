@@ -5,7 +5,7 @@ extends RefCounted
 ## Costs drain while the work is done; `work` is labour-seconds.
 
 enum Unit { LORD, MASONS, SPEARS, ARCHERS, RIDERS, ARMS, CROSSBOWS, KNIGHTS, TREBUCHET, BASTION, ELEPHANTS, WARWOLF }
-enum Build { KEEP, MINE, FARM, YARD, TOWER, CASTLE, DEEP, SMITHY, MANOR, WORKS }
+enum Build { KEEP, MINE, FARM, YARD, TOWER, CASTLE, DEEP, SMITHY, MANOR, WORKS, MARKET }
 
 ## charge: extra damage of a hit at a run. volley: seconds between shots. splash: metres round the shot.
 ## hold: it cannot shoot closer than this.
@@ -87,8 +87,10 @@ const BUILDS := {
 		"on": Build.FARM, "tip": "Turns a farm into a manor: up to 12 fields, and each gives 1.6 times as much."},
 	Build.WORKS: {"name": "Great Yard", "iron": 1200, "food": 4000, "work": 1500, "hp": 3200.0, "size": Vector2i(6, 6), "dps": 0.0, "range": 0.0, "needs": Build.CASTLE,
 		"labour": 22.0, "tip": "Tier 3: one Great Work at a time. A bell tells the whole valley when you begin one."},
+	Build.MARKET: {"name": "Market", "iron": 120, "food": 500, "work": 300, "hp": 900.0, "size": Vector2i(3, 3), "dps": 0.0, "range": 0.0,
+		"tip": "Trades by itself, at a loss, when one store is much fuller than the other: iron for food or food for iron."},
 }
-const BUILDABLE := [Build.MINE, Build.FARM, Build.YARD, Build.TOWER, Build.CASTLE, Build.DEEP, Build.SMITHY, Build.MANOR, Build.WORKS]
+const BUILDABLE := [Build.MINE, Build.FARM, Build.YARD, Build.TOWER, Build.CASTLE, Build.DEEP, Build.SMITHY, Build.MANOR, Build.WORKS, Build.MARKET]
 ## What each house trains.
 const TRAINS := {
 	Build.YARD: [Unit.SPEARS, Unit.ARCHERS, Unit.RIDERS, Unit.MASONS],
@@ -116,6 +118,11 @@ const KEEP_IRON := 0.5
 const KEEP_FOOD := 5.0
 const MINE_IRON := 1.5
 const DEEP_IRON := 5.0
+
+## Each market sells from the fuller store, once it is TRADE_GAP (a share of the store) fuller.
+const TRADE_GAP := 0.2
+const SELL_IRON := [2.5, 8.0]      # iron a second given, food got
+const SELL_FOOD := [16.0, 2.2]     # food given, iron got
 
 ## Farms.
 const FIELD_TIME := 20.0

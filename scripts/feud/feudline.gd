@@ -696,7 +696,7 @@ func _key(e: InputEventKey) -> void:
 			_last_alert = Vector2.INF
 		KEY_DELETE, KEY_BACKSPACE: tear_down()
 		_:
-			var i := [KEY_Q, KEY_E, KEY_R, KEY_T, KEY_G, KEY_B, KEY_H, KEY_N, KEY_J].find(key)
+			var i := [KEY_Q, KEY_E, KEY_R, KEY_T, KEY_G, KEY_B, KEY_H, KEY_N, KEY_J, KEY_K].find(key)
 			if i >= 0:
 				if not _mine(true).is_empty():
 					if i < D.BUILDABLE.size():

@@ -13,7 +13,7 @@ const GOLD := Color("#e8c37a")
 const PANEL := Color(0.075, 0.06, 0.045, 0.9)
 const EDGE := Color("#6b5434")
 const MAP_SIZE := Vector2(256, 165)
-const KEYS := ["Q", "E", "R", "T", "G", "B", "H", "N", "J"]
+const KEYS := ["Q", "E", "R", "T", "G", "B", "H", "N", "J", "K"]
 
 var game: Node
 var marks := Control.new()
@@ -244,8 +244,8 @@ func refresh(delta: float) -> void:
 	_iron_bar.value = s.iron
 	_food_bar.max_value = D.FOOD_CAP
 	_food_bar.value = s.food
-	_iron_flow.text = "+%.1f%s   -%.1f" % [s.iron_in, "  +%d spoils" % roundi(s.spoils_in) if s.spoils_in > 0.5 else "", s.iron_out]
-	_food_flow.text = "+%d   -%d%s" % [roundi(s.food_in), roundi(s.food_out), "   eaten %d" % roundi(s.upkeep) if s.upkeep >= 0.5 else ""]
+	_iron_flow.text = "%+.1f%s   -%.1f" % [s.iron_in, "  +%d spoils" % roundi(s.spoils_in) if s.spoils_in > 0.5 else "", s.iron_out]
+	_food_flow.text = "%+d   -%d%s" % [roundi(s.food_in), roundi(s.food_out), "   eaten %d" % roundi(s.upkeep) if s.upkeep >= 0.5 else ""]
 	_iron_flow.add_theme_color_override("font_color", BAD if s.iron < 5.0 and s.iron_want > s.iron_in + 0.5 else UiTheme.MUTED)
 	_food_flow.add_theme_color_override("font_color", BAD if s.food < 5.0 and s.food_want + s.upkeep > s.food_in + 0.5 else UiTheme.MUTED)
 	_clock.text = "%d:%02d" % [int(game.sim.time) / 60, int(game.sim.time) % 60]
@@ -302,6 +302,11 @@ func _refresh_card() -> void:
 			for f in building.fields:
 				gain += game.sim.field_yield(f)
 			_info.text = "%d of %d fields  ·  +%.1f food a second" % [building.fields.size(), D.field_max(building.type), gain * (D.MANOR_YIELD if building.type == D.Build.MANOR else 1.0)]
+		elif building.type == D.Build.MARKET and building.side == game.me:
+			_info.text = "Trades by itself when one store is much fuller  ·  now: " + str({
+				0: "the stores are level, no trade",
+				1: "%.1f iron for %.0f food a second" % [D.SELL_IRON[0], D.SELL_IRON[1]],
+				-1: "%.0f food for %.1f iron a second" % [D.SELL_FOOD[0], D.SELL_FOOD[1]]}[game.sim.sides[game.me].trade])
 		else:
 			_info.text = "%d / %d  ·  %s" % [int(building.hp), int(building.hp_max), d.tip]
 		key = "b%d %s %s %s %s" % [building.id, building.done(), building.queue, building.side, building.again] + str(game.sim.sides[game.me].craft) + str(castle)

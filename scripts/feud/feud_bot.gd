@@ -209,6 +209,9 @@ func _wanted(sim: FeudSim) -> int:
 		return D.Build.DEEP
 	if _count(sim, D.Build.SMITHY) < 1 and sim.time > float(SMITHY_AT[skill]) and yards >= 2 and s.iron > 150.0:
 		return D.Build.SMITHY
+	# One store runs over while the other is empty: trade.
+	if skill > 0 and yards >= 2 and _digging(sim, D.Build.MARKET) < 1 and _count(sim, D.Build.MARKET) < 3 and (s.iron > 900.0 and s.food < 400.0 or s.food > 3200.0 and s.iron < 150.0):
+		return D.Build.MARKET
 	if yards < int(SKILLS[skill][2]) and s.iron > 380.0 + yards * 60.0 and s.food > 500.0:
 		return D.Build.YARD
 	# Soldiers cost about 4.5 food for every iron, and then they eat.
@@ -271,15 +274,15 @@ func _place(sim: FeudSim, c: FeudSim.Company, type: int, foes: Array) -> bool:
 				if s > score:
 					score = s
 					best = at
-		D.Build.YARD, D.Build.TOWER, D.Build.CASTLE, D.Build.SMITHY, D.Build.WORKS:
+		D.Build.YARD, D.Build.TOWER, D.Build.CASTLE, D.Build.SMITHY, D.Build.WORKS, D.Build.MARKET:
 			var fwd := (FeudMap.SIZE * 0.5 - home).normalized()
-			var from := home + fwd * (18.0 if not type in [D.Build.CASTLE, D.Build.SMITHY, D.Build.WORKS] else 4.0)
+			var from := home + fwd * (18.0 if not type in [D.Build.CASTLE, D.Build.SMITHY, D.Build.WORKS, D.Build.MARKET] else 4.0)
 			if type == D.Build.TOWER:
 				var out := sim.side_buildings(side).filter(func(b: FeudSim.Building) -> bool: return b.type in [D.Build.MINE, D.Build.FARM])
 				if not out.is_empty():
 					from = (out[_rng.randi() % out.size()] as FeudSim.Building).pos + fwd * 8.0
 			for i in 40:
-				var p := from + Vector2.from_angle(_rng.randf() * TAU) * _rng.randf_range(0.0, 16.0 if not type in [D.Build.CASTLE, D.Build.SMITHY, D.Build.WORKS] else 30.0)
+				var p := from + Vector2.from_angle(_rng.randf() * TAU) * _rng.randf_range(0.0, 16.0 if not type in [D.Build.CASTLE, D.Build.SMITHY, D.Build.WORKS, D.Build.MARKET] else 30.0)
 				var at := sim.snap(type, p)
 				if sim.why_not(side, type, at) != "" or not _safe(foes, p) or _taken(sim, at):
 					continue

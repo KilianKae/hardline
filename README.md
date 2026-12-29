@@ -2612,6 +2612,8 @@ It answers one question first: is it fun to win a fight and push back with the s
   one leaves over a thousand iron.
 - **The Keep shelters the Lord** (right click it): nobody touches him until it falls, so ending a
   war takes a siege.
+- **Market**: trades by itself, at a loss, when one store is much fuller than the other. The answer to
+  2,000 idle iron and no bread.
 - **Fog of war**: you see what your men and houses see. Riders and watchtowers look furthest, houses
   once seen stay on the map, and siege engines only throw at what somebody can see. A Lord without a
   Keep is seen from everywhere. The bots play by the same rule. Off in the custom game if you like.
@@ -2626,7 +2628,7 @@ gamepad controls and sounds of its own (it borrows Frontline's and Keepline's).
 | --- | --- |
 | Left click, drag, double click | select one, a group, all of that kind on screen |
 | Right click | go, attack, help build, collect spoils; with a yard: where new companies gather |
-| Q E R T G B H N J | mine, farm, yard, watchtower, castle, deep mine, smithy, manor, great yard |
+| Q E R T G B H N J K | mine, farm, yard, watchtower, castle, deep mine, smithy, manor, great yard, market |
 | Q E R T | with a yard: spearmen, archers, riders, masons; with a castle: men-at-arms, crossbowmen, knights, trebuchet |
 | V | with the Lord: his great blow, a circle he strikes at once for 300 food |
 | Hold right and draw | soldiers form a battle line along it; masons collect every spoil in the circle |

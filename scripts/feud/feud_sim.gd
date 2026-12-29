@@ -17,6 +17,7 @@ class Realm:
 	var bonus := 1.0         # times what land and mines give (only a hard bot has more than 1)
 	var iron_in := 0.0       # a second, now
 	var food_in := 0.0
+	var trade := 0           # what the markets do now: 1 sell iron, -1 sell food
 	var iron_out := 0.0      # what work is taking
 	var food_out := 0.0
 	var iron_want := 0.0     # what work would take with full stores
@@ -1434,12 +1435,22 @@ func _economy(s: Realm, jobs: Array) -> void:
 			D.Build.MANOR:
 				for f in b.fields:
 					food += field_yield(f) * D.MANOR_YIELD
+	var stalls := side_buildings(s.id, D.Build.MARKET).filter(func(b: Building) -> bool: return b.done()).size()
+	var gap := s.iron / D.IRON_CAP - s.food / D.FOOD_CAP
+	# Once begun it goes on until the stores are level.
+	s.trade = 0 if stalls == 0 else (1 if gap > (0.02 if s.trade > 0 else D.TRADE_GAP) else (-1 if gap < -(0.02 if s.trade < 0 else D.TRADE_GAP) else 0))
 	s.upkeep = army_iron(s.id) / 100.0 * D.UPKEEP
 	iron *= s.bonus
 	food *= s.bonus
+	s.stats.mined += iron * DT
+	if s.trade > 0:
+		iron -= D.SELL_IRON[0] * stalls
+		food += D.SELL_IRON[1] * stalls
+	elif s.trade < 0:
+		food -= D.SELL_FOOD[0] * stalls
+		iron += D.SELL_FOOD[1] * stalls
 	s.iron_in = iron
 	s.food_in = food
-	s.stats.mined += iron * DT
 	s.iron += iron * DT
 	s.food += (food - s.upkeep) * DT
 	s.hungry = s.food <= 0.0 and s.upkeep > 0.0

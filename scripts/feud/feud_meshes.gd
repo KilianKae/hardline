@@ -443,6 +443,29 @@ static func _building(k: FeudMeshes, type: int, level: int) -> void:
 				k.tube(p, 0.65, 0.1, 1.1, Color("#d2ae58"), 7)
 			k.tube(Vector3(2.75, 0, 2.6), 0.07, 0.05, 3.8, WOOD_DARK, 4)
 			k.flag(Vector3(2.75, 2.8, 2.6), Vector2(1.2, 0.85))
+		D.Build.MARKET:
+			k.box(Vector3(0, -0.4, 0), Vector3(5.9, 0.46, 5.9), Color("#a08a5e"))
+			var stripes := [CLOTH, Color("#e8dcc0")]
+			for q: Array in [[Vector3(-1.6, 0, -1.5), 0.0], [Vector3(1.6, 0, -1.5), 0.0], [Vector3(-1.6, 0, 1.6), PI], [Vector3(1.7, 0, 1.5), PI]]:   # four stalls
+				k.at = Transform3D(Basis(Vector3.UP, q[1]), q[0])
+				k.box(Vector3(0, 0, 0.3), Vector3(2.1, 0.85, 0.8), WOOD)
+				for x: float in [-1.05, 1.05]:
+					for z: float in [-0.7, 0.75]:
+						k.tube(Vector3(x, 0, z), 0.07, 0.06, 2.0 if z > 0.0 else 2.5, WOOD_DARK, 4)
+				for i in 5:
+					k.at = Transform3D(Basis(Vector3.UP, q[1]), q[0]) * Transform3D(Basis(Vector3.RIGHT, 0.32), Vector3(-0.96 + i * 0.48, 2.2, 0.02))
+					k.box(Vector3.ZERO, Vector3(0.48, 0.08, 1.9), stripes[i % 2])
+				k.at = Transform3D(Basis(Vector3.UP, q[1]), q[0])
+				for i in 4:   # sacks and iron on the board
+					k.box(Vector3(-0.75 + i * 0.5, 0.85, 0.3), Vector3(0.32, 0.26, 0.4), IRON if i % 2 == 0 else Color("#d2ae58"))
+			k.at = Transform3D.IDENTITY
+			k.tube(Vector3(0, 0, 0), 0.7, 0.62, 0.7, STONE, 8)   # the scales
+			k.tube(Vector3(0, 0.7, 0), 0.09, 0.07, 2.7, WOOD_DARK, 5)
+			k.box(Vector3(0, 3.2, 0), Vector3(2.0, 0.12, 0.12), WOOD_DARK)
+			for x: float in [-0.92, 0.92]:
+				k.box(Vector3(x, 2.35, 0), Vector3(0.04, 0.85, 0.04), LEATHER)
+				k.tube(Vector3(x, 2.2, 0), 0.15, 0.42, 0.18, Color("#d9a441"), 8)
+			k.flag(Vector3(0, 3.35, 0), Vector2(1.1, 0.7))
 		D.Build.WORKS:
 			k.box(Vector3(0, -0.4, 0), Vector3(11.8, 0.48, 11.8), Color("#86704c"))
 			for x: float in [-5.2, 5.2]:   # two sheds and a crane over the slip
