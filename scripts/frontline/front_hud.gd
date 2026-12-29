@@ -344,19 +344,29 @@ func _draw_lane(i: int) -> void:
 	draw_set_transform(Vector2.ZERO)
 	if row == 0 and bool(sd.get("snared", false)):
 		var st := "Snare: %s next unit arrives with 1 Power" % ("your" if own else "their")
+		st = _tag_fit(st, view.lane_span(own, row).x - r.position.x - 68.0)
 		_tag(Vector2(r.position.x + 68.0, r.position.y - 7.0), st, "hook", Color("#a4d8ff"))
 	if hex != FrontCards.Hex.NONE:
 		var hc: Color = [Color.WHITE, Color("#ffb27a"), Color("#a4d8ff"), WIN, FrontArt.GOLD_BRIGHT][hex]
 		var t: String = ["", "Wildfire: strongest burns, -1 each turn", "Blizzard: every unit -2", "Wild Bloom: units played here +1", "Sanctuary: shielded units +2"][hex]
+		t = _tag_fit(t, r.end.x - 8.0 - view.lane_span(own, row).y)
 		_tag(Vector2(r.end.x - _tag_w(t) - 8.0, r.position.y - 7.0), t, FrontArt.hex_icon(hex), hc)
 
+## As much of a chip's text as fits beside the units: all of it, its name, or only the badge.
+func _tag_fit(t: String, room: float) -> String:
+	if _tag_w(t) <= room:
+		return t
+	var short := t.get_slice(":", 0)
+	return short if _tag_w(short) <= room else ""
+
 func _tag_w(t: String) -> float:
-	return _f().get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 44.0
+	return 26.0 if t == "" else _f().get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 44.0
 
 ## A chip on a lane's edge: what lies on the lane, its badge a little larger than the chip.
 func _tag(at: Vector2, t: String, icon: String, col: Color) -> void:
-	_glass(Rect2(at, Vector2(_tag_w(t), 22)), col.darkened(0.3), 7)
-	_line(at + Vector2(32, 15.5), t, -1, 12, col.lightened(0.35), HORIZONTAL_ALIGNMENT_LEFT, 0)
+	if t != "":
+		_glass(Rect2(at, Vector2(_tag_w(t), 22)), col.darkened(0.3), 7)
+		_line(at + Vector2(32, 15.5), t, -1, 12, col.lightened(0.35), HORIZONTAL_ALIGNMENT_LEFT, 0)
 	FrontArt.badge(self, icon, at + Vector2(13, 11), 13.5, col.darkened(0.15), col.lightened(0.25))
 
 func _draw_crest(is_mine: bool) -> void:

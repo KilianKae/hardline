@@ -190,6 +190,16 @@ func _slots(is_own: bool, row: int, n: int) -> Array[Vector2]:
 		out.append(Vector2(x + pitch * i, r.get_center().y))
 	return out
 
+## Where this lane's units begin and end, gems included; an empty lane begins at its end.
+func lane_span(is_own: bool, row: int) -> Vector2:
+	var r := row_rect(is_own, row)
+	var n := _row_units(is_own, row).size()
+	if n == 0:
+		return Vector2(r.end.x, r.position.x)
+	var at := _slots(is_own, row, n)
+	var half := FrontFaces.TOKEN.x * token_fit(is_own, row) * 0.5 + 8.0
+	return Vector2(at[0].x - half, at[n - 1].x + half)
+
 ## The slot the next unit in this lane takes; the others make room for it.
 func landing_spot(is_own: bool, row: int) -> Vector2:
 	_reserve = [is_own, clampi(row, 0, 1)]
