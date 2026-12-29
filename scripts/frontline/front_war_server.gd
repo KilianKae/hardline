@@ -7,12 +7,15 @@ extends FrontServer
 ## All heroes act during the same turn, so there is one clock for the whole warband.
 
 ## What FR_ASK asks for; [a, b] in brackets.
-enum Ask { GRADE, ALLIES, PICK, VOTE, CRY, GIVE, PING, NEW }
+enum Ask { GRADE, ALLIES, PICK, VOTE, CRY, GIVE, PING, NEW, PLAN }
 
 const PICK_TIME := 30.0
 const VOTE_TIME := 25.0
 const TURN_MUL := 2.0         # there is more to talk about than in a duel
 const PING_GAP := 0.35
+const PLAN_GAP := 0.05
+const NOWHERE := -9           # a plan without a target yet
+const BOT_SHOWS := 0.8        # seconds a bot's card is shown before it plays it
 const CATCH_UP := 0.15        # seconds of play still on screens when the next move may come
 
 var war: FrontWar
@@ -26,6 +29,9 @@ var _turn_seen := [-1, -1, false]
 var _full_turns := 0          # turns that began with the Warcry ready and unused
 var _sent := {}               # peer id -> the hand last sent
 var _pinged := {}
+var _planned := {}            # peer id -> when it last told its plan
+var _shown := {}              # peer id -> the hands of all heroes last sent
+var _intents := {}            # bot seat -> {act, step}: what it has shown it will play
 var _t := 0.0
 
 func _init(p_table: Node = null) -> void:
@@ -165,6 +171,7 @@ func peer_gone(id: int) -> void:
 	var rec: Rec = players[id]
 	votes.erase(id)
 	_sent.erase(id)
+	_shown.erase(id)
 	if in_battle() and rec.seat >= 0:
 		rec.bot = true
 		rec.local = false
@@ -241,7 +248,40 @@ func _ask(from: int, what: int, a: int, b: int) -> void:
 					side = 1
 				_broadcast([Proto.FR_PING, rec.seat, sim.seat_count - 1 if side == 1 else 0, maxi(a, -1), 0 if a >= 0 else clampi(-1 - a, 0, 3) % 2])
 			return
+		Ask.PLAN:
+			# a: a card in hand or -1, b: a unit, a row as for PING, or NOWHERE.
+			if phase == Phase.PLAY and rec.seat >= 0 and _t - float(_planned.get(from, -9.0)) > PLAN_GAP:
+				_planned[from] = _t
+				_tell_plan(rec.seat, a, b)
+			return
 	_send_war()
+
+## Shows the others which card this hero is about to play, and at what.
+func _tell_plan(seat_idx: int, card_idx: int, where: int) -> void:
+	var hand := sim.seats[seat_idx].hand
+	var card: int = hand[card_idx] if card_idx >= 0 and card_idx < hand.size() else -1
+	var side := 0
+	var row := -1
+	if where >= 0:
+		row = 0
+		side = 0 if sim._find_unit(0, where) != null else 1
+	elif where > NOWHERE:
+		row = clampi(-1 - where, 0, 3) % 2
+		side = clampi(-1 - where, 0, 3) / 2
+	_broadcast([Proto.FR_PLAN, seat_idx, card, sim.seat_count - 1 if side == 1 else 0, maxi(where, -1), row])
+
+## Friends hold their cards open to each other.
+func _send_state() -> void:
+	super._send_state()
+	if sim == null:
+		return
+	var all: Array = []
+	for i in range(band().heroes):
+		all.append(sim.seats[i].hand.duplicate())
+	for r in humans():
+		if r.seat >= 0 and _shown.get(r.id) != all:
+			_shown[r.id] = all
+			Net.send_to(r.id, [Proto.FR_BAND, all])
 
 # --- The tick ----------------------------------------------------------------------------------
 
@@ -294,6 +334,8 @@ func _step_play(dt: float, solo: bool) -> void:
 		return
 	for s_idx: int in _bot_timers.keys():
 		_bot_timers[s_idx] = float(_bot_timers[s_idx]) - dt
+		if float(_bot_timers[s_idx]) < BOT_SHOWS and not _intents.has(s_idx) and brains.has(s_idx) and _on_turn(s_idx):
+			_intend(s_idx)
 		if float(_bot_timers[s_idx]) > 0.0 or _screen > 0.5:
 			continue
 		_bot_timers.erase(s_idx)
@@ -302,7 +344,10 @@ func _step_play(dt: float, solo: bool) -> void:
 		if _bot_cry():
 			_bot_timers[s_idx] = 0.6
 			return
-		var act := (brains[s_idx] as FrontBot).choose_action(sim, s_idx)
+		if not _intents.has(s_idx) or int(_intents[s_idx].step) != sim.step_no:
+			_intend(s_idx)  # the table has changed since: think again
+		var act: Dictionary = _intents[s_idx].act
+		_intents.erase(s_idx)
 		_apply_action(s_idx, int(act.card_idx), int(act.row), int(act.target_seat), int(act.target_uid))
 		return
 	if solo:
@@ -312,6 +357,12 @@ func _step_play(dt: float, solo: bool) -> void:
 	for i in range(b.heroes):
 		if phase == Phase.PLAY and not b.enemy_turn and _on_turn(i) and clocks[i] <= 0.0:
 			_on_turn_timeout(i)
+
+func _intend(s_idx: int) -> void:
+	var act := (brains[s_idx] as FrontBot).choose_action(sim, s_idx)
+	_intents[s_idx] = {"act": act, "step": sim.step_no}
+	var uid := int(act.target_uid)
+	_tell_plan(s_idx, int(act.card_idx), uid if uid >= 0 else NOWHERE)
 
 ## Bots leave the Warcry to people for a turn before they call it themselves.
 func _bot_cry() -> bool:
@@ -383,6 +434,8 @@ func _begin_round() -> void:
 		clocks.append(0.0)
 	_turn_seen = [-1, -1, false]
 	_full_turns = 0
+	_intents.clear()
+	_shown.clear()
 	_screen = INTRO_RUN if sim.round_no == 1 else INTRO
 	_sent.clear()
 	_schedule()
@@ -414,6 +467,9 @@ func _schedule() -> void:
 
 func _after_resolution(seat_idx: int, evs: Array) -> void:
 	_screen += _watch_time(seat_idx, evs)
+	if band().is_hero(seat_idx):
+		_intents.erase(seat_idx)
+		_tell_plan(seat_idx, -1, NOWHERE)
 	_broadcast([Proto.FR_EVENT, evs])
 	_send_hands(HAND_PLAY)
 	if sim.round_over:
@@ -464,11 +520,16 @@ func _enter_results() -> void:
 	left = RESULTS_TIME
 	match_no += 1
 	var won := band().heroes_won()
+	var who: Array = []
+	for i in range(band().heroes):
+		who.append(hero_of[seat_ids[i]])
+	war.record(who, band())
 	war.report(won, _rng)
 	if won and not war.over:
 		war.make_rewards(_fielded(), _rng)
 	if war.is_won():
 		FrontConfig.wars_won += 1
+		FrontConfig.war_best = maxi(FrontConfig.war_best, war.grade)
 	FrontConfig.save()
 	_clear_ready()
 	_broadcast([Proto.FR_RESULTS, _results_rows(), true])
@@ -609,11 +670,12 @@ func _send_war() -> void:
 	var who: Array = []
 	for r: Rec in humans() + ally_bots():
 		var h := {"id": r.id, "name": r.name, "bot": r.bot, "color": r.color, "faction": faction_of(r), "ready": r.ready,
-			"cards": 16, "won": [], "busy": false}
+			"cards": 16, "won": [], "busy": false, "deeds": {}}
 		if hero_of.has(r.id):
 			var mine := _run_of(r)
 			h.cards = mine.deck.size()
 			h.won = mine.won.duplicate()
+			h.deeds = (war.heroes[hero_of[r.id]].deeds as Dictionary).duplicate()
 			h.busy = not mine.reward.is_empty()
 		who.append(h)
 	var n := clampi(who.size(), 1, FrontWar.MAX_HEROES)
@@ -622,8 +684,8 @@ func _send_war() -> void:
 	var all := {"phase": phase, "host": Net.local_id, "grade": war.grade, "at": war.at, "lives": war.lives, "max_lives": war.max_lives(),
 		"relics": war.relics.duplicate(), "warpath": war.warpath, "supplies": war.supplies, "begun": war.begun, "over": war.over,
 		"won": war.is_won(), "roads": war.roads.duplicate(), "shrine": war.shrine.duplicate(), "path": war.path.duplicate(),
-		"battles": war.battles, "votes": votes.duplicate(), "who": who, "allies": ally_bots().size(),
-		"foe": {"plays": foe.plays, "edge": foe.edge, "hand": foe.hand, "power": foe.power, "need": foe.need}}
+		"battles": war.battles, "oath": war.oath, "oaths": war.oaths, "morale": war.morale, "votes": votes.duplicate(), "who": who, "allies": ally_bots().size(),
+		"foe": {"plays": foe.plays, "edge": foe.edge, "hand": foe.hand, "power": foe.power, "last": foe.last, "need": foe.need}}
 	for r in humans():
 		var mine := all.duplicate()
 		mine["reward"] = []

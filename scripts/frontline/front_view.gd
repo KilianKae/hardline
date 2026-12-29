@@ -547,6 +547,7 @@ func sync_units() -> void:
 			u.mouse = _mouse if uid == hover_uid else Vector2.INF
 			u.chilled = 1.0 if hex == FrontCards.Hex.EMP else 0.0
 			u.next_burn = uid == top_uid
+			u.threat = band.threat(uid) if band != null and own else 0
 			u.hint = tags.get(uid, {})
 			var aimed: bool = not opt.is_empty() and int(opt.uid) == uid
 			var col := Color(1.5, 1.1, 0.4) if own else Color(2.4, 0.35, 0.25)
@@ -894,6 +895,14 @@ func land() -> void:
 			fx.light(f.to, tint, 420, 1.4, 0.8)
 			fx.shock(f.to, 0.5)
 	_reserve = []
+
+## The Warlord of a co-op Conquest has its back to the wall.
+func last_stand(text: String) -> void:
+	hud.announce("%s's last stand" % str(game.seat_name(game.target_seat)), text, Color("#ff7a5a"), 3.2)
+	FrontSound.play("rival")
+	FrontSound.play("cast_void")
+	spells.fx.kick(8)
+	spells.fx.ring(cast_point(false), FrontFx.BLOOD, 760, 0.8)
 
 func show_round_announce(title: String, sub: String, dur := 2.1) -> void:
 	hud.announce(title, sub, FrontArt.GOLD_BRIGHT, dur)

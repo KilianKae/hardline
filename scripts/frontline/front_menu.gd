@@ -450,7 +450,10 @@ func _sync_war() -> void:
 	var going := war != null and war.begun and not war.over
 	_war_go.text = "PLAY WITH THE PARTY" if Party.active() else ("CONTINUE THE WAR" if going else "GATHER A WARBAND")
 	_war_note.text = "Your war: battle %d of %d, %d %s left. " % [war.at + 1, FrontRun.RIVALS.size(), war.lives, "life" if war.lives == 1 else "lives"] if going else ""
-	_war_note.text += "Friends join from JOIN GAME, or start from a party." if not Party.active() else "Wars won: %d" % FrontConfig.wars_won
+	if FrontConfig.wars_won > 0:
+		_war_note.text += "Wars won: %d%s. " % [FrontConfig.wars_won, "" if FrontConfig.war_best < 0 else ", hardest on %s" % FrontWar.GRADES[FrontConfig.war_best]]
+	if not Party.active():
+		_war_note.text += "Friends join from JOIN GAME, or start from a party."
 
 func _play_warband(steam: bool) -> void:
 	if _busy:

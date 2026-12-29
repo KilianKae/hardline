@@ -79,7 +79,7 @@ func _count(events: Array) -> void:
 		_fired += int(int(ev.ev) == FrontSim.Ev.POWER)
 
 func _lab(n: int, seconds: float, skill: int, grade: int) -> void:
-	var out := {"played": [0, 0, 0, 0, 0, 0], "won": [0, 0, 0, 0, 0, 0], "wars": 0, "wars_won": 0, "turns": 0, "rounds": 0}
+	var out := {"played": [0, 0, 0, 0, 0, 0], "won": [0, 0, 0, 0, 0, 0], "oaths": [0, 0, 0, 0, 0, 0], "sworn": [0, 0, 0, 0, 0, 0], "wars": 0, "wars_won": 0, "turns": 0, "rounds": 0}
 	var began := Time.get_ticks_msec()
 	var k := _rng.randi_range(0, 3)
 	while Time.get_ticks_msec() - began < seconds * 1000.0:
@@ -98,6 +98,9 @@ func _lab(n: int, seconds: float, skill: int, grade: int) -> void:
 			out.rounds += sim.round_no
 			out.turns += sim.step_no
 			war.lives = maxi(war.lives, 1)
+			out.oaths[sim.oath] += int(sim.oath_kept())
+			out.sworn[sim.oath] += 1
+			war.record(range(n), sim)
 			war.report(ok, _rng)
 			if war.lives <= 0:
 				alive = false
@@ -199,6 +202,67 @@ func _check_rules() -> void:
 					evs.append_array(sim.submit_action(3, 0, int(FrontCards.get_card(sim.seats[3].hand[0]).row) % 2, 0, -1).events)
 		var kinds := evs.map(func(e: Dictionary) -> int: return int(e.ev))
 		_check(kinds.has(FrontSim.Ev.BREAK) == broken and kinds.has(FrontSim.Ev.POWER) != broken, "power %s" % ("should break" if broken else "should go off"))
+
+	# Last stands: every power does what it says to exactly the units it marked.
+	for p in range(FrontWarband.POWER_NAMES.size()):
+		if p == FrontWarband.Power.CROWN:
+			continue
+		sim = FrontWarband.new()
+		war.deal(sim, [0, 1, 2], 21)
+		sim.seats[0].crowns = 1
+		sim.start_round()
+		_check(sim.rage, "a Warlord that lost a round makes its last stand")
+		sim.last_power = p
+		for i in range(6):
+			sim._spawn_unit(sim.seats[0], i % 2, FrontSim.CardInst.new(900 + i, FrontCards.C_TROOPER_TOKEN, 0, true), 5 + i, i == 0, false, [])
+			sim._spawn_unit(sim.seats[3], i % 2, FrontSim.CardInst.new(950 + i, FrontCards.C_TROOPER_TOKEN, 3, true), 5, false, false, [])
+		var marked := sim.threatened()
+		var lead := sim.lead(0)
+		var evs: Array = []
+		sim._unleash(evs)
+		var hit := {}
+		for ev: Dictionary in evs:
+			if int(ev.ev) == FrontSim.Ev.DAMAGE:
+				hit[int(ev.uid)] = true
+		_check(hit.size() == marked.size() and hit.keys().all(func(u: int) -> bool: return marked.has(u)), "power %d hit other units than it marked" % p)
+		_check(sim.lead(0) < lead, "power %d did nothing" % p)
+		_check(FrontWarband.power_text(p, 3) != "", "power %d has no text" % p)
+
+	# Oaths.
+	for o in range(FrontWarband.OATHS.size()):
+		for n in [1, 4]:
+			_check(FrontWarband.oath_text(o, n) != "" and not FrontWarband.oath_text(o, n).contains("%"), "oath %d has no text" % o)
+	sim = _battle(war, [0, 1, 2], 1)
+	for o in range(FrontWarband.OATHS.size()):
+		sim.oath = o
+		sim.seats[0].crowns = 2
+		sim.seats[3].crowns = 0
+		sim.round_no = 2
+		sim.cries = 0
+		sim.breaks = 2
+		sim.best_margin = 99
+		sim.deeds[0].helped = 99
+		for i in range(3):
+			while sim.seats[i].hand_insts.size() < 2:
+				sim.seats[i].hand_insts.append(sim.seats[3].deck_insts[0])
+		_check(sim.oath_kept(), "oath %d should be kept" % o)
+		match o:
+			FrontWarband.Oath.BREAK: sim.breaks = 1
+			FrontWarband.Oath.SWIFT: sim.round_no = 3
+			FrontWarband.Oath.HELP: sim.deeds = [{"helped": 1}]
+			FrontWarband.Oath.CRUSH: sim.best_margin = 3
+			FrontWarband.Oath.QUIET: sim.cries = 1
+			FrontWarband.Oath.SPARE: sim.seats[1].hand_insts.clear()
+		_check(not sim.oath_kept(), "oath %d should be broken" % o)
+		sim.deeds = [{"helped": 99}, {"helped": 0}, {"helped": 0}]
+	sim.oath = FrontWarband.Oath.SWIFT
+	sim.round_no = 2
+	war.record([0, 1, 2], sim)
+	_check(war.morale and war.oaths == 1 and int(war.heroes[0].deeds.helped) == 99, "a kept oath and the deeds are written down")
+	sim = FrontWarband.new()
+	war.deal(sim, [0, 1, 2], 5)
+	_check(sim.charge == sim.cry_cost(), "a kept oath readies the Warcry")
+	_check(FrontWar.from_dict(str_to_var(var_to_str(war.to_dict()))).to_dict() == war.to_dict(), "the chronicle survives saving")
 
 	# Each faction's Warcry.
 	for f in range(4):

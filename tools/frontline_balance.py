@@ -56,7 +56,8 @@ def war(jobs, seed, seconds, skill, grade):
         b = max(1, sum(t["played"]))
         print(f"{n} heroes: {t['wars']} wars, {100 * t['wars_won'] / max(1, t['wars']):.0f}% won; battles " +
               " ".join(f"{100 * w / max(1, k):.0f}%" for w, k in zip(t["won"], t["played"])) + f" ({b})"
-              f"; a battle: {t['rounds'] / b:.1f} rounds, {t['turns'] / b:.0f} actions, {t['fired'] / b:.1f} powers, {t['broke'] / b:.1f} broken, {t['cries'] / b:.1f} cries")
+              f"; a battle: {t['rounds'] / b:.1f} rounds, {t['turns'] / b:.0f} actions, {t['fired'] / b:.1f} powers, {t['broke'] / b:.1f} broken, {t['cries'] / b:.1f} cries; oaths kept " +
+              " ".join(f"{100 * k / max(1, s):.0f}%" for k, s in zip(t["oaths"], t["sworn"])))
 
 
 def add(a, b):

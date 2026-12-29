@@ -72,6 +72,13 @@ func _run() -> void:
 		return _end()
 	var b := srv.band()
 
+	# Friends hold their cards open.
+	await _until(func() -> bool: return _g.hands.size() == 2 and (_g.hands[1] as Array) == Array(b.seats[1].hand), "a friend's hand is known")
+	_move(_g.view.band.plate(1).get_center())
+	await _until(func() -> bool: return _g.view.band._peek == 1, "pointing at a friend shows their cards")
+	_g._on_message(1, [Proto.FR_PLAN, 1, int(_g.hands[1][0]), _g.target_seat, -1, 0])
+	await _until(func() -> bool: return b.acted[1] or not _g.view.band.plan(1).is_empty(), "a friend's plan is shown")
+
 	# Drag a card onto the friend's plate.
 	var from: Vector2 = _g.view.hand_card_center(0)
 	var mine: int = b.seats[0].hand_insts.size()

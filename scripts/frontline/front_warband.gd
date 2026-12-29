@@ -8,17 +8,26 @@ extends FrontSim
 ## Warlord answers with `plays` cards. On top of FrontSim's cards there are three things
 ## that only a team can do well:
 ##   POWER    the Warlord announces a power and lets it loose after POWER_EVERY turns,
-##            unless the heroes together deal `need` damage first (BREAK).
+##            unless the heroes together deal `need` damage first (BREAK). A Warlord that
+##            has lost a round makes its LAST STAND: from then on it gathers its other power.
 ##   WARCRY   helping each other fills `charge`; any hero may spend it, and the hero's own
 ##            faction decides what happens. It costs no card and no turn.
 ##   GIFT     once a round a hero may hand a card to another, even after passing.
 
-enum Power { LEVY, ROOTS, CROWS, WALL, CINDER, CROWN }
+enum Power { LEVY, ROOTS, CROWS, WALL, CINDER, CROWN, BANNER, VINES, TALONS, VERDICT, COMETS }
 enum Relic { DRUM, KITCHEN, TOTEM, RINGS, HAMMER, STANDARD, PIGEON, FEATHER }
 
+## A goal for the whole warband in one battle. Kept, it readies the Warcry for the next one.
+enum Oath { BREAK, SWIFT, HELP, CRUSH, QUIET, SPARE }
+
+const OATHS := [
+	{"name": "Oath of the Hammer", "icon": "bomb"}, {"name": "Oath of Haste", "icon": "blades"}, {"name": "Oath of Friends", "icon": "hand"},
+	{"name": "Oath of Thunder", "icon": "up"}, {"name": "Oath of Silence", "icon": "moon"}, {"name": "Oath of Thrift", "icon": "cards"},
+]
 const POWER_EVERY := 2
-const POWER_NAMES := ["Call the Levy", "Deep Roots", "Murder of Crows", "Shield Wall", "Cinderfall", "Hollow Crown"]
-const POWER_ICONS := ["blades", "seed", "bird", "shield", "flame", "crown"]
+const POWER_NAMES := ["Call the Levy", "Deep Roots", "Murder of Crows", "Shield Wall", "Cinderfall", "Hollow Crown",
+	"Raise the Banner", "Strangling Vines", "Silver Talons", "Iron Verdict", "Falling Comets"]
+const POWER_ICONS := ["blades", "seed", "bird", "shield", "flame", "crown", "up", "seed", "hand", "scales", "flame"]
 const CRY_NAMES := ["Burning Charge", "High Tide", "Call of the Wild", "Starlit Oath"]
 const CRY_ICONS := ["flame", "wave", "paw", "shield"]
 ## A blocked hit still wears the Warlord down by this much.
@@ -39,6 +48,8 @@ var heroes := 1
 var plays := 1               # the Warlord's cards each turn
 var edge := 0                # extra Power of every unit the Warlord plays
 var power := -1              # Power it is gathering, or -1
+var last_power := -1         # and the one of its last stand
+var rage := false            # it makes its last stand
 var power_in := 0            # enemy turns until it goes off
 var need := 0                # damage that breaks it
 var got := 0
@@ -51,6 +62,10 @@ var gifts: Array[int] = []   # cards each hero may still hand over this round
 var relics: Array[int] = []
 ## Per hero, for the end of the battle: what each one did.
 var deeds: Array[Dictionary] = []
+var oath := -1
+var breaks := 0
+var cries := 0
+var best_margin := 0         # the heroes' widest lead at the end of a round
 var _actor := -1
 var _powers_seen := 0
 var _hit_by := {}            # enemy uid -> {hero: true}, this turn
@@ -89,6 +104,8 @@ func muster(factions: Array, decks: Array, foe: Dictionary, p_relics: Array, p_s
 	plays = int(foe.plays)
 	edge = int(foe.edge)
 	power = int(foe.power)
+	last_power = int(foe.get("last", foe.power))
+	rage = false
 	need = int(foe.need)
 	if has_relic(Relic.HAMMER):
 		need = ceili(need * 0.75)
@@ -137,6 +154,7 @@ func start_round() -> Array:
 	round_over = false
 	step_no += 1
 	war_turn = 0
+	rage = seats[0].crowns > 0
 	power_in = POWER_EVERY
 	got = 0
 	_totem = has_relic(Relic.TOTEM)
@@ -306,6 +324,7 @@ func _finish_round(events: Array) -> void:
 		if mine >= other:
 			s.crowns += 1
 			s.late_wins |= 1 << round_no
+	best_margin = maxi(best_margin, ours - theirs)
 	round_over = true
 	_set_turns()
 	match_over = round_no >= MAX_ROUNDS or seats[0].crowns >= DUEL_WIN_CROWNS or seats[heroes].crowns >= DUEL_WIN_CROWNS
@@ -321,6 +340,30 @@ func heroes_won() -> bool:
 	if a.late_wins != b.late_wins:
 		return a.late_wins > b.late_wins
 	return a.margin >= 0
+
+static func oath_goal(o: int, n: int) -> int:
+	return [2, 2, 2 * n, 10 + 5 * n, 0, 2][o]
+
+static func oath_text(o: int, n: int) -> String:
+	var g := oath_goal(o, n)
+	return ["Break %d enemy powers" % g, "Win in two rounds", ("Help each other %d times" if n > 1 else "Finish off %d units") % g,
+		"Win a round by %d or more" % g, "Win without the Warcry", "Win with %d cards left in every hand" % g][o]
+
+func oath_have() -> int:
+	match oath:
+		Oath.BREAK: return breaks
+		Oath.SWIFT: return seats[0].crowns
+		Oath.HELP: return deeds.reduce(func(sum: int, d: Dictionary) -> int: return sum + int(d.helped), 0)
+		Oath.CRUSH: return best_margin
+		Oath.SPARE: return range(heroes).map(func(i: int) -> int: return seats[i].hand_insts.size()).min()
+	return 0
+
+## It can no longer be kept in this battle.
+func oath_lost() -> bool:
+	return oath == Oath.SWIFT and (round_no > 2 or round_over and seats[0].crowns < round_no) or oath == Oath.QUIET and cries > 0
+
+func oath_kept() -> bool:
+	return oath >= 0 and match_over and heroes_won() and not oath_lost() and oath_have() >= oath_goal(oath, heroes)
 
 func standings() -> Array[int]:
 	var order: Array[int] = []
@@ -405,10 +448,11 @@ func _wear_down(hero: int, done: Array, events: Array) -> void:
 		if int(ev.ev) == Ev.DAMAGE and int(ev.seat) == heroes:
 			got += BLOCK_BREAKS if bool(ev.blocked) else int(ev.amount)
 	if got >= need:
-		events.append({"ev": Ev.BREAK, "seat": heroes, "by_seat": hero, "power": power})
+		events.append({"ev": Ev.BREAK, "seat": heroes, "by_seat": hero, "power": next_power()})
 		got = 0
 		power_in = POWER_EVERY + (0 if enemy_turn else 1)
 		_powers_seen += 1
+		breaks += 1
 		_gain(2)
 		if is_hero(hero):
 			deeds[hero].broke += 1
@@ -427,6 +471,7 @@ func warcry(hero: int) -> Dictionary:
 	var s := seats[hero]
 	var events: Array = [{"ev": Ev.CRY, "seat": hero, "faction": s.faction}]
 	charge = 0
+	cries += 1
 	_actor = -1
 	_why = "cry"
 	_src = -1
@@ -490,15 +535,58 @@ func give(from: int, card_idx: int, to: int) -> Dictionary:
 
 ## The power that goes off next: the Hollow Crown borrows the others' in turn.
 func next_power() -> int:
-	return [Power.WALL, Power.CINDER, Power.LEVY][_powers_seen % 3] if power == Power.CROWN else power
+	var p := last_power if rage else power
+	if p != Power.CROWN:
+		return p
+	return ([Power.VERDICT, Power.COMETS, Power.TALONS] if rage else [Power.WALL, Power.CINDER, Power.LEVY])[_powers_seen % 3]
 
 static func power_text(p: int, n: int) -> String:
 	return ["%d Squire%s join the enemy Front" % [levy(n), "" if levy(n) == 1 else "s"], "+2 to %d enemy units" % (1 + n),
 		"2 damage to your %d strongest units" % (1 + n), "Shield and +1 for %d enemy units" % (1 + n),
-		"2 damage to every unit in your fullest row", ""][p]
+		"2 damage to every unit in your fullest row", "",
+		"+1 to every enemy unit", "Halves your strongest unit in each row",
+		"Takes %d Power from your strongest unit" % talons(n), "1 damage to every unit you have, and it breaks Shields",
+		"4 damage to your %d strongest units" % comets(n)][p]
 
 static func levy(n: int) -> int:
 	return [1, 2, 2, 3][clampi(n, 1, 4) - 1]
+
+static func talons(n: int) -> int:
+	return 2 + n
+
+static func comets(n: int) -> int:
+	return 1 + ceili(n / 2.0)
+
+## The heroes' units the gathering power will hit as things stand: uid -> damage.
+func threatened() -> Dictionary:
+	var out := {}
+	if power < 0 or seats[heroes].passed:
+		return out
+	match next_power():
+		Power.CROWS:
+			for u: Unit in _ranked(0).slice(0, 1 + heroes):
+				out[u.uid] = 2
+		Power.CINDER:
+			for u: Unit in seats[0].rows[fullest_row()]:
+				out[u.uid] = 2
+		Power.VINES:
+			for row: Array in seats[0].rows:
+				var top: Unit = null
+				for u: Unit in row:
+					if top == null or u.power > top.power:
+						top = u
+				if top != null:
+					out[top.uid] = ceili(top.power / 2.0)
+		Power.TALONS:
+			for u: Unit in _ranked(0).slice(0, 1):
+				out[u.uid] = talons(heroes)
+		Power.VERDICT:
+			for u: Unit in _ranked(0):
+				out[u.uid] = 1
+		Power.COMETS:
+			for u: Unit in _ranked(0).slice(0, comets(heroes)):
+				out[u.uid] = 4
+	return out
 
 ## The heroes' row with the most units: Cinderfall goes there.
 func fullest_row() -> int:
@@ -508,6 +596,7 @@ func fullest_row() -> int:
 
 func _unleash(events: Array) -> void:
 	var p := next_power()
+	var hits := threatened()
 	var s := seats[heroes]
 	var n := 1 + heroes
 	events.append({"ev": Ev.POWER, "seat": heroes, "power": p})
@@ -526,10 +615,9 @@ func _unleash(events: Array) -> void:
 		Power.ROOTS:
 			for u: Unit in _ranked(heroes).slice(0, n):
 				_buff_unit(s, u, 2, events)
-		Power.CROWS:
-			for u: Unit in _ranked(0).slice(0, n):
-				if u in seats[0].rows[u.row]:
-					_strike_unit(heroes, 0, u, 2, q, events)
+		Power.BANNER:
+			for u: Unit in _ranked(heroes):
+				_buff_unit(s, u, 1, events)
 		Power.WALL:
 			var list := _ranked(heroes)
 			list.sort_custom(func(a: Unit, b: Unit) -> bool: return not a.shield and b.shield)
@@ -538,10 +626,16 @@ func _unleash(events: Array) -> void:
 					u.shield = true
 					events.append({"ev": Ev.SHIELD, "seat": heroes, "uid": u.uid, "why": "power"})
 				_buff_unit(s, u, 1, events)
-		Power.CINDER:
-			for u: Unit in (seats[0].rows[fullest_row()] as Array).duplicate():
-				if u in seats[0].rows[u.row]:
-					_strike_unit(heroes, 0, u, 2, q, events)
+		_:
+			for uid: int in hits:
+				var u := _find_unit(0, uid)
+				if u == null:
+					continue
+				var had := u.power
+				_strike_unit(heroes, 0, u, hits[uid], q, events)
+				var best := _ranked(heroes)
+				if p == Power.TALONS and u.power < had and not best.is_empty():
+					_buff_unit(s, best[0], had - u.power, events)
 	if not q.is_empty():
 		_drain_queue(q, events)
 	_why = "card"
@@ -569,7 +663,7 @@ func public_state() -> Dictionary:
 		"heroes": heroes, "enemy_turn": enemy_turn, "enemy_left": enemy_left, "turn": war_turn,
 		"plays": plays, "edge": edge, "power": next_power() if power >= 0 else -1, "power_in": power_in, "need": need, "got": got,
 		"charge": charge, "cry_cost": cry_cost(), "acted": acted.duplicate(), "gifts": gifts.duplicate(),
-		"relics": relics.duplicate(), "totem": _totem, "aim_row": fullest_row(), "deeds": deeds.duplicate(true),
+		"relics": relics.duplicate(), "totem": _totem, "rage": rage, "oath": oath, "oath_have": oath_have(), "oath_lost": oath_lost(), "oath_kept": oath_kept(), "threat": threatened(), "deeds": deeds.duplicate(true),
 	}
 	return st
 
