@@ -1,11 +1,12 @@
 extends Control
 ## Frontline's tavern title screen (scenes/frontline_menu.tscn):
 ## QUICK GAME (three rounds against one random rival), 4-faction deck picker with live 4-card
-## parchment showcase, CUSTOM GAME (2, 4, 6 or 8 seats, in duels), JOIN GAME, and visual HOW TO PLAY.
+## parchment showcase, CONQUEST (six duels in a row, solo),
+## CUSTOM GAME (2, 4, 6 or 8 seats, in duels), JOIN GAME, and visual HOW TO PLAY.
 
 const TABLE := "res://scenes/frontline.tscn"
 const Stepper = preload("res://scripts/ui/stepper.gd")
-const PAGES := ["home", "custom", "join", "howto"]
+const PAGES := ["home", "conquest", "custom", "join", "howto"]
 const SKILLS := ["Easy", "Normal", "Hard"]
 const ACCENT := Color("#e29a3b")
 
@@ -109,6 +110,8 @@ var _showcase: DeckShowcase
 var _lan_list: VBoxContainer
 var _address_edit: LineEdit
 var _port_edit: LineEdit
+var _run_go: Button
+var _run_drop: Button
 var _busy := false
 var _elapsed := 0.0
 
@@ -122,6 +125,8 @@ func _ready() -> void:
 	FrontConfig.quick_match = false
 	Settings.last_game = "frontline"
 	FrontConfig.ensure()
+	var from_run := FrontConfig.conquest
+	FrontConfig.conquest = false
 	theme = UiTheme.get_theme()
 	_heavy = UiTheme.display_font()
 	_bold = UiTheme.bold_font()
@@ -140,8 +145,18 @@ func _ready() -> void:
 		Settings.menu_notice = ""
 	elif Party.active():
 		_set_status("Party of %d: pick your deck, then QUICK GAME starts Frontline for everyone." % Party.get_party().roster.size(), FrontArt.GOLD)
-	_open_page(Settings.menu_page if Settings.menu_page in PAGES else "home")
-	_play.grab_focus.call_deferred()
+	_open_page("conquest" if from_run else (Settings.menu_page if Settings.menu_page in PAGES else "home"))
+	if from_run:
+		if FrontConfig.run != null and FrontConfig.run.over:
+			if FrontConfig.run.is_won():
+				_set_status("You won the Conquest! Won so far: %d." % FrontConfig.conquests_won, FrontArt.GOLD)
+			else:
+				_set_status("The run ended at %s. A new one is waiting." % FrontRun.full_name(FrontConfig.run.rival()), UiTheme.ACCENT)
+			FrontConfig.run = null
+			_sync_run()
+		_run_go.grab_focus.call_deferred()
+	else:
+		_play.grab_focus.call_deferred()
 	if Settings.auto_host:
 		Settings.auto_host = false
 		_host_lan.call_deferred()
@@ -191,6 +206,7 @@ func _build() -> void:
 	row.add_child(host)
 
 	_pages.home = _build_home()
+	_pages.conquest = _build_conquest()
 	_pages.custom = _build_custom()
 	_pages.join = _build_join()
 	_pages.howto = _build_howto()
@@ -238,6 +254,7 @@ func _build_left() -> Control:
 	tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_play.add_child(tag)
 
+	col.add_child(_nav_btn("CONQUEST", "conquest"))
 	col.add_child(_nav_btn("CUSTOM GAME", "custom"))
 	col.add_child(_nav_btn("JOIN GAME", "join"))
 	col.add_child(_nav_btn("HOW TO PLAY", "howto"))
@@ -331,6 +348,51 @@ func _stepper_row(label: String, opts: Array, current: int, cb: Callable) -> HBo
 	st.changed.connect(cb)
 	r.add_child(st)
 	return r
+
+func _build_conquest() -> Control:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 10)
+	var ladder := FrontLadder.new()
+	ladder.custom_minimum_size.y = FrontRun.RIVALS.size() * (FrontLadder.ROW + 6.0) + 28.0
+	box.add_child(ladder)
+	var actions := HBoxContainer.new()
+	actions.add_theme_constant_override("separation", 12)
+	_run_go = _btn("", _play_conquest, 330)
+	actions.add_child(_run_go)
+	_run_drop = _btn("GIVE UP RUN", _drop_run, 160)
+	actions.add_child(_run_drop)
+	box.add_child(actions)
+	_sync_run()
+	return box
+
+func _sync_run() -> void:
+	var run := FrontConfig.run
+	_run_drop.visible = run != null
+	_run_drop.text = "GIVE UP RUN"
+	_run_go.text = "CONTINUE: DUEL %d" % (run.at + 1) if run != null else "START WITH THE %s DECK" % FrontCards.faction_name(FrontConfig.deck)
+
+func _play_conquest() -> void:
+	if _busy:
+		return
+	if Party.active():
+		_set_status("Conquest is for one player. Leave the party to play it.", UiTheme.ACCENT)
+		return
+	if FrontConfig.run == null:
+		FrontConfig.run = FrontRun.start(FrontConfig.deck)
+	FrontConfig.conquest = true
+	_host_lan()
+	if not _busy:
+		FrontConfig.conquest = false  # no port: still here
+
+## The first click asks, the second gives up.
+func _drop_run() -> void:
+	if _run_drop.text == "GIVE UP RUN":
+		_run_drop.text = "REALLY GIVE UP?"
+		return
+	FrontConfig.run = null
+	FrontConfig.save()
+	_sync_run()
+	_run_go.grab_focus()
 
 func _build_custom() -> Control:
 	var box := VBoxContainer.new()
@@ -427,6 +489,8 @@ func _open_page(key: String) -> void:
 	_page = key
 	for k: String in PAGES:
 		(_pages[k] as Control).visible = (k == key)
+	if key == "conquest":
+		_sync_run()
 
 # --- Session actions ---------------------------------------------------------------------
 
@@ -485,7 +549,7 @@ func _sync_games() -> void:
 		ch.queue_free()
 	var found := 0
 	for g: Dictionary in Lan.games.values():
-		if str(g.get("game", "")) != "frontline":
+		if str(g.get("mode", "")) != "frontline":
 			continue
 		found += 1
 		var b := _btn("%s  (%s · %s:%d)" % [str(g.get("name", "Table")), str(g.get("map", "")), str(g.address), int(g.port)],

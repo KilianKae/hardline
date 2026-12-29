@@ -13,6 +13,8 @@ const MULLIGAN_TIME := 12.0
 const ROUND_END_TIME := 5.5
 const RESULTS_TIME := 14.0
 const DRAFT_TIME := 18.0
+const INTRO := 1.4      # the round's title is read before the first turn's clock runs
+const INTRO_RUN := 2.8  # with a Conquest rival's line under it
 const FLOW_INTERVAL := 0.8
 
 const HAND_DEAL := 0
@@ -47,6 +49,7 @@ var match_no := 1
 var seats := 4
 var turn_total := 14.0
 var clocks: Array[float] = []  # seat -> seconds left for the turn in its duel
+var run: FrontRun       # set when this table plays a Conquest
 var _bot_timers := {}   # seat -> float seconds until bot acts
 var _flow_acc := 0.0
 var _rng := RandomNumberGenerator.new()
@@ -56,13 +59,14 @@ var stats := {"rounds": 0, "plays": 0, "passes": 0, "rejected": 0}
 func _init(p_table: Node = null) -> void:
 	table = p_table
 	FrontConfig.ensure()
+	run = FrontConfig.run if FrontConfig.conquest else null
 	seats = FrontConfig.table_seats()
 	turn_total = FrontConfig.turn_seconds()
 	_rng.seed = FrontConfig.seed if FrontConfig.seed != 0 else randi()
 	left = FrontConfig.warmup if FrontConfig.warmup >= 0.0 else (WARMUP_SOLO if _is_solo_quick() else WARMUP_TIME)
 
 func _is_solo_quick() -> bool:
-	return not Party.active() and (FrontConfig.quick or Settings.quick_play)
+	return run != null or not Party.active() and (FrontConfig.quick or Settings.quick_play)
 
 func add_local(id: int, player_name: String) -> void:
 	var rec := _make_rec(id, player_name, false, true)
@@ -150,6 +154,9 @@ func _on_hello(from: int, proto_ver: int, pname: String) -> void:
 	if players.has(from):
 		_send_welcome(from)
 		return
+	if run != null:
+		Net.refuse(from, "This table is on a Conquest")
+		return
 	if phase == Phase.WARMUP:
 		if players.size() >= 8:
 			Net.refuse(from, "The table is full")
@@ -218,7 +225,7 @@ func step(delta: float) -> void:
 	match phase:
 		Phase.WARMUP:
 			left -= dt
-			if left <= 0.0:
+			if left <= 0.0 and (run == null or run.reward.is_empty()):
 				_start_match()
 		Phase.MULLIGAN:
 			left -= dt
@@ -256,7 +263,7 @@ func step(delta: float) -> void:
 		Phase.RESULTS:
 			if not solo or _all_humans_ready():
 				left -= dt
-			if left <= 0.0:
+			if left <= 0.0 and (run == null or (not run.over and run.reward.is_empty())):
 				match_no += 1
 				_start_match()
 	if _flow_acc >= FLOW_INTERVAL:
@@ -342,7 +349,7 @@ func _start_match() -> void:
 	while seat_ids.size() < seats:
 		var bid := _next_bot_id
 		_next_bot_id -= 1
-		var bname: String = bot_names[ni % bot_names.size()]
+		var bname: String = bot_names[ni % bot_names.size()] if run == null else str(run.rival().name)
 		ni += 1
 		if used_names.has(bname):
 			bname += " %d" % ni
@@ -352,7 +359,7 @@ func _start_match() -> void:
 		b.seat = seat_ids.size()
 		players[bid] = b
 		seat_ids.append(bid)
-		brains[b.seat] = FrontBot.new(bot_skill, _rng.randi())
+		brains[b.seat] = FrontBot.new(bot_skill, _rng.randi()) if run == null else run.make_bot(_rng.randi())
 
 	# Assign factions (humans get their choice; bots spread across all 4 factions).
 	var factions: Array = []
@@ -374,7 +381,10 @@ func _start_match() -> void:
 			f_counts[best_f] += 1
 
 	sim = FrontSim.new()
-	sim.setup(seats, factions, _rng.randi())
+	if run != null:
+		run.deal(sim, _rng.randi())
+	else:
+		sim.setup(seats, factions, _rng.randi())
 	# Bots do their smart mulligan immediately; humans get 2 instant Turn-1 rerolls inline!
 	for i in range(seats):
 		if brains.has(i):
@@ -417,7 +427,7 @@ func _begin_round() -> void:
 	phase = Phase.PLAY
 	clocks.clear()
 	for i in range(sim.seat_count):
-		clocks.append(turn_total)
+		clocks.append(turn_total + (INTRO_RUN if run != null and sim.round_no == 1 else INTRO))
 	_bot_timers.clear()
 	for i in range(sim.seat_count):
 		if brains.has(i) and _on_turn(i):
@@ -533,6 +543,9 @@ func _enter_results() -> void:
 		FrontConfig.rounds_won += sim.seats[local_rec.seat].crowns
 		if won:
 			FrontConfig.matches_won += 1
+		if run != null:
+			run.report(won, _rng)
+			FrontConfig.conquests_won += int(run.is_won())
 		FrontConfig.save()
 		if FrontConfig.quick and not Party.active():
 			SkillLadder.report(FrontConfig.LADDER_ID, won)

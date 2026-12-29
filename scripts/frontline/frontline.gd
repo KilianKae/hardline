@@ -48,6 +48,7 @@ var _step_t := 0.0
 var _step_end := 0.0
 var _auto: FrontBot
 var _auto_in := 0.0
+var run: FrontRun          # this table plays a Conquest (always solo, so always the host's)
 
 func _ready() -> void:
 	Settings.last_game = "frontline"
@@ -58,7 +59,8 @@ func _ready() -> void:
 		Net.host_lan(Settings.port)
 	if Net.is_host():
 		server = FrontServer.new(self)
-		Lan.game_tag = "frontline"
+		run = server.run
+		Lan.game_tag = "frontline" if run == null else "conquest"
 		Lan.game_map = "%d seats" % server.seats
 	view = FrontView.new()
 	view.game = self
@@ -68,6 +70,8 @@ func _ready() -> void:
 	choice.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	choice.chosen.connect(_on_drafted)
 	PartyExitBar.attach(self, func() -> bool: return phase == FrontServer.Phase.RESULTS)
+	if run != null:
+		FrontFaces.need(self, run.deck)
 	_build_pause()
 	Audio.play_music(MUSIC)
 	Net.message.connect(_on_message)
@@ -98,6 +102,8 @@ func _process(delta: float) -> void:
 			turn_left = maxf(0.0, turn_left - delta * FrontConfig.speed)
 	elif not bool(state.get("no_timer", false)):
 		phase_left = maxf(0.0, phase_left - delta * FrontConfig.speed)
+	if run != null and phase == FrontServer.Phase.WARMUP and not run.reward.is_empty() and not choice.visible:
+		_conquest_next()  # resumed before the last reward was taken
 	_step_playback(delta)
 	if _auto != null:
 		_step_auto(delta)
@@ -151,6 +157,13 @@ func _choice_input(event: InputEvent) -> void:
 		choice.confirm()
 
 func _on_drafted(idx: int) -> void:
+	if run != null and not run.reward.is_empty():
+		run.take(idx)
+		FrontConfig.save()
+		FrontFaces.need(self, run.deck)
+		choice.close()
+		send_ready()
+		return
 	view.deal_from(choice.cards[idx], choice.card_rect(idx))
 	choice.wait("Waiting for the others")
 	Net.send_to_host([Proto.FR_DRAFT, idx])
@@ -333,8 +346,23 @@ func reroll_selected() -> void:
 	Net.send_to_host([Proto.FR_MULLIGAN, cursor])
 
 func send_ready() -> void:
+	if run != null and phase == FrontServer.Phase.RESULTS and _conquest_next():
+		return
 	FrontSound.play("confirm")
 	Net.send_to_host([Proto.FR_READY])
+
+## After a Conquest duel: the reward first, or back to the map when the run is over.
+## False if the next duel can start.
+func _conquest_next() -> bool:
+	if run.over:
+		_leave()
+		return true
+	if run.reward.is_empty():
+		return false
+	FrontSound.play("confirm")
+	FrontFaces.need(self, run.reward)
+	choice.open(run.reward, "Choose your reward", "It joins your deck for the rest of the Conquest.", run.reward.map(run.badge))
+	return true
 
 func _play(idx: int, opt: Dictionary) -> void:
 	if not can_act() or idx < 0 or idx >= hand.size():
@@ -507,9 +535,9 @@ func _apply_message(msg: Array) -> void:
 		Proto.FR_SETUP:
 			_apply_setup(msg[1])
 		Proto.FR_FLOW:
-			phase = int(msg[1])
-			if phase != FrontServer.Phase.DRAFT and choice.visible:
+			if int(msg[1]) != phase and int(msg[1]) != FrontServer.Phase.DRAFT and choice.visible:
 				choice.close()
+			phase = int(msg[1])
 			var t := float(msg[2])
 			if phase == FrontServer.Phase.PLAY:
 				turn_left = t
@@ -534,7 +562,10 @@ func _apply_message(msg: Array) -> void:
 			if rd > 0 and rd != _last_round:
 				_last_round = rd
 				var sub_s := "Most Power takes the round. Two rounds win." if seat_ids.size() == 2 else "Your rival this round: %s" % seat_name(target_seat)
-				view.show_round_announce("Round %d" % rd if rd < 3 else "Final round", sub_s)
+				if run != null and rd == 1:
+					view.show_round_announce("Duel %d: %s" % [run.at + 1, FrontRun.full_name(run.rival())], str(run.rival().line), 3.4)
+				else:
+					view.show_round_announce("Round %d" % rd if rd < 3 else "Final round", sub_s)
 			if my_step() != _last_step:
 				_last_step = my_step()
 				_play_sent_step = -1
@@ -589,7 +620,7 @@ func _step_auto(delta: float) -> void:
 			fire_aim(randi() % aim_opts.size())
 		else:
 			click_hand_card(randi() % hand.size())
-	elif phase == FrontServer.Phase.ROUND_END:
+	elif phase == FrontServer.Phase.ROUND_END or (run != null and phase == FrontServer.Phase.RESULTS):
 		send_ready()
 
 # --- Pause menu --------------------------------------------------------------------------

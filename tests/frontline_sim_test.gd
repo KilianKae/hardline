@@ -24,6 +24,9 @@ func _initialize() -> void:
 	_test_identities()
 	_test_duels()
 	_test_draft()
+	_test_upgrades()
+	_test_run()
+	_test_lead()
 	_test_shuffle_uniformity()
 	_test_replay_determinism()
 	_test_trigger_loop_cap()
@@ -76,6 +79,7 @@ func _test_mechanics() -> void:
 	sim.apply_mulligan(0, 0)
 	sim.apply_mulligan(1, 0)
 	sim.start_round()
+	sim.turn_seat = 0  # who leads is chance
 
 	sim.force_hand_for_test(0, [FrontCards.C_BREACHER, FrontCards.C_FRAG, FrontCards.C_NAPALM, FrontCards.C_OVERCHARGE])
 	sim.force_hand_for_test(1, [FrontCards.C_JAMMER, FrontCards.C_RECON_DRONE, FrontCards.C_EMP_PULSE, FrontCards.C_HOLO_DECOY])
@@ -107,6 +111,7 @@ func _test_mechanics() -> void:
 	sim2.apply_mulligan(0, 0)
 	sim2.apply_mulligan(1, 0)
 	sim2.start_round()
+	sim2.turn_seat = 0
 	sim2.force_hand_for_test(0, [FrontCards.C_BUNKER_WALL, FrontCards.C_AEGIS_CORE])
 	sim2.force_hand_for_test(1, [FrontCards.C_SMG_RUNNER])
 	sim2.submit_action(0, 0, 0, 1, -1)
@@ -200,7 +205,7 @@ func _test_effects() -> void:
 	ent._spawn_unit(ent.seats[0], 0, FrontSim.CardInst.new(0, FrontCards.C_BURST_TROOPER, 0, true), 5, false, false, [])
 	for _i in range(9):
 		ent._end_of_turn_triggers(ent.seats[0], [])
-	_check(ent.seat_power(0) == FrontSim.ENT_MAX, "Briar Ent should stop at %d" % FrontSim.ENT_MAX)
+	_check(ent.seat_power(0) == 5 + FrontSim.ENT_GROWTH, "Briar Ent should stop at %d" % (5 + FrontSim.ENT_GROWTH))
 	# Royal Guard sweeps the Front only; a revived Armorer brings no Shield it never had.
 	var k := _deal(3, 2, [FrontCards.C_HEAVY_GUNNER, FrontCards.C_REPAIR_BAY], [])
 	for row: int in [0, 0, 1]:
@@ -312,6 +317,85 @@ func _test_draft() -> void:
 			_check((s.hand if held < FrontSim.HAND_CAP else s.deck).count(want) > 0 and s.hand_insts.size() == mini(held + 1, FrontSim.HAND_CAP), "The pick went missing")
 			_check(not sim.pick_draft(s.idx, 0), "Picked twice")
 		_check(sim.all_drafted() and sim.check_invariants() == "", "After the draft: %s" % sim.check_invariants())
+
+## Upgrades: the same card a step stronger, doing the same things.
+func _test_upgrades() -> void:
+	var n := 0
+	for id in FrontCards.all_ids():
+		var d := FrontCards.get_card(id)
+		if not FrontCards.can_upgrade(id):
+			_check(int(d.kind) != FrontCards.Kind.UNIT, "%s has no upgrade" % d.name)
+			continue
+		n += 1
+		var u := FrontCards.get_card(id + FrontCards.UP)
+		_check(FrontCards.base(int(u.id)) == id and u.name == d.name + "+", "%s: wrong upgrade" % d.name)
+		if int(d.kind) == FrontCards.Kind.UNIT:
+			_check(int(u.power) == int(d.power) + (-2 if int(d.target) == FrontCards.Tgt.RIVAL_SEAT else 2), "%s: wrong Power" % u.name)
+		else:
+			_check(str(u.ops) != str(d.ops) and u.desc != d.desc, "%s is no stronger" % u.name)
+	_check(n == 31, "31 upgrades expected, got %d" % n)
+	_check(not FrontCards.all_ids().any(func(id: int) -> bool: return id >= FrontCards.UP), "Upgrades must stay out of the draft")
+	# Triggers still know the upgraded card.
+	var sim := FrontSim.new()
+	sim.setup(2, [0, 2], 9, [[104, 104, 104, 104, 104, 104, 104, 104, 104], [124, 124, 124, 124, 124, 124, 124, 124, 124]])
+	sim.start_round()
+	sim.turn_seat = 1
+	sim.submit_action(1, 0, 0, 0, -1)
+	_check(sim.seat_power(1) == 8, "Briar Ent+ should be 7 and grow to 8, is %d" % sim.seat_power(1))
+	sim.submit_action(0, 0, 1, 1, -1)
+	_check(sim.seat_power(0) == 8 and sim.seat_power(1) == 7, "Flame Tower+ should hit for 1")
+
+## Chance picks who leads round 1; after that the last round's winner does.
+func _test_lead() -> void:
+	var led := [0, 0]
+	for k in range(400):
+		var sim := FrontSim.new()
+		sim.setup(2, [k % 4, (k + 1) % 4], 40000 + k)
+		sim.start_round()
+		led[sim.turn_seat] += 1
+		for i in range(2):
+			sim.seats[i].round_powers.append(10 + (k + i) % 2)
+		sim.start_round()
+		_check(sim.turn_seat == (k + 1) % 2, "The round's winner should lead")
+	_check(absi(led[0] - led[1]) < 80, "Round 1 is led %d to %d" % led)
+
+## A Conquest's state: rewards, copies, saving, and refusing a broken save.
+func _test_run() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 77
+	for d: Dictionary in FrontRun.RIVALS:
+		_check((d.deck as Array).size() == 16 and (d.deck as Array).all(func(id: int) -> bool: return not FrontCards.get_card(id).is_empty()), "%s's deck is broken" % d.name)
+	for k in range(40):
+		var run := FrontRun.start(k % 4)
+		while not run.over:
+			var was := run.at
+			run.report(true, rng)
+			_check(run.at == was + 1, "A win should move on")
+			if run.over:
+				break
+			_check(run.reward.size() == 4 or run.reward.size() == 3, "Rewards: %s" % str(run.reward))
+			var pick := rng.randi_range(0, run.reward.size() - 1)
+			var id := run.reward[pick]
+			var n := run.copies(id)
+			var size := run.deck.size()
+			run.take(pick)
+			if id >= FrontCards.UP:
+				_check(run.deck.size() == size and run.deck.count(id) >= n and not run.deck.has(FrontCards.base(id)), "Upgrade %d not applied" % id)
+			else:
+				_check(run.deck.size() == size + n, "New card %d not added" % id)
+			var cfg := ConfigFile.new()
+			cfg.set_value("conquest", "run", run.to_dict())
+			var back := ConfigFile.new()
+			_check(back.parse(cfg.encode_to_text()) == OK, "Save does not parse")
+			var again := FrontRun.from_dict(back.get_value("conquest", "run"))
+			_check(again != null and str(again.to_dict()) == str(run.to_dict()), "Save changed the run")
+		_check(run.is_won() and run.at == 6, "Six wins finish a Conquest")
+	var lost := FrontRun.start(0)
+	lost.report(false, rng)
+	_check(not lost.over and lost.lives == 1 and lost.at == 0, "One loss is survivable")
+	lost.report(false, rng)
+	_check(lost.over and not lost.is_won(), "Two losses are not")
+	_check(FrontRun.from_dict({"faction": 1, "deck": [1, 2, 9999], "at": 1, "lives": 2}) == null and FrontRun.from_dict({}) == null, "A broken save must be refused")
 
 ## What a player is shown before a play must be what then happens, and a what-if must not
 ## touch the real table.
@@ -501,10 +585,10 @@ func _test_balance_and_ladder() -> void:
 		_check(wr >= 40.0 and wr <= 60.0, "%s wins %.1f%% of its matches" % [FrontCards.FACTION_NAMES[f], wr])
 	print(line)
 
-	# 2. Bot skill ladder: Hard vs Normal, Normal vs Easy (120 matches each, mirrored decks).
+	# 2. Bot skill ladder: Hard vs Normal, Normal vs Easy (480 matches each, mirrored decks).
 	for pair in [[2, 1, "Hard vs Normal"], [1, 0, "Normal vs Easy"], [2, 0, "Hard vs Easy"]]:
 		var hi_w := 0
-		var total_m := 120
+		var total_m := 480
 		for m in range(total_m):
 			seed_n += 1
 			var fa := m % 4

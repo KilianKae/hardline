@@ -192,7 +192,7 @@ func _row_units(is_own: bool, row: int) -> Array:
 func newest(cid: int) -> FrontUnit:
 	var best: FrontUnit = null
 	for u: FrontUnit in units.values():
-		if u.cid == cid and (best == null or u.uid > best.uid):
+		if FrontCards.base(u.cid) == cid and (best == null or u.uid > best.uid):
 			best = u
 	return best
 
@@ -851,7 +851,7 @@ func land() -> void:
 			fx.shock(f.to, 0.5)
 	_reserve = []
 
-func show_round_announce(title: String, sub: String) -> void:
-	hud.announce(title, sub)
+func show_round_announce(title: String, sub: String, dur := 2.1) -> void:
+	hud.announce(title, sub, FrontArt.GOLD_BRIGHT, dur)
 	FrontSound.play("round")
 
