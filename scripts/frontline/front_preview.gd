@@ -68,7 +68,12 @@ func _token(id: int, power: int, at: Vector2, sc: float, a: float) -> void:
 	FrontArt.draw_round_rect(_on, r.grow(2.5 * sc), Color(FrontArt.GOLD_DARK, a), 8 * sc)
 	_on.draw_texture_rect(FrontArt.tex_card(id), r, false, Color(1, 1, 1, a))
 	var g := r.position + Vector2.ONE * 9.0 * sc
+	_on.draw_circle(g + Vector2(0.5, 2.0) * sc, 15.5 * sc, Color(0, 0, 0, 0.5 * a), true, -1.0, true)
+	_on.draw_circle(g, 15.0 * sc, Color(FrontArt.GOLD_DARK, a), true, -1.0, true)
 	_on.draw_circle(g, 14.0 * sc, Color(FrontArt.GOLD, a), true, -1.0, true)
-	_on.draw_circle(g, 12.0 * sc, Color(col, a), true, -1.0, true)
+	_on.draw_circle(g, 11.6 * sc, Color(col.darkened(0.35), a), true, -1.0, true)
+	_on.draw_circle(g - Vector2(1.0, 1.6) * sc, 9.4 * sc, Color(col, a), true, -1.0, true)
+	_on.draw_arc(g, 13.0 * sc, PI * 1.05, PI * 1.6, 10, Color(FrontArt.GOLD_BRIGHT, a), 1.6 * sc, true)
 	if a >= 1.0:
-		FrontArt.text(_on, FrontArt.title_font(), g + Vector2(-20, 7.0 * sc), str(power), HORIZONTAL_ALIGNMENT_CENTER, 40, int(20 * sc), Color.WHITE, 3)
+		var fs := int(20 * sc)
+		FrontArt.text(_on, FrontArt.title_font(), g + Vector2(-20, fs * 0.345), str(power), HORIZONTAL_ALIGNMENT_CENTER, 40, fs, Color.WHITE, 4)

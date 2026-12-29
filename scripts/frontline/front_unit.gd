@@ -4,6 +4,10 @@ extends Node2D
 ## mark, frost, keep). It moves itself towards `home`; the view and FrontSpells push it.
 
 const SZ := FrontFaces.TOKEN
+const HARM := Color("#ff7a45")   # rims of marks: it hurts someone, it grows, it lasts, it is tricky
+const GROW := Color("#5fd66a")
+const LAST := Color("#f0b93a")
+const TRICK := Color("#6cb8ff")
 
 var uid := 0
 var cid := 0
@@ -216,44 +220,46 @@ func _draw_top() -> void:
 	if tex != null:
 		var s := 41.0 * k
 		_top.draw_texture_rect(tex, Rect2(at - Vector2.ONE * s * 0.5, Vector2.ONE * s), false)
-	var col := Color.WHITE if eff == base else (Color("#9dff8f") if eff > base else Color("#ff9c8c"))
+	var col := Color.WHITE if eff == base else (Color("#8dff7a") if eff > base else Color("#ff8a78"))
+	if eff != base:
+		# Changed Power stands on a dark stone: green on green or red on red would drown.
+		_top.draw_circle(at, 13.6 * k, Color(0.05, 0.03, 0.04, 0.92), true, -1.0, true)
+		_top.draw_circle(at, 13.6 * k, Color(col, 0.75), false, 1.3, true)
 	if _pop > 0.0:
 		col = col.lerp(_pop_col, _pop)
-	var fs := int(24.0 * k)
-	FrontArt.text(_top, f, at + Vector2(-30, fs * 0.33), str(eff), HORIZONTAL_ALIGNMENT_CENTER, 60, fs, col, 7)
+	var fs := int((24.0 if eff < 10 else 21.0) * k)
+	FrontArt.text(_top, f, at + Vector2(-30, fs * 0.325), str(eff), HORIZONTAL_ALIGNMENT_CENTER, 60, fs, col, 7)
 
 	# What it keeps doing while it stands: always the same corner.
 	var marks: Array = []
 	if bool(data.get("carry", false)):
-		marks.append(["lock", FrontArt.GOLD_BRIGHT])
+		marks.append(["lock", LAST])
 	match FrontCards.base(cid):
-		FrontCards.C_FLAK_TURRET: marks.append(["target", Color("#ffb27a")])
-		FrontCards.C_BURST_TROOPER: marks.append(["up", Color("#9dff8f")])
-		FrontCards.C_HILL_COMMANDER: marks.append(["up", Color("#ffe58a")])
-		FrontCards.C_BARREL: marks.append(["bomb", Color("#ffb27a")])
-		FrontCards.C_HOLO_DECOY: marks.append(["cards", Color("#a9dcff")])
-		FrontCards.C_PHOENIX: marks.append(["bird", Color("#ffb27a")])
-		FrontCards.C_BEAR: marks.append(["paw", Color("#9dff8f")])
-		FrontCards.C_SENTINEL: marks.append(["tower", FrontArt.GOLD_BRIGHT])
+		FrontCards.C_FLAK_TURRET: marks.append(["target", HARM])
+		FrontCards.C_BURST_TROOPER: marks.append(["up", GROW])
+		FrontCards.C_HILL_COMMANDER: marks.append(["up", GROW])
+		FrontCards.C_BARREL: marks.append(["bomb", HARM])
+		FrontCards.C_HOLO_DECOY: marks.append(["cards", TRICK])
+		FrontCards.C_PHOENIX: marks.append(["bird", LAST])
+		FrontCards.C_BEAR: marks.append(["paw", GROW])
+		FrontCards.C_SENTINEL: marks.append(["tower", LAST])
 		FrontCards.C_SEED:
 			if int(data.get("timer", 0)) > 0:
-				marks.append([str(int(data.timer)), Color("#9dff8f")])
-	var m := Vector2(SZ.x * 0.5 - 13.0, -SZ.y * 0.5 + 13.0)
+				marks.append(["seed", GROW, str(int(data.timer))])
+	var m := Vector2(SZ.x * 0.5 - 11.0, -SZ.y * 0.5 + 11.0)
 	for e: Array in marks:
-		var big := 1.0 + _pulse * 0.6
-		_top.draw_circle(m, 10.5 * big, Color(0.05, 0.03, 0.03, 0.88), true, -1.0, true)
-		_top.draw_circle(m, 10.5 * big, FrontArt.GOLD_DARK, false, 1.4, true)
-		if str(e[0]).is_valid_int():
-			_top.draw_string(f, m + Vector2(-12, 5.5), e[0], HORIZONTAL_ALIGNMENT_CENTER, 24, 16, e[1])
-		else:
-			FrontArt.icon(_top, e[0], m, 6.3 * big, e[1])
-		m.y += 23.0
+		var rim: Color = e[1]
+		var count := str(e[2]) if e.size() > 2 else ""
+		var r := 13.0 * (1.0 + _pulse * 0.6)
+		_top.draw_circle(m + Vector2(0, 1.5), r + 1.8, Color(0, 0, 0, 0.55), true, -1.0, true)
+		# A count stands before its own symbol, which steps back.
+		FrontArt.badge(_top, e[0], m, r, rim, Color(rim.lightened(0.62), 0.30 if count != "" else 1.0), Color(rim.darkened(0.84), 0.96))
+		if count != "":
+			FrontArt.text(_top, f, m + Vector2(-14, 6.2), count, HORIZONTAL_ALIGNMENT_CENTER, 28, 18, rim.lightened(0.62), 5)
+		m.y += 27.0
 
 	if flag.a > 0.0:
-		# A pennant in its hero's colour.
-		var p := Vector2(-SZ.x * 0.5 + 6.0, -SZ.y * 0.5 + 34.0)
-		_top.draw_colored_polygon(PackedVector2Array([p, p + Vector2(17, 0), p + Vector2(17, 22), p + Vector2(8.5, 15), p + Vector2(0, 22)]), flag.darkened(0.1))
-		_top.draw_polyline(PackedVector2Array([p, p + Vector2(17, 0), p + Vector2(17, 22), p + Vector2(8.5, 15), p + Vector2(0, 22), p]), Color(0.05, 0.03, 0.03, 0.95), 1.6, true)
+		_draw_pennant(Vector2(-SZ.x * 0.5 + 5.0, -SZ.y * 0.5 + 35.0))
 
 	if _mark > 0.0:
 		var r := lerpf(120.0, 45.0, _mark)
@@ -263,10 +269,10 @@ func _draw_top() -> void:
 		for i in range(4):
 			var v := Vector2.from_angle(a + PI * 0.5 * i)
 			_top.draw_line(v * (r - 11.0), v * (r + 8.0), c, 4.0, true)
-		_plate(Vector2(0, 26), "+2 DMG", c, 11)
+		_plate(Vector2(0, 24), "+2 DMG", c, 12, "target")
 	if next_burn and not dead:
 		var bob := sin(_t * 5.0) * 2.0
-		_plate(Vector2(0, SZ.y * 0.5 - 25.0 + bob * 0.3), "-%d" % FrontSim.WILDFIRE_DMG, Color("#ff8a3c"), 13, "flame")
+		_plate(Vector2(0, SZ.y * 0.5 - 31.0 + bob * 0.3), "-%d" % FrontSim.WILDFIRE_DMG, Color("#ff8a3c"), 13, "flame")
 	if threat > 0 and hint.is_empty() and not dead:
 		var c := Color("#ff6a4d")
 		var r := 27.0 + 2.0 * sin(_t * 4.0)
@@ -274,7 +280,7 @@ func _draw_top() -> void:
 			var v := Vector2.from_angle(PI * 0.25 + PI * 0.5 * i)
 			_top.draw_arc(Vector2(0, 2), r, v.angle() - 0.42, v.angle() + 0.42, 10, Color(0, 0, 0, 0.6), 6.0, true)
 			_top.draw_arc(Vector2(0, 2), r, v.angle() - 0.42, v.angle() + 0.42, 10, c, 3.0, true)
-		_plate(Vector2(0, 2), "Safe" if bool(data.get("shield", false)) else "-%d" % threat, Color("#8fd0ff") if bool(data.get("shield", false)) else c, 14)
+		_plate(Vector2(0, 2), "Safe" if bool(data.get("shield", false)) else "-%d" % threat, Color("#8fd0ff") if bool(data.get("shield", false)) else c, 15, "shield" if bool(data.get("shield", false)) else "sword")
 	if not hint.is_empty() and not dead:
 		_draw_hint(f)
 
@@ -283,25 +289,55 @@ func _draw_hint(f: Font) -> void:
 	var beat := 1.0 + 0.05 * sin(_t * 7.0)
 	var kind := str(hint.kind)
 	var col: Color = hint.col
-	if kind == "kill":
-		FrontArt.icon(_top, "skull", Vector2(1, 6), 25.0 * beat, Color(0, 0, 0, 0.8))
-		FrontArt.icon(_top, "skull", Vector2(0, 3), 23.0 * beat, Color("#ffe9dc"))
-	elif kind == "block":
-		FrontArt.icon(_top, "shield", Vector2(0, 2), 24.0 * beat, Color(0, 0, 0, 0.75))
-		FrontArt.icon(_top, "shield", Vector2(0, 0), 20.0 * beat, Color("#8fd0ff"))
+	# The palette's red and green are too dark to read over the art.
+	if col == FrontArt.BUFF_COL:
+		col = Color("#6df06a")
+	elif col == FrontArt.DMG_COL:
+		col = Color("#ff6f58")
+	if kind == "kill" or kind == "block":
+		var kill := kind == "kill"
+		var r := 25.0 * beat
+		var rim := Color("#ff4a35") if kill else Color("#6cb8ff")
+		_top.draw_circle(Vector2(0, 3), r + 3.0, Color(0, 0, 0, 0.55), true, -1.0, true)
+		FrontArt.badge(_top, "skull" if kill else "shield", Vector2(0, 1), r, rim, Color("#fff0e4") if kill else Color("#cfeaff"),
+			Color(rim.darkened(0.80), 0.90))
 	elif str(hint.tag) != "":
-		FrontArt.text(_top, f, Vector2(-60, 14), str(hint.tag), HORIZONTAL_ALIGNMENT_CENTER, 120, int(34 * beat), col.lightened(0.45), 10)
+		FrontArt.text(_top, f, Vector2(-60, 14), str(hint.tag), HORIZONTAL_ALIGNMENT_CENTER, 120, int(36 * beat), col.lightened(0.22), 11)
 	var line := str(hint.get("line", ""))
 	if line != "":
-		_plate(Vector2(0, SZ.y * 0.5 - 6.0), line, col.lightened(0.25), 14)
+		var mark: String = {"block": "shield", "shield": "shield", "steal": "hand", "mark": "target"}.get(kind, "")
+		if line.begins_with("Keeps"):
+			mark = "lock"
+		elif line.begins_with("To "):
+			mark = "any"
+		elif line == "Merges":
+			mark = "merge"
+		_plate(Vector2(0, SZ.y * 0.5 - 11.0), line, col.lightened(0.12), 14, mark, SZ.x - 14.0)  # covers the name
 
-func _plate(at: Vector2, s: String, col: Color, size: int, icon := "") -> void:
+## A swallow-tailed banner in its hero's colour, hung from a gold rod.
+func _draw_pennant(p: Vector2) -> void:
+	var cloth := PackedVector2Array([p, p + Vector2(18, 0), p + Vector2(18, 25), p + Vector2(9, 18), p + Vector2(0, 25)])
+	_top.draw_polyline(PackedVector2Array([p, p + Vector2(18, 0), p + Vector2(18, 25), p + Vector2(9, 18), p + Vector2(0, 25), p]), Color(0.05, 0.03, 0.03, 0.95), 4.0, true)
+	_top.draw_colored_polygon(cloth, flag)
+	_top.draw_colored_polygon(PackedVector2Array([p + Vector2(9, 0), p + Vector2(18, 0), p + Vector2(18, 25), p + Vector2(9, 18)]), flag.darkened(0.28))
+	_top.draw_line(p + Vector2(3, 1), p + Vector2(3, 20), flag.lightened(0.45), 1.6, true)
+	_top.draw_line(p + Vector2(-3, 0), p + Vector2(21, 0), Color(0.05, 0.03, 0.03, 0.95), 6.0, true)
+	_top.draw_line(p + Vector2(-2, 0), p + Vector2(20, 0), FrontArt.GOLD, 3.2, true)
+	_top.draw_line(p + Vector2(-1.5, -0.8), p + Vector2(19.5, -0.8), FrontArt.GOLD_BRIGHT, 1.0, true)
+
+## A small forged label: dark field, rim in its colour, its symbol on the left.
+func _plate(at: Vector2, s: String, col: Color, size: int, icon := "", least := 0.0) -> void:
 	var f := FrontArt.title_font()
-	var w := f.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x + 14.0 + (size if icon != "" else 0)
-	var r := Rect2(at - Vector2(w * 0.5, size * 0.72), Vector2(w, size * 1.44))
-	FrontArt.draw_round_rect(_top, r, Color(0.06, 0.03, 0.03, 0.92), 6, col, 1.0)
-	var x := r.position.x + 7.0
+	var h := size * 1.5
+	var side := size * 1.15 if icon != "" else 0.0
+	var inner := f.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x + side
+	var w := maxf(least, inner + 14.0)
+	var r := Rect2(at - Vector2(w, h) * 0.5, Vector2(w, h))
+	FrontArt.draw_round_rect(_top, Rect2(r.position + Vector2(-1.5, 0), r.size + Vector2(3, 3)), Color(0, 0, 0, 0.55), 8)
+	FrontArt.draw_round_rect(_top, r, Color(col.darkened(0.86), 0.97), 6, col.darkened(0.12), 2.0)
+	_top.draw_line(r.position + Vector2(6, 0.8), r.position + Vector2(w - 6, 0.8), Color(col.lightened(0.6), col.a * 0.85), 1.0, true)
+	var x := at.x - inner * 0.5
 	if icon != "":
-		FrontArt.icon(_top, icon, Vector2(x + size * 0.32, at.y), size * 0.44, col)
-		x += size
-	_top.draw_string(f, Vector2(x, at.y + size * 0.36), s, HORIZONTAL_ALIGNMENT_LEFT, -1, size, col.lightened(0.35))
+		FrontArt.icon(_top, icon, Vector2(x + size * 0.42, at.y), size * 0.50, col.lightened(0.25))
+		x += side
+	FrontArt.text(_top, f, Vector2(x, at.y + size * 0.35), s, HORIZONTAL_ALIGNMENT_LEFT, -1, size, col.lightened(0.62), 3)

@@ -288,6 +288,8 @@ func say(pos: Vector2, text: String, col: Color, size := 30, icon := "", dur := 
 	for t: Dictionary in _texts:
 		if (t.pos as Vector2).distance_to(pos) < 26.0 and float(t.t) < 0.7:
 			pos.y -= 27.0
+	if icon == "weather":
+		icon = FrontArt.hex_icon(maxi(0, FrontCards.HEX_NAMES.find(text)))  # each weather has its own mark
 	_texts.append({"pos": pos, "text": text, "col": col, "size": size, "t": 0.0, "dur": dur, "icon": icon})
 
 func _draw_numbers() -> void:
@@ -303,8 +305,11 @@ func _draw_numbers() -> void:
 		var col := Color(t.col as Color, fade)
 		var x := -w * 0.5
 		if str(t.icon) != "":
-			x += size * 0.5
-			FrontArt.icon(numbers, t.icon, Vector2(x - size * 0.58, -size * 0.32) + Vector2(1.5, 2), size * 0.40, Color(0, 0, 0, 0.85 * fade))
-			FrontArt.icon(numbers, t.icon, Vector2(x - size * 0.58, -size * 0.32), size * 0.38, col)
+			# The symbol sits on a small medallion, and both together are centred.
+			var r := maxf(11.0, size * 0.52)
+			x += r + 3.0
+			var c := Vector2(x - r - 6.0, -size * 0.34)
+			numbers.draw_circle(c + Vector2(0, 2), r + 2.0, Color(0, 0, 0, 0.5 * fade), true, -1.0, true)
+			FrontArt.badge(numbers, t.icon, c, r, col, Color(col.lightened(0.35), fade), Color(col.darkened(0.85), 0.94 * fade))
 		FrontArt.text(numbers, f, Vector2(x, 0), str(t.text), HORIZONTAL_ALIGNMENT_LEFT, -1, size, col, 9)
 	numbers.draw_set_transform(Vector2.ZERO)
