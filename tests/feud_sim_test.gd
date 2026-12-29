@@ -33,6 +33,7 @@ func _initialize() -> void:
 	spoils()
 	fire()
 	blow()
+	castle()
 	ending()
 	same()
 	print("[feud-test] %s" % ("all %d passed" % count if fails == 0 else "%d of %d FAILED" % [fails, count]))
@@ -186,6 +187,33 @@ func blow() -> void:
 	run(sim, 1.0)
 	ok(foes[0].hp < foes[0].hp_max * 0.35 and foes[2].hp == foes[2].hp_max, "his blow fells most of a company (%d men left), not those far off" % foes[0].men)
 	ok(sim.sides[0].food < food - D.BLOW_FOOD * 0.9 and not sim.order_blow(lord.id, foes[0].pos), "it takes food and then he rests")
+
+func castle() -> void:
+	var sim := fresh()
+	var home := FeudMap.center(FeudMap.base(0))
+	sim.sides[0].iron = 2000.0
+	sim.sides[0].food = 6000.0
+	var vein := sim.snap(D.Build.MINE, (Vector2(FeudMap.VEINS[0]) + Vector2.ONE) * 2.0)
+	var lord := sim.lord(0)
+	sim.order_build([lord.id], D.Build.MINE, vein)
+	run(sim, 40.0)
+	ok(sim.why_not(0, D.Build.DEEP, vein) != "", "no deep mine without a Castle")
+	var c := sim._add_building(0, D.Build.CASTLE, sim.snap(D.Build.CASTLE, home + Vector2(24, 4)))
+	c.progress = 1.0
+	c.hp = c.hp_max
+	ok(sim.why_not(0, D.Build.DEEP, vein) == "", "with one, a mine can be dug deeper")
+	sim.order_build([lord.id], D.Build.DEEP, vein)
+	run(sim, 90.0)
+	ok(absf(sim.sides[0].iron_in - D.KEEP_IRON - D.DEEP_IRON) < 0.01 and sim.side_buildings(0, D.Build.MINE).is_empty(), "and gives %.1f iron a second" % D.DEEP_IRON)
+	ok(sim.train(c.id, D.Unit.KNIGHTS) and not sim.train(c.id, D.Unit.SPEARS), "a Castle trains knights, not levies")
+	sim = fresh()
+	var tower := sim._add_building(1, D.Build.TOWER, sim.snap(D.Build.TOWER, Vector2(130, 72)))
+	tower.progress = 1.0
+	tower.hp = tower.hp_max
+	var t := sim.add_company(0, D.Unit.TREBUCHET, Vector2(92, 98))
+	sim.order_attack([t.id], tower.id)
+	run(sim, 70.0)
+	ok(not sim.buildings.has(tower.id) and t.hp == t.hp_max, "a trebuchet brings down a tower from out of its reach")
 
 func ending() -> void:
 	var sim := fresh()

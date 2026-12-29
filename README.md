@@ -2599,22 +2599,26 @@ It answers one question first: is it fun to win a fight and push back with the s
   sword is up for a moment first, so a watchful enemy walks out of it.
 - **Companies:** spearmen beat riders, riders beat archers and masons and burn fields, archers wear
   down spearmen from behind a line.
+- **The Castle** (tier 2, 900 iron and 2,800 food) trains specialists: men-at-arms whom arrows hardly
+  hurt, crossbowmen who pierce mail, knights whose charge breaks any line but spears, trebuchets
+  that outrange every wall. It also allows **deep mines**: +5 iron a second in place of 1.5.
 - **The bot** plays by the same orders. Easy leaves you alone for seven minutes and keeps a small
   army, Normal raids and answers what you train, Hard also gets 25% more from its land. QUICK GAME
   uses the shared ladder (`SkillLadder`).
 
-Not in the core: blacksmith and tier 2, the Great Works of tier 3, fog of war, more players,
+Not there yet: a blacksmith, the Great Works of tier 3, fog of war, more players,
 gamepad controls and sounds of its own (it borrows Frontline's and Keepline's).
 
 | Control | Does |
 | --- | --- |
 | Left click, drag, double click | select one, a group, all of that kind on screen |
 | Right click | go, attack, help build, collect spoils; with a yard: where new companies gather |
-| Q E R T | mine, farm, yard, watchtower; with a yard: spearmen, archers, riders, masons |
+| Q E R T G B | mine, farm, yard, watchtower, castle, deep mine |
+| Q E R T | with a yard: spearmen, archers, riders, masons; with a castle: men-at-arms, crossbowmen, knights, trebuchet |
 | V | with the Lord: his great blow, a circle he strikes at once for 300 food |
 | Hold right and draw | soldiers form a battle line along it; masons collect every spoil in the circle |
 | F, X | march and fight (click, or draw a line), stop |
-| G | with a yard: repeat its list for ever |
+| G | with a yard or castle: repeat its list for ever |
 | Shift | line up orders, place several, train five |
 | C, Tab, Space | all soldiers, next idle builder, last alert |
 | Ctrl + 1-9, 1-9 | make a group, call it |

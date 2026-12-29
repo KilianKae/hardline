@@ -4,9 +4,11 @@ extends RefCounted
 ## buildings, farms, spoils and upkeep. Distances are metres, times seconds.
 ## Costs drain while the work is done; `work` is labour-seconds.
 
-enum Unit { LORD, MASONS, SPEARS, ARCHERS, RIDERS }
-enum Build { KEEP, MINE, FARM, YARD, TOWER }
+enum Unit { LORD, MASONS, SPEARS, ARCHERS, RIDERS, ARMS, CROSSBOWS, KNIGHTS, TREBUCHET }
+enum Build { KEEP, MINE, FARM, YARD, TOWER, CASTLE, DEEP }
 
+## charge: extra damage of a hit at a run. volley: seconds between shots. splash: metres round the shot.
+## hold: it cannot shoot closer than this.
 ## men: soldiers in a full company. dps is the whole company's, at full strength.
 ## range 0 is melee. raze: damage factor against buildings.
 const UNITS := {
@@ -24,14 +26,30 @@ const UNITS := {
 		"tip": "Shoot far. Beat spearmen, die to riders. Weak against woods and walls."},
 	Unit.RIDERS: {"name": "Riders", "short": "RIDERS", "iron": 80, "food": 300, "work": 150, "men": 6, "hp": 430.0,
 		"dps": 27.0, "range": 0.0, "speed": 8.6, "radius": 2.6, "labour": 0.0, "raze": 0.35, "horse": true,
-		"tip": "Fast. Charge archers, burn fields. Never charge spears."},
+		"charge": 70.0, "tip": "Fast. Charge archers, burn fields. Never charge spears."},
+	Unit.ARMS: {"name": "Men-at-arms", "short": "ARMS", "iron": 200, "food": 750, "work": 300, "men": 8, "hp": 1350.0,
+		"dps": 58.0, "range": 0.0, "speed": 3.9, "radius": 2.4, "labour": 0.0, "raze": 0.8, "horse": false,
+		"tip": "In full mail: arrows hardly hurt them. Crossbows do."},
+	Unit.CROSSBOWS: {"name": "Crossbowmen", "short": "BOLTS", "iron": 210, "food": 750, "work": 300, "men": 8, "hp": 480.0,
+		"dps": 58.0, "range": 23.0, "speed": 4.0, "radius": 2.3, "labour": 0.0, "raze": 0.25, "horse": false, "volley": 3.0,
+		"tip": "Pierce mail. Helpless when riders or knights reach them."},
+	Unit.KNIGHTS: {"name": "Knights", "short": "KNIGHTS", "iron": 340, "food": 1200, "work": 460, "men": 6, "hp": 1650.0,
+		"dps": 82.0, "range": 0.0, "speed": 8.0, "radius": 2.7, "labour": 0.0, "raze": 0.4, "horse": true,
+		"charge": 280.0, "tip": "The charge breaks any line but spears. Give them room to run, and keep them out of woods."},
+	Unit.TREBUCHET: {"name": "Trebuchet", "short": "TREBUCHET", "iron": 380, "food": 1000, "work": 480, "men": 1, "hp": 650.0,
+		"dps": 34.0, "range": 46.0, "speed": 2.7, "radius": 2.5, "labour": 0.0, "raze": 3.2, "horse": false, "volley": 7.0, "splash": 4.5, "hold": 12.0,
+		"tip": "Outranges every wall and tower. Slow, and lost without guards."},
 }
 
 ## Damage factor, attacker -> defender (1 when missing).
 const VERSUS := {
-	Unit.SPEARS: {Unit.RIDERS: 1.6},
-	Unit.ARCHERS: {Unit.RIDERS: 0.7, Unit.LORD: 0.5},
-	Unit.RIDERS: {Unit.ARCHERS: 1.35, Unit.MASONS: 1.6, Unit.SPEARS: 0.8},
+	Unit.SPEARS: {Unit.RIDERS: 1.6, Unit.KNIGHTS: 1.7, Unit.ARMS: 0.75},
+	Unit.ARCHERS: {Unit.RIDERS: 0.7, Unit.LORD: 0.5, Unit.ARMS: 0.45, Unit.KNIGHTS: 0.5, Unit.TREBUCHET: 0.3},
+	Unit.RIDERS: {Unit.ARCHERS: 1.35, Unit.MASONS: 1.6, Unit.SPEARS: 0.8, Unit.CROSSBOWS: 1.35, Unit.ARMS: 0.7, Unit.TREBUCHET: 1.8},
+	Unit.ARMS: {Unit.SPEARS: 1.15, Unit.KNIGHTS: 0.9},
+	Unit.CROSSBOWS: {Unit.ARMS: 1.45, Unit.KNIGHTS: 1.1, Unit.LORD: 0.7, Unit.TREBUCHET: 0.4},
+	Unit.KNIGHTS: {Unit.ARCHERS: 1.3, Unit.CROSSBOWS: 1.4, Unit.MASONS: 1.6, Unit.SPEARS: 0.7, Unit.TREBUCHET: 1.8},
+	Unit.TREBUCHET: {Unit.LORD: 0.5, Unit.RIDERS: 0.7, Unit.KNIGHTS: 0.7},
 }
 
 ## size: tiles. labour: what a yard works at by itself.
@@ -46,9 +64,17 @@ const BUILDS := {
 		"labour": 10.0, "tip": "Trains companies. Masons can help it work faster."},
 	Build.TOWER: {"name": "Watchtower", "iron": 120, "food": 200, "work": 240, "hp": 1100.0, "size": Vector2i(2, 2), "dps": 40.0, "range": 24.0,
 		"tip": "Archers on a platform. Guards a mine or a farm."},
+	Build.CASTLE: {"name": "Castle", "iron": 900, "food": 2800, "work": 1300, "hp": 4200.0, "size": Vector2i(6, 6), "dps": 60.0, "range": 26.0,
+		"labour": 14.0, "tip": "Tier 2: men-at-arms, crossbowmen, knights, trebuchets, and deep mines. Let several builders raise it."},
+	Build.DEEP: {"name": "Deep mine", "iron": 300, "food": 1200, "work": 500, "hp": 900.0, "size": Vector2i(2, 2), "dps": 0.0, "range": 0.0, "needs": Build.CASTLE,
+		"tip": "Digs one of your mines deeper: +5 iron a second in place of 1.5."},
 }
-const BUILDABLE := [Build.MINE, Build.FARM, Build.YARD, Build.TOWER]
-const TRAINABLE := [Unit.SPEARS, Unit.ARCHERS, Unit.RIDERS, Unit.MASONS]
+const BUILDABLE := [Build.MINE, Build.FARM, Build.YARD, Build.TOWER, Build.CASTLE, Build.DEEP]
+## What each house trains.
+const TRAINS := {
+	Build.YARD: [Unit.SPEARS, Unit.ARCHERS, Unit.RIDERS, Unit.MASONS],
+	Build.CASTLE: [Unit.ARMS, Unit.CROSSBOWS, Unit.KNIGHTS, Unit.TREBUCHET],
+}
 
 const START_IRON := 600.0
 const START_FOOD := 1200.0
@@ -57,6 +83,7 @@ const FOOD_CAP := 6000.0
 const KEEP_IRON := 0.5
 const KEEP_FOOD := 5.0
 const MINE_IRON := 1.5
+const DEEP_IRON := 5.0
 
 ## Farms.
 const FIELD_TIME := 20.0
@@ -77,7 +104,6 @@ const COLLECT_PER_LABOUR := 1.0     # iron a second for each labour
 const VOLLEY := 2.0                 # seconds between volleys
 const ARROW_SPEED := 30.0
 const CHARGE_RUN := 9.0             # metres at a run before a charge counts
-const CHARGE_HIT := 70.0
 
 ## The Lord's great blow (as BAR's commander has his): strikes everyone in a circle close by, eats
 ## into the food, and then needs a while.

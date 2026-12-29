@@ -207,7 +207,7 @@ func _give(c: Company, order: Dictionary, queue: bool) -> void:
 	c.orders.append(order)
 
 ## Who stands in front.
-const RANK := {D.Unit.SPEARS: 0, D.Unit.RIDERS: 1, D.Unit.LORD: 2, D.Unit.ARCHERS: 3, D.Unit.MASONS: 4}
+const RANK := {D.Unit.ARMS: 0, D.Unit.SPEARS: 1, D.Unit.KNIGHTS: 2, D.Unit.RIDERS: 3, D.Unit.LORD: 4, D.Unit.ARCHERS: 5, D.Unit.CROSSBOWS: 6, D.Unit.TREBUCHET: 7, D.Unit.MASONS: 8}
 
 ## Sends companies to `to` in ranks: spears in front, archers behind. `fight` stops for enemies on
 ## the way, and keeps the group together.
@@ -387,7 +387,7 @@ func order_stop(ids: Array) -> void:
 
 func train(building: int, type: int) -> bool:
 	var b: Building = buildings.get(building)
-	if b == null or b.type != D.Build.YARD or not b.done() or b.queue.size() >= 10 or not type in D.TRAINABLE:
+	if b == null or not D.TRAINS.has(b.type) or not b.done() or b.queue.size() >= 10 or not type in D.TRAINS[b.type]:
 		return false
 	b.queue.append(type)
 	return true
@@ -428,7 +428,7 @@ static func build_center(type: int, at: Vector2i) -> Vector2:
 ## The top left tile for a building centred on p; a mine snaps to a vein nearby.
 func snap(type: int, p: Vector2) -> Vector2i:
 	var size: Vector2i = D.BUILDS[type].size
-	if type == D.Build.MINE:
+	if type in [D.Build.MINE, D.Build.DEEP]:
 		var best := Vector2i(-1, -1)
 		var near := 7.0
 		for v in map.veins:
@@ -440,9 +440,25 @@ func snap(type: int, p: Vector2) -> Vector2i:
 			return best
 	return Vector2i((p / FeudMap.TILE - Vector2(size) * 0.5).round())
 
+func has_done(side: int, type: int) -> bool:
+	for b: Building in buildings.values():
+		if b.side == side and b.type == type and b.done():
+			return true
+	return false
+
+func _mine_at(side: int, at: Vector2i) -> Building:
+	for b: Building in buildings.values():
+		if b.tile == at and b.side == side and b.type == D.Build.MINE and b.done():
+			return b
+	return null
+
 ## "" when it can stand there, else why not.
 func why_not(side: int, type: int, at: Vector2i) -> String:
 	var size: Vector2i = D.BUILDS[type].size
+	if D.BUILDS[type].has("needs") and not has_done(side, D.BUILDS[type].needs):
+		return "Needs a %s" % D.BUILDS[D.BUILDS[type].needs].name
+	if type == D.Build.DEEP:
+		return "" if _mine_at(side, at) != null else "Choose one of your mines"
 	if type == D.Build.MINE:
 		if not map.vein_at(at):
 			return "Mines need an ore vein"
@@ -615,11 +631,15 @@ func _do_build(c: Company, order: Dictionary, jobs: Array) -> void:
 	if gap > 3.5:
 		_go(c, order.pos, 0.0)
 		return
+	if type == D.Build.DEEP:   # the old mine makes room, its iron comes back
+		var old := _mine_at(c.side, at)
+		sides[c.side].iron += float(old.data().iron)
+		_remove_building(old)
 	var b := _add_building(c.side, type, at)
 	events.append([Ev.PLACED, b.pos, b.side, b.type, b.id])
 
 func _needs_help(b: Building, yards: bool) -> bool:
-	return not b.done() or b.hp < b.hp_max - 1.0 or (yards and b.type == D.Build.YARD)
+	return not b.done() or b.hp < b.hp_max - 1.0 or (yards and D.TRAINS.has(b.type))
 
 ## Idle hands find something to do close by: finish a building, repair, then pick up spoils.
 func _idle_work(c: Company, jobs: Array, scan: bool) -> bool:
@@ -933,10 +953,23 @@ func _look(c: Company, from: Vector2, sight: float) -> void:
 		c.foe = 0
 		return
 	var reach := maxf(sight, c.reach + 3.0)
+	var hold := float(c.data().get("hold", 0.0))
+	if hold > 0.0:   # siege: walls first
+		var wall := 0
+		var close := INF
+		for b: Building in buildings.values():
+			if b.side != c.side:
+				var d := b.gap(c.pos)
+				if d < close and d < c.reach + 2.0:
+					close = d
+					wall = b.id
+		if wall != 0:
+			c.foe = wall
+			return
 	var best := 0
 	var score := INF
 	for o: Company in near(from, reach + 2.0):
-		if o.side == c.side:
+		if o.side == c.side or hold > 0.0 and o.pos.distance_to(c.pos) < hold:
 			continue
 		var s := o.pos.distance_to(c.pos) - D.versus(c.type, o.type) * 5.0
 		if o.id == c.foe:
@@ -1001,6 +1034,9 @@ func _engage(c: Company, from: Vector2, leash: float) -> bool:
 	if gap > (shoot if shoot > 0.0 else 0.9):
 		_go(c, at, 0.0)
 		return true
+	if gap < float(c.data().get("hold", 0.0)) and companies.has(c.foe):
+		c.foe = 0
+		return false
 	c.dir = c.dir.slerp((at - c.pos).normalized(), 0.4).normalized() if absf(c.dir.angle_to(at - c.pos)) < 3.0 else (at - c.pos).normalized()
 	c.path = PackedVector2Array()
 	c.goal = Vector2.INF
@@ -1008,17 +1044,18 @@ func _engage(c: Company, from: Vector2, leash: float) -> bool:
 	var might := float(d.dps) * c.men / c.men_max * (D.HUNGRY if sides[c.side].hungry and D.is_soldier(c.type) else 1.0)
 	if shoot > 0.0:
 		if c.cool <= 0.0:
-			c.cool = D.VOLLEY
-			_shoot(c.pos, c.foe, might * D.VOLLEY, c.type, c.side, c.men)
+			c.cool = c.data().get("volley", D.VOLLEY)
+			_shoot(c.pos, c.foe, might * c.cool, c.type, c.side, c.men)
 		return true
 	var foe: Company = companies.get(c.foe)
 	if foe != null:
 		var dmg := might * DT * D.versus(c.type, foe.type)
-		if c.type == D.Unit.RIDERS and c.run >= D.CHARGE_RUN:
+		var charge := float(c.data().get("charge", 0.0))
+		if charge > 0.0 and c.run >= D.CHARGE_RUN:
 			if foe.type == D.Unit.SPEARS and foe.dir.dot((c.pos - foe.pos).normalized()) > 0.3:
-				_hurt(c, D.CHARGE_HIT * 0.7, foe.side)   # onto the points
+				_hurt(c, charge * 0.7, foe.side)   # onto the points
 			else:
-				dmg += D.CHARGE_HIT * D.versus(c.type, foe.type) * c.men / c.men_max
+				dmg += charge * D.versus(c.type, foe.type) * c.men / c.men_max
 			events.append([Ev.CHARGE, foe.pos, c.side])
 		_hurt(foe, dmg, c.side)
 	else:
@@ -1058,13 +1095,13 @@ func _blow(c: Company, at: Vector2) -> void:
 
 func _shoot(from: Vector2, target: int, dmg: float, type: int, side: int, men: int) -> void:
 	var to := _pos_of(target)
-	var flight := maxf(0.35, from.distance_to(to) / D.ARROW_SPEED)
+	var flight := maxf(0.35, from.distance_to(to) / (D.ARROW_SPEED if type != D.Unit.TREBUCHET else 18.0))
 	if companies.has(target):
 		var t: Company = companies[target]
 		if t.moving:   # aimed ahead of a walking company
 			to += t.dir * t.speed_now * flight * 0.8
 	arrows.append({"at": time + flight, "target": target, "dmg": dmg, "type": type, "side": side, "pos": to})
-	events.append([Ev.VOLLEY, from, to, flight, men, side])
+	events.append([Ev.VOLLEY, from, to, flight, men, side, type])
 
 func _land_arrows() -> void:
 	if arrows.is_empty():
@@ -1075,6 +1112,18 @@ func _land_arrows() -> void:
 			flying.append(a)
 			continue
 		var id := int(a.target)
+		var splash := float(D.UNITS[a.type].get("splash", 0.0))
+		if splash > 0.0:
+			events.append([Ev.SHOT, a.pos, a.side])
+			for o: Company in near(a.pos, splash + 2.0):
+				if o.side != a.side:
+					var d := maxf(0.0, o.pos.distance_to(a.pos) - o.radius)
+					if d < splash:
+						_hurt(o, float(a.dmg) * D.versus(a.type, o.type) * (1.0 - 0.5 * d / splash), int(a.side))
+			for b: Building in buildings.values():
+				if b.side != a.side and b.gap(a.pos) < splash * 0.5:
+					_hurt_building(b, float(a.dmg) * float(D.UNITS[a.type].raze))
+			continue
 		if companies.has(id):
 			var c: Company = companies[id]
 			var miss := c.pos.distance_to(a.pos)
@@ -1083,7 +1132,7 @@ func _land_arrows() -> void:
 				k *= 0.5
 			_hurt(c, float(a.dmg) * k, int(a.side))
 		elif buildings.has(id):
-			_hurt_building(buildings[id], float(a.dmg) * float(D.UNITS[D.Unit.ARCHERS].raze))
+			_hurt_building(buildings[id], float(a.dmg) * float(D.UNITS[a.type].raze))
 	arrows = flying
 
 func _hurt(c: Company, dmg: float, by: int) -> void:
@@ -1151,7 +1200,7 @@ func _run_building(b: Building, jobs: Array) -> void:
 	b.cool = maxf(0.0, b.cool - DT)
 	if not b.done():
 		return
-	if b.type == D.Build.YARD and not b.queue.is_empty():
+	if D.TRAINS.has(b.type) and not b.queue.is_empty():
 		jobs.append(["help", b, float(b.data().labour), null])
 	if b.type == D.Build.FARM and b.fields.size() < D.FIELD_MAX:
 		b.grow += DT
@@ -1193,6 +1242,8 @@ func _economy(s: Realm, jobs: Array) -> void:
 				food += D.KEEP_FOOD
 			D.Build.MINE:
 				iron += D.MINE_IRON
+			D.Build.DEEP:
+				iron += D.DEEP_IRON
 			D.Build.FARM:
 				for f in b.fields:
 					food += field_yield(f)
@@ -1219,7 +1270,7 @@ func _economy(s: Realm, jobs: Array) -> void:
 		elif b.hp < b.hp_max - 1.0 and j[3] != null:
 			b.hp = minf(b.hp_max, b.hp + b.hp_max * labour * DT / float(b.data().work) * 0.5 if b.type != D.Build.KEEP else b.hp + labour * 3.0 * DT)
 			continue
-		elif b.type == D.Build.YARD and not b.queue.is_empty():
+		elif D.TRAINS.has(b.type) and not b.queue.is_empty():
 			cost = D.UNITS[b.queue[0]]
 		else:
 			continue

@@ -24,6 +24,10 @@ func _initialize() -> void:
 		if a.begins_with("--tune="):   # other numbers for the hard bot (FeudBot.SKILLS)
 			var row := a.get_slice("=", 1).split_floats(",")
 			FeudBot.SKILLS[2] = [row[0], int(row[1]), int(row[2]), row[3], row[4] > 0.0]
+		if a == "--duel2":
+			duels2()
+			quit()
+			return
 		if a == "--duel":
 			duels()
 			quit()
@@ -65,7 +69,7 @@ static func play(seed_value: int, skills: Array, log_on := false, brief := false
 				FeudSim.Ev.BURNT: key = "burnt"
 				FeudSim.Ev.COLLECT: key = "spoils"
 				FeudSim.Ev.TRAINED: key = "company"
-				FeudSim.Ev.BUILT: key = "yard" if int(e[3]) == D.Build.YARD else ""
+				FeudSim.Ev.BUILT: key = {D.Build.YARD: "yard", D.Build.CASTLE: "castle", D.Build.DEEP: "deep"}.get(int(e[3]), "")
 			if key != "" and not firsts.has(key):
 				firsts[key] = clock(sim.time)
 		if log_on and sim.ticks % 600 == 0:
@@ -74,9 +78,9 @@ static func play(seed_value: int, skills: Array, log_on := false, brief := false
 				var n := {}
 				for c: FeudSim.Company in sim.side_companies(s.id):
 					n[c.type] = int(n.get(c.type, 0)) + 1
-				line += "  | Fe %4d +%.1f -%.1f  Fo %4d +%2d -%2d eat %2d  M%d F%d Y%d T%d  ma%d sp%d ar%d ri%d %s" % [s.iron, s.iron_in, s.iron_out, s.food, s.food_in, s.food_out, s.upkeep,
-					sim.side_buildings(s.id, D.Build.MINE).size(), sim.side_buildings(s.id, D.Build.FARM).size(), sim.side_buildings(s.id, D.Build.YARD).size(), sim.side_buildings(s.id, D.Build.TOWER).size(),
-					n.get(1, 0), n.get(2, 0), n.get(3, 0), n.get(4, 0), ["wait", "ATK", "DEF"][(bots[s.id] as FeudBot).state]]
+				line += "  | Fe %4d +%.1f -%.1f  Fo %4d +%2d -%2d eat %2d  M%d F%d Y%d T%d C%d D%d  ma%d sp%d ar%d ri%d / A%d X%d K%d T%d %s" % [s.iron, s.iron_in, s.iron_out, s.food, s.food_in, s.food_out, s.upkeep,
+					sim.side_buildings(s.id, D.Build.MINE).size(), sim.side_buildings(s.id, D.Build.FARM).size(), sim.side_buildings(s.id, D.Build.YARD).size(), sim.side_buildings(s.id, D.Build.TOWER).size(), sim.side_buildings(s.id, D.Build.CASTLE).size(), sim.side_buildings(s.id, D.Build.DEEP).size(),
+					n.get(1, 0), n.get(2, 0), n.get(3, 0), n.get(4, 0), n.get(5, 0), n.get(6, 0), n.get(7, 0), n.get(8, 0), ["wait", "ATK", "DEF"][(bots[s.id] as FeudBot).state]]
 			print(line, "  spoils ", int(sim.spoils.reduce(func(a: float, p: Dictionary) -> float: return a + float(p.iron), 0.0)))
 	if brief:
 		return sim
@@ -121,6 +125,17 @@ static func _duel(a: Dictionary, b: Dictionary, seed_value: int) -> float:
 		if left[0] <= 0.0 or left[1] <= 0.0 or i == 1199:
 			return left[0] / total[0] - left[1] / total[1]
 	return 0.0
+
+## Castle companies against what their price buys, three a side.
+static func duels2() -> void:
+	var worth := {}
+	for t: int in D.UNITS:
+		worth[t] = float(D.UNITS[t].iron) + float(D.UNITS[t].food) * 0.25
+	for p: Array in [[5, 2], [5, 3], [5, 4], [6, 5], [6, 2], [7, 6], [7, 3], [7, 2], [7, 5], [4, 6]]:
+		var na := 3
+		var nb := maxi(1, roundi(na * worth[p[0]] / worth[p[1]]))
+		print("[feud-duel] %d %s v %d %s: %+.2f" % [na, D.UNITS[p[0]].short, nb, D.UNITS[p[1]].short, duel({p[0]: na}, {p[1]: nb})])
+	print("[feud-duel] mixed Castle (2 arms 2 bolts 1 knights) v 6 spears 6 archers 5 riders: %+.2f" % duel({5: 2, 6: 2, 7: 1}, {2: 6, 3: 6, 4: 5}))
 
 static func duels() -> void:
 	var names := {2: "spears", 3: "archers", 4: "riders"}

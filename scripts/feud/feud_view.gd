@@ -45,6 +45,7 @@ var _bodies := {}           # building id -> Body
 var _men := {}              # unit type -> MultiMesh
 var _rings: MultiMesh
 var _arrows: MultiMesh
+var _stones: MultiMesh
 var _puffs: MultiMesh
 var _arms: MultiMesh
 var _fallen: MultiMesh
@@ -80,6 +81,7 @@ func setup(s: FeudSim) -> void:
 	var shaft := BoxMesh.new()
 	shaft.size = Vector3(0.06, 0.06, 1.1)
 	_arrows = _multi(shaft, MAX_ARROWS, _plain(Color("#e8dcc0")), false)
+	_stones = _multi(FeudMeshes.stone(), 40, _paint(0.95))
 	var ring := TorusMesh.new()
 	ring.inner_radius = 0.94
 	ring.outer_radius = 1.0
@@ -331,8 +333,15 @@ func _event(e: Array) -> void:
 				_dead.pop_front()
 			puff(e[1], 3, Color(0.4, 0.33, 0.24, 0.5), 0.7, 0.8)
 		FeudSim.Ev.VOLLEY:
-			for i in mini(int(e[4]), 10):
-				_volleys.append([(e[1] as Vector2) + _scatter(1.8), (e[2] as Vector2) + _scatter(1.9), -_rng.randf() * 0.18, e[3]])
+			if int(e[6]) == D.Unit.TREBUCHET:
+				_volleys.append([e[1], e[2], 0.0, e[3], true])
+			else:
+				for i in mini(int(e[4]), 10):
+					_volleys.append([(e[1] as Vector2) + _scatter(1.8), (e[2] as Vector2) + _scatter(1.9), -_rng.randf() * 0.18, e[3], false])
+		FeudSim.Ev.SHOT:
+			puff(e[1], 12, Color(0.5, 0.42, 0.3, 0.7), 2.6, 1.3)
+			for i in 10:
+				_dust.append([_at(e[1], 0.6), Vector3(_rng.randf_range(-6, 6), _rng.randf_range(4, 9), _rng.randf_range(-6, 6)), 0.0, 0.7, 0.45, Color(0.35, 0.3, 0.24, 1.0), 0.0, 0.0])
 		FeudSim.Ev.CLASH:
 			for i in 3:
 				_dust.append([_at((e[1] as Vector2) + _scatter(1.6), 1.3), Vector3(_rng.randf_range(-2, 2), _rng.randf_range(1, 3), _rng.randf_range(-2, 2)), 0.0, 0.22, 0.16, Color(1.0, 0.85, 0.5, 1.0), 1.0, 0.0])
@@ -401,10 +410,14 @@ func _slot(c: FeudSim.Company, i: int, face: Vector2) -> Vector2:
 		D.Unit.MASONS:
 			wide = 2
 			gap = Vector2(1.3, 1.3)
-		D.Unit.ARCHERS:
+		D.Unit.TREBUCHET: return Vector2.ZERO
+		D.Unit.ARMS:
+			wide = 4
+			gap = Vector2(1.15, 1.3)
+		D.Unit.ARCHERS, D.Unit.CROSSBOWS:
 			wide = 4
 			gap = Vector2(1.25, 1.35)
-		D.Unit.RIDERS:
+		D.Unit.RIDERS, D.Unit.KNIGHTS:
 			wide = 3
 			gap = Vector2(1.55, 2.5)
 	var n := c.men if c.men > 0 else 1
@@ -433,7 +446,7 @@ func _body(b: FeudSim.Building) -> void:
 	k.root.position = _at(b.pos)
 	# The gate faces the middle of the valley, a little towards the camera.
 	k.model.rotation.y = 0.35 if b.side == 0 else -0.35
-	if b.type in [D.Build.YARD, D.Build.KEEP]:
+	if b.type in [D.Build.YARD, D.Build.KEEP, D.Build.CASTLE]:
 		k.model.rotation.y = 0.0
 	add_child(k.root)
 	_bodies[b.id] = k
@@ -498,7 +511,7 @@ func _draw_companies(delta: float, k: float) -> void:
 			w.face = c.dir
 		var striking := c.fighting > 0.6 and not c.moving or c.working or c.burn.x >= 0 and not c.moving
 		var mm: MultiMesh = _men[c.type]
-		var horse: bool = c.data().horse or c.type == D.Unit.LORD
+		var horse: bool = c.horse or c.type == D.Unit.LORD
 		var top: float = float(c.data().speed) * 1.7
 		var press := 1.1 if c.fighting > 0.6 and float(c.data().range) == 0.0 and c.type != D.Unit.LORD else 0.0
 		for i in c.men:
@@ -652,6 +665,7 @@ func _draw_spoils() -> void:
 
 func _draw_arrows(delta: float) -> void:
 	var n := 0
+	var stones := 0
 	for i in range(_volleys.size() - 1, -1, -1):
 		var a: Array = _volleys[i]
 		a[2] += delta
@@ -663,6 +677,12 @@ func _draw_arrows(delta: float) -> void:
 			continue
 		var from: Vector2 = a[0]
 		var to: Vector2 = a[1]
+		if a[4]:
+			if stones < 40:
+				var up := from.distance_to(to) * 1.1 * t * (1.0 - t) + 6.0 * (1.0 - t)
+				_stones.set_instance_transform(stones, Transform3D(Basis(Vector3(1, 0.4, 0).normalized(), t * 9.0), _at(from.lerp(to, t), up)))
+				stones += 1
+			continue
 		var arc := from.distance_to(to) * 0.22
 		var p := _at(from.lerp(to, t), 1.6 + 4.0 * arc * t * (1.0 - t) - 1.2 * t)
 		var v := _at(to - from, 4.0 * arc * (1.0 - 2.0 * t) - 1.2)
@@ -670,6 +690,7 @@ func _draw_arrows(delta: float) -> void:
 			_arrows.set_instance_transform(n, Transform3D(Basis.looking_at(v.normalized(), Vector3.UP if absf(v.normalized().y) < 0.99 else Vector3.RIGHT), p))
 			n += 1
 	_arrows.visible_instance_count = n
+	_stones.visible_instance_count = stones
 
 func _draw_puffs(delta: float) -> void:
 	if _dust.size() > MAX_PUFFS:

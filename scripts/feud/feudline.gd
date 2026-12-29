@@ -171,6 +171,7 @@ func _react() -> void:
 				_hear("keep_crumble", e[1], -2.0, 100)
 				if (e[1] as Vector2).distance_to(_focus) < 40.0:
 					_shake = 0.35
+			FeudSim.Ev.SHOT: _hear("keep_brick", e[1], 1.0, 120)
 			FeudSim.Ev.FALL: _hear("front_destroy_%d" % (randi() % 2 + 1), e[1], -17.0, 160)
 			FeudSim.Ev.COLLECT:
 				if int(e[2]) == me:
@@ -276,7 +277,7 @@ func _mine(builders := false, soldiers := false) -> Array:
 func _yard() -> FeudSim.Building:
 	for id: int in view.selected:
 		var b: FeudSim.Building = sim.buildings.get(id)
-		if b != null and b.side == me and b.type == D.Build.YARD and b.done():
+		if b != null and b.side == me and D.TRAINS.has(b.type) and b.done():
 			return b
 	return null
 
@@ -517,7 +518,7 @@ func _act(screen: Vector2) -> void:
 		if not soldiers.is_empty() and not builders.is_empty():
 			sim.order_move(builders, p, false, more)
 		return
-	if b != null and not builders.is_empty() and (not b.done() or b.hp < b.hp_max - 1.0 or b.type == D.Build.YARD):
+	if b != null and not builders.is_empty() and (not b.done() or b.hp < b.hp_max - 1.0 or D.TRAINS.has(b.type)):
 		sim.order_help(builders, b.id, more)
 	elif not builders.is_empty() and _spoils_at(p):
 		sim.order_collect(builders, p, more)
@@ -648,7 +649,6 @@ func _key(e: InputEventKey) -> void:
 			else:
 				hud.toggle_pause()
 		KEY_F: start_fight()
-		KEY_G: repeat()
 		KEY_V: start_blow()
 		KEY_X: stop()
 		KEY_C: select(sim.side_companies(me).filter(func(c: FeudSim.Company) -> bool: return D.is_soldier(c.type)).map(func(c: FeudSim.Company) -> int: return c.id))
@@ -659,12 +659,14 @@ func _key(e: InputEventKey) -> void:
 			_last_alert = Vector2.INF
 		KEY_DELETE, KEY_BACKSPACE: tear_down()
 		_:
-			var i := [KEY_Q, KEY_E, KEY_R, KEY_T].find(key)
+			var i := [KEY_Q, KEY_E, KEY_R, KEY_T, KEY_G, KEY_B].find(key)
 			if i >= 0:
 				if not _mine(true).is_empty():
 					start_placing(D.BUILDABLE[i])
-				elif _yard() != null:
-					train(D.TRAINABLE[i])
+				elif _yard() != null and i < 4:
+					train(D.TRAINS[_yard().type][i])
+				elif _yard() != null and key == KEY_G:
+					repeat()
 				else:
 					return
 			else:

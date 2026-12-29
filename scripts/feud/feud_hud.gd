@@ -13,7 +13,7 @@ const GOLD := Color("#e8c37a")
 const PANEL := Color(0.075, 0.06, 0.045, 0.9)
 const EDGE := Color("#6b5434")
 const MAP_SIZE := Vector2(256, 165)
-const KEYS := ["Q", "E", "R", "T"]
+const KEYS := ["Q", "E", "R", "T", "G", "B"]
 
 var game: Node
 var marks := Control.new()
@@ -310,7 +310,8 @@ func _refresh_card() -> void:
 	if counts.has(D.Unit.LORD) and key != "foe" and game.sim.lord(game.me) != null and game.sim.lord(game.me).rest > 0.0:
 		rest = "  ·  great blow in %d s" % ceili(game.sim.lord(game.me).rest)
 	_info.text = "Strength %d%%" % int(hp / maxf(1.0, hp_max) * 100.0) + rest + ("  ·  " + str(D.UNITS[counts.keys()[0]].tip) if counts.size() == 1 else "")
-	key += "u%s %s" % [counts.keys(), builders]
+	var castle: bool = game.sim.has_done(game.me, D.Build.CASTLE)
+	key += "u%s %s %s" % [counts.keys(), builders, castle]
 	if key != _card_key:
 		_card_key = key
 		_clear(_buttons)
@@ -321,6 +322,10 @@ func _refresh_card() -> void:
 			for i in D.BUILDABLE.size():
 				var t: int = D.BUILDABLE[i]
 				_command(KEYS[i], D.BUILDS[t].name, D.BUILDS[t], func() -> void: game.start_placing(t))
+				if D.BUILDS[t].has("needs") and not castle:
+					var last := _buttons.get_child(-1) as Button
+					last.modulate.a = 0.45
+					last.tooltip_text = "Needs a %s.  " % D.BUILDS[D.BUILDS[t].needs].name + last.tooltip_text
 		else:
 			_command("F", "Fight there", {"tip": "Then click the ground: march, and fight whatever is on the way."}, func() -> void: game.start_fight())
 		if counts.has(D.Unit.LORD):
@@ -332,13 +337,13 @@ func _fill_building(b: FeudSim.Building) -> void:
 	_clear(_queue)
 	if b.side != game.me:
 		return
-	if b.type == D.Build.YARD and b.done():
+	if D.TRAINS.has(b.type) and b.done():
 		for i in b.queue.size():
 			var chip := _small(D.UNITS[b.queue[i]].short, func() -> void: game.cancel_training(b.id, i))
 			chip.tooltip_text = "Click to cancel"
 			_queue.add_child(chip)
-		for i in D.TRAINABLE.size():
-			var t: int = D.TRAINABLE[i]
+		for i in D.TRAINS[b.type].size():
+			var t: int = D.TRAINS[b.type][i]
 			_command(KEYS[i], D.UNITS[t].name, D.UNITS[t], func() -> void: game.train(t))
 		_command("G", "Repeat: %s" % ("ON" if b.again else "OFF"), {"tip": "On: what comes out goes on the list again, so the yard never stands still."}, func() -> void: game.repeat())
 	elif b.type != D.Build.KEEP:
@@ -351,8 +356,8 @@ func _clear(box: Container) -> void:
 
 func _command(key: String, text: String, d: Dictionary, cb: Callable) -> void:
 	var b := _small("", cb)
-	b.custom_minimum_size = Vector2(136, 58)
-	b.tooltip_text = str(d.get("tip", ""))
+	b.custom_minimum_size = Vector2(110 if d.has("iron") else 74, 56)
+	b.tooltip_text = ("%d iron, %d food.  " % [d.iron, d.food] if d.has("iron") else "") + str(d.get("tip", ""))
 	var v := VBoxContainer.new()
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -362,17 +367,19 @@ func _command(key: String, text: String, d: Dictionary, cb: Callable) -> void:
 	var h := HBoxContainer.new()
 	h.alignment = BoxContainer.ALIGNMENT_CENTER
 	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	h.add_child(UiTheme.keycap(key, 12, GOLD))
-	h.add_child(UiTheme.bold(text, 14))
+	h.add_theme_constant_override("separation", 5)
+	h.add_child(UiTheme.keycap(key, 11, GOLD))
+	h.add_child(UiTheme.bold(text, 13))
 	v.add_child(h)
 	if d.has("iron"):
 		var c := HBoxContainer.new()
+		c.add_theme_constant_override("separation", 9)
 		c.alignment = BoxContainer.ALIGNMENT_CENTER
 		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		if int(d.iron) > 0:
-			c.add_child(UiTheme.label("%d iron" % d.iron, 13, IRON))
+			c.add_child(UiTheme.bold(str(d.iron), 13, IRON))
 		if int(d.food) > 0:
-			c.add_child(UiTheme.label("%d food" % d.food, 13, FOOD))
+			c.add_child(UiTheme.bold(str(d.food), 13, FOOD))
 		v.add_child(c)
 	_buttons.add_child(b)
 
@@ -390,6 +397,7 @@ func _steps() -> Array:
 		["CALL MEN", "Press R to build a Muster Yard. Hold Shift to line up several orders.", done.call(D.Build.YARD) >= 1],
 		["RAISE AN ARMY", "Click the yard and train masons to build for you, then soldiers. Spears beat riders, riders beat archers, archers wear down spears.  %d / 4 companies" % mini(4, soldiers), soldiers >= 4 or st.killed > 150.0],
 		["TAKE THE SPOILS", "The fallen leave their iron on the field. Send masons to the dropped shields with a right click: that is how you push back.  %d / 60 iron" % mini(60, int(st.spoils)), st.spoils >= 60.0],
+		["RAISE A CASTLE", "Press G with several builders and place it at home: it trains knights and trebuchets, and lets you dig your mines deeper (B). Keep an army while you save for it.", done.call(D.Build.CASTLE) >= 1],
 		["BRING DOWN THEIR LORD", "Select soldiers, hold right and draw a line: they form up on it. Then press F and click in the east. Burn farms with riders on the way. The enemy Lord's fall wins the war.", false],
 	]
 
@@ -436,6 +444,18 @@ static func icon(on: CanvasItem, type: int, at: Vector2, r: float, col: Color) -
 			on.draw_arc(at + Vector2(-r * 0.5, 0), r, -1.25, 1.25, 10, col, r * 0.28)
 			on.draw_line(at + Vector2(-r, 0), at + Vector2(r, 0), col, r * 0.24)
 			on.draw_line(at + Vector2(-r * 0.2, -r * 0.92), at + Vector2(-r * 0.2, r * 0.92), col, r * 0.12)
+		D.Unit.ARMS:
+			on.draw_colored_polygon(PackedVector2Array([at + Vector2(-r * 0.8, -r * 0.85), at + Vector2(r * 0.8, -r * 0.85), at + Vector2(r * 0.8, r * 0.1), at + Vector2(0, r), at + Vector2(-r * 0.8, r * 0.1)]), col)
+		D.Unit.CROSSBOWS:
+			on.draw_line(at + Vector2(0, -r), at + Vector2(0, r), col, r * 0.3)
+			on.draw_arc(at + Vector2(0, r * 0.35), r, PI * 1.12, PI * 1.88, 10, col, r * 0.28)
+			on.draw_line(at + Vector2(-r * 0.9, 0), at + Vector2(r * 0.9, 0), col, r * 0.12)
+		D.Unit.KNIGHTS:
+			on.draw_colored_polygon(PackedVector2Array([at + Vector2(-r * 0.7, r), at + Vector2(-r * 0.75, -r * 0.3), at + Vector2(-r * 0.1, -r), at + Vector2(r * 0.95, -r * 0.05), at + Vector2(r * 0.65, r * 0.4), at + Vector2(r * 0.05, r * 0.15), at + Vector2(r * 0.35, r)]), col)
+		D.Unit.TREBUCHET:
+			on.draw_line(at + Vector2(-r, r * 0.35), at + Vector2(r * 0.8, -r), col, r * 0.26)
+			on.draw_colored_polygon(PackedVector2Array([at + Vector2(-r * 0.7, r), at + Vector2(0, -r * 0.35), at + Vector2(r * 0.7, r)]), col)
+			on.draw_rect(Rect2(at + Vector2(-r * 1.15, r * 0.1), Vector2(r * 0.55, r * 0.55)), col)
 		D.Unit.RIDERS:
 			on.draw_arc(at + Vector2(0, -r * 0.05), r * 0.72, PI * 0.8, PI * 2.2, 12, col, r * 0.42)
 		D.Unit.MASONS:
