@@ -28,21 +28,23 @@ static func back(faction: int) -> Texture2D:
 static func gem(col: Color) -> Texture2D:
 	return gems.get(col.to_html())
 
-## Paints everything; `host` only lends its tree. Harmless to call again.
+## Paints everything; `host` only lends its tree, so leaving its scene halfway (a match
+## started right from the menu) does not stop the painting. Harmless to call again.
 static func bake(host: Node) -> void:
 	if ready() or _busy or DisplayServer.get_name() == "headless":
 		return
 	_busy = true
+	var root := host.get_tree().root
 	var ids: Array[int] = FrontCards.all_ids()
 	ids.append(FrontCards.C_TROOPER_TOKEN)
 	var backs: Array[int] = [BACK, BACK - 1, BACK - 2, BACK - 3]
 	var size := Vector2(FrontArt.CARD_W, FrontArt.CARD_H)
-	var c := await _sheet(host, ids + backs, size, 0, 9)
-	var t := await _sheet(host, ids, TOKEN, 1, 10)
+	var c := await _sheet(root, ids + backs, size, 0, 9)
+	var t := await _sheet(root, ids, TOKEN, 1, 10)
 	var cols: Array[Color] = [FrontArt.BUFF_COL, FrontArt.DMG_COL]
 	for f in range(4):
 		cols.append(FrontCards.faction_color(f))
-	var g := await _sheet(host, range(cols.size()), GEM, 3, 6, cols)
+	var g := await _sheet(root, range(cols.size()), GEM, 3, 6, cols)
 	cards = c
 	tokens = t
 	for i: int in g:
@@ -53,8 +55,9 @@ static func bake(host: Node) -> void:
 static func need(host: Node, ids: Array) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
+	var root := host.get_tree().root  # as in bake()
 	while not ready() or _busy:
-		await host.get_tree().process_frame
+		await root.get_tree().process_frame
 		if not is_instance_valid(host) or not host.is_inside_tree():
 			return
 	var missing: Array[int] = []
@@ -64,8 +67,8 @@ static func need(host: Node, ids: Array) -> void:
 	if missing.is_empty():
 		return
 	_busy = true
-	cards.merge(await _sheet(host, missing, Vector2(FrontArt.CARD_W, FrontArt.CARD_H), 0, 9))
-	tokens.merge(await _sheet(host, missing, TOKEN, 1, 10))
+	cards.merge(await _sheet(root, missing, Vector2(FrontArt.CARD_W, FrontArt.CARD_H), 0, 9))
+	tokens.merge(await _sheet(root, missing, TOKEN, 1, 10))
 	_busy = false
 
 static func _sheet(host: Node, ids: Array, size: Vector2, kind: int, per_row: int, cols: Array[Color] = []) -> Dictionary:
@@ -101,7 +104,7 @@ static func _sheet(host: Node, ids: Array, size: Vector2, kind: int, per_row: in
 			text.draw.connect(_card_text.bind(text, d) if kind == 0 else _token_text.bind(text, id))
 			vp.add_child(text)
 			texts.append(text)
-	host.add_child(vp)
+	host.add_child.call_deferred(vp)  # the root takes no children while a scene is entering
 	await RenderingServer.frame_post_draw
 	# The first draw only fills the font's glyph sheet; the letters show from the second on.
 	if is_instance_valid(vp):
