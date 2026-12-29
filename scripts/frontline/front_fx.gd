@@ -71,7 +71,8 @@ var flash := Color(1, 1, 1, 0)
 var split := 0.0
 var shake := 0.0
 var punch := 0.0
-var _texts: Array = []      # {pos, rise, rect, text, col, size, t, dur, icon}: rect is where it comes to rest
+var _texts: Array = []      # {pos, rise, rect, text, col, size, t, dur, icon, seen}: rect is where it comes to rest
+var hushed: Array[Rect2] = []  # units that show an outcome: no words over them
 var _links: Array = []      # {from: Callable, to: Callable, col, t, dur, width}
 var _later: Array = []
 
@@ -135,6 +136,11 @@ func step(delta: float) -> void:
 			list[i].t = float(list[i].t) + delta
 			if float(list[i].t) >= float(list[i].dur):
 				list.remove_at(i)
+	for t: Dictionary in _texts:
+		var hush := false
+		for r in hushed:
+			hush = hush or r.intersects(t.rect)
+		t.seen = move_toward(float(t.seen), 0.0 if hush else 1.0, delta * 8.0)
 	flash.a = maxf(0.0, flash.a - delta * 1.6)
 	split = maxf(0.0, split - delta * 3.2)
 	shake = maxf(0.0, shake - delta * (12.0 + shake * 5.0))
@@ -311,7 +317,7 @@ func say(pos: Vector2, text: String, col: Color, size := 30, icon := "", dur := 
 			r.position.y = other.end.y + 2.0
 	if r != want:
 		rise = minf(rise, 10.0)  # no jumping through its neighbour
-	_texts.append({"pos": Vector2(pos.x, r.position.y + size * 0.74 + rise), "rise": rise, "rect": r, "text": text, "col": col, "size": size, "t": 0.0, "dur": dur, "icon": icon})
+	_texts.append({"pos": Vector2(pos.x, r.position.y + size * 0.74 + rise), "rise": rise, "rect": r, "text": text, "col": col, "size": size, "t": 0.0, "dur": dur, "icon": icon, "seen": 1.0})
 
 ## A word that stays in its place, beside a score. A new one takes the place of the last.
 func note(pos: Vector2, text: String, col: Color, icon: String) -> void:
@@ -328,7 +334,9 @@ func _draw_numbers() -> void:
 	for t: Dictionary in _texts:
 		var u := float(t.t) / float(t.dur)
 		var pop := 1.0 + 0.95 * pow(maxf(0.0, 1.0 - u * 6.5), 2.0) - 0.10 * sin(clampf(u * 7.0, 0.0, 1.0) * PI)
-		var fade := clampf((1.0 - u) * 3.6, 0.0, 1.0)
+		var fade := clampf((1.0 - u) * 3.6, 0.0, 1.0) * float(t.seen)
+		if fade <= 0.0:
+			continue
 		var at: Vector2 = t.pos + Vector2(0, -float(t.rise) * (1.0 - pow(1.0 - u, 2.4)))
 		numbers.draw_set_transform(at, 0.0, Vector2.ONE * pop)
 		var size := int(t.size)

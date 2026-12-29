@@ -121,9 +121,9 @@ func perform(ev: Dictionary, lead: float) -> void:
 			if is_mine:
 				say_it.call()
 			else:
-				# A rival's card is held up right over the line: the words follow as it dives.
+				# A rival's card is held up right over the line: the words follow once it has dived.
 				tell("", "", FrontArt.PAPER)
-				fx.later(lead - FrontView.DIVE, say_it)
+				fx.later(maxf(0.0, lead - 0.06), say_it)
 			FrontSound.new_cause()
 			if not is_mine:
 				FrontSound.play("rival")

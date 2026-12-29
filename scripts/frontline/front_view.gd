@@ -513,6 +513,7 @@ func _step_weather(delta: float) -> void:
 func sync_units() -> void:
 	_unit_rects.clear()
 	_unit_pos.clear()
+	fx.hushed.clear()
 	var here := {}
 	var focus := focus_idx()
 	var opt: Dictionary = game.shown_option(focus) if focus >= 0 else {}
@@ -563,6 +564,8 @@ func sync_units() -> void:
 			u.next_burn = uid == top_uid
 			u.threat = band.threat(uid) if band != null and own else 0
 			u.hint = tags.get(uid, {})
+			if not u.hint.is_empty():
+				fx.hushed.append(_unit_rects[-1].rect)
 			var aimed: bool = not opt.is_empty() and int(opt.uid) == uid
 			var col := Color(1.5, 1.1, 0.4) if own else Color(2.4, 0.35, 0.25)
 			if aimed:

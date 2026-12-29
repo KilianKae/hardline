@@ -97,8 +97,8 @@ void fragment() {
 		if (hot.a > 0.0) {
 			// A legal target glows softly; the chosen one burns, with light running round its frame.
 			float run = 0.55 + 0.45 * sin((p.x + p.y) * 0.075 - TIME * 6.0); float full = smoothstep(0.6, 1.0, hot.a);
-			em += hot.rgb * hot.a * (strip * mix(0.55, 0.65 + 0.85 * run, full) + (line * 0.30 + orn * 0.45 + gem * 0.9 + cut * 0.16) * mix(0.5, 1.0, full)
-				+ ins * (mix(0.02, 0.05, full) + mix(0.09, 0.16, full) * exp(d * 0.085)) + 0.30 * full * exp(-max(d, 0.0) * 0.12) * (1.0 - ins));
+			em += hot.rgb * hot.a * (strip * mix(0.50, 0.50 + 0.65 * run, full) + (line * 0.30 + orn * 0.45 + gem * 0.9 + cut * 0.16) * mix(0.5, 1.0, full)
+				+ ins * (mix(0.012, 0.022, full) + mix(0.08, 0.13, full) * exp(d * 0.085)) + 0.20 * full * exp(-max(d, 0.0) * 0.12) * (1.0 - ins));
 		}
 	}
 	for (int i = 0; i < 8; i++) {

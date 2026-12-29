@@ -49,9 +49,11 @@ func _bake(path: String, kind: int, pass_no: int, px: Vector2i, alpha: bool) -> 
 	# The Stars' slabs carry their crest from the icon sheet (the design without outline).
 	var sheet: Texture2D = load("res://assets/frontline/icons/fine_192.png")
 	var grid := sheet.get_size() / 192.0
-	var at := (FrontArt.ICONS.size() + FrontArt.PARTS.find("emblem_stars")) * 2 + 1
+	var art: GDScript = load("res://scripts/frontline/front_art.gd")  # by path: autoloads are not up when this compiles
+	var cols: int = art.ICON_COLS
+	var at: int = (art.ICONS.size() + art.PARTS.find("emblem_stars")) * 2 + 1
 	m.set_shader_parameter("crest", sheet)
-	m.set_shader_parameter("crest_cell", Vector4(at % FrontArt.ICON_COLS / grid.x, floorf(float(at) / FrontArt.ICON_COLS) / grid.y, 1.0 / grid.x, 1.0 / grid.y))
+	m.set_shader_parameter("crest_cell", Vector4(at % cols / grid.x, floorf(float(at) / cols) / grid.y, 1.0 / grid.x, 1.0 / grid.y))
 	r.material = m
 	vp.add_child(r)
 	root.add_child(vp)

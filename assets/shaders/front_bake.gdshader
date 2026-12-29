@@ -70,9 +70,9 @@ float hgt(int k, vec2 p, out vec3 m) {
 	vec2 c = abs(fract(g) - 0.5); float e = 0.5 - max(c.x, c.y);
 	float chip = 0.035 * fbm(p * 22.0, 3);
 	float slab = smoothstep(0.012 + chip, 0.045 + chip, e);
-	float inlay = smoothstep(0.012, 0.0, abs(length(fract(g) - 0.5) - 0.27)) * step(0.62, h1(floor(g) + 1.7));
-	vec2 q = (fract(g) - 0.5) / 0.52 + 0.5; vec4 cr = vec4(0.0);
-	if (min(q.x, q.y) > 0.0 && max(q.x, q.y) < 1.0) cr = textureLod(crest, crest_cell.xy + q * crest_cell.zw, 0.0) * step(0.62, h1(floor(g) + 1.7));
+	float inlay = smoothstep(0.012, 0.0, abs(length(fract(g) - 0.5) - 0.205)) * step(0.80, h1(floor(g) + 1.7));
+	vec2 q = (fract(g) - 0.5) / 0.40 + 0.5; vec4 cr = vec4(0.0);
+	if (min(q.x, q.y) > 0.0 && max(q.x, q.y) < 1.0) cr = textureLod(crest, crest_cell.xy + q * crest_cell.zw, 0.0) * step(0.80, h1(floor(g) + 1.7));
 	float star = cr.a; float facet = cr.a * (cr.r - 0.75);
 	m = vec3(slab, max(inlay, star), h1(floor(g)));
 	return slab * (0.5 + 0.1 * h1(floor(g))) + 0.09 * fbm(p * 12.0, 5) - 0.05 * max(inlay, star) + 0.03 * facet;
