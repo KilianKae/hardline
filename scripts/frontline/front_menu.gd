@@ -41,7 +41,7 @@ class DeckShowcase extends Control:
 		queue_redraw()
 	func _draw() -> void:
 		var s := size
-		FrontArt.draw_round_rect(self, Rect2(Vector2.ZERO, s), Color(0.03, 0.02, 0.02, 0.66), 12, Color(0.95, 0.82, 0.48, 0.42), 1.6)
+		FrontPlate.plate(self, Rect2(Vector2.ZERO, s), FrontPlate.DARK.lerp(FrontCards.faction_color(faction), 0.14), FrontPlate.Rim.IRON)
 		var cards: Array = SHOWCASE[clampi(faction, 0, 3)]
 		var sc := clampf((s.y - 28.0) / FrontArt.CARD_H, 0.72, 1.05)
 		var cw := FrontArt.CARD_W * sc
@@ -59,53 +59,120 @@ class HowToCanvas extends Control:
 			queue_redraw()  # the card faces are painted a moment after opening
 	func _draw() -> void:
 		var s := size
-		var font := UiTheme.bold_font()
-		var reg := ThemeDB.fallback_font
+		var font := FrontArt.title_font()
+		var reg := FrontArt.body_font()
 		# Top card anatomy box
-		var top_r := Rect2(0, 0, s.x, 224)
-		FrontArt.draw_round_rect(self, top_r, Color(0.045, 0.035, 0.040, 0.90), 12, FrontArt.GOLD_DARK, 1.6)
-		var c1 := Vector2(105, 112)
+		FrontPlate.plate(self, Rect2(0, 0, s.x, 224), FrontPlate.DARK, FrontPlate.Rim.STUDS)
+		var c1 := Vector2(100, 112)
 		FrontArt.draw_card(self, FrontCards.C_SHOTGUNNER, c1, 0.95, true, true, true)
 		# Callouts beside card 1
-		var cx := 196.0
-		var cw := s.x - cx - 16.0
-		draw_string(font, Vector2(cx, 34), "HOW A CARD WORKS", HORIZONTAL_ALIGNMENT_LEFT, cw, 16, FrontArt.GOLD)
+		var cx := 192.0
+		var cw := s.x - cx - 22.0
+		FrontArt.text(self, font, Vector2(cx, 38), "HOW A CARD WORKS", HORIZONTAL_ALIGNMENT_LEFT, cw, 19, FrontArt.GOLD)
+		FrontPlate.rule(self, Vector2(cx + 232, 32), Vector2(s.x - 24, 32))
 		var notes := [
-			[Color("#ff8a65"), "GEM (TOP LEFT) = POWER", "Adds directly to your round score. Highest total Power wins the round!"],
-			[FrontArt.GOLD, "ONE CARD PER TURN", "Any card, any turn. Click it, then click a target if it needs one, or drag it there."],
-			[FrontArt.ENERGY_LIGHT, "WORD UNDER THE NAME = WHAT IT DOES", "Strike damages enemy · Shield blocks 1st hit · Spy draws 2 · Keep stays next round."],
+			["", "GEM (TOP LEFT) = POWER", "Adds directly to your round score. Highest total Power wins the round!"],
+			["cards", "ONE CARD PER TURN", "Any card, any turn. Click it, then click a target if it needs one, or drag it there."],
+			["sword", "WORD UNDER THE NAME = WHAT IT DOES", "Strike damages enemy · Shield blocks 1st hit · Spy draws 2 · Keep stays next round."],
 		]
-		var ny := 62.0
-		for item in notes:
-			draw_circle(Vector2(cx + 6, ny - 4), 5.0, item[0])
-			draw_string(font, Vector2(cx + 18, ny), item[1], HORIZONTAL_ALIGNMENT_LEFT, cw - 18, 12.5, FrontArt.PAPER)
-			draw_string(reg, Vector2(cx + 18, ny + 17), item[2], HORIZONTAL_ALIGNMENT_LEFT, cw - 18, 11.5, FrontArt.PAPER_WARM)
+		var ny := 76.0
+		for item: Array in notes:
+			var at := Vector2(cx + 18, ny)
+			var gem := FrontFaces.gem(FrontCards.faction_color(0))
+			if item[0] == "" and gem != null:
+				draw_texture_rect(gem, Rect2(at - Vector2.ONE * 20, Vector2.ONE * 40), false)
+				FrontArt.text(self, font, at + Vector2(-20, 7), "6", HORIZONTAL_ALIGNMENT_CENTER, 40, 20, Color.WHITE)
+			elif item[0] != "":
+				FrontArt.badge(self, item[0], at, 17.0, FrontArt.GOLD, FrontArt.PAPER)
+			FrontArt.text(self, font, Vector2(cx + 48, ny - 3), item[1], HORIZONTAL_ALIGNMENT_LEFT, cw - 48, 15, FrontArt.GOLD_BRIGHT, 3)
+			draw_string(reg, Vector2(cx + 48, ny + 15), item[2], HORIZONTAL_ALIGNMENT_LEFT, cw - 48, FrontArt.fit_size(reg, item[2], cw - 50, 14), FrontArt.PAPER_WARM)
 			ny += 50.0
 
-		# Bottom 3-step winning loop
-		var bot_r := Rect2(0, 238, s.x, s.y - 238)
-		FrontArt.draw_round_rect(self, bot_r, Color(0.045, 0.035, 0.040, 0.90), 12, FrontArt.GOLD_DARK, 1.6)
-		draw_string(font, Vector2(18, 266), "HOW TO WIN", HORIZONTAL_ALIGNMENT_LEFT, s.x - 36, 15, FrontArt.GOLD)
+		# Bottom 5-step winning loop
+		var top := 236.0
+		FrontPlate.plate(self, Rect2(0, top, s.x, s.y - top), FrontPlate.DARK, FrontPlate.Rim.STUDS)
+		FrontArt.text(self, font, Vector2(22, top + 32), "HOW TO WIN", HORIZONTAL_ALIGNMENT_LEFT, s.x - 36, 19, FrontArt.GOLD)
+		FrontPlate.rule(self, Vector2(162, top + 26), Vector2(s.x - 24, top + 26))
 		var steps := [
-			"1. ONE HAND FOR 3 ROUNDS: 8 cards, then draw 1 and pick 1 before Rounds 2 & 3. One pick is a violet SPECIAL.",
-			"2. PLAY 1 CARD OR PASS: Hover a card to see what it will do. In round 1 you may swap 2 cards [R].",
-			"3. KNOW WHEN TO PASS: Ahead after your rival passed? Click WIN ROUND! [P] to take the Crown & save cards.",
-			"4. FIRST TO 2 ROUNDS WINS. At a bigger table you duel a new rival each round: most rounds won wins.",
-			"5. NO TIMER VS BOTS. Online, run out of time once and a card is played for you; twice and you pass.",
+			["ONE HAND FOR 3 ROUNDS", "8 cards, then draw 1 and pick 1 before Rounds 2 & 3. One pick is a violet SPECIAL."],
+			["PLAY 1 CARD OR PASS", "Hover a card to see what it will do. In round 1 you may swap 2 cards [R]."],
+			["KNOW WHEN TO PASS", "Ahead after your rival passed? Click WIN ROUND! [P] to take the Crown & save cards."],
+			["FIRST TO 2 ROUNDS WINS", "At a bigger table you duel a new rival each round: most rounds won wins."],
+			["NO TIMER VS BOTS", "Online, run out of time once and a card is played for you; twice and you pass."],
 		]
-		var sy := 294.0
-		for st in steps:
-			draw_string(reg, Vector2(18, sy), st, HORIZONTAL_ALIGNMENT_LEFT, s.x - 36, 12.5, FrontArt.PAPER)
-			sy += 28.0
+		var pitch := minf(50.0, (s.y - top - 64.0) / steps.size())
+		for i in range(steps.size()):
+			var at := Vector2(38, top + 48.0 + pitch * (i + 0.5))
+			FrontPlate.medal(self, at, 15.0, Color("#7a2f1c"))
+			FrontArt.text(self, font, at + Vector2(-15, 6), str(i + 1), HORIZONTAL_ALIGNMENT_CENTER, 30, 17, FrontArt.PAPER)
+			FrontArt.text(self, font, at + Vector2(28, -3), steps[i][0], HORIZONTAL_ALIGNMENT_LEFT, s.x - 90, 15, FrontArt.GOLD_BRIGHT, 3)
+			draw_string(reg, at + Vector2(28, 15), steps[i][1], HORIZONTAL_ALIGNMENT_LEFT, s.x - 90, 14, FrontArt.PAPER_WARM)
+
+## A plate button with a small medallion on its left.
+class IconButton extends Button:
+	var mark := ""
+	var mark_r := 13.0
+	func _draw() -> void:
+		if mark == "":
+			return
+		var lit := is_hovered() or has_focus()
+		var c := Vector2(mark_r + 12.0, size.y * 0.5 + (1.0 if button_pressed else 0.0))
+		FrontArt.badge(self, mark, c, mark_r, FrontArt.GOLD if lit else FrontPlate.BRONZE.darkened(0.1), FrontArt.GOLD_BRIGHT if lit else FrontArt.PAPER_WARM)
+
+## One faction's deck: its crest, its enamel, and its emblem large and faint behind.
+class DeckButton extends Button:
+	var faction := 0
+	var _mark := Control.new()
+	func _init() -> void:
+		_mark.clip_contents = true
+		_mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_mark.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 4)
+		_mark.draw.connect(_draw_mark)
+		add_child(_mark)
+		# The words are drawn below, in two sizes.
+		for st in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color", "font_outline_color"]:
+			add_theme_color_override(st, Color.TRANSPARENT)
+	func sync() -> void:
+		var col := FrontCards.faction_color(faction)
+		var on := faction == FrontConfig.deck
+		FrontPlate.button_styles(self, _enamel(col, 0.82 if on else 0.36), _enamel(col, 0.92 if on else 0.60), _enamel(col, 0.30),
+			FrontPlate.Rim.STUDS if on else FrontPlate.Rim.IRON, FrontPlate.Rim.STUDS if on else FrontPlate.Rim.GOLD, 78.0)
+		if on:
+			(get_theme_stylebox("normal") as FrontPlate).halo = Color(1.0, 0.80, 0.36, 0.55)
+			(get_theme_stylebox("hover") as FrontPlate).halo = Color(1.0, 0.80, 0.36, 0.55)
+		queue_redraw()
+	static func _enamel(c: Color, k: float) -> Color:
+		return Color(c.r * k, c.g * k, c.b * k)
+	func _draw() -> void:
+		_mark.queue_redraw()  # hover and focus change the crest too
+	func _draw_mark() -> void:
+		var on := faction == FrontConfig.deck
+		var lit := 1.0 if on else (0.85 if is_hovered() or has_focus() else 0.55)
+		var s := _mark.size
+		var mid := s.y * 0.5
+		FrontArt.emblem(_mark, faction, Vector2(s.x - 46.0, mid + 4.0), 50.0, Color(FrontCards.faction_light(faction), 0.24 if on else 0.12))
+		FrontPlate.crest(_mark, faction, Vector2(41, mid), 28.0, lit)
+		var f := FrontArt.title_font()
+		var w := s.x - 80.0 - 10.0
+		FrontArt.text(_mark, f, Vector2(80, mid - 3), str(FrontCards.FACTION_NAMES[faction]), HORIZONTAL_ALIGNMENT_LEFT, w, 22,
+			FrontArt.GOLD_BRIGHT if on else FrontArt.PAPER_WARM, 5)
+		var sub := str(FrontCards.FACTION_SUBS[faction])
+		FrontArt.text(_mark, f, Vector2(80, mid + 19), sub, HORIZONTAL_ALIGNMENT_LEFT, w, FrontArt.fit_size(f, sub, w - 4, 15),
+			FrontArt.PAPER if on else Color("#d8c9ab"), 4)
+
+## A section's name with a gold rule running out to the right.
+class Heading extends Label:
+	func _draw() -> void:
+		var x := get_theme_font("font").get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, get_theme_font_size("font_size")).x + 16.0
+		if x < size.x - 30.0:
+			FrontPlate.rule(self, Vector2(x, size.y * 0.54), Vector2(size.x, size.y * 0.54))
 
 var _pages := {}
 var _page := "home"
 var _play: Button
 var _status: Label
 var _cancel: Button
-var _heavy: Font
-var _bold: Font
-var _deck_btns: Array[Button] = []
+var _deck_btns: Array[DeckButton] = []
 var _showcase: DeckShowcase
 var _lan_list: VBoxContainer
 var _address_edit: LineEdit
@@ -132,9 +199,7 @@ func _ready() -> void:
 	var from_war := FrontConfig.warband and not Settings.auto_host
 	if from_war:
 		FrontConfig.warband = false
-	theme = UiTheme.get_theme()
-	_heavy = UiTheme.display_font()
-	_bold = UiTheme.bold_font()
+	theme = FrontPlate.make_theme()
 	Input.mouse_mode = Input.MOUSE_MODE_HIDDEN if Pad.using_pad else Input.MOUSE_MODE_VISIBLE
 	Audio.play_music("front_menu_loop")
 	_build()
@@ -174,6 +239,7 @@ func _ready() -> void:
 		_quick_game.call_deferred()
 
 func _exit_tree() -> void:
+	FrontPlate.clear()
 	Lan.listen(false)
 	FrontConfig.save()
 	Settings.save()
@@ -227,33 +293,42 @@ func _build_left() -> Control:
 	col.custom_minimum_size.x = 352
 	col.add_theme_constant_override("separation", 8)
 
-	var title := UiTheme.label("FRONTLINE", 44, FrontArt.GOLD)
-	title.add_theme_font_override("font", _heavy)
-	col.add_child(title)
-	col.add_child(UiTheme.label("Fantasy Card Duel · 2–8 Players", 15, Color("#e8d9be")))
+	var title := UiTheme.label("FRONTLINE", 56, FrontArt.GOLD, 10)
+	title.add_theme_constant_override("line_spacing", 0)
+	var struck := ShaderMaterial.new()
+	struck.shader = preload("res://assets/shaders/front_title.gdshader")
+	struck.set_shader_parameter("top", 18.0)
+	struck.set_shader_parameter("bottom", 58.0)
+	title.material = struck
+	title.position = Vector2(0, -8)
+	var over := Control.new()  # the letters need less room than their line
+	over.custom_minimum_size.y = 58
+	over.add_child(title)
+	col.add_child(over)
+	col.add_child(UiTheme.label("Fantasy Card Duel · 2–8 Players", 15, Color("#e8d9be"), 4))
 
 	var sp0 := Control.new()
 	sp0.custom_minimum_size.y = 8
 	col.add_child(sp0)
 
-	_play = Button.new()
+	var play := IconButton.new()
+	play.mark = "blades"
+	play.mark_r = 22.0
+	_play = play
 	_play.text = "QUICK GAME"
 	_play.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_play.custom_minimum_size = Vector2(0, 76)
-	_play.add_theme_font_override("font", _heavy)
-	_play.add_theme_font_size_override("font_size", 26)
-	for st in ["normal", "hover", "pressed", "focus"]:
-		var bgc := Color("#6b3f16") if st == "normal" else (Color("#87511e") if st == "hover" else Color("#4f2d0e"))
-		var sb := UiTheme.box(bgc, FrontArt.GOLD, 10, 3 if st == "focus" else 2, 10)
-		sb.content_margin_left = 22
-		_play.add_theme_stylebox_override(st, sb)
+	_play.add_theme_font_size_override("font_size", 25)
+	_play.add_theme_constant_override("outline_size", 6)
 	_play.add_theme_color_override("font_color", FrontArt.PAPER)
+	FrontPlate.button_styles(_play, FrontPlate.BURNISHED, FrontPlate.BURNISHED.lightened(0.16), FrontPlate.BURNISHED.darkened(0.4),
+		FrontPlate.Rim.STUDS, FrontPlate.Rim.STUDS, 66.0)
 	_play.pressed.connect(func() -> void:
 		FrontSound.play("confirm")
 		_quick_game())
 	col.add_child(_play)
 
-	var tag := UiTheme.label(SkillLadder.label(FrontConfig.LADDER_ID), 14, FrontArt.GOLD)
+	var tag := UiTheme.label(SkillLadder.label(FrontConfig.LADDER_ID), 13, FrontArt.GOLD_BRIGHT, 4)
 	tag.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
 	tag.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	tag.offset_right = -18
@@ -261,21 +336,22 @@ func _build_left() -> Control:
 	_play.add_child(tag)
 
 	var conquests := HBoxContainer.new()
-	conquests.add_theme_constant_override("separation", 8)
-	for b: Button in [_nav_btn("CONQUEST", "conquest"), _nav_btn("CO-OP CONQUEST", "warband")]:
+	conquests.add_theme_constant_override("separation", 6)
+	for b: Button in [_nav_btn("CONQUEST", "conquest", "crown"), _nav_btn("CO-OP CONQUEST", "warband", "shield")]:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.add_theme_font_size_override("font_size", 14)
 		conquests.add_child(b)
 	col.add_child(conquests)
-	col.add_child(_nav_btn("CUSTOM GAME", "custom"))
-	col.add_child(_nav_btn("JOIN GAME", "join"))
-	col.add_child(_nav_btn("HOW TO PLAY", "howto"))
+	col.add_child(_nav_btn("CUSTOM GAME", "custom", "scales"))
+	col.add_child(_nav_btn("JOIN GAME", "join", "hand"))
+	col.add_child(_nav_btn("HOW TO PLAY", "howto", "eye"))
 
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	col.add_child(spacer)
 
 	var status_row := HBoxContainer.new()
-	_status = UiTheme.label("", 14, Color("#e8d9be"))
+	_status = UiTheme.label("", 14, Color("#e8d9be"), 4)
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	status_row.add_child(_status)
@@ -291,9 +367,7 @@ func _build_home() -> Control:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 12)
 
-	var hdr := UiTheme.label("CHOOSE YOUR FACTION DECK", 22, FrontArt.GOLD)
-	hdr.add_theme_font_override("font", _heavy)
-	box.add_child(hdr)
+	box.add_child(_heading("CHOOSE YOUR FACTION DECK"))
 
 	var grid := GridContainer.new()
 	grid.columns = 2
@@ -303,12 +377,12 @@ func _build_home() -> Control:
 
 	_deck_btns.clear()
 	for f in range(4):
-		var b := Button.new()
+		var b := DeckButton.new()
+		b.faction = f
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.custom_minimum_size = Vector2(220, 82)
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.text = "%s\n%s" % [FrontCards.FACTION_NAMES[f], FrontCards.FACTION_SUBS[f]]
-		b.add_theme_font_override("font", _bold)
 		b.add_theme_font_size_override("font_size", 15)
 		b.pressed.connect(func() -> void:
 			FrontConfig.deck = f
@@ -318,9 +392,7 @@ func _build_home() -> Control:
 		grid.add_child(b)
 		_deck_btns.append(b)
 
-	var sub := UiTheme.label("SIGNATURE CARDS IN THIS DECK", 13, FrontArt.PAPER_WARM)
-	sub.add_theme_font_override("font", _bold)
-	box.add_child(sub)
+	box.add_child(_heading("SIGNATURE CARDS IN THIS DECK", 14, FrontArt.PAPER_WARM))
 
 	_showcase = DeckShowcase.new()
 	_showcase.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -330,20 +402,13 @@ func _build_home() -> Control:
 	_refresh_deck_buttons()
 
 	var rec := UiTheme.label("Record: %d match wins · %d round crowns  ·  3 rounds against a random rival" % [FrontConfig.matches_won, FrontConfig.rounds_won],
-		14, Color("#d4e6db"))
+		14, FrontArt.PAPER_WARM, 4)
 	box.add_child(rec)
 	return box
 
 func _refresh_deck_buttons() -> void:
-	for f in range(_deck_btns.size()):
-		var b := _deck_btns[f]
-		var col: Color = FrontCards.FACTION_COLORS[f]
-		var sel := f == FrontConfig.deck
-		var sb := UiTheme.box(col.darkened(0.55 if sel else 0.78), FrontArt.GOLD if sel else col.darkened(0.15), 10, 3 if sel else 1, 12)
-		b.add_theme_stylebox_override("normal", sb)
-		b.add_theme_stylebox_override("hover", UiTheme.box(col.darkened(0.45), FrontArt.GOLD, 10, 2, 12))
-		b.add_theme_stylebox_override("focus", UiTheme.box(col.darkened(0.50), FrontArt.GOLD, 10, 3, 12))
-		b.add_theme_color_override("font_color", FrontArt.PAPER if sel else Color("#d8e3dc"))
+	for b in _deck_btns:
+		b.sync()
 	if _showcase != null:
 		_showcase.faction = FrontConfig.deck
 		_showcase.queue_redraw()
@@ -351,7 +416,7 @@ func _refresh_deck_buttons() -> void:
 func _stepper_row(label: String, opts: Array, current: int, cb: Callable) -> HBoxContainer:
 	var r := HBoxContainer.new()
 	r.add_theme_constant_override("separation", 12)
-	var l := UiTheme.label(label, 15, FrontArt.PAPER)
+	var l := UiTheme.label(label, 17, FrontArt.PAPER)
 	l.custom_minimum_size.x = 140
 	r.add_child(l)
 	var st := Stepper.new()
@@ -369,6 +434,7 @@ func _build_conquest() -> Control:
 	var actions := HBoxContainer.new()
 	actions.add_theme_constant_override("separation", 12)
 	_run_go = _btn("", _play_conquest, 330)
+	_burnish(_run_go)
 	actions.add_child(_run_go)
 	_run_drop = _btn("GIVE UP RUN", _drop_run, 160)
 	actions.add_child(_run_drop)
@@ -408,37 +474,43 @@ func _drop_run() -> void:
 func _build_warband() -> Control:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 12)
-	var hdr := UiTheme.label("CO-OP CONQUEST", 22, FrontArt.GOLD)
-	hdr.add_theme_font_override("font", _heavy)
-	box.add_child(hdr)
-	box.add_child(UiTheme.label("One to four heroes share one side of the table against the six Warlords.", 16, FrontArt.PAPER))
+	box.add_child(_heading("CO-OP CONQUEST"))
+	box.add_child(UiTheme.label("One to four heroes share one side of the table against the six Warlords.", 16, FrontArt.PAPER, 4))
 	for e: Array in [
-		["ONE BOARD", "Every hero has their own deck and hand, but all your units stand and count together."],
-		["PLAY TOGETHER", "You all play in the same turn, in any order. Then the Warlord answers."],
-		["BREAK THEIR POWER", "Each Warlord gathers a power. Deal enough damage together to break it in time."],
-		["CALL THE WARCRY", "Helping each other fills it. Any hero can spend it, and each faction's is different."],
-		["CHOOSE THE ROAD", "After a win, take your own reward, then vote on the way ahead."],
-		["EVERY HERO COUNTS", "The Warlords grow stronger with every hero. Bots can fill empty seats."],
+		["shield", "ONE BOARD", "Every hero has their own deck and hand, but all your units stand and count together."],
+		["blades", "PLAY TOGETHER", "You all play in the same turn, in any order. Then the Warlord answers."],
+		["bomb", "BREAK THEIR POWER", "Each Warlord gathers a power. Deal enough damage together to break it in time."],
+		["drum", "CALL THE WARCRY", "Helping each other fills it. Any hero can spend it, and each faction's is different."],
+		["scales", "CHOOSE THE ROAD", "After a win, take your own reward, then vote on the way ahead."],
+		["crown", "EVERY HERO COUNTS", "The Warlords grow stronger with every hero. Bots can fill empty seats."],
 	]:
 		var row := PanelContainer.new()
-		row.add_theme_stylebox_override("panel", UiTheme.box(Color(0.045, 0.035, 0.040, 0.88), FrontArt.GOLD_DARK, 9, 1, 8))
+		row.custom_minimum_size.y = 44
+		row.add_theme_stylebox_override("panel", FrontPlate.style(FrontPlate.DARK, FrontPlate.Rim.IRON, FrontPlate.BRONZE.darkened(0.2), Color.TRANSPARENT, 12, 6))
 		var v := HBoxContainer.new()
 		v.add_theme_constant_override("separation", 12)
 		row.add_child(v)
-		var t := UiTheme.label(e[0], 14, FrontArt.GOLD_BRIGHT)
-		t.add_theme_font_override("font", _bold)
-		t.custom_minimum_size.x = 172
+		var m := Control.new()
+		m.custom_minimum_size.x = 30
+		m.draw.connect(func() -> void: FrontArt.badge(m, e[0], m.size * 0.5, 15.0, FrontArt.GOLD, FrontArt.GOLD_BRIGHT))
+		v.add_child(m)
+		var t := UiTheme.label(e[1], 14, FrontArt.GOLD_BRIGHT)
+		t.custom_minimum_size.x = 160
 		v.add_child(t)
-		var l := UiTheme.label(e[1], 14, FrontArt.PAPER_WARM)
+		var l := UiTheme.label(e[2], 14, FrontArt.PAPER_WARM)
+		l.add_theme_font_override("font", FrontArt.body_font())
+		l.add_theme_constant_override("outline_size", 0)
+		l.add_theme_constant_override("line_spacing", -3)
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		v.add_child(l)
 		box.add_child(row)
-	_war_note = UiTheme.label("", 14, FrontArt.PAPER)
+	_war_note = UiTheme.label("", 14, FrontArt.PAPER, 4)
 	box.add_child(_war_note)
 	var actions := HBoxContainer.new()
 	actions.add_theme_constant_override("separation", 12)
 	_war_go = _btn("", _play_warband.bind(false), 300)
+	_burnish(_war_go)
 	actions.add_child(_war_go)
 	actions.add_child(_btn("HOST ON STEAM", _play_warband.bind(true), 190))
 	(actions.get_child(1) as Button).visible = not Party.active()
@@ -472,31 +544,35 @@ func _play_warband(steam: bool) -> void:
 func _build_custom() -> Control:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 12)
-	var hdr := UiTheme.label("CUSTOM TABLE", 22, FrontArt.GOLD)
-	hdr.add_theme_font_override("font", _heavy)
-	box.add_child(hdr)
+	box.add_child(_heading("CUSTOM TABLE"))
+	var panel := PanelContainer.new()
+	panel.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	box.add_child(panel)
+	var rows := VBoxContainer.new()
+	rows.add_theme_constant_override("separation", 12)
+	panel.add_child(rows)
 
-	box.add_child(_stepper_row("Seats", ["2", "4", "6", "8"], FrontConfig.seats / 2 - 1,
+	rows.add_child(_stepper_row("Seats", ["2", "4", "6", "8"], FrontConfig.seats / 2 - 1,
 		func(i: int) -> void: FrontConfig.seats = i * 2 + 2))
-	box.add_child(_stepper_row("Your Deck", FrontCards.FACTION_NAMES, FrontConfig.deck,
+	rows.add_child(_stepper_row("Your Deck", FrontCards.FACTION_NAMES, FrontConfig.deck,
 		func(i: int) -> void:
 			FrontConfig.deck = i
 			_refresh_deck_buttons()))
-	box.add_child(_stepper_row("Bot Skill", SKILLS, FrontConfig.skill,
+	rows.add_child(_stepper_row("Bot Skill", SKILLS, FrontConfig.skill,
 		func(i: int) -> void: FrontConfig.skill = i))
-	box.add_child(_stepper_row("Turn Timer", FrontConfig.PACE_NAMES, FrontConfig.pace,
+	rows.add_child(_stepper_row("Turn Timer", FrontConfig.PACE_NAMES, FrontConfig.pace,
 		func(i: int) -> void: FrontConfig.pace = i))
 
 	var port_row := HBoxContainer.new()
 	port_row.add_theme_constant_override("separation", 12)
-	var pl := UiTheme.label("LAN Port", 15, FrontArt.PAPER)
+	var pl := UiTheme.label("LAN Port", 17, FrontArt.PAPER)
 	pl.custom_minimum_size.x = 140
 	port_row.add_child(pl)
 	_port_edit = LineEdit.new()
 	_port_edit.text = str(Settings.port)
-	_port_edit.custom_minimum_size = Vector2(120, 36)
+	_port_edit.custom_minimum_size = Vector2(120, 40)
 	port_row.add_child(_port_edit)
-	box.add_child(port_row)
+	rows.add_child(port_row)
 
 	var actions := HBoxContainer.new()
 	actions.add_theme_constant_override("separation", 12)
@@ -508,9 +584,7 @@ func _build_custom() -> Control:
 func _build_join() -> Control:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 12)
-	var hdr := UiTheme.label("JOIN A FRONTLINE TABLE", 22, FrontArt.GOLD)
-	hdr.add_theme_font_override("font", _heavy)
-	box.add_child(hdr)
+	box.add_child(_heading("JOIN A FRONTLINE TABLE"))
 
 	var ip_row := HBoxContainer.new()
 	ip_row.add_theme_constant_override("separation", 8)
@@ -527,7 +601,7 @@ func _build_join() -> Control:
 		_join_address(a, Settings.port), 130))
 	box.add_child(ip_row)
 
-	box.add_child(UiTheme.label("Tables on your LAN:", 15, Color("#d4e6db")))
+	box.add_child(_heading("Tables on your LAN:", 16, FrontArt.PAPER_WARM))
 	_lan_list = VBoxContainer.new()
 	_lan_list.add_theme_constant_override("separation", 8)
 	box.add_child(_lan_list)
@@ -539,26 +613,36 @@ func _build_howto() -> Control:
 	c.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	return c
 
-func _nav_btn(label: String, key: String) -> Button:
-	var b := _btn(label, func() -> void: _open_page(key), 0)
+func _heading(text: String, px := 23, col := FrontArt.GOLD) -> Heading:
+	var h := Heading.new()
+	h.text = text
+	h.add_theme_font_size_override("font_size", px)
+	h.add_theme_color_override("font_color", col)
+	h.add_theme_constant_override("outline_size", 6)
+	return h
+
+func _nav_btn(label: String, key: String, mark := "") -> Button:
+	var b := _btn(label, func() -> void: _open_page(key), 0, mark)
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	return b
 
-func _btn(label: String, cb: Callable, min_w: int) -> Button:
-	var b := Button.new()
+func _btn(label: String, cb: Callable, min_w: int, mark := "") -> Button:
+	var b := IconButton.new()
 	b.text = label
+	b.mark = mark
 	b.custom_minimum_size = Vector2(min_w, 46)
-	b.add_theme_font_override("font", _bold)
-	b.add_theme_font_size_override("font_size", 16)
-	for st in ["normal", "hover", "pressed", "focus"]:
-		var bgc := Color("#2a190d") if st == "normal" else (Color("#3f2614") if st == "hover" else Color("#1f1208"))
-		var sb := UiTheme.box(bgc, FrontArt.GOLD if st in ["hover", "focus"] else FrontArt.WOOD_TRIM, 8, 2 if st == "focus" else 1, 10)
-		b.add_theme_stylebox_override(st, sb)
-	b.add_theme_color_override("font_color", FrontArt.PAPER)
+	if mark != "":
+		FrontPlate.button_styles(b, FrontPlate.LEATHER, FrontPlate.LEATHER_HOT, FrontPlate.LEATHER_DEEP, FrontPlate.Rim.IRON, FrontPlate.Rim.GOLD, 46.0)
 	b.pressed.connect(func() -> void:
 		FrontSound.play("tick", 3.0)
 		cb.call())
 	return b
+
+## The one button a page is about.
+func _burnish(b: Button) -> void:
+	FrontPlate.button_styles(b, FrontPlate.BURNISHED, FrontPlate.BURNISHED.lightened(0.16), FrontPlate.BURNISHED.darkened(0.4),
+		FrontPlate.Rim.GOLD, FrontPlate.Rim.GOLD, 16.0)
+	b.add_theme_color_override("font_color", FrontArt.PAPER)
 
 func _open_page(key: String) -> void:
 	_page = key
@@ -633,7 +717,7 @@ func _sync_games() -> void:
 			func() -> void: _join_address(str(g.address), int(g.port)), 0)
 		_lan_list.add_child(b)
 	if found == 0:
-		_lan_list.add_child(UiTheme.label("No Frontline tables found on LAN yet.", 14, Color("#b5ccb9")))
+		_lan_list.add_child(UiTheme.label("No Frontline tables found on LAN yet.", 14, Color("#d8c9ab"), 4))
 
 func _go_to_game() -> void:
 	get_tree().change_scene_to_file(TABLE)

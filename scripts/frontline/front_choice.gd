@@ -78,6 +78,9 @@ func _gui_input(event: InputEvent) -> void:
 				confirm(i)
 				return
 
+func _exit_tree() -> void:
+	FrontPlate.clear()
+
 func _process(delta: float) -> void:
 	if not visible:
 		return
@@ -97,6 +100,15 @@ func _draw() -> void:
 	draw_texture_rect(FrontArt.fx("glow"), Rect2(c - 360, -60, 720, 260), false, Color(FrontArt.GOLD.darkened(0.3), 0.35 * u))
 	FrontArt.text(self, f, Vector2(c - 600, 70), title, HORIZONTAL_ALIGNMENT_CENTER, 1200, 42, Color(FrontArt.GOLD_BRIGHT, u), 9)
 	FrontArt.text(self, f, Vector2(c - 600, 98), sub, HORIZONTAL_ALIGNMENT_CENTER, 1200, 17, Color(FrontArt.PAPER, u), 4)
+	var half := f.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 42).x * 0.5 + 28.0
+	FrontPlate.rule(self, Vector2(c + half, 57), Vector2(c + half + 220, 57), u)
+	FrontPlate.rule(self, Vector2(c - half, 57), Vector2(c - half - 220, 57), u)
+	if cards.is_empty() and title != "":
+		# Mine is taken; the others still look at theirs.
+		FrontArt.badge(self, "cards", Vector2(c, 140), 26.0, Color(FrontArt.GOLD, u), Color(FrontArt.GOLD_BRIGHT, u))
+		for i in range(3):
+			var lit := 0.25 + 0.75 * maxf(0.0, sin(_t * 3.4 - i * 0.9))
+			draw_circle(Vector2(c + (i - 1) * 20.0, 188), 4.0, Color(FrontArt.GOLD_BRIGHT, lit * u), true, -1.0, true)
 	for i in range(cards.size()):
 		_draw_choice(i)
 
@@ -110,24 +122,34 @@ func _draw_choice(i: int) -> void:
 	var col := FrontCards.faction_color(int(d.faction))
 	if on:
 		draw_texture_rect(FrontArt.fx("glow"), r.grow(80.0), false, Color(FrontArt.GOLD_BRIGHT, 0.34 * enter))
+		FrontPlate.glow(self, r, Color(1.0, 0.82, 0.42, enter))
 	var tex: Texture2D = FrontFaces.cards.get(cards[i])
 	if tex != null:
 		draw_texture_rect(tex, r, false, Color(1, 1, 1, enter) if on else Color(0.72, 0.72, 0.72, enter))
 	var f := FrontArt.title_font()
 	if i < badges.size() and badges[i] != "":
-		FrontArt.text(self, f, Vector2(base.position.x - 30, base.position.y - 18), badges[i], HORIZONTAL_ALIGNMENT_CENTER, base.size.x + 60, 14, Color(FrontArt.GOLD_BRIGHT, enter), 4)
+		# What kind of gain it is, on a ribbon of its own.
+		var up := cards[i] >= FrontCards.UP
+		var tint := Color("#8dffa8") if up else (FrontArt.SPECIAL_BRIGHT if FrontCards.is_special(cards[i]) else FrontArt.GOLD_BRIGHT)
+		var bw := f.get_string_size(badges[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 52.0
+		var chip := Rect2(base.get_center().x - bw * 0.5, base.position.y - 41.0, bw, 27)
+		FrontPlate.plate(self, chip, Color(FrontPlate.DARK, enter), FrontPlate.Rim.GOLD if on else FrontPlate.Rim.IRON, Color(FrontPlate.BRONZE, enter))
+		FrontArt.badge(self, "up" if up else ("spell" if FrontCards.is_special(cards[i]) else "cards"), chip.position + Vector2(14, 14), 16.0, Color(tint.darkened(0.2), enter), Color(tint, enter))
+		FrontArt.text(self, f, chip.position + Vector2(36, 19), badges[i], HORIZONTAL_ALIGNMENT_LEFT, bw, 15, Color(tint, enter), 3)
 	# What its words mean, under each card.
 	var w := minf(base.size.x + 40.0, 230.0)
 	var x := base.get_center().x - w * 0.5
 	var y := base.end.y + 20.0
 	var notes: Array = []
 	for kw: String in d.keywords:
-		notes.append([kw.capitalize(), str(FrontCards.KEYWORD_HELP.get(kw, "")), FrontArt.keyword_color(kw).lightened(0.45)])
+		notes.append([kw.capitalize(), str(FrontCards.KEYWORD_HELP.get(kw, "")), FrontArt.keyword_color(kw).lightened(0.45), kw])
 	for n: Array in notes:
-		var lines := FrontArt.wrap(FrontArt.body_font(), n[1], w - 20.0, 13)
-		var box := Rect2(x, y, w, 27.0 + lines.size() * 16.0)
-		FrontArt.draw_round_rect(self, box, Color(0.045, 0.035, 0.040, 0.88 * enter), 8, Color(FrontArt.GOLD if on else col.darkened(0.2), enter), 1.6)
-		FrontArt.text(self, f, box.position + Vector2(10, 19), n[0], HORIZONTAL_ALIGNMENT_LEFT, w - 20, 15, Color(n[2] as Color, enter), 0)
+		var lines := FrontArt.wrap(FrontArt.body_font(), n[1], w - 24.0, 13)
+		var box := Rect2(x, y, w, 41.0 + lines.size() * 16.0)
+		FrontPlate.plate(self, box, Color(FrontPlate.DARK, 0.96 * enter), FrontPlate.Rim.GOLD if on else FrontPlate.Rim.IRON, Color(col.lightened(0.1), enter))
+		var tint := n[2] as Color
+		FrontArt.badge(self, FrontArt.keyword_icon(n[3]), box.position + Vector2(20, 19), 11.5, Color(tint.darkened(0.15), enter), Color(tint.lightened(0.3), enter))
+		FrontArt.text(self, f, box.position + Vector2(38, 23), n[0], HORIZONTAL_ALIGNMENT_LEFT, w - 44, 15, Color(tint, enter), 3)
 		for k in range(lines.size()):
-			draw_string(FrontArt.body_font(), box.position + Vector2(10, 36 + k * 16), lines[k], HORIZONTAL_ALIGNMENT_LEFT, w - 16, 13, Color(FrontArt.PAPER_WARM, enter))
+			draw_string(FrontArt.body_font(), box.position + Vector2(12, 46 + k * 16), lines[k], HORIZONTAL_ALIGNMENT_LEFT, w - 16, 13, Color(FrontArt.PAPER_WARM, enter))
 		y = box.end.y + 6.0
