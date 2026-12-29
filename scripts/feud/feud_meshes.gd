@@ -347,6 +347,41 @@ static func _building(k: FeudMeshes, type: int, level: int) -> void:
 				k.box(p, Vector3(1.0, 0.65, 0.9), Color("#7d4f3c"), 0.6)
 			k.tube(Vector3(-1.8, 0, -1.7), 0.07, 0.05, 4.4, WOOD_DARK, 4)
 			k.flag(Vector3(-1.8, 3.4, -1.7), Vector2(1.3, 0.9))
+		D.Build.SMITHY:
+			k.box(Vector3(0, -0.4, 0), Vector3(5.8, 0.46, 5.8), Color("#77705f"))
+			k.box(Vector3(0, 0, -1.2), Vector3(4.6, 2.2, 2.8), STONE)
+			k.roof(Vector3(0, 2.15, -1.2), Vector3(5.2, 1.7, 3.4), Color("#4f4a46"), STONE_DARK)
+			k.box(Vector3(-1.6, 0, -1.4), Vector3(1.0, 5.0, 1.0), STONE_DARK, 0.85)
+			for x: float in [-2.1, 2.1]:
+				k.box(Vector3(x, 0, 2.2), Vector3(0.22, 2.0, 0.22), WOOD_DARK)
+			k.at = Transform3D(Basis(Vector3.RIGHT, 0.32), Vector3(0, 2.2, 1.1))
+			k.box(Vector3.ZERO, Vector3(4.9, 0.14, 2.7), WOOD)
+			k.at = Transform3D.IDENTITY
+			k.box(Vector3(-1.0, 0, 1.1), Vector3(1.3, 0.85, 1.0), STONE_DARK)
+			k.box(Vector3(-1.0, 0.86, 1.1), Vector3(0.9, 0.08, 0.6), Color("#ff8a2a"))
+			k.box(Vector3(0.7, 0, 1.7), Vector3(0.4, 0.55, 0.4), WOOD_DARK)
+			k.box(Vector3(0.7, 0.55, 1.7), Vector3(0.95, 0.28, 0.4), IRON.darkened(0.3))
+			for i in 3:
+				k.at = Transform3D(Basis(Vector3.RIGHT, -0.25), Vector3(1.6 + i * 0.35, 0.0, 0.5))
+				k.box(Vector3.ZERO, Vector3(0.1, 1.5, 0.06), STEEL, 0.6)
+			k.at = Transform3D.IDENTITY
+			k.tube(Vector3(2.6, 0, -2.6), 0.06, 0.05, 3.9, WOOD_DARK, 4)
+			k.flag(Vector3(2.6, 3.0, -2.6), Vector2(1.1, 0.8))
+		D.Build.MANOR:
+			k.box(Vector3(0, -0.4, 0), Vector3(5.9, 0.46, 5.9), Color("#8d7b52"))
+			k.box(Vector3(0.9, 0, 0.6), Vector3(3.6, 3.0, 2.6), PLASTER)
+			for x: float in [-0.8, 0.3, 1.5, 2.6]:
+				k.box(Vector3(x, 0, 1.93), Vector3(0.16, 3.0, 0.1), WOOD_DARK)
+			k.box(Vector3(0.9, 1.45, 1.93), Vector3(3.6, 0.16, 0.1), WOOD_DARK)
+			k.roof(Vector3(0.9, 2.95, 0.6), Vector3(4.3, 2.0, 3.4), TILE_ROOF)
+			k.box(Vector3(2.2, 3.4, 0.0), Vector3(0.5, 1.9, 0.5), STONE_DARK)
+			_cottage(k, Vector3(1.5, 0, -1.9), Vector3(2.6, 1.7, 1.6), 0.0, Color("#9c6b3a"))
+			k.tube(Vector3(-2.0, 0, -1.9), 1.15, 0.8, 4.4, PLASTER, 8)
+			k.tube(Vector3(-2.0, 4.4, -1.9), 1.1, 0.0, 1.3, TILE_ROOF, 8)
+			for p: Vector3 in [Vector3(-2.2, 0, 1.0), Vector3(-1.5, 0, 2.2)]:
+				k.tube(p, 0.65, 0.1, 1.1, Color("#d2ae58"), 7)
+			k.tube(Vector3(2.75, 0, 2.6), 0.07, 0.05, 3.8, WOOD_DARK, 4)
+			k.flag(Vector3(2.75, 2.8, 2.6), Vector2(1.2, 0.85))
 		D.Build.CASTLE:
 			k.box(Vector3(0, -0.5, 0), Vector3(11.4, 0.9, 11.4), STONE_DARK, 0.97)
 			for s: float in [-1.0, 1.0]:   # the outer wall

@@ -17,6 +17,7 @@ const EASY_ARMY := 14
 const HARD_BONUS := 1.25
 ## When each may think of a Castle, in seconds.
 const CASTLE_AT := [840.0, 390.0, 330.0]
+const SMITHY_AT := [900.0, 480.0, 420.0]
 enum { GATHER, ATTACK, DEFEND }
 
 var side := 0
@@ -111,7 +112,7 @@ func _works(sim: FeudSim, own: Array, foes: Array) -> void:
 		var lending := false
 		if not c.orders.is_empty() and int(c.orders[0].do) == Do.HELP:
 			var b: FeudSim.Building = sim.buildings.get(int(c.orders[0].target))
-			lending = b != null and b.done() and D.TRAINS.has(b.type)
+			lending = b != null and b.done() and not b.queue.is_empty()
 		if (c.orders.is_empty() and not c.working) or lending:
 			free.append(c)
 	for c: FeudSim.Company in free:
@@ -153,14 +154,14 @@ func _count(sim: FeudSim, own_type: int) -> int:
 	var n := sim.side_buildings(side, own_type).size()
 	for c: FeudSim.Company in sim.side_companies(side):   # and those on their way
 		for o: Dictionary in c.orders:
-			if int(o.do) == Do.BUILD and int(o.build) == own_type and (not sim.map.solid(o.tile) or own_type == D.Build.DEEP and sim._mine_at(side, o.tile) != null):
+			if int(o.do) == Do.BUILD and int(o.build) == own_type and (not sim.map.solid(o.tile) or D.BUILDS[own_type].has("on") and sim.old_at(side, own_type, o.tile) != null):
 				n += 1
 	return n
 
 func _wanted(sim: FeudSim) -> int:
 	var s := sim.sides[side]
 	var mines := _count(sim, D.Build.MINE) + _count(sim, D.Build.DEEP)
-	var farms := _count(sim, D.Build.FARM)
+	var farms := _count(sim, D.Build.FARM) + _count(sim, D.Build.MANOR)
 	var yards := _count(sim, D.Build.YARD)
 	if mines < 2:
 		return D.Build.MINE
@@ -178,15 +179,20 @@ func _wanted(sim: FeudSim) -> int:
 		return D.Build.CASTLE
 	if castle and _shallow(sim) and _digging(sim) < 1 and (s.food > 400.0 or s.iron < 300.0):
 		return D.Build.DEEP
+	if _count(sim, D.Build.SMITHY) < 1 and sim.time > float(SMITHY_AT[skill]) and yards >= 2 and s.iron > 150.0:
+		return D.Build.SMITHY
 	if yards < int(SKILLS[skill][2]) and s.iron > 380.0 + yards * 60.0 and s.food > 500.0:
 		return D.Build.YARD
 	# Soldiers cost about 4.5 food for every iron, and then they eat.
 	var growing := 0.0   # what the farms still coming up will add
-	for b: FeudSim.Building in sim.side_buildings(side, D.Build.FARM):
-		growing += (D.FIELD_MAX - b.fields.size()) * 0.9
+	for b: FeudSim.Building in sim.side_buildings(side):
+		if D.is_farm(b.type):
+			growing += (D.field_max(b.type) - b.fields.size()) * (0.9 if b.type == D.Build.FARM else 1.3)
 	var hungry := s.food_in + growing - s.upkeep < s.iron_in * 4.5 and s.food < 2500.0 or s.food < 250.0 and sim.time > 180.0
 	# Iron piles up while the yards wait for food: more fields, whatever the plan was.
 	var starved := s.food < 300.0 and s.iron > 450.0
+	if castle and (hungry or starved) and _digging(sim, D.Build.MANOR) < 1 and not sim.side_buildings(side, D.Build.FARM).is_empty():
+		return D.Build.MANOR
 	if hungry and farms < [5, 7, 8][skill] or starved and farms < [7, 14, 16][skill]:
 		return D.Build.FARM
 	if mines < [5, 7, 8][skill]:
@@ -201,8 +207,8 @@ func _wanted(sim: FeudSim) -> int:
 func _shallow(sim: FeudSim) -> bool:
 	return not sim.side_buildings(side, D.Build.MINE).is_empty()
 
-func _digging(sim: FeudSim) -> int:
-	return _count(sim, D.Build.DEEP) - sim.side_buildings(side, D.Build.DEEP).filter(func(b: FeudSim.Building) -> bool: return b.done()).size()
+func _digging(sim: FeudSim, type := D.Build.DEEP) -> int:
+	return _count(sim, type) - sim.side_buildings(side, type).filter(func(b: FeudSim.Building) -> bool: return b.done()).size()
 
 func _place(sim: FeudSim, c: FeudSim.Company, type: int, foes: Array) -> bool:
 	var best := Vector2i(-1, -1)
@@ -218,9 +224,9 @@ func _place(sim: FeudSim, c: FeudSim.Company, type: int, foes: Array) -> bool:
 				if s > score:
 					score = s
 					best = v
-		D.Build.DEEP:
-			for b: FeudSim.Building in sim.side_buildings(side, D.Build.MINE):
-				var s := -b.pos.distance_to(home) - b.pos.distance_to(c.pos) * 0.4
+		D.Build.DEEP, D.Build.MANOR:
+			for b: FeudSim.Building in sim.side_buildings(side, D.BUILDS[type].on):
+				var s := b.fields.size() * 8.0 - b.pos.distance_to(home) - b.pos.distance_to(c.pos) * 0.4
 				if b.done() and _safe(foes, b.pos) and not _taken(sim, b.tile) and s > score:
 					score = s
 					best = b.tile
@@ -237,15 +243,15 @@ func _place(sim: FeudSim, c: FeudSim.Company, type: int, foes: Array) -> bool:
 				if s > score:
 					score = s
 					best = at
-		D.Build.YARD, D.Build.TOWER, D.Build.CASTLE:
+		D.Build.YARD, D.Build.TOWER, D.Build.CASTLE, D.Build.SMITHY:
 			var fwd := (FeudMap.SIZE * 0.5 - home).normalized()
-			var from := home + fwd * (18.0 if type != D.Build.CASTLE else 4.0)
+			var from := home + fwd * (18.0 if not type in [D.Build.CASTLE, D.Build.SMITHY] else 4.0)
 			if type == D.Build.TOWER:
 				var out := sim.side_buildings(side).filter(func(b: FeudSim.Building) -> bool: return b.type in [D.Build.MINE, D.Build.FARM])
 				if not out.is_empty():
 					from = (out[_rng.randi() % out.size()] as FeudSim.Building).pos + fwd * 8.0
 			for i in 40:
-				var p := from + Vector2.from_angle(_rng.randf() * TAU) * _rng.randf_range(0.0, 16.0 if type != D.Build.CASTLE else 28.0)
+				var p := from + Vector2.from_angle(_rng.randf() * TAU) * _rng.randf_range(0.0, 16.0 if not type in [D.Build.CASTLE, D.Build.SMITHY] else 28.0)
 				var at := sim.snap(type, p)
 				if sim.why_not(side, type, at) != "" or not _safe(foes, p) or _taken(sim, at):
 					continue
@@ -320,6 +326,14 @@ func _train(sim: FeudSim, own: Array, foes: Array) -> void:
 	# Saving for the Castle or a deep mine: no new levies while the army holds its own.
 	var saving := skill > 0 and sim.sides[side].iron < 150.0 and _sum(own) > _sum(foes) * 0.75 and sim.side_buildings(side).any(func(b: FeudSim.Building) -> bool: return not b.done() and b.type in [D.Build.CASTLE, D.Build.DEEP])
 	var castles := sim.side_buildings(side, D.Build.CASTLE).filter(func(b: FeudSim.Building) -> bool: return b.done())
+	# The smith works on what most of the army uses, once there is one.
+	for b: FeudSim.Building in sim.side_buildings(side, D.Build.SMITHY):
+		if b.done() and b.queue.is_empty() and own.size() > 8 and sim.sides[side].iron > 200.0:
+			var bows := int(have.get(D.Unit.ARCHERS, 0)) + 3 * int(have.get(D.Unit.CROSSBOWS, 0))
+			var line := D.Craft.ARROWS if bows * 2 > own.size() + 3 else D.Craft.BLADES
+			if sim.sides[side].craft[D.Craft.MAIL] < sim.sides[side].craft[line]:
+				line = D.Craft.MAIL
+			sim.train(b.id, D.SMITH + line)
 	for b: FeudSim.Building in castles:
 		b.rally = _rally(sim)
 		if b.queue.size() < 2:

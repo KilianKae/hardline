@@ -13,7 +13,7 @@ const GOLD := Color("#e8c37a")
 const PANEL := Color(0.075, 0.06, 0.045, 0.9)
 const EDGE := Color("#6b5434")
 const MAP_SIZE := Vector2(256, 165)
-const KEYS := ["Q", "E", "R", "T", "G", "B"]
+const KEYS := ["Q", "E", "R", "T", "G", "B", "H", "N", "J"]
 
 var game: Node
 var marks := Control.new()
@@ -32,7 +32,7 @@ var _idle: Button
 var _card: PanelContainer
 var _title: Label
 var _info: Label
-var _buttons: HBoxContainer
+var _buttons: GridContainer
 var _queue: HBoxContainer
 var _guide: PanelContainer
 var _guide_title: Label
@@ -200,8 +200,10 @@ func _build_card() -> void:
 	_queue = HBoxContainer.new()
 	_queue.add_theme_constant_override("separation", 4)
 	v.add_child(_queue)
-	_buttons = HBoxContainer.new()
-	_buttons.add_theme_constant_override("separation", 6)
+	_buttons = GridContainer.new()
+	_buttons.columns = 6
+	_buttons.add_theme_constant_override("h_separation", 6)
+	_buttons.add_theme_constant_override("v_separation", 6)
 	v.add_child(_buttons)
 
 func _build_guide() -> void:
@@ -282,25 +284,26 @@ func _refresh_card() -> void:
 	if not _card.visible:
 		_card_key = ""
 		return
+	var castle: bool = game.sim.has_done(game.me, D.Build.CASTLE)
 	if building != null and counts.is_empty():
 		var d := building.data()
 		_title.text = str(d.name).to_upper() + ("" if building.side == game.me else "  (ENEMY)")
 		if not building.done():
 			_info.text = "Being built: %d%%" % int(building.progress * 100.0)
-		elif building.type == D.Build.FARM:
+		elif D.is_farm(building.type):
 			var gain := 0.0
 			for f in building.fields:
 				gain += game.sim.field_yield(f)
-			_info.text = "%d of %d fields  ·  +%.1f food a second" % [building.fields.size(), D.FIELD_MAX, gain]
+			_info.text = "%d of %d fields  ·  +%.1f food a second" % [building.fields.size(), D.field_max(building.type), gain * (D.MANOR_YIELD if building.type == D.Build.MANOR else 1.0)]
 		else:
 			_info.text = "%d / %d  ·  %s" % [int(building.hp), int(building.hp_max), d.tip]
-		key = "b%d %s %s %s %s" % [building.id, building.done(), building.queue, building.side, building.again]
+		key = "b%d %s %s %s %s" % [building.id, building.done(), building.queue, building.side, building.again] + str(game.sim.sides[game.me].craft) + str(castle)
 		if key != _card_key:
 			_card_key = key
 			_fill_building(building)
 		if building.queue.size() > 0 and _queue.get_child_count() > 0:
 			var first := _queue.get_child(0) as Button
-			first.text = "%s %d%%" % [D.UNITS[building.queue[0]].short, int(building.train * 100.0)]
+			first.text = "%s %d%%" % [D.order(building.queue[0]).short, int(building.train * 100.0)]
 		return
 	var names: PackedStringArray = []
 	for t: int in counts:
@@ -310,7 +313,6 @@ func _refresh_card() -> void:
 	if counts.has(D.Unit.LORD) and key != "foe" and game.sim.lord(game.me) != null and game.sim.lord(game.me).rest > 0.0:
 		rest = "  ·  great blow in %d s" % ceili(game.sim.lord(game.me).rest)
 	_info.text = "Strength %d%%" % int(hp / maxf(1.0, hp_max) * 100.0) + rest + ("  ·  " + str(D.UNITS[counts.keys()[0]].tip) if counts.size() == 1 else "")
-	var castle: bool = game.sim.has_done(game.me, D.Build.CASTLE)
 	key += "u%s %s %s" % [counts.keys(), builders, castle]
 	if key != _card_key:
 		_card_key = key
@@ -337,17 +339,33 @@ func _fill_building(b: FeudSim.Building) -> void:
 	_clear(_queue)
 	if b.side != game.me:
 		return
-	if D.TRAINS.has(b.type) and b.done():
-		for i in b.queue.size():
-			var chip := _small(D.UNITS[b.queue[i]].short, func() -> void: game.cancel_training(b.id, i))
-			chip.tooltip_text = "Click to cancel"
-			_queue.add_child(chip)
+	if b.type == D.Build.SMITHY and b.done():
+		_list(b)
+		for i in 3:
+			var level: int = game.sim.sides[b.side].craft[i]
+			var no: String = game.sim.craft_no(b.side, i)
+			var d := D.order(D.SMITH + i, level)
+			if level >= 3:
+				d = {"name": "%s III" % D.CRAFTS[i].name, "tip": ""}
+			_command(KEYS[i], d.name, d, func() -> void: game.train(D.SMITH + i))
+			if no != "":
+				var last := _buttons.get_child(-1) as Button
+				last.modulate.a = 0.45
+				last.tooltip_text = no + ".  " + last.tooltip_text
+	elif D.TRAINS.has(b.type) and b.done():
+		_list(b)
 		for i in D.TRAINS[b.type].size():
 			var t: int = D.TRAINS[b.type][i]
 			_command(KEYS[i], D.UNITS[t].name, D.UNITS[t], func() -> void: game.train(t))
 		_command("G", "Repeat: %s" % ("ON" if b.again else "OFF"), {"tip": "On: what comes out goes on the list again, so the yard never stands still."}, func() -> void: game.repeat())
 	elif b.type != D.Build.KEEP:
 		_command("DEL", "Tear down", {"tip": "Gives back most of its iron."}, func() -> void: game.tear_down())
+
+func _list(b: FeudSim.Building) -> void:
+	for i in b.queue.size():
+		var chip := _small(D.order(b.queue[i]).short, func() -> void: game.cancel_training(b.id, i))
+		chip.tooltip_text = "Click to cancel"
+		_queue.add_child(chip)
 
 func _clear(box: Container) -> void:
 	for c in box.get_children():
@@ -356,7 +374,7 @@ func _clear(box: Container) -> void:
 
 func _command(key: String, text: String, d: Dictionary, cb: Callable) -> void:
 	var b := _small("", cb)
-	b.custom_minimum_size = Vector2(110 if d.has("iron") else 74, 56)
+	b.custom_minimum_size = Vector2(110 if d.has("iron") else 74, 48)
 	b.tooltip_text = ("%d iron, %d food.  " % [d.iron, d.food] if d.has("iron") else "") + str(d.get("tip", ""))
 	var v := VBoxContainer.new()
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE

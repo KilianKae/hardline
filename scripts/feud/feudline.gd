@@ -183,6 +183,10 @@ func _react() -> void:
 				if int(e[2]) == me:
 					_hear("front_confirm", e[1], -6.0)
 					hud.alert("%s finished" % D.BUILDS[int(e[3])].name)
+			FeudSim.Ev.CRAFT:
+				if int(e[2]) == me:
+					Audio.flat("front_confirm", -4.0)
+					hud.alert("The smith is done: %s %s" % [D.CRAFTS[int(e[3])].name, D.NUMERALS[int(e[4])]], FeudHud.GOLD)
 			FeudSim.Ev.TRAINED:
 				if int(e[2]) == me:
 					Audio.flat("front_pick", -12.0)
@@ -277,7 +281,7 @@ func _mine(builders := false, soldiers := false) -> Array:
 func _yard() -> FeudSim.Building:
 	for id: int in view.selected:
 		var b: FeudSim.Building = sim.buildings.get(id)
-		if b != null and b.side == me and D.TRAINS.has(b.type) and b.done():
+		if b != null and b.side == me and (D.TRAINS.has(b.type) or b.type == D.Build.SMITHY) and b.done():
 			return b
 	return null
 
@@ -391,7 +395,7 @@ func stop() -> void:
 func train(type: int) -> void:
 	var y := _yard()
 	if y != null and sim.train(y.id, type):
-		if Input.is_key_pressed(KEY_SHIFT):
+		if Input.is_key_pressed(KEY_SHIFT) and type < D.SMITH:
 			for i in 4:
 				sim.train(y.id, type)
 		Audio.flat("ui_click", -8.0)
@@ -518,7 +522,7 @@ func _act(screen: Vector2) -> void:
 		if not soldiers.is_empty() and not builders.is_empty():
 			sim.order_move(builders, p, false, more)
 		return
-	if b != null and not builders.is_empty() and (not b.done() or b.hp < b.hp_max - 1.0 or D.TRAINS.has(b.type)):
+	if b != null and not builders.is_empty() and (not b.done() or b.hp < b.hp_max - 1.0 or D.TRAINS.has(b.type) or b.type == D.Build.SMITHY):
 		sim.order_help(builders, b.id, more)
 	elif not builders.is_empty() and _spoils_at(p):
 		sim.order_collect(builders, p, more)
@@ -659,10 +663,14 @@ func _key(e: InputEventKey) -> void:
 			_last_alert = Vector2.INF
 		KEY_DELETE, KEY_BACKSPACE: tear_down()
 		_:
-			var i := [KEY_Q, KEY_E, KEY_R, KEY_T, KEY_G, KEY_B].find(key)
+			var i := [KEY_Q, KEY_E, KEY_R, KEY_T, KEY_G, KEY_B, KEY_H, KEY_N, KEY_J].find(key)
 			if i >= 0:
 				if not _mine(true).is_empty():
-					start_placing(D.BUILDABLE[i])
+					if i < D.BUILDABLE.size():
+						start_placing(D.BUILDABLE[i])
+				elif _yard() != null and _yard().type == D.Build.SMITHY:
+					if i < 3:
+						train(D.SMITH + i)
 				elif _yard() != null and i < 4:
 					train(D.TRAINS[_yard().type][i])
 				elif _yard() != null and key == KEY_G:

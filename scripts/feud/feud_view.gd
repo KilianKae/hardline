@@ -370,6 +370,11 @@ func _event(e: Array) -> void:
 			_field_age[e[3]] = 0.0
 			_soil(e[3], 0.0)
 			puff(e[1], 4, Color(0.42, 0.3, 0.18, 0.5), 1.6, 0.9)
+		FeudSim.Ev.CRAFT:
+			for c: FeudSim.Company in sim.side_companies(e[2]):
+				if D.is_soldier(c.type):
+					for i in 3:
+						_dust.append([_at(c.pos + _scatter(1.6), 1.6), Vector3(0, 1.2, 0), 0.0, 0.7, 0.35, Color(1.0, 0.88, 0.5, 0.9), 1.0, 0.0])
 		FeudSim.Ev.BUILT, FeudSim.Ev.PLACED:
 			puff(e[1], 8, Color(0.7, 0.62, 0.48, 0.55), 2.4, 1.1)
 
@@ -591,6 +596,17 @@ func _draw_buildings(delta: float) -> void:
 			k.scaffold.queue_free()
 			k.scaffold = null
 		k.model.scale = Vector3(1, clampf(b.progress, 0.04, 1.0), 1)
+		if b.type == D.Build.MANOR and b.done() and k.sails == null:
+			k.sails = MeshInstance3D.new()
+			k.sails.mesh = FeudMeshes.sails()
+			k.sails.material_override = _paint(0.9)
+			k.sails.position = Vector3(-2.0, 4.6, -0.8)
+			k.sails.scale = Vector3.ONE * 1.25
+			k.model.add_child(k.sails)
+		if b.type == D.Build.MANOR and k.sails != null:
+			k.sails.rotation.z += delta * 1.3
+		if b.type == D.Build.SMITHY and b.done() and not b.queue.is_empty() and _rng.randf() < delta * 9.0:
+			_dust.append([_at(b.pos + Vector2(0.6, 1.7) + _scatter(0.3), 1.1), Vector3(_rng.randf_range(-1.5, 1.5), _rng.randf_range(1.5, 3.5), _rng.randf_range(0, 1.5)), 0.0, 0.45, 0.16, Color(1.0, 0.7, 0.25, 1.0), 1.0, 0.0])
 		if b.type == D.Build.FARM:
 			var level := 0 if b.fields.size() < 4 else (1 if b.fields.size() < 8 else 2)
 			if level > k.level:   # a farm never shrinks again
@@ -612,7 +628,7 @@ func _draw_buildings(delta: float) -> void:
 			_dust.append([_at(at, 2.0), Vector3(0.6, 2.2, 0.2), 0.0, 1.8, 1.5, Color(0.16, 0.14, 0.13, 0.6), 0.0, 1.4])
 			if hurt > 0.6:
 				_flame(at, 1.6)
-		elif b.done() and b.type in [D.Build.FARM, D.Build.YARD] and _rng.randf() < delta * 1.4:
+		elif b.done() and b.type in [D.Build.FARM, D.Build.YARD, D.Build.MANOR, D.Build.SMITHY] and _rng.randf() < delta * 1.4:
 			_dust.append([_at(b.pos + Vector2(-1.8, 0.8), 3.7), Vector3(0.5, 1.2, 0.1), 0.0, 2.4, 0.7, Color(0.85, 0.85, 0.85, 0.28), 0.0, 1.5])
 
 func _flame(at: Vector2, y: float) -> void:

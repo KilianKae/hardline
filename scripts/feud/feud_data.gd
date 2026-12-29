@@ -5,7 +5,7 @@ extends RefCounted
 ## Costs drain while the work is done; `work` is labour-seconds.
 
 enum Unit { LORD, MASONS, SPEARS, ARCHERS, RIDERS, ARMS, CROSSBOWS, KNIGHTS, TREBUCHET }
-enum Build { KEEP, MINE, FARM, YARD, TOWER, CASTLE, DEEP }
+enum Build { KEEP, MINE, FARM, YARD, TOWER, CASTLE, DEEP, SMITHY, MANOR }
 
 ## charge: extra damage of a hit at a run. volley: seconds between shots. splash: metres round the shot.
 ## hold: it cannot shoot closer than this.
@@ -67,14 +67,30 @@ const BUILDS := {
 	Build.CASTLE: {"name": "Castle", "iron": 900, "food": 2800, "work": 1300, "hp": 4200.0, "size": Vector2i(6, 6), "dps": 60.0, "range": 26.0,
 		"labour": 14.0, "tip": "Tier 2: men-at-arms, crossbowmen, knights, trebuchets, and deep mines. Let several builders raise it."},
 	Build.DEEP: {"name": "Deep mine", "iron": 300, "food": 1200, "work": 500, "hp": 900.0, "size": Vector2i(2, 2), "dps": 0.0, "range": 0.0, "needs": Build.CASTLE,
-		"tip": "Digs one of your mines deeper: +5 iron a second in place of 1.5."},
+		"on": Build.MINE, "tip": "Digs one of your mines deeper: +5 iron a second in place of 1.5."},
+	Build.SMITHY: {"name": "Smithy", "iron": 200, "food": 400, "work": 350, "hp": 1100.0, "size": Vector2i(3, 3), "dps": 0.0, "range": 0.0,
+		"labour": 8.0, "tip": "Better blades, arrows and mail for every soldier you have, and all to come."},
+	Build.MANOR: {"name": "Manor", "iron": 200, "food": 700, "work": 450, "hp": 1500.0, "size": Vector2i(3, 3), "dps": 0.0, "range": 0.0, "needs": Build.CASTLE,
+		"on": Build.FARM, "tip": "Turns a farm into a manor: up to 12 fields, and each gives 1.6 times as much."},
 }
-const BUILDABLE := [Build.MINE, Build.FARM, Build.YARD, Build.TOWER, Build.CASTLE, Build.DEEP]
+const BUILDABLE := [Build.MINE, Build.FARM, Build.YARD, Build.TOWER, Build.CASTLE, Build.DEEP, Build.SMITHY, Build.MANOR]
 ## What each house trains.
 const TRAINS := {
 	Build.YARD: [Unit.SPEARS, Unit.ARCHERS, Unit.RIDERS, Unit.MASONS],
 	Build.CASTLE: [Unit.ARMS, Unit.CROSSBOWS, Unit.KNIGHTS, Unit.TREBUCHET],
 }
+
+## What the smith works on, bought level by level like companies. Orders for him are SMITH + the line.
+enum Craft { BLADES, ARROWS, MAIL }
+const SMITH := 100
+const CRAFTS := {
+	Craft.BLADES: {"name": "Blades", "tip": "All who fight hand to hand strike 10% harder a level."},
+	Craft.ARROWS: {"name": "Arrows", "tip": "Archers, crossbows, towers and engines hit 10% harder a level."},
+	Craft.MAIL: {"name": "Mail", "tip": "Every soldier takes 10% less a level."},
+}
+const CRAFT_COST := [[150, 500, 300], [400, 1300, 600], [900, 3000, 1000]]   # iron, food, work
+const CRAFT_GAIN := 0.1
+const NUMERALS := ["", "I", "II", "III"]
 
 const START_IRON := 600.0
 const START_FOOD := 1200.0
@@ -88,6 +104,8 @@ const DEEP_IRON := 5.0
 ## Farms.
 const FIELD_TIME := 20.0
 const FIELD_MAX := 8
+const MANOR_MAX := 12
+const MANOR_YIELD := 1.6
 const FIELD_REACH := 5              # blocks (4 m) from the farmhouse
 const FIELD_YIELD := [0.0, 0.6, 1.6]  # by soil: barren, poor, rich
 const BURN_TIME := 3.0
@@ -115,6 +133,20 @@ const BLOW_WIND := 0.6              # seconds he raises the sword: time to get a
 const BLOW_HIT := 420.0
 const BLOW_LORD := 0.5              # less against another Lord
 const BLOW_WALLS := 0.8
+
+static func is_farm(type: int) -> bool:
+	return type == Build.FARM or type == Build.MANOR
+
+static func field_max(type: int) -> int:
+	return MANOR_MAX if type == Build.MANOR else FIELD_MAX
+
+## Name, short, iron, food and work of what stands in a house's list: a company or a smith's craft.
+static func order(what: int, level := 0) -> Dictionary:
+	if what < SMITH:
+		return UNITS[what]
+	var c: Array = CRAFT_COST[clampi(level, 0, 2)]
+	var name: String = CRAFTS[what - SMITH].name
+	return {"name": "%s %s" % [name, NUMERALS[clampi(level + 1, 1, 3)]], "short": name.to_upper(), "iron": c[0], "food": c[1], "work": c[2], "tip": CRAFTS[what - SMITH].tip}
 
 static func versus(a: int, b: int) -> float:
 	return float((VERSUS.get(a, {}) as Dictionary).get(b, 1.0))

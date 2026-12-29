@@ -34,6 +34,8 @@ func _initialize() -> void:
 	fire()
 	blow()
 	castle()
+	smith()
+	manor()
 	ending()
 	same()
 	print("[feud-test] %s" % ("all %d passed" % count if fails == 0 else "%d of %d FAILED" % [fails, count]))
@@ -214,6 +216,43 @@ func castle() -> void:
 	sim.order_attack([t.id], tower.id)
 	run(sim, 70.0)
 	ok(not sim.buildings.has(tower.id) and t.hp == t.hp_max, "a trebuchet brings down a tower from out of its reach")
+
+func stand(sim: FeudSim, side: int, type: int, at: Vector2) -> FeudSim.Building:
+	var b := sim._add_building(side, type, sim.snap(type, at))
+	b.progress = 1.0
+	b.hp = b.hp_max
+	return b
+
+func smith() -> void:
+	var sim := fresh()
+	var home := FeudMap.center(FeudMap.base(0))
+	sim.sides[0].iron = 2000.0
+	sim.sides[0].food = 6000.0
+	var s := stand(sim, 0, D.Build.SMITHY, home + Vector2(20, 4))
+	ok(sim.train(s.id, D.SMITH + D.Craft.MAIL) and not sim.train(s.id, D.SMITH + D.Craft.MAIL), "the smith works on one level of mail at a time")
+	run(sim, 60.0)
+	ok(sim.sides[0].craft[D.Craft.MAIL] == 1, "and finishes it")
+	ok(not sim.train(s.id, D.SMITH + D.Craft.MAIL), "level II needs a Castle")
+	var a := sim.add_company(0, D.Unit.SPEARS, home + Vector2(30, 0))
+	var b := sim.add_company(1, D.Unit.SPEARS, home + Vector2(34, 0))
+	run(sim, 8.0)
+	ok(a.hp / a.hp_max > b.hp / b.hp_max + 0.03, "men in mail outlast men without (%d%% to %d%%)" % [a.hp / a.hp_max * 100, b.hp / b.hp_max * 100])
+
+func manor() -> void:
+	var sim := fresh()
+	var home := FeudMap.center(FeudMap.base(0))
+	sim.sides[0].iron = 2000.0
+	sim.sides[0].food = 6000.0
+	stand(sim, 0, D.Build.CASTLE, home + Vector2(24, 4))
+	var f := stand(sim, 0, D.Build.FARM, home + Vector2(-6, 16))
+	run(sim, 100.0)
+	var had := f.fields.size()
+	var before := sim.sides[0].food_in - D.KEEP_FOOD
+	sim.order_build([sim.lord(0).id], D.Build.MANOR, f.tile)
+	run(sim, 65.0)
+	var m := sim.side_buildings(0, D.Build.MANOR)
+	ok(m.size() == 1 and (m[0] as FeudSim.Building).done() and (m[0] as FeudSim.Building).fields.size() >= had, "a manor takes over the farm's %d fields" % had)
+	ok(sim.sides[0].food_in - D.KEEP_FOOD > before * 1.5, "and they give more (%.1f, then %.1f)" % [before, sim.sides[0].food_in - D.KEEP_FOOD])
 
 func ending() -> void:
 	var sim := fresh()

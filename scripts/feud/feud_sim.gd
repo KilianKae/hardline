@@ -7,7 +7,7 @@ extends RefCounted
 const D = preload("res://scripts/feud/feud_data.gd")
 const DT := 0.1
 
-enum Ev { FALL, VOLLEY, CLASH, CHARGE, BUILT, PLACED, WRECK, FIELD, BURNT, TRAINED, SPOILS, COLLECT, SHOT, OVER, RAISE, BLOW }
+enum Ev { FALL, VOLLEY, CLASH, CHARGE, BUILT, PLACED, WRECK, FIELD, BURNT, TRAINED, SPOILS, COLLECT, SHOT, OVER, RAISE, BLOW, CRAFT }
 enum Do { IDLE, MOVE, FIGHT, ATTACK, BUILD, HELP, COLLECT, BLOW }
 
 class Realm:
@@ -24,6 +24,7 @@ class Realm:
 	var upkeep := 0.0
 	var spoils_in := 0.0     # a second, smoothed
 	var spoils_now := 0.0
+	var craft := [0, 0, 0]   # the smith's levels: blades, arrows, mail
 	var hungry := false
 	var lost := false
 	var stats := {"mined": 0.0, "spoils": 0.0, "lost": 0.0, "killed": 0.0, "trained": 0, "burnt": 0, "fields": 0}
@@ -387,10 +388,32 @@ func order_stop(ids: Array) -> void:
 
 func train(building: int, type: int) -> bool:
 	var b: Building = buildings.get(building)
+	if b != null and type >= D.SMITH:
+		if b.type != D.Build.SMITHY or not b.done() or craft_no(b.side, type - D.SMITH) != "":
+			return false
+		b.queue.append(type)
+		return true
 	if b == null or not D.TRAINS.has(b.type) or not b.done() or b.queue.size() >= 10 or not type in D.TRAINS[b.type]:
 		return false
 	b.queue.append(type)
 	return true
+
+## "" when the smith can take up this craft's next level, else why not.
+func craft_no(side: int, craft: int) -> String:
+	var level: int = sides[side].craft[craft]
+	if level >= 3:
+		return "Nothing better can be made"
+	if level >= 1 and not has_done(side, D.Build.CASTLE):
+		return "Level II needs a Castle"
+	for b: Building in buildings.values():
+		if b.side == side and b.queue.has(D.SMITH + craft):
+			return "At work on it"
+	return ""
+
+## What the house works on now, with its cost.
+func job(b: Building) -> Dictionary:
+	var what: int = b.queue[0]
+	return D.order(what, sides[b.side].craft[what - D.SMITH] if what >= D.SMITH else 0)
 
 ## Takes the last one waiting off a yard's list. Work already done on the first is refunded.
 func untrain(building: int, index: int) -> void:
@@ -398,7 +421,7 @@ func untrain(building: int, index: int) -> void:
 	if b == null or index < 0 or index >= b.queue.size():
 		return
 	if index == 0:
-		var d: Dictionary = D.UNITS[b.queue[0]]
+		var d := job(b)
 		sides[b.side].iron += float(d.iron) * b.train
 		sides[b.side].food += float(d.food) * b.train
 		b.train = 0.0
@@ -428,6 +451,10 @@ static func build_center(type: int, at: Vector2i) -> Vector2:
 ## The top left tile for a building centred on p; a mine snaps to a vein nearby.
 func snap(type: int, p: Vector2) -> Vector2i:
 	var size: Vector2i = D.BUILDS[type].size
+	if type == D.Build.MANOR:
+		for b: Building in buildings.values():
+			if b.type == D.Build.FARM and b.gap(p) < 2.0:
+				return b.tile
 	if type in [D.Build.MINE, D.Build.DEEP]:
 		var best := Vector2i(-1, -1)
 		var near := 7.0
@@ -446,9 +473,10 @@ func has_done(side: int, type: int) -> bool:
 			return true
 	return false
 
-func _mine_at(side: int, at: Vector2i) -> Building:
+## The finished building at `at` that a deep mine or a manor would take the place of.
+func old_at(side: int, type: int, at: Vector2i) -> Building:
 	for b: Building in buildings.values():
-		if b.tile == at and b.side == side and b.type == D.Build.MINE and b.done():
+		if b.tile == at and b.side == side and b.type == D.BUILDS[type].on and b.done():
 			return b
 	return null
 
@@ -457,8 +485,8 @@ func why_not(side: int, type: int, at: Vector2i) -> String:
 	var size: Vector2i = D.BUILDS[type].size
 	if D.BUILDS[type].has("needs") and not has_done(side, D.BUILDS[type].needs):
 		return "Needs a %s" % D.BUILDS[D.BUILDS[type].needs].name
-	if type == D.Build.DEEP:
-		return "" if _mine_at(side, at) != null else "Choose one of your mines"
+	if D.BUILDS[type].has("on"):
+		return "" if old_at(side, type, at) != null else "Choose one of your %ss" % str(D.BUILDS[D.BUILDS[type].on].name).to_lower()
 	if type == D.Build.MINE:
 		if not map.vein_at(at):
 			return "Mines need an ore vein"
@@ -631,15 +659,20 @@ func _do_build(c: Company, order: Dictionary, jobs: Array) -> void:
 	if gap > 3.5:
 		_go(c, order.pos, 0.0)
 		return
-	if type == D.Build.DEEP:   # the old mine makes room, its iron comes back
-		var old := _mine_at(c.side, at)
+	var land: Array[Vector2i] = []
+	if D.BUILDS[type].has("on"):   # the old one makes room, its iron comes back, its fields stay
+		var old := old_at(c.side, type, at)
 		sides[c.side].iron += float(old.data().iron)
+		land = old.fields.duplicate()
 		_remove_building(old)
 	var b := _add_building(c.side, type, at)
+	for f in land:
+		b.fields.append(f)
+		fields[f] = b.id
 	events.append([Ev.PLACED, b.pos, b.side, b.type, b.id])
 
 func _needs_help(b: Building, yards: bool) -> bool:
-	return not b.done() or b.hp < b.hp_max - 1.0 or (yards and D.TRAINS.has(b.type))
+	return not b.done() or b.hp < b.hp_max - 1.0 or (yards and (D.TRAINS.has(b.type) or b.type == D.Build.SMITHY))
 
 ## Idle hands find something to do close by: finish a building, repair, then pick up spoils.
 func _idle_work(c: Company, jobs: Array, scan: bool) -> bool:
@@ -1042,6 +1075,8 @@ func _engage(c: Company, from: Vector2, leash: float) -> bool:
 	c.goal = Vector2.INF
 	c.fighting = 1.5
 	var might := float(d.dps) * c.men / c.men_max * (D.HUNGRY if sides[c.side].hungry and D.is_soldier(c.type) else 1.0)
+	if D.is_soldier(c.type) and shoot <= 0.0:
+		might *= 1.0 + D.CRAFT_GAIN * sides[c.side].craft[D.Craft.BLADES]
 	if shoot > 0.0:
 		if c.cool <= 0.0:
 			c.cool = c.data().get("volley", D.VOLLEY)
@@ -1100,6 +1135,7 @@ func _shoot(from: Vector2, target: int, dmg: float, type: int, side: int, men: i
 		var t: Company = companies[target]
 		if t.moving:   # aimed ahead of a walking company
 			to += t.dir * t.speed_now * flight * 0.8
+	dmg *= 1.0 + D.CRAFT_GAIN * sides[side].craft[D.Craft.ARROWS]
 	arrows.append({"at": time + flight, "target": target, "dmg": dmg, "type": type, "side": side, "pos": to})
 	events.append([Ev.VOLLEY, from, to, flight, men, side, type])
 
@@ -1136,6 +1172,8 @@ func _land_arrows() -> void:
 	arrows = flying
 
 func _hurt(c: Company, dmg: float, by: int) -> void:
+	if D.is_soldier(c.type):
+		dmg *= 1.0 - D.CRAFT_GAIN * sides[c.side].craft[D.Craft.MAIL]
 	c.hp -= dmg
 	c.fighting = maxf(c.fighting, 1.0)
 	var men := clampi(int(ceil(c.hp / c.hp_max * c.men_max)), 0, c.men_max)
@@ -1200,9 +1238,9 @@ func _run_building(b: Building, jobs: Array) -> void:
 	b.cool = maxf(0.0, b.cool - DT)
 	if not b.done():
 		return
-	if D.TRAINS.has(b.type) and not b.queue.is_empty():
+	if not b.queue.is_empty():
 		jobs.append(["help", b, float(b.data().labour), null])
-	if b.type == D.Build.FARM and b.fields.size() < D.FIELD_MAX:
+	if D.is_farm(b.type) and b.fields.size() < D.field_max(b.type):
 		b.grow += DT
 		if b.grow >= D.FIELD_TIME:
 			_plough(b)
@@ -1247,6 +1285,9 @@ func _economy(s: Realm, jobs: Array) -> void:
 			D.Build.FARM:
 				for f in b.fields:
 					food += field_yield(f)
+			D.Build.MANOR:
+				for f in b.fields:
+					food += field_yield(f) * D.MANOR_YIELD
 	s.upkeep = army_iron(s.id) / 100.0 * D.UPKEEP
 	iron *= s.bonus
 	food *= s.bonus
@@ -1270,8 +1311,8 @@ func _economy(s: Realm, jobs: Array) -> void:
 		elif b.hp < b.hp_max - 1.0 and j[3] != null:
 			b.hp = minf(b.hp_max, b.hp + b.hp_max * labour * DT / float(b.data().work) * 0.5 if b.type != D.Build.KEEP else b.hp + labour * 3.0 * DT)
 			continue
-		elif D.TRAINS.has(b.type) and not b.queue.is_empty():
-			cost = D.UNITS[b.queue[0]]
+		elif not b.queue.is_empty():
+			cost = job(b)
 		else:
 			continue
 		var part := labour * DT / float(cost.work)
@@ -1302,16 +1343,20 @@ func _economy(s: Realm, jobs: Array) -> void:
 			if b.train >= 1.0:
 				b.train = 0.0
 				var type: int = b.queue.pop_front()
-				if b.again:
+				if b.again and type < D.SMITH:
 					b.queue.append(type)
-				_muster(b, type)
+				if type >= D.SMITH:
+					s.craft[type - D.SMITH] += 1
+					events.append([Ev.CRAFT, b.pos, b.side, type - D.SMITH, s.craft[type - D.SMITH]])
+				else:
+					_muster(b, type)
 	s.iron = minf(s.iron, D.IRON_CAP)
 	s.food = minf(s.food, D.FOOD_CAP)
 	s.spoils_in = lerpf(s.spoils_in, s.spoils_now / DT, 0.15)
 	s.spoils_now = 0.0
 
 func _finish(b: Building) -> void:
-	if b.type == D.Build.FARM:
+	if D.is_farm(b.type) and b.fields.size() < D.field_max(b.type):
 		_plough(b)
 	events.append([Ev.BUILT, b.pos, b.side, b.type, b.id])
 
