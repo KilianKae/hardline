@@ -9,6 +9,13 @@ const TOKEN := Vector2(96, 104)
 const GEM := Vector2(48, 48)
 const BACK := -1
 
+# What fills the socket at a card's top right: front, back and any row, then spells.
+const ROW_FILLS: Array[Color] = [Color("#7a3a22"), Color("#2f5470"), Color("#4c4a58")]
+const SPELL_FILL := Color("#9a3cc4")
+const KEYWORD_Y := 136.0
+const TEXT_TOP := 148.0
+const TEXT_BOTTOM := 187.0
+
 static var cards := {}    # card id -> Texture2D; BACK - faction for the backs
 static var tokens := {}   # card id -> Texture2D
 static var gems := {}     # Color (html) -> Texture2D
@@ -95,14 +102,23 @@ static func _sheet(host: Node, ids: Array, size: Vector2, kind: int, per_row: in
 		m.set_shader_parameter("ace", 1.0 if bool(d.get("ace", false)) else 0.0)
 		m.set_shader_parameter("special", 1.0 if FrontCards.is_special(id) else 0.0)
 		m.set_shader_parameter("has_power", 1.0 if int(d.get("kind", 0)) == FrontCards.Kind.UNIT else 0.0)
+		m.set_shader_parameter("faction", f)
+		m.set_shader_parameter("sort", clampi(int(d.get("kind", 0)), 0, 2))
+		m.set_shader_parameter("sock", _sock_fill(d))
+		if kind == 0 and not (d.get("keywords", []) as Array).is_empty():
+			m.set_shader_parameter("seal", _seal_color(str(d.keywords[0])))
+			m.set_shader_parameter("ribbon", _ribbon_w(str(d.keywords[0])))
 		m.set_shader_parameter("art", FrontArt.tex_card(id))
 		r.material = m
 		vp.add_child(r)
-		if not d.is_empty():
+		if kind < 2:
 			var text := Control.new()
 			text.scale = r.scale
 			text.position = r.position
-			text.draw.connect(_card_text.bind(text, d) if kind == 0 else _token_text.bind(text, id))
+			if d.is_empty():
+				text.draw.connect(_back_text.bind(text, f))
+			else:
+				text.draw.connect(_card_text.bind(text, d) if kind == 0 else _token_text.bind(text, id))
 			vp.add_child(text)
 			texts.append(text)
 	host.add_child.call_deferred(vp)  # the root takes no children while a scene is entering
@@ -125,37 +141,102 @@ static func _sheet(host: Node, ids: Array, size: Vector2, kind: int, per_row: in
 		out[int(ids[i])] = ImageTexture.create_from_image(part)
 	return out
 
+## The weather a card sets (FrontCards.Hex), 0 for none.
+static func _hex(d: Dictionary) -> int:
+	for op: Dictionary in d.get("ops", []):
+		if op.has("hex"):
+			return int(op.hex)
+	return 0
+
+static func _sock_fill(d: Dictionary) -> Color:
+	match int(d.get("kind", FrontCards.Kind.UNIT)):
+		FrontCards.Kind.SPELL: return SPELL_FILL
+		FrontCards.Kind.HEX: return FrontCards.HEX_COLORS[_hex(d)]
+	return ROW_FILLS[clampi(int(d.get("row", 0)), 0, 2)]
+
+## Dark enough for pale letters.
+static func _seal_color(kw: String) -> Color:
+	var c := FrontArt.keyword_color(kw)
+	return c.darkened(0.12 + 0.35 * maxf(0.0, c.get_luminance() - 0.16))
+
+static func _ribbon_w(kw: String) -> float:
+	return FrontArt.title_font().get_string_size(kw, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 36.0
+
+## A pale symbol with a dark edge, as if set into the metal under it.
+static func _inlay(ci: CanvasItem, what: String, c: Vector2, r: float, col: Color, edge := 1.0) -> void:
+	for i in range(8):
+		FrontArt.icon(ci, what, c + Vector2.from_angle(PI * 0.25 * i) * edge + Vector2(0, edge * 0.3), r, Color(0.05, 0.02, 0.02, 0.6))
+	FrontArt.icon(ci, what, c, r, col)
+
+## The rule text in as few lines as fit, broken so that they are about equally long.
+static func _rule_lines(font: Font, s: String, width: float, size: int) -> Array[String]:
+	return _even(font, s.split(" "), FrontArt.wrap(font, s, width, size).size(), width, size)[1]
+
+## [unevenness, lines] of the best way to set `words` in `count` lines.
+static func _even(font: Font, words: PackedStringArray, count: int, width: float, size: int) -> Array:
+	var best: Array = [INF, [] as Array[String]]
+	var from := 1 if count > 1 else words.size()
+	for n in range(from, words.size() - count + 2):
+		var line := " ".join(words.slice(0, n))
+		var gap := width - font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+		if gap < 0.0 and n > 1:
+			break
+		var rest: Array = _even(font, words.slice(n), count - 1, width, size) if count > 1 else [0.0, [] as Array[String]]
+		var cost := gap * gap + float(rest[0])
+		if line.count("(") > line.count(")"):
+			cost += 2500.0  # "(max 4)" stays together
+		if cost < float(best[0]):
+			var lines: Array[String] = [line]
+			lines.append_array(rest[1])
+			best = [cost, lines]
+	return best
+
 static func _card_text(ci: Control, d: Dictionary) -> void:
 	var w := FrontArt.CARD_W
 	var bold := FrontArt.title_font()
-	var ace := bool(d.ace)
 	var ts := FrontArt.fit_size(bold, str(d.name), w - 18.0, 14)
-	FrontArt.text(ci, bold, Vector2(3, 123.0), str(d.name), HORIZONTAL_ALIGNMENT_CENTER, w - 6, ts,
-		FrontArt.GOLD_BRIGHT if ace else (FrontArt.SPECIAL_BRIGHT if FrontCards.is_special(int(d.id)) else Color("#fff6e2")), 3)
-	if int(d.kind) == FrontCards.Kind.UNIT:
-		FrontArt.text(ci, bold, Vector2(1, 30.0), str(int(d.power)), HORIZONTAL_ALIGNMENT_CENTER, 40, 26, Color.WHITE, 5)
-	# Where it goes, as the same row mark the board uses.
-	var spot := Vector2(w - 19.0, 20.0)
-	ci.draw_circle(spot, 11.5, Color(0.05, 0.03, 0.02, 0.82), true, -1.0, true)
-	ci.draw_circle(spot, 11.5, FrontArt.GOLD_DARK, false, 1.6, true)
-	if int(d.kind) == FrontCards.Kind.UNIT:
-		FrontArt.row_icon(ci, spot, 7.0, int(d.row), FrontArt.PAPER)
-	else:
-		FrontArt.icon(ci, "weather" if int(d.kind) == FrontCards.Kind.HEX else "spell", spot, 7.0, FrontArt.PAPER)
+	FrontArt.text(ci, bold, Vector2(3, 114.5 + ts * 0.34), str(d.name), HORIZONTAL_ALIGNMENT_CENTER, w - 6, ts,
+		FrontArt.GOLD_BRIGHT if bool(d.ace) else (FrontArt.SPECIAL_BRIGHT if FrontCards.is_special(int(d.id)) else Color("#fff6e2")), 3)
+	# Top right: where it goes, or what kind of magic it is.
+	var spot := Vector2(w - 21.5, 21.0)
+	match int(d.kind):
+		FrontCards.Kind.UNIT:
+			var power := str(int(d.power))
+			var ps := 27 if power.length() < 2 else 22
+			FrontArt.text(ci, bold, Vector2(1, 21.5 + ps * 0.345), power, HORIZONTAL_ALIGNMENT_CENTER, 40, ps, Color.WHITE, 6)
+			for i in range(8):
+				FrontArt.row_icon(ci, spot + Vector2.from_angle(PI * 0.25 * i) + Vector2(0, 0.3), 9.5, int(d.row), Color(0.05, 0.02, 0.02, 0.6))
+			FrontArt.row_icon(ci, spot, 9.5, int(d.row), FrontArt.PAPER)
+		FrontCards.Kind.HEX: _inlay(ci, FrontArt.hex_icon(_hex(d)), spot, 10.0, FrontArt.PAPER)
+		_: _inlay(ci, "spell", spot, 9.5, FrontArt.PAPER)
 	var kws: Array = d.keywords
-	var y := 145.0
-	if not kws.is_empty():
+	var top := TEXT_TOP
+	if kws.is_empty():
+		top -= 14.0
+	else:
 		var kw := str(kws[0])
-		var kc := FrontArt.keyword_color(kw)
-		var kw_w := bold.get_string_size(kw, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
-		var ix := (w - kw_w - 17.0) * 0.5
-		FrontArt.icon(ci, FrontArt.keyword_icon(kw), Vector2(ix + 6.0, y - 4.0), 6.5, kc.darkened(0.25))
-		ci.draw_string(bold, Vector2(ix + 16.0, y), kw, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, kc.darkened(0.3))
-		y += 14.0
+		var left := (w - _ribbon_w(kw)) * 0.5
+		_inlay(ci, FrontArt.keyword_icon(kw), Vector2(left + 6.0, KEYWORD_Y), 5.6, Color("#fff4dc"), 0.6)
+		FrontArt.text(ci, bold, Vector2(left + 19.0, KEYWORD_Y + 3.9), kw, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("#fff4dc"), 2)
+	# The rule, in the middle of the parchment that is left.
 	var reg := FrontArt.body_font()
-	for line in FrontArt.wrap(reg, str(d.desc), w - 20.0, 12):
-		ci.draw_string(reg, Vector2(10, y), line, HORIZONTAL_ALIGNMENT_CENTER, w - 20.0, 12, FrontArt.INK.darkened(0.35))
-		y += 13.0
+	var size := 12
+	var lines := _rule_lines(reg, str(d.desc), w - 22.0, size)
+	if lines.size() > 3:
+		size = 11
+		lines = _rule_lines(reg, str(d.desc), w - 20.0, size)
+	var gap := minf(13.0, (TEXT_BOTTOM - top) / lines.size())
+	var y := (top + TEXT_BOTTOM - gap * lines.size()) * 0.5 + gap * 0.5 + size * 0.30
+	for line in lines:
+		ci.draw_string(reg, Vector2(8, y), line, HORIZONTAL_ALIGNMENT_CENTER, w - 16.0, size, FrontArt.INK.darkened(0.45))
+		y += gap
+
+## The crest in the middle of a card back.
+static func _back_text(ci: Control, faction: int) -> void:
+	var c := Vector2(FrontArt.CARD_W, FrontArt.CARD_H) * 0.5
+	for i in range(8):
+		FrontArt.emblem(ci, faction, c + Vector2.from_angle(PI * 0.25 * i) * 1.6 + Vector2(0, 1), 24.0, Color(0.06, 0.03, 0.02, 0.7))
+	FrontArt.emblem(ci, faction, c, 24.0, FrontArt.GOLD_BRIGHT)
 
 static func _token_text(ci: Control, id: int) -> void:
 	var d := FrontCards.get_card(id)
