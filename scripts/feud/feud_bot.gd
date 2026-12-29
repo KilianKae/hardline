@@ -31,6 +31,8 @@ var _rng := RandomNumberGenerator.new()
 var _raiders: Array = []
 var _strike: Array = []   # the companies out attacking; the rest gather at the rally point
 var _raid_next := 200.0
+var _siege := false       # the last march: at their Lord, or at the Keep he hides in
+var _camp := Vector2.INF  # where the army gathers before it
 var _heaps := {}      # square -> [iron, where the biggest pile lies, its iron]
 var _heaps_at := -1.0
 var _post := Vector2.INF   # the field of spoils the army guards
@@ -457,16 +459,17 @@ func _army(sim: FeudSim, own: Array, foes: Array) -> void:
 	var rally := _rally(sim)
 	# The war is won: everybody at their Lord, no more regrouping.
 	var prey := sim.lord(1 - side)
-	if prey != null and skill > 0 and sim.time > 480.0 and mine > theirs * 2.5 + 700.0 + _walls(sim, prey.pos) and _near(army, _mid(army), 45.0) > mine * 0.5:
-		state = ATTACK
-		target = prey.pos
-		_strike = _ids(army)
-		for c: FeudSim.Company in army:
-			if c.pos.distance_to(prey.pos) < 24.0:
-				if c.orders.is_empty() or int(c.orders[0].do) != Do.ATTACK:
-					sim.order_attack([c.id], prey.id)
-		_send(sim, army.filter(func(c: FeudSim.Company) -> bool: return c.pos.distance_to(prey.pos) >= 24.0), prey.pos)
-		return
+	if prey != null and skill > 0 and sim.time > 480.0:
+		var walls := _walls(sim, prey.pos)
+		var was := _siege
+		_siege = mine > theirs * 1.4 + 300.0 + walls * 0.5 if _siege else mine > theirs * 2.2 + 600.0 + walls
+		if _siege:
+			if not was:
+				_camp = rally
+			_finish(sim, army, prey, mine)
+			return
+	else:
+		_siege = false
 	# Someone at the door? Meet them together, or not at all (unless it is the Keep).
 	var intruder := Vector2.INF
 	var near := 34.0
@@ -528,6 +531,30 @@ func _army(sim: FeudSim, own: Array, foes: Array) -> void:
 		_strike = _ids(army.filter(func(c: FeudSim.Company) -> bool: return c.pos.distance_to(rally) < 25.0))
 		return
 	_gather(sim, army, rally, false)
+
+## Everybody gathers at the camp, marches as one, and breaks the Keep if he is in it or beside it.
+func _finish(sim: FeudSim, army: Array, prey: FeudSim.Company, mine: float) -> void:
+	state = ATTACK
+	_strike = _ids(army)
+	var keeps := sim.side_buildings(1 - side, D.Build.KEEP)
+	var prize := prey.id
+	target = prey.pos
+	if not keeps.is_empty() and (prey.inside != 0 or prey.pos.distance_to(keeps[0].pos) < 30.0):
+		prize = keeps[0].id
+		target = keeps[0].pos
+	if _camp != Vector2.INF:
+		if _near(army, _camp, 28.0) < mine * 0.7:
+			_gather(sim, army, _camp, false)
+			return
+		_camp = Vector2.INF
+	var far: Array = []
+	for c: FeudSim.Company in army:
+		if c.pos.distance_to(target) >= 26.0:
+			far.append(c)
+		elif c.foe == 0 or prize == prey.id:
+			if c.orders.is_empty() or int(c.orders[0].do) != Do.ATTACK or int(c.orders[0].target) != prize:
+				sim.order_attack([c.id], prize)
+	_send(sim, far, target)
 
 func _sum(list: Array) -> float:
 	return list.reduce(func(t: float, c: FeudSim.Company) -> float: return t + worth(c), 0.0)
