@@ -235,8 +235,8 @@ func _ground() -> void:
 			var s := sim.map.soil[y * FeudMap.BW + x]
 			_soil_img.set_pixel(x, y, Color(1.0 if s == 2 else 0.0, 1.0 if s == 0 else 0.0, 0))
 	# Trodden roads from each Keep to the fords.
-	for f: Array in FeudMap.FORDS:
-		var ford := Vector2(FeudMap.river_x(f[0]), f[0])
+	for f: Array in sim.map.valley.gates:
+		var ford := Vector2(sim.map.river_x(f[0]), f[0])
 		for s in 2:
 			var from := Vector2(FeudMap.base(s))
 			var n := 260
@@ -274,6 +274,8 @@ func _ground() -> void:
 	land.material_override = _land_mat
 	land.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(land)
+	if sim.map.valley.river.is_empty():
+		return
 	var water := MeshInstance3D.new()
 	var wm := PlaneMesh.new()
 	wm.size = Vector2(60, FeudMap.SIZE.y + 120)
@@ -295,7 +297,7 @@ func _nature() -> void:
 			var t := Vector2i(x, y)
 			var p := FeudMap.center(t)
 			var out := not FeudMap.inside(t)
-			if out and absf(x - FeudMap.river_x(clampf(y, 0, FeudMap.H))) < 5.0:
+			if out and not sim.map.valley.river.is_empty() and absf(x - sim.map.river_x(clampf(y, 0, FeudMap.H))) < 5.0:
 				continue
 			var kind := FeudMap.WOODS if out else sim.map.at(t)
 			if kind == FeudMap.WOODS:

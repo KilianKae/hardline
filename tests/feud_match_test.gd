@@ -51,7 +51,11 @@ static func clock(t: float) -> String:
 
 static func play(seed_value: int, skills: Array, log_on := false, brief := false) -> FeudSim:
 	var sim := FeudSim.new()
-	sim.start(seed_value)
+	var valley := 0
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--valley="):
+			valley = a.get_slice("=", 1).to_int()
+	sim.start(seed_value, valley)
 	if not "--nofog" in OS.get_cmdline_user_args():
 		sim.hide()
 	var bots := [FeudBot.new(0, skills[0], seed_value), FeudBot.new(1, skills[1], seed_value + 77)]

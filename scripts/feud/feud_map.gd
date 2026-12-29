@@ -1,7 +1,6 @@
 class_name FeudMap
 extends RefCounted
-## Feudline's valley. A river runs down the middle with three fords; everything is mirrored by a
-## half turn, so both sides play the same map. Tiles are 2 m; soil lies in blocks of 2x2 tiles
+## One of Feudline's valleys. Everything is mirrored by a half turn, so both sides play the same map. Tiles are 2 m; soil lies in blocks of 2x2 tiles
 ## (one block is one field). Also holds what stands on the ground and finds the paths.
 
 enum { GRASS, WATER, FORD, WOODS, ROCK }
@@ -14,14 +13,34 @@ const BH := 36
 const SIZE := Vector2(W * TILE, H * TILE)
 
 const BASE := Vector2i(15, 45)   # the first side's Keep (its centre tile)
-## One side's half; the other side's is this one turned round. [x, y, radius x, radius y]
-const WOOD := [[26, 29, 5, 3], [39, 27, 4, 4], [30, 66, 7, 4], [10, 26, 6, 4], [42, 54, 4, 4], [5, 66, 5, 5], [30, 8, 6, 4], [33, 39, 3, 3]]
-const ROCKS := [[49, 24, 2, 3], [20, 17, 3, 2], [37, 47, 2, 2], [3, 36, 3, 3]]
-const RICH := [[23, 40, 6, 5], [45, 41, 6, 6], [41, 14, 6, 4], [20, 57, 5, 4]]
-const VEINS := [Vector2i(9, 39), Vector2i(20, 50), Vector2i(8, 53), Vector2i(31, 21), Vector2i(35, 59), Vector2i(49, 34), Vector2i(46, 9)]
 const TIGHT := [1.0, 2.4, 1.25, 1.0]     # what a step costs by the room around it (_room)
-const FORDS := [[12, 3], [36, 4], [60, 3]]  # [middle y, half height]
 
+## The valleys. woods, rocks and rich soil are blots of one side's half, [x, y, radius x, radius y];
+## the other side's are these turned round, so what stands on the middle line needs its counterpart
+## at H - y. river: [half its width, how far it swings], or empty. gates: the ways across the middle,
+## [y, half height]; the roads lead there, and where there is a river they are its fords.
+const VALLEYS := [
+	{"name": "The Three Fords", "tip": "A river with three crossings. Hold two and you hold the valley.",
+		"river": [2.6, 7.0], "gates": [[12, 3], [36, 4], [60, 3]],
+		"woods": [[26, 29, 5, 3], [39, 27, 4, 4], [30, 66, 7, 4], [10, 26, 6, 4], [42, 54, 4, 4], [5, 66, 5, 5], [30, 8, 6, 4], [33, 39, 3, 3]],
+		"rocks": [[49, 24, 2, 3], [20, 17, 3, 2], [37, 47, 2, 2], [3, 36, 3, 3]],
+		"rich": [[23, 40, 6, 5], [45, 41, 6, 6], [41, 14, 6, 4], [20, 57, 5, 4]],
+		"veins": [Vector2i(9, 39), Vector2i(20, 50), Vector2i(8, 53), Vector2i(31, 21), Vector2i(35, 59), Vector2i(49, 34), Vector2i(46, 9)]},
+	{"name": "Kingswood", "tip": "No river, but a deep forest with three gaps. Riders come round where you do not look.",
+		"river": [], "gates": [[8, 5], [36, 6], [64, 5]],
+		"woods": [[56, 22, 7, 8], [56, 50, 7, 8], [36, 34, 4, 3], [28, 12, 5, 4], [27, 64, 6, 4], [43, 60, 3, 4], [8, 22, 6, 5], [44, 20, 3, 3]],
+		"rocks": [[56, 24, 3, 3], [56, 48, 3, 3], [33, 50, 3, 2], [18, 27, 2, 2], [3, 60, 3, 4]],
+		"rich": [[25, 40, 6, 5], [47, 36, 5, 5], [38, 7, 6, 3], [18, 59, 5, 4], [40, 44, 4, 4]],
+		"veins": [Vector2i(9, 39), Vector2i(21, 50), Vector2i(8, 52), Vector2i(30, 25), Vector2i(36, 66), Vector2i(48, 40), Vector2i(48, 10)]},
+	{"name": "The Broad Ford", "tip": "One wide crossing with the best ore and soil beside it. The war is won or lost there.",
+		"river": [3.2, 3.0], "gates": [[5, 2], [36, 11], [67, 2]],
+		"woods": [[40, 16, 6, 4], [40, 57, 5, 4], [24, 22, 5, 4], [26, 67, 7, 4], [6, 24, 5, 5], [31, 45, 3, 3]],
+		"rocks": [[47, 20, 3, 3], [48, 53, 3, 3], [31, 31, 2, 2], [12, 9, 4, 3], [4, 65, 4, 4]],
+		"rich": [[46, 31, 5, 4], [46, 42, 5, 4], [23, 39, 5, 5], [24, 8, 6, 4], [17, 58, 4, 4]],
+		"veins": [Vector2i(9, 38), Vector2i(20, 51), Vector2i(8, 54), Vector2i(29, 15), Vector2i(33, 61), Vector2i(47, 28), Vector2i(47, 46)]},
+]
+
+var valley := {}                  # one of VALLEYS
 var ground := PackedByteArray()   # per tile
 var soil := PackedByteArray()     # per block: 0 barren, 1 poor, 2 rich
 var veins: Array[Vector2i] = []   # top left tile of each 2x2 vein
@@ -32,7 +51,8 @@ var _open := PackedByteArray()    # per tile: 1 when it is joined to the fords, 
 var _foot := AStarGrid2D.new()
 var _horse := AStarGrid2D.new()
 
-func _init() -> void:
+func _init(which := 0) -> void:
+	valley = VALLEYS[which]
 	ground.resize(W * H)
 	blocked.resize(W * H)
 	soil.resize(BW * BH)
@@ -43,7 +63,7 @@ func _init() -> void:
 		for x in W:
 			var p := Vector2i(x, y) if x < W / 2 else Vector2i(W - 1 - x, H - 1 - y)
 			ground[y * W + x] = _ground_at(p, noise)
-	for v: Vector2i in VEINS:
+	for v: Vector2i in valley.veins:
 		veins.append(v)
 		veins.append(Vector2i(W - 2 - v.x, H - 2 - v.y))
 	for v in veins:
@@ -68,11 +88,19 @@ func _init() -> void:
 	_weigh(Rect2i(0, 0, W, H))
 	_flood()
 
-## Finds all ground joined to the middle ford, where nobody can build.
+## Finds all ground joined to the heart of the valley.
 func _flood() -> void:
 	_open.resize(W * H)
 	_open.fill(0)
-	var first := int(FORDS[1][0]) * W + int(river_x(FORDS[1][0]))
+	var heart := Vector2i(W / 2, H / 2)
+	for r in 12:   # somebody may have built there
+		for dx in [-r, r]:
+			if _room[heart.y * W + heart.x + dx] > 0:
+				heart.x += dx
+				break
+		if _room[heart.y * W + heart.x] > 0:
+			break
+	var first := heart.y * W + heart.x
 	var edge := PackedInt32Array([first])
 	_open[first] = 1
 	while not edge.is_empty():
@@ -118,8 +146,9 @@ func _weigh(r: Rect2i) -> void:
 				_foot.set_point_weight_scale(t, TIGHT[room] / pace(t, false))
 				_horse.set_point_weight_scale(t, TIGHT[room] / pace(t, true))
 
-static func river_x(y: float) -> float:
-	return W * 0.5 + 7.0 * sin((y - H * 0.5) / (H * 0.5) * PI)
+## The middle of the river, or of the valley where there is none.
+func river_x(y: float) -> float:
+	return W * 0.5 + (0.0 if valley.river.is_empty() else float(valley.river[1])) * sin((y - H * 0.5) / (H * 0.5) * PI)
 
 func _in(list: Array, p: Vector2, wobble: float) -> bool:
 	for e: Array in list:
@@ -130,17 +159,17 @@ func _in(list: Array, p: Vector2, wobble: float) -> bool:
 
 func _ground_at(t: Vector2i, noise: FastNoiseLite) -> int:
 	var p := Vector2(t) + Vector2(0.5, 0.5)
-	if absf(p.x - river_x(p.y)) < 2.6:
-		for f: Array in FORDS:
+	if not valley.river.is_empty() and absf(p.x - river_x(p.y)) < float(valley.river[0]):
+		for f: Array in valley.gates:
 			if absf(p.y - f[0]) < f[1]:
 				return FORD
 		return WATER
 	var n := noise.get_noise_2d(p.x, p.y) * 0.5
 	if (Vector2(t) - Vector2(BASE)).length() < 7.0:
 		return GRASS
-	if _in(ROCKS, p, n * 0.5):
+	if _in(valley.rocks, p, n * 0.5):
 		return ROCK
-	return WOODS if _in(WOOD, p, n) else GRASS
+	return WOODS if _in(valley.woods, p, n) else GRASS
 
 func _soil_at(b: Vector2i, noise: FastNoiseLite) -> int:
 	for dy in 2:
@@ -148,7 +177,7 @@ func _soil_at(b: Vector2i, noise: FastNoiseLite) -> int:
 			if ground[(b.y * 2 + dy) * W + b.x * 2 + dx] != GRASS:
 				return 0
 	var p := Vector2(b * 2) + Vector2.ONE
-	if _in(RICH, p, noise.get_noise_2d(p.x + 300.0, p.y) * 0.3):
+	if _in(valley.rich, p, noise.get_noise_2d(p.x + 300.0, p.y) * 0.3):
 		return 2
 	return 0 if noise.get_noise_2d(p.x, p.y + 500.0) > 0.28 else 1
 

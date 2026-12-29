@@ -260,6 +260,19 @@ func _build_custom() -> Control:
 		note.text = RIVALS[i])
 	v.add_child(pick)
 	v.add_child(note)
+	v.add_child(UiTheme.label("The valley", 16, UiTheme.MUTED))
+	var names := ["Any valley"]
+	for d: Dictionary in FeudMap.VALLEYS:
+		names.append(d.name)
+	var where := Stepper.new()
+	var about := func(i: int) -> String: return "A different one each war." if i == 0 else str(FeudMap.VALLEYS[i - 1].tip)
+	var tip := _text(about.call(FeudConfig.valley), 16, UiTheme.MUTED)
+	where.setup(names, FeudConfig.valley, 260.0)
+	where.changed.connect(func(i: int) -> void:
+		FeudConfig.valley = i
+		tip.text = about.call(i))
+	v.add_child(where)
+	v.add_child(tip)
 	var fog := CheckBox.new()
 	fog.text = "Fog of war: you see only what your men see"
 	fog.button_pressed = FeudConfig.fog

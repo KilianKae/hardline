@@ -187,7 +187,7 @@ func yard() -> void:
 func river() -> void:
 	var sim := fresh()
 	var ids := band(sim, Vector2(80, 72), mix(12))
-	var to := Vector2(FeudMap.river_x(24) * 2.0 - 7.0, 48)   # on the bank: half the ranks would swim
+	var to := Vector2(sim.map.river_x(24) * 2.0 - 7.0, 48)   # on the bank: half the ranks would swim
 	sim.order_move(ids, to)
 	var m := watch(sim, ids, 60.0)
 	var far := 0.0

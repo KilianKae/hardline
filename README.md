@@ -2616,6 +2616,8 @@ It answers one question first: is it fun to win a fight and push back with the s
   -8% suffered each). At rest beside a yard its ranks fill again for 70% of the price.
 - **Market**: trades by itself, at a loss, when one store is much fuller than the other. The answer to
   2,000 idle iron and no bread.
+- **Three valleys**, or a different one each war: the Three Fords, Kingswood (no river, a forest with
+  three gaps) and the Broad Ford (one wide crossing with the best ore beside it).
 - **Fog of war**: you see what your men and houses see. Riders and watchtowers look furthest, houses
   once seen stay on the map, and siege engines only throw at what somebody can see. A Lord without a
   Keep is seen from everywhere. The bots play by the same rule. Off in the custom game if you like.

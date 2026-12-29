@@ -129,7 +129,9 @@ var _next := 1
 var _cells := {}      # square of CELL metres -> the companies in it, for finding neighbours
 const CELL := 10.0
 
-func start(seed_value := 1) -> void:
+func start(seed_value := 1, valley := 0) -> void:
+	if valley != 0:
+		map = FeudMap.new(valley)
 	rng.seed = seed_value
 	for s in 2:
 		var side := Realm.new()

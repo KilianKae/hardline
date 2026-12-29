@@ -26,6 +26,7 @@ func run(sim: FeudSim, seconds: float) -> void:
 
 func _initialize() -> void:
 	maps()
+	valleys()
 	stores()
 	farms()
 	yard()
@@ -58,6 +59,21 @@ func maps() -> void:
 		way = way and m.path(FeudMap.center(FeudMap.base(0)) + Vector2(12, 0), FeudMap.center(FeudMap.base(1)) - Vector2(12, 0), 0).size() > 0
 	ok(even, "four maps are the same for both sides, turned half round")
 	ok(way, "there is a way from Keep to Keep on each")
+
+func valleys() -> void:
+	for i in FeudMap.VALLEYS.size():
+		var m := FeudMap.new(i)
+		var even := true
+		for y in FeudMap.H:
+			for x in FeudMap.W:
+				even = even and m.ground[y * FeudMap.W + x] == m.ground[(FeudMap.H - 1 - y) * FeudMap.W + FeudMap.W - 1 - x]
+		var reached := m.is_open(FeudMap.base(0) + Vector2i(6, 0)) and m.is_open(FeudMap.base(1) - Vector2i(6, 0))
+		for v in m.veins:
+			reached = reached and m.is_open(v) and m.at(v) == FeudMap.GRASS and m.at(v + Vector2i.ONE) == FeudMap.GRASS
+		for g: Array in m.valley.gates:
+			reached = reached and m.is_open(Vector2i(int(m.river_x(g[0])), int(g[0])))
+		var rich := m.soil.count(2)
+		ok(even and reached and m.veins.size() == 14 and rich > 60, "%s: fair, every vein and gate can be reached (%d rich fields)" % [m.valley.name, rich])
 
 func stores() -> void:
 	var sim := fresh()
@@ -200,7 +216,7 @@ func castle() -> void:
 	var home := FeudMap.center(FeudMap.base(0))
 	sim.sides[0].iron = 2000.0
 	sim.sides[0].food = 6000.0
-	var vein := sim.snap(D.Build.MINE, (Vector2(FeudMap.VEINS[0]) + Vector2.ONE) * 2.0)
+	var vein := sim.snap(D.Build.MINE, (Vector2(FeudMap.VALLEYS[0].veins[0]) + Vector2.ONE) * 2.0)
 	var lord := sim.lord(0)
 	sim.order_build([lord.id], D.Build.MINE, vein)
 	run(sim, 40.0)

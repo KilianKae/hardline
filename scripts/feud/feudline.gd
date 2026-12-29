@@ -35,6 +35,7 @@ var _quiet := {}            # alert kind -> time it may sound again
 var _heard := {}            # sound -> msec it was last played
 var _ended := false
 var _last_click := 0
+var _last_group := [0, 0]          # the group key pressed last, and when
 var _quick := false
 var _mouse_at := Vector2(-1, -1)   # the pointer, from its events
 
@@ -46,7 +47,7 @@ func _ready() -> void:
 	_quick = FeudConfig.quick
 	sim = FeudSim.new()
 	var luck := FeudConfig.seed if FeudConfig.seed != 0 else randi() % 100000 + 1
-	sim.start(luck)
+	sim.start(luck, FeudConfig.pick_valley(luck))
 	if FeudConfig.fog:
 		sim.hide()
 	_bots.append(FeudBot.new(1, FeudConfig.rival_skill(), luck))
@@ -260,7 +261,7 @@ func _move_camera(delta: float) -> void:
 	if not hud.paused and not _ended:
 		move.x = float(Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT)) - float(Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT))
 		move.y = float(Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN)) - float(Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP))
-		if get_window().has_focus() and not Settings.automated() and _drag == Vector2.INF:
+		if get_window().has_focus() and not Settings.automated() and _drag == Vector2.INF and _line_from == Vector2.INF:
 			var m := get_viewport().get_mouse_position()
 			var size := get_viewport().get_visible_rect().size
 			if Rect2(Vector2(-2, -2), size + Vector2(4, 4)).has_point(m):
@@ -513,6 +514,10 @@ func plan() -> Dictionary:
 	return {"spots": FeudSim.line_spots(_line, ids.size(), mid)[0]}
 
 func _end_line(screen: Vector2) -> void:
+	_mouse_at = screen
+	var last := to_ground(screen).clamp(Vector2(3, 3), FeudMap.SIZE - Vector2(3, 3))
+	if _line[-1].distance_to(last) > 0.3:   # the hand may be faster than the pictures
+		_line.append(last)
 	var ids := _mine()
 	if drawing() and not ids.is_empty():
 		var more := Input.is_key_pressed(KEY_SHIFT)
@@ -677,10 +682,10 @@ func _key(e: InputEventKey) -> void:
 			_groups[key] = _mine()
 		elif _groups.has(key):
 			var live: Array = (_groups[key] as Array).filter(func(id: int) -> bool: return sim.companies.has(id))
-			if Time.get_ticks_msec() - _last_click < 320 and not live.is_empty():
+			if _last_group[0] == key and Time.get_ticks_msec() - int(_last_group[1]) < 320 and not live.is_empty():
 				look_at_spot((sim.companies[live[0]] as FeudSim.Company).pos)
 			select(live)
-			_last_click = Time.get_ticks_msec()
+			_last_group = [key, Time.get_ticks_msec()]
 		return
 	match key:
 		KEY_ESCAPE:

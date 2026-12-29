@@ -219,8 +219,10 @@ func _run() -> void:
 	ok(not game.selection().is_empty() and game.selection().all(func(id: int) -> bool: return D.is_soldier((sim.companies[id] as FeudSim.Company).type)), "a box over the army takes the soldiers (%d)" % game.selection().size())
 	await shot("army")
 	await click(at(yard.rally + Vector2(-26, 12)))
+	var seat: Vector2 = game._focus
 	await key(KEY_1)
 	ok(game.selection().size() == army.size(), "1 calls the group")
+	ok(game._focus.distance_to(seat) < 0.5, "and leaves the camera, however soon after a click")
 	await key(KEY_F)
 	await click(at(yard.rally + Vector2(8, 4)))
 	var first: FeudSim.Company = sim.companies[army[0]]
