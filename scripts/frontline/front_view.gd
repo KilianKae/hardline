@@ -14,6 +14,7 @@ const RIGHT := 184.0
 const TOP := 52.0
 const HAND_H := 168.0
 const HAND_SC := 0.86
+const DIVE := 0.26            # a rival's card, held up to be read, drops in the last seconds
 
 class HandCard:
 	var id := 0
@@ -51,6 +52,7 @@ var _held: HandCard
 var _gift := {}                # {id, rect}: a drafted card on its way from the choice screen
 var _flights: Array = []       # {card, from, to, t, dur, solid, mine, burn}
 var _grounds := [-1, -1]
+var _lane_use := Vector4.ZERO  # per lane, 0 to 1: units stand on it, its frame wakes up
 var _reserve := []             # [is_own, row]: a slot kept free for a landing unit
 var _seen_rival := -1
 var _could_act := false
@@ -79,6 +81,7 @@ func _ready() -> void:
 	additive.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
 	_ground_mat.shader = preload("res://assets/shaders/front_ground.gdshader")
 	_ground.material = _ground_mat
+	_mark_lanes(_ground_mat)
 	_post_mat.shader = preload("res://assets/shaders/front_post.gdshader")
 	_post.material = _post_mat
 	for r: ColorRect in [_ground, _post]:
@@ -404,6 +407,15 @@ static func dress(m: ShaderMaterial, half: int, f: int) -> void:
 	m.set_shader_parameter(side + "_col", Vector3(c.r, c.g, c.b))
 	m.set_shader_parameter(side + "_glow", Vector3(GLOWS[f].r, GLOWS[f].g, GLOWS[f].b))
 
+## The rows' marks, cut into the lanes, come from the icon sheet (the design without outline).
+static func _mark_lanes(m: ShaderMaterial) -> void:
+	var sheet: Texture2D = load("res://assets/frontline/icons/fine_128.png")
+	m.set_shader_parameter("marks", sheet)
+	var px := sheet.get_size() / 128.0
+	for row in range(2):
+		var at := FrontArt.ICONS.find(["blades", "bow"][row]) * 2 + 1
+		m.set_shader_parameter(["mark_front", "mark_back"][row], Vector4(at % FrontArt.ICON_COLS / px.x, floorf(float(at) / FrontArt.ICON_COLS) / px.y, 1.0 / px.x, 1.0 / px.y))
+
 func _step_shaders() -> void:
 	for r: ColorRect in [_ground, _post]:
 		r.size = size
@@ -438,8 +450,10 @@ func _step_shaders() -> void:
 		elif game.aim_index(seat, -1, row) >= 0:
 			hot = Vector4(1.1, 0.8, 0.3, 0.5) if own else Vector4(1.5, 0.25, 0.18, 0.5)
 		hots.append(hot)
+		_lane_use[i] = move_toward(_lane_use[i], 0.0 if _row_units(own, row).is_empty() else 1.0, get_process_delta_time() * 2.5)
 	m.set_shader_parameter("lanes", lanes)
 	m.set_shader_parameter("lane_hot", hots)
+	m.set_shader_parameter("lane_use", _lane_use)
 	var at := PackedVector4Array()
 	var cols := PackedVector4Array()
 	var list := fx.lights
@@ -897,7 +911,7 @@ func _step_flights(delta: float) -> void:
 			var show_at := Vector2(row_center(true, 0).x, size.y * 0.40)
 			var rise := clampf(float(f.t) / 0.34, 0.0, 1.0)
 			rise = 1.0 - pow(1.0 - rise, 3.0)
-			var dive := pow(clampf((float(f.t) - (float(f.dur) - 0.26)) / 0.26, 0.0, 1.0), 2.4)
+			var dive := pow(clampf((float(f.t) - (float(f.dur) - DIVE)) / DIVE, 0.0, 1.0), 2.4)
 			q.position = from.lerp(show_at, rise).lerp(to, dive)
 			c.sc = lerpf(lerpf(0.3, 1.42, rise), end_sc, dive)
 			q.rot = Vector2(0.06 * sin(_t * 2.0) - 0.5 * sin(dive * PI), PI * (1.0 - rise) + 0.10 * sin(_t * 1.7))
