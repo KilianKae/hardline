@@ -399,8 +399,8 @@ func _draw_votes(w: Dictionary, s: Vector2) -> void:
 		var mine := int((w.votes as Dictionary).get(Net.local_id, -1)) == i
 		if hot or mine:
 			draw_texture_rect(FrontArt.fx("glow"), r.grow(70.0), false, Color(FrontArt.GOLD_BRIGHT, 0.30 if mine else 0.2))
-			FrontPlate.glow(self, r, Color(1.0, 0.82, 0.42, 1.0 if mine else 0.7))
-		FrontPlate.plate(self, r, Color("#4a2f1c") if mine else (Color("#3a2820") if hot else FrontPlate.DARK), FrontPlate.Rim.STUDS if mine or hot else FrontPlate.Rim.IRON)
+			FrontPlate.glow(self, r, Color(1.0, 0.82, 0.42, 1.0 if mine else 0.45))
+		FrontPlate.plate(self, r, Color("#4a2f1c") if mine else (Color("#3a2820") if hot else FrontPlate.DARK), FrontPlate.Rim.STUDS if mine else (FrontPlate.Rim.GOLD if hot else FrontPlate.Rim.IRON))
 		var ic := Vector2(r.get_center().x, r.position.y + 78)
 		var tint := FrontArt.GOLD_BRIGHT if road else FrontArt.SPECIAL_BRIGHT
 		draw_texture_rect(FrontArt.fx("glow"), Rect2(ic - Vector2.ONE * 90, Vector2.ONE * 180), false, Color(tint.darkened(0.3), 0.4))
