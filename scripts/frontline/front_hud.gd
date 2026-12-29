@@ -597,7 +597,7 @@ func _draw_detail(s: Vector2) -> void:
 		else:
 			var spell := int(d.kind) == FrontCards.Kind.SPELL
 			notes.append(["Spell" if spell else "Weather", "Leaves no unit behind.", FrontArt.PAPER_WARM, "spell" if spell else FrontArt.hex_icon(FrontFaces._hex(d))])
-	var bottom := s.y - 128.0
+	var bottom := s.y - 123.0
 	for n: Array in notes:
 		var lines := FrontArt.wrap(FrontArt.body_font(), n[1], w - 20.0, 12)
 		var h := 25.0 + lines.size() * 14.0
@@ -609,7 +609,7 @@ func _draw_detail(s: Vector2) -> void:
 		_line(Vector2(x + 30, y + 17), n[0], w - 36, FrontArt.fit_size(_f(), n[0], w - 38, 14), nc, HORIZONTAL_ALIGNMENT_LEFT, 0)
 		for i in range(lines.size()):
 			draw_string(FrontArt.body_font(), Vector2(x + 10, y + 32 + i * 14), lines[i], HORIZONTAL_ALIGNMENT_LEFT, w - 16, 12, FrontArt.PAPER_WARM)
-		y += h + 6.0
+		y += h + 4.0
 
 ## Three lines for someone who has never played, gone after the first card.
 func _draw_guide(_s: Vector2) -> void:
@@ -661,17 +661,20 @@ func _draw_over() -> void:
 
 func _headline(c: Vector2, title: String, col: Color, sub: String, fade: float, k: float) -> void:
 	var s := size
-	for i in range(7):
-		var u := absf(i - 3) / 3.5
-		over.draw_rect(Rect2(0, c.y - 74 + i * 21, s.x, 21), Color(0.02, 0.012, 0.015, (0.80 - 0.42 * u * u) * fade))
+	# Nearly solid behind the words, whatever burns there; soft above and below.
+	var dark := Color(0.02, 0.012, 0.015, 0.93 * fade)
+	var none := Color(dark, 0.0)
+	over.draw_rect(Rect2(0, c.y - 74, s.x, 146), dark)
+	for e: Array in [[-74.0, -112.0], [72.0, 110.0]]:
+		over.draw_polygon(PackedVector2Array([Vector2(0, c.y + e[0]), Vector2(s.x, c.y + e[0]), Vector2(s.x, c.y + e[1]), Vector2(0, c.y + e[1])]), PackedColorArray([dark, dark, none, none]))
 	var g := FrontArt.fx("glow")
-	over.draw_texture_rect(g, Rect2(c - Vector2(430, 130), Vector2(860, 260)), false, Color(col.darkened(0.15), 0.30 * fade))
+	over.draw_texture_rect(g, Rect2(c - Vector2(430, 130), Vector2(860, 260)), false, Color(col.darkened(0.15), 0.20 * fade))
 	for y in [-74.0, 72.0]:
 		over.draw_texture_rect(FrontArt.fx("streak"), Rect2(c.x - 560, c.y + y - 7, 1120, 14), false, Color(col, 0.95 * fade))
 	over.draw_set_transform(c, 0.0, Vector2.ONE * k)
 	_line(Vector2(-600, 12), title, 1200, 62, Color(col.lightened(0.2), fade), HORIZONTAL_ALIGNMENT_CENTER, 12, over)
 	over.draw_set_transform(Vector2.ZERO)
-	_line(c + Vector2(-600, 48), sub, 1200, 19, Color(FrontArt.PAPER, fade), HORIZONTAL_ALIGNMENT_CENTER, 5, over)
+	_line(c + Vector2(-600, 50), sub, 1200, 20, Color(FrontArt.PAPER, fade), HORIZONTAL_ALIGNMENT_CENTER, 7, over)
 
 ## Light behind a victory: soft beams that turn slowly.
 func rays(ci: CanvasItem, c: Vector2, far: float, a: float) -> void:
