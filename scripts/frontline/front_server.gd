@@ -434,9 +434,9 @@ func _begin_round() -> void:
 			_schedule_bot(i)
 	_send_all_hands(HAND_DRAW)
 	_send_state()
+	_send_flow()  # before the events: it closes the draft, which would cover them
 	if not evs.is_empty():
 		_broadcast([Proto.FR_EVENT, evs])
-	_send_flow()
 
 func _on_mulligan(from: int, mask: int) -> void:
 	if not players.has(from) or sim == null:
