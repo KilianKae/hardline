@@ -37,6 +37,21 @@ const CARD_H := 196.0
 const TOKEN_W := 104.0
 const TOKEN_H := 92.0
 
+## Every name icon() knows. The order is the order in the icon sheets: after a change here,
+## run tools/gen_frontline_icons.py again.
+const ICONS: Array[String] = [
+	"heart", "sword", "blades", "bow", "any", "shield", "up", "eye", "lock", "weather", "spell", "paw",
+	"flame", "ankh", "moon", "hand", "bomb", "target", "skull", "cards", "drum", "bird", "wave", "mirror",
+	"hook", "seed", "echo", "merge", "bell", "tower", "scales", "crown", "sun", "snow", "bloom", "temple",
+	"hourglass", "leaf", "drop", "star"]
+## The faction crests in the order of the factions, then the layers of a badge.
+const PARTS: Array[String] = ["emblem_suns", "emblem_tides", "emblem_leaves", "emblem_stars", "disc", "disc_rim", "disc_light"]
+const ICON_COLS := 12
+const BOLD_SIZES: Array[int] = [16, 20, 24, 32, 48, 64]
+const FINE_SIZES: Array[int] = [32, 48, 64, 96, 128, 192]
+
+static var _icon_at := {}      # name -> its first cell
+static var _icon_sheets := {}  # size, negative for the fine design -> Texture2D
 static var _box_cache := {}
 static var _tex_table: Texture2D
 static var _tex_wood: Texture2D
@@ -100,6 +115,7 @@ static func clear_cache() -> void:
 	_title = null
 	_body = null
 	_fx.clear()
+	_icon_sheets.clear()
 	_box_cache.clear()
 	_tex_cards.clear()
 	_tex_table = null
@@ -145,161 +161,54 @@ static func row_icon(ci: CanvasItem, c: Vector2, r: float, row: int, col: Color)
 
 ## The mark of a kind of weather (FrontCards.Hex); "weather" stands for any.
 static func hex_icon(hex: int) -> String:
-	return ["weather", "flame", "weather", "seed", "tower"][clampi(hex, 0, 4)]
+	return ["weather", "flame", "snow", "bloom", "temple"][clampi(hex, 0, 4)]
 
-## A faction's crest: sun, tide, leaf, star.
+## A faction's crest: sun, tide, oak leaf, star.
 static func emblem(ci: CanvasItem, faction: int, c: Vector2, r: float, col: Color) -> void:
-	_draw_suit_pip(ci, faction, c, r, col)
+	_sprite(ci, PARTS[clampi(faction, 0, 3)], c, r, col)
 
-## A symbol on a small dark metal disc with a rim: rows, card types, marks on units.
+## A symbol on a small forged disc with a rim: rows, card types, marks on units.
 static func badge(ci: CanvasItem, what: String, c: Vector2, r: float, rim := GOLD_DARK, col := PAPER, fill := Color(0.05, 0.03, 0.02, 0.9)) -> void:
-	ci.draw_circle(c, r, fill, true, -1.0, true)
-	ci.draw_circle(c, r, rim, false, maxf(1.0, r * 0.14), true)
-	icon(ci, what, c, r * 0.61, col)
+	_cell(ci, "disc", 0, c, r, fill)
+	# The metal is shaded darker than its tint, so the tint starts as bright as its hue allows.
+	var k := minf(1.5, 1.0 / maxf(0.01, maxf(rim.r, maxf(rim.g, rim.b))))
+	_cell(ci, "disc_rim", 0, c, r, Color(rim.r * k, rim.g * k, rim.b * k, rim.a))
+	_cell(ci, "disc_light", 0, c, r, Color(1, 1, 1, rim.a))
+	icon(ci, what, c, r * 0.66, col)
 
-## Small line-and-fill symbols, so a mechanic always has the same mark.
+## Engraved symbols (tools/gen_frontline_icons.py), so a mechanic always has the same mark.
+## Light colours get a dark outline, dark ones (ink on parchment, shadows) do not.
 static func icon(ci: CanvasItem, what: String, c: Vector2, r: float, col: Color) -> void:
-	var w := maxf(1.2, r * 0.24)
-	match what:
-		"heart":
-			for x in [-0.42, 0.42]:
-				ci.draw_circle(c + Vector2(x, -0.28) * r, r * 0.52, col, true, -1.0, true)
-			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-0.88, -0.05) * r, c + Vector2(0.88, -0.05) * r, c + Vector2(0, 0.95) * r]), col)
-		"sword":
-			ci.draw_line(c + Vector2(-0.45, 0.45) * r, c + Vector2(0.85, -0.85) * r, col, w * 1.35, true)
-			ci.draw_line(c + Vector2(-0.75, 0.1) * r, c + Vector2(-0.1, 0.75) * r, col, w, true)
-			ci.draw_line(c + Vector2(-0.5, 0.5) * r, c + Vector2(-0.95, 0.95) * r, col, w, true)
-		"blades":
-			for m in [-1.0, 1.0]:
-				ci.draw_line(c + Vector2(-0.5 * m, 0.5) * r, c + Vector2(0.85 * m, -0.85) * r, col, w * 1.1, true)
-				ci.draw_line(c + Vector2(-0.85 * m, 0.25) * r, c + Vector2(-0.25 * m, 0.85) * r, col, w * 0.9, true)
-		"bow":
-			ci.draw_arc(c + Vector2(-0.35, 0) * r, r * 0.95, -1.25, 1.25, 14, col, w, true)
-			ci.draw_line(c + Vector2(-0.05, -0.9) * r, c + Vector2(-0.05, 0.9) * r, col, w * 0.6, true)
-			ci.draw_line(c + Vector2(-0.8, 0) * r, c + Vector2(0.95, 0) * r, col, w * 0.8, true)
-		"any":
-			for m in [-1.0, 1.0]:
-				ci.draw_line(c + Vector2(0, 0.15 * m) * r, c + Vector2(0, 0.9 * m) * r, col, w, true)
-				ci.draw_polyline(PackedVector2Array([c + Vector2(-0.5, 0.45 * m) * r, c + Vector2(0, 0.95 * m) * r, c + Vector2(0.5, 0.45 * m) * r]), col, w, true)
-		"shield":
-			_draw_shield_badge(ci, c, r * 1.05, col, Color.TRANSPARENT, 0.0)
-		"up":
-			for y in [-0.75, 0.05]:
-				ci.draw_colored_polygon(PackedVector2Array([c + Vector2(0, y) * r, c + Vector2(0.85, y + 0.75) * r, c + Vector2(0.45, y + 0.75) * r,
-					c + Vector2(0, y + 0.38) * r, c + Vector2(-0.45, y + 0.75) * r, c + Vector2(-0.85, y + 0.75) * r]), col)
-		"eye":
-			ci.draw_arc(c + Vector2(0, 0.55) * r, r * 1.05, -2.6, -0.54, 12, col, w, true)
-			ci.draw_arc(c + Vector2(0, -0.55) * r, r * 1.05, 0.54, 2.6, 12, col, w, true)
-			ci.draw_circle(c, r * 0.34, col, true, -1.0, true)
-		"lock":
-			ci.draw_rect(Rect2(c + Vector2(-0.7, -0.1) * r, Vector2(1.4, 1.0) * r), col)
-			ci.draw_arc(c + Vector2(0, -0.1) * r, r * 0.48, PI, TAU, 10, col, w, true)
-		"weather":
-			for i in range(3):
-				var v := Vector2.from_angle(PI / 3.0 * i + PI / 6.0) * r * 0.95
-				ci.draw_line(c - v, c + v, col, w * 0.85, true)
-			ci.draw_circle(c, r * 0.3, col, true, -1.0, true)
-		"spell":
-			_draw_star4(ci, c, r, col)
-		"paw":
-			ci.draw_circle(c + Vector2(0, 0.4) * r, r * 0.48, col, true, -1.0, true)
-			for x in [-0.72, -0.26, 0.26, 0.72]:
-				ci.draw_circle(c + Vector2(x, -0.2 - 0.45 * (1.0 - absf(x))) * r, r * 0.23, col, true, -1.0, true)
-		"flame":
-			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(0.05, -1.0) * r, c + Vector2(0.6, -0.1) * r, c + Vector2(0.65, 0.5) * r,
-				c + Vector2(0, 0.95) * r, c + Vector2(-0.65, 0.5) * r, c + Vector2(-0.55, -0.15) * r, c + Vector2(-0.2, 0.1) * r]), col)
-		"ankh":
-			ci.draw_arc(c + Vector2(0, -0.45) * r, r * 0.42, 0, TAU, 14, col, w, true)
-			ci.draw_line(c + Vector2(0, 0) * r, c + Vector2(0, 1.0) * r, col, w, true)
-			ci.draw_line(c + Vector2(-0.6, 0.25) * r, c + Vector2(0.6, 0.25) * r, col, w, true)
-		"moon":
-			ci.draw_arc(c, r * 0.75, 0.9, 5.4, 18, col, w * 1.5, true)
-		"hand":
-			ci.draw_line(c + Vector2(-0.9, 0) * r, c + Vector2(0.55, 0) * r, col, w * 1.2, true)
-			ci.draw_polyline(PackedVector2Array([c + Vector2(0.1, -0.65) * r, c + Vector2(0.85, 0) * r, c + Vector2(0.1, 0.65) * r]), col, w * 1.2, true)
-		"bomb":
-			ci.draw_circle(c + Vector2(-0.1, 0.22) * r, r * 0.66, col, true, -1.0, true)
-			ci.draw_line(c + Vector2(0.3, -0.3) * r, c + Vector2(0.75, -0.8) * r, col, w, true)
-			_draw_star4(ci, c + Vector2(0.78, -0.85) * r, r * 0.4, col)
-		"target":
-			ci.draw_arc(c, r * 0.68, 0, TAU, 18, col, w * 0.85, true)
-			for i in range(4):
-				var v := Vector2.from_angle(PI * 0.5 * i) * r
-				ci.draw_line(c + v * 0.42, c + v, col, w * 0.85, true)
-		"skull":
-			ci.draw_circle(c + Vector2(0, -0.2) * r, r * 0.76, col, true, -1.0, true)
-			ci.draw_rect(Rect2(c + Vector2(-0.4, 0.25) * r, Vector2(0.8, 0.62) * r), col)
-			var hole := Color(0.08, 0.02, 0.02, col.a)
-			for m in [-1.0, 1.0]:
-				ci.draw_circle(c + Vector2(0.3 * m, -0.12) * r, r * 0.22, hole, true, -1.0, true)
-			ci.draw_line(c + Vector2(0, 0.45) * r, c + Vector2(0, 0.87) * r, hole, w * 0.5)
-		"cards":
-			ci.draw_rect(Rect2(c + Vector2(-0.75, -0.65) * r, Vector2(0.95, 1.4) * r), Color(col, col.a * 0.55))
-			ci.draw_rect(Rect2(c + Vector2(-0.2, -0.85) * r, Vector2(0.95, 1.4) * r), col)
-		"drum":
-			ci.draw_rect(Rect2(c + Vector2(-0.7, -0.05) * r, Vector2(1.4, 0.85) * r), col)
-			ci.draw_line(c + Vector2(-0.8, -0.05) * r, c + Vector2(0.8, -0.05) * r, col, w, true)
-			for m in [-1.0, 1.0]:
-				ci.draw_line(c + Vector2(0.15 * m, -0.25) * r, c + Vector2(0.85 * m, -0.95) * r, col, w, true)
-		"bird":
-			for m in [-1.0, 1.0]:
-				ci.draw_colored_polygon(PackedVector2Array([c + Vector2(0, 0.25) * r, c + Vector2(0.3 * m, -0.35) * r, c + Vector2(1.0 * m, -0.75) * r, c + Vector2(0.75 * m, 0.1) * r]), col)
-			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -0.6) * r, c + Vector2(0.24, 0.1) * r, c + Vector2(0, 1.0) * r, c + Vector2(-0.24, 0.1) * r]), col)
-		"wave":
-			for y in [-0.45, 0.3]:
-				var pts := PackedVector2Array()
-				for i in range(13):
-					pts.append(c + Vector2(-0.95 + i * 0.158, y + 0.26 * sin(i * TAU / 6.0)) * r)
-				ci.draw_polyline(pts, col, w * 1.2, true)
-		"mirror":
-			for m in [-1.0, 1.0]:
-				ci.draw_colored_polygon(PackedVector2Array([c + Vector2(0.18 * m, -0.75) * r, c + Vector2(0.95 * m, 0.0) * r, c + Vector2(0.18 * m, 0.75) * r]), Color(col, col.a * (1.0 if m < 0.0 else 0.55)))
-			ci.draw_line(c + Vector2(0, -0.95) * r, c + Vector2(0, 0.95) * r, col, w * 0.6, true)
-		"hook":
-			ci.draw_line(c + Vector2(0.35, -0.95) * r, c + Vector2(0.35, 0.3) * r, col, w, true)
-			ci.draw_arc(c + Vector2(-0.12, 0.3) * r, r * 0.47, 0, PI, 12, col, w, true)
-			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-0.59, -0.15) * r, c + Vector2(-0.88, 0.4) * r, c + Vector2(-0.3, 0.4) * r]), col)
-		"seed":
-			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(0, 0.95) * r, c + Vector2(-0.5, 0.5) * r, c + Vector2(-0.35, 0.05) * r, c + Vector2(0.35, 0.05) * r, c + Vector2(0.5, 0.5) * r]), col)
-			ci.draw_line(c + Vector2(0, 0.1) * r, c + Vector2(0, -0.45) * r, col, w * 0.8, true)
-			for m in [-1.0, 1.0]:
-				ci.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -0.35) * r, c + Vector2(0.3 * m, -0.9) * r, c + Vector2(0.85 * m, -0.85) * r, c + Vector2(0.55 * m, -0.35) * r]), col)
-		"echo":
-			for i in range(3):
-				ci.draw_arc(c + Vector2(-0.7, 0) * r, r * (0.35 + 0.55 * i), -0.75, 0.75, 12, Color(col, col.a * (1.0 - 0.22 * i)), w, true)
-			ci.draw_circle(c + Vector2(-0.7, 0) * r, r * 0.17, col, true, -1.0, true)
-		"merge":
-			for a in [-PI * 0.5, PI / 6.0, PI * 5.0 / 6.0]:
-				var v := Vector2.from_angle(a) * r
-				ci.draw_circle(c + v * 0.78, r * 0.24, col, true, -1.0, true)
-				ci.draw_line(c + v * 0.6, c, col, w * 0.8, true)
-			ci.draw_circle(c, r * 0.4, col, true, -1.0, true)
-		"bell":
-			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-0.2, -0.75) * r, c + Vector2(0.2, -0.75) * r, c + Vector2(0.5, -0.35) * r,
-				c + Vector2(0.55, 0.25) * r, c + Vector2(0.85, 0.55) * r, c + Vector2(-0.85, 0.55) * r, c + Vector2(-0.55, 0.25) * r, c + Vector2(-0.5, -0.35) * r]), col)
-			ci.draw_circle(c + Vector2(0, 0.75) * r, r * 0.2, col, true, -1.0, true)
-			ci.draw_circle(c + Vector2(0, -0.85) * r, r * 0.13, col, true, -1.0, true)
-		"tower":
-			ci.draw_rect(Rect2(c + Vector2(-0.55, -0.3) * r, Vector2(1.1, 1.2) * r), col)
-			for x in [-0.75, -0.2, 0.35]:
-				ci.draw_rect(Rect2(c + Vector2(x, -0.85) * r, Vector2(0.4, 0.4) * r), col)
-			ci.draw_rect(Rect2(c + Vector2(-0.75, -0.5) * r, Vector2(1.5, 0.3) * r), col)
-		"scales":
-			ci.draw_line(c + Vector2(0, -0.85) * r, c + Vector2(0, 0.85) * r, col, w * 0.8, true)
-			ci.draw_line(c + Vector2(-0.8, -0.55) * r, c + Vector2(0.8, -0.55) * r, col, w * 0.8, true)
-			ci.draw_line(c + Vector2(-0.4, 0.85) * r, c + Vector2(0.4, 0.85) * r, col, w, true)
-			for m in [-1.0, 1.0]:
-				ci.draw_colored_polygon(PackedVector2Array([c + Vector2(0.8 * m - 0.36, 0.1) * r, c + Vector2(0.8 * m + 0.36, 0.1) * r, c + Vector2(0.8 * m, 0.45) * r]), col)
-				ci.draw_line(c + Vector2(0.8 * m, -0.5) * r, c + Vector2(0.8 * m, 0.1) * r, col, w * 0.5, true)
-		"crown":
-			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-0.95, -0.55) * r, c + Vector2(-0.42, 0.02) * r, c + Vector2(0, -0.9) * r,
-				c + Vector2(0.42, 0.02) * r, c + Vector2(0.95, -0.55) * r, c + Vector2(0.75, 0.75) * r, c + Vector2(-0.75, 0.75) * r]), col)
+	_sprite(ci, what, c, r, col)
 
-static func _draw_star4(ci: CanvasItem, c: Vector2, r: float, col: Color) -> void:
-	var pts := PackedVector2Array()
-	for i in range(8):
-		pts.append(c + Vector2.from_angle(PI * 0.25 * i - PI * 0.5) * r * (1.0 if i % 2 == 0 else 0.34))
-	ci.draw_colored_polygon(pts, col)
+static func _sprite(ci: CanvasItem, what: String, c: Vector2, r: float, col: Color) -> void:
+	if col.get_luminance() < 0.45:
+		_cell(ci, what, 1, c, r, col)
+	else:
+		_cell(ci, what, 0, c, r, col.lightened(0.12))
+
+## One cell of the icon sheets. The sheets come in many sizes and the closest is drawn, so
+## icons stay sharp without mipmaps, whatever filter the canvas item uses.
+static func _cell(ci: CanvasItem, what: String, ink: int, c: Vector2, r: float, col: Color) -> void:
+	if _icon_at.is_empty():
+		for n in ICONS + PARTS:
+			_icon_at[n] = _icon_at.size() * 2
+	if not _icon_at.has(what) or col.a <= 0.0 or r <= 0.0:
+		return
+	var half := r * 1.28
+	var px := half * 2.0 * ci.get_global_transform_with_canvas().get_scale().x * ci.get_viewport().get_final_transform().get_scale().x
+	var bold := r <= 10.0
+	var sizes := BOLD_SIZES if bold else FINE_SIZES
+	var i := 0
+	while i < sizes.size() - 1 and sizes[i] < px * 0.96:
+		i += 1
+	var s := sizes[i]
+	var key := s if bold else -s
+	if not _icon_sheets.has(key):
+		_icon_sheets[key] = load("res://assets/frontline/icons/%s_%d.png" % ["bold" if bold else "fine", s])
+	var at := int(_icon_at[what]) + ink
+	ci.draw_texture_rect_region(_icon_sheets[key], Rect2(c - Vector2(half, half), Vector2(half, half) * 2.0),
+		Rect2(Vector2(at % ICON_COLS, floori(float(at) / ICON_COLS)) * s, Vector2(s, s)), col)
 
 static func draw_round_rect(ci: CanvasItem, rect: Rect2, col: Color, radius: float = 8.0,
 		border_col: Color = Color.TRANSPARENT, border_w: float = 0.0) -> void:
@@ -466,7 +375,7 @@ static func draw_card(ci: CanvasItem, card_id: int, center: Vector2, sc: float =
 	draw_round_rect(ci, tr, Color(0.10, 0.06, 0.04, 0.84), 5 * sc, GOLD if is_ace else Color(0.9, 0.78, 0.5, 0.55), 1.1 * sc)
 	ci.draw_string(font, tr.position + Vector2(4 * sc, 12.2 * sc), top_tag,
 		HORIZONTAL_ALIGNMENT_LEFT, tr.size.x - 18 * sc, int(8.5 * sc), GOLD_BRIGHT if is_ace else PAPER)
-	_draw_suit_pip(ci, f, Vector2(tr.end.x - 9.5 * sc, tr.get_center().y), 5.0 * sc, fcol.lightened(0.15))
+	emblem(ci, f, Vector2(tr.end.x - 9.5 * sc, tr.get_center().y), 5.0 * sc, fcol.lightened(0.15))
 
 	# Color-coded Keyword Pill on lower parchment
 	var kws: Array = d.get("keywords", [])
@@ -487,159 +396,6 @@ static func draw_card(ci: CanvasItem, card_id: int, center: Vector2, sc: float =
 
 	if not affordable:
 		draw_round_rect(ci, rect, Color(0.08, 0.06, 0.12, 0.36), 10 * sc)
-
-## Draws a rich mini illustrated tabletop card on a battle row (with slam & power-bounce!).
-static func draw_unit_token(ci: CanvasItem, u: Dictionary, center: Vector2, sc: float = 1.0,
-		targeted: bool = false, hovered: bool = false, preview_tag: String = "", preview_col: Color = MARK_COL,
-		power_pop: float = 0.0) -> void:
-	var cid := int(u.id)
-	var d := FrontCards.get_card(cid)
-	var f := int(d.get("faction", 0))
-	var fcol := FrontCards.faction_color(f)
-	var flight := FrontCards.faction_light(f)
-	var fdark := FrontCards.faction_dark(f)
-	var is_ace := bool(d.get("ace", false))
-	var w := TOKEN_W * sc
-	var h := TOKEN_H * sc
-	var rect := Rect2(center - Vector2(w * 0.5, h * 0.5), Vector2(w, h))
-
-	if targeted or hovered:
-		var gc := preview_col if targeted else GOLD_BRIGHT
-		draw_round_rect(ci, rect.grow(5.5 * sc), Color(gc.r, gc.g, gc.b, 0.48), 11 * sc)
-
-	# Grounded tabletop drop shadow
-	draw_round_rect(ci, Rect2(rect.position + Vector2(3.0 * sc, 6.0 * sc), rect.size), Color(0, 0, 0, 0.54), 9 * sc)
-
-	# Forged wood/gold tabletop tile frame
-	var has_sh := bool(u.get("shield", false))
-	var has_carry := bool(u.get("carry", false))
-	var frame_fill := Color("#54380c") if is_ace else Color("#2b190d")
-	var border := preview_col if targeted else (GOLD_BRIGHT if (hovered or is_ace) else (SHIELD_COL if has_sh else fcol.lerp(GOLD, 0.35)))
-	var bw := (3.0 if targeted or hovered else (2.4 if has_sh or is_ace else 1.8)) * sc
-	draw_round_rect(ci, rect, frame_fill, 8 * sc, border, bw)
-
-	# Full-bleed painted portrait filling upper 76% of the board token
-	var port_r := Rect2(rect.position + Vector2(4.0 * sc, 4.0 * sc), Vector2(w - 8.0 * sc, h - 22.0 * sc))
-	var ctex := tex_card(cid)
-	if ctex != null:
-		ci.draw_texture_rect(ctex, port_r, false)
-		ci.draw_rect(port_r, Color(0, 0, 0, 0.4), false, maxf(1.0, 1.2 * sc))
-	else:
-		_draw_illustration(ci, port_r, cid, f, fcol, flight, fdark, is_ace, sc * 0.72)
-
-	# Sculpted Power Shield (top-right, bounces on change!)
-	var eff := int(u.get("eff", u.get("power", 0)))
-	var base := int(u.get("base", eff))
-	var pbg := BUFF_COL if eff > base else (DMG_COL if eff < base else fcol)
-	var p_sc := 1.0 + power_pop * 0.42
-	var p_pos := rect.position + Vector2(w - 16.5 * sc, 17.5 * sc)
-	_draw_shield_badge(ci, p_pos + Vector2(1.2 * sc, 2.5 * sc), 16.0 * sc * p_sc, Color(0, 0, 0, 0.55), Color.TRANSPARENT, 0.0)
-	_draw_shield_badge(ci, p_pos, 16.0 * sc * p_sc, pbg, GOLD_BRIGHT if is_ace else Color.WHITE, 2.0 * sc)
-	var font := UiTheme.bold_font()
-	ci.draw_string(font, p_pos + Vector2(-14 * sc * p_sc, 6.0 * sc * p_sc), str(eff),
-		HORIZONTAL_ALIGNMENT_CENTER, 28 * sc * p_sc, int(17.0 * sc * p_sc), Color.WHITE)
-
-	# Dark velvet/wood nameplate at bottom with full readable short name
-	var nr := Rect2(rect.position + Vector2(3.5 * sc, h - 18.0 * sc), Vector2(w - 7.0 * sc, 15.0 * sc))
-	draw_round_rect(ci, nr, Color("#3a2208") if is_ace else Color("#1c1109"), 4 * sc,
-		GOLD if is_ace else Color(0.75, 0.6, 0.35, 0.35), 0.9 * sc)
-	ci.draw_string(font, nr.position + Vector2(0, 11.5 * sc), board_label(cid),
-		HORIZONTAL_ALIGNMENT_CENTER, nr.size.x, int(9.8 * sc), GOLD_BRIGHT if is_ace else PAPER)
-
-	# Translucent crystal Shield dome + readable status pills
-	var badge_y := rect.position.y - 10.0 * sc
-	var bx := rect.position.x + 2.0 * sc
-	if has_sh:
-		draw_round_rect(ci, rect.grow(2.0 * sc), Color(0.22, 0.62, 1.0, 0.16), 9 * sc, SHIELD_COL, 2.4 * sc)
-		var sr := Rect2(bx, badge_y, 44 * sc, 15 * sc)
-		draw_round_rect(ci, sr, SHIELD_COL, 4 * sc, Color.WHITE, 1.0)
-		ci.draw_string(font, sr.position + Vector2(0, 11 * sc), "SHIELD", HORIZONTAL_ALIGNMENT_CENTER, sr.size.x, int(8.5 * sc), Color.WHITE)
-		bx += 46 * sc
-	if has_carry:
-		var cr := Rect2(bx, badge_y, 40 * sc, 15 * sc)
-		draw_round_rect(ci, cr, GOLD, 4 * sc, GOLD_DARK, 1.0)
-		ci.draw_string(font, cr.position + Vector2(0, 11 * sc), "KEEP", HORIZONTAL_ALIGNMENT_CENTER, cr.size.x, int(8.5 * sc), INK)
-		bx += 42 * sc
-	if bool(u.get("ward", false)):
-		var wr := Rect2(bx, badge_y, 38 * sc, 15 * sc)
-		draw_round_rect(ci, wr, ENERGY, 4 * sc, Color.WHITE, 1.0)
-		ci.draw_string(font, wr.position + Vector2(0, 11 * sc), "WARD", HORIZONTAL_ALIGNMENT_CENTER, wr.size.x, int(8.5 * sc), Color.WHITE)
-		bx += 40 * sc
-	if bool(u.get("marked", false)):
-		ci.draw_arc(center, w * 0.36, 0, TAU, 18, MARK_COL, 2.6 * sc)
-		var mr := Rect2(bx, badge_y, 46 * sc, 15 * sc)
-		draw_round_rect(ci, mr, MARK_COL, 4 * sc, Color.WHITE, 1.0)
-		ci.draw_string(font, mr.position + Vector2(0, 11 * sc), "MARK+2", HORIZONTAL_ALIGNMENT_CENTER, mr.size.x, int(8.5 * sc), Color.WHITE)
-
-	# Hover outcome preview pill ("KILL!", "-2", "BREAK SHD", "+4 PWR")
-	if preview_tag != "":
-		var br := Rect2(center.x - 42.0, rect.position.y - 15.0, 84.0, 20.0)
-		draw_round_rect(ci, br, preview_col, 5 * sc, Color.WHITE, 1.8)
-		ci.draw_string(font, br.position + Vector2(0, 15.0), preview_tag,
-			HORIZONTAL_ALIGNMENT_CENTER, br.size.x, 13, Color.WHITE)
-
-## Warm parchment Card & Keyword Inspector panel with painted portrait + action footer.
-static func draw_inspector(ci: CanvasItem, rect: Rect2, card_id: int,
-		action_txt: String = "", action_col: Color = Color.TRANSPARENT) -> void:
-	var d := FrontCards.get_card(card_id)
-	if d.is_empty():
-		return
-	var fcol := FrontCards.faction_color(int(d.faction))
-	var fdark := FrontCards.faction_dark(int(d.faction))
-	var is_ace := bool(d.get("ace", false))
-	draw_round_rect(ci, rect, Color("#24140a"), 10, GOLD_BRIGHT if is_ace else fcol.lerp(GOLD, 0.35), 2.4)
-	var inner := rect.grow(-3.0)
-	var ptex := tex_parchment()
-	if ptex != null:
-		ci.draw_texture_rect(ptex, inner, false)
-	else:
-		draw_round_rect(ci, inner, PAPER, 8)
-	var font := UiTheme.bold_font()
-	var reg := ThemeDB.fallback_font
-
-	# Framed painted portrait thumbnail top-left (inside gilded parchment frame)
-	var thumb_r := Rect2(rect.position + Vector2(17.0, 13.0), Vector2(48.0, 48.0))
-	draw_round_rect(ci, thumb_r.grow(1.5), Color("#26170b"), 4, GOLD if is_ace else fdark, 1.5)
-	var ctex := tex_card(card_id)
-	if ctex != null:
-		ci.draw_texture_rect(ctex, thumb_r, false)
-
-	var hx := thumb_r.end.x + 9.0
-	var hw := rect.end.x - hx - 16.0
-	var row_lbl := "Front Row" if int(d.row) == FrontCards.Row.FRONT else ("Back Row" if int(d.row) == FrontCards.Row.BACK else "Any Row")
-	var kind_s := "Weather" if int(d.kind) == FrontCards.Kind.HEX else "Spell"
-	var stat_s := "Power %d · %s" % [int(d.power), row_lbl] if int(d.kind) == FrontCards.Kind.UNIT else "%s · %s" % [kind_s, row_lbl]
-	ci.draw_string(font, Vector2(hx, rect.position.y + 28.0), str(d.name), HORIZONTAL_ALIGNMENT_LEFT, hw, 14.5, INK)
-	ci.draw_string(font, Vector2(hx, rect.position.y + 44.0), stat_s, HORIZONTAL_ALIGNMENT_LEFT, hw, 11.2, fdark)
-	if is_ace:
-		ci.draw_string(font, Vector2(hx, rect.position.y + 58.0), "★ ACE CARD", HORIZONTAL_ALIGNMENT_LEFT, hw, 10.2, GOLD_DARK)
-
-	var x := rect.position.x + 18.0
-	var w := rect.size.x - 36.0
-	var footer_top := rect.end.y - (32.0 if action_txt != "" else 8.0)
-	var y2 := rect.position.y + 77.0
-	for line in _wrap_text(str(d.desc), 26):
-		if y2 < footer_top - 4.0:
-			ci.draw_string(reg, Vector2(x, y2), line, HORIZONTAL_ALIGNMENT_LEFT, w, 11.2, INK)
-			y2 += 14.0
-
-	var kws: Array = d.get("keywords", [])
-	y2 += 3.0
-	for kw in kws:
-		var ks := str(kw)
-		var help: String = str(FrontCards.KEYWORD_HELP.get(ks, ""))
-		if help != "" and y2 < footer_top - 14.0:
-			ci.draw_string(font, Vector2(x, y2), ks + ":", HORIZONTAL_ALIGNMENT_LEFT, w, 10.5, keyword_color(ks))
-			y2 += 13.0
-			for hl in _wrap_text(help, 30):
-				if y2 < footer_top - 4.0:
-					ci.draw_string(reg, Vector2(x, y2), hl, HORIZONTAL_ALIGNMENT_LEFT, w, 10.5, INK_SOFT)
-					y2 += 12.5
-
-	if action_txt != "":
-		var fr := Rect2(x, rect.end.y - 28.0, w, 22.0)
-		draw_round_rect(ci, fr, action_col if action_col.a > 0.0 else fcol, 5)
-		ci.draw_string(font, fr.position + Vector2(0, 15), action_txt, HORIZONTAL_ALIGNMENT_CENTER, fr.size.x, 11, Color.WHITE)
 
 # --- Bespoke Multi-Layered Storybook Card Illustrations ----------------------------------
 
@@ -876,21 +632,6 @@ static func _draw_illustration(ci: CanvasItem, r: Rect2, card_id: int, f: int,
 			ci.draw_line(c + Vector2(0, -rad * 0.45), c + Vector2(0, rad * 0.85), fdark, 2.2 * sc)
 
 # --- Reusable Illustration Primitives ----------------------------------------------------
-
-static func _draw_suit_pip(ci: CanvasItem, f: int, c: Vector2, r: float, col: Color) -> void:
-	match f:
-		0:  # Sun
-			ci.draw_circle(c, r * 0.55, col)
-			for i in range(8):
-				var a := float(i) * TAU / 8.0
-				ci.draw_line(c + Vector2(cos(a), sin(a)) * r * 0.65, c + Vector2(cos(a), sin(a)) * r * 1.1, col, 1.5)
-		1:  # Tide drop
-			ci.draw_circle(c + Vector2(0, r * 0.25), r * 0.58, col)
-			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -r), c + Vector2(r * 0.55, r * 0.1), c + Vector2(-r * 0.55, r * 0.1)]), col)
-		2:  # Leaf
-			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -r), c + Vector2(r * 0.7, 0), c + Vector2(0, r * 0.85), c + Vector2(-r * 0.7, 0)]), col)
-		_:  # Star
-			_draw_star(ci, c, r, col, GOLD_DARK)
 
 static func _draw_angled_sword(ci: CanvasItem, c: Vector2, r: float, ang: float, blade_col: Color, hilt_col: Color) -> void:
 	var up := Vector2(sin(ang), -cos(ang))

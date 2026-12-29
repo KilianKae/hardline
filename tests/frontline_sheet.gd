@@ -32,7 +32,7 @@ func _run() -> void:
 			break
 		_draw_now()
 		await process_frame
-	for shot: String in ["icons", "cards", "tokens"]:
+	for shot: String in ["icons", "badges", "cards", "tokens"]:
 		page.queue_redraw()
 		for _i in range(4):
 			await process_frame
@@ -49,36 +49,68 @@ func _run() -> void:
 func _draw_now() -> void:
 	RenderingServer.force_draw(false)
 
-## Every icon name FrontArt.icon knows, read from its source so none is forgotten.
-func _icon_names() -> Array[String]:
-	var out: Array[String] = []
-	var src: String = _art.source_code
-	var from := src.find("static func icon(")
-	var re := RegEx.create_from_string("\\n\\t\\t((?:\"[a-z0-9_]+\"(?:, )?)+):")
-	for m in re.search_all(src.substr(from, src.find("\nstatic func", from + 10) - from)):
-		for part in m.get_string(1).split(", "):
-			out.append(part.trim_prefix("\"").trim_suffix("\""))
-	return out
-
 func _draw(ci: Control) -> void:
 	ci.draw_rect(Rect2(Vector2.ZERO, ci.size), Color("#2a1c14"))
 	if _mode == 0:
-		var names := _icon_names()
-		for i in range(names.size()):
-			var at := Vector2(20 + (i % 8) * 156, 16 + floori(i / 8.0) * 100)
-			ci.draw_rect(Rect2(at + Vector2(98, 0), Vector2(48, 78)), Color("#f2e6cb"))
-			_art.icon(ci, names[i], at + Vector2(34, 38), 28.0, _art.PAPER)
-			_art.icon(ci, names[i], at + Vector2(82, 20), 10.0, _art.PAPER)
-			_art.icon(ci, names[i], at + Vector2(82, 54), 6.5, _art.PAPER)
-			_art.icon(ci, names[i], at + Vector2(122, 22), 12.0, _art.DMG_COL)
-			_art.icon(ci, names[i], at + Vector2(122, 56), 6.5, _art.ENERGY)
-			ci.draw_string(ThemeDB.fallback_font, at + Vector2(0, 92), names[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color.WHITE)
+		_draw_icons(ci)
+		return
+	if _mode == 1:
+		_draw_badges(ci)
 		return
 	var ids: Array = [0, 1, 4, 5, 8, 12, 14, 17, 22, 26, 27, 30, 36, 38, 40, 43, 45, 49, 51, 54]
-	var per := 7 if _mode == 1 else 10
+	var per := 7 if _mode == 2 else 10
 	for i in range(ids.size()):
-		var tex: Texture2D = (_faces.cards if _mode == 1 else _faces.tokens).get(ids[i])
+		var tex: Texture2D = (_faces.cards if _mode == 2 else _faces.tokens).get(ids[i])
 		if tex == null:
 			continue
-		var sz := Vector2(170, 235) if _mode == 1 else Vector2(118, 128)
+		var sz := Vector2(170, 235) if _mode == 2 else Vector2(118, 128)
 		ci.draw_texture_rect(tex, Rect2(Vector2(10 + (i % per) * (sz.x + 8), 6 + floori(float(i) / per) * (sz.y + 4)), sz), false)
+
+## Per icon: on dark (three sizes), on parchment as ink, on something bright and busy.
+func _draw_icons(ci: Control) -> void:
+	var names: Array = _art.ICONS
+	for i in range(names.size() + 4):
+		var at := Vector2(4 + (i % 7) * 182, 2 + floori(i / 7.0) * 102)
+		var one := func(p: Vector2, r: float, col: Color) -> void:
+			if i < names.size():
+				_art.icon(ci, names[i], at + p, r, col)
+			else:
+				_art.emblem(ci, i - names.size(), at + p, r, col)
+		ci.draw_rect(Rect2(at + Vector2(94, 0), Vector2(40, 86)), Color("#f2e6cb"))
+		_busy_ground(ci, Rect2(at + Vector2(135, 0), Vector2(40, 86)))
+		one.call(Vector2(34, 44), 28.0, _art.PAPER if i < names.size() else _cards.faction_light(i - names.size()))
+		one.call(Vector2(78, 16), 12.0, _art.GOLD_BRIGHT)
+		one.call(Vector2(78, 44), 8.0, _art.PAPER)
+		one.call(Vector2(78, 70), 6.5, _art.PAPER)
+		one.call(Vector2(114, 19), 14.0, _art.DMG_COL.darkened(0.25))
+		one.call(Vector2(114, 48), 8.0, _art.ENERGY.darkened(0.25))
+		one.call(Vector2(114, 72), 6.5, _art.BUFF_COL.darkened(0.25))
+		one.call(Vector2(155, 19), 14.0, _art.PAPER)
+		one.call(Vector2(155, 48), 8.0, Color("#8fd0ff"))
+		one.call(Vector2(155, 72), 6.5, _art.GOLD_BRIGHT)
+		ci.draw_string(ThemeDB.fallback_font, at + Vector2(0, 98), names[i] if i < names.size() else _cards.faction_name(i - names.size()), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color.WHITE)
+
+## Badges and crests on all three grounds, from big to the size of a mark on a unit.
+func _draw_badges(ci: Control) -> void:
+	ci.draw_rect(Rect2(0, 240, ci.size.x, 240), Color("#f2e6cb"))
+	_busy_ground(ci, Rect2(0, 480, ci.size.x, 240))
+	for g in range(3):
+		var y := 240.0 * g
+		var x := 20.0
+		for m: Array in [["blades", 60.0, _art.GOLD_DARK], ["bow", 40.0, _art.GOLD_DARK], ["shield", 26.0, _art.SHIELD_COL], ["spell", 18.0, _art.SPECIAL],
+				["any", 14.0, _art.GOLD_DARK], ["blades", 11.5, _art.GOLD_DARK], ["bow", 11.5, _art.GOLD_DARK], ["any", 11.5, _art.GOLD_DARK],
+				["weather", 11.5, _art.GOLD_DARK], ["spell", 11.5, _art.GOLD_DARK], ["lock", 9.5, _art.GOLD], ["paw", 9.5, _art.BUFF_COL], ["skull", 9.5, _art.DMG_COL]]:
+			var r: float = m[1]
+			_art.badge(ci, m[0], Vector2(x + r, y + 70), r, m[2])
+			x += r * 2.0 + 12.0
+		x = 20.0
+		for r: float in [40.0, 20.0, 13.0, 8.0]:
+			for f in range(4):
+				_art.emblem(ci, f, Vector2(x + r, y + 186), r, _cards.faction_dark(f) if g == 1 else _cards.faction_light(f))
+				x += r * 2.0 + 14.0
+
+func _busy_ground(ci: Control, r: Rect2) -> void:
+	ci.draw_rect(r, Color("#ff9a3c"))
+	for i in range(int(r.size.x / 8.0)):
+		var x := r.position.x + i * 8.0
+		ci.draw_line(Vector2(x, r.position.y), Vector2(minf(x + 10.0, r.end.x), r.end.y), Color("#fff2c0") if i % 2 == 0 else Color("#c8401c"), 3.0, true)
