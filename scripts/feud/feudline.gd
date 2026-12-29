@@ -47,6 +47,8 @@ func _ready() -> void:
 	sim = FeudSim.new()
 	var luck := FeudConfig.seed if FeudConfig.seed != 0 else randi() % 100000 + 1
 	sim.start(luck)
+	if FeudConfig.fog:
+		sim.hide()
 	_bots.append(FeudBot.new(1, FeudConfig.rival_skill(), luck))
 	if FeudConfig.watch or FeudConfig.skip > 0.0:
 		_bots.append(FeudBot.new(0, FeudConfig.rival_skill(), luck + 9))
@@ -57,6 +59,8 @@ func _ready() -> void:
 	view = FeudView.new()
 	add_child(view)
 	view.setup(sim)
+	if FeudConfig.fog and not FeudConfig.watch:
+		view.cover(me)
 	add_child(_cam)
 	_cam.fov = 38.0
 	_cam.far = 420.0
@@ -95,7 +99,7 @@ func _process(delta: float) -> void:
 			_react()
 	blend = _acc / FeudSim.DT if sim.winner < 0 else 1.0
 	for id: int in view.selected.keys():
-		if not sim.companies.has(id) and not sim.buildings.has(id):
+		if not sim.companies.has(id) and not sim.buildings.has(id) or sim.companies.has(id) and not view.shows(sim.companies[id]):
 			view.selected.erase(id)
 	for i in range(pings.size() - 1, -1, -1):
 		pings[i][1] += delta
@@ -116,6 +120,7 @@ func _process(delta: float) -> void:
 func _finish() -> void:
 	_ended = true
 	cancel_aim()
+	view.uncover()
 	view.selected.clear()
 	var won := sim.winner == me
 	var note := "The enemy Lord fell after %d:%02d." % [int(sim.time) / 60, int(sim.time) % 60] if won else "The war lasted %d:%02d." % [int(sim.time) / 60, int(sim.time) % 60]
@@ -158,6 +163,8 @@ func _hear(sound: String, at: Vector2, volume := 0.0, gap := 90) -> void:
 
 func _react() -> void:
 	for e: Array in sim.events:
+		if e[1] is Vector2 and not view.shows_spot(e[1]) and not (int(e[0]) == FeudSim.Ev.BELL or int(e[0]) == FeudSim.Ev.TRAINED):
+			continue
 		match int(e[0]):
 			FeudSim.Ev.CLASH:
 				_hear("front_hit_blade_%d" % (randi() % 3 + 1) if e[3] else "keep_brick", e[1], -13.0, 110)
@@ -329,7 +336,7 @@ func _under(screen: Vector2) -> int:
 	var best := 0
 	var near := INF
 	for c: FeudSim.Company in sim.companies.values():
-		if c.inside != 0:
+		if c.inside != 0 or not view.shows(c):
 			continue
 		var p := view.company_pos(c.id, blend)
 		var mid := to_screen(p, 1.2)
@@ -343,6 +350,8 @@ func _under(screen: Vector2) -> int:
 		return best
 	var g := to_ground(screen)
 	for b: FeudSim.Building in sim.buildings.values():
+		if not view.shows_house(b):
+			continue
 		if b.gap(g) <= 0.6 or b.gap(to_ground(screen + Vector2(0, 22))) <= 0.0:
 			return b.id
 	return 0
@@ -559,7 +568,7 @@ func _act(screen: Vector2) -> void:
 
 func _spoils_at(p: Vector2) -> bool:
 	for s: Dictionary in sim.spoils:
-		if (s.pos as Vector2).distance_to(p) < 3.5:
+		if (s.pos as Vector2).distance_to(p) < 3.5 and (view.eyes < 0 or sim.been(view.eyes, s.pos)):
 			return true
 	return false
 

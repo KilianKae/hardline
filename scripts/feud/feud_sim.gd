@@ -117,6 +117,10 @@ var time := 0.0
 var ticks := 0
 var winner := -1
 var rng := RandomNumberGenerator.new()
+var fog := false      # each side sees only what its own men and houses see
+var seen: Array[PackedByteArray] = [PackedByteArray(), PackedByteArray()]   # per side and block: 0 never, 1 once, 2 now
+var met := [{}, {}]   # the enemy buildings each side has seen: they stay on its map
+var bare := [false, false]   # a Lord without a Keep: his banner is seen from everywhere
 var _next := 1
 var _cells := {}      # square of CELL metres -> the companies in it, for finding neighbours
 const CELL := 10.0
@@ -133,6 +137,69 @@ func start(seed_value := 1) -> void:
 		keep.hp = keep.hp_max
 		var out := Vector2(1, 0) if s == 0 else Vector2(-1, 0)
 		add_company(s, D.Unit.LORD, FeudMap.center(c) + out * 9.0)
+
+## Turns the fog of war on, right after start().
+func hide() -> void:
+	fog = true
+	for s in 2:
+		seen[s].resize(FeudMap.BW * FeudMap.BH)
+		met[s][side_buildings(1 - s, D.Build.KEEP)[0].id] = true   # everybody knows where the Keeps are
+		_watch(s)
+
+func _watch(side: int) -> void:
+	var grid := seen[side]
+	for i in grid.size():
+		if grid[i] == 2:
+			grid[i] = 1
+	var done := {}   # men who stand together see the same
+	for c: Company in companies.values():
+		if c.side == side:
+			_reveal(grid, done, c.pos, float(c.data().get("sight", D.SIGHT)))
+	bare[side] = true
+	for b: Building in buildings.values():
+		if b.side == side:
+			_reveal(grid, done, b.pos, float(b.data().get("sight", D.SIGHT_HOUSE)) if b.done() else D.SIGHT_SITE)
+			if b.type == D.Build.KEEP:
+				bare[side] = false
+	seen[side] = grid
+	for b: Building in buildings.values():
+		if b.side != side and not met[side].has(b.id):
+			var half := Vector2(b.size) * FeudMap.TILE * 0.5 - Vector2.ONE * 0.1
+			for k: Vector2 in [Vector2.ZERO, Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+				if sees(side, b.pos + half * k):
+					met[side][b.id] = true
+					break
+
+func _reveal(grid: PackedByteArray, done: Dictionary, at: Vector2, r: float) -> void:
+	var mid := Vector2i(at / 4.0)
+	var key := Vector3i(mid.x, mid.y, int(r))
+	if done.has(key):
+		return
+	done[key] = true
+	var far := r / 4.0
+	for y in range(maxi(0, mid.y - int(far)), mini(FeudMap.BH, mid.y + int(far) + 1)):
+		var wide := int(sqrt(far * far - (y - mid.y) * (y - mid.y)))
+		for i in range(y * FeudMap.BW + maxi(0, mid.x - wide), y * FeudMap.BW + mini(FeudMap.BW, mid.x + wide + 1)):
+			grid[i] = 2
+
+func sees(side: int, p: Vector2) -> bool:
+	if not fog:
+		return true
+	var b := Vector2i(p / 4.0).clamp(Vector2i.ZERO, Vector2i(FeudMap.BW - 1, FeudMap.BH - 1))
+	return seen[side][b.y * FeudMap.BW + b.x] == 2
+
+## Has this side ever seen the ground there?
+func been(side: int, p: Vector2) -> bool:
+	if not fog:
+		return true
+	var b := Vector2i(p / 4.0).clamp(Vector2i.ZERO, Vector2i(FeudMap.BW - 1, FeudMap.BH - 1))
+	return seen[side][b.y * FeudMap.BW + b.x] > 0
+
+func spots(side: int, c: Company) -> bool:
+	return not fog or c.side == side or sees(side, c.pos) or c.type == D.Unit.LORD and bare[c.side]
+
+func knows(side: int, b: Building) -> bool:
+	return not fog or b.side == side or met[side].has(b.id)
 
 func side_companies(side: int) -> Array:
 	return companies.values().filter(func(c: Company) -> bool: return c.side == side)
@@ -566,6 +633,8 @@ func step() -> void:
 	time += DT
 	var jobs := [[], []]   # per side: [kind, object, labour]
 	_sort_cells()
+	if fog and ticks % 3 == 0:
+		_watch(ticks / 3 % 2)
 	for c: Company in companies.values():
 		_think(c, jobs[c.side])
 	_separate()
@@ -608,7 +677,7 @@ func _think(c: Company, jobs: Array) -> void:
 				return
 			if scan:
 				_look(c, c.post, 13.0)
-			if not _engage(c, c.post, 20.0) and c.pos.distance_to(c.post) > (1.5 if c.vel != Vector2.ZERO else 3.0):
+			if not _engage(c, c.post, maxf(20.0, c.reach)) and c.pos.distance_to(c.post) > (1.5 if c.vel != Vector2.ZERO else 3.0):
 				if c.aside > 0.0:
 					c.aside -= DT
 				elif _go(c, c.post, 0.0):
@@ -620,10 +689,16 @@ func _think(c: Company, jobs: Array) -> void:
 		Do.FIGHT:
 			if scan:
 				_look(c, c.pos, 14.0)
-			if not _engage(c, c.pos, 26.0) and _go(c, order.pos, float(order.pace)):
+			if not _engage(c, c.pos, maxf(26.0, c.reach)) and _go(c, order.pos, float(order.pace)):
 				_next_order(c)
 		Do.ATTACK:
 			c.foe = int(order.target)
+			if fog and companies.has(c.foe) and not spots(c.side, companies[c.foe]):   # out of sight: on to where he went
+				order.do = Do.FIGHT
+				order.pos = (companies[c.foe] as Company).pos
+				order.pace = 0.0
+				c.foe = 0
+				return
 			if companies.has(c.foe) and companies[c.foe].inside != 0:   # he hides: at the walls, then
 				c.foe = companies[c.foe].inside
 			if not _engage(c, c.pos, INF):
@@ -1020,7 +1095,7 @@ func _look(c: Company, from: Vector2, sight: float) -> void:
 		var wall := 0
 		var close := INF
 		for b: Building in buildings.values():
-			if b.side != c.side:
+			if b.side != c.side and knows(c.side, b):
 				var d := b.gap(c.pos)
 				if d < close and d < c.reach + 2.0:
 					close = d
@@ -1031,7 +1106,7 @@ func _look(c: Company, from: Vector2, sight: float) -> void:
 	var best := 0
 	var score := INF
 	for o: Company in near(from, reach + 2.0):
-		if o.side == c.side or hold > 0.0 and o.pos.distance_to(c.pos) < hold:
+		if o.side == c.side or hold > 0.0 and o.pos.distance_to(c.pos) < hold or fog and not spots(c.side, o):
 			continue
 		var s := o.pos.distance_to(c.pos) - D.versus(c.type, o.type) * 5.0
 		if o.id == c.foe:
@@ -1043,7 +1118,7 @@ func _look(c: Company, from: Vector2, sight: float) -> void:
 		c.burn = _field_near(c, from, 14.0)
 	if best == 0 and c.burn.x < 0:
 		for b: Building in buildings.values():
-			if b.side != c.side and b.gap(from) < reach:
+			if b.side != c.side and b.gap(from) < reach and knows(c.side, b):
 				var s := b.gap(c.pos) + (0.0 if b.data().dps == 0.0 else -4.0)
 				if s < score:
 					score = s

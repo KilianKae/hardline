@@ -2612,11 +2612,14 @@ It answers one question first: is it fun to win a fight and push back with the s
   one leaves over a thousand iron.
 - **The Keep shelters the Lord** (right click it): nobody touches him until it falls, so ending a
   war takes a siege.
+- **Fog of war**: you see what your men and houses see. Riders and watchtowers look furthest, houses
+  once seen stay on the map, and siege engines only throw at what somebody can see. A Lord without a
+  Keep is seen from everywhere. The bots play by the same rule. Off in the custom game if you like.
 - **The bot** plays by the same orders. Easy leaves you alone for seven minutes and keeps a small
   army, Normal raids and answers what you train, Hard also gets 25% more from its land. QUICK GAME
   uses the shared ladder (`SkillLadder`).
 
-Not there yet: fog of war, more players,
+Not there yet: more players,
 gamepad controls and sounds of its own (it borrows Frontline's and Keepline's).
 
 | Control | Does |

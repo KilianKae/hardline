@@ -34,6 +34,7 @@ func _initialize() -> void:
 	fire()
 	blow()
 	castle()
+	fog()
 	shelter()
 	great()
 	smith()
@@ -218,6 +219,38 @@ func castle() -> void:
 	sim.order_attack([t.id], tower.id)
 	run(sim, 70.0)
 	ok(not sim.buildings.has(tower.id) and t.hp == t.hp_max, "a trebuchet brings down a tower from out of its reach")
+
+func fog() -> void:
+	var sim := fresh()
+	sim.hide()
+	var far := sim.add_company(1, D.Unit.SPEARS, Vector2(112, 40))
+	run(sim, 1.0)
+	ok(not sim.spots(0, far) and sim.spots(1, far), "a far company is hidden from the enemy only")
+	ok(sim.knows(0, sim.side_buildings(1, D.Build.KEEP)[0]), "both know where the Keeps stand")
+	var farm := stand(sim, 1, D.Build.FARM, Vector2(112, 24))
+	run(sim, 1.0)
+	ok(not sim.knows(0, farm), "a house nobody saw is not on the map")
+	var scout := sim.add_company(0, D.Unit.RIDERS, Vector2(80, 40))
+	run(sim, 1.0)
+	ok(sim.spots(0, far) and sim.knows(0, farm), "a rider finds both")
+	sim.order_attack([scout.id], far.id)
+	sim.order_move([far.id], Vector2(200, 40))
+	sim.companies.erase(scout.id)
+	run(sim, 2.0)
+	ok(not sim.spots(0, far) and sim.knows(0, farm), "without him the men vanish and the house stays")
+	farm = stand(sim, 1, D.Build.CASTLE, Vector2(120, 24))   # stands a few stones
+	sim.met[0][farm.id] = true
+	var t := sim.add_company(0, D.Unit.TREBUCHET, farm.pos + Vector2(-46, 0))
+	run(sim, 3.0)
+	ok(t.foe == farm.id, "a trebuchet throws at what is known")
+	var wolf := sim.add_company(0, D.Unit.WARWOLF, farm.pos + Vector2(-88, 20))
+	sim.order_move([wolf.id], farm.pos, true)
+	var stood := wolf.pos
+	run(sim, 4.0)
+	ok(wolf.foe == farm.id and wolf.pos.distance_to(stood) < 8.0, "the Warwolf uses its whole range")
+	sim.buildings.erase(sim.side_buildings(1, D.Build.KEEP)[0].id)
+	run(sim, 1.0)
+	ok(sim.spots(0, sim.lord(1)), "a Lord without a Keep is seen from everywhere")
 
 func shelter() -> void:
 	var sim := fresh()

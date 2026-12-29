@@ -31,6 +31,8 @@ var _rng := RandomNumberGenerator.new()
 var _raiders: Array = []
 var _strike: Array = []   # the companies out attacking; the rest gather at the rally point
 var _raid_next := 200.0
+var _met := {}            # id of an enemy company -> when it was last seen
+var _prey_at := Vector2.INF   # where their Lord was last seen
 var _siege := false       # the last march: at their Lord, or at the Keep he hides in
 var _camp := Vector2.INF  # where the army gathers before it
 var _heaps := {}      # square -> [iron, where the biggest pile lies, its iron]
@@ -48,12 +50,27 @@ func think(sim: FeudSim) -> void:
 		return
 	_next = sim.time + float(SKILLS[skill][0]) * _rng.randf_range(0.85, 1.15)
 	var own := sim.side_companies(side)
-	var foes := sim.side_companies(1 - side)
+	var foes := sim.side_companies(1 - side).filter(func(c: FeudSim.Company) -> bool: return sim.spots(side, c))
+	for c: FeudSim.Company in foes:
+		_met[c.id] = sim.time
+		if c.type == D.Unit.LORD:
+			_prey_at = c.pos
+	var known := _known(sim)
 	sim.sides[side].bonus = HARD_BONUS if skill == 2 else 1.0
 	_lord(sim, foes)
 	_works(sim, own, foes)
-	_train(sim, own, foes)
-	_army(sim, own, foes)
+	_train(sim, own, known)
+	_army(sim, own, foes, known)
+
+## The enemy companies it knows of: seen in the last two minutes and not seen to fall.
+func _known(sim: FeudSim) -> Array:
+	for id: int in _met.keys():
+		if not sim.companies.has(id) or sim.time - float(_met[id]) > 120.0:
+			_met.erase(id)
+	return sim.side_companies(1 - side).filter(func(c: FeudSim.Company) -> bool: return _met.has(c.id))
+
+func _houses(sim: FeudSim, type := -1) -> Array:
+	return sim.side_buildings(1 - side, type).filter(func(b: FeudSim.Building) -> bool: return sim.knows(side, b))
 
 static func worth(c: FeudSim.Company) -> float:
 	var d := c.data()
@@ -409,7 +426,7 @@ func _special(sim: FeudSim, have: Dictionary, against: Dictionary, queue: Array)
 		want[D.Unit.ARMS] += 0.12 * n.call(D.Unit.ARCHERS) + 0.1 * n.call(D.Unit.SPEARS)
 		want[D.Unit.CROSSBOWS] += 0.5 * n.call(D.Unit.ARMS) + 0.3 * n.call(D.Unit.KNIGHTS)
 		want[D.Unit.KNIGHTS] += 0.12 * n.call(D.Unit.ARCHERS) + 0.4 * n.call(D.Unit.CROSSBOWS) + 0.5 * n.call(D.Unit.TREBUCHET) - 0.08 * n.call(D.Unit.SPEARS)
-		if sim.side_buildings(1 - side, D.Build.TOWER).size() + sim.side_buildings(1 - side, D.Build.CASTLE).size() > 1:
+		if _houses(sim, D.Build.TOWER).size() + _houses(sim, D.Build.CASTLE).size() > 1:
 			want[D.Unit.TREBUCHET] += 0.4
 		want[D.Unit.TREBUCHET] += 2.5 * n.call(D.Unit.BASTION)
 		want[D.Unit.KNIGHTS] += 1.5 * n.call(D.Unit.WARWOLF)
@@ -435,7 +452,7 @@ func _rally(sim: FeudSim) -> Vector2:
 			if iron > most and at.distance_to(_home()) < at.distance_to(FeudMap.SIZE - _home()) + 10.0:
 				most = iron
 				best = at
-		var strong := _sum(sim.side_companies(side)) > _sum(sim.side_companies(1 - side)) * 0.7
+		var strong := _sum(sim.side_companies(side)) > _sum(_known(sim)) * 0.7
 		_post = best if strong else Vector2.INF
 	if _post != Vector2.INF:
 		return _post
@@ -443,7 +460,7 @@ func _rally(sim: FeudSim) -> Vector2:
 
 # --- Fighting ----------------------------------------------------------------------------
 
-func _army(sim: FeudSim, own: Array, foes: Array) -> void:
+func _army(sim: FeudSim, own: Array, foes: Array, known: Array) -> void:
 	_raiders = _raiders.filter(func(id: int) -> bool: return sim.companies.has(id))
 	var army: Array = own.filter(func(c: FeudSim.Company) -> bool: return D.is_soldier(c.type) and not _raiders.has(c.id))
 	var enemy: Array = foes.filter(func(c: FeudSim.Company) -> bool: return D.is_soldier(c.type))
@@ -455,12 +472,12 @@ func _army(sim: FeudSim, own: Array, foes: Array) -> void:
 	var band: Array = army.filter(func(c: FeudSim.Company) -> bool: return _strike.has(c.id))
 	var reserve: Array = army.filter(func(c: FeudSim.Company) -> bool: return not _strike.has(c.id))
 	var mine := _sum(army)
-	var theirs := _sum(enemy)
+	var theirs := _sum(known.filter(func(c: FeudSim.Company) -> bool: return D.is_soldier(c.type)))
 	var rally := _rally(sim)
 	# The war is won: everybody at their Lord, no more regrouping.
 	var prey := sim.lord(1 - side)
 	if prey != null and skill > 0 and sim.time > 480.0:
-		var walls := _walls(sim, prey.pos)
+		var walls := _walls(sim, _hunted(sim, prey))
 		var was := _siege
 		_siege = mine > theirs * 1.4 + 300.0 + walls * 0.5 if _siege else mine > theirs * 2.2 + 600.0 + walls
 		if _siege:
@@ -538,8 +555,8 @@ func _finish(sim: FeudSim, army: Array, prey: FeudSim.Company, mine: float) -> v
 	_strike = _ids(army)
 	var keeps := sim.side_buildings(1 - side, D.Build.KEEP)
 	var prize := prey.id
-	target = prey.pos
-	if not keeps.is_empty() and (prey.inside != 0 or prey.pos.distance_to(keeps[0].pos) < 30.0):
+	target = _hunted(sim, prey)
+	if not keeps.is_empty() and (prey.inside != 0 or not sim.spots(side, prey) or prey.pos.distance_to(keeps[0].pos) < 30.0):
 		prize = keeps[0].id
 		target = keeps[0].pos
 	if _camp != Vector2.INF:
@@ -555,6 +572,12 @@ func _finish(sim: FeudSim, army: Array, prey: FeudSim.Company, mine: float) -> v
 			if c.orders.is_empty() or int(c.orders[0].do) != Do.ATTACK or int(c.orders[0].target) != prize:
 				sim.order_attack([c.id], prize)
 	_send(sim, far, target)
+
+## Where it believes their Lord is.
+func _hunted(sim: FeudSim, prey: FeudSim.Company) -> Vector2:
+	if sim.spots(side, prey):
+		return prey.pos
+	return _prey_at if _prey_at != Vector2.INF and not sim.sees(side, _prey_at) else FeudMap.center(FeudMap.base(1 - side))
 
 func _sum(list: Array) -> float:
 	return list.reduce(func(t: float, c: FeudSim.Company) -> float: return t + worth(c), 0.0)
@@ -575,7 +598,7 @@ func _ids(list: Array) -> Array:
 
 func _walls(sim: FeudSim, at: Vector2) -> float:
 	var sum := 0.0
-	for b: FeudSim.Building in sim.side_buildings(1 - side):
+	for b: FeudSim.Building in _houses(sim):
 		if float(b.data().dps) > 0.0 and b.done() and b.gap(at) < 28.0:
 			sum += 130.0 if b.type == D.Build.TOWER else 330.0
 	return sum
@@ -585,11 +608,11 @@ func _target(sim: FeudSim, mid: Vector2, mine: float, theirs: float) -> Vector2:
 	var lord := sim.lord(1 - side)
 	var bold := clampf((sim.time - 480.0) / 600.0, 0.0, 1.0)   # late in a war half a chance will do
 	if lord != null and mine > theirs * lerpf(2.0, 1.3, bold) + lerpf(300.0, 150.0, bold):
-		return lord.pos
-	var best := lord.pos if lord != null else FeudMap.SIZE * 0.5
+		return _hunted(sim, lord)
+	var best := _hunted(sim, lord) if lord != null else FeudMap.SIZE * 0.5
 	var score := INF
 	var foe_home := FeudMap.center(FeudMap.base(1 - side))
-	for b: FeudSim.Building in sim.side_buildings(1 - side):
+	for b: FeudSim.Building in _houses(sim):
 		var s := b.pos.distance_to(mid) - b.pos.distance_to(foe_home) * 0.35
 		if b.type == D.Build.KEEP:
 			s += 60.0
@@ -640,14 +663,14 @@ func _raid(sim: FeudSim, army: Array, enemy: Array) -> void:
 	var best := Vector2.INF
 	var score := INF
 	for f: Vector2i in sim.fields:
-		if (sim.buildings[sim.fields[f]] as FeudSim.Building).side == side:
+		var farm: FeudSim.Building = sim.buildings[sim.fields[f]]
+		if farm.side == side or not sim.knows(side, farm):
 			continue
 		var p := FeudMap.block_center(f)
 		var s := p.distance_to(lead.pos) + _near(enemy, p, 24.0) * 0.4 + _walls(sim, p) * 0.5
 		if s < score:
 			score = s
 			best = p
-	if best == Vector2.INF:
-		_raiders = []
-		return
+	if best == Vector2.INF:   # nothing known yet: ride and look
+		best = (FeudMap.center(FeudMap.base(1 - side)) + Vector2.from_angle(_rng.randf() * TAU) * 38.0).clamp(Vector2(8, 8), FeudMap.SIZE - Vector2(8, 8))
 	sim.order_move(_raiders, best, true)

@@ -14,10 +14,10 @@ enum Build { KEEP, MINE, FARM, YARD, TOWER, CASTLE, DEEP, SMITHY, MANOR, WORKS }
 ## men: soldiers in a full company. dps is the whole company's, at full strength.
 ## range 0 is melee. raze: damage factor against buildings.
 const UNITS := {
-	Unit.LORD: {"name": "Your Lord", "short": "LORD", "iron": 500, "food": 0, "work": 1, "men": 1, "hp": 2200.0,
+	Unit.LORD: {"sight": 36.0, "name": "Your Lord", "short": "LORD", "iron": 500, "food": 0, "work": 1, "men": 1, "hp": 2200.0,
 		"dps": 60.0, "range": 0.0, "speed": 5.2, "radius": 1.4, "labour": 10.0, "raze": 0.6, "horse": false,
 		"tip": "Builds twice as fast as masons and fights well. If he falls, you lose."},
-	Unit.MASONS: {"name": "Masons", "short": "MASONS", "iron": 60, "food": 250, "work": 130, "men": 4, "hp": 160.0,
+	Unit.MASONS: {"sight": 22.0, "name": "Masons", "short": "MASONS", "iron": 60, "food": 250, "work": 130, "men": 4, "hp": 160.0,
 		"dps": 4.0, "range": 0.0, "speed": 4.8, "radius": 1.7, "labour": 5.0, "raze": 0.2, "horse": false,
 		"tip": "Build, repair, and carry spoils home."},
 	Unit.SPEARS: {"name": "Spearmen", "short": "SPEARS", "iron": 50, "food": 220, "work": 120, "men": 10, "hp": 420.0,
@@ -26,7 +26,7 @@ const UNITS := {
 	Unit.ARCHERS: {"name": "Archers", "short": "ARCHERS", "iron": 60, "food": 200, "work": 120, "men": 8, "hp": 200.0,
 		"dps": 21.0, "range": 20.0, "speed": 4.5, "radius": 2.3, "labour": 0.0, "raze": 0.2, "horse": false,
 		"tip": "Shoot far. Beat spearmen, die to riders. Weak against woods and walls."},
-	Unit.RIDERS: {"name": "Riders", "short": "RIDERS", "iron": 80, "food": 250, "work": 150, "men": 6, "hp": 430.0,
+	Unit.RIDERS: {"sight": 44.0, "name": "Riders", "short": "RIDERS", "iron": 80, "food": 250, "work": 150, "men": 6, "hp": 430.0,
 		"dps": 27.0, "range": 0.0, "speed": 8.6, "radius": 2.6, "labour": 0.0, "raze": 0.35, "horse": true,
 		"charge": 70.0, "tip": "Fast. Charge archers, burn fields. Never charge spears."},
 	Unit.ARMS: {"name": "Men-at-arms", "short": "ARMS", "iron": 200, "food": 650, "work": 300, "men": 8, "hp": 1350.0,
@@ -35,19 +35,19 @@ const UNITS := {
 	Unit.CROSSBOWS: {"name": "Crossbowmen", "short": "BOLTS", "iron": 210, "food": 650, "work": 300, "men": 8, "hp": 480.0,
 		"dps": 58.0, "range": 23.0, "speed": 4.0, "radius": 2.3, "labour": 0.0, "raze": 0.25, "horse": false, "volley": 3.0,
 		"tip": "Pierce mail. Helpless when riders or knights reach them."},
-	Unit.KNIGHTS: {"name": "Knights", "short": "KNIGHTS", "iron": 340, "food": 1050, "work": 460, "men": 6, "hp": 1650.0,
+	Unit.KNIGHTS: {"sight": 36.0, "name": "Knights", "short": "KNIGHTS", "iron": 340, "food": 1050, "work": 460, "men": 6, "hp": 1650.0,
 		"dps": 82.0, "range": 0.0, "speed": 8.0, "radius": 2.7, "labour": 0.0, "raze": 0.4, "horse": true,
 		"charge": 280.0, "tip": "The charge breaks any line but spears. Give them room to run, and keep them out of woods."},
-	Unit.TREBUCHET: {"name": "Trebuchet", "short": "TREBUCHET", "iron": 380, "food": 1000, "work": 480, "men": 1, "hp": 650.0,
+	Unit.TREBUCHET: {"sight": 24.0, "name": "Trebuchet", "short": "TREBUCHET", "iron": 380, "food": 1000, "work": 480, "men": 1, "hp": 650.0,
 		"dps": 34.0, "range": 46.0, "speed": 2.7, "radius": 2.5, "labour": 0.0, "raze": 3.2, "horse": false, "volley": 7.0, "splash": 4.5, "hold": 12.0,
 		"tip": "Outranges every wall and tower. Slow, and lost without guards."},
-	Unit.BASTION: {"name": "Walking Keep", "short": "WALKING KEEP", "iron": 2400, "food": 6500, "work": 2800, "men": 1, "hp": 10500.0,
+	Unit.BASTION: {"sight": 42.0, "name": "Walking Keep", "short": "WALKING KEEP", "iron": 2400, "food": 6500, "work": 2800, "men": 1, "hp": 10500.0,
 		"dps": 215.0, "range": 15.0, "speed": 2.1, "radius": 4.6, "labour": 0.0, "raze": 1.0, "horse": false, "wheels": true, "volley": 1.6, "guns": 5, "great": true, "tall": 11.0,
 		"tip": "A fortress on wheels that shoots all round as it rolls. Trebuchets break it, and so do many men at its foot."},
 	Unit.ELEPHANTS: {"name": "War Elephants", "short": "ELEPHANTS", "iron": 1600, "food": 5500, "work": 2200, "men": 3, "hp": 7000.0,
 		"dps": 240.0, "range": 0.0, "speed": 5.4, "radius": 4.2, "labour": 0.0, "raze": 1.6, "horse": true, "charge": 600.0, "trample": 5.0, "great": true, "tall": 6.0,
 		"tip": "Trample whole companies. Spears hurt them most, and near death they run wild among friend and foe."},
-	Unit.WARWOLF: {"name": "The Warwolf", "short": "WARWOLF", "iron": 2000, "food": 5500, "work": 2500, "men": 1, "hp": 1700.0,
+	Unit.WARWOLF: {"sight": 24.0, "name": "The Warwolf", "short": "WARWOLF", "iron": 2000, "food": 5500, "work": 2500, "men": 1, "hp": 1700.0,
 		"dps": 68.0, "range": 105.0, "speed": 1.7, "radius": 4.0, "labour": 0.0, "raze": 2.6, "horse": false, "wheels": true, "volley": 13.0, "splash": 8.0, "hold": 22.0, "great": true, "tall": 9.0, "scale": 1.9,
 		"tip": "Throws houses half across the valley. Riders reach it: guard it well."},
 }
@@ -67,7 +67,7 @@ const VERSUS := {
 
 ## size: tiles. labour: what a yard works at by itself.
 const BUILDS := {
-	Build.KEEP: {"name": "Keep", "iron": 0, "food": 0, "work": 1, "hp": 6500.0, "size": Vector2i(5, 5), "dps": 80.0, "range": 26.0,
+	Build.KEEP: {"sight": 46.0, "name": "Keep", "iron": 0, "food": 0, "work": 1, "hp": 6500.0, "size": Vector2i(5, 5), "dps": 80.0, "range": 26.0,
 		"tip": "Your seat. The Lord can shelter in it (right click): nobody touches him while it stands."},
 	Build.MINE: {"name": "Mine", "iron": 60, "food": 150, "work": 150, "hp": 420.0, "size": Vector2i(2, 2), "dps": 0.0, "range": 0.0,
 		"tip": "On an ore vein. +1.5 iron a second, at once."},
@@ -75,9 +75,9 @@ const BUILDS := {
 		"tip": "Ploughs a new field every 20 s, up to 8, best soil first. Give it room."},
 	Build.YARD: {"name": "Muster Yard", "iron": 250, "food": 300, "work": 350, "hp": 1600.0, "size": Vector2i(4, 4), "dps": 0.0, "range": 0.0,
 		"labour": 10.0, "tip": "Trains companies. Masons can help it work faster."},
-	Build.TOWER: {"name": "Watchtower", "iron": 120, "food": 200, "work": 240, "hp": 1100.0, "size": Vector2i(2, 2), "dps": 40.0, "range": 24.0,
+	Build.TOWER: {"sight": 56.0, "name": "Watchtower", "iron": 120, "food": 200, "work": 240, "hp": 1100.0, "size": Vector2i(2, 2), "dps": 40.0, "range": 24.0,
 		"tip": "Archers on a platform. Guards a mine or a farm."},
-	Build.CASTLE: {"name": "Castle", "iron": 900, "food": 2800, "work": 1300, "hp": 4200.0, "size": Vector2i(6, 6), "dps": 60.0, "range": 26.0,
+	Build.CASTLE: {"sight": 46.0, "name": "Castle", "iron": 900, "food": 2800, "work": 1300, "hp": 4200.0, "size": Vector2i(6, 6), "dps": 60.0, "range": 26.0,
 		"labour": 14.0, "tip": "Tier 2: men-at-arms, crossbowmen, knights, trebuchets, and deep mines. Let several builders raise it."},
 	Build.DEEP: {"name": "Deep mine", "iron": 300, "food": 1200, "work": 500, "hp": 900.0, "size": Vector2i(2, 2), "dps": 0.0, "range": 0.0, "needs": Build.CASTLE,
 		"on": Build.MINE, "tip": "Digs one of your mines deeper: +5 iron a second in place of 1.5."},
@@ -137,6 +137,9 @@ const SPOILS_BUILDING := 0.5
 const COLLECT_PER_LABOUR := 1.0     # iron a second for each labour
 const VOLLEY := 2.0                 # seconds between volleys
 const ARROW_SPEED := 30.0
+const SIGHT := 30.0               # metres a company sees; a building sees SIGHT_HOUSE
+const SIGHT_HOUSE := 24.0
+const SIGHT_SITE := 10.0          # while it is being built
 const WILD := 0.22                 # elephants run wild below this share of their health
 const CHARGE_RUN := 9.0             # metres at a run before a charge counts
 

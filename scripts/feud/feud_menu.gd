@@ -260,6 +260,11 @@ func _build_custom() -> Control:
 		note.text = RIVALS[i])
 	v.add_child(pick)
 	v.add_child(note)
+	var fog := CheckBox.new()
+	fog.text = "Fog of war: you see only what your men see"
+	fog.button_pressed = FeudConfig.fog
+	fog.toggled.connect(func(on: bool) -> void: FeudConfig.fog = on)
+	v.add_child(fog)
 	var help := CheckBox.new()
 	help.text = "Show the first steps"
 	help.button_pressed = FeudConfig.guide
@@ -278,6 +283,7 @@ func _build_howto() -> Control:
 			["Spoils", "The fallen leave 60% of their iron on the field, wrecks half. Whoever holds the ground sends masons to collect it. Win a fight near your own land and you can push back with their iron."],
 			["Who beats whom", "Spearmen beat riders. Riders beat archers and masons, and burn fields. Archers wear down spearmen, but need someone in front of them."],
 			["The Castle", "Tier 2. Men-at-arms shrug off arrows, crossbows pierce mail, knights break a line at a gallop unless it is spears, trebuchets outrange every wall. It also lets you dig mines deeper (three times the iron) and turn farms into manors. A smithy improves blades, arrows and mail for everybody."],
+			["Fog of war", "You see only what your men and houses see. Riders and watchtowers look furthest. Siege engines need somebody to see the target for them."],
 			["Great Works", "Tier 3. A Walking Keep, War Elephants or the Warwolf, raised in a Great Yard. A bell warns both sides. Each has a cheap answer: men-at-arms and trebuchets, spears, riders. Your Lord is safe in his Keep (right click it) until it falls."]]:
 		v.add_child(UiTheme.bold(part[0], 17, GOLD))
 		v.add_child(_text(part[1]))

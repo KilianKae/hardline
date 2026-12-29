@@ -52,6 +52,8 @@ static func clock(t: float) -> String:
 static func play(seed_value: int, skills: Array, log_on := false, brief := false) -> FeudSim:
 	var sim := FeudSim.new()
 	sim.start(seed_value)
+	if not "--nofog" in OS.get_cmdline_user_args():
+		sim.hide()
 	var bots := [FeudBot.new(0, skills[0], seed_value), FeudBot.new(1, skills[1], seed_value + 77)]
 	var t0 := Time.get_ticks_msec()
 	var firsts := {}

@@ -18,6 +18,8 @@ const KEYS := ["Q", "E", "R", "T", "G", "B", "H", "N", "J"]
 var game: Node
 var marks := Control.new()
 var minimap := Control.new()
+var _fog_sheet := TextureRect.new()   # darkens the small map where nobody of yours looks
+var _fog_mat: ShaderMaterial
 var paused := false
 var _root := Control.new()
 var _iron: Label
@@ -178,6 +180,11 @@ func _build_map() -> void:
 	minimap.draw.connect(_draw_map)
 	minimap.gui_input.connect(_map_input)
 	p.add_child(minimap)
+	_fog_sheet.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_fog_sheet.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_fog_sheet.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_fog_sheet.visible = false
+	minimap.add_child(_fog_sheet)
 
 func _build_card() -> void:
 	_card = _panel(10)
@@ -532,13 +539,15 @@ func _draw_marks() -> void:
 	var big: float = game.zoom_out()   # 0 near, 1 far: far away the signs matter more than the men
 	for b: FeudSim.Building in sim.buildings.values():
 		var at: Vector2 = game.to_screen(b.pos, 5.0)
-		if not screen.has_point(at):
+		if not screen.has_point(at) or b.side != game.me and not view.shows_spot(b.pos):
 			continue
 		if not b.done():
 			_bar(at, 54.0, b.progress, GOLD)
 		elif b.hp < b.hp_max * 0.98 or chosen.has(b.id):
 			_bar(at, 54.0, b.hp / b.hp_max, GOOD if b.side == game.me else BAD)
 	for c: FeudSim.Company in sim.companies.values():
+		if not view.shows(c):
+			continue
 		var at: Vector2 = game.to_screen(view.company_pos(c.id, game.blend) if c.inside == 0 else sim.buildings[c.inside].pos, 12.0 if c.inside != 0 else c.data().get("tall", 3.6 if c.type != D.Unit.LORD else 5.2))
 		if not screen.has_point(at):
 			continue
@@ -554,7 +563,7 @@ func _draw_marks() -> void:
 	# What lies on the field, when there is someone to carry it.
 	var font := UiTheme.bold_font()
 	for p: Dictionary in sim.spoils:
-		if float(p.iron) < 8.0:
+		if float(p.iron) < 8.0 or not view.shows_spot(p.pos):
 			continue
 		var at: Vector2 = game.to_screen(p.pos, 0.8)
 		if screen.has_point(at):
@@ -568,7 +577,7 @@ func _draw_marks() -> void:
 			_circle(lord.pos, D.BLOW_REACH, Color(GOLD, 0.4), 1.5)
 			_circle(blow, D.BLOW_RADIUS, Color(BAD, 0.95), 2.5)
 	for c: FeudSim.Company in sim.companies.values():
-		if not c.orders.is_empty() and int(c.orders[0].do) == FeudSim.Do.BLOW and c.wind > 0.0:
+		if not c.orders.is_empty() and int(c.orders[0].do) == FeudSim.Do.BLOW and c.wind > 0.0 and view.shows(c):
 			_circle(c.orders[0].pos, D.BLOW_RADIUS, Color(BAD, 0.9), 3.0)
 	var plan: Dictionary = game.plan()
 	if plan.has("spots"):
@@ -642,19 +651,34 @@ func _draw_map() -> void:
 	minimap.draw_texture_rect(_map_tex, Rect2(Vector2.ZERO, minimap.size), false)
 	for v in sim.map.veins:
 		minimap.draw_circle((Vector2(v) + Vector2.ONE) * FeudMap.TILE * k, 2.5, Color("#e08a5a"))
+	var view: FeudView = game.view
 	for f: Vector2i in sim.fields:
+		if not view.shows_house(sim.buildings[sim.fields[f]]):
+			continue
 		minimap.draw_rect(Rect2(Vector2(f) * 4.0 * k, Vector2(4, 4) * k), Color("#e0b84a"))
 	for p: Dictionary in sim.spoils:
-		if float(p.iron) > 10.0:
+		if float(p.iron) > 10.0 and (view.eyes < 0 or sim.been(view.eyes, p.pos)):
 			minimap.draw_circle((p.pos as Vector2) * k, 1.6, Color.WHITE)
 	for b: FeudSim.Building in sim.buildings.values():
+		if not view.shows_house(b):
+			continue
 		var s := Vector2(b.size) * FeudMap.TILE * k
 		var c: Color = FeudView.SIDE_COLORS[b.side]
 		minimap.draw_rect(Rect2(b.pos * k - s * 0.5, s).grow(0.5), c.darkened(0.15))
+	if view.eyes >= 0:
+		if _fog_mat == null:
+			_fog_mat = ShaderMaterial.new()
+			_fog_mat.shader = Shader.new()
+			_fog_mat.shader.code = "shader_type canvas_item; void fragment() { COLOR = vec4(0.02, 0.03, 0.05, 0.8 - 0.8 * smoothstep(0.0, 1.0, texture(TEXTURE, UV).r)); }"
+			_fog_sheet.material = _fog_mat
+		_fog_sheet.texture = view.fog_tex
+	_fog_sheet.visible = view.eyes >= 0
 	for b: FeudSim.Building in sim.buildings.values():   # a Great Work in the making
 		if b.rung and fmod(sim.time, 1.0) < 0.6:
 			minimap.draw_circle(b.pos * k, 8.0, Color.WHITE, false, 2.0)
 	for c: FeudSim.Company in sim.companies.values():
+		if not view.shows(c):
+			continue
 		var at := c.pos * k
 		var big := c.type == D.Unit.LORD
 		if c.data().has("great"):

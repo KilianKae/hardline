@@ -13,6 +13,7 @@ const MAX_ARROWS := 400
 const MAX_ARMS := 500
 const MAX_FALLEN := 220
 const FIGURE := preload("res://assets/shaders/feud_figure.gdshader")
+const FOG := preload("res://assets/shaders/feud_fog.gdshader")
 const PUFF := preload("res://assets/shaders/feud_puff.gdshader")
 
 class Crowd:
@@ -24,6 +25,7 @@ class Crowd:
 	var now := Vector2.ZERO
 	var face := Vector2.RIGHT
 	var flash := 0.0
+	var lost := false                 # out of sight
 
 class Body:
 	var root := Node3D.new()
@@ -38,6 +40,11 @@ var sim: FeudSim
 var land: MeshInstance3D
 var selected := {}          # company or building id -> true
 var show_soil := 0.0
+var eyes := -1             # the side whose sight counts, -1: everything is shown
+var fog_tex: ImageTexture  # what that side sees, for the small map too
+var _fog_was: ImageTexture
+var _fog_mat: ShaderMaterial
+var _fog_t := 0.0
 var sun := DirectionalLight3D.new()
 var _env := Environment.new()
 var _crowds := {}           # company id -> Crowd
@@ -109,6 +116,61 @@ func setup(s: FeudSim) -> void:
 		_crowd(c)
 	for b: FeudSim.Building in sim.buildings.values():
 		_body(b)
+
+## Whether the player sees this company.
+func shows(c: FeudSim.Company) -> bool:
+	return eyes < 0 or sim.spots(eyes, c)
+
+func shows_house(b: FeudSim.Building) -> bool:
+	return eyes < 0 or sim.knows(eyes, b)
+
+func shows_spot(p: Vector2) -> bool:
+	return eyes < 0 or sim.sees(eyes, p)
+
+func _fog_image() -> Image:
+	var data := PackedByteArray()
+	data.resize(FeudMap.BW * FeudMap.BH)
+	var grid := sim.seen[maxi(eyes, 0)]
+	for i in data.size():
+		data[i] = [0, 128, 255][grid[i]]
+	return Image.create_from_data(FeudMap.BW, FeudMap.BH, false, Image.FORMAT_R8, data)
+
+func cover(side: int) -> void:
+	eyes = side
+	fog_tex = ImageTexture.create_from_image(_fog_image())
+	_fog_was = ImageTexture.create_from_image(_fog_image())
+	_fog_mat = ShaderMaterial.new()
+	_fog_mat.shader = FOG
+	_fog_mat.render_priority = -100
+	_fog_mat.set_shader_parameter("was", _fog_was)
+	_fog_mat.set_shader_parameter("is_now", fog_tex)
+	_fog_mat.set_shader_parameter("size", FeudMap.SIZE)
+	_fog_mat.set_shader_parameter("texel", Vector2(1.0 / FeudMap.BW, 1.0 / FeudMap.BH))
+	var quad := QuadMesh.new()
+	quad.size = Vector2(2, 2)
+	var sheet := MeshInstance3D.new()
+	sheet.mesh = quad
+	sheet.material_override = _fog_mat
+	sheet.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	sheet.custom_aabb = AABB(Vector3(-1000, -1000, -1000), Vector3(3000, 2000, 3000))
+	add_child(sheet)
+
+## The war is over: nothing is hidden any more.
+func uncover() -> void:
+	eyes = -1
+
+func _draw_fog(delta: float) -> void:
+	if _fog_mat == null:
+		return
+	if eyes < 0:
+		_fog_mat.set_shader_parameter("strength", move_toward(float(_fog_mat.get_shader_parameter("strength")) if _fog_mat.get_shader_parameter("strength") != null else 1.0, 0.0, delta))
+		return
+	_fog_t += delta / 0.5
+	if _fog_t >= 1.0:
+		_fog_t = 0.0
+		_fog_was.update(fog_tex.get_image())
+		fog_tex.update(_fog_image())
+	_fog_mat.set_shader_parameter("blend", _fog_t)
 
 func _exit_tree() -> void:
 	FeudMeshes.clear_cache()
@@ -323,6 +385,11 @@ func after_step() -> void:
 			(_bodies[id] as Body).root.queue_free()
 			_bodies.erase(id)
 	for e: Array in sim.events:
+		if eyes >= 0 and e[1] is Vector2 and not shows_spot(e[1]) and not (int(e[0]) == FeudSim.Ev.VOLLEY and shows_spot(e[2])):
+			if int(e[0]) in [FeudSim.Ev.BURNT, FeudSim.Ev.FIELD]:   # the soil changes, unseen
+				_soil(e[3], 1.0 if int(e[0]) == FeudSim.Ev.BURNT else 0.0)
+				_field_age[e[3]] = 0.0
+			continue
 		_event(e)
 
 func _event(e: Array) -> void:
@@ -374,7 +441,7 @@ func _event(e: Array) -> void:
 			puff(e[1], 4, Color(0.42, 0.3, 0.18, 0.5), 1.6, 0.9)
 		FeudSim.Ev.CRAFT:
 			for c: FeudSim.Company in sim.side_companies(e[2]):
-				if D.is_soldier(c.type):
+				if D.is_soldier(c.type) and shows(c):
 					for i in 3:
 						_dust.append([_at(c.pos + _scatter(1.6), 1.6), Vector3(0, 1.2, 0), 0.0, 0.7, 0.35, Color(1.0, 0.88, 0.5, 0.9), 1.0, 0.0])
 		FeudSim.Ev.BUILT, FeudSim.Ev.PLACED:
@@ -503,6 +570,7 @@ func frame(delta: float, k: float) -> void:
 	_draw_spoils()
 	_draw_arrows(delta)
 	_draw_puffs(delta)
+	_draw_fog(delta)
 
 func _draw_companies(delta: float, k: float) -> void:
 	var count := {}
@@ -514,7 +582,15 @@ func _draw_companies(delta: float, k: float) -> void:
 		var w: Crowd = _crowds.get(c.id)
 		if w == null or c.inside != 0:
 			continue
+		if not shows(c):
+			w.lost = true
+			continue
 		var mid := w.prev.lerp(w.now, k)
+		if w.lost:
+			w.lost = false
+			w.face = c.dir
+			for i in c.men:
+				w.pos[i] = mid + _slot(c, i, c.dir)
 		if absf(w.face.angle_to(c.dir)) < 3.1:
 			w.face = w.face.slerp(c.dir, ease_turn).normalized()
 		else:
@@ -592,6 +668,9 @@ func _draw_buildings(delta: float) -> void:
 		var k: Body = _bodies.get(b.id)
 		if k == null:
 			continue
+		k.root.visible = shows_house(b)
+		if not k.root.visible:
+			continue
 		if b.hp < k.hp - 0.5:
 			k.mat.set_shader_parameter("flash", 0.35)
 		elif k.mat.get_shader_parameter("flash") != null:
@@ -644,6 +723,8 @@ func _draw_fields(delta: float) -> void:
 	for f: Vector2i in sim.fields:
 		if n >= 400:
 			break
+		if eyes >= 0 and not shows_house(sim.buildings[sim.fields[f]]):
+			continue
 		var age := float(_field_age.get(f, 30.0)) + delta
 		_field_age[f] = age
 		var p := FeudMap.block_center(f)
@@ -672,6 +753,8 @@ func _draw_fields(delta: float) -> void:
 func _draw_spoils() -> void:
 	var n := 0
 	for p: Dictionary in sim.spoils:
+		if eyes >= 0 and not sim.been(eyes, p.pos):
+			continue
 		var pieces := clampi(int(ceil(float(p.iron) / 5.0)), 1, 9)
 		for i in pieces:
 			if n >= MAX_ARMS:
