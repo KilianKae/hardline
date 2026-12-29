@@ -2609,7 +2609,9 @@ gamepad controls and sounds of its own (it borrows Frontline's and Keepline's).
 | Left click, drag, double click | select one, a group, all of that kind on screen |
 | Right click | go, attack, help build, collect spoils; with a yard: where new companies gather |
 | Q E R T | mine, farm, yard, watchtower; with a yard: spearmen, archers, riders, masons |
-| F, X | march and fight, stop |
+| Hold right and draw | soldiers form a battle line along it; masons collect every spoil in the circle |
+| F, X | march and fight (click, or draw a line), stop |
+| G | with a yard: repeat its list for ever |
 | Shift | line up orders, place several, train five |
 | C, Tab, Space | all soldiers, next idle builder, last alert |
 | Ctrl + 1-9, 1-9 | make a group, call it |

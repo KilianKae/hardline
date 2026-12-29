@@ -50,17 +50,17 @@ func click(at: Vector2, button := MOUSE_BUTTON_LEFT) -> void:
 		get_tree().root.push_input(e, true)
 	await frames(2)
 
-func drag(a: Vector2, b: Vector2) -> void:
+func drag(a: Vector2, b: Vector2, button := MOUSE_BUTTON_LEFT, label := "drag") -> void:
 	move(a)
 	var e := InputEventMouseButton.new()
-	e.button_index = MOUSE_BUTTON_LEFT
+	e.button_index = button
 	e.pressed = true
 	e.position = a
 	get_tree().root.push_input(e, true)
 	await frames(1)
 	move(b, true)
-	await frames(1)
-	await shot("drag")
+	await frames(2)
+	await shot(label)
 	e = e.duplicate()
 	e.pressed = false
 	e.position = b
@@ -191,6 +191,9 @@ func _run() -> void:
 	for k in [KEY_T, KEY_Q, KEY_Q, KEY_E, KEY_R]:
 		await key(k)
 	ok(yard.queue.size() == 5, "five companies in the queue")
+	await key(KEY_G)
+	ok(yard.again, "G: the yard repeats its list")
+	await key(KEY_G)
 	var flag := yard.pos + Vector2(9, 0)
 	await click(at(flag), MOUSE_BUTTON_RIGHT)
 	ok(yard.rally.distance_to(flag) < 1.0, "a right click sets where they gather")
@@ -226,6 +229,12 @@ func _run() -> void:
 	ok(first.orders.is_empty(), "X stops them")
 	await click(at(yard.rally + Vector2(6, 6)), MOUSE_BUTTON_RIGHT)
 	ok(not first.orders.is_empty() and int(first.orders[0].do) == FeudSim.Do.MOVE, "a right click: go there")
+	await drag(at(yard.rally + Vector2(-12, 14)), at(yard.rally + Vector2(12, 14)), MOUSE_BUTTON_RIGHT, "line")
+	var spots: Array = army.map(func(id: int) -> Vector2: return (sim.companies[id] as FeudSim.Company).orders[0].pos)
+	var wide := 0.0
+	for p: Vector2 in spots:
+		wide = maxf(wide, p.distance_to(spots[0]))
+	ok(wide > 6.0 and spots.all(func(p: Vector2) -> bool: return absf(p.y - yard.rally.y - 14) < 3.0), "a line drawn with the right button: they form up on it (%.0f m wide)" % wide)
 	# The small map moves the camera.
 	var map: Control = game.hud.minimap
 	await click(map.get_global_rect().get_center())

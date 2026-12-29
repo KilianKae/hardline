@@ -25,6 +25,8 @@ var _placing := -1
 var _fight := false
 var _drag := Vector2.INF
 var _panning := false
+var _line := PackedVector2Array()  # the battle line being drawn, on the ground
+var _line_from := Vector2.INF      # where the button went down, on the screen
 var _groups := {}
 var _last_alert := Vector2.INF
 var _quiet := {}            # alert kind -> time it may sound again
@@ -336,7 +338,9 @@ func cursor_hint() -> String:
 			return "Grows to +%.1f food a second.  Green: rich soil.  Right click: cancel" % sum
 		return "Click to build the %s.  Shift: several.  Right click: cancel" % D.BUILDS[_placing].name
 	if _fight:
-		return "Click where to fight.  Right click: cancel"
+		return "Click where to fight, or hold and draw a line.  Right click: cancel"
+	if drawing():
+		return "Collect all spoils in here" if plan().has("middle") else "They form up along the line"
 	return ""
 
 # --- Orders from the player --------------------------------------------------------------
@@ -363,6 +367,13 @@ func train(type: int) -> void:
 		Audio.flat("ui_click", -8.0)
 	else:
 		Audio.flat("denied", -10.0)
+
+## The yard goes through its list again and again.
+func repeat() -> void:
+	var y := _yard()
+	if y != null:
+		sim.set_again(y.id, not y.again)
+		Audio.flat("ui_toggle", -8.0)
 
 func cancel_training(id: int, index: int) -> void:
 	sim.untrain(id, index)
@@ -411,6 +422,50 @@ func _place(screen: Vector2) -> void:
 	if not more:
 		_placing = -1
 
+## A drawn line: soldiers form up along it. Builders alone take it as a circle to collect in.
+func _begin_line(screen: Vector2) -> void:
+	_line_from = screen
+	_line = PackedVector2Array([to_ground(screen)])
+
+func drawing() -> bool:
+	return _line_from != Vector2.INF and _line_length() > 5.0 and _mouse_at.distance_to(_line_from) > 12.0
+
+func _line_length() -> float:
+	var sum := 0.0
+	for i in range(1, _line.size()):
+		sum += _line[i].distance_to(_line[i - 1])
+	return sum
+
+## What is being drawn, for the marks: {spots} or {middle, radius}.
+func plan() -> Dictionary:
+	if not drawing():
+		return {}
+	if _mine(false, true).is_empty() and sim.lord(me) != null and not view.selected.has(sim.lord(me).id):
+		return {"middle": (_line[0] + _line[-1]) * 0.5, "radius": maxf(6.0, _line[0].distance_to(_line[-1]) * 0.5)}
+	var ids := _mine()
+	var mid := Vector2.ZERO
+	for id: int in ids:
+		mid += (sim.companies[id] as FeudSim.Company).pos / ids.size()
+	return {"spots": FeudSim.line_spots(_line, ids.size(), mid)[0]}
+
+func _end_line(screen: Vector2) -> void:
+	var ids := _mine()
+	if drawing() and not ids.is_empty():
+		var more := Input.is_key_pressed(KEY_SHIFT)
+		var p := plan()
+		if p.has("middle"):
+			sim.order_collect(ids, p.middle, more, p.radius)
+		else:
+			sim.order_line(ids, _line, _fight, more)
+		Audio.flat("front_turn", -10.0)
+		if not more:
+			_fight = false
+	elif _fight:
+		_order_fight(to_ground(screen))
+	else:
+		_act(screen)
+	_line_from = Vector2.INF
+
 ## The right click: whatever makes sense there.
 func _act(screen: Vector2) -> void:
 	var p := to_ground(screen)
@@ -455,8 +510,16 @@ func _spoils_at(p: Vector2) -> bool:
 func _input(e: InputEvent) -> void:
 	if e is InputEventMouse:
 		_mouse_at = e.position
+		if _line_from != Vector2.INF and e is InputEventMouseMotion:
+			var p := to_ground(e.position).clamp(Vector2(3, 3), FeudMap.SIZE - Vector2(3, 3))
+			if _line[-1].distance_to(p) > 1.5 and _line.size() < 200:
+				_line.append(p)
 	# A drag may end over a panel, which would swallow the release.
 	if e is InputEventMouseButton and not e.pressed:
+		if _line_from != Vector2.INF and e.button_index == (MOUSE_BUTTON_LEFT if _fight else MOUSE_BUTTON_RIGHT):
+			if not _ended and not hud.paused:
+				_end_line(e.position)
+			_line_from = Vector2.INF
 		if e.button_index == MOUSE_BUTTON_MIDDLE:
 			_panning = false
 		elif e.button_index == MOUSE_BUTTON_LEFT and _drag != Vector2.INF:
@@ -494,14 +557,15 @@ func _mouse(e: InputEventMouseButton) -> void:
 			if e.pressed:
 				if aiming():
 					cancel_aim()
+					_line_from = Vector2.INF
 				else:
-					_act(e.position)
+					_begin_line(e.position)
 		MOUSE_BUTTON_LEFT:
 			if e.pressed:
 				if _placing >= 0:
 					_place(e.position)
 				elif _fight:
-					_order_fight(to_ground(e.position))
+					_begin_line(e.position)
 				else:
 					_drag = e.position
 
@@ -551,6 +615,7 @@ func _key(e: InputEventKey) -> void:
 			else:
 				hud.toggle_pause()
 		KEY_F: start_fight()
+		KEY_G: repeat()
 		KEY_X: stop()
 		KEY_C: select(sim.side_companies(me).filter(func(c: FeudSim.Company) -> bool: return D.is_soldier(c.type)).map(func(c: FeudSim.Company) -> int: return c.id))
 		KEY_TAB: select_idle()

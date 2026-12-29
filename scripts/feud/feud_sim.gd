@@ -74,6 +74,7 @@ class Building:
 	var progress := 0.0       # 1: done
 	var queue: Array[int] = []
 	var train := 0.0
+	var again := false        # what comes out goes to the end of the list once more
 	var rally := Vector2.INF
 	var fields: Array[Vector2i] = []
 	var grow := 0.0
@@ -190,29 +191,28 @@ func _give(c: Company, order: Dictionary, queue: bool) -> void:
 		c.path = PackedVector2Array()
 	c.orders.append(order)
 
+## Who stands in front.
+const RANK := {D.Unit.SPEARS: 0, D.Unit.RIDERS: 1, D.Unit.LORD: 2, D.Unit.ARCHERS: 3, D.Unit.MASONS: 4}
+
 ## Sends companies to `to` in ranks: spears in front, archers behind. `fight` stops for enemies on
 ## the way, and keeps the group together.
 func order_move(ids: Array, to: Vector2, fight := false, queue := false) -> void:
-	var list: Array[Company] = []
-	for id: int in ids:
-		if companies.has(id):
-			list.append(companies[id])
+	var list := _living(ids)
 	if list.is_empty():
 		return
 	var mid := Vector2.ZERO
 	var pace := INF
 	for c in list:
-		mid += c.pos / list.size()
+		mid += _last_place(c, queue) / list.size()
 		pace = minf(pace, float(c.data().speed))
 	var fwd := (to - mid).normalized()
 	if fwd == Vector2.ZERO:
 		fwd = Vector2.RIGHT
 	var spots := fit(ranks(list.size(), to, fwd), to, mid)
-	var rank := {D.Unit.SPEARS: 0, D.Unit.RIDERS: 1, D.Unit.LORD: 2, D.Unit.ARCHERS: 3, D.Unit.MASONS: 4}
 	var side := fwd.orthogonal()
 	list.sort_custom(func(a: Company, b: Company) -> bool:
-		if rank[a.type] != rank[b.type]:
-			return rank[a.type] < rank[b.type]
+		if RANK[a.type] != RANK[b.type]:
+			return RANK[a.type] < RANK[b.type]
 		return a.id < b.id)
 	# Within a rank, whoever stands left goes left, so paths do not cross.
 	var wide := _rank_width(list.size())
@@ -235,6 +235,67 @@ static func ranks(n: int, to: Vector2, fwd: Vector2) -> PackedVector2Array:
 		var p := to + side * ((i % wide) - (in_row - 1) * 0.5) * 5.6 - fwd * row * 5.2
 		out.append(p.clamp(Vector2(3, 3), FeudMap.SIZE - Vector2(3, 3)))
 	return out
+
+## Spreads companies along a drawn line, soldiers who hold a line in front. Too short a line for
+## all makes several ranks. They face away from where they come from.
+func order_line(ids: Array, line: PackedVector2Array, fight := false, queue := false) -> void:
+	var list := _living(ids)
+	if list.is_empty() or line.size() < 2:
+		return
+	var mid := Vector2.ZERO
+	var pace := INF
+	for c in list:
+		mid += _last_place(c, queue) / list.size()
+		pace = minf(pace, float(c.data().speed))
+	var plan := line_spots(line, list.size(), mid)
+	var spots := fit(plan[0], plan[2], mid)
+	var wide: int = plan[1]
+	list.sort_custom(func(a: Company, b: Company) -> bool:
+		return RANK[a.type] < RANK[b.type] if RANK[a.type] != RANK[b.type] else a.id < b.id)
+	var along := line[-1] - line[0]
+	var face: Vector2 = plan[3]
+	for r in range(0, list.size(), wide):
+		var row := list.slice(r, r + wide)
+		row.sort_custom(func(a: Company, b: Company) -> bool: return a.pos.dot(along) < b.pos.dot(along))
+		for i in row.size():
+			_give(row[i], {"do": Do.FIGHT if fight else Do.MOVE, "pos": spots[r + i], "pace": pace if fight else 0.0, "face": face}, queue)
+
+func _living(ids: Array) -> Array[Company]:
+	var list: Array[Company] = []
+	for id: int in ids:
+		if companies.has(id):
+			list.append(companies[id])
+	return list
+
+func _last_place(c: Company, queue: bool) -> Vector2:
+	return c.orders[-1].get("pos", c.pos) if queue and not c.orders.is_empty() else c.pos
+
+## [places, how many in a rank, the line's middle, the way they face] for n companies on a line.
+static func line_spots(line: PackedVector2Array, n: int, from: Vector2) -> Array:
+	var length := 0.0
+	for i in range(1, line.size()):
+		length += line[i].distance_to(line[i - 1])
+	var wide := clampi(int(length / 5.0) + 1, 1, n)
+	var along := (line[-1] - line[0]).normalized()
+	var face := along.orthogonal()
+	var middle := _on_line(line, length * 0.5)
+	if face.dot(middle - from) < 0.0:
+		face = -face
+	var out := PackedVector2Array()
+	for i in n:
+		var row := i / wide
+		var in_row := mini(wide, n - row * wide)
+		var t := (i % wide + 0.5) / in_row if in_row < wide or wide == 1 else float(i % wide) / (wide - 1)
+		out.append((_on_line(line, length * t) - face * row * 5.2).clamp(Vector2(3, 3), FeudMap.SIZE - Vector2(3, 3)))
+	return [out, wide, middle, face]
+
+static func _on_line(line: PackedVector2Array, at: float) -> Vector2:
+	for i in range(1, line.size()):
+		var d := line[i].distance_to(line[i - 1])
+		if at <= d and d > 0.0:
+			return line[i - 1].lerp(line[i], at / d)
+		at -= d
+	return line[-1]
 
 ## Moves places nobody can stand on (or only across the river) to the nearest free ground by `to`.
 func fit(spots: PackedVector2Array, to: Vector2, from: Vector2) -> PackedVector2Array:
@@ -280,10 +341,10 @@ func order_help(ids: Array, building: int, queue := false) -> void:
 		if companies.has(id) and buildings.has(building) and float((companies[id] as Company).data().labour) > 0.0:
 			_give(companies[id], {"do": Do.HELP, "target": building, "pos": (buildings[building] as Building).pos}, queue)
 
-func order_collect(ids: Array, at: Vector2, queue := false) -> void:
+func order_collect(ids: Array, at: Vector2, queue := false, radius := 16.0) -> void:
 	for id: int in ids:
 		if companies.has(id) and float((companies[id] as Company).data().labour) > 0.0:
-			_give(companies[id], {"do": Do.COLLECT, "pos": at}, queue)
+			_give(companies[id], {"do": Do.COLLECT, "pos": at, "radius": radius}, queue)
 
 func order_stop(ids: Array) -> void:
 	for id: int in ids:
@@ -314,6 +375,10 @@ func untrain(building: int, index: int) -> void:
 		sides[b.side].food += float(d.food) * b.train
 		b.train = 0.0
 	b.queue.remove_at(index)
+
+func set_again(building: int, on: bool) -> void:
+	if buildings.has(building):
+		(buildings[building] as Building).again = on
 
 func set_rally(building: int, at: Vector2) -> void:
 	if buildings.has(building):
@@ -481,7 +546,7 @@ func _think(c: Company, jobs: Array) -> void:
 			elif _reach(c, b):
 				jobs.append(["help", b, float(c.data().labour), c])
 		Do.COLLECT:
-			var p := _spoils_near(order.pos, 16.0, c.pos)
+			var p := _spoils_near(order.pos, float(order.radius), c.pos)
 			if p.is_empty():
 				_next_order(c)
 			else:
@@ -489,7 +554,9 @@ func _think(c: Company, jobs: Array) -> void:
 
 func _next_order(c: Company) -> void:
 	if not c.orders.is_empty():
-		c.orders.pop_front()
+		var done: Dictionary = c.orders.pop_front()
+		if done.has("face"):
+			c.dir = done.face
 	c.foe = 0
 	c.burn = Vector2i(-1, -1)
 	c.goal = Vector2.INF
@@ -1095,7 +1162,10 @@ func _economy(s: Realm, jobs: Array) -> void:
 			b.train += p[1] * k
 			if b.train >= 1.0:
 				b.train = 0.0
-				_muster(b, b.queue.pop_front())
+				var type: int = b.queue.pop_front()
+				if b.again:
+					b.queue.append(type)
+				_muster(b, type)
 	s.iron = minf(s.iron, D.IRON_CAP)
 	s.food = minf(s.food, D.FOOD_CAP)
 	s.spoils_in = lerpf(s.spoils_in, s.spoils_now / DT, 0.15)

@@ -296,7 +296,7 @@ func _refresh_card() -> void:
 			_info.text = "%d of %d fields  ·  +%.1f food a second" % [building.fields.size(), D.FIELD_MAX, gain]
 		else:
 			_info.text = "%d / %d  ·  %s" % [int(building.hp), int(building.hp_max), d.tip]
-		key = "b%d %s %s %s" % [building.id, building.done(), building.queue, building.side]
+		key = "b%d %s %s %s %s" % [building.id, building.done(), building.queue, building.side, building.again]
 		if key != _card_key:
 			_card_key = key
 			_fill_building(building)
@@ -337,6 +337,7 @@ func _fill_building(b: FeudSim.Building) -> void:
 		for i in D.TRAINABLE.size():
 			var t: int = D.TRAINABLE[i]
 			_command(KEYS[i], D.UNITS[t].name, D.UNITS[t], func() -> void: game.train(t))
+		_command("G", "Repeat: %s" % ("ON" if b.again else "OFF"), {"tip": "On: what comes out goes on the list again, so the yard never stands still."}, func() -> void: game.repeat())
 	elif b.type != D.Build.KEEP:
 		_command("DEL", "Tear down", {"tip": "Gives back most of its iron."}, func() -> void: game.tear_down())
 
@@ -385,7 +386,7 @@ func _steps() -> Array:
 		["CALL MEN", "Press R to build a Muster Yard. Hold Shift to line up several orders.", done.call(D.Build.YARD) >= 1],
 		["RAISE AN ARMY", "Click the yard and train masons to build for you, then soldiers. Spears beat riders, riders beat archers, archers wear down spears.  %d / 4 companies" % mini(4, soldiers), soldiers >= 4 or st.killed > 150.0],
 		["TAKE THE SPOILS", "The fallen leave their iron on the field. Send masons to the dropped shields with a right click: that is how you push back.  %d / 60 iron" % mini(60, int(st.spoils)), st.spoils >= 60.0],
-		["BRING DOWN THEIR LORD", "Select soldiers, press F and click in the east. Burn farms with riders on the way. The enemy Lord's fall wins the war.", false],
+		["BRING DOWN THEIR LORD", "Select soldiers, hold right and draw a line: they form up on it. Then press F and click in the east. Burn farms with riders on the way. The enemy Lord's fall wins the war.", false],
 	]
 
 func _refresh_guide(delta: float) -> void:
@@ -501,6 +502,20 @@ func _draw_marks() -> void:
 			var text := "%d" % int(p.iron)
 			marks.draw_string_outline(font, at + Vector2(-9, 5), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 5, Color(0, 0, 0, 0.75))
 			marks.draw_string(font, at + Vector2(-9, 5), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, IRON)
+	var plan: Dictionary = game.plan()
+	if plan.has("spots"):
+		var spots: PackedVector2Array = plan.spots
+		for p in spots:
+			var ring := PackedVector2Array()
+			for i in 13:
+				ring.append(game.to_screen(p + Vector2.from_angle(i * TAU / 12.0) * 2.1))
+			marks.draw_colored_polygon(ring.slice(0, 12), Color(GOOD, 0.22))
+			marks.draw_polyline(ring, Color(GOOD, 0.95), 1.5, true)
+	elif plan.has("middle"):
+		var ring := PackedVector2Array()
+		for i in 33:
+			ring.append(game.to_screen((plan.middle as Vector2) + Vector2.from_angle(i * TAU / 32.0) * float(plan.radius)))
+		marks.draw_polyline(ring, Color(IRON, 0.95), 2.0, true)
 	var drag: Rect2 = game.drag_rect()
 	if drag.size.length() > 6.0:
 		marks.draw_rect(drag, Color(0.6, 1.0, 0.55, 0.12))
@@ -611,7 +626,7 @@ func _build_pause() -> void:
 	v.add_child(note)
 	_pause_first = UiTheme.button("RESUME", toggle_pause)
 	v.add_child(_pause_first)
-	var keys := UiTheme.label("WASD or the screen's edge: look around  ·  wheel: zoom\nLeft drag: select  ·  right click: go, work, attack\nF: fight there  ·  X: stop  ·  Shift: line up orders\nC: all soldiers  ·  Tab: idle builders  ·  Space: last alert\nCtrl + 1-9: make a group  ·  1-9: call it", 14, UiTheme.MUTED)
+	var keys := UiTheme.label("WASD or the screen's edge: look around  ·  wheel: zoom\nLeft drag: select  ·  right click: go, work, attack\nHold right and draw: a battle line, or what masons collect\nF: fight there  ·  X: stop  ·  Shift: line up orders\nC: all soldiers  ·  Tab: idle builders  ·  Space: last alert\nCtrl + 1-9: make a group  ·  1-9: call it", 14, UiTheme.MUTED)
 	keys.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(keys)
 	v.add_child(UiTheme.button("SHOW FIRST STEPS", func() -> void:
