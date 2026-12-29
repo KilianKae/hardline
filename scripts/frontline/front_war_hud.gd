@@ -253,7 +253,7 @@ func _draw_banner() -> void:
 	var x := r.position.x + 48.0
 	var w := r.size.x - 48.0 - side
 	if asleep:
-		FrontArt.badge(self, "lock", r.position + Vector2(25, 22), 17.0, FrontArt.GOLD_DARK, Color("#a8977a"), Color(0.07, 0.05, 0.04, 0.95))
+		FrontArt.badge(self, "flag", r.position + Vector2(25, 22), 17.0, FrontArt.GOLD_DARK, Color("#a8977a"), Color(0.07, 0.05, 0.04, 0.95))
 		_text(Vector2(x, r.position.y + 28), "%s has passed: no more powers" % game.seat_name(game.target_seat), w, 15, FrontArt.PAPER_WARM)
 	else:
 		var c := r.position + Vector2(25, 22)
@@ -340,7 +340,7 @@ func _draw_plate(i: int) -> void:
 		draw_texture_rect(FrontArt.fx("glow"), Rect2(mark - Vector2.ONE * 15, Vector2.ONE * 30), false, Color(1.0, 0.65, 0.2, 0.7 + 0.25 * sin(_t * 5.0)))
 		view.hud._piece(self, "pip_now", mark, Vector2.ONE * 27.0)
 	elif out:
-		FrontArt.icon(self, "lock", mark, 6.0, Color("#a8977a"))
+		FrontArt.icon(self, "flag", mark, 6.0, Color("#a8977a"))
 
 func _draw_cry() -> void:
 	var sd: Dictionary = game.seat_state(game.my_seat)

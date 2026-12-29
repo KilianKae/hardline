@@ -623,7 +623,7 @@ func _draw_guide(_s: Vector2) -> void:
 	var steps := [
 		["crown", "Hold the most Power", "than your rival. Each round brings a new one." if many else "when both have passed. Win two rounds."],
 		["blades", "Play one card a turn", "Click it, or drag it onto its target."],
-		["lock", "Pass to save cards", "You get only 2 more for each new round."],
+		["flag", "Pass to save cards", "You get only 2 more for each new round."],
 	]
 	if game.coop:
 		steps = view.band.guide()

@@ -244,7 +244,7 @@ func impact(ev: Dictionary) -> void:
 		FrontSim.Ev.PASS:
 			var c := view.hud.crest(is_mine)
 			fx.ring(c, Color(1.6, 1.3, 0.8), 260)
-			tell("%s: no more cards this round" % ("You pass" if hero(ev) == int(game.my_seat) else "%s passes" % seat_word(hero(ev))), "lock", FrontArt.GOLD)
+			tell("%s: no more cards this round" % ("You pass" if hero(ev) == int(game.my_seat) else "%s passes" % seat_word(hero(ev))), "flag", FrontArt.GOLD)
 			FrontSound.new_cause()
 			if not (hero(ev) == int(game.my_seat) and game.pass_heard):
 				FrontSound.play("pass")
