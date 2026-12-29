@@ -1,0 +1,956 @@
+class_name FeudSim
+extends RefCounted
+## Feudline's rules: a fixed-step simulation without nodes, the same for a match on screen, a
+## headless bot match and (later) a host. Sides give orders through the order_* functions, train()
+## and set_rally(); step() advances DT seconds and fills `events` for the view.
+
+const D = preload("res://scripts/feud/feud_data.gd")
+const DT := 0.1
+
+enum Ev { FALL, VOLLEY, CLASH, CHARGE, BUILT, PLACED, WRECK, FIELD, BURNT, TRAINED, SPOILS, COLLECT, SHOT, OVER }
+enum Do { IDLE, MOVE, FIGHT, ATTACK, BUILD, HELP, COLLECT }
+
+class Realm:
+	var id := 0
+	var iron := D.START_IRON
+	var food := D.START_FOOD
+	var bonus := 1.0         # times what land and mines give (only a hard bot has more than 1)
+	var iron_in := 0.0       # a second, now
+	var food_in := 0.0
+	var iron_out := 0.0      # what work is taking
+	var food_out := 0.0
+	var iron_want := 0.0     # what work would take with full stores
+	var food_want := 0.0
+	var upkeep := 0.0
+	var spoils_in := 0.0     # a second, smoothed
+	var spoils_now := 0.0
+	var hungry := false
+	var lost := false
+	var stats := {"mined": 0.0, "spoils": 0.0, "lost": 0.0, "killed": 0.0, "trained": 0, "burnt": 0, "fields": 0}
+
+class Company:
+	var id := 0
+	var side := 0
+	var type := 0
+	var pos := Vector2.ZERO
+	var dir := Vector2.RIGHT
+	var hp := 0.0
+	var hp_max := 0.0
+	var men := 0
+	var men_max := 0
+	var orders: Array = []    # [{do, pos, target, build, tile, pace}] ; the first is running
+	var post := Vector2.ZERO  # where it stands when idle
+	var foe := 0              # id of the company or building it fights
+	var burn := Vector2i(-1, -1)  # the field it burns
+	var burn_t := 0.0
+	var path := PackedVector2Array()
+	var goal := Vector2.INF
+	var repath := 0
+	var path_version := 0
+	var moving := false
+	var speed_now := 0.0
+	var run := 0.0            # metres run without a stop, for a charge
+	var cool := 0.0
+	var fighting := 0.0       # seconds since it last struck or was struck, counting down
+	var working := false
+	var work_at := Vector2.ZERO
+	var stuck := 0
+	func data() -> Dictionary:
+		return D.UNITS[type]
+
+class Building:
+	var id := 0
+	var side := 0
+	var type := 0
+	var tile := Vector2i.ZERO
+	var size := Vector2i.ONE
+	var pos := Vector2.ZERO
+	var hp := 0.0
+	var hp_max := 0.0
+	var progress := 0.0       # 1: done
+	var queue: Array[int] = []
+	var train := 0.0
+	var rally := Vector2.INF
+	var fields: Array[Vector2i] = []
+	var grow := 0.0
+	var cool := 0.0
+	var hurt := 0.0
+	func data() -> Dictionary:
+		return D.BUILDS[type]
+	func done() -> bool:
+		return progress >= 1.0
+	func rect() -> Rect2i:
+		return Rect2i(tile, size)
+	## Metres from p to its walls.
+	func gap(p: Vector2) -> float:
+		var half := Vector2(size) * FeudMap.TILE * 0.5
+		return ((p - pos).abs() - half).max(Vector2.ZERO).length()
+
+var map := FeudMap.new()
+var sides: Array[Realm] = []
+var companies := {}   # id -> Company
+var buildings := {}   # id -> Building
+var fields := {}      # block -> id of the farm
+var scorched := {}    # block -> time it can be ploughed again
+var spoils := []      # [{pos, iron}]
+var arrows := []      # [{at, target, dmg, from, side, pos}]
+var events := []
+var time := 0.0
+var ticks := 0
+var winner := -1
+var rng := RandomNumberGenerator.new()
+var _next := 1
+
+func start(seed_value := 1) -> void:
+	rng.seed = seed_value
+	for s in 2:
+		var side := Realm.new()
+		side.id = s
+		sides.append(side)
+		var c := FeudMap.base(s)
+		var keep := _add_building(s, D.Build.KEEP, c - Vector2i(2, 2))
+		keep.progress = 1.0
+		keep.hp = keep.hp_max
+		var out := Vector2(1, 0) if s == 0 else Vector2(-1, 0)
+		add_company(s, D.Unit.LORD, FeudMap.center(c) + out * 9.0)
+
+func side_companies(side: int) -> Array:
+	return companies.values().filter(func(c: Company) -> bool: return c.side == side)
+
+func side_buildings(side: int, type := -1) -> Array:
+	return buildings.values().filter(func(b: Building) -> bool: return b.side == side and (type < 0 or b.type == type))
+
+func lord(side: int) -> Company:
+	for c: Company in companies.values():
+		if c.side == side and c.type == D.Unit.LORD:
+			return c
+	return null
+
+## Iron tied up in living soldiers.
+func army_iron(side: int) -> float:
+	var sum := 0.0
+	for c: Company in companies.values():
+		if c.side == side and D.is_soldier(c.type):
+			sum += float(c.data().iron) * c.men / c.men_max
+	return sum
+
+func add_company(side: int, type: int, pos: Vector2) -> Company:
+	var c := Company.new()
+	c.id = _next
+	_next += 1
+	c.side = side
+	c.type = type
+	c.pos = pos
+	c.post = pos
+	c.dir = Vector2.RIGHT if side == 0 else Vector2.LEFT
+	c.hp_max = c.data().hp
+	c.hp = c.hp_max
+	c.men_max = c.data().men
+	c.men = c.men_max
+	companies[c.id] = c
+	return c
+
+func _add_building(side: int, type: int, at: Vector2i) -> Building:
+	var b := Building.new()
+	b.id = _next
+	_next += 1
+	b.side = side
+	b.type = type
+	b.tile = at
+	b.size = b.data().size
+	b.pos = (Vector2(at) + Vector2(b.size) * 0.5) * FeudMap.TILE
+	b.hp_max = b.data().hp
+	b.hp = b.hp_max * 0.05
+	buildings[b.id] = b
+	map.set_blocked(b.rect(), true)
+	# Fields under it are gone.
+	for y in range(at.y, at.y + b.size.y):
+		for x in range(at.x, at.x + b.size.x):
+			_drop_field(Vector2i(x, y) / 2)
+	# Nobody is walled in.
+	for c: Company in companies.values():
+		if b.gap(c.pos) <= 0.0:
+			c.pos = FeudMap.center(map.open_tile(FeudMap.tile(c.pos), c.pos))
+	return b
+
+# --- Orders ------------------------------------------------------------------------------
+
+func _give(c: Company, order: Dictionary, queue: bool) -> void:
+	if not queue:
+		c.orders.clear()
+		c.foe = 0
+		c.burn = Vector2i(-1, -1)
+		c.goal = Vector2.INF
+		c.path = PackedVector2Array()
+	c.orders.append(order)
+
+## Sends companies to `to` in ranks: spears in front, archers behind. `fight` stops for enemies on
+## the way, and keeps the group together.
+func order_move(ids: Array, to: Vector2, fight := false, queue := false) -> void:
+	var list: Array[Company] = []
+	for id: int in ids:
+		if companies.has(id):
+			list.append(companies[id])
+	if list.is_empty():
+		return
+	var mid := Vector2.ZERO
+	var pace := INF
+	for c in list:
+		mid += c.pos / list.size()
+		pace = minf(pace, float(c.data().speed))
+	var fwd := (to - mid).normalized()
+	if fwd == Vector2.ZERO:
+		fwd = Vector2.RIGHT
+	var spots := ranks(list.size(), to, fwd)
+	var rank := {D.Unit.SPEARS: 0, D.Unit.RIDERS: 1, D.Unit.LORD: 2, D.Unit.ARCHERS: 3, D.Unit.MASONS: 4}
+	var side := fwd.orthogonal()
+	list.sort_custom(func(a: Company, b: Company) -> bool:
+		if rank[a.type] != rank[b.type]:
+			return rank[a.type] < rank[b.type]
+		return a.id < b.id)
+	# Within a rank, whoever stands left goes left, so paths do not cross.
+	var wide := _rank_width(list.size())
+	for r in range(0, list.size(), wide):
+		var row := list.slice(r, r + wide)
+		row.sort_custom(func(a: Company, b: Company) -> bool: return a.pos.dot(side) < b.pos.dot(side))
+		for i in row.size():
+			_give(row[i], {"do": Do.FIGHT if fight else Do.MOVE, "pos": spots[r + i], "pace": pace if fight else 0.0}, queue)
+
+static func _rank_width(n: int) -> int:
+	return clampi(int(ceil(sqrt(n * 2.0))), 1, 8)
+
+static func ranks(n: int, to: Vector2, fwd: Vector2) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	var wide := _rank_width(n)
+	var side := fwd.orthogonal()
+	for i in n:
+		var row := i / wide
+		var in_row := mini(wide, n - row * wide)
+		var p := to + side * ((i % wide) - (in_row - 1) * 0.5) * 5.6 - fwd * row * 5.2
+		out.append(p.clamp(Vector2(3, 3), FeudMap.SIZE - Vector2(3, 3)))
+	return out
+
+func order_attack(ids: Array, target: int, queue := false) -> void:
+	for id: int in ids:
+		if companies.has(id):
+			_give(companies[id], {"do": Do.ATTACK, "target": target, "pos": Vector2.ZERO}, queue)
+
+func order_build(ids: Array, type: int, at: Vector2i, queue := false) -> void:
+	for id: int in ids:
+		if companies.has(id) and float((companies[id] as Company).data().labour) > 0.0:
+			_give(companies[id], {"do": Do.BUILD, "build": type, "tile": at, "pos": build_center(type, at)}, queue)
+
+func order_help(ids: Array, building: int, queue := false) -> void:
+	for id: int in ids:
+		if companies.has(id) and buildings.has(building) and float((companies[id] as Company).data().labour) > 0.0:
+			_give(companies[id], {"do": Do.HELP, "target": building, "pos": (buildings[building] as Building).pos}, queue)
+
+func order_collect(ids: Array, at: Vector2, queue := false) -> void:
+	for id: int in ids:
+		if companies.has(id) and float((companies[id] as Company).data().labour) > 0.0:
+			_give(companies[id], {"do": Do.COLLECT, "pos": at}, queue)
+
+func order_stop(ids: Array) -> void:
+	for id: int in ids:
+		if companies.has(id):
+			var c: Company = companies[id]
+			c.orders.clear()
+			c.foe = 0
+			c.burn = Vector2i(-1, -1)
+			c.path = PackedVector2Array()
+			c.goal = Vector2.INF
+			c.post = c.pos
+
+func train(building: int, type: int) -> bool:
+	var b: Building = buildings.get(building)
+	if b == null or b.type != D.Build.YARD or not b.done() or b.queue.size() >= 10 or not type in D.TRAINABLE:
+		return false
+	b.queue.append(type)
+	return true
+
+## Takes the last one waiting off a yard's list. Work already done on the first is refunded.
+func untrain(building: int, index: int) -> void:
+	var b: Building = buildings.get(building)
+	if b == null or index < 0 or index >= b.queue.size():
+		return
+	if index == 0:
+		var d: Dictionary = D.UNITS[b.queue[0]]
+		sides[b.side].iron += float(d.iron) * b.train
+		sides[b.side].food += float(d.food) * b.train
+		b.train = 0.0
+	b.queue.remove_at(index)
+
+func set_rally(building: int, at: Vector2) -> void:
+	if buildings.has(building):
+		(buildings[building] as Building).rally = at
+
+## Tears down one of your own buildings for all its iron.
+func raze_own(building: int) -> void:
+	var b: Building = buildings.get(building)
+	if b != null and b.type != D.Build.KEEP:
+		sides[b.side].iron = minf(D.IRON_CAP, sides[b.side].iron + float(b.data().iron) * b.progress * 0.8)
+		_remove_building(b)
+		events.append([Ev.WRECK, b.pos, b.side, b.type, b.size])
+
+# --- Placing -----------------------------------------------------------------------------
+
+static func build_center(type: int, at: Vector2i) -> Vector2:
+	return (Vector2(at) + Vector2(D.BUILDS[type].size) * 0.5) * FeudMap.TILE
+
+## The top left tile for a building centred on p; a mine snaps to a vein nearby.
+func snap(type: int, p: Vector2) -> Vector2i:
+	var size: Vector2i = D.BUILDS[type].size
+	if type == D.Build.MINE:
+		var best := Vector2i(-1, -1)
+		var near := 7.0
+		for v in map.veins:
+			var d := ((Vector2(v) + Vector2.ONE) * FeudMap.TILE).distance_to(p)
+			if d < near:
+				near = d
+				best = v
+		if best.x >= 0:
+			return best
+	return Vector2i((p / FeudMap.TILE - Vector2(size) * 0.5).round())
+
+## "" when it can stand there, else why not.
+func why_not(side: int, type: int, at: Vector2i) -> String:
+	var size: Vector2i = D.BUILDS[type].size
+	if type == D.Build.MINE:
+		if not map.vein_at(at):
+			return "Mines need an ore vein"
+	for y in range(at.y, at.y + size.y):
+		for x in range(at.x, at.x + size.x):
+			var t := Vector2i(x, y)
+			if not FeudMap.inside(t):
+				return "Off the map"
+			if map.at(t) != FeudMap.GRASS:
+				return "Needs open ground"
+			if map.blocked[y * FeudMap.W + x] != 0:
+				return "Something stands here"
+			if fields.has(t / 2) and (buildings[fields[t / 2]] as Building).side != side:
+				return "Enemy fields"
+	if type != D.Build.MINE:
+		var r := Rect2i(at, size)
+		for v in map.veins:
+			if r.intersects(Rect2i(v, Vector2i(2, 2))):
+				return "Keep the ore vein free"
+	return ""
+
+## The blocks a farm at `at` would plough, best first.
+func farm_plan(at: Vector2i, own: Array = [], count := D.FIELD_MAX) -> Array[Vector2i]:
+	var size: Vector2i = D.BUILDS[D.Build.FARM].size
+	var rect := Rect2i(at, size)
+	var mid := build_center(D.Build.FARM, at)
+	var c := FeudMap.block(mid)
+	var found := []
+	for by in range(maxi(0, c.y - D.FIELD_REACH), mini(FeudMap.BH, c.y + D.FIELD_REACH + 1)):
+		for bx in range(maxi(0, c.x - D.FIELD_REACH), mini(FeudMap.BW, c.x + D.FIELD_REACH + 1)):
+			var b := Vector2i(bx, by)
+			var s := map.soil[by * FeudMap.BW + bx]
+			if s == 0 or fields.has(b) or own.has(b) or float(scorched.get(b, 0.0)) > time:
+				continue
+			var r := Rect2i(b * 2, Vector2i(2, 2))
+			var d := FeudMap.block_center(b).distance_to(mid)
+			if d > D.FIELD_REACH * 4.0 or r.intersects(rect) or not _block_free(b):
+				continue
+			found.append([float(D.FIELD_YIELD[s]) * 14.0 - d, b])
+	found.sort_custom(func(a: Array, b: Array) -> bool: return a[0] > b[0])
+	var out: Array[Vector2i] = []
+	for f: Array in found.slice(0, count):
+		out.append(f[1])
+	return out
+
+func _block_free(b: Vector2i) -> bool:
+	for dy in 2:
+		for dx in 2:
+			if map.blocked[(b.y * 2 + dy) * FeudMap.W + b.x * 2 + dx] != 0:
+				return false
+	for v in map.veins:
+		if Rect2i(v, Vector2i(2, 2)).intersects(Rect2i(b * 2, Vector2i(2, 2))):
+			return false
+	return true
+
+func field_yield(b: Vector2i) -> float:
+	return float(D.FIELD_YIELD[map.soil[b.y * FeudMap.BW + b.x]])
+
+# --- The step ----------------------------------------------------------------------------
+
+func step() -> void:
+	events.clear()
+	if winner >= 0:
+		return
+	ticks += 1
+	time += DT
+	var jobs := [[], []]   # per side: [kind, object, labour]
+	for c: Company in companies.values():
+		_think(c, jobs[c.side])
+	_separate()
+	for b: Building in buildings.values():
+		_run_building(b, jobs[b.side])
+	for s in sides:
+		_economy(s, jobs[s.id])
+	_land_arrows()
+	for c: Company in companies.values():
+		if c.hp <= 0.0:
+			companies.erase(c.id)
+			if c.type == D.Unit.LORD:
+				sides[c.side].lost = true
+	for b: Building in buildings.values():
+		if b.hp <= 0.0:
+			_wreck(b)
+	if sides[0].lost or sides[1].lost:
+		winner = 1 if sides[0].lost else 0
+		events.append([Ev.OVER, winner])
+
+func _think(c: Company, jobs: Array) -> void:
+	c.cool = maxf(0.0, c.cool - DT)
+	c.fighting = maxf(0.0, c.fighting - DT)
+	c.working = false
+	c.moving = false
+	c.speed_now = 0.0
+	if c.type == D.Unit.LORD and c.fighting <= 0.0:
+		c.hp = minf(c.hp_max, c.hp + 5.0 * DT)
+	var order: Dictionary = c.orders[0] if not c.orders.is_empty() else {"do": Do.IDLE}
+	var scan := (ticks + c.id) % 4 == 0
+	match int(order.do):
+		Do.IDLE:
+			if float(c.data().labour) > 0.0 and c.foe == 0 and _idle_work(c, jobs, scan):
+				return
+			if scan:
+				_look(c, c.post, 13.0)
+			if not _engage(c, c.post, 20.0) and c.pos.distance_to(c.post) > 1.5:
+				_go(c, c.post, 0.0)
+		Do.MOVE:
+			c.foe = 0
+			if _go(c, order.pos, 0.0):
+				_next_order(c)
+		Do.FIGHT:
+			if scan:
+				_look(c, c.pos, 14.0)
+			if not _engage(c, c.pos, 26.0) and _go(c, order.pos, float(order.pace)):
+				_next_order(c)
+		Do.ATTACK:
+			c.foe = int(order.target)
+			if not _engage(c, c.pos, INF):
+				_next_order(c)
+		Do.BUILD:
+			_do_build(c, order, jobs)
+		Do.HELP:
+			var b: Building = buildings.get(int(order.target))
+			if b == null or not _needs_help(b, true):
+				_next_order(c)
+			elif _reach(c, b):
+				jobs.append(["help", b, float(c.data().labour), c])
+		Do.COLLECT:
+			var p := _spoils_near(order.pos, 16.0, c.pos)
+			if p.is_empty():
+				_next_order(c)
+			else:
+				_collect(c, p)
+
+func _next_order(c: Company) -> void:
+	if not c.orders.is_empty():
+		c.orders.pop_front()
+	c.foe = 0
+	c.burn = Vector2i(-1, -1)
+	c.goal = Vector2.INF
+	c.path = PackedVector2Array()
+	c.post = c.pos
+
+func _do_build(c: Company, order: Dictionary, jobs: Array) -> void:
+	var type := int(order.build)
+	var at: Vector2i = order.tile
+	for b: Building in buildings.values():
+		if b.tile == at and b.type == type and b.side == c.side:
+			if b.done():
+				_next_order(c)
+			elif _reach(c, b):
+				jobs.append(["help", b, float(c.data().labour), c])
+			return
+	if why_not(c.side, type, at) != "":
+		_next_order(c)
+		return
+	var size: Vector2i = D.BUILDS[type].size
+	var half := Vector2(size) * FeudMap.TILE * 0.5
+	var gap := ((c.pos - (order.pos as Vector2)).abs() - half).max(Vector2.ZERO).length()
+	if gap > 3.5:
+		_go(c, order.pos, 0.0)
+		return
+	var b := _add_building(c.side, type, at)
+	events.append([Ev.PLACED, b.pos, b.side, b.type, b.id])
+
+func _needs_help(b: Building, yards: bool) -> bool:
+	return not b.done() or b.hp < b.hp_max - 1.0 or (yards and b.type == D.Build.YARD)
+
+## Idle hands find something to do close by: finish a building, repair, then pick up spoils.
+func _idle_work(c: Company, jobs: Array, scan: bool) -> bool:
+	if scan or c.burn.x >= 0:
+		c.burn = Vector2i(-1, -1)
+	var best: Building = null
+	var near := 16.0
+	for b: Building in buildings.values():
+		if b.side == c.side and _needs_help(b, false) and b.hurt <= 0.0:
+			var d := b.gap(c.post)
+			if d < near:
+				near = d
+				best = b
+	if best != null:
+		if _reach(c, best):
+			jobs.append(["help", best, float(c.data().labour), c])
+		return true
+	var p := _spoils_near(c.post, 16.0, c.pos)
+	if not p.is_empty():
+		_collect(c, p)
+		return true
+	return false
+
+func _reach(c: Company, b: Building) -> bool:
+	if b.gap(c.pos) > 3.6:
+		_go(c, b.pos, 0.0)
+		return false
+	c.dir = (b.pos - c.pos).normalized()
+	c.working = true
+	c.work_at = b.pos
+	return true
+
+func _spoils_near(at: Vector2, radius: float, from: Vector2) -> Dictionary:
+	var best := {}
+	var near := INF
+	for p: Dictionary in spoils:
+		var q: Vector2 = p.pos
+		if q.distance_squared_to(at) <= radius * radius:
+			var d := q.distance_squared_to(from)
+			if d < near:
+				near = d
+				best = p
+	return best
+
+func _collect(c: Company, p: Dictionary) -> void:
+	if c.pos.distance_to(p.pos) > 3.4:
+		_go(c, p.pos, 0.0)
+		if c.stuck > 25:   # out of reach: leave it
+			spoils.erase(p)
+		return
+	var s := sides[c.side]
+	var take := minf(p.iron, float(c.data().labour) * D.COLLECT_PER_LABOUR * DT)
+	p.iron = float(p.iron) - take
+	s.iron = minf(D.IRON_CAP, s.iron + take)
+	s.stats.spoils += take
+	s.spoils_now += take
+	c.working = true
+	c.work_at = p.pos
+	if float(p.iron) <= 0.01:
+		spoils.erase(p)
+		events.append([Ev.COLLECT, p.pos, c.side])
+
+# --- Moving ------------------------------------------------------------------------------
+
+## One step towards `to`. True once there.
+func _go(c: Company, to: Vector2, pace_limit: float) -> bool:
+	if c.pos.distance_to(to) < 1.0:
+		c.path = PackedVector2Array()
+		return true
+	# A new path for a new goal, or when something was built or the old one ran out. A goal that
+	# only drifts (a foe on the move) is followed: straight when near, else every so often.
+	var drift := c.goal.distance_to(to)
+	if drift > 1.0 and drift < 8.0 and ticks < c.repath and not c.path.is_empty():
+		if c.path.size() == 1 and c.pos.distance_to(to) < 10.0:
+			c.path[0] = to
+	elif drift > 1.0 or c.path.is_empty() or (c.path_version != map.version and ticks > c.repath):
+		c.goal = to
+		c.path = map.path(c.pos, to, c.data().horse)
+		c.path_version = map.version
+		c.repath = ticks + 8 + (c.id * 7) % 8
+	if c.path.is_empty():
+		return true
+	var speed: float = c.data().speed
+	if pace_limit > 0.0:
+		speed = minf(speed, pace_limit)
+	speed *= map.pace(FeudMap.tile(c.pos), c.data().horse)
+	var left := speed * DT
+	var from := c.pos
+	while left > 0.0 and not c.path.is_empty():
+		var d := c.pos.distance_to(c.path[0])
+		if d <= left:
+			c.pos = c.path[0]
+			c.path.remove_at(0)
+			left -= d
+		else:
+			c.pos = c.pos.move_toward(c.path[0], left)
+			left = 0.0
+	var moved := c.pos - from
+	if moved.length() > 0.01:
+		c.dir = c.dir.slerp(moved.normalized(), 0.35).normalized() if absf(c.dir.angle_to(moved)) < 3.0 else moved.normalized()
+	c.moving = true
+	c.speed_now = speed
+	c.run += moved.length()
+	return c.path.is_empty() and c.pos.distance_to(to) < 6.0
+
+## Companies keep off each other, and off walls.
+func _separate() -> void:
+	var list := companies.values()
+	var n := list.size()
+	var at := PackedVector2Array()
+	var radius := PackedFloat32Array()
+	for c: Company in list:
+		if not c.moving:
+			c.run = 0.0
+		at.append(c.pos)
+		radius.append(c.data().radius)
+	for i in n:
+		var p := at[i]
+		for j in range(i + 1, n):
+			var gap := p - at[j]
+			if gap.x > 5.4 or gap.x < -5.4 or gap.y > 5.4 or gap.y < -5.4:
+				continue
+			var a: Company = list[i]
+			var b: Company = list[j]
+			var need := (radius[i] + radius[j]) * (0.95 if a.side == b.side else 0.8)
+			var d := gap.length()
+			if d >= need:
+				continue
+			var off := gap / d if d > 0.01 else Vector2.RIGHT.rotated(a.id * 2.4)
+			var push := minf((need - d) * 0.5, 0.35)
+			# Whoever stands and fights or works gives way least.
+			_shove(a, off * push * (0.25 if (a.fighting > 0.0 or a.working) and not a.moving else 1.0))
+			_shove(b, -off * push * (0.25 if (b.fighting > 0.0 or b.working) and not b.moving else 1.0))
+
+func _shove(c: Company, by: Vector2) -> void:
+	var p := (c.pos + by).clamp(Vector2(2, 2), FeudMap.SIZE - Vector2(2, 2))
+	if not map.solid(FeudMap.tile(p)):
+		c.pos = p
+
+# --- Fighting ----------------------------------------------------------------------------
+
+func _pos_of(id: int) -> Vector2:
+	if companies.has(id):
+		return (companies[id] as Company).pos
+	return (buildings[id] as Building).pos
+
+func _alive(id: int) -> bool:
+	return id != 0 and (companies.has(id) or buildings.has(id))
+
+func _gap_to(c: Company, id: int) -> float:
+	if companies.has(id):
+		var o: Company = companies[id]
+		return maxf(0.0, c.pos.distance_to(o.pos) - float(c.data().radius) - float(o.data().radius))
+	return maxf(0.0, (buildings[id] as Building).gap(c.pos) - float(c.data().radius))
+
+## Finds the best enemy in reach of `from`: men before walls, and the ones it is good against.
+func _look(c: Company, from: Vector2, sight: float) -> void:
+	if c.type == D.Unit.MASONS:
+		c.foe = 0
+		return
+	var reach := maxf(sight, float(c.data().range) + 3.0)
+	var best := 0
+	var score := INF
+	for o: Company in companies.values():
+		if o.side == c.side:
+			continue
+		var d := o.pos.distance_to(from)
+		if d > reach + 2.0:
+			continue
+		var s := o.pos.distance_to(c.pos) - D.versus(c.type, o.type) * 5.0
+		if o.id == c.foe:
+			s -= 3.0
+		if s < score:
+			score = s
+			best = o.id
+	if best == 0 and c.type == D.Unit.RIDERS and c.burn.x < 0:
+		c.burn = _field_near(c, from, 14.0)
+	if best == 0 and c.burn.x < 0:
+		for b: Building in buildings.values():
+			if b.side != c.side and b.gap(from) < reach:
+				var s := b.gap(c.pos) + (0.0 if b.data().dps == 0.0 else -4.0)
+				if s < score:
+					score = s
+					best = b.id
+	if best != 0:
+		c.burn = Vector2i(-1, -1)
+	c.foe = best
+
+func _field_near(c: Company, from: Vector2, radius: float) -> Vector2i:
+	var best := Vector2i(-1, -1)
+	var near := INF
+	for f: Vector2i in fields:
+		if (buildings[fields[f]] as Building).side == c.side:
+			continue
+		var p := FeudMap.block_center(f)
+		if p.distance_to(from) <= radius:
+			var d := p.distance_to(c.pos)
+			if d < near:
+				near = d
+				best = f
+	return best
+
+## Fights its foe, or burns its field. False when there is nothing to do.
+func _engage(c: Company, from: Vector2, leash: float) -> bool:
+	if c.burn.x >= 0 and c.foe == 0:
+		if not fields.has(c.burn) or FeudMap.block_center(c.burn).distance_to(from) > leash:
+			c.burn = Vector2i(-1, -1)
+			return false
+		var at := FeudMap.block_center(c.burn)
+		if c.pos.distance_to(at) > 2.5:
+			c.burn_t = 0.0
+			_go(c, at, 0.0)
+			return true
+		c.burn_t += DT
+		if c.burn_t >= D.BURN_TIME:
+			c.burn_t = 0.0
+			_burn(c.burn, c.side)
+			c.burn = Vector2i(-1, -1)
+		return true
+	if not _alive(c.foe):
+		c.foe = 0
+		return false
+	var at := _pos_of(c.foe)
+	if at.distance_to(from) > leash + 6.0:
+		c.foe = 0
+		return false
+	var d := c.data()
+	var gap := _gap_to(c, c.foe)
+	var shoot: float = d.range
+	if gap > (shoot if shoot > 0.0 else 0.9):
+		_go(c, at, 0.0)
+		return true
+	c.dir = c.dir.slerp((at - c.pos).normalized(), 0.4).normalized() if absf(c.dir.angle_to(at - c.pos)) < 3.0 else (at - c.pos).normalized()
+	c.path = PackedVector2Array()
+	c.goal = Vector2.INF
+	c.fighting = 1.5
+	var might := float(d.dps) * c.men / c.men_max * (D.HUNGRY if sides[c.side].hungry and D.is_soldier(c.type) else 1.0)
+	if shoot > 0.0:
+		if c.cool <= 0.0:
+			c.cool = D.VOLLEY
+			_shoot(c.pos, c.foe, might * D.VOLLEY, c.type, c.side, c.men)
+		return true
+	var foe: Company = companies.get(c.foe)
+	if foe != null:
+		var dmg := might * DT * D.versus(c.type, foe.type)
+		if c.type == D.Unit.RIDERS and c.run >= D.CHARGE_RUN:
+			if foe.type == D.Unit.SPEARS and foe.dir.dot((c.pos - foe.pos).normalized()) > 0.3:
+				_hurt(c, D.CHARGE_HIT * 0.7, foe.side)   # onto the points
+			else:
+				dmg += D.CHARGE_HIT * D.versus(c.type, foe.type) * c.men / c.men_max
+			events.append([Ev.CHARGE, foe.pos, c.side])
+		_hurt(foe, dmg, c.side)
+	else:
+		_hurt_building(buildings[c.foe], might * DT * float(d.raze))
+	c.run = 0.0
+	if (ticks + c.id * 3) % 6 == 0:
+		events.append([Ev.CLASH, c.pos.lerp(at, 0.5) if foe != null else c.pos + c.dir * 2.0, c.side, foe != null])
+	return true
+
+func _shoot(from: Vector2, target: int, dmg: float, type: int, side: int, men: int) -> void:
+	var to := _pos_of(target)
+	var flight := maxf(0.35, from.distance_to(to) / D.ARROW_SPEED)
+	if companies.has(target):
+		var t: Company = companies[target]
+		if t.moving:   # aimed ahead of a walking company
+			to += t.dir * t.speed_now * flight * 0.8
+	arrows.append({"at": time + flight, "target": target, "dmg": dmg, "type": type, "side": side, "pos": to})
+	events.append([Ev.VOLLEY, from, to, flight, men, side])
+
+func _land_arrows() -> void:
+	if arrows.is_empty():
+		return
+	var flying := []
+	for a: Dictionary in arrows:
+		if float(a.at) > time:
+			flying.append(a)
+			continue
+		var id := int(a.target)
+		if companies.has(id):
+			var c: Company = companies[id]
+			var miss := c.pos.distance_to(a.pos)
+			var k := clampf(1.4 - miss / 5.0, 0.25, 1.0) * D.versus(a.type, c.type)
+			if map.in_woods(c.pos):
+				k *= 0.5
+			_hurt(c, float(a.dmg) * k, int(a.side))
+		elif buildings.has(id):
+			_hurt_building(buildings[id], float(a.dmg) * float(D.UNITS[D.Unit.ARCHERS].raze))
+	arrows = flying
+
+func _hurt(c: Company, dmg: float, by: int) -> void:
+	c.hp -= dmg
+	c.fighting = maxf(c.fighting, 1.0)
+	var men := clampi(int(ceil(c.hp / c.hp_max * c.men_max)), 0, c.men_max)
+	while c.men > men:
+		c.men -= 1
+		var iron := float(c.data().iron) / c.men_max
+		var at := c.pos + Vector2.from_angle(rng.randf() * TAU) * rng.randf() * float(c.data().radius)
+		sides[c.side].stats.lost += iron
+		sides[by].stats.killed += iron
+		events.append([Ev.FALL, at, c.side, c.type, c.dir])
+		_drop_spoils(at, iron * D.SPOILS)
+
+func _drop_spoils(at: Vector2, iron: float) -> void:
+	at = at.clamp(Vector2(2, 2), FeudMap.SIZE - Vector2(2, 2))
+	if map.solid(FeudMap.tile(at)):
+		at = FeudMap.center(map.open_tile(FeudMap.tile(at), at))
+	for p: Dictionary in spoils:
+		if (p.pos as Vector2).distance_squared_to(at) < 12.0:
+			p.pos = (p.pos as Vector2).lerp(at, iron / (float(p.iron) + iron))
+			p.iron = float(p.iron) + iron
+			return
+	spoils.append({"pos": at, "iron": iron, "seed": rng.randi() % 1000})
+	events.append([Ev.SPOILS, at, iron])
+
+func _hurt_building(b: Building, dmg: float) -> void:
+	b.hp -= dmg
+	b.hurt = 4.0
+
+func _wreck(b: Building) -> void:
+	_remove_building(b)
+	var iron := float(b.data().iron) * b.progress * D.SPOILS_BUILDING
+	if b.type == D.Build.KEEP:
+		iron = 400.0
+	if iron > 5.0:
+		for i in 4:
+			_drop_spoils(b.pos + Vector2.from_angle(i * TAU / 4.0 + 0.6) * b.size.x * 0.8, iron / 4.0)
+	events.append([Ev.WRECK, b.pos, b.side, b.type, b.size])
+
+func _remove_building(b: Building) -> void:
+	buildings.erase(b.id)
+	map.set_blocked(b.rect(), false)
+	for f in b.fields:
+		fields.erase(f)
+
+func _drop_field(f: Vector2i) -> void:
+	if fields.has(f):
+		var farm: Building = buildings.get(fields[f])
+		if farm != null:
+			farm.fields.erase(f)
+		fields.erase(f)
+
+func _burn(f: Vector2i, by: int) -> void:
+	_drop_field(f)
+	scorched[f] = time + D.SCORCH
+	sides[by].stats.burnt += 1
+	events.append([Ev.BURNT, FeudMap.block_center(f), 1 - by, f])
+
+# --- Buildings and the economy -----------------------------------------------------------
+
+func _run_building(b: Building, jobs: Array) -> void:
+	b.hurt = maxf(0.0, b.hurt - DT)
+	b.cool = maxf(0.0, b.cool - DT)
+	if not b.done():
+		return
+	if b.type == D.Build.YARD and not b.queue.is_empty():
+		jobs.append(["help", b, float(b.data().labour), null])
+	if b.type == D.Build.FARM and b.fields.size() < D.FIELD_MAX:
+		b.grow += DT
+		if b.grow >= D.FIELD_TIME:
+			_plough(b)
+	if float(b.data().dps) > 0.0 and b.cool <= 0.0 and (ticks + b.id) % 3 == 0:
+		var best := 0
+		var near: float = b.data().range
+		for c: Company in companies.values():
+			if c.side != b.side:
+				var d := b.gap(c.pos)
+				if d < near:
+					near = d
+					best = c.id
+		if best != 0:
+			b.cool = D.VOLLEY
+			_shoot(b.pos, best, float(b.data().dps) * D.VOLLEY, D.Unit.ARCHERS, b.side, 6)
+
+func _plough(b: Building) -> void:
+	var plan := farm_plan(b.tile, [], 1)
+	if plan.is_empty():
+		b.grow = D.FIELD_TIME * 0.5   # nothing free: look again soon
+		return
+	b.grow = 0.0
+	fields[plan[0]] = b.id
+	b.fields.append(plan[0])
+	sides[b.side].stats.fields += 1
+	events.append([Ev.FIELD, FeudMap.block_center(plan[0]), b.side, plan[0], b.fields.size()])
+
+func _economy(s: Realm, jobs: Array) -> void:
+	var iron := 0.0
+	var food := 0.0
+	for b: Building in buildings.values():
+		if b.side != s.id or not b.done():
+			continue
+		match b.type:
+			D.Build.KEEP:
+				iron += D.KEEP_IRON
+				food += D.KEEP_FOOD
+			D.Build.MINE:
+				iron += D.MINE_IRON
+			D.Build.FARM:
+				for f in b.fields:
+					food += field_yield(f)
+	s.upkeep = army_iron(s.id) / 100.0 * D.UPKEEP
+	iron *= s.bonus
+	food *= s.bonus
+	s.iron_in = iron
+	s.food_in = food
+	s.stats.mined += iron * DT
+	s.iron += iron * DT
+	s.food += (food - s.upkeep) * DT
+	s.hungry = s.food <= 0.0 and s.upkeep > 0.0
+	s.food = maxf(0.0, s.food)
+	# What everyone would use at full speed, then what the stores allow.
+	var iron_want := 0.0
+	var food_want := 0.0
+	var plans := []
+	for j: Array in jobs:
+		var b: Building = j[1]
+		var labour: float = j[2]
+		var cost: Dictionary
+		if not b.done():
+			cost = b.data()
+		elif b.hp < b.hp_max - 1.0 and j[3] != null:
+			b.hp = minf(b.hp_max, b.hp + b.hp_max * labour * DT / float(b.data().work) * 0.5 if b.type != D.Build.KEEP else b.hp + labour * 3.0 * DT)
+			continue
+		elif b.type == D.Build.YARD and not b.queue.is_empty():
+			cost = D.UNITS[b.queue[0]]
+		else:
+			continue
+		var part := labour * DT / float(cost.work)
+		plans.append([b, part, float(cost.iron) * part, float(cost.food) * part])
+		iron_want += float(cost.iron) * part
+		food_want += float(cost.food) * part
+	s.iron_want = iron_want / DT
+	s.food_want = food_want / DT
+	var ki := 1.0 if iron_want <= s.iron else s.iron / iron_want
+	var kf := 1.0 if food_want <= s.food else s.food / food_want
+	s.iron_out = 0.0
+	s.food_out = 0.0
+	for p: Array in plans:
+		var b: Building = p[0]
+		var k := minf(ki if p[2] > 0.0 else 1.0, kf if p[3] > 0.0 else 1.0)
+		s.iron = maxf(0.0, s.iron - p[2] * k)
+		s.food = maxf(0.0, s.food - p[3] * k)
+		s.iron_out += p[2] * k / DT
+		s.food_out += p[3] * k / DT
+		if not b.done():
+			var before := b.progress
+			b.progress = minf(1.0, b.progress + p[1] * k)
+			b.hp = minf(b.hp_max, b.hp + b.hp_max * 0.95 * (b.progress - before))
+			if b.done():
+				_finish(b)
+		elif not b.queue.is_empty():
+			b.train += p[1] * k
+			if b.train >= 1.0:
+				b.train = 0.0
+				_muster(b, b.queue.pop_front())
+	s.iron = minf(s.iron, D.IRON_CAP)
+	s.food = minf(s.food, D.FOOD_CAP)
+	s.spoils_in = lerpf(s.spoils_in, s.spoils_now / DT, 0.15)
+	s.spoils_now = 0.0
+
+func _finish(b: Building) -> void:
+	if b.type == D.Build.FARM:
+		_plough(b)
+	events.append([Ev.BUILT, b.pos, b.side, b.type, b.id])
+
+func _muster(b: Building, type: int) -> void:
+	# Masons stay at the yard: only soldiers march to the rally point.
+	var mason := type == D.Unit.MASONS
+	var out := b.rally if b.rally != Vector2.INF and not mason else b.pos + (Vector2.RIGHT if b.side == 0 else Vector2.LEFT) * 9.0
+	var gate := FeudMap.center(map.open_tile(FeudMap.tile(b.pos), out))
+	var c := add_company(b.side, type, gate)
+	sides[b.side].stats.trained += 1
+	order_move([c.id], out, not mason)
+	events.append([Ev.TRAINED, c.pos, c.side, type, c.id])

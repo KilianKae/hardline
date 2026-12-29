@@ -49,7 +49,11 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	party = Party.get_party()
 	for g: Dictionary in Games.LIST:
-		games.append(str(g.id))
+		# A one-player game refuses the party, and the last game must seat everyone.
+		if Games.max_players(str(g.id)) == 1 and games.size() > 3:
+			games.insert(3, str(g.id))
+		else:
+			games.append(str(g.id))
 	for arg in OS.get_cmdline_user_args():
 		var k := arg.get_slice("=", 0)
 		var v := arg.get_slice("=", 1)

@@ -1,0 +1,197 @@
+extends SceneTree
+## Feudline's rules (scripts/feud/feud_sim.gd), headless and in seconds: the map, stores and costs,
+## farms, building, training, who beats whom, spoils, burning fields and the end of a war.
+##
+##   $GODOT --headless --path . -s res://tests/feud_sim_test.gd
+
+const D = preload("res://scripts/feud/feud_data.gd")
+var fails := 0
+var count := 0
+
+func ok(good: bool, what: String) -> void:
+	count += 1
+	if not good:
+		fails += 1
+	print("[feud-test] %s %s" % ["OK  " if good else "FAIL", what])
+
+func fresh(seed_value := 3) -> FeudSim:
+	var sim := FeudSim.new()
+	sim.start(seed_value)
+	return sim
+
+func run(sim: FeudSim, seconds: float) -> void:
+	var to := sim.time + seconds
+	while sim.time < to and sim.winner < 0:
+		sim.step()
+
+func _initialize() -> void:
+	maps()
+	stores()
+	farms()
+	yard()
+	fights()
+	spoils()
+	fire()
+	ending()
+	same()
+	print("[feud-test] %s" % ("all %d passed" % count if fails == 0 else "%d of %d FAILED" % [fails, count]))
+	quit(0 if fails == 0 else 1)
+
+func maps() -> void:
+	var even := true
+	var way := true
+	for s in [1, 2, 3, 4]:
+		var m := fresh(s).map
+		for y in FeudMap.H:
+			for x in FeudMap.W:
+				if m.at(Vector2i(x, y)) != m.at(Vector2i(FeudMap.W - 1 - x, FeudMap.H - 1 - y)):
+					even = false
+		way = way and m.path(FeudMap.center(FeudMap.base(0)) + Vector2(12, 0), FeudMap.center(FeudMap.base(1)) - Vector2(12, 0), 0).size() > 0
+	ok(even, "four maps are the same for both sides, turned half round")
+	ok(way, "there is a way from Keep to Keep on each")
+
+func stores() -> void:
+	var sim := fresh()
+	run(sim, 10.0)
+	ok(absf(sim.sides[0].iron - (D.START_IRON + 10.0 * D.KEEP_IRON)) < 1.0, "the Keep alone earns its trickle of iron")
+	var lord := sim.lord(0)
+	var home := FeudMap.center(FeudMap.base(0))
+	var vein := Vector2i(-1, -1)
+	for v in sim.map.veins:
+		if vein.x < 0 or FeudSim.build_center(D.Build.MINE, v).distance_to(home) < FeudSim.build_center(D.Build.MINE, vein).distance_to(home):
+			vein = v
+	ok(sim.why_not(0, D.Build.MINE, vein + Vector2i(4, 0)) != "", "no mine off a vein")
+	var before := sim.sides[0].iron
+	sim.order_build([lord.id], D.Build.MINE, vein)
+	run(sim, 40.0)
+	var mines := sim.side_buildings(0, D.Build.MINE)
+	ok(mines.size() == 1 and (mines[0] as FeudSim.Building).done(), "the Lord builds a mine")
+	ok(absf(sim.sides[0].iron_in - D.KEEP_IRON - D.MINE_IRON) < 0.01, "and it gives %.1f iron a second" % D.MINE_IRON)
+	ok(sim.sides[0].iron < before + 40.0 * 2.0 - 30.0, "it cost iron")
+	# Too little in store: the work slows down instead of stopping, and nothing goes below zero.
+	sim.sides[0].iron = 0.0
+	sim.order_build([lord.id], D.Build.YARD, sim.snap(D.Build.YARD, home + Vector2(16, 14)))
+	run(sim, 30.0)
+	var yards := sim.side_buildings(0, D.Build.YARD)
+	ok(sim.sides[0].iron >= 0.0 and yards.size() == 1 and (yards[0] as FeudSim.Building).progress > 0.02 and not (yards[0] as FeudSim.Building).done(), "with empty stores work goes on at the pace of the income")
+
+func farms() -> void:
+	var sim := fresh()
+	var home := FeudMap.center(FeudMap.base(0))
+	var best := Vector2i.ZERO
+	var most := 0.0
+	for y in range(-12, 13):
+		for x in range(-12, 13):
+			var at := sim.snap(D.Build.FARM, home + Vector2(x, y) * 2.0)
+			if sim.why_not(0, D.Build.FARM, at) == "":
+				var sum := 0.0
+				for f in sim.farm_plan(at):
+					sum += sim.field_yield(f)
+				if sum > most:
+					most = sum
+					best = at
+	sim.sides[0].iron = 1000.0
+	var plan := sim.farm_plan(best)
+	sim.order_build([sim.lord(0).id], D.Build.FARM, best)
+	run(sim, 40.0)
+	var farm: FeudSim.Building = sim.side_buildings(0, D.Build.FARM)[0]
+	var early := farm.fields.size()
+	run(sim, 60.0)
+	ok(early < farm.fields.size(), "a farm ploughs more fields by itself (%d, then %d)" % [early, farm.fields.size()])
+	run(sim, 140.0)
+	ok(farm.fields.size() == mini(D.FIELD_MAX, plan.size()), "up to %d" % D.FIELD_MAX)
+	ok(absf(sim.sides[0].food_in - D.KEEP_FOOD - most) < 0.5, "and gives what the plan promised (%.1f)" % most)
+
+func yard() -> void:
+	var sim := fresh()
+	var home := FeudMap.center(FeudMap.base(0))
+	sim.sides[0].iron = 2000.0
+	sim.sides[0].food = 6000.0
+	sim.order_build([sim.lord(0).id], D.Build.YARD, sim.snap(D.Build.YARD, home + Vector2(16, 14)))
+	run(sim, 60.0)
+	var y: FeudSim.Building = sim.side_buildings(0, D.Build.YARD)[0]
+	ok(y.done() and sim.train(y.id, D.Unit.SPEARS), "a yard takes orders")
+	sim.train(y.id, D.Unit.ARCHERS)
+	sim.untrain(y.id, 1)
+	ok(y.queue.size() == 1, "and gives them up again")
+	sim.order_stop([sim.lord(0).id])
+	sim.order_move([sim.lord(0).id], home + Vector2(-20, 0))
+	run(sim, 45.0)
+	ok(sim.side_companies(0).size() == 2, "the spearmen march out")
+	ok(sim.sides[0].upkeep > 0.0, "and eat")
+
+## Two groups on open ground, no Lords near. Returns how much of each is left.
+func fight(a: Dictionary, b: Dictionary) -> Vector2:
+	return Vector2.ONE * float((load("res://tests/feud_match_test.gd") as GDScript).duel(a, b))
+
+func fights() -> void:
+	ok(fight({D.Unit.SPEARS: 4}, {D.Unit.RIDERS: 3}).x > 0.2, "spearmen beat riders")
+	ok(fight({D.Unit.RIDERS: 3}, {D.Unit.ARCHERS: 4}).x > 0.2, "riders beat archers")
+	ok(fight({D.Unit.SPEARS: 4, D.Unit.ARCHERS: 4}, {D.Unit.SPEARS: 8}).x > 0.1, "archers behind spearmen beat spearmen alone")
+
+func spoils() -> void:
+	var sim := fresh()
+	var home := FeudMap.center(FeudMap.base(0))
+	var at := home + Vector2(22, 0)
+	var foe := sim.add_company(1, D.Unit.SPEARS, at)
+	for i in 3:
+		sim.add_company(0, D.Unit.SPEARS, at + Vector2(-3, i * 3 - 3))
+	sim.order_move([sim.lord(0).id], home + Vector2(-20, 0))   # an idle Lord would pick it up
+	var stop := sim.time + 40.0
+	while sim.companies.has(foe.id) and sim.time < stop:
+		sim.step()
+	ok(not sim.companies.has(foe.id), "three companies beat one")
+	var lying: float = sim.spoils.reduce(func(t: float, p: Dictionary) -> float: return t + float(p.iron), 0.0)
+	ok(lying >= float(D.UNITS[D.Unit.SPEARS].iron) * D.SPOILS * 0.9, "its iron lies on the field (%.0f)" % lying)
+	var m := sim.add_company(0, D.Unit.MASONS, home + Vector2(12, 0))
+	sim.order_collect([m.id], at)
+	run(sim, 40.0)
+	ok(float(sim.sides[0].stats.spoils) >= lying * 0.9, "masons bring it home (%.0f)" % float(sim.sides[0].stats.spoils))
+
+func fire() -> void:
+	var sim := fresh()
+	var home := FeudMap.center(FeudMap.base(1))
+	sim.sides[1].iron = 1000.0
+	var lord := sim.lord(1)
+	var at := Vector2i.ZERO
+	var far := 0.0
+	for y in range(-24, 25, 2):
+		for x in range(-24, 1, 2):
+			var tile := sim.snap(D.Build.FARM, home + Vector2(x, y) * 2.0)
+			var d := Vector2(x, y).length() * 2.0
+			if d > far and d < 60.0 and sim.why_not(1, D.Build.FARM, tile) == "" and sim.farm_plan(tile).size() >= 6:
+				far = d
+				at = tile
+	sim.order_build([lord.id], D.Build.FARM, at)
+	run(sim, 100.0)
+	sim.order_move([lord.id], home)
+	run(sim, 15.0)
+	var farm: FeudSim.Building = sim.side_buildings(1, D.Build.FARM)[0]
+	var had := farm.fields.size()
+	for i in 2:
+		var r := sim.add_company(0, D.Unit.RIDERS, farm.pos + Vector2(-8, i * 4))
+		sim.order_move([r.id], FeudMap.block_center(farm.fields[0]), true)
+	run(sim, 20.0)
+	ok(int(sim.sides[0].stats.burnt) + int(sim.sides[1].stats.burnt) > 0, "riders burn fields (%d stood)" % had)
+
+func ending() -> void:
+	var sim := fresh()
+	sim.lord(1).hp = 1.0
+	var at := sim.lord(1).pos
+	for i in 4:
+		sim.add_company(0, D.Unit.RIDERS, at + Vector2(-6, i * 3 - 5))
+	sim.order_attack(sim.side_companies(0).map(func(c: FeudSim.Company) -> int: return c.id), sim.lord(1).id)
+	run(sim, 60.0)
+	ok(sim.winner == 0, "the war ends when a Lord falls")
+
+func same() -> void:
+	var marks := []
+	for i in 2:
+		var sim := fresh(9)
+		var bots := [FeudBot.new(0, 1, 5), FeudBot.new(1, 1, 6)]
+		while sim.time < 240.0:
+			for b: FeudBot in bots:
+				b.think(sim)
+			sim.step()
+		marks.append([sim.companies.size(), sim.sides[0].iron, sim.sides[1].food, sim.spoils.size()])
+	ok(marks[0] == marks[1], "the same seed gives the same war")

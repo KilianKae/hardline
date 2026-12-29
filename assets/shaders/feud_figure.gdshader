@@ -1,0 +1,53 @@
+shader_type spatial;
+// Feudline's soldiers and buildings. Vertex colours are the paint; alpha 0 marks cloth in the side's
+// colour. UV.x tells what moves: 1 / 2 legs, 3 weapon arm, 4 cloth in the wind, 5 / 6 a horse's legs.
+// INSTANCE_CUSTOM: step phase, walk 0-1, strike 0-1, side + 0.49 * flash.
+render_mode cull_disabled;
+uniform vec3 side_0 : source_color = vec3(0.12, 0.29, 0.66);
+uniform vec3 side_1 : source_color = vec3(0.66, 0.12, 0.10);
+uniform bool crowd = true;
+uniform int side = 0;
+uniform float flash = 0.0;
+uniform float ghost = 0.0;
+uniform vec3 ghost_color : source_color = vec3(0.4, 1.0, 0.5);
+varying flat vec3 cloth;
+varying flat float lit;
+
+void vertex() {
+	float w = crowd ? INSTANCE_CUSTOM.w : float(side);
+	cloth = w >= 1.0 ? side_1 : side_0;
+	lit = crowd ? fract(w) * 2.04 : flash;
+	float part = UV.x;
+	if (crowd) {
+		float phase = INSTANCE_CUSTOM.x;
+		float walk = INSTANCE_CUSTOM.y;
+		float strike = INSTANCE_CUSTOM.z;
+		float s = sin(phase);
+		if (part > 0.5 && part < 2.5) {
+			float k = part < 1.5 ? 1.0 : -1.0;
+			VERTEX.z += s * k * walk * 0.32 * clamp(0.8 - VERTEX.y, 0.0, 0.8) / 0.8;
+		} else if (part > 4.5) {
+			float k = part < 5.5 ? 1.0 : -1.0;
+			VERTEX.z += s * k * walk * 0.55 * clamp(1.1 - VERTEX.y, 0.0, 1.1);
+		} else {
+			VERTEX.y += abs(cos(phase)) * walk * 0.07;
+		}
+		if (part > 2.5 && part < 3.5) {
+			VERTEX.z += strike * 0.65;
+			VERTEX.y -= strike * 0.15 * VERTEX.y;
+		}
+	}
+	if (part > 3.5 && part < 4.5) {
+		VERTEX.x += sin(TIME * 4.0 + UV.y * 5.0 + NODE_POSITION_WORLD.x) * 0.14 * UV.y;
+	}
+}
+
+void fragment() {
+	vec3 c = COLOR.a < 0.5 ? cloth * (0.55 + 0.9 * COLOR.r) : pow(COLOR.rgb, vec3(2.2));
+	ALBEDO = mix(c, vec3(1.0), clamp(lit, 0.0, 1.0) * 0.6);
+	ROUGHNESS = 0.85;
+	if (ghost > 0.0) {
+		ALBEDO = mix(ALBEDO, ghost_color, 0.6);
+		EMISSION = ghost_color * 0.35;
+	}
+}

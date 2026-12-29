@@ -45,6 +45,9 @@ so it plays solo too. Press PLAY and you are in a match within seconds.
     [Arcline](#arcline-artillery-duel)).
   - **Swerveline:** 2-8 glowing lines that never stop; dodge every trail, slip through the gaps
     (see [Swerveline](#swerveline-trail-steering)).
+- **One war game for one player:** **Feudline**, a medieval real-time strategy game against a bot:
+  farms that grow, armies that eat, and spoils to push back with (see
+  [Feudline](#feudline-medieval-real-time-war)).
 
 Play the exported build: `builds/macos/Hardline.app` (made with
 `$GODOT --headless --path . --export-release "macOS" builds/macos/Hardline.app`; presets for
@@ -2576,3 +2579,54 @@ replays, prediction corrections and error, arena hash checks, first crash, dropp
 host, `[swerve-host-summary]` (rounds, matches, average round, first crash, orbs, wipes, duels,
 squeezes, near misses, inputs, starved and rejected inputs, arena generation time) and
 `[swerve-standings]`.
+
+## Feudline (medieval real-time war)
+
+One person against one bot, on one map: the playable core of the design in
+`docs/research/medieval_rts_design.md`. Bring down the enemy Lord; lose yours and the war is lost.
+It answers one question first: is it fun to win a fight and push back with the spoils?
+
+- **Two stores.** Iron comes from mines on ore veins and pays for things once. Food comes from
+  farms, pays for companies and then feeds them (1 a second for every 100 iron of soldiers); an
+  army without food hits weaker. Costs drain while the work goes on, so empty stores slow the
+  work down instead of stopping it.
+- **Hands.** The Lord and the masons build. More of them on one site finish it sooner and use up
+  the stores sooner. Yards train by themselves, faster with masons helping.
+- **Farms grow.** A farm ploughs up to eight fields around itself, one every 20 s, rich soil
+  first (almost three times the yield). At four and eight fields it gets a barn and a windmill.
+- **Spoils.** The fallen leave 60% of their iron where they fell, wrecks half. Masons carry it home.
+- **Companies:** spearmen beat riders, riders beat archers and masons and burn fields, archers wear
+  down spearmen from behind a line.
+- **The bot** plays by the same orders. Easy leaves you alone for seven minutes and keeps a small
+  army, Normal raids and answers what you train, Hard also gets 25% more from its land. QUICK GAME
+  uses the shared ladder (`SkillLadder`).
+
+Not in the core: blacksmith and tier 2, the Great Works of tier 3, fog of war, more players,
+gamepad controls and sounds of its own (it borrows Frontline's and Keepline's).
+
+| Control | Does |
+| --- | --- |
+| Left click, drag, double click | select one, a group, all of that kind on screen |
+| Right click | go, attack, help build, collect spoils; with a yard: where new companies gather |
+| Q E R T | mine, farm, yard, watchtower; with a yard: spearmen, archers, riders, masons |
+| F, X | march and fight, stop |
+| Shift | line up orders, place several, train five |
+| C, Tab, Space | all soldiers, next idle builder, last alert |
+| Ctrl + 1-9, 1-9 | make a group, call it |
+| WASD, arrows, screen edge, middle drag, wheel | camera |
+| Esc | pause |
+
+`scripts/feud/`: `feud_data.gd` (all numbers), `feud_map.gd` (the valley, the same for both sides),
+`feud_sim.gd` (rules at 10 steps a second, no nodes), `feud_bot.gd`, `feud_view.gd` and
+`feud_meshes.gd` (3D, everything built in code), `feudline.gd` (match, camera, orders),
+`feud_hud.gd`, `feud_menu.gd`, `feud_preview.gd`, `feud_config.gd`. No network session.
+
+```bash
+$GODOT --headless --path . -s res://tests/feud_sim_test.gd      # the rules
+$GODOT --headless --path . -s res://tests/feud_play_test.gd     # the opening, played with real mouse and key events
+$GODOT --headless --path . -s res://tests/feud_match_test.gd -- --games=4 --skills=1,1 --seed=1   # bot against bot; --log, --duel, --tune
+```
+
+Feudline switches: `--feud` (open Feudline), `--feud-play` (straight into a match),
+`--feud-skill=0..2`, `--feud-seed=N`, `--feud-watch` (a bot plays your side too), `--feud-skip=MIN`
+(bots play the first minutes), `--feud-speed=X`, `--feud-look=x,y,distance` (first view, metres).

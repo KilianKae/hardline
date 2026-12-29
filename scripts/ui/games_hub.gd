@@ -279,7 +279,7 @@ func _card(g: Dictionary) -> Button:
 	# font down a little rather than lose its last letter.
 	name.resized.connect(func() -> void: _fit_title(name, 22))
 	row.add_child(name)
-	var who := UiTheme.bold("%s players" % g.players, 13, UiTheme.TEXT)
+	var who := UiTheme.bold(("%s player" if str(g.players) == "1" else "%s players") % g.players, 13, UiTheme.TEXT)
 	who.add_theme_stylebox_override("normal", UiTheme.box(Color(1, 1, 1, 0.08), Color.TRANSPARENT, 4, 0, 2))
 	who.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(who)

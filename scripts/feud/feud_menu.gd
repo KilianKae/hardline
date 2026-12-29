@@ -1,0 +1,322 @@
+extends Node3D
+## Feudline's menu (scenes/feud_menu.tscn). Behind it two bots fight a war. QUICK GAME starts a match
+## at the SkillLadder's level, CHOOSE YOUR RIVAL at a fixed one; HOW TO PLAY. One player, no network.
+
+const D = preload("res://scripts/feud/feud_data.gd")
+const GAME := "res://scenes/feud.tscn"
+const Stepper = preload("res://scripts/ui/stepper.gd")
+const PAGES := ["home", "custom", "howto"]
+const GOLD := Color("#e8c37a")
+const EDGE := Color("#6b5434")
+const RIVALS := ["Builds slowly, keeps few masons and never raids. For learning.",
+	"Collects its spoils, answers what you train and raids your farms.",
+	"Thinks twice as fast, answers your army sharply, and its land gives a quarter more than yours."]
+## The war behind the menu is played this far before it is shown.
+const START_AT := 210.0
+
+var _pages := {}
+var _page := "home"
+var _play: Button
+var _ui := Control.new()
+var _sim: FeudSim
+var _view: FeudView
+var _bots: Array = []
+var _cam := Camera3D.new()
+var _veil := ColorRect.new()
+var _acc := 0.0
+var _t := 0.0
+var _eye := Vector2(112, 72)
+
+func _ready() -> void:
+	FeudConfig.ensure()
+	Settings.last_game = "feud"
+	FeudConfig.quick = false
+	Input.mouse_mode = Input.MOUSE_MODE_HIDDEN if Pad.using_pad else Input.MOUSE_MODE_VISIBLE
+	Audio.play_music("keep_menu_loop")
+	add_child(_cam)
+	_cam.fov = 38.0
+	_cam.far = 420.0
+	_new_war()
+	_build()
+	_open_page(Settings.menu_page if Settings.menu_page in PAGES else "home")
+	_play.grab_focus.call_deferred()
+	if FeudConfig.play:
+		FeudConfig.play = false
+		_start.call_deferred(false)
+	elif Settings.quick_play:
+		Settings.quick_play = false
+		_start.call_deferred(true)
+
+func _exit_tree() -> void:
+	FeudConfig.save()
+	Settings.save()
+
+# --- The war behind the menu -------------------------------------------------------------
+
+func _new_war() -> void:
+	if _view != null:
+		_view.queue_free()
+		_view = null
+	_sim = FeudSim.new()
+	var luck := randi() % 10000
+	_sim.start(luck)
+	_bots = [FeudBot.new(0, 1, luck), FeudBot.new(1, 1, luck + 1)]
+	_veil.color.a = 1.0
+
+func _tick() -> void:
+	for b: FeudBot in _bots:
+		b.think(_sim)
+	_sim.step()
+
+func _process(delta: float) -> void:
+	delta = minf(delta, 0.1)
+	_t += delta
+	if _view == null:
+		# Get the war going a few milliseconds a frame, behind a veil.
+		var until := Time.get_ticks_msec() + 14
+		while Time.get_ticks_msec() < until and _sim.time < START_AT and _sim.winner < 0:
+			_tick()
+		if _sim.time >= START_AT or _sim.winner >= 0:
+			_view = FeudView.new()
+			add_child(_view)
+			move_child(_view, 0)
+			_view.setup(_sim)
+			_eye = _busiest()
+	else:
+		_veil.color.a = move_toward(_veil.color.a, 0.0, delta * 2.0)
+		_acc = minf(_acc + delta, 0.3)
+		while _acc >= FeudSim.DT:
+			_acc -= FeudSim.DT
+			_view.before_step()
+			_tick()
+			_view.after_step()
+		_view.frame(delta, _acc / FeudSim.DT)
+		_eye = _eye.lerp(_busiest(), 1.0 - exp(-delta * 0.25))
+		if _sim.winner >= 0:
+			_new_war()
+	var at := Vector3(_eye.x - 12.0, 0, _eye.y)   # right of the menu's column
+	var turn := sin(_t * 0.05) * 0.25
+	_cam.position = at + Vector3(sin(turn) * 34.0, 32.0, cos(turn) * 34.0)
+	_cam.look_at(at)
+	if Settings.quit_after > 0.0 and Time.get_ticks_msec() / 1000.0 >= Settings.quit_after:
+		Settings.quit_after = 0.0
+		Audio.quit_game()
+
+## Where the fighting is, else where the soldiers are.
+func _busiest() -> Vector2:
+	var sum := Vector2.ZERO
+	var n := 0.0
+	for c: FeudSim.Company in _sim.companies.values():
+		var w := 6.0 if c.fighting > 0.0 else (0.1 if D.is_soldier(c.type) else 0.0)
+		sum += c.pos * w
+		n += w
+	return sum / n if n > 0.0 else FeudMap.SIZE * 0.5
+
+# --- Layout ------------------------------------------------------------------------------
+
+func _build() -> void:
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	_veil.color = Color(0.05, 0.04, 0.03, 1.0)
+	_veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(_veil)
+	_veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var grad := Gradient.new()
+	grad.set_color(0, Color(0.05, 0.035, 0.02, 0.94))
+	grad.set_color(1, Color(0.05, 0.035, 0.02, 0.0))
+	grad.set_offset(1, 0.62)
+	var gt := GradientTexture2D.new()
+	gt.gradient = grad
+	var tr := TextureRect.new()
+	tr.texture = gt
+	tr.stretch_mode = TextureRect.STRETCH_SCALE
+	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(tr)
+	tr.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_ui.theme = UiTheme.get_theme()
+	_ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(_ui)
+	_ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var margin := MarginContainer.new()
+	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for side in ["left", "right", "top", "bottom"]:
+		margin.add_theme_constant_override("margin_" + side, 56 if side in ["left", "right"] else 40)
+	_ui.add_child(margin)
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 44)
+	margin.add_child(row)
+	row.add_child(_build_left())
+	var host := FitBox.new()
+	host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	host.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	row.add_child(host)
+	_pages.home = Control.new()   # the war itself
+	(_pages.home as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_pages.custom = _build_custom()
+	_pages.howto = _build_howto()
+	for key: String in PAGES:
+		var p: Control = _pages[key]
+		host.add_child(p)
+		p.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		p.visible = false
+
+func _build_left() -> Control:
+	var col := VBoxContainer.new()
+	col.custom_minimum_size.x = 400
+	col.add_theme_constant_override("separation", 6)
+	var title := UiTheme.display("FEUDLINE", 66, Color("#fff1d6"), 10)
+	title.add_theme_color_override("font_outline_color", Color("#4a2a10"))
+	col.add_child(title)
+	col.add_child(UiTheme.bold("GROW FARMS  ·  RAISE ARMIES  ·  TAKE THE SPOILS", 14, GOLD))
+	col.add_child(_gap(18))
+	_play = Button.new()
+	_play.text = "QUICK GAME"
+	_play.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_play.custom_minimum_size = Vector2(0, 80)
+	_play.add_theme_font_override("font", UiTheme.display_font())
+	_play.add_theme_font_size_override("font_size", 36)
+	for st in ["normal", "hover", "pressed", "focus"]:
+		var base := Color("#7a4a1c")
+		var bg := base if st == "normal" else (base.lightened(0.15) if st == "hover" else (base.darkened(0.3) if st == "pressed" else Color.TRANSPARENT))
+		var s := UiTheme.box(bg, UiTheme.ACCENT_2 if st != "normal" else GOLD, 10, 3 if st == "focus" else 0, 10)
+		s.skew = Vector2(0.12, 0)
+		s.content_margin_left = 26
+		_play.add_theme_stylebox_override(st, s)
+	for c in ["font_color", "font_focus_color", "font_hover_color"]:
+		_play.add_theme_color_override(c, Color.WHITE)
+	_play.pressed.connect(func() -> void:
+		Audio.flat("ui_click", -4.0)
+		_start(true))
+	col.add_child(_play)
+	col.add_child(UiTheme.bold("You against one rival  ·  %s" % SkillLadder.label(FeudConfig.LADDER_ID).replace("BOTS", "BOT"), 13, UiTheme.MUTED))
+	col.add_child(_gap(8))
+	col.add_child(_nav("CHOOSE YOUR RIVAL", "custom"))
+	col.add_child(_nav("HOW TO PLAY", "howto"))
+	var spacer := Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	col.add_child(spacer)
+	col.add_child(UiTheme.label("Wars won: %d" % FeudConfig.wins if FeudConfig.wins > 0 else "Best with a mouse. A war takes 10 to 20 minutes.", 14, UiTheme.MUTED))
+	var back := _nav("◂  BACK TO THE PARTY" if Party.active() else "◂  ALL GAMES", "", _back)
+	back.add_theme_color_override("font_color", UiTheme.ACCENT)
+	col.add_child(back)
+	col.add_child(_nav("QUIT", "", func() -> void: Audio.quit_game()))
+	return col
+
+func _gap(h: float) -> Control:
+	var c := Control.new()
+	c.custom_minimum_size.y = h
+	return c
+
+func _nav(text: String, key: String, action := Callable()) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.custom_minimum_size = Vector2(0, 40)
+	b.add_theme_font_size_override("font_size", 20)
+	b.add_theme_font_override("font", UiTheme.bold_font())
+	for st in ["normal", "hover", "pressed", "focus"]:
+		var s := UiTheme.box(Color(1, 1, 1, 0.0 if st == "normal" else 0.07), Color.TRANSPARENT, 4, 0, 6)
+		s.border_color = GOLD if st != "normal" else Color.TRANSPARENT
+		s.border_width_left = 4
+		s.content_margin_left = 22
+		b.add_theme_stylebox_override(st, s)
+	b.add_theme_color_override("font_color", Color("#f6ead2"))
+	b.add_theme_color_override("font_focus_color", Color.WHITE)
+	b.add_theme_color_override("font_hover_color", Color.WHITE)
+	b.pressed.connect(func() -> void:
+		Audio.flat("ui_click", -6.0)
+		if action.is_valid():
+			action.call()
+		else:
+			_open_page(key, true))
+	b.mouse_entered.connect(func() -> void: Audio.flat("ui_hover", -18.0))
+	return b
+
+func _frame(title: String) -> Array:
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", UiTheme.box(Color(0.075, 0.06, 0.045, 0.96), EDGE, 14, 1, 24))
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	panel.add_child(v)
+	v.add_child(UiTheme.display(title, 28, GOLD))
+	var wrap := VBoxContainer.new()
+	wrap.add_child(panel)
+	return [wrap, v]
+
+func _text(s: String, size := 16, color := UiTheme.TEXT) -> Label:
+	var l := UiTheme.label(s, size, color)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	return l
+
+func _build_custom() -> Control:
+	var f := _frame("CHOOSE YOUR RIVAL")
+	var v: VBoxContainer = f[1]
+	var note := _text(RIVALS[FeudConfig.skill], 16, UiTheme.MUTED)
+	var pick := Stepper.new()
+	pick.setup(FeudConfig.SKILL_NAMES, FeudConfig.skill, 260.0)
+	pick.changed.connect(func(i: int) -> void:
+		FeudConfig.skill = i
+		note.text = RIVALS[i])
+	v.add_child(pick)
+	v.add_child(note)
+	var help := CheckBox.new()
+	help.text = "Show the first steps"
+	help.button_pressed = FeudConfig.guide
+	help.toggled.connect(func(on: bool) -> void: FeudConfig.guide = on)
+	v.add_child(help)
+	v.add_child(UiTheme.button("START THE WAR", func() -> void: _start(false), 260))
+	return f[0]
+
+func _build_howto() -> Control:
+	var f := _frame("HOW TO PLAY")
+	var v: VBoxContainer = f[1]
+	for part: Array in [
+			["The aim", "Bring down the enemy Lord, the crowned rider. Lose yours and you lose the war. Your Lord also builds and is your strongest fighter, so every use of him is a risk."],
+			["Iron and food", "Iron comes from mines on ore veins, and pays for things once. Food comes from farms and also feeds the army: a big host needs more fields. A farm ploughs up to eight fields around itself, and dark green soil yields almost three times as much."],
+			["Hands", "Builders do the work: more masons on one site finish it sooner, and use up the stores sooner. Yards train by themselves; masons sent to a yard speed it up."],
+			["Spoils", "The fallen leave 60% of their iron on the field, wrecks half. Whoever holds the ground sends masons to collect it. Win a fight near your own land and you can push back with their iron."],
+			["Who beats whom", "Spearmen beat riders. Riders beat archers and masons, and burn fields. Archers wear down spearmen, but need someone in front of them. Never charge a Keep with a few men."]]:
+		v.add_child(UiTheme.bold(part[0], 17, GOLD))
+		v.add_child(_text(part[1]))
+	v.add_child(UiTheme.bold("Controls", 17, GOLD))
+	var g := GridContainer.new()
+	g.columns = 4
+	g.add_theme_constant_override("h_separation", 14)
+	g.add_theme_constant_override("v_separation", 5)
+	for k: Array in [["Left drag", "select"], ["Right click", "go, attack, help, collect"], ["Q  E  R  T", "build, or train at a yard"], ["Shift", "line up several orders"],
+			["F", "march and fight"], ["X", "stop"], ["C", "all soldiers"], ["Tab", "next idle builder"],
+			["WASD, edges", "look around"], ["Wheel", "zoom"], ["Ctrl + 1-9", "make a group"], ["Space", "go to the last alert"]]:
+		g.add_child(UiTheme.keycap(k[0], 13, GOLD))
+		var l := UiTheme.label(k[1], 15, UiTheme.TEXT)
+		l.custom_minimum_size.x = 190
+		g.add_child(l)
+	v.add_child(g)
+	return f[0]
+
+func _open_page(key: String, focus := false) -> void:
+	_page = key if _pages.has(key) else "home"
+	for k: String in _pages:
+		(_pages[k] as Control).visible = k == _page
+	if focus:
+		for n in (_pages[_page] as Control).find_children("*", "BaseButton", true, false):
+			(n as Control).grab_focus()
+			break
+
+func _input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_cancel"):
+		get_viewport().set_input_as_handled()
+		if _page != "home":
+			_open_page("home")
+			_play.grab_focus()
+
+func _start(quick: bool) -> void:
+	FeudConfig.quick = quick
+	if Party.active():
+		# A party of one: the game needs no network, but the party must know where its host is.
+		Party.get_party().start("feud")
+		return
+	get_tree().change_scene_to_file.call_deferred(GAME)
+
+func _back() -> void:
+	get_tree().change_scene_to_file.call_deferred(Party.START if Party.active() else Games.START)

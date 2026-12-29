@@ -1,0 +1,685 @@
+class_name FeudView
+extends Node3D
+## Draws a FeudSim as a small 3D valley. Companies are crowds: every soldier walks to a place in
+## his company's ranks. Call before_step() and after_step() around each FeudSim.step(), and
+## frame() every frame with how far the next step is (0-1). x is x, the sim's y is z.
+
+const D = preload("res://scripts/feud/feud_data.gd")
+const SIDE_COLORS := [Color("#4d86ff"), Color("#ff5348")]
+const MAN := 1.2           # soldiers are drawn a little larger than life
+const MAX_MEN := 420
+const MAX_PUFFS := 700
+const MAX_ARROWS := 400
+const MAX_ARMS := 500
+const MAX_FALLEN := 220
+const FIGURE := preload("res://assets/shaders/feud_figure.gdshader")
+const PUFF := preload("res://assets/shaders/feud_puff.gdshader")
+
+class Crowd:
+	var pos := PackedVector2Array()   # each soldier
+	var dir := PackedVector2Array()
+	var walk := PackedFloat32Array()
+	var strike := PackedFloat32Array()
+	var prev := Vector2.ZERO
+	var now := Vector2.ZERO
+	var face := Vector2.RIGHT
+	var flash := 0.0
+
+class Body:
+	var root := Node3D.new()
+	var model := MeshInstance3D.new()
+	var scaffold: MeshInstance3D
+	var sails: MeshInstance3D
+	var mat: ShaderMaterial
+	var level := 0
+	var hp := 0.0
+
+var sim: FeudSim
+var land: MeshInstance3D
+var selected := {}          # company or building id -> true
+var show_soil := 0.0
+var sun := DirectionalLight3D.new()
+var _env := Environment.new()
+var _crowds := {}           # company id -> Crowd
+var _bodies := {}           # building id -> Body
+var _men := {}              # unit type -> MultiMesh
+var _rings: MultiMesh
+var _arrows: MultiMesh
+var _puffs: MultiMesh
+var _arms: MultiMesh
+var _fallen: MultiMesh
+var _plots: MultiMesh
+var _crops: MultiMesh
+var _volleys: Array = []    # [from, to, t, flight, seed, arc]
+var _dust: Array = []       # [pos, vel, age, life, size, color, glow, grow]
+var _dead: Array = []       # [pos, turn, age, side]
+var _field_age := {}        # block -> seconds since ploughed
+var _burning: Array = []    # [pos, seconds left]
+var _soil_tex: ImageTexture
+var _soil_img: Image
+var _land_mat: ShaderMaterial
+var _ghost: MeshInstance3D
+var _ghost_type := -1
+var _ghost_plots: MultiMesh
+var _t := 0.0
+var _rng := RandomNumberGenerator.new()
+
+func setup(s: FeudSim) -> void:
+	sim = s
+	_light()
+	_ground()
+	_nature()
+	var mat := ShaderMaterial.new()
+	mat.shader = FIGURE
+	for type: int in D.UNITS:
+		_men[type] = _multi(FeudMeshes.soldier(type), MAX_MEN if type >= D.Unit.SPEARS else 120, mat)
+	_fallen = _multi(FeudMeshes.fallen(), MAX_FALLEN, mat)
+	_arms = _multi(FeudMeshes.arms(), MAX_ARMS, _paint(0.35, 0.6))
+	_plots = _multi(FeudMeshes.soil_plot(), 400, _paint(0.95))
+	_crops = _multi(FeudMeshes.crop(), 400, _paint(0.9), false, true)
+	var shaft := BoxMesh.new()
+	shaft.size = Vector3(0.06, 0.06, 1.1)
+	_arrows = _multi(shaft, MAX_ARROWS, _plain(Color("#e8dcc0")), false)
+	var ring := TorusMesh.new()
+	ring.inner_radius = 0.94
+	ring.outer_radius = 1.0
+	ring.rings = 40
+	ring.ring_segments = 4
+	var glow := _plain(Color.WHITE)
+	glow.vertex_color_use_as_albedo = true
+	glow.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_rings = _multi(ring, 200, glow, false, true)
+	var quad := QuadMesh.new()
+	quad.size = Vector2.ONE
+	var pm := ShaderMaterial.new()
+	pm.shader = PUFF
+	_puffs = _multi(quad, MAX_PUFFS, pm, false, true)
+	_ghost = MeshInstance3D.new()
+	_ghost.visible = false
+	add_child(_ghost)
+	var gp := _plain(Color(0.5, 1.0, 0.4, 0.35))
+	gp.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	gp.vertex_color_use_as_albedo = true
+	var tile := BoxMesh.new()
+	tile.size = Vector3(3.7, 0.12, 3.7)
+	_ghost_plots = _multi(tile, 12, gp, false, true)
+	for c: FeudSim.Company in sim.companies.values():
+		_crowd(c)
+	for b: FeudSim.Building in sim.buildings.values():
+		_body(b)
+
+func _exit_tree() -> void:
+	FeudMeshes.clear_cache()
+
+# --- The valley --------------------------------------------------------------------------
+
+func _light() -> void:
+	_env.background_mode = Environment.BG_COLOR
+	_env.background_color = Color("#8fa6b0")
+	_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	_env.ambient_light_color = Color("#9fb4d8")
+	_env.ambient_light_energy = 0.55
+	_env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	_env.tonemap_exposure = 0.92
+	_env.ssao_enabled = true
+	_env.ssao_radius = 1.6
+	_env.ssao_intensity = 1.6
+	_env.glow_enabled = true
+	_env.glow_intensity = 0.35
+	_env.glow_hdr_threshold = 1.2
+	_env.adjustment_enabled = true
+	_env.adjustment_saturation = 0.96
+	_env.adjustment_contrast = 1.04
+	var we := WorldEnvironment.new()
+	we.environment = _env
+	add_child(we)
+	sun.rotation_degrees = Vector3(-46, -128, 0)
+	sun.light_color = Color("#ffe3b8")
+	sun.light_energy = 1.3
+	sun.shadow_enabled = true
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.directional_shadow_max_distance = 170.0
+	sun.shadow_blur = 1.2
+	add_child(sun)
+
+func _noise_tex() -> Texture2D:
+	# Made here, not by a NoiseTexture2D: that one fills in on a thread, some frames later.
+	var n := FastNoiseLite.new()
+	n.seed = 3
+	n.frequency = 0.02
+	n.fractal_octaves = 4
+	var img := n.get_seamless_image(256, 256)
+	img.convert(Image.FORMAT_RGB8)
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
+
+func _ground() -> void:
+	var noise := _noise_tex()
+	var img := Image.create(FeudMap.W, FeudMap.H, false, Image.FORMAT_RGBA8)
+	_soil_img = Image.create(FeudMap.BW, FeudMap.BH, false, Image.FORMAT_RGB8)
+	for y in FeudMap.H:
+		for x in FeudMap.W:
+			var c := Color(0, 0, 0, 0)
+			match sim.map.at(Vector2i(x, y)):
+				FeudMap.WATER: c.r = 1.0
+				FeudMap.FORD: c = Color(0.42, 0, 0, 0.6)
+				FeudMap.WOODS: c.g = 1.0
+				FeudMap.ROCK: c.b = 1.0
+			img.set_pixel(x, y, c)
+	for y in FeudMap.BH:
+		for x in FeudMap.BW:
+			var s := sim.map.soil[y * FeudMap.BW + x]
+			_soil_img.set_pixel(x, y, Color(1.0 if s == 2 else 0.0, 1.0 if s == 0 else 0.0, 0))
+	# Trodden roads from each Keep to the fords.
+	for f: Array in FeudMap.FORDS:
+		var ford := Vector2(FeudMap.river_x(f[0]), f[0])
+		for s in 2:
+			var from := Vector2(FeudMap.base(s))
+			var n := 260
+			for i in n:
+				var t := float(i) / n
+				var p := from.lerp(ford, t) + (ford - from).orthogonal() * 0.05 * sin(t * TAU)
+				var q := Vector2i(p)
+				if FeudMap.inside(q) and img.get_pixelv(q).b == 0.0 and img.get_pixelv(q).r < 0.5:
+					var c := img.get_pixelv(q)
+					c.a = 1.0
+					img.set_pixelv(q, c)
+	# The river's edge without its 2 m steps.
+	var soft := img.duplicate() as Image
+	soft.resize(FeudMap.W / 2, FeudMap.H / 2, Image.INTERPOLATE_BILINEAR)
+	soft.resize(FeudMap.W * 2, FeudMap.H * 2, Image.INTERPOLATE_CUBIC)
+	img.resize(FeudMap.W * 2, FeudMap.H * 2, Image.INTERPOLATE_BILINEAR)
+	for y in img.get_height():
+		for x in img.get_width():
+			var c := img.get_pixel(x, y)
+			c.r = soft.get_pixel(x, y).r
+			img.set_pixel(x, y, c)
+	_soil_tex = ImageTexture.create_from_image(_soil_img)
+	_land_mat = ShaderMaterial.new()
+	_land_mat.shader = preload("res://assets/shaders/feud_ground.gdshader")
+	_land_mat.set_shader_parameter("land", ImageTexture.create_from_image(img))
+	_land_mat.set_shader_parameter("soil", _soil_tex)
+	_land_mat.set_shader_parameter("noise", noise)
+	var m := PlaneMesh.new()
+	m.size = FeudMap.SIZE + Vector2(120, 120)
+	m.subdivide_width = 300
+	m.subdivide_depth = 230
+	m.center_offset = Vector3(FeudMap.SIZE.x, 0, FeudMap.SIZE.y) * 0.5
+	land = MeshInstance3D.new()
+	land.mesh = m
+	land.material_override = _land_mat
+	land.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(land)
+	var water := MeshInstance3D.new()
+	var wm := PlaneMesh.new()
+	wm.size = Vector2(60, FeudMap.SIZE.y + 120)
+	water.mesh = wm
+	water.position = Vector3(FeudMap.SIZE.x * 0.5, -0.42, FeudMap.SIZE.y * 0.5)
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://assets/shaders/feud_water.gdshader")
+	mat.set_shader_parameter("noise", noise)
+	water.material_override = mat
+	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(water)
+
+func _nature() -> void:
+	var trees := [[], []]
+	var rocks: Array[Transform3D] = []
+	_rng.seed = 11
+	for y in range(-14, FeudMap.H + 14):
+		for x in range(-14, FeudMap.W + 14):
+			var t := Vector2i(x, y)
+			var p := FeudMap.center(t)
+			var out := not FeudMap.inside(t)
+			if out and absf(x - FeudMap.river_x(clampf(y, 0, FeudMap.H))) < 5.0:
+				continue
+			var kind := FeudMap.WOODS if out else sim.map.at(t)
+			if kind == FeudMap.WOODS:
+				for i in 2 if not out else 1:
+					if _rng.randf() < (0.62 if not out else 0.5):
+						var at := p + Vector2(_rng.randf_range(-1, 1), _rng.randf_range(-1, 1))
+						var s := _rng.randf_range(0.75, 1.25)
+						var b := Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(s, s * _rng.randf_range(0.9, 1.25), s))
+						trees[0 if _rng.randf() < 0.6 else 1].append(Transform3D(b, _at(at)))
+			elif kind == FeudMap.ROCK and _rng.randf() < 0.7:
+				var s := _rng.randf_range(0.9, 1.9)
+				rocks.append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(s, s * _rng.randf_range(0.7, 1.4), s)), _at(p, 0.2)))
+	for k in 2:
+		_still(FeudMeshes.tree(k), trees[k])
+	_still(FeudMeshes.rock(), rocks)
+	var ores: Array[Transform3D] = []
+	for v in sim.map.veins:
+		ores.append(Transform3D(Basis.IDENTITY, _at((Vector2(v) + Vector2.ONE) * FeudMap.TILE)))
+	_still(FeudMeshes.ore(), ores)
+
+func _still(mesh: Mesh, list: Array) -> void:
+	var mm := _multi(mesh, list.size(), _paint(0.95))
+	for i in list.size():
+		mm.set_instance_transform(i, list[i])
+	mm.visible_instance_count = list.size()
+
+func _multi(mesh: Mesh, count: int, mat: Material, shadow := true, colors := false) -> MultiMesh:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = colors
+	mm.use_custom_data = mat is ShaderMaterial
+	mm.mesh = mesh
+	mm.instance_count = count
+	mm.visible_instance_count = 0
+	mm.custom_aabb = AABB(Vector3(-40, -5, -40), Vector3(FeudMap.SIZE.x + 80, 30, FeudMap.SIZE.y + 80))
+	var node := MultiMeshInstance3D.new()
+	node.multimesh = mm
+	node.material_override = mat
+	if not shadow:
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(node)
+	return mm
+
+func _paint(rough: float, metal := 0.0) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.vertex_color_use_as_albedo = true
+	m.vertex_color_is_srgb = true
+	m.roughness = rough
+	m.metallic = metal
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	return m
+
+func _plain(c: Color) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_color = c
+	return m
+
+static func _at(p: Vector2, y := 0.0) -> Vector3:
+	return Vector3(p.x, y, p.y)
+
+## Fords and river beds lie lower.
+func height(p: Vector2) -> float:
+	return -0.45 if sim.map.at(FeudMap.tile(p)) == FeudMap.FORD else 0.0
+
+# --- Steps -------------------------------------------------------------------------------
+
+func before_step() -> void:
+	for id: int in _crowds:
+		if sim.companies.has(id):
+			(_crowds[id] as Crowd).prev = (sim.companies[id] as FeudSim.Company).pos
+
+func after_step() -> void:
+	for c: FeudSim.Company in sim.companies.values():
+		if not _crowds.has(c.id):
+			_crowd(c)
+		var k: Crowd = _crowds[c.id]
+		k.now = c.pos
+	for id: int in _crowds.keys():
+		if not sim.companies.has(id):
+			_crowds.erase(id)
+	for b: FeudSim.Building in sim.buildings.values():
+		if not _bodies.has(b.id):
+			_body(b)
+	for id: int in _bodies.keys():
+		if not sim.buildings.has(id):
+			(_bodies[id] as Body).root.queue_free()
+			_bodies.erase(id)
+	for e: Array in sim.events:
+		_event(e)
+
+func _event(e: Array) -> void:
+	match int(e[0]):
+		FeudSim.Ev.FALL:
+			_dead.append([e[1], (e[4] as Vector2).angle() + _rng.randf_range(-1.2, 1.2), 0.0, e[2]])
+			if _dead.size() > MAX_FALLEN:
+				_dead.pop_front()
+			puff(e[1], 3, Color(0.4, 0.33, 0.24, 0.5), 0.7, 0.8)
+		FeudSim.Ev.VOLLEY:
+			for i in mini(int(e[4]), 10):
+				_volleys.append([(e[1] as Vector2) + _scatter(1.8), (e[2] as Vector2) + _scatter(1.9), -_rng.randf() * 0.18, e[3]])
+		FeudSim.Ev.CLASH:
+			for i in 3:
+				_dust.append([_at((e[1] as Vector2) + _scatter(1.6), 1.3), Vector3(_rng.randf_range(-2, 2), _rng.randf_range(1, 3), _rng.randf_range(-2, 2)), 0.0, 0.22, 0.16, Color(1.0, 0.85, 0.5, 1.0), 1.0, 0.0])
+			puff(e[1], 1, Color(0.55, 0.46, 0.33, 0.35), 1.2, 0.7)
+		FeudSim.Ev.CHARGE:
+			puff(e[1], 9, Color(0.62, 0.52, 0.37, 0.6), 1.7, 0.9)
+		FeudSim.Ev.WRECK:
+			var r := (e[4] as Vector2i).x
+			for i in 6 * r:
+				puff((e[1] as Vector2) + _scatter(r * 1.1), 1, Color(0.5, 0.45, 0.38, 0.75), 2.6, 1.8)
+			_burning.append([e[1], 6.0])
+		FeudSim.Ev.BURNT:
+			_burning.append([e[1], 9.0])
+			_soil(e[3], 1.0)
+		FeudSim.Ev.FIELD:
+			_field_age[e[3]] = 0.0
+			_soil(e[3], 0.0)
+			puff(e[1], 4, Color(0.42, 0.3, 0.18, 0.5), 1.6, 0.9)
+		FeudSim.Ev.BUILT, FeudSim.Ev.PLACED:
+			puff(e[1], 8, Color(0.7, 0.62, 0.48, 0.55), 2.4, 1.1)
+
+func _soil(b: Vector2i, burnt: float) -> void:
+	var c := _soil_img.get_pixelv(b)
+	c.b = burnt
+	_soil_img.set_pixelv(b, c)
+	_soil_tex.update(_soil_img)
+
+func _scatter(r: float) -> Vector2:
+	return Vector2.from_angle(_rng.randf() * TAU) * sqrt(_rng.randf()) * r
+
+func puff(at: Vector2, n: int, color: Color, size: float, life: float) -> void:
+	for i in n:
+		_dust.append([_at(at + _scatter(size * 0.6), 0.4), Vector3(_rng.randf_range(-0.8, 0.8), _rng.randf_range(0.4, 1.4), _rng.randf_range(-0.8, 0.8)),
+			0.0, life * _rng.randf_range(0.7, 1.3), size * _rng.randf_range(0.6, 1.1), color, 0.0, 0.8])
+
+# --- Making things -----------------------------------------------------------------------
+
+func _crowd(c: FeudSim.Company) -> void:
+	var k := Crowd.new()
+	k.prev = c.pos
+	k.now = c.pos
+	k.face = c.dir
+	for i in c.men_max:
+		k.pos.append(c.pos + _slot(c, i, c.dir))
+		k.dir.append(c.dir)
+		k.walk.append(0.0)
+		k.strike.append(_rng.randf())
+	_crowds[c.id] = k
+
+## Where soldier i stands around his company's middle.
+func _slot(c: FeudSim.Company, i: int, face: Vector2) -> Vector2:
+	var wide := 5
+	var gap := Vector2(0.98, 1.15)
+	match c.type:
+		D.Unit.LORD: return Vector2.ZERO
+		D.Unit.MASONS:
+			wide = 2
+			gap = Vector2(1.3, 1.3)
+		D.Unit.ARCHERS:
+			wide = 4
+			gap = Vector2(1.25, 1.35)
+		D.Unit.RIDERS:
+			wide = 3
+			gap = Vector2(1.55, 2.5)
+	var n := c.men if c.men > 0 else 1
+	var row := i / wide
+	var in_row := mini(wide, n - row * wide)
+	var side := (i % wide) - (in_row - 1) * 0.5
+	var rows := (n - 1) / wide
+	var odd := Vector2(sin(i * 12.9 + c.id), cos(i * 7.3 + c.id)) * 0.16
+	return face.orthogonal() * (side * gap.x + odd.x) + face * ((rows * 0.5 - row) * gap.y + odd.y)
+
+func _body(b: FeudSim.Building) -> void:
+	var k := Body.new()
+	k.mat = ShaderMaterial.new()
+	k.mat.shader = FIGURE
+	k.mat.set_shader_parameter("crowd", false)
+	k.mat.set_shader_parameter("side", b.side)
+	k.model.mesh = FeudMeshes.building(b.type)
+	k.model.material_override = k.mat
+	k.root.add_child(k.model)
+	if b.type != D.Build.KEEP:
+		k.scaffold = MeshInstance3D.new()
+		k.scaffold.mesh = FeudMeshes.scaffold(b.size.x * FeudMap.TILE * 0.95, 3.4)
+		k.scaffold.material_override = _paint(0.9)
+		k.root.add_child(k.scaffold)
+	k.hp = b.hp
+	k.root.position = _at(b.pos)
+	# The gate faces the middle of the valley, a little towards the camera.
+	k.model.rotation.y = 0.35 if b.side == 0 else -0.35
+	if b.type in [D.Build.YARD, D.Build.KEEP]:
+		k.model.rotation.y = 0.0
+	add_child(k.root)
+	_bodies[b.id] = k
+
+## Shows where a building would go (type -1: nothing).
+func ghost(type: int, tile: Vector2i, ok: bool) -> void:
+	_ghost.visible = type >= 0
+	show_soil = 1.0 if type == D.Build.FARM else 0.0
+	_ghost_plots.visible_instance_count = 0
+	if type < 0:
+		_ghost_type = -1
+		return
+	if type != _ghost_type:
+		_ghost_type = type
+		_ghost.mesh = FeudMeshes.building(type)
+		var m := ShaderMaterial.new()
+		m.shader = FIGURE
+		m.set_shader_parameter("crowd", false)
+		m.set_shader_parameter("ghost", 1.0)
+		_ghost.material_override = m
+	(_ghost.material_override as ShaderMaterial).set_shader_parameter("ghost_color", Color(0.35, 1.0, 0.45) if ok else Color(1.0, 0.25, 0.2))
+	_ghost.position = _at(FeudSim.build_center(type, tile))
+	if type == D.Build.FARM and ok:
+		var plan := sim.farm_plan(tile)
+		for i in plan.size():
+			_ghost_plots.set_instance_transform(i, Transform3D(Basis.IDENTITY, _at(FeudMap.block_center(plan[i]), 0.2)))
+			_ghost_plots.set_instance_color(i, Color(0.4, 1.0, 0.3, 0.5) if sim.field_yield(plan[i]) > 1.0 else Color(1.0, 0.8, 0.3, 0.4))
+		_ghost_plots.visible_instance_count = plan.size()
+
+# --- Frames ------------------------------------------------------------------------------
+
+func company_pos(id: int, k: float) -> Vector2:
+	var c: Crowd = _crowds.get(id)
+	return c.prev.lerp(c.now, k) if c != null else Vector2.ZERO
+
+func frame(delta: float, k: float) -> void:
+	_t += delta
+	var soil_now := float(_land_mat.get_shader_parameter("show_soil")) if _land_mat.get_shader_parameter("show_soil") != null else 0.0
+	if not is_equal_approx(soil_now, show_soil):
+		_land_mat.set_shader_parameter("show_soil", move_toward(soil_now, show_soil, delta * 5.0))
+	_draw_companies(delta, k)
+	_draw_buildings(delta)
+	_draw_fields(delta)
+	_draw_spoils()
+	_draw_arrows(delta)
+	_draw_puffs(delta)
+
+func _draw_companies(delta: float, k: float) -> void:
+	var count := {}
+	for type: int in _men:
+		count[type] = 0
+	var rings := 0
+	var ease_turn := 1.0 - exp(-delta * 8.0)
+	for c: FeudSim.Company in sim.companies.values():
+		var w: Crowd = _crowds.get(c.id)
+		if w == null:
+			continue
+		var mid := w.prev.lerp(w.now, k)
+		if absf(w.face.angle_to(c.dir)) < 3.1:
+			w.face = w.face.slerp(c.dir, ease_turn).normalized()
+		else:
+			w.face = c.dir
+		var striking := c.fighting > 0.6 and not c.moving or c.working or c.burn.x >= 0 and not c.moving
+		var mm: MultiMesh = _men[c.type]
+		var horse: bool = c.data().horse or c.type == D.Unit.LORD
+		var top: float = float(c.data().speed) * 1.7
+		var press := 1.1 if c.fighting > 0.6 and float(c.data().range) == 0.0 and c.type != D.Unit.LORD else 0.0
+		for i in c.men:
+			var goal := mid + _slot(c, i, w.face)
+			if press > 0.0:   # the melee: ranks break and mix with the foe
+				goal += w.face * press * (0.6 + 0.8 * sin(_t * 1.7 + i * 2.3 + c.id))
+			var p := w.pos[i]
+			var to := goal - p
+			var step := to.limit_length(minf(top * delta, to.length() * (1.0 - exp(-delta * 9.0))))
+			if to.length() > 14.0:
+				step = to
+			p += step
+			w.pos[i] = p
+			var speed := step.length() / maxf(delta, 0.0001)
+			w.walk[i] = lerpf(w.walk[i], clampf(speed / 3.2, 0.0, 1.0), minf(1.0, delta * 9.0))
+			var want := step.normalized() if speed > 1.6 else w.face
+			var d := w.dir[i]
+			d = d.slerp(want, ease_turn).normalized() if absf(d.angle_to(want)) < 3.1 else want
+			w.dir[i] = d
+			var hit := 0.0
+			if striking:
+				hit = maxf(0.0, sin(_t * (5.0 if not c.working else 6.5) + i * 1.9 + c.id))
+				hit *= hit
+			var n: int = count[c.type]
+			if n >= mm.instance_count:
+				break
+			count[c.type] = n + 1
+			var s := MAN * (1.12 if c.type == D.Unit.LORD else 1.0)
+			mm.set_instance_transform(n, Transform3D(Basis(Vector3.UP, atan2(d.x, d.y)).scaled(Vector3(s, s, s)), _at(p, height(p))))
+			mm.set_instance_custom_data(n, Color(_t * (13.0 if horse else 11.0) + i * 1.7, w.walk[i], hit, c.side + 0.49 * w.flash))
+			if c.moving and horse and w.walk[i] > 0.6 and _rng.randf() < delta * 1.6:
+				puff(p, 1, Color(0.6, 0.5, 0.36, 0.35), 0.8, 0.7)
+		w.flash = maxf(0.0, w.flash - delta * 5.0)
+		if rings < 200:
+			var on := selected.has(c.id)
+			var r := float(c.data().radius) * (1.22 if on else 1.1)
+			_rings.set_instance_transform(rings, Transform3D(Basis.from_scale(Vector3(r, 0.4, r)), _at(mid, height(mid) + 0.12)))
+			var col: Color = Color(0.75, 1.0, 0.7, 1.0) if on else Color(SIDE_COLORS[c.side], 0.5)
+			_rings.set_instance_color(rings, col)
+			rings += 1
+	for id: int in selected:
+		var b: FeudSim.Building = sim.buildings.get(id)
+		if b != null and rings < 200:
+			var r := b.size.x * FeudMap.TILE * 0.72
+			_rings.set_instance_transform(rings, Transform3D(Basis.from_scale(Vector3(r, 0.4, r)), _at(b.pos, 0.15)))
+			_rings.set_instance_color(rings, Color(0.75, 1.0, 0.7, 1.0))
+			rings += 1
+	_rings.visible_instance_count = rings
+	for type: int in _men:
+		(_men[type] as MultiMesh).visible_instance_count = count[type]
+	# The fallen lie a while, then sink.
+	var n := 0
+	for i in range(_dead.size() - 1, -1, -1):
+		var f: Array = _dead[i]
+		f[2] += delta
+		if f[2] > 26.0:
+			_dead.remove_at(i)
+			continue
+		var fall := minf(1.0, f[2] * 4.0)
+		var b := Basis(Vector3.UP, -float(f[1])) * Basis(Vector3.RIGHT, -(1.0 - fall) * 1.4)
+		_fallen.set_instance_transform(n, Transform3D(b.scaled(Vector3.ONE * MAN), _at(f[0], height(f[0]) - maxf(0.0, f[2] - 22.0) * 0.12)))
+		_fallen.set_instance_custom_data(n, Color(0, 0, 0, float(f[3])))
+		n += 1
+	_fallen.visible_instance_count = n
+
+func _draw_buildings(delta: float) -> void:
+	for b: FeudSim.Building in sim.buildings.values():
+		var k: Body = _bodies.get(b.id)
+		if k == null:
+			continue
+		if b.hp < k.hp - 0.5:
+			k.mat.set_shader_parameter("flash", 0.35)
+		elif k.mat.get_shader_parameter("flash") != null:
+			k.mat.set_shader_parameter("flash", maxf(0.0, float(k.mat.get_shader_parameter("flash")) - delta * 3.0))
+		k.hp = b.hp
+		if k.scaffold != null and b.done():
+			k.scaffold.queue_free()
+			k.scaffold = null
+		k.model.scale = Vector3(1, clampf(b.progress, 0.04, 1.0), 1)
+		if b.type == D.Build.FARM:
+			var level := 0 if b.fields.size() < 4 else (1 if b.fields.size() < 8 else 2)
+			if level > k.level:   # a farm never shrinks again
+				k.level = level
+				k.model.mesh = FeudMeshes.building(b.type, level)
+				puff(b.pos, 10, Color(0.8, 0.7, 0.5, 0.55), 2.4, 1.1)
+			if k.level == 2:
+				if k.sails == null:
+					k.sails = MeshInstance3D.new()
+					k.sails.mesh = FeudMeshes.sails()
+					k.sails.material_override = _paint(0.9)
+					k.sails.position = Vector3(-2.0, 3.6, -0.9)
+					k.model.add_child(k.sails)
+				k.sails.rotation.z += delta * 1.1
+		# Smoke from a hurt building, and from hearths.
+		var hurt := 1.0 - b.hp / b.hp_max
+		if b.done() and hurt > 0.4 and _rng.randf() < delta * (4.0 + hurt * 8.0):
+			var at := b.pos + _scatter(b.size.x * 0.7)
+			_dust.append([_at(at, 2.0), Vector3(0.6, 2.2, 0.2), 0.0, 1.8, 1.5, Color(0.16, 0.14, 0.13, 0.6), 0.0, 1.4])
+			if hurt > 0.6:
+				_flame(at, 1.6)
+		elif b.done() and b.type in [D.Build.FARM, D.Build.YARD] and _rng.randf() < delta * 1.4:
+			_dust.append([_at(b.pos + Vector2(-1.8, 0.8), 3.7), Vector3(0.5, 1.2, 0.1), 0.0, 2.4, 0.7, Color(0.85, 0.85, 0.85, 0.28), 0.0, 1.5])
+
+func _flame(at: Vector2, y: float) -> void:
+	_dust.append([_at(at, y), Vector3(0.2, 2.4, 0.0), 0.0, 0.6, 1.1, Color(1.0, 0.5, 0.12, 0.85), 1.0, -0.8])
+
+func _draw_fields(delta: float) -> void:
+	var n := 0
+	for f: Vector2i in sim.fields:
+		if n >= 400:
+			break
+		var age := float(_field_age.get(f, 30.0)) + delta
+		_field_age[f] = age
+		var p := FeudMap.block_center(f)
+		var rich := sim.field_yield(f) > 1.0
+		var turn := Basis(Vector3.UP, PI * 0.5 * ((f.x * 7 + f.y * 3) % 2))
+		_plots.set_instance_transform(n, Transform3D(turn, _at(p, 0.1)))
+		var grown := clampf(age / 45.0, 0.0, 1.0)
+		var h := grown * (0.95 if rich else 0.5)
+		_crops.set_instance_transform(n, Transform3D(turn.scaled(Vector3(1, maxf(0.02, h), 1)), _at(p, 0.2)))
+		var gold := Color("#c9983a") if rich else Color("#948453")
+		_crops.set_instance_color(n, Color("#5f8f35").lerp(gold, smoothstep(0.45, 1.0, grown)))
+		n += 1
+	_plots.visible_instance_count = n
+	_crops.visible_instance_count = n
+	for i in range(_burning.size() - 1, -1, -1):
+		var b: Array = _burning[i]
+		b[1] -= delta
+		if b[1] <= 0.0:
+			_burning.remove_at(i)
+		elif _rng.randf() < delta * 14.0 * minf(1.0, b[1] * 0.4):
+			var at: Vector2 = b[0] + _scatter(2.0)
+			_flame(at, 0.4)
+			if _rng.randf() < 0.5:
+				_dust.append([_at(at, 1.2), Vector3(0.7, 2.6, 0.2), 0.0, 2.2, 1.5, Color(0.14, 0.12, 0.11, 0.5), 0.0, 1.6])
+
+func _draw_spoils() -> void:
+	var n := 0
+	for p: Dictionary in sim.spoils:
+		var pieces := clampi(int(ceil(float(p.iron) / 5.0)), 1, 9)
+		for i in pieces:
+			if n >= MAX_ARMS:
+				break
+			var a := i * 2.4 + float(p.seed)
+			var at: Vector2 = (p.pos as Vector2) + Vector2.from_angle(a) * (0.32 * sqrt(i) * 1.8)
+			_arms.set_instance_transform(n, Transform3D(Basis(Vector3.UP, a * 3.0).scaled(Vector3.ONE * 1.25), _at(at, height(at) + 0.08 + 0.03 * (i % 3))))
+			n += 1
+		if _rng.randf() < 0.006 * pieces:   # a glint
+			_dust.append([_at((p.pos as Vector2) + _scatter(1.0), 0.6), Vector3(0, 0.6, 0), 0.0, 0.45, 0.4, Color(1.0, 0.95, 0.7, 0.95), 1.0, 0.0])
+	_arms.visible_instance_count = n
+
+func _draw_arrows(delta: float) -> void:
+	var n := 0
+	for i in range(_volleys.size() - 1, -1, -1):
+		var a: Array = _volleys[i]
+		a[2] += delta
+		var t: float = a[2] / a[3]
+		if t >= 1.0:
+			_volleys.remove_at(i)
+			continue
+		if t < 0.0 or n >= MAX_ARROWS:
+			continue
+		var from: Vector2 = a[0]
+		var to: Vector2 = a[1]
+		var arc := from.distance_to(to) * 0.22
+		var p := _at(from.lerp(to, t), 1.6 + 4.0 * arc * t * (1.0 - t) - 1.2 * t)
+		var v := _at(to - from, 4.0 * arc * (1.0 - 2.0 * t) - 1.2)
+		if v.length_squared() > 0.001:
+			_arrows.set_instance_transform(n, Transform3D(Basis.looking_at(v.normalized(), Vector3.UP if absf(v.normalized().y) < 0.99 else Vector3.RIGHT), p))
+			n += 1
+	_arrows.visible_instance_count = n
+
+func _draw_puffs(delta: float) -> void:
+	if _dust.size() > MAX_PUFFS:
+		_dust = _dust.slice(_dust.size() - MAX_PUFFS)
+	var n := 0
+	var live := []
+	for q: Array in _dust:
+		q[2] += delta
+		var t: float = q[2] / q[3]
+		if t >= 1.0:
+			continue
+		live.append(q)
+		q[0] += (q[1] as Vector3) * delta
+		q[1] *= 1.0 - minf(1.0, delta * 1.2)
+		var s: float = q[4] * (1.0 + float(q[7]) * t)
+		_puffs.set_instance_transform(n, Transform3D(Basis.from_scale(Vector3(s, s, s)), q[0]))
+		var c: Color = q[5]
+		c.a *= (1.0 - t) * minf(1.0, t * 8.0 + 0.3)
+		_puffs.set_instance_color(n, c)
+		_puffs.set_instance_custom_data(n, Color(q[6], 0, 0, 0))
+		n += 1
+	_dust = live
+	_puffs.visible_instance_count = n

@@ -1,0 +1,692 @@
+class_name FeudHud
+extends CanvasLayer
+## Feudline's screen: stores and income on top, the map bottom left, what is selected and what it
+## can do bottom centre, first steps and alerts, the pause menu and the result. Marks over
+## companies (health, their kind) are drawn by `marks`. The game (feudline.gd) does the work.
+
+const D = preload("res://scripts/feud/feud_data.gd")
+const IRON := Color("#a9c3dc")
+const FOOD := Color("#f0c25a")
+const GOOD := Color("#8fe07a")
+const BAD := Color("#ff6a57")
+const GOLD := Color("#e8c37a")
+const PANEL := Color(0.075, 0.06, 0.045, 0.9)
+const EDGE := Color("#6b5434")
+const MAP_SIZE := Vector2(256, 165)
+const KEYS := ["Q", "E", "R", "T"]
+
+var game: Node
+var marks := Control.new()
+var minimap := Control.new()
+var paused := false
+var _root := Control.new()
+var _iron: Label
+var _food: Label
+var _iron_flow: Label
+var _food_flow: Label
+var _iron_bar: ProgressBar
+var _food_bar: ProgressBar
+var _clock: Label
+var _warn: Label
+var _idle: Button
+var _card: PanelContainer
+var _title: Label
+var _info: Label
+var _buttons: HBoxContainer
+var _queue: HBoxContainer
+var _guide: PanelContainer
+var _guide_title: Label
+var _guide_text: Label
+var _alerts: VBoxContainer
+var _hint: Label
+var _pause: PanelContainer
+var _pause_first: Button
+var _gp: GamePause
+var _results: PanelContainer
+var _card_key := ""
+var _map_tex: ImageTexture
+var _step := -1
+var _step_done := 0.0
+
+func _ready() -> void:
+	layer = 5
+	_root.theme = UiTheme.get_theme()
+	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_root)
+	_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	marks.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	marks.draw.connect(_draw_marks)
+	_root.add_child(marks)
+	marks.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_build_top()
+	_build_map()
+	_build_card()
+	_build_guide()
+	_build_pause()
+
+static func plate(pad := 10) -> StyleBoxFlat:
+	return UiTheme.box(PANEL, EDGE, 8, 1, pad)
+
+func _panel(pad := 10) -> PanelContainer:
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", plate(pad))
+	return p
+
+func _solid(p: PanelContainer) -> void:
+	p.add_theme_stylebox_override("panel", UiTheme.box(Color(PANEL, 0.98), EDGE, 12, 1, 26))
+
+# --- Building the screen -----------------------------------------------------------------
+
+func _build_top() -> void:
+	var bar := _panel(6)
+	_root.add_child(bar)
+	bar.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	bar.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	bar.offset_top = 8
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 26)
+	bar.add_child(row)
+	var a := _store(row, "IRON", IRON, "Mines dig it, and it lies on battlefields. Paid once.")
+	_iron = a[0]
+	_iron_flow = a[1]
+	_iron_bar = a[2]
+	var b := _store(row, "FOOD", FOOD, "Grows on fields. Paid for every company, and then armies eat: 1 a second for every 100 iron of soldiers.")
+	_food = b[0]
+	_food_flow = b[1]
+	_food_bar = b[2]
+	_clock = UiTheme.bold("0:00", 20, UiTheme.TEXT)
+	_clock.custom_minimum_size.x = 56
+	_clock.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_clock.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	row.add_child(_clock)
+	_idle = _small("", func() -> void: game.select_idle())
+	_idle.tooltip_text = "Builders with nothing to do (Tab)"
+	_idle.custom_minimum_size.x = 128
+	row.add_child(_idle)
+	var menu := _small("MENU", toggle_pause)
+	row.add_child(menu)
+	_warn = UiTheme.bold("", 17, BAD, 6)
+	_warn.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_root.add_child(_warn)
+	_warn.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	_warn.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_warn.offset_top = 84
+	_alerts = VBoxContainer.new()
+	_alerts.alignment = BoxContainer.ALIGNMENT_BEGIN
+	_alerts.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(_alerts)
+	_alerts.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	_alerts.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_alerts.offset_top = 112
+	_hint = UiTheme.bold("", 16, UiTheme.TEXT, 6)
+	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_root.add_child(_hint)
+	_hint.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	_hint.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_hint.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_hint.offset_bottom = -186
+
+func _store(row: Control, title: String, color: Color, tip: String) -> Array:
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 0)
+	v.custom_minimum_size.x = 236
+	v.tooltip_text = tip
+	v.mouse_filter = Control.MOUSE_FILTER_PASS
+	row.add_child(v)
+	var h := HBoxContainer.new()
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(h)
+	h.add_child(UiTheme.bold(title, 14, color))
+	var amount := UiTheme.bold("0", 20, UiTheme.TEXT)
+	amount.custom_minimum_size.x = 58
+	amount.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	h.add_child(amount)
+	var flow := UiTheme.label("", 14, UiTheme.MUTED)
+	flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	flow.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	h.add_child(flow)
+	var p := ProgressBar.new()
+	p.show_percentage = false
+	p.custom_minimum_size.y = 7
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.add_theme_stylebox_override("background", UiTheme.box(Color(0, 0, 0, 0.5), Color.TRANSPARENT, 3, 0, 0))
+	p.add_theme_stylebox_override("fill", UiTheme.box(color, Color.TRANSPARENT, 3, 0, 0))
+	v.add_child(p)
+	return [amount, flow, p]
+
+func _small(text: String, cb: Callable) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.focus_mode = Control.FOCUS_NONE
+	b.add_theme_font_size_override("font_size", 14)
+	b.add_theme_stylebox_override("normal", UiTheme.box(Color("#2a2118"), EDGE, 6, 1, 5))
+	b.add_theme_stylebox_override("hover", UiTheme.box(Color("#3b2e20"), GOLD, 6, 1, 5))
+	b.add_theme_stylebox_override("pressed", UiTheme.box(Color("#4a3a27"), GOLD, 6, 1, 5))
+	b.pressed.connect(func() -> void:
+		Audio.flat("ui_click", -8.0)
+		cb.call())
+	return b
+
+func _build_map() -> void:
+	var p := _panel(4)
+	_root.add_child(p)
+	p.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	p.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	p.offset_left = 10
+	p.offset_bottom = -10
+	minimap.custom_minimum_size = MAP_SIZE
+	minimap.draw.connect(_draw_map)
+	minimap.gui_input.connect(_map_input)
+	p.add_child(minimap)
+
+func _build_card() -> void:
+	_card = _panel(10)
+	_root.add_child(_card)
+	_card.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	_card.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_card.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_card.offset_bottom = -10
+	_card.offset_left = 60
+	_card.offset_right = 60
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 6)
+	_card.add_child(v)
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 14)
+	v.add_child(head)
+	_title = UiTheme.bold("", 18, GOLD)
+	head.add_child(_title)
+	_info = UiTheme.label("", 14, UiTheme.MUTED)
+	_info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(_info)
+	_queue = HBoxContainer.new()
+	_queue.add_theme_constant_override("separation", 4)
+	v.add_child(_queue)
+	_buttons = HBoxContainer.new()
+	_buttons.add_theme_constant_override("separation", 6)
+	v.add_child(_buttons)
+
+func _build_guide() -> void:
+	_guide = _panel(12)
+	_root.add_child(_guide)
+	_guide.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+	_guide.offset_left = 10
+	_guide.offset_top = 84
+	var v := VBoxContainer.new()
+	v.custom_minimum_size.x = 268
+	_guide.add_child(v)
+	var h := HBoxContainer.new()
+	v.add_child(h)
+	_guide_title = UiTheme.bold("", 16, GOLD)
+	_guide_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h.add_child(_guide_title)
+	h.add_child(_small("HIDE", func() -> void:
+		FeudConfig.guide = false
+		FeudConfig.save()))
+	_guide_text = UiTheme.label("", 15, UiTheme.TEXT)
+	_guide_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(_guide_text)
+
+# --- Every frame -------------------------------------------------------------------------
+
+func refresh(delta: float) -> void:
+	var s: FeudSim.Realm = game.sim.sides[game.me]
+	_iron.text = str(int(s.iron))
+	_food.text = str(int(s.food))
+	_iron_bar.max_value = D.IRON_CAP
+	_iron_bar.value = s.iron
+	_food_bar.max_value = D.FOOD_CAP
+	_food_bar.value = s.food
+	_iron_flow.text = "+%.1f%s   -%.1f" % [s.iron_in, "  +%d spoils" % roundi(s.spoils_in) if s.spoils_in > 0.5 else "", s.iron_out]
+	_food_flow.text = "+%d   -%d%s" % [roundi(s.food_in), roundi(s.food_out), "   eaten %d" % roundi(s.upkeep) if s.upkeep >= 0.5 else ""]
+	_iron_flow.add_theme_color_override("font_color", BAD if s.iron < 5.0 and s.iron_want > s.iron_in + 0.5 else UiTheme.MUTED)
+	_food_flow.add_theme_color_override("font_color", BAD if s.food < 5.0 and s.food_want + s.upkeep > s.food_in + 0.5 else UiTheme.MUTED)
+	_clock.text = "%d:%02d" % [int(game.sim.time) / 60, int(game.sim.time) % 60]
+	var warn := ""
+	if s.hungry:
+		warn = "YOUR ARMY IS HUNGRY and hits weaker: build farms"
+	elif s.food < 5.0 and s.food_want > 1.0:
+		warn = "Work is slow: not enough FOOD. Build farms"
+	elif s.iron < 5.0 and s.iron_want > 1.0:
+		warn = "Work is slow: not enough IRON. Build mines, collect spoils"
+	elif s.iron >= D.IRON_CAP - 1.0 and s.food >= D.FOOD_CAP - 1.0:
+		warn = "Your stores are full: train more, or build another Muster Yard"
+	_warn.text = warn if game.sim.winner < 0 else ""
+	var idle: int = game.idle_builders().size()
+	_idle.text = "%d IDLE  (TAB)" % idle if idle > 0 else "ALL BUSY"
+	_idle.add_theme_color_override("font_color", FOOD if idle > 0 else UiTheme.DIM)
+	_refresh_card()
+	_refresh_guide(delta)
+	marks.queue_redraw()
+	minimap.queue_redraw()
+	_hint.text = game.cursor_hint()
+
+func _refresh_card() -> void:
+	var ids: Array = game.selection()
+	var key := ""
+	var counts := {}
+	var building: FeudSim.Building = null
+	var hp := 0.0
+	var hp_max := 0.0
+	var builders := false
+	for id: int in ids:
+		if game.sim.companies.has(id):
+			var c: FeudSim.Company = game.sim.companies[id]
+			counts[c.type] = int(counts.get(c.type, 0)) + 1
+			hp += c.hp
+			hp_max += c.hp_max
+			builders = builders or float(c.data().labour) > 0.0
+			if c.side != game.me:
+				key = "foe"
+		elif game.sim.buildings.has(id):
+			building = game.sim.buildings[id]
+	_card.visible = not ids.is_empty() and game.sim.winner < 0
+	if not _card.visible:
+		_card_key = ""
+		return
+	if building != null and counts.is_empty():
+		var d := building.data()
+		_title.text = str(d.name).to_upper() + ("" if building.side == game.me else "  (ENEMY)")
+		if not building.done():
+			_info.text = "Being built: %d%%" % int(building.progress * 100.0)
+		elif building.type == D.Build.FARM:
+			var gain := 0.0
+			for f in building.fields:
+				gain += game.sim.field_yield(f)
+			_info.text = "%d of %d fields  ·  +%.1f food a second" % [building.fields.size(), D.FIELD_MAX, gain]
+		else:
+			_info.text = "%d / %d  ·  %s" % [int(building.hp), int(building.hp_max), d.tip]
+		key = "b%d %s %s %s" % [building.id, building.done(), building.queue, building.side]
+		if key != _card_key:
+			_card_key = key
+			_fill_building(building)
+		if building.queue.size() > 0 and _queue.get_child_count() > 0:
+			var first := _queue.get_child(0) as Button
+			first.text = "%s %d%%" % [D.UNITS[building.queue[0]].short, int(building.train * 100.0)]
+		return
+	var names: PackedStringArray = []
+	for t: int in counts:
+		names.append("%d %s" % [counts[t], D.UNITS[t].name] if t != D.Unit.LORD else "The Lord")
+	_title.text = ", ".join(names).to_upper() if key != "foe" else "ENEMY: " + ", ".join(names).to_upper()
+	_info.text = "Strength %d%%" % int(hp / maxf(1.0, hp_max) * 100.0) + ("  ·  " + str(D.UNITS[counts.keys()[0]].tip) if counts.size() == 1 else "")
+	key += "u%s %s" % [counts.keys(), builders]
+	if key != _card_key:
+		_card_key = key
+		_clear(_buttons)
+		_clear(_queue)
+		if key.begins_with("foe"):
+			return
+		if builders:
+			for i in D.BUILDABLE.size():
+				var t: int = D.BUILDABLE[i]
+				_command(KEYS[i], D.BUILDS[t].name, D.BUILDS[t], func() -> void: game.start_placing(t))
+		else:
+			_command("F", "Fight there", {"tip": "Then click the ground: march, and fight whatever is on the way."}, func() -> void: game.start_fight())
+		_command("X", "Stop", {"tip": "Drop all orders and hold here."}, func() -> void: game.stop())
+
+func _fill_building(b: FeudSim.Building) -> void:
+	_clear(_buttons)
+	_clear(_queue)
+	if b.side != game.me:
+		return
+	if b.type == D.Build.YARD and b.done():
+		for i in b.queue.size():
+			var chip := _small(D.UNITS[b.queue[i]].short, func() -> void: game.cancel_training(b.id, i))
+			chip.tooltip_text = "Click to cancel"
+			_queue.add_child(chip)
+		for i in D.TRAINABLE.size():
+			var t: int = D.TRAINABLE[i]
+			_command(KEYS[i], D.UNITS[t].name, D.UNITS[t], func() -> void: game.train(t))
+	elif b.type != D.Build.KEEP:
+		_command("DEL", "Tear down", {"tip": "Gives back most of its iron."}, func() -> void: game.tear_down())
+
+func _clear(box: Container) -> void:
+	for c in box.get_children():
+		box.remove_child(c)
+		c.queue_free()
+
+func _command(key: String, text: String, d: Dictionary, cb: Callable) -> void:
+	var b := _small("", cb)
+	b.custom_minimum_size = Vector2(136, 58)
+	b.tooltip_text = str(d.get("tip", ""))
+	var v := VBoxContainer.new()
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_theme_constant_override("separation", 2)
+	b.add_child(v)
+	v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var h := HBoxContainer.new()
+	h.alignment = BoxContainer.ALIGNMENT_CENTER
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	h.add_child(UiTheme.keycap(key, 12, GOLD))
+	h.add_child(UiTheme.bold(text, 14))
+	v.add_child(h)
+	if d.has("iron"):
+		var c := HBoxContainer.new()
+		c.alignment = BoxContainer.ALIGNMENT_CENTER
+		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		c.add_child(UiTheme.label("%d iron" % d.iron, 13, IRON))
+		if int(d.food) > 0:
+			c.add_child(UiTheme.label("%d food" % d.food, 13, FOOD))
+		v.add_child(c)
+	_buttons.add_child(b)
+
+# --- First steps -------------------------------------------------------------------------
+
+func _steps() -> Array:
+	var sim: FeudSim = game.sim
+	var me: int = game.me
+	var st: Dictionary = sim.sides[me].stats
+	var done := func(type: int) -> int: return sim.side_buildings(me, type).filter(func(b: FeudSim.Building) -> bool: return b.done()).size()
+	var soldiers := sim.side_companies(me).filter(func(c: FeudSim.Company) -> bool: return D.is_soldier(c.type)).size()
+	return [
+		["DIG FOR IRON", "Click your Lord (the crowned rider), press Q and click an ore vein: the reddish rocks near your Keep. Build two mines.  %d / 2" % mini(2, done.call(D.Build.MINE)), done.call(D.Build.MINE) >= 2],
+		["GROW FOOD", "Press E and place a farm by dark green, flowered land: the best soil. It ploughs new fields by itself, so give it room.", done.call(D.Build.FARM) >= 1],
+		["CALL MEN", "Press R to build a Muster Yard. Hold Shift to line up several orders.", done.call(D.Build.YARD) >= 1],
+		["RAISE AN ARMY", "Click the yard and train masons to build for you, then soldiers. Spears beat riders, riders beat archers, archers wear down spears.  %d / 4 companies" % mini(4, soldiers), soldiers >= 4 or st.killed > 150.0],
+		["TAKE THE SPOILS", "The fallen leave their iron on the field. Send masons to the dropped shields with a right click: that is how you push back.  %d / 60 iron" % mini(60, int(st.spoils)), st.spoils >= 60.0],
+		["BRING DOWN THEIR LORD", "Select soldiers, press F and click in the east. Burn farms with riders on the way. The enemy Lord's fall wins the war.", false],
+	]
+
+func _refresh_guide(delta: float) -> void:
+	_guide.visible = FeudConfig.guide and game.sim.winner < 0 and not FeudConfig.watch
+	if not _guide.visible:
+		return
+	var steps := _steps()
+	if _step < 0:
+		_step = 0
+	if steps[_step][2]:
+		_step_done += delta
+		if _step_done > 0.6 and _step < steps.size() - 1:
+			_step += 1
+			_step_done = 0.0
+			Audio.flat("front_confirm", -8.0)
+	_guide_title.text = "%d. %s" % [_step + 1, steps[_step][0]]
+	_guide_text.text = steps[_step][1]
+
+func alert(text: String, color := UiTheme.TEXT) -> void:
+	var l := UiTheme.bold(text, 17, color, 6)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_alerts.add_child(l)
+	while _alerts.get_child_count() > 3:
+		var old := _alerts.get_child(0)
+		_alerts.remove_child(old)
+		old.queue_free()
+	var t := l.create_tween()
+	t.tween_interval(3.2)
+	t.tween_property(l, "modulate:a", 0.0, 0.6)
+	t.tween_callback(l.queue_free)
+
+# --- Marks over the field ----------------------------------------------------------------
+
+static func icon(on: CanvasItem, type: int, at: Vector2, r: float, col: Color) -> void:
+	match type:
+		D.Unit.LORD:
+			on.draw_colored_polygon(PackedVector2Array([at + Vector2(-r, r * 0.7), at + Vector2(-r, -r * 0.6), at + Vector2(-r * 0.45, 0), at + Vector2(0, -r * 0.9),
+				at + Vector2(r * 0.45, 0), at + Vector2(r, -r * 0.6), at + Vector2(r, r * 0.7)]), col)
+		D.Unit.SPEARS:
+			on.draw_line(at + Vector2(-r * 0.7, r * 0.9), at + Vector2(r * 0.4, -r * 0.35), col, r * 0.3)
+			on.draw_colored_polygon(PackedVector2Array([at + Vector2(r * 0.9, -r), at + Vector2(r * 0.7, r * 0.05), at + Vector2(-r * 0.1, -r * 0.6)]), col)
+		D.Unit.ARCHERS:
+			on.draw_arc(at + Vector2(-r * 0.5, 0), r, -1.25, 1.25, 10, col, r * 0.28)
+			on.draw_line(at + Vector2(-r, 0), at + Vector2(r, 0), col, r * 0.24)
+			on.draw_line(at + Vector2(-r * 0.2, -r * 0.92), at + Vector2(-r * 0.2, r * 0.92), col, r * 0.12)
+		D.Unit.RIDERS:
+			on.draw_arc(at + Vector2(0, -r * 0.05), r * 0.72, PI * 0.8, PI * 2.2, 12, col, r * 0.42)
+		D.Unit.MASONS:
+			on.draw_line(at + Vector2(-r * 0.6, r * 0.9), at + Vector2(r * 0.25, -r * 0.2), col, r * 0.28)
+			on.draw_line(at + Vector2(-r * 0.35, -r * 0.7), at + Vector2(r * 0.85, r * 0.35), col, r * 0.62)
+
+func _draw_marks() -> void:
+	var sim: FeudSim = game.sim
+	var view: FeudView = game.view
+	var screen := Rect2(Vector2(-40, -40), marks.size + Vector2(80, 80))
+	var chosen: Dictionary = view.selected
+	# Where the chosen ones are going.
+	for id: int in chosen:
+		var c: FeudSim.Company = sim.companies.get(id)
+		if c == null or c.side != game.me:
+			var y: FeudSim.Building = sim.buildings.get(id)
+			if y != null and y.rally != Vector2.INF and y.side == game.me:
+				_dash(game.to_screen(y.pos), game.to_screen(y.rally), Color(GOLD, 0.7))
+				marks.draw_circle(game.to_screen(y.rally), 5.0, Color(GOLD, 0.8), false, 2.0)
+			continue
+		var from: Vector2 = game.to_screen(view.company_pos(id, game.blend))
+		for o: Dictionary in c.orders:
+			var to: Vector2 = game.to_screen(_goal(o))
+			var col := BAD if int(o.do) in [FeudSim.Do.FIGHT, FeudSim.Do.ATTACK] else GOOD
+			_dash(from, to, Color(col, 0.55))
+			marks.draw_circle(to, 4.0, Color(col, 0.8), false, 1.5)
+			from = to
+	# Orders to build something that is not there yet.
+	for c: FeudSim.Company in sim.companies.values():
+		if c.side != game.me:
+			continue
+		for o: Dictionary in c.orders:
+			if int(o.do) == FeudSim.Do.BUILD and not sim.map.solid(o.tile):
+				var half := Vector2(D.BUILDS[o.build].size) * FeudMap.TILE * 0.5
+				var pts := PackedVector2Array()
+				for k: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1), Vector2(-1, -1)]:
+					pts.append(game.to_screen((o.pos as Vector2) + half * k))
+				marks.draw_polyline(pts, Color(GOOD, 0.8), 2.0)
+	var big: float = game.zoom_out()   # 0 near, 1 far: far away the signs matter more than the men
+	for b: FeudSim.Building in sim.buildings.values():
+		var at: Vector2 = game.to_screen(b.pos, 5.0)
+		if not screen.has_point(at):
+			continue
+		if not b.done():
+			_bar(at, 54.0, b.progress, GOLD)
+		elif b.hp < b.hp_max * 0.98 or chosen.has(b.id):
+			_bar(at, 54.0, b.hp / b.hp_max, GOOD if b.side == game.me else BAD)
+	for c: FeudSim.Company in sim.companies.values():
+		var at: Vector2 = game.to_screen(view.company_pos(c.id, game.blend), 3.6 if c.type != D.Unit.LORD else 5.2)
+		if not screen.has_point(at):
+			continue
+		var r := lerpf(8.0, 10.0, big) * (1.3 if c.type == D.Unit.LORD else 1.0)
+		var side: Color = FeudView.SIDE_COLORS[c.side]
+		var on := chosen.has(c.id)
+		marks.draw_circle(at, r * 1.45, Color(0.05, 0.04, 0.03, 0.85))
+		marks.draw_circle(at, r * 1.3, side.darkened(0.25))
+		marks.draw_arc(at, r * 1.45, 0, TAU, 20, Color.WHITE if on else Color(1, 1, 1, 0.35), 2.0 if on else 1.0, true)
+		icon(marks, c.type, at, r * 0.72, Color("#fff4dd"))
+		if c.hp < c.hp_max * 0.99 or on:
+			_bar(at + Vector2(0, r * 1.45 + 5.0), 34.0, c.hp / c.hp_max, GOOD if c.hp > c.hp_max * 0.4 else FOOD)
+	# What lies on the field, when there is someone to carry it.
+	var font := UiTheme.bold_font()
+	for p: Dictionary in sim.spoils:
+		if float(p.iron) < 8.0:
+			continue
+		var at: Vector2 = game.to_screen(p.pos, 0.8)
+		if screen.has_point(at):
+			var text := "%d" % int(p.iron)
+			marks.draw_string_outline(font, at + Vector2(-9, 5), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 5, Color(0, 0, 0, 0.75))
+			marks.draw_string(font, at + Vector2(-9, 5), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, IRON)
+	var drag: Rect2 = game.drag_rect()
+	if drag.size.length() > 6.0:
+		marks.draw_rect(drag, Color(0.6, 1.0, 0.55, 0.12))
+		marks.draw_rect(drag, Color(0.7, 1.0, 0.65, 0.9), false, 1.5)
+
+func _goal(o: Dictionary) -> Vector2:
+	if int(o.do) == FeudSim.Do.ATTACK:
+		if game.sim.companies.has(int(o.target)):
+			return (game.sim.companies[int(o.target)] as FeudSim.Company).pos
+		if game.sim.buildings.has(int(o.target)):
+			return (game.sim.buildings[int(o.target)] as FeudSim.Building).pos
+	return o.pos
+
+func _dash(a: Vector2, b: Vector2, col: Color) -> void:
+	if a.distance_to(b) > 4.0 and a.distance_to(b) < 6000.0:
+		marks.draw_dashed_line(a, b, col, 2.0, 9.0)
+
+func _bar(at: Vector2, w: float, k: float, col: Color) -> void:
+	var r := Rect2(at - Vector2(w * 0.5, 3), Vector2(w, 6))
+	marks.draw_rect(r.grow(1.5), Color(0, 0, 0, 0.75))
+	marks.draw_rect(Rect2(r.position, Vector2(w * clampf(k, 0, 1), 6)), col)
+
+# --- The small map -----------------------------------------------------------------------
+
+func _map_texture() -> ImageTexture:
+	var img := Image.create(FeudMap.W, FeudMap.H, false, Image.FORMAT_RGB8)
+	for y in FeudMap.H:
+		for x in FeudMap.W:
+			var t := Vector2i(x, y)
+			var c := Color("#4d5a2c")
+			match game.sim.map.at(t):
+				FeudMap.WATER: c = Color("#28505e")
+				FeudMap.FORD: c = Color("#77704f")
+				FeudMap.WOODS: c = Color("#2a3a1d")
+				FeudMap.ROCK: c = Color("#6a665e")
+				_:
+					var s: int = game.sim.map.soil[(y / 2) * FeudMap.BW + x / 2]
+					if s == 2:
+						c = Color("#3f7a2e")
+					elif s == 0:
+						c = Color("#6d6338")
+			img.set_pixel(x, y, c)
+	return ImageTexture.create_from_image(img)
+
+func _draw_map() -> void:
+	if game == null or game.sim == null:
+		return
+	if _map_tex == null:
+		_map_tex = _map_texture()
+	var sim: FeudSim = game.sim
+	var k := minimap.size / FeudMap.SIZE
+	minimap.draw_texture_rect(_map_tex, Rect2(Vector2.ZERO, minimap.size), false)
+	for v in sim.map.veins:
+		minimap.draw_circle((Vector2(v) + Vector2.ONE) * FeudMap.TILE * k, 2.5, Color("#e08a5a"))
+	for f: Vector2i in sim.fields:
+		minimap.draw_rect(Rect2(Vector2(f) * 4.0 * k, Vector2(4, 4) * k), Color("#e0b84a"))
+	for p: Dictionary in sim.spoils:
+		if float(p.iron) > 10.0:
+			minimap.draw_circle((p.pos as Vector2) * k, 1.6, Color.WHITE)
+	for b: FeudSim.Building in sim.buildings.values():
+		var s := Vector2(b.size) * FeudMap.TILE * k
+		var c: Color = FeudView.SIDE_COLORS[b.side]
+		minimap.draw_rect(Rect2(b.pos * k - s * 0.5, s).grow(0.5), c.darkened(0.15))
+	for c: FeudSim.Company in sim.companies.values():
+		var at := c.pos * k
+		var big := c.type == D.Unit.LORD
+		minimap.draw_circle(at, 3.6 if big else 2.7, Color.BLACK)
+		minimap.draw_circle(at, 2.8 if big else 1.9, Color("#ffd84a") if big and c.side == game.me else (FeudView.SIDE_COLORS[c.side] as Color).lightened(0.25))
+	for a: Array in game.pings:
+		var r := 4.0 + fmod(float(a[1]) * 14.0, 14.0)
+		minimap.draw_arc((a[0] as Vector2) * k, r, 0, TAU, 20, BAD, 2.0)
+	var pts := PackedVector2Array()
+	for q: Vector2 in game.seen_ground():
+		pts.append((q * k).clamp(Vector2.ZERO, minimap.size))
+	if pts.size() == 4:
+		pts.append(pts[0])
+		minimap.draw_polyline(pts, Color(1, 1, 1, 0.85), 1.5)
+
+func _map_input(e: InputEvent) -> void:
+	var at := Vector2.INF
+	var right := false
+	if e is InputEventMouseButton and e.pressed and e.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
+		at = e.position
+		right = e.button_index == MOUSE_BUTTON_RIGHT
+	elif e is InputEventMouseMotion and e.button_mask & MOUSE_BUTTON_MASK_LEFT and not game.aiming():
+		at = e.position
+	if at != Vector2.INF:
+		minimap.accept_event()
+		game.map_click((at / minimap.size * FeudMap.SIZE).clamp(Vector2.ZERO, FeudMap.SIZE), right)
+
+# --- Pause and result --------------------------------------------------------------------
+
+func _build_pause() -> void:
+	_pause = _panel(26)
+	_solid(_pause)
+	_pause.theme = UiTheme.get_theme()
+	_pause.visible = false
+	_root.add_child(_pause)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	v.custom_minimum_size = Vector2(360, 0)
+	_pause.add_child(v)
+	var title := UiTheme.display("PAUSED", 30)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(title)
+	var note := UiTheme.label("", 14, UiTheme.MUTED)
+	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(note)
+	_pause_first = UiTheme.button("RESUME", toggle_pause)
+	v.add_child(_pause_first)
+	var keys := UiTheme.label("WASD or the screen's edge: look around  ·  wheel: zoom\nLeft drag: select  ·  right click: go, work, attack\nF: fight there  ·  X: stop  ·  Shift: line up orders\nC: all soldiers  ·  Tab: idle builders  ·  Space: last alert\nCtrl + 1-9: make a group  ·  1-9: call it", 14, UiTheme.MUTED)
+	keys.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(keys)
+	v.add_child(UiTheme.button("SHOW FIRST STEPS", func() -> void:
+		FeudConfig.guide = true
+		FeudConfig.save()
+		toggle_pause()))
+	v.add_child(UiTheme.button("START OVER", func() -> void: game.again()))
+	v.add_child(UiTheme.button(Party.leave_label("LEAVE THE WAR"), func() -> void: game.leave_game()))
+	_gp = GamePause.attach(self, _pause, toggle_pause, {"note": note, "countdown": false, "party_parent": v, "party_width": 360})
+
+func toggle_pause() -> void:
+	if _results != null:
+		return
+	paused = not paused
+	_pause.visible = paused
+	_gp.sync(paused)
+	if paused:
+		_pause.reset_size()
+		_pause.position = (_root.size - _pause.size) * 0.5
+		_pause_first.grab_focus()
+
+func show_result(won: bool, note: String, history: Array) -> void:
+	_results = _panel(26)
+	_solid(_results)
+	_root.add_child(_results)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	v.custom_minimum_size.x = 560
+	_results.add_child(v)
+	var t := UiTheme.display("VICTORY" if won else "YOUR LORD HAS FALLEN", 44 if won else 36, GOLD if won else BAD, 8)
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(t)
+	var sub := UiTheme.label(note, 16, UiTheme.TEXT)
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(sub)
+	v.add_child(UiTheme.section("IRON IN THE FIELD, MINUTE BY MINUTE"))
+	var graph := Control.new()
+	graph.custom_minimum_size = Vector2(560, 120)
+	graph.draw.connect(func() -> void: _draw_graph(graph, history))
+	v.add_child(graph)
+	var g := GridContainer.new()
+	g.columns = 3
+	g.add_theme_constant_override("h_separation", 40)
+	v.add_child(g)
+	var mine: Dictionary = game.sim.sides[game.me].stats
+	var theirs: Dictionary = game.sim.sides[1 - game.me].stats
+	for row: Array in [["", "YOU", "RIVAL"], ["Iron mined", mine.mined, theirs.mined], ["Iron from spoils", mine.spoils, theirs.spoils], ["Companies raised", mine.trained, theirs.trained],
+			["Iron of men lost", mine.lost, theirs.lost], ["Fields burnt", mine.burnt, theirs.burnt]]:
+		for i in 3:
+			var l := UiTheme.label(str(row[i]) if row[i] is String else str(int(row[i])), 16, UiTheme.MUTED if i == 0 or row[0] == "" else UiTheme.TEXT)
+			if i == 0:
+				l.custom_minimum_size.x = 260
+			g.add_child(l)
+	var h := HBoxContainer.new()
+	h.alignment = BoxContainer.ALIGNMENT_CENTER
+	h.add_theme_constant_override("separation", 12)
+	v.add_child(h)
+	var again := UiTheme.button("FIGHT AGAIN", func() -> void: game.again(), 200)
+	h.add_child(again)
+	h.add_child(UiTheme.button(Party.leave_label("BACK TO MENU"), func() -> void: game.leave_game(), 200))
+	again.grab_focus.call_deferred()
+	await get_tree().process_frame
+	if is_instance_valid(_results):
+		_results.reset_size()
+		_results.position = (_root.size - _results.size) * 0.5
+
+func _draw_graph(on: Control, history: Array) -> void:
+	on.draw_rect(Rect2(Vector2.ZERO, on.size), Color(0, 0, 0, 0.35))
+	if history.size() < 2:
+		return
+	var top := 100.0
+	for h: Vector2 in history:
+		top = maxf(top, maxf(h.x, h.y))
+	for s in 2:
+		var pts := PackedVector2Array()
+		for i in history.size():
+			pts.append(Vector2(on.size.x * i / (history.size() - 1), on.size.y - 4.0 - (on.size.y - 10.0) * (history[i] as Vector2)[s] / top))
+		on.draw_polyline(pts, FeudView.SIDE_COLORS[s], 2.5, true)

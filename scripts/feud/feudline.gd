@@ -1,0 +1,573 @@
+extends Node3D
+## Feudline's match (scenes/feud.tscn): one person against one bot on one map, the playable core of
+## docs/research/medieval_rts_design.md. Runs the FeudSim at its fixed step, moves the camera, and
+## turns clicks and keys into the sim's orders. Local only: it opens no network session.
+
+const D = preload("res://scripts/feud/feud_data.gd")
+const MENU := "res://scenes/feud_menu.tscn"
+const NEAR := 26.0
+const FAR := 120.0
+
+var sim: FeudSim
+var view: FeudView
+var hud: FeudHud
+var me := 0
+var blend := 0.0
+var pings: Array = []       # [where, seconds shown] for the small map
+var history: Array = []     # iron in soldiers, both sides, every 10 s
+var _bots: Array = []
+var _acc := 0.0
+var _cam := Camera3D.new()
+var _focus := Vector2.ZERO
+var _dist := 62.0
+var _want_dist := 62.0
+var _placing := -1
+var _fight := false
+var _drag := Vector2.INF
+var _panning := false
+var _groups := {}
+var _last_alert := Vector2.INF
+var _quiet := {}            # alert kind -> time it may sound again
+var _heard := {}            # sound -> msec it was last played
+var _ended := false
+var _last_click := 0
+var _quick := false
+var _mouse_at := Vector2(-1, -1)   # the pointer, from its events
+
+func _ready() -> void:
+	FeudConfig.ensure()
+	Settings.last_game = "feud"
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	Audio.play_music("keep_loop")
+	_quick = FeudConfig.quick
+	sim = FeudSim.new()
+	var luck := FeudConfig.seed if FeudConfig.seed != 0 else randi() % 100000 + 1
+	sim.start(luck)
+	_bots.append(FeudBot.new(1, FeudConfig.rival_skill(), luck))
+	if FeudConfig.watch or FeudConfig.skip > 0.0:
+		_bots.append(FeudBot.new(0, FeudConfig.rival_skill(), luck + 9))
+	while sim.time < FeudConfig.skip * 60.0 and sim.winner < 0:
+		_think_and_step()
+	if not FeudConfig.watch and _bots.size() > 1:
+		_bots.pop_back()
+	view = FeudView.new()
+	add_child(view)
+	view.setup(sim)
+	add_child(_cam)
+	_cam.fov = 38.0
+	_cam.far = 420.0
+	_cam.make_current()
+	_focus = FeudMap.center(FeudMap.base(me)) + Vector2(6, 0)
+	if FeudConfig.look != Vector3.ZERO:
+		_focus = Vector2(FeudConfig.look.x, FeudConfig.look.y)
+		_dist = FeudConfig.look.z
+		_want_dist = _dist
+	_aim_camera()
+	hud = FeudHud.new()
+	hud.game = self
+	add_child(hud)
+	PartyExitBar.attach(self, func() -> bool: return _ended)
+	if not FeudConfig.watch:
+		var lord := sim.lord(me)
+		if lord != null:
+			view.selected[lord.id] = true
+
+func _think_and_step() -> void:
+	for b: FeudBot in _bots:
+		b.think(sim)
+	sim.step()
+	if sim.ticks % 100 == 1:
+		history.append(Vector2(sim.army_iron(0), sim.army_iron(1)))
+
+func _process(delta: float) -> void:
+	delta = minf(delta, 0.1)
+	_acc = minf(_acc + delta * FeudConfig.speed, 0.5)
+	while _acc >= FeudSim.DT:
+		_acc -= FeudSim.DT
+		if sim.winner < 0:
+			view.before_step()
+			_think_and_step()
+			view.after_step()
+			_react()
+	blend = _acc / FeudSim.DT if sim.winner < 0 else 1.0
+	for id: int in view.selected.keys():
+		if not sim.companies.has(id) and not sim.buildings.has(id):
+			view.selected.erase(id)
+	for i in range(pings.size() - 1, -1, -1):
+		pings[i][1] += delta
+		if pings[i][1] > 5.0:
+			pings.remove_at(i)
+	_move_camera(delta)
+	_show_ghost()
+	view.frame(delta, blend)
+	hud.refresh(delta)
+	if sim.winner >= 0 and not _ended:
+		_finish()
+	if Settings.quit_after > 0.0 and Time.get_ticks_msec() / 1000.0 >= Settings.quit_after:
+		Settings.quit_after = 0.0
+		print("[feud-summary] time %.0f winner %d companies %d buildings %d fields %d piles %d fps %d" % [
+			sim.time, sim.winner, sim.companies.size(), sim.buildings.size(), sim.fields.size(), sim.spoils.size(), Engine.get_frames_per_second()])
+		Audio.quit_game()
+
+func _finish() -> void:
+	_ended = true
+	cancel_aim()
+	view.selected.clear()
+	var won := sim.winner == me
+	var note := "The enemy Lord fell after %d:%02d." % [int(sim.time) / 60, int(sim.time) % 60] if won else "The war lasted %d:%02d." % [int(sim.time) / 60, int(sim.time) % 60]
+	if not FeudConfig.watch and FeudConfig.skip <= 0.0:
+		if won:
+			FeudConfig.wins += 1
+			FeudConfig.guide = false
+			FeudConfig.save()
+		if _quick:
+			var before := SkillLadder.quick_skill(FeudConfig.LADDER_ID)
+			var now := SkillLadder.report(FeudConfig.LADDER_ID, won)
+			if now != before:
+				note += "  Next quick game: %s." % SkillLadder.label(FeudConfig.LADDER_ID)
+	Audio.flat("front_match_win" if won else "front_match_loss", -3.0)
+	await get_tree().create_timer(1.6).timeout
+	if is_inside_tree():
+		hud.show_result(won, note, history)
+
+func again() -> void:
+	get_tree().paused = false
+	get_tree().reload_current_scene.call_deferred()
+
+func leave_game() -> void:
+	get_tree().paused = false
+	if Party.leave_game():
+		return
+	get_tree().change_scene_to_file.call_deferred(MENU)
+
+# --- What the player hears and is told ---------------------------------------------------
+
+func _hear(sound: String, at: Vector2, volume := 0.0, gap := 90) -> void:
+	var now := Time.get_ticks_msec()
+	if now - int(_heard.get(sound, -9999)) < gap:
+		return
+	var far := at.distance_to(_focus) / (35.0 + _dist * 0.6)
+	if far > 1.6:
+		return
+	_heard[sound] = now
+	Audio.flat(sound, volume - far * 14.0 - _dist * 0.05, 0.08)
+
+func _react() -> void:
+	for e: Array in sim.events:
+		match int(e[0]):
+			FeudSim.Ev.CLASH:
+				_hear("front_hit_blade_%d" % (randi() % 3 + 1) if e[3] else "keep_brick", e[1], -13.0, 110)
+				if int(e[2]) != me:
+					_warn("fight", e[1], "")
+			FeudSim.Ev.VOLLEY: _hear("throw", e[1], -11.0, 80)
+			FeudSim.Ev.CHARGE: _hear("front_land_heavy", e[1], -6.0, 200)
+			FeudSim.Ev.FALL: _hear("front_destroy_%d" % (randi() % 2 + 1), e[1], -17.0, 160)
+			FeudSim.Ev.COLLECT:
+				if int(e[2]) == me:
+					_hear("pickup", e[1], -12.0, 200)
+			FeudSim.Ev.PLACED:
+				if int(e[2]) == me:
+					_hear("pull_place", e[1], -6.0)
+			FeudSim.Ev.BUILT:
+				if int(e[2]) == me:
+					_hear("front_confirm", e[1], -6.0)
+					hud.alert("%s finished" % D.BUILDS[int(e[3])].name)
+			FeudSim.Ev.TRAINED:
+				if int(e[2]) == me:
+					Audio.flat("front_pick", -12.0)
+			FeudSim.Ev.BURNT:
+				_hear("front_burn", e[1], -3.0, 300)
+				if int(e[2]) == me:
+					_warn("burn", e[1], "Riders are burning your fields!")
+			FeudSim.Ev.WRECK:
+				_hear("keep_crumble", e[1], 0.0, 200)
+				if int(e[2]) == me:
+					_warn("wreck", e[1], "%s lost" % D.BUILDS[int(e[3])].name)
+	var lord := sim.lord(me)
+	if lord != null and lord.fighting > 0.5 and lord.hp < lord.hp_max * 0.6:
+		_warn("lord", lord.pos, "YOUR LORD IS IN DANGER!")
+	for b: FeudSim.Building in sim.buildings.values():
+		if b.side == me and b.hurt > 3.8:
+			_warn("walls", b.pos, "%s under attack" % b.data().name)
+
+func _warn(kind: String, at: Vector2, text: String) -> void:
+	if FeudConfig.watch or sim.time < float(_quiet.get(kind, 0.0)):
+		return
+	_quiet[kind] = sim.time + 12.0
+	_last_alert = at
+	pings.append([at, 0.0])
+	if text != "":
+		hud.alert(text, FeudHud.BAD)
+		Audio.flat("front_rival", -7.0)
+
+# --- Camera ------------------------------------------------------------------------------
+
+func _aim_camera() -> void:
+	var pitch := lerpf(0.82, 1.08, zoom_out())
+	var at := Vector3(_focus.x, 0, _focus.y)
+	_cam.position = at + Vector3(0, sin(pitch), cos(pitch)) * _dist
+	_cam.look_at(at)
+
+## 0 close to the men, 1 high above.
+func zoom_out() -> float:
+	return clampf((_dist - NEAR) / (FAR - NEAR), 0.0, 1.0)
+
+func _move_camera(delta: float) -> void:
+	var move := Vector2.ZERO
+	if not hud.paused and not _ended:
+		move.x = float(Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT)) - float(Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT))
+		move.y = float(Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN)) - float(Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP))
+		if get_window().has_focus() and not Settings.automated() and _drag == Vector2.INF:
+			var m := get_viewport().get_mouse_position()
+			var size := get_viewport().get_visible_rect().size
+			if Rect2(Vector2(-2, -2), size + Vector2(4, 4)).has_point(m):
+				move.x += float(m.x > size.x - 4.0) - float(m.x < 4.0)
+				move.y += float(m.y > size.y - 4.0) - float(m.y < 4.0)
+	_focus += move.limit_length(1.0) * delta * (18.0 + _dist * 0.85)
+	_focus = _focus.clamp(Vector2(8, 8), FeudMap.SIZE - Vector2(8, 2))
+	_dist = lerpf(_dist, _want_dist, 1.0 - exp(-delta * 12.0))
+	_aim_camera()
+
+func to_screen(p: Vector2, y := 0.0) -> Vector2:
+	var at := Vector3(p.x, y, p.y)
+	return _cam.unproject_position(at) if not _cam.is_position_behind(at) else Vector2(-999, -999)
+
+func to_ground(screen: Vector2) -> Vector2:
+	var from := _cam.project_ray_origin(screen)
+	var dir := _cam.project_ray_normal(screen)
+	if dir.y > -0.01:
+		return _focus
+	var hit := from - dir * (from.y / dir.y)
+	return Vector2(hit.x, hit.z)
+
+func seen_ground() -> PackedVector2Array:
+	var s := get_viewport().get_visible_rect().size
+	return PackedVector2Array([to_ground(Vector2.ZERO), to_ground(Vector2(s.x, 0)), to_ground(s), to_ground(Vector2(0, s.y))])
+
+func look_at_spot(p: Vector2) -> void:
+	_focus = p
+
+# --- Choosing ----------------------------------------------------------------------------
+
+func selection() -> Array:
+	return view.selected.keys()
+
+func _mine(builders := false, soldiers := false) -> Array:
+	var out := []
+	for id: int in view.selected:
+		var c: FeudSim.Company = sim.companies.get(id)
+		if c != null and c.side == me and (not builders or float(c.data().labour) > 0.0) and (not soldiers or float(c.data().labour) == 0.0):
+			out.append(id)
+	return out
+
+func _yard() -> FeudSim.Building:
+	for id: int in view.selected:
+		var b: FeudSim.Building = sim.buildings.get(id)
+		if b != null and b.side == me and b.type == D.Build.YARD and b.done():
+			return b
+	return null
+
+func select(ids: Array, add := false) -> void:
+	if not add:
+		view.selected.clear()
+	for id: int in ids:
+		view.selected[id] = true
+	if not ids.is_empty():
+		Audio.flat("ui_toggle", -14.0)
+
+func idle_builders() -> Array:
+	return sim.side_companies(me).filter(func(c: FeudSim.Company) -> bool:
+		return float(c.data().labour) > 0.0 and c.orders.is_empty() and not c.working and not c.moving)
+
+func select_idle() -> void:
+	var list := idle_builders()
+	if list.is_empty():
+		return
+	var i := 0
+	for k in list.size():
+		if view.selected.has((list[k] as FeudSim.Company).id):
+			i = (k + 1) % list.size()
+	select([(list[i] as FeudSim.Company).id])
+	look_at_spot((list[i] as FeudSim.Company).pos)
+
+## The company or building under the pointer, companies first. 0: none.
+func _under(screen: Vector2) -> int:
+	var best := 0
+	var near := INF
+	for c: FeudSim.Company in sim.companies.values():
+		var p := view.company_pos(c.id, blend)
+		var mid := to_screen(p, 1.2)
+		var r := maxf(18.0, mid.distance_to(to_screen(p + Vector2(float(c.data().radius) + 0.4, 0), 1.2)))
+		var sign := to_screen(p, 3.6 if c.type != D.Unit.LORD else 5.2)
+		var d := minf(mid.distance_to(screen), sign.distance_to(screen) + r - 16.0)
+		if d < r and d < near:
+			near = d
+			best = c.id
+	if best != 0:
+		return best
+	var g := to_ground(screen)
+	for b: FeudSim.Building in sim.buildings.values():
+		if b.gap(g) <= 0.6 or b.gap(to_ground(screen + Vector2(0, 22))) <= 0.0:
+			return b.id
+	return 0
+
+func drag_rect() -> Rect2:
+	if _drag == Vector2.INF:
+		return Rect2()
+	return Rect2(_drag, _mouse_at - _drag).abs()
+
+func aiming() -> bool:
+	return _fight or _placing >= 0
+
+func cancel_aim() -> void:
+	_fight = false
+	_placing = -1
+
+func cursor_hint() -> String:
+	if _placing >= 0:
+		var at := sim.snap(_placing, to_ground(_mouse_at))
+		var no := sim.why_not(me, _placing, at)
+		if no != "":
+			return no
+		if _placing == D.Build.FARM:
+			var sum := 0.0
+			for f in sim.farm_plan(at):
+				sum += sim.field_yield(f)
+			return "Grows to +%.1f food a second.  Green: rich soil.  Right click: cancel" % sum
+		return "Click to build the %s.  Shift: several.  Right click: cancel" % D.BUILDS[_placing].name
+	if _fight:
+		return "Click where to fight.  Right click: cancel"
+	return ""
+
+# --- Orders from the player --------------------------------------------------------------
+
+func start_placing(type: int) -> void:
+	if not _mine(true).is_empty():
+		_fight = false
+		_placing = type
+
+func start_fight() -> void:
+	if not _mine().is_empty():
+		_placing = -1
+		_fight = true
+
+func stop() -> void:
+	sim.order_stop(_mine())
+
+func train(type: int) -> void:
+	var y := _yard()
+	if y != null and sim.train(y.id, type):
+		if Input.is_key_pressed(KEY_SHIFT):
+			for i in 4:
+				sim.train(y.id, type)
+		Audio.flat("ui_click", -8.0)
+	else:
+		Audio.flat("denied", -10.0)
+
+func cancel_training(id: int, index: int) -> void:
+	sim.untrain(id, index)
+
+func tear_down() -> void:
+	for id: int in view.selected.keys():
+		var b: FeudSim.Building = sim.buildings.get(id)
+		if b != null and b.side == me:
+			view.before_step()
+			sim.raze_own(id)
+			view.after_step()
+
+func map_click(p: Vector2, right: bool) -> void:
+	if _fight and not right:
+		_order_fight(p)
+	elif right and not _mine().is_empty():
+		sim.order_move(_mine(), p, false, Input.is_key_pressed(KEY_SHIFT))
+		Audio.flat("ui_click", -10.0)
+	elif not right:
+		look_at_spot(p)
+
+func _order_fight(p: Vector2) -> void:
+	sim.order_move(_mine(), p, true, Input.is_key_pressed(KEY_SHIFT))
+	Audio.flat("front_turn", -10.0)
+	if not Input.is_key_pressed(KEY_SHIFT):
+		_fight = false
+
+func _show_ghost() -> void:
+	if _placing >= 0 and _mine(true).is_empty():
+		_placing = -1
+	var at := Vector2i.ZERO
+	var ok := false
+	if _placing >= 0:
+		at = sim.snap(_placing, to_ground(_mouse_at))
+		ok = sim.why_not(me, _placing, at) == ""
+	view.ghost(_placing, at, ok)
+
+func _place(screen: Vector2) -> void:
+	var at := sim.snap(_placing, to_ground(screen))
+	if sim.why_not(me, _placing, at) != "":
+		Audio.flat("denied", -8.0)
+		return
+	var more := Input.is_key_pressed(KEY_SHIFT)
+	sim.order_build(_mine(true), _placing, at, more)
+	Audio.flat("pull_grab", -8.0)
+	if not more:
+		_placing = -1
+
+## The right click: whatever makes sense there.
+func _act(screen: Vector2) -> void:
+	var p := to_ground(screen)
+	var more := Input.is_key_pressed(KEY_SHIFT)
+	var all := _mine()
+	if all.is_empty():
+		var y := _yard()
+		if y != null:
+			sim.set_rally(y.id, p)
+			Audio.flat("ui_click", -10.0)
+		return
+	var builders := _mine(true)
+	var soldiers := _mine(false, true)
+	var id := _under(screen)
+	var foe: FeudSim.Company = sim.companies.get(id)
+	var b: FeudSim.Building = sim.buildings.get(id)
+	Audio.flat("ui_click", -10.0)
+	if foe != null and foe.side != me or b != null and b.side != me:
+		sim.order_attack(all if soldiers.is_empty() else soldiers, id, more)
+		if not soldiers.is_empty() and not builders.is_empty():
+			sim.order_move(builders, p, false, more)
+		return
+	if b != null and not builders.is_empty() and (not b.done() or b.hp < b.hp_max - 1.0 or b.type == D.Build.YARD):
+		sim.order_help(builders, b.id, more)
+	elif not builders.is_empty() and _spoils_at(p):
+		sim.order_collect(builders, p, more)
+	elif not builders.is_empty():
+		sim.order_move(all, p, false, more)
+		return
+	if not soldiers.is_empty():
+		# Riders sent onto an enemy field burn it.
+		sim.order_move(soldiers, p, sim.fields.has(FeudMap.block(p)) and (sim.buildings[sim.fields[FeudMap.block(p)]] as FeudSim.Building).side != me, more)
+
+func _spoils_at(p: Vector2) -> bool:
+	for s: Dictionary in sim.spoils:
+		if (s.pos as Vector2).distance_to(p) < 3.5:
+			return true
+	return false
+
+# --- Input -------------------------------------------------------------------------------
+
+func _input(e: InputEvent) -> void:
+	if e is InputEventMouse:
+		_mouse_at = e.position
+	# A drag may end over a panel, which would swallow the release.
+	if e is InputEventMouseButton and not e.pressed:
+		if e.button_index == MOUSE_BUTTON_MIDDLE:
+			_panning = false
+		elif e.button_index == MOUSE_BUTTON_LEFT and _drag != Vector2.INF:
+			if not _ended and not hud.paused:
+				_choose(e.position, e.shift_pressed)
+			_drag = Vector2.INF
+
+func _unhandled_input(e: InputEvent) -> void:
+	if _ended or hud.paused:
+		return
+	if e is InputEventMouseButton:
+		_mouse(e)
+	elif e is InputEventMouseMotion and _panning:
+		_focus -= to_ground(e.position) - to_ground(e.position - e.relative)
+	elif e is InputEventPanGesture:
+		_want_dist = clampf(_want_dist * (1.0 + e.delta.y * 0.04), NEAR, FAR)
+	elif e is InputEventMagnifyGesture:
+		_want_dist = clampf(_want_dist / e.factor, NEAR, FAR)
+	elif e is InputEventKey and e.pressed and not e.echo:
+		_key(e)
+	elif e is InputEventJoypadButton and e.pressed and e.button_index == JOY_BUTTON_START:
+		hud.toggle_pause()
+
+func _mouse(e: InputEventMouseButton) -> void:
+	match e.button_index:
+		MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN:
+			if e.pressed:
+				var before := to_ground(e.position)
+				_want_dist = clampf(_want_dist * (0.88 if e.button_index == MOUSE_BUTTON_WHEEL_UP else 1.14), NEAR, FAR)
+				if e.button_index == MOUSE_BUTTON_WHEEL_UP:   # towards the pointer
+					_focus = _focus.lerp(before, 0.1)
+		MOUSE_BUTTON_MIDDLE when e.pressed:
+			_panning = true
+		MOUSE_BUTTON_RIGHT:
+			if e.pressed:
+				if aiming():
+					cancel_aim()
+				else:
+					_act(e.position)
+		MOUSE_BUTTON_LEFT:
+			if e.pressed:
+				if _placing >= 0:
+					_place(e.position)
+				elif _fight:
+					_order_fight(to_ground(e.position))
+				else:
+					_drag = e.position
+
+func _choose(end: Vector2, add: bool) -> void:
+	var box := Rect2(_drag, end - _drag).abs()
+	if box.size.length() > 8.0:
+		var ids := []
+		var soldiers := []
+		for c: FeudSim.Company in sim.side_companies(me):
+			if box.has_point(to_screen(c.pos, 1.0)):
+				ids.append(c.id)
+				if D.is_soldier(c.type):
+					soldiers.append(c.id)
+		# A box over an army takes the soldiers and leaves the masons to their work.
+		select(soldiers if not soldiers.is_empty() else ids, add)
+		return
+	var id := _under(end)
+	var now := Time.get_ticks_msec()
+	if id != 0 and now - _last_click < 320 and sim.companies.has(id) and (sim.companies[id] as FeudSim.Company).side == me:
+		var type := (sim.companies[id] as FeudSim.Company).type
+		var screen := get_viewport().get_visible_rect()
+		var same := []
+		for c: FeudSim.Company in sim.side_companies(me):
+			if c.type == type and screen.has_point(to_screen(c.pos)):
+				same.append(c.id)
+		select(same, add)
+	else:
+		select([id] if id != 0 else [], add)
+	_last_click = now
+
+func _key(e: InputEventKey) -> void:
+	var key := e.physical_keycode if e.physical_keycode != 0 else e.keycode
+	if key >= KEY_1 and key <= KEY_9:
+		if e.ctrl_pressed or e.meta_pressed:
+			_groups[key] = _mine()
+		elif _groups.has(key):
+			var live: Array = (_groups[key] as Array).filter(func(id: int) -> bool: return sim.companies.has(id))
+			if Time.get_ticks_msec() - _last_click < 320 and not live.is_empty():
+				look_at_spot((sim.companies[live[0]] as FeudSim.Company).pos)
+			select(live)
+			_last_click = Time.get_ticks_msec()
+		return
+	match key:
+		KEY_ESCAPE:
+			if aiming():
+				cancel_aim()
+			else:
+				hud.toggle_pause()
+		KEY_F: start_fight()
+		KEY_X: stop()
+		KEY_C: select(sim.side_companies(me).filter(func(c: FeudSim.Company) -> bool: return D.is_soldier(c.type)).map(func(c: FeudSim.Company) -> int: return c.id))
+		KEY_TAB: select_idle()
+		KEY_SPACE:
+			var lord := sim.lord(me)
+			look_at_spot(_last_alert if _last_alert != Vector2.INF else (lord.pos if lord != null else _focus))
+			_last_alert = Vector2.INF
+		KEY_DELETE, KEY_BACKSPACE: tear_down()
+		_:
+			var i := [KEY_Q, KEY_E, KEY_R, KEY_T].find(key)
+			if i >= 0:
+				if not _mine(true).is_empty():
+					start_placing(D.BUILDABLE[i])
+				elif _yard() != null:
+					train(D.TRAINABLE[i])
+				else:
+					return
+			else:
+				return
+	get_viewport().set_input_as_handled()
