@@ -122,6 +122,7 @@ static func clear_cache() -> void:
 	_tex_wood = null
 	_tex_parchment = null
 	FrontFaces.clear()
+	FrontPlate.clear()
 
 ## Text with a dark outline, readable on any background.
 static func text(ci: CanvasItem, font: Font, at: Vector2, s: String, align: HorizontalAlignment, width: float,

@@ -508,16 +508,8 @@ func _draw_buttons(s: Vector2) -> void:
 	if view._swap_rect.size.x > 0.0:
 		var id := int(game.hand[clampi(game.cursor, 0, game.hand.size() - 1)])
 		_button(view._swap_rect, "Swap card", "%s  [R]  %d left" % [FrontArt.board_label(id), int(my_sd.get("rerolls_left", 0))], Color("#2b62a8"), true)
-	# The deck, as thick as it is.
-	var tex := FrontFaces.back(int(my_sd.get("faction", 0)))
-	var c := view.deck_spot() + Vector2(8, 8)
-	if tex != null:
-		for i in range(clampi(int(game.deck_left / 2.0) + 1, 1, 5)):
-			draw_texture_rect(tex, Rect2(c + Vector2(-33 - i * 1.5, -46 - i * 2.5), Vector2(66, 91)), false, Color(0.5, 0.5, 0.5) if i % 2 == 0 else Color(0.85, 0.85, 0.85))
-		_line(c + Vector2(-46, 12), str(int(game.deck_left)), 86, 26, FrontArt.PAPER, HORIZONTAL_ALIGNMENT_CENTER, 7)
-		_line(c + Vector2(-126, 36), "Used %d" % game.discard.size(), 80, 12, Color("#cbb896"), HORIZONTAL_ALIGNMENT_CENTER, 3)
+	view.draw_deck(self)
 
-## The card under the mouse, large, and what its words mean.
 func _draw_detail(s: Vector2) -> void:
 	var id := -1
 	var u: FrontUnit = view.units.get(view.hover_uid)
