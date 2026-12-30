@@ -25,6 +25,7 @@ var _want_dist := 50.0
 var _placing := -1
 var _fight := false
 var _blow := false                 # choosing where the Lord strikes
+var _gather := false               # choosing what the builders collect
 var _cast := -1                    # or where men of this kind use their skill
 var _shake := 0.0
 var _drag := Vector2.INF
@@ -195,6 +196,9 @@ func _react() -> void:
 			FeudSim.Ev.COLLECT:
 				if int(e[2]) == me:
 					_hear("pickup", e[1], -12.0, 200)
+			FeudSim.Ev.CLEARED:
+				if int(e[2]) == me:
+					_hear("keep_brick" if int(e[4]) == FeudMap.ROCK else "pull_crash", e[1], -8.0 if int(e[4]) == FeudMap.ROCK else -16.0, 250)
 			FeudSim.Ev.PLACED:
 				if int(e[2]) == me:
 					_hear("pull_place", e[1], -6.0)
@@ -421,11 +425,13 @@ func drag_rect() -> Rect2:
 	return Rect2(_drag, _mouse_at - _drag).abs()
 
 func aiming() -> bool:
-	return _fight or _blow or _placing >= 0 or _cast >= 0
+	return _fight or _blow or _gather or _placing >= 0 or _cast >= 0
 
 func cancel_aim() -> void:
 	_blow = false
 	_fight = false
+	_gather = false
+	_line_from = Vector2.INF
 	_placing = -1
 	_cast = -1
 
@@ -450,20 +456,37 @@ func cursor_hint() -> String:
 	if _fight:
 		return "Click where to fight, or hold and draw a line.  Right click: cancel"
 	if drawing():
-		return "Collect all spoils in here" if plan().has("middle") else "They form up along the line"
+		var p := plan()
+		if not p.has("middle"):
+			return "They form up along the line"
+		var worth := sim.worth(me, p.middle, p.radius, p.what)
+		var gains := []
+		if worth.x > 0.0:
+			gains.append("+%d iron" % int(worth.x))
+		if worth.y > 0.0:
+			gains.append("+%d food" % int(worth.y))
+		return "%s:  %s" % [{D.Take.TREES: "Fell all trees in here", D.TAKE_IRON: "Collect all stones and spoils in here"}.get(p.what, "Collect everything in here"), ",  ".join(gains) if not gains.is_empty() else "nothing"]
+	if _gather:
+		return "Click a tree, a rock or spoils, or hold and draw a circle.  Shift: several.  Right click: cancel"
 	return ""
 
 # --- Orders from the player --------------------------------------------------------------
 
 func start_placing(type: int) -> void:
 	if not _mine(true).is_empty():
-		_fight = false
+		cancel_aim()
 		_placing = type
 
 func start_fight() -> void:
 	if not _mine().is_empty():
-		_placing = -1
+		cancel_aim()
 		_fight = true
+
+## The builders collect what the player clicks, or all in the circle he draws from its middle.
+func start_gather() -> void:
+	if not _mine(true).is_empty():
+		cancel_aim()
+		_gather = true
 
 ## The Lord's great blow: aim it, he walks up and strikes.
 func start_blow() -> void:
@@ -564,6 +587,8 @@ func _show_ghost() -> void:
 		_placing = -1
 	if _cast >= 0 and of_kind(_cast).is_empty():
 		_cast = -1
+	if _gather and _mine(true).is_empty():
+		cancel_aim()
 	var at := Vector2i.ZERO
 	var ok := false
 	if _placing >= 0:
@@ -593,12 +618,14 @@ func _go_on(site: FeudSim.Building, more: bool) -> void:
 	sim.order_help(_mine(true), site.id, more)
 	Audio.flat("pull_grab", -8.0)
 
-## A drawn line: soldiers form up along it. Builders alone take it as a circle to collect in.
+## A drawn line: soldiers form up along it. For builders alone it is a circle to collect in, from its middle out.
 func _begin_line(screen: Vector2) -> void:
 	_line_from = screen
 	_line = PackedVector2Array([to_ground(screen)])
 
 func drawing() -> bool:
+	if _gather:
+		return _line_from != Vector2.INF and _mouse_at.distance_to(_line_from) > 12.0
 	return _line_from != Vector2.INF and _line_length() > 5.0 and _mouse_at.distance_to(_line_from) > 12.0
 
 func _line_length() -> float:
@@ -607,12 +634,42 @@ func _line_length() -> float:
 		sum += _line[i].distance_to(_line[i - 1])
 	return sum
 
-## What is being drawn, for the marks: {spots} or {middle, radius}.
+## What there is to collect under the pointer: {what: one of D.Take, at}, or nothing.
+func _growth_under(screen: Vector2) -> Dictionary:
+	for s: Vector2 in [screen, screen + Vector2(0, 22)]:   # at the foot of a tree, or on it
+		var p := to_ground(s)
+		for heap: Dictionary in sim.spoils:
+			if (heap.pos as Vector2).distance_to(p) < 3.5 and (view.eyes < 0 or sim.been(view.eyes, heap.pos)):
+				return {"what": D.Take.SPOILS, "at": heap.pos}
+		if not Rect2(Vector2.ZERO, FeudMap.SIZE).has_point(p):
+			continue
+		var t := FeudMap.tile(p)
+		if sim.map.at(t) == FeudMap.WOODS:
+			return {"what": D.Take.TREES, "at": FeudMap.center(t)}
+		if sim.map.at(t) == FeudMap.ROCK:   # in a heap of rocks the nearest one gets to
+			var near := Array(sim.growth(p, 12.0, D.Take.STONES)).filter(func(r: Vector2i) -> bool: return sim.map.in_reach(r))
+			near.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return FeudMap.center(a).distance_squared_to(p) < FeudMap.center(b).distance_squared_to(p))
+			if not near.is_empty():
+				return {"what": D.Take.STONES, "at": FeudMap.center(near[0])}
+	return {}
+
+## Sends the builders to one tree, stone or heap. False when there is none.
+func _gather_one(screen: Vector2, more: bool) -> bool:
+	var g := _growth_under(screen)
+	if g.is_empty():
+		return false
+	sim.order_collect(_mine(true), g.at, more, 3.0 if g.what == D.Take.SPOILS else 1.0, g.what)
+	return true
+
+## What is being drawn, for the marks: {spots} or {middle, radius, what}.
 func plan() -> Dictionary:
 	if not drawing():
 		return {}
-	if _mine(false, true).is_empty() and sim.lord(me) != null and not view.selected.has(sim.lord(me).id):
-		return {"middle": (_line[0] + _line[-1]) * 0.5, "radius": maxf(6.0, _line[0].distance_to(_line[-1]) * 0.5)}
+	if _gather or not _fight and _mine(false, true).is_empty() and sim.lord(me) != null and not view.selected.has(sim.lord(me).id):
+		# As in BAR: a circle begun on a tree is for trees, on a stone or spoils for iron, else for all.
+		var g := _growth_under(_line_from)
+		var what: int = D.TAKE_ALL if g.is_empty() else (D.Take.TREES if g.what == D.Take.TREES else D.TAKE_IRON)
+		return {"middle": _line[0], "radius": clampf(_line[0].distance_to(to_ground(_mouse_at)), 3.0, 80.0), "what": what}
 	var ids := _mine()
 	var mid := Vector2.ZERO
 	for id: int in ids:
@@ -629,12 +686,24 @@ func _end_line(screen: Vector2) -> void:
 		var more := Input.is_key_pressed(KEY_SHIFT)
 		var p := plan()
 		if p.has("middle"):
-			sim.order_collect(ids, p.middle, more, p.radius)
+			if sim.worth(me, p.middle, p.radius, p.what) == Vector2.ZERO:
+				Audio.flat("denied", -8.0)
+				_line_from = Vector2.INF
+				return
+			sim.order_collect(_mine(true), p.middle, more, p.radius, p.what)
 		else:
 			sim.order_line(ids, _line, _fight, more)
 		Audio.flat("front_turn", -10.0)
 		if not more:
 			_fight = false
+			_gather = false
+	elif _gather:
+		var more := Input.is_key_pressed(KEY_SHIFT)
+		if _gather_one(screen, more):
+			Audio.flat("ui_click", -10.0)
+			_gather = more
+		else:
+			Audio.flat("denied", -8.0)
 	elif _fight:
 		_order_fight(to_ground(screen))
 	else:
@@ -675,6 +744,8 @@ func _act(screen: Vector2) -> void:
 		sim.order_help(builders, b.id, more)
 	elif not builders.is_empty() and _spoils_at(p):
 		sim.order_collect(builders, p, more)
+	elif not builders.is_empty() and soldiers.is_empty() and _gather_one(screen, more):
+		return
 	elif not builders.is_empty():
 		sim.order_move(all, p, false, more)
 		return
@@ -699,7 +770,7 @@ func _input(e: InputEvent) -> void:
 				_line.append(p)
 	# A drag may end over a panel, which would swallow the release.
 	if e is InputEventMouseButton and not e.pressed:
-		if _line_from != Vector2.INF and e.button_index == (MOUSE_BUTTON_LEFT if _fight else MOUSE_BUTTON_RIGHT):
+		if _line_from != Vector2.INF and e.button_index == (MOUSE_BUTTON_LEFT if _fight or _gather else MOUSE_BUTTON_RIGHT):
 			if not _ended and not hud.paused:
 				_end_line(e.position)
 			_line_from = Vector2.INF
@@ -756,7 +827,7 @@ func _mouse(e: InputEventMouseButton) -> void:
 						_cast = -1
 				elif _placing >= 0:
 					_place(e.position)
-				elif _fight:
+				elif _fight or _gather:
 					_begin_line(e.position)
 				else:
 					_drag = e.position
@@ -839,6 +910,7 @@ func _key(e: InputEventKey) -> void:
 				hud.toggle_pause()
 		KEY_F: start_fight()
 		KEY_V: start_blow()
+		KEY_U: start_gather()
 		KEY_X: stop()
 		KEY_C: select(sim.side_units(me).filter(func(c: FeudSim.Unit) -> bool: return D.is_soldier(c.type)).map(func(c: FeudSim.Unit) -> int: return c.id))
 		KEY_TAB, KEY_BACKTAB: select_idle(e.shift_pressed)

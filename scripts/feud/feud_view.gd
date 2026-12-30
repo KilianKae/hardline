@@ -64,6 +64,12 @@ var _dust: Array = []       # [pos, vel, age, life, size, color, glow, grow]
 var _dead: Array = []       # [pos, turn, age, side]
 var _field_age := {}        # block -> seconds since ploughed
 var _burning: Array = []    # [pos, seconds left]
+var cleared: Array[Vector2i] = []   # tiles seen to be bare since the start, for the small map
+var _growth := {}           # tile -> [[multimesh, which, its place]] of its trees or stones
+var _gone: Array = []       # [tile, what it was] cleared, but not seen yet
+var _falling: Array = []    # [multimesh, which, its place, age, way it falls (ZERO: a stone)]
+var _land_img: Image
+var _land_tex: ImageTexture
 var _soil_tex: ImageTexture
 var _soil_img: Image
 var _land_mat: ShaderMaterial
@@ -262,7 +268,9 @@ func _ground() -> void:
 	_soil_tex = ImageTexture.create_from_image(_soil_img)
 	_land_mat = ShaderMaterial.new()
 	_land_mat.shader = preload("res://assets/shaders/feud_ground.gdshader")
-	_land_mat.set_shader_parameter("land", ImageTexture.create_from_image(img))
+	_land_img = img
+	_land_tex = ImageTexture.create_from_image(img)
+	_land_mat.set_shader_parameter("land", _land_tex)
 	_land_mat.set_shader_parameter("soil", _soil_tex)
 	_land_mat.set_shader_parameter("noise", noise)
 	var m := PlaneMesh.new()
@@ -292,6 +300,7 @@ func _ground() -> void:
 func _nature() -> void:
 	var trees := [[], []]
 	var rocks: Array[Transform3D] = []
+	var on := {}   # tile -> [[0 or 1: a tree, 2: a stone, which]]
 	_rng.seed = 11
 	for y in range(-14, FeudMap.H + 14):
 		for x in range(-14, FeudMap.W + 14):
@@ -303,27 +312,66 @@ func _nature() -> void:
 			var kind := FeudMap.WOODS if out else sim.map.at(t)
 			if kind == FeudMap.WOODS:
 				for i in 2 if not out else 1:
-					if _rng.randf() < (0.62 if not out else 0.5):
+					if _rng.randf() < (0.62 if not out else 0.5) or i == 1 and not on.has(t):   # what can be felled is there to see
 						var at := p + Vector2(_rng.randf_range(-1, 1), _rng.randf_range(-1, 1))
 						var s := _rng.randf_range(0.75, 1.25)
 						var b := Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(s, s * _rng.randf_range(0.9, 1.25), s))
-						trees[0 if _rng.randf() < 0.6 else 1].append(Transform3D(b, _at(at)))
-			elif kind == FeudMap.ROCK and _rng.randf() < 0.7:
+						var k := 0 if _rng.randf() < 0.6 else 1
+						if not out:
+							on.get_or_add(t, []).append([k, trees[k].size()])
+						trees[k].append(Transform3D(b, _at(at)))
+			elif kind == FeudMap.ROCK:
 				var s := _rng.randf_range(0.9, 1.9)
+				on[t] = [[2, rocks.size()]]
 				rocks.append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(s, s * _rng.randf_range(0.7, 1.4), s)), _at(p, 0.2)))
-	for k in 2:
-		_still(FeudMeshes.tree(k), trees[k])
-	_still(FeudMeshes.rock(), rocks)
+	var lists := [trees[0], trees[1], rocks]
+	var drawn := [_still(FeudMeshes.tree(0), trees[0]), _still(FeudMeshes.tree(1), trees[1]), _still(FeudMeshes.rock(), rocks)]
+	for t: Vector2i in on:
+		_growth[t] = (on[t] as Array).map(func(e: Array) -> Array: return [drawn[e[0]], e[1], lists[e[0]][e[1]]])
 	var ores: Array[Transform3D] = []
 	for v in sim.map.veins:
 		ores.append(Transform3D(Basis.IDENTITY, _at((Vector2(v) + Vector2.ONE) * FeudMap.TILE)))
 	_still(FeudMeshes.ore(), ores)
 
-func _still(mesh: Mesh, list: Array) -> void:
+func _still(mesh: Mesh, list: Array) -> MultiMesh:
 	var mm := _multi(mesh, list.size(), _paint(0.95))
 	for i in list.size():
 		mm.set_instance_transform(i, list[i])
 	mm.visible_instance_count = list.size()
+	return mm
+
+## A tile's trees fall, or its stones break up, and the ground there is grass.
+func _uproot(t: Vector2i, was: int) -> void:
+	var p := FeudMap.center(t)
+	var way := Vector2.from_angle(_rng.randf() * TAU)
+	for e: Array in _growth.get(t, []):
+		_falling.append([e[0], e[1], e[2], 0.0, way.rotated(_rng.randf_range(-0.5, 0.5)) if was == FeudMap.WOODS else Vector2.ZERO])
+	_growth.erase(t)
+	puff(p, 6, Color(0.5, 0.42, 0.3, 0.5) if was == FeudMap.WOODS else Color(0.62, 0.6, 0.56, 0.65), 1.3, 1.0)
+	cleared.append(t)
+	for y in 2:
+		for x in 2:
+			var c := _land_img.get_pixel(t.x * 2 + x, t.y * 2 + y)
+			_land_img.set_pixel(t.x * 2 + x, t.y * 2 + y, Color(c.r, 0, 0, c.a))
+
+func _draw_falling(delta: float) -> void:
+	for i in range(_falling.size() - 1, -1, -1):
+		var f: Array = _falling[i]
+		f[3] += delta
+		var age: float = f[3]
+		var place: Transform3D = f[2]
+		var way: Vector2 = f[4]
+		if way == Vector2.ZERO:
+			var s := maxf(0.0, 1.0 - age / 0.5)
+			place.basis = place.basis.scaled(Vector3(s, s, s))
+		else:   # over it goes, lies a moment, and sinks
+			var lean := minf(1.0, age / 0.9)
+			place.basis = Basis(Vector3(way.y, 0, -way.x), -lean * lean * 1.5) * place.basis
+			place.origin.y -= maxf(0.0, age - 1.8) * 1.2
+		var over := age > (0.5 if way == Vector2.ZERO else 3.2)
+		(f[0] as MultiMesh).set_instance_transform(f[1], Transform3D(Basis.from_scale(Vector3.ZERO), place.origin) if over else place)
+		if over:
+			_falling.remove_at(i)
 
 func _multi(mesh: Mesh, count: int, mat: Material, shadow := true, colors := false) -> MultiMesh:
 	var mm := MultiMesh.new()
@@ -391,12 +439,21 @@ func after_step() -> void:
 			(_bodies[id] as Body).root.queue_free()
 			_bodies.erase(id)
 	for e: Array in sim.events:
+		if int(e[0]) == FeudSim.Ev.CLEARED:
+			_gone.append([e[3], e[4]])
 		if eyes >= 0 and e[1] is Vector2 and not shows_spot(e[1]) and not (int(e[0]) == FeudSim.Ev.VOLLEY and shows_spot(e[2])):
 			if int(e[0]) in [FeudSim.Ev.BURNT, FeudSim.Ev.FIELD]:   # the soil changes, unseen
 				_soil(e[3], 1.0 if int(e[0]) == FeudSim.Ev.BURNT else 0.0)
 				_field_age[e[3]] = 0.0
 			continue
 		_event(e)
+	var bare := cleared.size()
+	for i in range(_gone.size() - 1, -1, -1):   # out of sight they stand until somebody looks
+		if shows_spot(FeudMap.center(_gone[i][0])):
+			_uproot(_gone[i][0], _gone[i][1])
+			_gone.remove_at(i)
+	if cleared.size() > bare:
+		_land_tex.update(_land_img)
 
 func _event(e: Array) -> void:
 	match int(e[0]):
@@ -564,6 +621,7 @@ func frame(delta: float, k: float) -> void:
 	_draw_buildings(delta)
 	_draw_fields(delta)
 	_draw_spoils()
+	_draw_falling(delta)
 	_draw_arrows(delta)
 	_draw_puffs(delta)
 	_draw_fog(delta)
@@ -646,6 +704,9 @@ func _draw_units(delta: float, k: float) -> void:
 			mm.set_instance_custom_data(n, Color(w.phase, w.walk, hit, c.side + 0.49 * w.flash))
 		if horse and w.walk > 0.6 and _rng.randf() < delta * (2.0 if c.act.is_empty() else 14.0):
 			puff(p, 1, Color(0.6, 0.5, 0.36, 0.35), 0.8, 0.7)
+		if c.working and c.chop.x >= 0 and _rng.randf() < delta * 7.0:   # chips fly
+			var chip := Color(0.75, 0.58, 0.34, 1.0) if sim.map.at(c.chop) == FeudMap.WOODS else Color(0.72, 0.7, 0.66, 1.0)
+			_dust.append([_at(p.lerp(c.work_at, 0.6), 1.0), Vector3(_rng.randf_range(-2, 2), _rng.randf_range(1.5, 3.5), _rng.randf_range(-2, 2)), 0.0, 0.5, 0.22, chip, 0.0, 0.0])
 		if c.mending and _rng.randf() < delta * 2.0:
 			_dust.append([_at(p + _scatter(0.6), 1.6), Vector3(0, 1.3, 0), 0.0, 0.8, 0.3, Color(0.6, 1.0, 0.5, 0.9), 1.0, 0.0])
 		var on := selected.has(c.id)

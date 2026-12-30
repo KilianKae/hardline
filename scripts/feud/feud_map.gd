@@ -227,6 +227,26 @@ func set_blocked(r: Rect2i, on: bool) -> void:
 	_weigh(r.grow(2))
 	_flood()
 
+## The trees or the stones on a tile are gone: open ground from now on.
+func clear(t: Vector2i) -> void:
+	var rock := at(t) == ROCK
+	ground[t.y * W + t.x] = GRASS
+	if rock:
+		version += 1
+		_weigh(Rect2i(t, Vector2i.ONE).grow(2))
+		_flood()
+	else:
+		_weigh(Rect2i(t, Vector2i.ONE))
+
+## Can somebody stand on this tile or right beside it?
+func in_reach(t: Vector2i) -> bool:
+	for dy in range(-1, 2):
+		for dx in range(-1, 2):
+			var q := t + Vector2i(dx, dy)
+			if inside(q) and is_open(q):
+				return true
+	return false
+
 func vein_at(t: Vector2i) -> bool:
 	return veins.has(t)
 

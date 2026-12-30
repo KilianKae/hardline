@@ -7,7 +7,7 @@ extends RefCounted
 const D = preload("res://scripts/feud/feud_data.gd")
 const DT := 0.1
 
-enum Ev { FALL, VOLLEY, CLASH, CHARGE, BUILT, PLACED, WRECK, FIELD, BURNT, TRAINED, SPOILS, COLLECT, SHOT, OVER, RAISE, BLOW, CRAFT, BELL, WILD, RANK, STRIKE, CAST, RAIN, TOSS, HEAL }
+enum Ev { FALL, VOLLEY, CLASH, CHARGE, BUILT, PLACED, WRECK, FIELD, BURNT, TRAINED, SPOILS, COLLECT, SHOT, OVER, RAISE, BLOW, CRAFT, BELL, WILD, RANK, STRIKE, CAST, RAIN, TOSS, HEAL, CLEARED }
 enum Do { IDLE, MOVE, FIGHT, ATTACK, BUILD, HELP, COLLECT, BLOW, SHELTER, CAST }
 
 class Realm:
@@ -25,12 +25,14 @@ class Realm:
 	var upkeep := 0.0
 	var spoils_in := 0.0     # a second, smoothed
 	var spoils_now := 0.0
+	var wood_in := 0.0       # the same for food from trees
+	var wood_now := 0.0
 	var craft := [0, 0, 0]   # the smith's levels: blades, arrows, mail
 	var auto := {}           # unit type -> its men use their skill of themselves
 	var wits := 1.0          # how often they think of it (a weaker bot's forget)
 	var hungry := false
 	var lost := false
-	var stats := {"mined": 0.0, "spoils": 0.0, "lost": 0.0, "killed": 0.0, "trained": 0, "burnt": 0, "fields": 0}
+	var stats := {"mined": 0.0, "spoils": 0.0, "lost": 0.0, "killed": 0.0, "stone": 0.0, "wood": 0.0, "trained": 0, "burnt": 0, "fields": 0}
 
 class Unit:
 	var id := 0
@@ -85,6 +87,7 @@ class Unit:
 	var rank := 0             # 0..3, by that
 	var mending := false
 	var pile := {}            # the spoils it carries home
+	var chop := Vector2i(-1, -1)  # the tile of trees or stones it works on
 	var site := 0             # the building it chose to help with, 0: none
 	var rest := 0.0           # the Lord: seconds until his next great blow
 	var wind := 0.0           # seconds the sword has been up
@@ -138,6 +141,7 @@ var buildings := {}   # id -> Building
 var fields := {}      # block -> id of the farm
 var scorched := {}    # block -> time it can be ploughed again
 var spoils := []      # [{pos, iron}]
+var worked := {}      # tile -> what is left of its trees or stones, once somebody began on them
 var zones := []       # [{kind, pos, r, side, from, to, power}]: rain, fire, a monk's sanctuary
 var arrows := []      # [{at, target, dmg, from, side, pos}]
 var events := []
@@ -315,6 +319,8 @@ func _give(c: Unit, order: Dictionary, queue: bool) -> void:
 		c.burn = Vector2i(-1, -1)
 		c.goal = Vector2.INF
 		c.path = PackedVector2Array()
+		c.pile = {}
+		c.chop = Vector2i(-1, -1)
 	else:
 		_hold_site(c)
 	c.site = 0
@@ -512,20 +518,21 @@ func order_help(ids: Array, building: int, queue := false) -> void:
 					continue   # it is what he does last anyway
 			_give(units[id], {"do": Do.HELP, "target": building, "pos": (buildings[building] as Building).pos}, queue)
 
-func order_collect(ids: Array, at: Vector2, queue := false, radius := 16.0) -> void:
+## Collects everything of the kinds in `what` (D.Take) within `radius` of `at`, nearest first.
+func order_collect(ids: Array, at: Vector2, queue := false, radius := 16.0, what: int = D.Take.SPOILS) -> void:
 	for id: int in ids:
 		if units.has(id) and float((units[id] as Unit).data().labour) > 0.0:
-			_give(units[id], {"do": Do.COLLECT, "pos": at, "radius": radius}, queue)
+			_give(units[id], {"do": Do.COLLECT, "pos": at, "radius": radius, "what": what, "skip": {}}, queue)
 
 func order_blow(id: int, at: Vector2) -> bool:
 	var c: Unit = units.get(id)
 	if c == null or c.type != D.Unit.LORD or c.rest > 0.0 or sides[c.side].food < D.BLOW_FOOD:
 		return false
-	# What he was building goes on afterwards.
+	# What he was building or collecting goes on afterwards.
 	var rest := c.orders.duplicate()
 	_give(c, {"do": Do.BLOW, "pos": at}, false)
 	for o: Dictionary in rest:
-		if int(o.do) in [Do.BUILD, Do.HELP]:
+		if int(o.do) in [Do.BUILD, Do.HELP, Do.COLLECT]:
 			c.orders.append(o)
 	c.wind = 0.0
 	return true
@@ -547,6 +554,8 @@ func order_stop(ids: Array) -> void:
 			c.burn = Vector2i(-1, -1)
 			c.path = PackedVector2Array()
 			c.goal = Vector2.INF
+			c.pile = {}
+			c.chop = Vector2i(-1, -1)
 			c.post = c.pos
 
 ## `loop`: once out it goes to the end of the list again, for ever. Crafts never do.
@@ -885,13 +894,12 @@ func _think(c: Unit, jobs: Array) -> void:
 			elif _go(c, order.pos, 0.0):
 				_next_order(c)
 		Do.COLLECT:
-			if float(c.pile.get("iron", 0.0)) <= 0.01:
-				c.pile = _spoils_near(order.pos, float(order.radius), c.pos)
-			var p := c.pile
-			if p.is_empty():
+			if c.chop.x < 0 and float(c.pile.get("iron", 0.0)) <= 0.01 and not _find_work(c, order):
 				_next_order(c)
-			else:
-				_collect(c, p)
+			elif c.chop.x >= 0:
+				_clear(c, order)
+			elif not c.pile.is_empty():
+				_collect(c, c.pile)
 
 func _next_order(c: Unit) -> void:
 	if not c.orders.is_empty():
@@ -902,6 +910,8 @@ func _next_order(c: Unit) -> void:
 	c.burn = Vector2i(-1, -1)
 	c.goal = Vector2.INF
 	c.path = PackedVector2Array()
+	c.pile = {}
+	c.chop = Vector2i(-1, -1)
 	c.post = c.pos
 
 func _do_build(c: Unit, order: Dictionary, jobs: Array) -> void:
@@ -985,6 +995,103 @@ func _spoils_near(at: Vector2, radius: float, from: Vector2) -> Dictionary:
 				near = d
 				best = p
 	return best
+
+## The next thing to collect for an order: a heap (c.pile) or a tile of trees or stones (c.chop).
+## False when nothing is left that he could reach.
+func _find_work(c: Unit, order: Dictionary) -> bool:
+	var what: int = order.what
+	var at: Vector2 = order.pos
+	var radius: float = order.radius
+	var near := INF
+	c.pile = _spoils_near(at, radius, c.pos) if what & D.Take.SPOILS else {}
+	if not c.pile.is_empty():
+		near = c.pos.distance_to(c.pile.pos)
+	if what & D.TAKE_ALL == D.Take.SPOILS:
+		return not c.pile.is_empty()
+	var taken := {}   # better one nobody else is at
+	for o: Unit in units.values():
+		if o != c and o.side == c.side and o.chop.x >= 0:
+			taken[o.chop] = int(taken.get(o.chop, 0)) + 1
+	var waits := false
+	for t in growth(at, radius, what):
+		var d := FeudMap.center(t).distance_to(c.pos) + 4.0 * int(taken.get(t, 0))
+		if d >= near or not map.in_reach(t):
+			continue
+		if order.skip.has(t):   # he did not get there: later once more, but not for ever
+			var tries: Array = order.skip[t]
+			if tries[0] >= 3:
+				continue
+			if tries[1] > ticks:
+				waits = true
+				continue
+		near = d
+		c.chop = t
+	if c.chop.x >= 0:
+		c.pile = {}
+	return waits or c.chop.x >= 0 or not c.pile.is_empty()
+
+## The tiles with trees or stones, as `what` asks, whose middle lies in the circle.
+func growth(at: Vector2, radius: float, what: int) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	var lo := FeudMap.tile(at - Vector2(radius, radius))
+	var hi := FeudMap.tile(at + Vector2(radius, radius))
+	for y in range(lo.y, hi.y + 1):
+		for x in range(lo.x, hi.x + 1):
+			var g := map.ground[y * FeudMap.W + x]
+			if g == FeudMap.WOODS and what & D.Take.TREES or g == FeudMap.ROCK and what & D.Take.STONES:
+				if FeudMap.center(Vector2i(x, y)).distance_squared_to(at) <= radius * radius:
+					out.append(Vector2i(x, y))
+	return out
+
+## Iron (x) and food (y) that a circle holds, as far as `side` knows.
+func worth(side: int, at: Vector2, radius: float, what: int) -> Vector2:
+	var sum := Vector2.ZERO
+	if what & D.Take.SPOILS:
+		for p: Dictionary in spoils:
+			if (p.pos as Vector2).distance_squared_to(at) <= radius * radius and been(side, p.pos):
+				sum.x += float(p.iron)
+	for t in growth(at, radius, what):
+		if map.at(t) == FeudMap.ROCK:
+			sum.x += float(worked.get(t, D.STONE_IRON))
+		else:
+			sum.y += float(worked.get(t, D.TREE_FOOD))
+	return sum
+
+## Fells the trees or breaks the stones of his tile.
+func _clear(c: Unit, order: Dictionary) -> void:
+	var t := c.chop
+	var was := map.at(t)
+	if was != FeudMap.WOODS and was != FeudMap.ROCK:   # somebody else was faster
+		c.chop = Vector2i(-1, -1)
+		return
+	var p := FeudMap.center(t)
+	if c.pos.distance_to(p) > 3.2:
+		if (_go(c, p, 0.0) or c.stuck > 8) and c.pos.distance_to(p) > 3.2:
+			order.skip[t] = [int(order.skip.get(t, [0])[0]) + 1, ticks + 30]
+			c.chop = Vector2i(-1, -1)
+			c.stuck = 0
+		return
+	var s := sides[c.side]
+	var rock := was == FeudMap.ROCK
+	var left := float(worked.get(t, D.STONE_IRON if rock else D.TREE_FOOD))
+	var take := minf(left, c.labour * (D.STONE_PER_LABOUR if rock else D.TREE_PER_LABOUR) * DT)
+	worked[t] = left - take
+	if rock:
+		s.iron = minf(D.IRON_CAP, s.iron + take)
+		s.spoils_now += take
+		s.stats.stone += take
+	else:
+		s.food = minf(D.FOOD_CAP, s.food + take)
+		s.wood_now += take
+		s.stats.wood += take
+	c.dir = (p - c.pos).normalized() if c.pos.distance_to(p) > 0.3 else c.dir
+	c.working = true
+	c.work_at = p
+	if left - take <= 0.01:
+		worked.erase(t)
+		map.clear(t)
+		c.chop = Vector2i(-1, -1)
+		events.append([Ev.CLEARED, p, c.side, t, was])
 
 func _collect(c: Unit, p: Dictionary) -> void:
 	if c.pos.distance_to(p.pos) > 3.4:
@@ -2064,6 +2171,8 @@ func _economy(s: Realm, jobs: Array) -> void:
 	s.food = minf(s.food, D.FOOD_CAP)
 	s.spoils_in = lerpf(s.spoils_in, s.spoils_now / DT, 0.15)
 	s.spoils_now = 0.0
+	s.wood_in = lerpf(s.wood_in, s.wood_now / DT, 0.15)
+	s.wood_now = 0.0
 
 func _finish(b: Building) -> void:
 	if D.is_farm(b.type) and b.fields.size() < D.field_max(b.type):
