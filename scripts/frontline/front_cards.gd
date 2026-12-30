@@ -12,7 +12,8 @@ extends RefCounted
 ##   LEAVES   many bodies, growth      hunt with a full Front, draw  protection, row damage
 ##   STARS    shields, lasting units   smite, revive, one draw       cheap removal
 ## No effect may grow without a limit: a turn's gain is a fixed number, not one per ally.
-## Measure every change with tools/frontline_balance.py.
+## Nor may it go on for the whole round (the rules test checks): say how much it gives in all.
+## Measure every change with tools/frontline_balance.py, and the card itself with --rate.
 ##
 ## Each faction also has 4 special cards (40-55). They are in no starting deck: one is offered
 ## in every draft and Conquest reward of its faction. Worth no more than a normal card: each
