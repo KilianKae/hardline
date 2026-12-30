@@ -21,7 +21,7 @@ const UNITS := {
 		"tip": "Builds twice as fast as a mason and fights well. If he falls, you lose."},
 	Unit.MASONS: {"sight": 22.0, "name": "Mason", "many": "Masons", "short": "MASON", "iron": 50, "food": 200, "work": 110, "hp": 110.0,
 		"hit": 4.0, "swing": 1.2, "range": 0.0, "speed": 5.0, "radius": 0.8, "labour": 5.0, "raze": 0.2, "horse": false,
-		"tip": "Builds, repairs, and carries spoils home."},
+		"tip": "Builds, repairs, and collects spoils, stones and trees."},
 	Unit.SPEARS: {"name": "Spearman", "many": "Spearmen", "short": "SPEAR", "iron": 15, "food": 55, "work": 36, "hp": 150.0,
 		"hit": 10.0, "swing": 1.1, "arm": 2.2, "shield": 0.25, "range": 0.0, "speed": 4.6, "radius": 0.75, "labour": 0.0, "raze": 0.5, "horse": false,
 		"beats": "riders and knights", "fears": "axemen", "tip": "Strikes from the second rank. Standing still he is braced: whoever charges him from the front falls on his point."},
@@ -191,6 +191,14 @@ const HUNGRY := 0.75
 const SPOILS := 0.6
 const SPOILS_BUILDING := 0.5
 const COLLECT_PER_LABOUR := 1.0     # iron a second for each labour
+## What builders can take from the land, as BAR's reclaim: spoils and stones give iron, trees food.
+enum Take { SPOILS = 1, STONES = 2, TREES = 4 }
+const TAKE_IRON := Take.SPOILS | Take.STONES
+const TAKE_ALL := Take.SPOILS | Take.STONES | Take.TREES
+const TREE_FOOD := 20.0             # in a tile (2 m) of woods,
+const TREE_PER_LABOUR := 0.8        # and how much of it a second for each labour
+const STONE_IRON := 24.0            # the same for a tile of rock
+const STONE_PER_LABOUR := 0.25
 const VOLLEY := 2.0                 # seconds between a tower's volleys
 const ARROW_SPEED := 30.0
 const SIGHT := 30.0               # metres a man sees; a building sees SIGHT_HOUSE

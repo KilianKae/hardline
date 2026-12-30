@@ -73,6 +73,7 @@ func _run() -> void:
 	_arenas()
 	_walls()
 	_trails()
+	_hitbox()
 	_gaps()
 	_orbs()
 	_scoring()
@@ -302,6 +303,62 @@ func _trails() -> void:
 	_check(not s4.heads[0].alive and not s4.heads[1].alive and s4.heads[0].crash_tick == s4.heads[1].crash_tick and s4.heads[0].place == s4.heads[1].place,
 		"a head-on meeting is a draw: both out on tick %d, place %d" % [s4.heads[0].crash_tick, s4.heads[0].place])
 	_check(s4.heads[0].points == 0 and s4.heads[1].points == 0, "nobody scores off a draw")
+
+func _hitbox() -> void:
+	# Wall crash distance matches SwerveSim.hit_radius(w) for thin, normal and fat heads.
+	for case: Array in [
+		["thin", SwerveSim.Orb.THIN, SwerveSim.THIN_W],
+		["normal", -1, SwerveSim.WIDTH],
+		["fat", SwerveSim.Orb.RIVAL_FAT, SwerveSim.FAT_W],
+	]:
+		var sim := _sim(1)
+		_place(sim.heads[0], Vector2(740, 250), 0.0)
+		if int(case[1]) >= 0:
+			sim.heads[0].fx[int(case[1])] = 10.0
+		_run_until(sim, {}, 120, func() -> bool: return not sim.heads[0].alive)
+		var dist_to_wall := 800.0 - sim.heads[0].pos.x
+		var want := SwerveSim.hit_radius(float(case[2]))
+		_check(not sim.heads[0].alive and absf(dist_to_wall - want) <= SwerveSim.CELL + 1.6,
+			"%s head stops at wall near hit_radius (%.2f vs %.2f)" % [case[0], dist_to_wall, want])
+	# Trail crash distance matches hit_radius(head) + trail_width * 0.5 (no invisible bloat).
+	var st := _sim(2)
+	_place(st.heads[0], Vector2(100, 250), 0.0)
+	_place(st.heads[1], Vector2(400, 320), -PI * 0.5)
+	st.heads[1].alive = false
+	_run_until(st, {}, 300, func() -> bool: return st.heads[0].pos.x > 650.0)
+	st.heads[0].alive = false
+	st.heads[1].alive = true
+	_run_until(st, {}, 120, func() -> bool: return not st.heads[1].alive)
+	var dist_to_trail := st.heads[1].pos.y - 250.0
+	var want_trail := SwerveSim.hit_radius(SwerveSim.WIDTH) + SwerveSim.WIDTH * 0.5
+	_check(not st.heads[1].alive and absf(dist_to_trail - want_trail) <= SwerveSim.CELL + 1.6,
+		"normal head meets normal trail at hit_radius + half-width (%.2f vs %.2f)" % [dist_to_trail, want_trail])
+	# Diagonal 45-degree thin trail has zero grid leaks.
+	var sd := _sim(2)
+	_place(sd.heads[0], Vector2(200, 150), PI * 0.25)
+	sd.heads[0].fx[SwerveSim.Orb.THIN] = 10.0
+	sd.heads[1].alive = false
+	_run_until(sd, {}, 140, func() -> bool: return sd.heads[0].pos.x > 340.0)
+	sd.heads[0].alive = false
+	sd.heads[1].alive = true
+	_place(sd.heads[1], Vector2(320, 190), 3.0 * PI * 0.25)
+	sd.heads[1].fx[SwerveSim.Orb.THIN] = 10.0
+	_run_until(sd, {}, 120, func() -> bool: return not sd.heads[1].alive)
+	_check(not sd.heads[1].alive and sd.heads[1].crash_by == 0, "45-degree thin trail is solid with no diagonal leaks")
+	# Fat head hitting the tip of a thin trail straight-on never slips between probe angles.
+	var sf := _sim(2)
+	_place(sf.heads[0], Vector2(200, 250), 0.0)
+	sf.heads[0].fx[SwerveSim.Orb.THIN] = 10.0
+	sf.heads[1].alive = false
+	_run_until(sf, {}, 60, func() -> bool: return sf.heads[0].pos.x > 260.0)
+	var tip_x := sf.heads[0].pos.x
+	sf.heads[0].alive = false
+	sf.heads[1].alive = true
+	_place(sf.heads[1], Vector2(tip_x + 40.0, 252.0), PI)
+	sf.heads[1].fx[SwerveSim.Orb.RIVAL_FAT] = 10.0
+	_run_until(sf, {}, 60, func() -> bool: return not sf.heads[1].alive)
+	_check(not sf.heads[1].alive and sf.heads[1].crash_by == 0 and sf.heads[1].pos.x > tip_x,
+		"fat head hits thin trail tip cleanly (stopped at x %.1f vs tip %.1f)" % [sf.heads[1].pos.x, tip_x])
 
 func _gaps() -> void:
 	# 0 runs along y=250 and leaves one gap; 1 aims through it, 2 aims beside it.

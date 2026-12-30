@@ -115,6 +115,10 @@ static func order(on: CanvasItem, what: String, at: Vector2, r: float, col: Colo
 		"fight":
 			sword(on, at, r, col)
 			sword(on, at, r, col, -1.0)
+		"collect":   # a tree and a stone
+			_p(on, at, r, col, [-0.4, -1.0, 0.1, -0.2, -0.12, -0.2, 0.2, 0.4, -1.0, 0.4, -0.68, -0.2, -0.9, -0.2])
+			_l(on, at, r, col, [-0.4, 0.3, -0.4, 0.95], 0.24)
+			_p(on, at, r, col, [0.1, 0.95, 0.28, 0.5, 0.65, 0.32, 1.0, 0.6, 1.05, 0.95])
 		"stop":
 			_p(on, at, r, col, [-0.38, -0.85, 0.38, -0.85, 0.85, -0.38, 0.85, 0.38, 0.38, 0.85, -0.38, 0.85, -0.85, 0.38, -0.85, -0.38])
 			_l(on, at, r, INK, [-0.42, 0.0, 0.42, 0.0], 0.24)

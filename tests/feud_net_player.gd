@@ -104,6 +104,12 @@ func _war(n: int) -> bool:
 		await wait(1.0)
 		ok(not Net.active(), "and is out")
 		return false
+	# And he fells the trees nearest to him, which must vanish from his own map.
+	var trees := Array(sim.growth(from, 45.0, D.Take.TREES)).filter(func(t: Vector2i) -> bool: return sim.map.in_reach(t))
+	trees.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return FeudMap.center(a).distance_to(sim.lord(g.me).pos) < FeudMap.center(b).distance_to(sim.lord(g.me).pos))
+	if opt.has("fell-trees"):
+		g._collect([lord.id], FeudMap.center(trees[0]), false, 1.0, D.Take.TREES)
+		ok(await until(func() -> bool: return g.view.cleared.has(trees[0]) and sim.map.at(trees[0]) == FeudMap.GRASS, 14.0), "he fells a tree, and it is gone from his map")
 	if Net.is_client():
 		g.mark(from)
 	await wait(1.0)

@@ -27,6 +27,7 @@ const MARGIN := 12.0
 const GAP := 8.0
 const CARD_HIGH := 143.0
 const CARD_WIDE := 380.0
+const CARD_SLIM := 300.0         # beside seven buttons in a row
 const CHIPS := 16                # as many fit on the card
 const KEYS := ["Q", "E", "R", "T", "G", "B", "H", "N", "J", "K"]
 
@@ -48,6 +49,7 @@ var _idle_lit := false
 var _groups: HBoxContainer
 var _groups_key := ""
 var _card: HBoxContainer
+var _who: PanelContainer
 var _face: Control
 var _face_of := []        # [is it a building, its type, its side, its rank]
 var _title: Label
@@ -81,6 +83,8 @@ var _results: PanelContainer
 var _card_key := ""
 var _skills := {}         # unit type -> its button and how ready it is
 var _map_tex: ImageTexture
+var _map_img: Image
+var _map_bare := 0        # how many of the cleared tiles it shows
 var _step := -1
 var _step_done := 0.0
 
@@ -343,14 +347,17 @@ func _iron_tip() -> Dictionary:
 	var s: FeudSim.Realm = game.sim.sides[game.me]
 	var rows := [["Mines and Keep", s.iron_in], ["Work", -s.iron_out]]
 	if s.spoils_in > 0.05:
-		rows.insert(1, ["Spoils", s.spoils_in])
+		rows.insert(1, ["Spoils and stones", s.spoils_in])
 	return {"title": "Iron", "right": "%s / %s" % [_thousands(int(s.iron)), _thousands(int(D.IRON_CAP))], "rows": rows,
-		"text": "Dug by mines, and left on battlefields. Soldiers and buildings are paid while they are worked on."}
+		"text": "Dug by mines, broken from rocks, and left on battlefields. Soldiers and buildings are paid while they are worked on."}
 
 func _food_tip() -> Dictionary:
 	var s: FeudSim.Realm = game.sim.sides[game.me]
+	var rows := [["Fields and Keep", s.food_in], ["Work", -s.food_out], ["Eaten by the army", -s.upkeep]]
+	if s.wood_in > 0.05:
+		rows.insert(1, ["Trees", s.wood_in])
 	return {"title": "Food", "right": "%s / %s" % [_thousands(int(s.food)), _thousands(int(D.FOOD_CAP))],
-		"rows": [["Fields and Keep", s.food_in], ["Work", -s.food_out], ["Eaten by the army", -s.upkeep]],
+		"rows": rows,
 		"text": "Grown on fields. Soldiers cost food, and then eat: 1 a second for every 100 iron of them."}
 
 func _build_map() -> void:
@@ -387,6 +394,7 @@ func _build_card() -> void:
 	var who := _panel(10.0)
 	who.custom_minimum_size = Vector2(CARD_WIDE, CARD_HIGH)
 	_card.add_child(who)
+	_who = who
 	var v := _column(7)
 	who.add_child(v)
 	var head := _row(10)
@@ -581,7 +589,7 @@ func _tip_line(text: String, color: Color, size := 13) -> void:
 func refresh(delta: float) -> void:
 	var s: FeudSim.Realm = game.sim.sides[game.me]
 	_show_store(_iron, s.iron, D.IRON_CAP, s.iron_in + s.spoils_in - s.iron_out, s.iron < 5.0 and s.iron_want > s.iron_in + 0.5)
-	_show_store(_food, s.food, D.FOOD_CAP, s.food_in - s.food_out - s.upkeep, s.food < 5.0 and s.food_want + s.upkeep > s.food_in + 0.5)
+	_show_store(_food, s.food, D.FOOD_CAP, s.food_in + s.wood_in - s.food_out - s.upkeep, s.food < 5.0 and s.food_want + s.upkeep > s.food_in + 0.5)
 	_army.text = str(game.sim.side_units(game.me).filter(func(c: FeudSim.Unit) -> bool: return D.is_soldier(c.type)).size())
 	_clock.text = "%d:%02d" % [int(game.sim.time) / 60, int(game.sim.time) % 60]
 	var warn := ""
@@ -816,6 +824,8 @@ func _fill_men(kinds: Array, counts: Dictionary, foe: bool, builders: bool, cast
 				var d: Dictionary = D.BUILDS[t]
 				var locked: bool = d.has("needs") and not castle
 				_command(KEYS[i], d.name, _build_sign(t), d, func() -> void: game.start_placing(t), "Needs a %s" % D.BUILDS[d.needs].name if locked else "")
+			_command("U", "Collect", _order_sign("collect"), {"tip": "Fell trees for food, break rocks and bring in spoils for iron. Cleared ground can be built on.",
+				"how": "Click one, or hold and draw a circle from its middle out\nBegun on a tree: only trees. On a rock or spoils: only iron\nShift: line up several"}, func() -> void: game.start_gather())
 		else:
 			for i in D.SKILL_ORDER.size():
 				if counts.has(D.SKILL_ORDER[i]):
@@ -831,6 +841,7 @@ func _lay_out() -> void:
 	var n := _buttons.get_child_count()
 	_buttons.columns = maxi(1, ceili(n * 0.5))
 	_orders.visible = n > 0
+	_who.custom_minimum_size.x = CARD_WIDE if _buttons.columns < 7 else CARD_SLIM
 	_card.reset_size.call_deferred()
 
 func _order_sign(what: String) -> Callable:
@@ -1006,7 +1017,7 @@ func _steps() -> Array:
 		["CALL MEN", "Press R to build a Muster Yard. Hold Shift to line up several orders.", done.call(D.Build.YARD) >= 1],
 		["RAISE AN ARMY", "Click the yard and train masons to build for you, then soldiers. Spears beat riders, riders beat archers, archers beat axes, axes beat spears. Shift trains five, a right click repeats for ever.  %d / 10 soldiers" % mini(10, soldiers), soldiers >= 10 or st.killed > 150.0],
 		["USE THEIR SKILLS", "Choose soldiers with C. Each kind has one skill, on its own key: try E with archers and click on a crowd. Right click a skill's button and they use it of themselves.", soldiers >= 10 and game.sim.units.values().any(func(c: FeudSim.Unit) -> bool: return c.side == me and c.hush > 0.0) or st.killed > 400.0],
-		["TAKE THE SPOILS", "The fallen leave their iron on the field. Send masons to the dropped shields with a right click: that is how you push back.  %d / 60 iron" % mini(60, int(st.spoils)), st.spoils >= 60.0],
+		["TAKE THE SPOILS", "The fallen leave their iron on the field. Send masons to the dropped shields with a right click: that is how you push back. Press U and draw a circle to collect everything in it, trees and rocks too.  %d / 60 iron" % mini(60, int(st.spoils)), st.spoils >= 60.0],
 		["RAISE A CASTLE", "Press G with several builders and place it at home: it trains knights and trebuchets, and lets you dig your mines deeper (B). Keep an army while you save for it.", done.call(D.Build.CASTLE) >= 1],
 		["BRING DOWN THEIR LORD", "Select soldiers, hold right and draw a line: they form up on it. Then press F and click in the %s. Burn farms with riders on the way. %s" % ["west" if me & 1 else "east", "The enemy Lord's fall wins the war." if sim.sides.size() == 2 else "The war is won when every enemy Lord has fallen."], false],
 	]
@@ -1132,11 +1143,18 @@ func _draw_marks() -> void:
 		_dash(game.to_screen(w[0] / w[2]), game.to_screen(w[1] / w[2]), Color(BAD if way[2] else GOOD, 0.6))
 	# Where building is planned or will go on, numbered along the chosen builders' chain.
 	var sites := {}   # middle -> [half its size, step]
+	var rounds := {}  # and of the circles to collect in: middle -> [radius, colour]
 	for c: FeudSim.Unit in sim.units.values():
 		if c.side != game.me:
 			continue
 		var chain := []
 		for o: Dictionary in c.orders:
+			if int(o.do) == FeudSim.Do.COLLECT and chosen.has(c.id):
+				rounds[o.pos] = [o.radius, _take_color(o.what)]
+				if not chain.has(o.pos):
+					chain.append(o.pos)
+				if not sites.has(o.pos):
+					sites[o.pos] = [Vector2.ZERO, 0]
 			var b := sim.site_of(c.side, o)
 			if int(o.do) == FeudSim.Do.BUILD and (b == null or not b.done()) or int(o.do) == FeudSim.Do.HELP and b != null and not b.done():
 				var half := Vector2(D.BUILDS[o.build if b == null else b.type].size) * FeudMap.TILE * 0.5
@@ -1149,7 +1167,10 @@ func _draw_marks() -> void:
 				if sites[chain[i]][1] == 0:
 					sites[chain[i]][1] = i + 1
 	for p: Vector2 in sites:
-		_frame(p, sites[p][0], Color(GOOD, 0.8))
+		if sites[p][0] != Vector2.ZERO:
+			_frame(p, sites[p][0], Color(GOOD, 0.8))
+	for p: Vector2 in rounds:
+		_circle(p, rounds[p][0], Color(rounds[p][1], 0.7), 2.0)
 	if game.hover != null:
 		_frame(game.hover.pos, Vector2(game.hover.size) * FeudMap.TILE * 0.5 + Vector2(0.4, 0.4), GOLD, 0.25)
 	var big: float = game.zoom_out()   # 0 near, 1 far: far away the signs matter more than the men
@@ -1263,7 +1284,11 @@ func _draw_marks() -> void:
 			marks.draw_colored_polygon(ring.slice(0, 12), Color(GOOD, 0.22))
 			marks.draw_polyline(ring, Color(GOOD, 0.95), 1.5, true)
 	elif plan.has("middle"):
-		_circle(plan.middle, plan.radius, Color(IRON, 0.95), 2.0)
+		var col := _take_color(plan.what)
+		_circle(plan.middle, plan.radius, Color(col, 0.95), 2.5, 0.1)
+		marks.draw_circle(game.to_screen(plan.middle), 3.5, col)
+		for t: Vector2i in sim.growth(plan.middle, plan.radius, plan.what):
+			marks.draw_circle(game.to_screen(FeudMap.center(t), 1.0), 2.5, FOOD if sim.map.at(t) == FeudMap.WOODS else IRON)
 	var drag: Rect2 = game.drag_rect()
 	if drag.size.length() > 6.0:
 		marks.draw_rect(drag, Color(0.6, 1.0, 0.55, 0.12))
@@ -1317,11 +1342,26 @@ func _frame(at: Vector2, half: Vector2, col: Color, fill := 0.0) -> void:
 	marks.draw_polyline(pts, col, 2.0 if fill == 0.0 else 3.0)
 
 ## A circle on the ground.
-func _circle(at: Vector2, r: float, col: Color, wide: float) -> void:
+func _circle(at: Vector2, r: float, col: Color, wide: float, fill := 0.0) -> void:
 	var ring := PackedVector2Array()
 	for i in 33:
-		ring.append(game.to_screen(at + Vector2.from_angle(i * TAU / 32.0) * r))
+		var p: Vector2 = game.to_screen(at + Vector2.from_angle(i * TAU / 32.0) * r)
+		if p == Vector2(-999, -999):   # behind the camera: the rest as an open line
+			if ring.size() > 1:
+				marks.draw_polyline(ring, col, wide, true)
+			ring.clear()
+			fill = 0.0
+			continue
+		ring.append(p)
+	if ring.size() < 2:
+		return
+	if fill > 0.0:
+		marks.draw_colored_polygon(ring.slice(0, 32), Color(col, fill))
 	marks.draw_polyline(ring, col, wide, true)
+
+## Yellow for food, blue for iron, green for both.
+static func _take_color(what: int) -> Color:
+	return FOOD if what == D.Take.TREES else (GOOD if what & D.Take.TREES else IRON)
 
 func _goal(o: Dictionary) -> Vector2:
 	if int(o.do) == FeudSim.Do.ATTACK:
@@ -1343,6 +1383,7 @@ func _bar(at: Vector2, w: float, k: float, col: Color, h := 6.0) -> void:
 # --- The small map -----------------------------------------------------------------------
 
 func _map_texture() -> ImageTexture:
+	_map_bare = game.view.cleared.size()
 	var img := Image.create(FeudMap.W, FeudMap.H, false, Image.FORMAT_RGB8)
 	for y in FeudMap.H:
 		for x in FeudMap.W:
@@ -1360,6 +1401,7 @@ func _map_texture() -> ImageTexture:
 					elif s == 0:
 						c = Color("#6d6338")
 			img.set_pixel(x, y, c)
+	_map_img = img
 	return ImageTexture.create_from_image(img)
 
 func _draw_map() -> void:
@@ -1367,6 +1409,12 @@ func _draw_map() -> void:
 		return
 	if _map_tex == null:
 		_map_tex = _map_texture()
+	var bare: Array[Vector2i] = game.view.cleared
+	if _map_bare < bare.size():
+		while _map_bare < bare.size():
+			_map_img.set_pixelv(bare[_map_bare], Color("#6d6338"))
+			_map_bare += 1
+		_map_tex.update(_map_img)
 	var sim: FeudSim = game.sim
 	var k := minimap.size / FeudMap.SIZE
 	minimap.draw_texture_rect(_map_tex, Rect2(Vector2.ZERO, minimap.size), false)
@@ -1438,7 +1486,7 @@ func _map_input(e: InputEvent) -> void:
 # --- Pause and result --------------------------------------------------------------------
 
 const HELP := [
-	["Left click, drag", "select"], ["Right click", "go, work, attack"], ["Hold right and draw", "a battle line, or spoils to collect"],
+	["Left click, drag", "select"], ["Right click", "go, work, attack"], ["Hold right and draw", "a battle line, or a circle to collect in"], ["U", "collect: click, or draw a circle"],
 	["Shift", "line up orders, train five"], ["Q E R T G B H N J K", "the buttons at the bottom"], ["Alt + key", "skill of themselves, training again and again"],
 	["F", "march and fight there"], ["V", "the Lord's great blow"], ["X", "stop"], ["C", "all soldiers"], ["Tab", "next idle builder"], ["Space", "last alert"],
 	["Ctrl + 1-9, then 1-9", "make a group, call it"], ["WASD, screen edge, wheel", "look around, zoom"], ["Alt + click", "with allies: show them a place"]]

@@ -393,7 +393,7 @@ func _build_howto() -> Control:
 	g.columns = 4
 	g.add_theme_constant_override("h_separation", 14)
 	g.add_theme_constant_override("v_separation", 5)
-	for k: Array in [["Left drag", "select"], ["Right click", "go, attack, help, collect"], ["Q E R T G B H N J K", "build, train, or skills"], ["Shift", "line up several orders"],
+	for k: Array in [["Left drag", "select"], ["Right click", "go, attack, help, collect"], ["Q E R T G B H N J K", "build, train, or skills"], ["U", "collect: click or draw a circle"], ["Shift", "line up several orders"],
 			["Hold right, draw", "a battle line"], ["F", "march and fight"], ["V", "the Lord's great blow"], ["X", "stop"], ["C", "all soldiers"], ["Tab", "next idle builder"],
 			["WASD, edges", "look around"], ["Wheel", "zoom"], ["Ctrl + 1-9", "make a group"], ["Space", "go to the last alert"]]:
 		g.add_child(UiTheme.keycap(k[0], 13, GOLD))

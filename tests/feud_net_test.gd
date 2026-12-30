@@ -60,6 +60,10 @@ func _copies(minutes: float) -> void:
 	while sim.time < minutes * 60.0 and sim.winner < 0:
 		for b: FeudBot in bots:
 			b.think(sim)
+		if sim.ticks % 600 == 100:   # the bots leave trees and stones alone: some masons are told
+			for s in 4:
+				var hands := sim.side_units(s).filter(func(c: FeudSim.Unit) -> bool: return c.type == D.Unit.MASONS).map(func(c: FeudSim.Unit) -> int: return c.id)
+				sim.order_collect(hands.slice(0, 2), FeudMap.center(FeudMap.base(s)), false, 40.0, D.Take.TREES if sim.ticks % 1200 == 100 else D.Take.STONES)
 		sim.step()
 		for t in 2:
 			if t == 1 and sim.ticks == 2400:   # somebody joins in the middle: a new stream, a new copy
@@ -85,9 +89,10 @@ func _copies(minutes: float) -> void:
 			if sim.ticks % 50 == 0 and (t == 0 or sim.ticks > 2410):
 				checks += 1
 				_compare(sim, copies[t], t, wrong)
+	ok(sim.cleared.size() > 10, "trees and stones were cleared: %d tiles" % sim.cleared.size())
 	ok(undecoded == 0, "every message passes Proto")
 	ok(sim.units.size() > 30, "a war worth the name: %d men, %d houses after %.0f min, winner %d" % [sim.units.size(), sim.buildings.size(), sim.time / 60.0, sim.winner])
-	for what: String in ["men", "hidden", "places", "health", "orders", "houses", "progress", "queues", "fields", "stores", "spoils", "zones", "sight"]:
+	for what: String in ["men", "hidden", "places", "health", "orders", "houses", "progress", "queues", "fields", "stores", "spoils", "zones", "sight", "ground", "left"]:
 		ok(not wrong.has(what), "%s agree (%d looks)%s" % [what, checks, "" if not wrong.has(what) else ": " + str(wrong[what])])
 	var secs := maxf(1.0, sim.time)
 	print("[feud-net] %.1f and %.1f KB/s, largest step %.1f KB, %.2f ms a step to write both" % [bytes[0] / secs / 1024.0, bytes[1] / secs / 1024.0, top / 1024.0, ms / 1000.0 / sim.ticks])
@@ -163,6 +168,15 @@ func _compare(sim: FeudSim, copy: FeudSim, t: int, wrong: Dictionary) -> void:
 			fail.call("hidden", "spoils")
 	if absi(copy.spoils.size() - sim.spoils.filter(func(p: Dictionary) -> bool: return sim.been(t, p.pos)).size()) > 6:
 		fail.call("spoils", [sim.spoils.size(), copy.spoils.size()])
+	for e: Array in sim.cleared:
+		if sim.sees(t, FeudMap.center(e[0])) and copy.map.at(e[0]) != FeudMap.GRASS:
+			fail.call("ground", "%s still stands" % e[0])
+	for i in sim.map.ground.size():
+		if copy.map.ground[i] == FeudMap.GRASS and sim.map.ground[i] != FeudMap.GRASS:
+			fail.call("ground", "%d fell too soon" % i)
+	for tile: Vector2i in sim.worked:
+		if sim.sees(t, FeudMap.center(tile)) and copy.worked.has(tile) and absf(copy.worked[tile] - sim.worked[tile]) > 6.0:
+			fail.call("left", [sim.worked[tile], copy.worked[tile]])
 	if copy.zones.size() > sim.zones.size():
 		fail.call("zones", copy.zones.size())
 	var differ := 0
@@ -183,6 +197,8 @@ func _orders() -> void:
 	var home := mine.pos
 	ok(give.call(0, Op.MOVE, [mine.id], home + Vector2(9, 0)) == 1 and mine.orders.size() == 1, "one's own man obeys")
 	ok(give.call(2, Op.MOVE, [mine.id], home) == 0 and give.call(1, Op.STOP, [mine.id]) == 0 and mine.orders.size() == 1, "an ally's or an enemy's does not")
+	ok(give.call(0, Op.COLLECT, [mine.id], home, 205, FeudOrders.TAKE * D.Take.TREES) == 1 and mine.orders[0].what == D.Take.TREES and absf(mine.orders[0].radius - 20.5) < 0.01, "what to collect, and how far around, comes through")
+	ok(give.call(0, Op.COLLECT, [mine.id], home, 205) == 0, "collecting nothing is no order")
 	ok(give.call(0, Op.ATTACK, [mine.id], Vector2.ZERO, foe.id) == 0, "nobody aims at a man he cannot see")
 	ok(give.call(0, Op.ATTACK, [mine.id], Vector2.ZERO, sim.lord(2).id) == 0, "nor at an ally")
 	ok(give.call(0, Op.MOVE, [mine.id], Vector2(1e9, -1e9)) == 1 and Rect2(Vector2.ZERO, FeudMap.SIZE).has_point(mine.orders[0].pos), "a place off the map becomes its edge")

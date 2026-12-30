@@ -15,7 +15,7 @@ duel() {
 }
 teams() {
 	play teams Ann 25730 --host --feud-lands=2 --feud-start=3 --fell=20 --wars=2 & sleep 1.5
-	play teams Bob 25730 --join=127.0.0.1 --seat=2 --wars=2 & sleep 2.5
+	play teams Bob 25730 --join=127.0.0.1 --seat=2 --wars=2 --fell-trees & sleep 2.5
 	play teams Cat 25730 --join=127.0.0.1 --leave=3 & sleep 10
 	play teams Dan 25730 --join=127.0.0.1 --wars=2 & wait
 }

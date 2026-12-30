@@ -212,11 +212,11 @@ class Floor extends Node2D:
 		_center_emblem(a, wall, grid_col)
 		var closed := _outline.duplicate()
 		closed.append(_outline[0])
-		draw_polyline(closed, Color(wall, 0.18), 14.0, true)
-		draw_polyline(closed, Color(wall, 0.45), 6.0, true)
-		# A near-white core and a tick-marked inner edge: a wall never reads
-		# as a trail of the same colour.
-		draw_polyline(closed, wall.lightened(0.75), 3.0, true)
+		draw_polyline(closed, Color(wall, 0.14), 10.0, true)
+		draw_polyline(closed, Color(wall, 0.36), 4.8, true)
+		# A crisp bright core right on the collision boundary, with tick marks
+		# outside the wall so nothing intrudes into the playable floor.
+		draw_polyline(closed, wall.lightened(0.75), 2.4, true)
 		_ticks(closed, wall)
 		for o: Array in a.obstacles:
 			_obstacle(o, wall.lightened(0.45), floor_col)
@@ -309,7 +309,8 @@ class Floor extends Node2D:
 			var at := carry
 			while at < l:
 				var q := p0 + d * at
-				draw_line(q + n * 4.0, q + n * 9.0, Color(wall.lightened(0.5), 0.55), 1.6)
+				# Ticks point outward from the wall so the inner collision edge stays clean.
+				draw_line(q - n * 3.0, q - n * 8.5, Color(wall.lightened(0.5), 0.55), 1.6)
 				at += 22.0
 			carry = at - l
 
@@ -364,29 +365,32 @@ class Glow extends Node2D:
 			var c := view.color_of(s.slot)
 			if s.spirit:
 				# A spirit's wall: a faint haze, no glow of a live trail.
-				draw_polyline(pts, Color(c.lightened(0.5), 0.07), s.width * 2.6, true)
+				draw_polyline(pts, Color(c.lightened(0.5), 0.06), s.width + 6.0, true)
 				continue
-			draw_polyline(pts, Color(c, 0.13), s.width * 3.6, true)
-			draw_polyline(pts, Color(c, 0.22), s.width * 2.0, true)
+			draw_polyline(pts, Color(c, 0.07), s.width + 9.0, true)
+			draw_polyline(pts, Color(c, 0.14), s.width + 3.5, true)
 		for slot: int in view.tips:
 			var tp: PackedVector2Array = view.tips[slot]
 			if tp.size() >= 2:
 				var c := view.color_of(slot)
 				var w := view.tip_width(slot)
-				draw_polyline(tp, Color(c, 0.13), w * 3.6, true)
-				draw_polyline(tp, Color(c, 0.22), w * 2.0, true)
+				draw_polyline(tp, Color(c, 0.07), w + 9.0, true)
+				draw_polyline(tp, Color(c, 0.14), w + 3.5, true)
 		for hp: Array in view.head_list():
 			if not bool(hp[3]):
 				continue
 			var c := view.color_of(int(hp[0]))
-			var pulse := 0.8 + 0.2 * sin(view.t * 9.0 + int(hp[0]))
-			draw_circle(hp[1], float(hp[4]) * 3.2, Color(c, 0.12 * pulse))
-			draw_circle(hp[1], float(hp[4]) * 1.8, Color(c, 0.25 * pulse))
+			var r := SwerveSim.hit_radius(float(hp[4]))
+			var pulse := 0.85 + 0.15 * sin(view.t * 9.0 + int(hp[0]))
+			# Soft feathered bloom only — no hard-edged outer disc that reads as a hitbox.
+			draw_circle(hp[1], r + 8.0, Color(c, 0.045 * pulse))
+			draw_circle(hp[1], r + 5.0, Color(c, 0.07 * pulse))
+			draw_circle(hp[1], r + 2.5, Color(c, 0.11 * pulse))
 		for o in sim.orbs:
 			var c := SwerveView.orb_color(o.kind)
 			var pulse := 0.75 + 0.25 * sin(view.t * 5.0 + o.id)
-			draw_circle(o.pos, SwerveSim.ORB_R * 2.2, Color(c, 0.1 * pulse))
-			draw_circle(o.pos, SwerveSim.ORB_R * 1.4, Color(c, 0.18 * pulse))
+			draw_circle(o.pos, SwerveSim.ORB_R * 1.8, Color(c, 0.055 * pulse))
+			draw_circle(o.pos, SwerveSim.ORB_R * 1.35, Color(c, 0.11 * pulse))
 		for s: Array in view._sparks:
 			var k := float(s[2]) / float(s[3])
 			var p: Vector2 = s[0]
@@ -452,17 +456,29 @@ class Trails extends Node2D:
 			if tp.size() >= 2:
 				_core(tp, view.color_of(slot), view.tip_width(slot), false, false)
 
-	## A spirit's wall: pale dashes over a faint line (it's as solid as any
-	## trail, but plainly not a live one).
+	## A spirit's wall: pale dashes over a faint line, drawn at its true
+	## collision width so its solid boundary is never understated.
 	func _spirit_wall(pts: PackedVector2Array, c: Color, w: float) -> void:
 		var pale := c.lerp(Color.WHITE, 0.45)
 		if pts.size() >= 2:
-			draw_polyline(pts, Color(pale, 0.22), w * 0.9, true)
+			draw_polyline(pts, Color(0.02, 0.03, 0.06, 0.55), w + 1.2, true)
+			draw_polyline(pts, Color(pale, 0.28), w, true)
 		for dash: PackedVector2Array in SwerveView.dashes(pts, 9.0, 6.0):
-			draw_polyline(dash, Color(pale, 0.9), w * 0.8, true)
+			draw_polyline(dash, Color(pale, 0.92), w, true)
+		if not pts.is_empty():
+			draw_circle(pts[0], w * 0.5, Color(pale, 0.55))
+			draw_circle(pts[pts.size() - 1], w * 0.5, Color(pale, 0.55))
 
 	func _core(pts: PackedVector2Array, c: Color, w: float, cap_start: bool, cap_end: bool) -> void:
 		var core := c.lightened(0.12)
+		var edge := Color(0.02, 0.03, 0.06, 0.65)
+		# Crisp dark edge separates the exact collision core from the additive glow.
+		if pts.size() >= 2:
+			draw_polyline(pts, edge, w + 1.4, true)
+		if cap_start:
+			draw_circle(pts[0], w * 0.5 + 0.7, edge)
+		if cap_end:
+			draw_circle(pts[pts.size() - 1], w * 0.5 + 0.7, edge)
 		if pts.size() >= 2:
 			draw_polyline(pts, core, w, true)
 			draw_polyline(pts, Color(1, 1, 1, 0.45), maxf(0.8, w * 0.3), true)
@@ -545,34 +561,56 @@ class Top extends Node2D:
 				_spirit(slot, p, ang, c)
 			return
 		var ghost := flags & SwerveServer.F_GHOST != 0
+		var in_gap := flags & SwerveServer.F_GAP != 0
 		var mine := view.locals.has(slot)
 		# Your own head never fades: a ghost of yours flickers between bright and white.
 		var a := (0.45 + 0.25 * sin(view.t * 20.0) if not mine else 1.0) if ghost else 1.0
-		var r := maxf(3.2, w * 0.75)
-		if mine:
-			# Always findable: a white ring round your head and its tag above.
-			draw_arc(p, r + 7.0 + sin(view.t * 5.0), 0.0, TAU, 28, Color(1, 1, 1, 0.75), 1.6, true)
-			if view.you_label and view.markers < 0.01:
-				var label: String = str(view.names.get(slot, "YOU"))
-				var fs := 11
-				var lw := view._font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-				# Beside the head, on its upper side: off the floor ahead and off
-				# your own trail behind.
-				var side := Vector2.from_angle(ang).orthogonal()
-				if side.y > 0.0:
-					side = -side
-				var at := p + side * (r + 18.0) + Vector2(-lw * 0.5 - 4.0, -(fs + 5.0) * 0.5)
-				var plate := Rect2(at, Vector2(lw + 8.0, fs + 5.0))
-				draw_rect(plate, Color(0.02, 0.03, 0.06, 0.85))
-				draw_rect(plate, Color(c, 0.9), false, 1.2)
-				draw_string(view._font, at + Vector2(4.0, fs + 1.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, c.lightened(0.5))
-		if flags & SwerveServer.F_GAP != 0 or ghost:
-			draw_arc(p, r, 0.0, TAU, 20, Color(c.lightened(0.3) if not (mine and ghost) else Color.WHITE, a), 1.8 if not mine else 2.6, true)
-		else:
-			draw_circle(p, r, Color(c.lightened(0.4), a))
-			draw_circle(p, r * 0.5, Color(1, 1, 1, a))
+		# Exact collision radius from SwerveSim.hit_radius(w) so the visible head IS the hitbox.
+		var r := SwerveSim.hit_radius(w)
 		var dir := Vector2.from_angle(ang)
 		var side_v := dir.orthogonal()
+		if mine and view.you_label and view.markers < 0.01:
+			var label: String = str(view.names.get(slot, "YOU"))
+			var fs := 11
+			var lw := view._font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+			# Beside the head, on its upper side: off the floor ahead and off
+			# your own trail behind, with a small pointer aimed at the head.
+			var side := side_v
+			if side.y > 0.0:
+				side = -side
+			var half_p := Vector2(lw * 0.5 + 4.0, (fs + 5.0) * 0.5)
+			var ex := (half_p.x / absf(side.x)) if absf(side.x) > 0.001 else 1e9
+			var ey := (half_p.y / absf(side.y)) if absf(side.y) > 0.001 else 1e9
+			var edge_d := minf(ex, ey)
+			var center_at := p + side * (r + 10.5 + edge_d)
+			var at := center_at - half_p
+			var plate := Rect2(at, half_p * 2.0)
+			draw_rect(plate, Color(0.02, 0.03, 0.06, 0.85))
+			draw_rect(plate, Color(c, 0.9), false, 1.2)
+			draw_string(view._font, at + Vector2(4.0, fs + 1.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, c.lightened(0.5))
+			var base_p := center_at - side * (edge_d + 0.5)
+			var tip_p := p + side * (r + 4.5)
+			var perp := side.orthogonal() * 3.2
+			draw_colored_polygon(PackedVector2Array([tip_p, base_p + perp, base_p - perp]), Color(c.lightened(0.4), 0.92))
+		var rim_w := 1.3 if mine else 1.05
+		var rim_r := maxf(0.8, r - rim_w * 0.5)
+		var rim_col := Color(1, 1, 1, (0.96 if not (mine and ghost) else (0.65 + 0.35 * sin(view.t * 20.0))) * a) if mine else Color(c.lightened(0.75), 0.92 * a)
+		if in_gap or ghost:
+			# Hollow interior signals no trail is laid, while keeping the exact hitbox rim sharp.
+			draw_arc(p, r + 0.55, 0.0, TAU, 28, Color(0.02, 0.03, 0.06, 0.85 * a), 1.6, true)
+			draw_circle(p, maxf(0.6, r - rim_w), Color(0.02, 0.03, 0.06, 0.55 * a))
+			draw_arc(p, rim_r, 0.0, TAU, 28, rim_col, rim_w, true)
+		else:
+			# Dark contrast halo right outside `r` makes the exact hitbox edge unmistakable.
+			draw_circle(p, r + 0.9, Color(0.02, 0.03, 0.06, 0.88 * a))
+			draw_circle(p, r, Color(c.darkened(0.1), a))
+			draw_arc(p, rim_r, 0.0, TAU, 28, rim_col, rim_w, true)
+		# Heading dart sits strictly inside the hitbox (tip flush with `r`, never protruding).
+		var tip := p + dir * maxf(0.8, r - 0.35)
+		var tail := p - dir * (r * 0.38)
+		var wing := side_v * (r * 0.44)
+		var dart_col := Color(1, 1, 1, (0.95 if not (in_gap or ghost) else 0.82) * a)
+		draw_colored_polygon(PackedVector2Array([tip, tail + wing, p - dir * (r * 0.12), tail - wing]), dart_col)
 		var hd := view.sim.head(slot)
 		# Trailing speed-line streaks / chevron pulses under active orb buffs (speed / thin / reverse).
 		if hd != null:
@@ -596,11 +634,9 @@ class Top extends Node2D:
 				var tp2 := p - dir * (r + 4.0 + tphase * 8.0)
 				draw_polyline(PackedVector2Array([tp2 - dir * 4.0 + side_v * 3.5, tp2, tp2 - dir * 4.0 - side_v * 3.5]),
 					Color(SwerveView.SELF_COL.lightened(0.45), (1.0 - tphase) * 0.75 * a), 1.4, true)
-		# A small nose shows where it heads.
-		draw_line(p + dir * r, p + dir * (r + 4.0), Color(1, 1, 1, 0.8 * a), 1.6)
 		if flags & SwerveServer.F_WRAP != 0:
-			draw_arc(p, r + 5.0, view.t * 4.0, view.t * 4.0 + PI, 16, Color(SwerveView.SELF_COL, 0.8), 1.4, true)
-			draw_arc(p, r + 5.0, view.t * 4.0 + PI * 1.1, view.t * 4.0 + PI * 1.9, 12, Color(SwerveView.SELF_COL, 0.8), 1.4, true)
+			draw_arc(p, r + 4.5, view.t * 4.0, view.t * 4.0 + PI * 0.75, 16, Color(SwerveView.SELF_COL, 0.8), 1.3, true)
+			draw_arc(p, r + 4.5, view.t * 4.0 + PI, view.t * 4.0 + PI * 1.75, 16, Color(SwerveView.SELF_COL, 0.8), 1.3, true)
 		if flags & SwerveServer.F_REVERSE != 0:
 			if hd != null and SwerveSim.reverse_telegraphing(hd):
 				# Brief 0.4s telegraph warning before controls invert: flashing ring + flip icon.

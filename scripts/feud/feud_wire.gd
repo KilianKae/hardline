@@ -7,18 +7,19 @@ extends RefCounted
 ##
 ## bytes: men who came into sight, men who changed (ten bytes each: _pack), men gone from sight.
 ## rest: [full, events, houses, house numbers, houses gone, spoils, spoils gone, zones or null,
-## realms, orders of the realms people play from afar].
+## realms, orders of the realms people play from afar, tiles cleared [tile, what it was, by whom],
+## what is left of tiles in work]. Trees and stones felled out of sight are told once somebody looks.
 
 const D = preload("res://scripts/feud/feud_data.gd")
 const Do = FeudSim.Do
 const Ev = FeudSim.Ev
 
-enum { MOVING = 1, WORKING = 2, AIR = 4, INSIDE = 8, MENDING = 16, BUFF = 32, ACT = 64, BURN = 128, FIGHTING = 256, BUSY = 512, FOE = 1024, RANK = 2048 }
+enum { MOVING = 1, WORKING = 2, AIR = 4, INSIDE = 8, MENDING = 16, BUFF = 32, ACT = 64, BURN = 128, FIGHTING = 256, BUSY = 512, FOE = 1024, RANK = 2048, CHOP = 8192 }
 
 static func _pack(c: FeudSim.Unit) -> int:
 	var flags := int(c.moving) * MOVING | int(c.working) * WORKING | int(c.air > 0.0) * AIR | int(c.inside != 0) * INSIDE | int(c.mending) * MENDING \
 		| int(c.buff > 0.0) * BUFF | int(not c.act.is_empty()) * ACT | int(c.burn.x >= 0) * BURN | int(c.fighting > 0.0) * FIGHTING \
-		| int(not c.orders.is_empty()) * BUSY | int(c.foe != 0) * FOE | c.rank * RANK
+		| int(not c.orders.is_empty()) * BUSY | int(c.foe != 0) * FOE | c.rank * RANK | int(c.chop.x >= 0) * CHOP
 	var turn := int(c.dir.angle() / TAU * 256.0 + 256.5) & 255
 	var hp := clampi(ceili(c.hp / c.hp_max * 255.0), 1, 255)
 	return int(c.pos.x * 100.0) | int(c.pos.y * 100.0) << 16 | turn << 32 | hp << 40 | flags << 48
@@ -30,6 +31,9 @@ class Sender:
 	var _piles := {}
 	var _zones := []
 	var _orders := {}
+	var _bare := 0           # how many of sim.cleared were looked at,
+	var _hidden := []        # and those of them the team has not seen yet
+	var _left := {}          # tile -> what was sent of sim.worked
 	var _fresh := true
 
 	func _init(whose: int) -> void:
@@ -130,13 +134,25 @@ class Sender:
 		if full or zones != _zones:
 			_zones = zones
 			new_zones = zones
-		var events := [] if team < 0 else sim.events.filter(func(e: Array) -> bool: return _shown(sim, e))   # -1: they have been told
-		return [Proto.F_STEP, sim.ticks, out.data_array, [full, events, rows, numbers, razed, piles, taken, new_zones, _realms(sim) if full or sim.ticks % 3 == 1 else [], orders]]
+		var events := [] if team < 0 else sim.events.filter(func(e: Array) -> bool: return int(e[0]) != Ev.CLEARED and _shown(sim, e))   # -1: they have been told
+		_hidden.append_array(sim.cleared.slice(_bare))
+		_bare = sim.cleared.size()
+		var bare := _hidden.filter(func(e: Array) -> bool: return _sees(sim, FeudMap.center(e[0])))
+		if not bare.is_empty():
+			_hidden = _hidden.filter(func(e: Array) -> bool: return not bare.has(e))
+		var left := []
+		if full or sim.ticks % 5 == 0:
+			for t: Vector2i in sim.worked:
+				var n_left := ceili(sim.worked[t])
+				if _left.get(t) != n_left and _sees(sim, FeudMap.center(t)):
+					_left[t] = n_left
+					left.append([t, n_left])
+		return [Proto.F_STEP, sim.ticks, out.data_array, [full, events, rows, numbers, razed, piles, taken, new_zones, _realms(sim) if full or sim.ticks % 3 == 1 else [], orders, bare, left]]
 
 	func _order_row(sim: FeudSim, c: FeudSim.Unit) -> Array:
 		var list := []
 		for o: Dictionary in c.orders.slice(0, 12):
-			list.append([o.do, o.get("pos", c.pos), int(o.get("target", o.get("build", 0))), o.get("tile", Vector2i.ZERO)])
+			list.append([o.do, o.get("pos", c.pos), int(o.get("target", o.get("build", 0))), o.get("tile", Vector2i.ZERO), o.get("radius", 0.0), o.get("what", 0)])
 		return [c.id, roundi((sim.time + c.hush) * 10.0) if c.hush > 0.0 else 0, roundi((sim.time + c.rest) * 10.0) if c.rest > 0.0 else 0, list]
 
 	func _house_row(b: FeudSim.Building, own: bool) -> Array:
@@ -160,7 +176,7 @@ class Sender:
 			for t: int in s.auto:
 				mask |= int(s.auto[t]) << t
 			out.append(PackedFloat32Array([float(s.lost), s.iron, s.food, s.iron_in, s.food_in, s.trade, s.iron_out, s.food_out, s.iron_want, s.food_want,
-				s.upkeep, s.spoils_in, float(s.hungry), mask, s.craft[0], s.craft[1], s.craft[2], s.stats.killed, s.stats.spoils]))
+				s.upkeep, s.spoils_in, float(s.hungry), mask, s.craft[0], s.craft[1], s.craft[2], s.stats.killed, s.stats.spoils, s.wood_in]))
 		return out
 
 class Receiver:
@@ -227,6 +243,14 @@ class Receiver:
 			if sim.units.has(int(row[0])):
 				_orders(sim.units[int(row[0])], row)
 		sim.events = rest[1]
+		for e: Array in rest[10]:
+			var t: Vector2i = e[0]
+			sim.worked.erase(t)
+			if sim.map.at(t) != FeudMap.GRASS:
+				sim.map.clear(t)
+				sim.events.append([Ev.CLEARED, FeudMap.center(t), e[2], t, e[1]])
+		for e: Array in rest[11]:
+			sim.worked[e[0]] = float(e[1])
 		for e: Array in sim.events:
 			_event(e)
 		_age()
@@ -267,16 +291,30 @@ class Receiver:
 		c.fighting = float(flags & FIGHTING != 0)
 		c.foe = -1 if flags & FOE != 0 else 0
 		c.rank = (flags / RANK) & 3
+		c.chop = _growth_by(c) if flags & CHOP != 0 else Vector2i(-1, -1)
+		c.work_at = FeudMap.center(c.chop) if c.chop.x >= 0 else c.work_at
 		if flags & BUSY == 0:
 			if not (c.wind > 0.0):
 				c.orders = []
 		elif c.orders.is_empty():   # what it is follows
 			c.orders = [{"do": Do.IDLE, "pos": at}]
 
+	## The trees or stones he is working on: the nearest ones ahead of him.
+	func _growth_by(c: FeudSim.Unit) -> Vector2i:
+		var best := Vector2i(-1, -1)
+		var near := INF
+		var ahead := c.pos + c.dir * 2.0
+		for t in sim.growth(ahead, 3.0, D.Take.TREES | D.Take.STONES):
+			var d := FeudMap.center(t).distance_squared_to(ahead)
+			if d < near:
+				near = d
+				best = t
+		return best
+
 	func _orders(c: FeudSim.Unit, row: Array) -> void:
 		c.hush = maxf(0.0, row[1] * 0.1 - sim.time)
 		c.rest = maxf(0.0, row[2] * 0.1 - sim.time)
-		c.orders = (row[3] as Array).map(func(o: Array) -> Dictionary: return {"do": o[0], "pos": o[1], "target": o[2], "build": o[2], "tile": o[3]})
+		c.orders = (row[3] as Array).map(func(o: Array) -> Dictionary: return {"do": o[0], "pos": o[1], "target": o[2], "build": o[2], "tile": o[3], "radius": o[4], "what": o[5]})
 
 	func _house(row: Array) -> void:
 		var id := int(row[0])
@@ -322,6 +360,7 @@ class Receiver:
 				s.craft[k] = int(v[14 + k])
 			s.stats.killed = v[17]
 			s.stats.spoils = v[18]
+			s.wood_in = v[19]
 
 	func _event(e: Array) -> void:
 		match int(e[0]):

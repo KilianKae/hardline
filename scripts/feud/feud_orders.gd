@@ -11,6 +11,7 @@ const FIGHT := 1
 const QUEUE := 2
 const ON := 4        # AUTO, AGAIN: on; TRAIN: again and again
 const HERE := 8      # CAST: needs no place
+const TAKE := 16     # COLLECT: times a mask of D.Take, what of it; n is the radius in tenths of a metre
 const MOST := 600    # men in one order
 const EDGE := Vector2(2, 2)
 
@@ -71,7 +72,11 @@ static func apply(sim: FeudSim, side: int, msg: Array) -> int:
 				return 0
 			sim.order_build(ids, n, tile, queue)
 		Op.HELP: sim.order_help(ids, n, queue)
-		Op.COLLECT: sim.order_collect(ids, spot, queue, clampf(n * 0.1, 3.0, 80.0))
+		Op.COLLECT:
+			var what := flags / TAKE & D.TAKE_ALL
+			if what == 0:
+				return 0
+			sim.order_collect(ids, spot, queue, clampf(n * 0.1, 1.0, 80.0), what)
 		Op.BLOW: return int(sim.order_blow(ids[0], spot))
 		Op.SHELTER: sim.order_shelter(ids[0])
 		Op.STOP: sim.order_stop(ids)

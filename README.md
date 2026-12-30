@@ -2705,6 +2705,9 @@ It answers one question first: is it fun to win a fight and push back with the s
 - **Farms grow.** A farm ploughs up to eight fields around itself, one every 20 s, rich soil
   first (almost three times the yield). At four and eight fields it gets a barn and a windmill.
 - **Spoils.** The fallen leave 60% of their iron where they fell, wrecks half. Masons carry it home.
+- **Trees and stones.** Builders fell woods for food (20 a tile, a mason gets 4 a second) and break rocks
+  for iron (24 a tile, 1.25 a second). What is cleared is open ground: for building, for riders, and as
+  a new way through the rocks. The bots only collect spoils.
 - **The Lord's great blow** fells everyone but the heavily armoured in a circle, takes 300 food and a
   rest of 14 s. The sword is up for a moment first, so a watchful enemy walks out of it.
 - **Every soldier is a unit of his own.** Spearmen beat riders, riders beat archers, archers beat
@@ -2757,13 +2760,14 @@ Not there yet: gamepad controls and sounds of its own (it borrows Frontline's an
 | Control | Does |
 | --- | --- |
 | Left click, drag, double click | select one, a group, all of that kind on screen |
-| Right click | go, attack, help build, collect spoils; with a yard: where new soldiers gather |
+| Right click | go, attack, help build, collect spoils, a rock or a tree; with a yard: where new soldiers gather |
 | Q E R T G B H N J K | mine, farm, yard, watchtower, castle, deep mine, smithy, manor, great yard, market |
 | Q E R T G | with a yard: spearmen, archers, riders, axemen, masons; with a castle: men-at-arms, crossbowmen, knights, trebuchet, monks |
 | Q E R T G B H N J | with soldiers, their skills: shield wall, rain of arrows, spur, throw axe, challenge, pavise, charge, fire pot, sanctuary |
 | Alt + that key, right click on the button | they use it of themselves, or no longer |
 | V | with the Lord: his great blow, a circle he strikes at once for 300 food |
-| Hold right and draw | soldiers form a battle line along it; masons collect every spoil in the circle |
+| Hold right and draw | soldiers form a battle line along it; builders alone collect in the circle, as with U |
+| U, then click or drag | masons and the Lord collect: a click takes one tree, rock or heap of spoils, a drag draws a circle from its middle out. Begun on a tree it is for trees only, on a rock or spoils for iron only, elsewhere for everything. Shift lines up several, right click cancels (as BAR's reclaim) |
 | F, X | march and fight (click, or draw a line), stop |
 | Alt + a train key, right click on its button | with a yard or castle: train it again and again (blue on the list), beside others trained once |
 | B | with a yard or castle: repeat the whole list, or nothing on it |
@@ -2789,6 +2793,7 @@ and has changed (about 8 KB/s for each player at 2 v 2), so a client never holds
 $GODOT --headless --path . -s res://tests/feud_sim_test.gd      # the rules
 $GODOT --headless --path . -s res://tests/feud_chain_test.gd    # building chains through half-built sites
 $GODOT --headless --path . -s res://tests/feud_repeat_test.gd   # repeating training orders
+$GODOT --headless --path . -s res://tests/feud_collect_test.gd  # trees, stones, spoils: the rules, then with the mouse
 $GODOT --headless --path . -s res://tests/feud_play_test.gd     # the opening, played with real mouse and key events
 $GODOT --headless --path . -s res://tests/feud_net_test.gd      # what the network sends, who may order what, the team rules
 tests/feud_net_play.sh                                          # real wars between several copies of the game, a minute
