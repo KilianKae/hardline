@@ -2,11 +2,15 @@
 """Frontline balance report: win rates per faction, matchup and card.
 
   tools/frontline_balance.py [--pilots hard,expert] [--games 40] [--jobs 8] [--seed 1] [--cards] [--draft] [--only 2]
+  tools/frontline_balance.py --rate [cards|pairs|38,28.24] [--games 200] [--pilots hard]
   tools/frontline_balance.py --conquest
   tools/frontline_balance.py --war [--seconds 60] [--grade 1] [--heroes 1,4] [--path greedy|safe|random] [--detail]
 
 Runs tests/frontline_balance.gd headless in parallel. --games is matches per ordered pair
 per job, so a matchup gets 2 x games x jobs matches.
+--rate shows what a card in the opening hand adds to the chance of winning a must-win round,
+for every card, every pair of normal cards (about a minute each), or the ids given (a dot
+joins a pair). --games is then rounds per card and foe. Run it after every change to a card.
 """
 import argparse, json, math, os, pathlib, re, subprocess
 from concurrent.futures import ThreadPoolExecutor
@@ -29,6 +33,52 @@ def lab(script, *args):
 
 def run(pilot, games, seed, draft, only):
     return lab("frontline_balance", f"--pilot={pilot}", f"--games={games}", f"--seed={seed}", f"--draft={draft}", f"--only={only}")
+
+
+TOO_STRONG = 10  # points above the middle card of its faction; the endless Archdruid had about 14
+
+
+def rate(what, jobs, games, seed, pilot):
+    names = card_names()
+    name = lambda s: " + ".join(names[str(int(c) % 100)] + "+" * (int(c) >= 100) for c in s.split("."))
+    faction = lambda c: (c % 100 - 40) // 4 if c % 100 >= 40 else c % 100 // 10
+    cards = [c for c in map(int, names) if c < 90]
+    normal = [c for c in cards if c < 40]
+    if what in ("cards", "pairs"):
+        sets = [str(c) for c in (cards if what == "cards" else normal)]
+        if what == "pairs":  # two of a card, except of an Ace
+            sets += [f"{a}.{b}" for a in normal for b in normal if a // 10 == b // 10 and (a < b or a == b and a % 10 < 7)]
+    else:
+        sets = what.split(",")
+        for c in {c for s in sets for c in s.split(".")}:
+            if not c.isdigit() or str(int(c) % 100) not in names or int(c) % 100 >= 90:
+                raise SystemExit(f"no card {c}; the ids are in front_cards.gd")
+    mine = {f: [s for s in sets if faction(int(s.split(".")[0])) == f] for f in range(4)}
+    mine = {f: s for f, s in mine.items() if s}
+    parts = max(1, jobs // len(mine))
+    each = max(1, math.ceil(games / parts))
+    todo = [(f, k) for k in range(parts) for f in mine]
+    with ThreadPoolExecutor(jobs) as ex:
+        got = list(ex.map(lambda t: lab("frontline_rate", f"--f={t[0]}", f"--sets={'/'.join(mine[t[0]])}", f"--games={each}",
+                                        f"--seed={seed * 100 + t[1]}", f"--pilot={pilot}"), todo))
+    n = each * parts
+    print(f"\n== Must-win rounds against {pilot}, {n} per card and foe: points added to the win rate (+-{196 * math.sqrt(.5 / (4 * n)):.0f} at most)")
+    for f in mine:
+        t = {}
+        for (g, _), p in zip(todo, got):
+            if g == f:
+                t = add(t, p)
+        win = {s: sum(100 * w / k for w, k in r.values()) / 4 for s, r in t.items()}
+        up = {s: win[s] - win["none"] for s in mine[f]}
+        if what == "pairs":
+            pairs = [s for s in up if "." in s]
+            extra = {s: up[s] - sum(up[c] for c in s.split(".")) for s in pairs}
+            for title, by in (("strongest", up), ("more than their two cards", extra)):
+                print(f"  {NAMES[f]:7}{title}: " + ", ".join(f"{name(s)} {by[s]:+.0f}" for s in sorted(pairs, key=by.get, reverse=True)[:5]))
+            continue
+        order = sorted(up, key=up.get, reverse=True)
+        mid = up[order[len(order) // 2]] if what == "cards" else math.inf
+        print(f"  {NAMES[f]:7}" + ", ".join(f"{name(s)} {up[s]:+.0f}" + ("  <-- TOO STRONG?" if up[s] - mid >= TOO_STRONG else "") for s in order))
 
 
 def conquest(jobs, seed):
@@ -110,13 +160,14 @@ def card_names():
 
 
 ap = argparse.ArgumentParser()
-ap.add_argument("--pilots", default="easy,normal,hard,expert")
-ap.add_argument("--games", type=int, default=40)
+ap.add_argument("--pilots", help="easy, normal, hard, expert (all); for --rate the foe, hard or normal (hard)")
+ap.add_argument("--games", type=int, help="40, for --rate 200, for its pairs 70")
 ap.add_argument("--jobs", type=int, default=8)
 ap.add_argument("--seed", type=int, default=1)
 ap.add_argument("--cards", action="store_true")
 ap.add_argument("--only", type=int, default=-1, help="only matches with this faction (0-3) in them")
 ap.add_argument("--draft", action="store_true", help="draft at random and print FrontBot.DRAFT_WORTH")
+ap.add_argument("--rate", nargs="?", const="cards", help="rate cards, pairs, or these ids")
 ap.add_argument("--conquest", action="store_true", help="measure Conquest's rivals instead")
 ap.add_argument("--war", action="store_true", help="measure the campaign for 1 to 4 heroes instead")
 ap.add_argument("--heroes", default="1,2,3,4", help="warband sizes for --war")
@@ -126,6 +177,14 @@ ap.add_argument("--seconds", type=int, default=40)
 ap.add_argument("--skill", type=int, default=2, help="the heroes' bot skill for --war")
 ap.add_argument("--grade", type=int, default=1, help="0 Story, 1 Normal, 2 Heroic for --war")
 args = ap.parse_args()
+if args.rate:
+    for pilot in (args.pilots or "hard").split(","):
+        if pilot not in ("hard", "normal"):
+            ap.error("--rate knows the pilots hard and normal")
+        rate(args.rate, args.jobs, args.games or (70 if args.rate == "pairs" else 200), args.seed, pilot)
+    raise SystemExit
+args.pilots = args.pilots or "easy,normal,hard,expert"
+args.games = args.games or 40
 if args.war:
     war(args.jobs, args.seed, args.seconds, args.skill, args.grade, [int(n) for n in args.heroes.split(",")], args.path, args.detail)
     raise SystemExit

@@ -8,6 +8,11 @@ extends SceneTree
 ##   5. Balance & skill audit: 4-faction round-robin win rates + Easy/Normal/Hard ladder.
 
 const C := preload("res://scripts/frontline/front_cards.gd")
+const Rate := preload("res://tests/frontline_rate.gd")
+
+## Cards that may go on for as long as they stand. Any other must stop: the Archdruid did not,
+## and won rounds by itself. Rate a card before adding it (tools/frontline_balance.py --rate).
+const ENDLESS := [C.C_FLAK_TURRET, C.C_NAPALM]
 
 var _fails := 0
 
@@ -26,6 +31,7 @@ func _initialize() -> void:
 		_test_decks()
 		_test_proto()
 		_test_mechanics()
+		_test_nothing_grows_forever()
 		_test_aiming_and_weather()
 		_test_forecast_matches_play()
 		_test_effects()
@@ -554,8 +560,8 @@ func _test_specials() -> void:
 		s.start_round()
 		ok.call(C.C_BLESSING, s.seat_power(0) == 0, "should stay only once")
 
-	# Fate Keeper: 4 at most, through a Shield, and never to my loss.
-	for c: Array in [[6, 6, 3], [12, 7, 8], [2, 3, 2]]:
+	# Fate Keeper: 3 at most, through a Shield, and never to my loss.
+	for c: Array in [[6, 6, 3], [12, 6, 9], [2, 3, 2]]:
 		for up: int in [0, C.UP]:
 			s = _board([], [[guard, 0, c[0]]], [C.C_KEEPER + up, C.C_BARREL])
 			s.submit_action(0, 0, 1, 1, -1)
@@ -806,6 +812,20 @@ func _test_10k_turns_invariants() -> void:
 	print("[check:10k_turns] %d turns across %d matches (2p-8p): 0 zone invariant failures" % [turns, matches])
 
 ## Skill Check #5: 4-Faction balance & Easy/Normal/Hard skill separation audit.
+## Every card, its upgrade and every pair within a faction, on a test board without a game.
+func _test_nothing_grows_forever() -> void:
+	for f in range(4):
+		var ids: Array = range(f * 10, f * 10 + 9) + C.specials(f)
+		var tails := {}
+		for id: int in ids:
+			for v: int in ([id, id + C.UP] if C.can_upgrade(id) else [id]):
+				tails[v] = Rate.tail([v])
+				_check(tails[v] < 0.1 or id in ENDLESS, "%s never stops: %+.1f every turn" % [C.get_card(v).name, tails[v]])
+		for a: int in ids:
+			for b: int in ids:
+				var t := Rate.tail([a, b])
+				_check(t < maxf(0.0, tails[a]) + maxf(0.0, tails[b]) + 0.1, "%s and %s never stop together: %+.1f every turn" % [C.get_card(a).name, C.get_card(b).name, t])
+
 func _test_balance() -> void:
 	# 1. Faction round-robin (60 matches per ordered pair = 720 1v1 Duel matches, Normal vs Normal).
 	var wins := [0, 0, 0, 0]
