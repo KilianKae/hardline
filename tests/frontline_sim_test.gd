@@ -121,7 +121,7 @@ func _test_mechanics() -> void:
 
 	var hand_before := sim.seats[1].hand.size()
 	var r3 := sim.submit_action(1, 0, 1, 0, -1)
-	_check(bool(r3.ok) and sim.seat_power(0) == 10, "Raven Spy should add 5 power to rival")
+	_check(bool(r3.ok) and sim.seat_power(0) == 11, "Raven Spy should add 6 power to rival")
 	_check(sim.seats[1].hand.size() == hand_before - 1 + 2, "Raven Spy should draw 2 cards")
 	_check(sim.check_invariants() == "", "Invariant failed after Spy: %s" % sim.check_invariants())
 
@@ -484,7 +484,7 @@ func _test_specials() -> void:
 	s = _board([], [], [C.C_FISHER, C.C_BARREL, C.C_BARREL, C.C_BARREL], [C.C_RECON_DRONE, guard, guard, guard])
 	s.submit_action(0, 0, 1, 1, -1)
 	s.submit_action(1, 0, 1, 0, -1)
-	ok.call(C.C_FISHER, s.seats[1].snared and s.seat_power(0) == 10, "a spy should not spring the snare")
+	ok.call(C.C_FISHER, s.seats[1].snared and s.seat_power(0) == 11, "a spy should not spring the snare")
 	s.submit_action(0, 0, 0, 1, -1)
 	s.submit_action(1, 0, 0, 0, -1)
 	s.submit_action(0, 0, 0, 1, -1)
@@ -826,8 +826,14 @@ func _test_nothing_grows_forever() -> void:
 				var t := Rate.tail([a, b])
 				_check(t < maxf(0.0, tails[a]) + maxf(0.0, tails[b]) + 0.1, "%s and %s never stop together: %+.1f every turn" % [C.get_card(a).name, C.get_card(b).name, t])
 
+## Between Hard bots and between Normal ones: Stars once looked even among the first and won
+## 60% among the second, as Leaves won 41%.
 func _test_balance() -> void:
-	# 1. Faction round-robin (60 matches per ordered pair = 720 1v1 Duel matches, Normal vs Normal).
+	for level: int in [2, 1]:
+		_balance_at(level)
+
+func _balance_at(level: int) -> void:
+	# Every faction against every other, 100 matches per ordered pair = 1200 1v1 duels.
 	var wins := [0, 0, 0, 0]
 	var games := [0, 0, 0, 0]
 	var seed_n := 1000
@@ -835,12 +841,12 @@ func _test_balance() -> void:
 		for fb in range(4):
 			if fa == fb:
 				continue
-			for _k in range(50):
+			for _k in range(100):
 				seed_n += 1
 				var sim := FrontSim.new()
 				sim.setup(2, [fa, fb], seed_n)
-				var b0 := FrontBot.new(2, seed_n * 3)
-				var b1 := FrontBot.new(2, seed_n * 3 + 1)
+				var b0 := FrontBot.new(level, seed_n * 3)
+				var b1 := FrontBot.new(level, seed_n * 3 + 1)
 				sim.apply_mulligan(0, b0.pick_mulligan(sim.seats[0].hand))
 				sim.apply_mulligan(1, b1.pick_mulligan(sim.seats[1].hand))
 				while not sim.match_over:
@@ -854,12 +860,13 @@ func _test_balance() -> void:
 				games[fa] += 1
 				games[fb] += 1
 				wins[fa if st[0] == 0 else fb] += 1
-	var line := "[check:balance] 600 Hard-vs-Hard 1v1 Duels:"
+	var bots: String = ["Easy", "Normal", "Hard"][level]
+	var line := "[check:balance] 1200 %s-vs-%s 1v1 Duels:" % [bots, bots]
 	for f in range(4):
 		var wr := 100.0 * float(wins[f]) / float(maxi(1, games[f]))
 		line += "  %s=%.1f%%" % [FrontCards.FACTION_NAMES[f], wr]
-		# 300 matches each: wide enough for luck. tools/frontline_balance.py measures closely.
-		_check(wr >= 40.0 and wr <= 60.0, "%s wins %.1f%% of its matches" % [FrontCards.FACTION_NAMES[f], wr])
+		# 600 matches each: wide enough for luck. tools/frontline_balance.py measures closely.
+		_check(wr >= 40.0 and wr <= 60.0, "%s wins %.1f%% of its matches between %s bots" % [FrontCards.FACTION_NAMES[f], wr, bots])
 	print(line)
 
 func _test_ladder() -> void:

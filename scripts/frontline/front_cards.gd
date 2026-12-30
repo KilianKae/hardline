@@ -95,7 +95,7 @@ const HEX_DESCS := [
 	"",
 	"Deals 1 dmg to strongest unit here each turn",
 	"Chills all units here (-2 Power, min 1)",
-	"Units here got +1, and so does every unit played here",
+	"Every unit played here gets +1",
 	"Shielded units here get +2 Power",
 ]
 const HEX_COLORS := [
@@ -293,7 +293,7 @@ static func _ensure() -> void:
 			]),
 
 		# --- TIDES (Frost, Spies & Board Control) ---
-		_c(C_RECON_DRONE, Faction.OPTICS, "Raven Spy", 0, Kind.UNIT, Row.BACK, 5,
+		_c(C_RECON_DRONE, Faction.OPTICS, "Raven Spy", 0, Kind.UNIT, Row.BACK, 6,
 			Tgt.RIVAL_SEAT, false, ["SPY"], "Plays on enemy side. Draw 2 cards!", "raven", [
 				{"op": Op.DEPLOY_SPY, "row": Row.BACK},
 				{"op": Op.DRAW, "count": 2},
@@ -319,7 +319,7 @@ static func _ensure() -> void:
 			Tgt.NONE, false, ["SHIELD"], "Blocks 1st hit. Draw 1 when gone.", "ward", [
 				{"op": Op.DEPLOY, "row": Row.FRONT, "shield": true},
 			]),
-		_c(C_SPOTTER, Faction.OPTICS, "Hexer", 0, Kind.UNIT, Row.BACK, 4,
+		_c(C_SPOTTER, Faction.OPTICS, "Hexer", 0, Kind.UNIT, Row.BACK, 5,
 			Tgt.RIVAL_UNIT, false, ["STRIKE"], "Mark an enemy (+2 dmg from Strikes).", "eye", [
 				{"op": Op.DEPLOY, "row": Row.BACK},
 				{"op": Op.MARK},
@@ -360,9 +360,9 @@ static func _ensure() -> void:
 				{"op": Op.DEPLOY, "row": Row.FRONT},
 			]),
 		_c(C_HASTE_PAD, Faction.VANGUARD, "Wild Bloom", 0, Kind.HEX, Row.ANY, 0,
-			Tgt.OWN_ROW, false, ["WEATHER"], "Your row: +1 to units there and units played there.", "leaf", [
+			Tgt.OWN_ROW, false, ["WEATHER"], "Your row: +2 to 4 units there, +1 to units played there.", "leaf", [
 				{"op": Op.SET_HEX, "hex": Hex.HASTE, "own": true},
-				{"op": Op.RALLY, "row": Row.ANY, "amount": 1},
+				{"op": Op.RALLY, "row": Row.ANY, "amount": 2, "count": 4},
 			]),
 		_c(C_SQUAD_CAPTAIN, Faction.VANGUARD, "Pack Alpha", 0, Kind.UNIT, Row.FRONT, 5,
 			Tgt.RIVAL_UNIT, false, ["STRIKE", "SWARM"], "Deal 1 to an enemy per unit in your Front (max 4).", "crown", [
@@ -387,7 +387,7 @@ static func _ensure() -> void:
 			Tgt.NONE, false, ["KEEP"], "Stays on board for the next round!", "tower", [
 				{"op": Op.DEPLOY, "row": Row.FRONT, "carryover": true},
 			]),
-		_c(C_ARMOR_TECH, Faction.BASTION, "Armorer", 0, Kind.UNIT, Row.BACK, 4,
+		_c(C_ARMOR_TECH, Faction.BASTION, "Armorer", 0, Kind.UNIT, Row.BACK, 3,
 			Tgt.ALLY_UNIT, false, ["SHIELD"], "Give an ally Shield and +2.", "shield", [
 				{"op": Op.DEPLOY, "row": Row.BACK},
 				{"op": Op.BUFF_SHIELD_ALLY, "amount": 2},
