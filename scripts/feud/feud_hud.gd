@@ -636,17 +636,28 @@ func _draw_marks() -> void:
 	for way: Array in ways:
 		var w: Array = ways[way]
 		_dash(game.to_screen(w[0] / w[2]), game.to_screen(w[1] / w[2]), Color(BAD if way[2] else GOOD, 0.6))
-	# Orders to build something that is not there yet.
+	# Where building is planned or will go on, numbered along the chosen builders' chain.
+	var sites := {}   # middle -> [half its size, step]
 	for c: FeudSim.Unit in sim.units.values():
 		if c.side != game.me:
 			continue
+		var chain := []
 		for o: Dictionary in c.orders:
-			if int(o.do) == FeudSim.Do.BUILD and not sim.map.solid(o.tile):
-				var half := Vector2(D.BUILDS[o.build].size) * FeudMap.TILE * 0.5
-				var pts := PackedVector2Array()
-				for k: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1), Vector2(-1, -1)]:
-					pts.append(game.to_screen((o.pos as Vector2) + half * k))
-				marks.draw_polyline(pts, Color(GOOD, 0.8), 2.0)
+			var b := sim.site_of(c.side, o)
+			if int(o.do) == FeudSim.Do.BUILD and (b == null or not b.done()) or int(o.do) == FeudSim.Do.HELP and b != null and not b.done():
+				var half := Vector2(D.BUILDS[o.build if b == null else b.type].size) * FeudMap.TILE * 0.5
+				if not chain.has(o.pos):
+					chain.append(o.pos)
+				if not sites.has(o.pos):
+					sites[o.pos] = [half, 0]
+		if chosen.has(c.id) and chain.size() > 1:
+			for i in chain.size():
+				if sites[chain[i]][1] == 0:
+					sites[chain[i]][1] = i + 1
+	for p: Vector2 in sites:
+		_frame(p, sites[p][0], Color(GOOD, 0.8))
+	if game.hover != null:
+		_frame(game.hover.pos, Vector2(game.hover.size) * FeudMap.TILE * 0.5 + Vector2(0.4, 0.4), GOLD, 0.25)
 	var big: float = game.zoom_out()   # 0 near, 1 far: far away the signs matter more than the men
 	for b: FeudSim.Building in sim.buildings.values():
 		var at: Vector2 = game.to_screen(b.pos, 5.0)
@@ -656,6 +667,12 @@ func _draw_marks() -> void:
 			_bar(at, 54.0, b.progress, GOLD)
 		elif b.hp < b.hp_max * 0.98 or chosen.has(b.id):
 			_bar(at, 54.0, b.hp / b.hp_max, GOOD if b.side == game.me else BAD)
+	for p: Vector2 in sites:
+		if sites[p][1] > 0:
+			var at: Vector2 = game.to_screen(p, 1.5)
+			marks.draw_circle(at, 13.0, Color(0.05, 0.04, 0.03, 0.85))
+			marks.draw_arc(at, 13.0, 0, TAU, 24, GOOD, 2.0, true)
+			marks.draw_string(UiTheme.bold_font(), at + Vector2(-13, 6), str(sites[p][1]), HORIZONTAL_ALIGNMENT_CENTER, 26, 17, Color.WHITE)
 	for c: FeudSim.Unit in sim.units.values():
 		if not view.shows(c):
 			continue
@@ -781,6 +798,15 @@ func _draw_idle(big: float, screen: Rect2) -> void:
 		if s[1] > 1:
 			marks.draw_string_outline(font, at + Vector2(r + 4.0, 5.0), "x%d" % s[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 15, 5, dark)
 			marks.draw_string(font, at + Vector2(r + 4.0, 5.0), "x%d" % s[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 15, FOOD)
+
+## A building's outline on the ground.
+func _frame(at: Vector2, half: Vector2, col: Color, fill := 0.0) -> void:
+	var pts := PackedVector2Array()
+	for k: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1), Vector2(-1, -1)]:
+		pts.append(game.to_screen(at + half * k))
+	if fill > 0.0:
+		marks.draw_colored_polygon(pts.slice(0, 4), Color(col, fill))
+	marks.draw_polyline(pts, col, 2.0 if fill == 0.0 else 3.0)
 
 ## A circle on the ground.
 func _circle(at: Vector2, r: float, col: Color, wide: float) -> void:
