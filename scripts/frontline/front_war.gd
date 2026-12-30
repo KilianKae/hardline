@@ -83,7 +83,8 @@ const KIND_HAND := [[1.0, 1.0, 1.0, 1.0], [1.0, 0.98, 1.04, 1.1], [1.0, 0.96, 0.
 ## By act: friends make an easy start easier still, and the last battle harder.
 const SIZE_HAND := [[0.97, 1.0, 1.17, 1.19], [1.0, 1.0, 1.15, 1.09], [1.02, 0.95, 0.98, 0.88]]
 
-const ALLY_NAMES := ["Isolde", "Bram", "Wren", "Corvin"]
+## Bot heroes by faction: names that go with the face they get (FrontWarHud.FACES).
+const ALLY_NAMES := [["Isolde", "Rhea", "Maren"], ["Corvin", "Halvard", "Osric"], ["Wren", "Linnet", "Hazel"], ["Bram", "Alden", "Cedric"]]
 
 ## {name, bot, run: FrontRun, deeds: what they did in the whole war, gold, drops: cards they
 ## may still remove, stall: {} or {items: [{kind, id, price, sold}]}}.

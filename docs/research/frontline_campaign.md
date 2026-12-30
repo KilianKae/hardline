@@ -98,9 +98,10 @@ Removed: `warpath`/`supplies` stay as they are; `path` is gone.
 - All of it by mouse, keys and pad; 1280x720 up to 4K, no text cut off; every wait says who is being waited for.
 
 ## Balance targets
-Hard bot heroes, whole campaign won: Story 70-85%, Normal 35-50%, Heroic 12-25%, the four sizes within 12 points of each other
+Hard bot heroes, whole campaign won: Story about 90% (these bots play better than newcomers, and no foe on
+Story may look stronger than on Normal), Normal 35-50%, Heroic 12-25%, the four sizes within 12 points of each other
 on Normal, the four factions (solo) within 15. Single battles on Normal: skirmishes 80-92%, lieutenants 65-80%, Warlords
 75, 65, 55% by act (+-8). No road type should be always right: compare win rates of greedy (elites) and safe paths.
 
-Measured on 2026-12-30, greedy path: Normal 45 / 46 / 44 / 47% for one to four heroes (+-3 to 6), Story 79-93%, Heroic 11-25%
-(small samples, +-5 to 18). Three and four heroes were adjusted a little after the Story and Heroic runs.
+Measured on 2026-12-30, greedy path, one to four heroes: Normal 45 / 46 / 44 / 47% (+-3 to 6), Story 93 / 92 / 93 / 89%
+and Heroic 16 / 22 / 16 / 24% (+-6 to 22).

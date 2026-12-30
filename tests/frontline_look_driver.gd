@@ -8,6 +8,8 @@ var _page := ""
 var _n := 0
 var _press: Array[String] = []
 var _march := false
+var _end := ""      # win, loss or fall: how the battle is decided
+var _ended := 0.0
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -30,6 +32,8 @@ func _ready() -> void:
 			_march = until >= 0
 			FrontConfig.wars_won = int(w[4]) if w.size() > 4 else 0
 			FrontConfig.war_best = 1 if FrontConfig.wars_won > 0 else -1
+		elif a.begins_with("--end="):
+			_end = a.substr(6)
 		elif a.begins_with("--press="):
 			_press.append(a.substr(8))
 
@@ -46,6 +50,18 @@ func _process(delta: float) -> void:
 	if _march and _t > 1.0 and s != null and s.has_method("send_ready") and s.phase == FrontServer.Phase.CAMP:
 		s.send_ready()  # out of the warcamp, to what the war waits for
 		_march = false
+	if _end != "" and not _march and s != null and s.has_method("send_ready"):
+		var srv: FrontWarServer = s.server
+		if _ended == 0.0 and s.phase == FrontServer.Phase.PLAY and _t > 5.0:
+			_ended = _t
+			srv.war.lives = 1 if _end == "fall" else srv.war.lives
+			for i in range(srv.band().heroes + 1):
+				srv.band().seats[i].crowns = 2 if (i < srv.band().heroes) == (_end == "win") else 0
+			srv.band().match_over = true
+			srv._enter_results()
+		elif _ended > 0.0 and _t > _ended + 6.0:
+			s.send_ready()  # past the result, to what follows
+			_end = ""
 	draw_anyway()
 	if _n < _at.size() and _t >= _at[_n]:
 		save(get_viewport(), "%s_%02d.png" % [_out, _n])
@@ -61,7 +77,7 @@ static func demo_war(act: int, stops: int, heroes: int, grade := 1, p_seed := 7,
 	var war := FrontWar.create(grade, p_seed)
 	var who: Array = []
 	for i in range(heroes):
-		who.append(war.enlist(["Kestrel", "Isolde", "Bram", "Wren"][i], i, i > 0, who, rng))
+		who.append(war.enlist(["Kestrel", "Corvin", "Wren", "Bram"][i], i, i > 0, who, rng))
 	war.begun = true
 	for _i in range(400):
 		if until >= 0 and (war.over or war.act > act):
@@ -97,6 +113,8 @@ static func step(war: FrontWar, who: Array, rng: RandomNumberGenerator, win := t
 			war.report(win, rng)
 			if win and not war.over:
 				war.make_rewards(who, rng)
+			elif not win:
+				war.learn(who, rng)
 		FrontWar.Step.ROAD: war.travel(war.roads[0], who, rng)
 
 static var _drawn := -1

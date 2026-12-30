@@ -98,14 +98,16 @@ func _set_allies(n: int) -> void:
 		hero_of.erase(r.id)
 	while bots_now.size() < n:
 		var used := players.values().map(func(r: Rec) -> String: return r.name)
-		var names := FrontWar.ALLY_NAMES.filter(func(s: String) -> bool: return not used.has(s))
-		var b := _make_rec(_next_bot_id, str(names[0]), true, false)
-		_next_bot_id -= 1
-		b.color = _assign_color(-1)
-		# Bots bring what the warband lacks.
+		# A bot's hero from before goes on under its name; a new one brings what the warband lacks.
+		var old: Array = war.heroes.filter(func(h: Dictionary) -> bool: return bool(h.bot) and not used.has(str(h.name)))
 		var seen := players.values().map(func(r: Rec) -> int: return r.deck_pref)
 		var free: Array = range(4).filter(func(f: int) -> bool: return not seen.has(f) and f != FrontConfig.deck)
-		b.deck_pref = free[0] if not free.is_empty() else _rng.randi_range(0, 3)
+		var pref: int = (old[0].run as FrontRun).faction if not old.is_empty() else (free[0] if not free.is_empty() else _rng.randi_range(0, 3))
+		var names: Array = FrontWar.ALLY_NAMES[pref].filter(func(s: String) -> bool: return not used.has(s))
+		var b := _make_rec(_next_bot_id, str(old[0].name) if not old.is_empty() else str(names[0]) if not names.is_empty() else "Ally %d" % used.size(), true, false)
+		_next_bot_id -= 1
+		b.color = _assign_color(-1)
+		b.deck_pref = pref
 		players[b.id] = b
 		bots_now.append(b)
 

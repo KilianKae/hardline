@@ -9,6 +9,7 @@ extends SceneTree
 ## for example --war=1,4,3 with four stops of Act II behind three heroes. --press=<text> clicks a button.
 ## --look=frontline --front-war --war=0,1,1 --step=<road|spoils|shrine|rest|market|event|battle> (no --bot)
 ## shows the campaign's own screens: the war marches on until it waits for that.
+## --end=<win|loss|fall> decides that battle after five seconds (fall: with the last life) and moves on six later.
 
 func _initialize() -> void:
 	var scene := "frontline_menu"

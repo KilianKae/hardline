@@ -250,6 +250,8 @@ func _draw_choice(i: int) -> void:
 	for n: Array in notes:
 		var lines := FrontArt.wrap(FrontArt.body_font(), n[1], w - 24.0, 13)
 		var box := Rect2(x, y, w, 41.0 + lines.size() * 16.0)
+		if not war.is_empty() and box.end.y > size.y - 118.0:
+			break  # the others' choices stand there
 		FrontPlate.plate(self, box, Color(FrontPlate.DARK, 0.96 * enter), FrontPlate.Rim.GOLD if on else FrontPlate.Rim.IRON, Color(col.lightened(0.1), enter))
 		var tint := n[2] as Color
 		FrontArt.badge(self, FrontArt.keyword_icon(n[3]), box.position + Vector2(20, 19), 11.5, Color(tint.darkened(0.15), enter), Color(tint.lightened(0.3), enter))
