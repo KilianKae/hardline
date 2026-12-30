@@ -164,9 +164,20 @@ static func join_title(id: String) -> String:
 
 ## The most players a game seats ("2-4" -> 4; unknown: Net.MAX_PLAYERS).
 static func max_players(id: String) -> int:
+	if id == "frontline" and FrontConfig.warband:
+		return FrontWar.MAX_HEROES  # the next table is a campaign
 	var p := str(by_id(id).get("players", ""))
 	var top := p.get_slice("-", p.get_slice_count("-") - 1).strip_edges()
 	return top.to_int() if top.is_valid_int() and top.to_int() > 0 else 8
+
+## Why a party of `n` cannot play this game ("" when it fits).
+static func too_many(id: String, n: int) -> String:
+	var top := max_players(id)
+	if n <= top:
+		return ""
+	if id == "frontline" and FrontConfig.warband:
+		return "A Frontline campaign seats %d: the party has %d. Change the setup to play duels." % [top, n]
+	return "%s seats %d: the party has %d." % [str(by_id(id).get("title", id)).capitalize(), top, n]
 
 ## The id of the registry game whose `flag` is on the command line, once
 ## (later calls return ""), or "" if none was given.

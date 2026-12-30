@@ -221,9 +221,7 @@ func peer_gone(id: int) -> void:
 	_sent.erase(id)
 	_shown.erase(id)
 	if in_battle() and rec.seat >= 0:
-		rec.bot = true
-		rec.local = false
-		rec.name = "%s (Bot)" % rec.name
+		_hand_to_bot(rec)
 		brains[rec.seat] = FrontWarBot.new(2, _rng.randi())
 		if phase == Phase.PLAY and _on_turn(rec.seat):
 			_bot_timers[rec.seat] = 1.0
@@ -237,6 +235,14 @@ func peer_gone(id: int) -> void:
 	# It may have been the one everybody was waiting for.
 	_check_ready_skip()
 	_check_choices()
+
+func _hand_to_bot(rec: Rec) -> void:
+	var was := rec.id
+	super._hand_to_bot(rec)
+	if hero_of.has(was):
+		hero_of[rec.id] = hero_of[was]
+		hero_of.erase(was)
+	_lent.erase(was)
 
 func handle(from: int, msg: Array) -> void:
 	if int(msg[0]) == Proto.FR_ASK:
