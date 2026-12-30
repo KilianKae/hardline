@@ -1,11 +1,13 @@
 extends Node3D
 ## Feudline's menu (scenes/feud_menu.tscn). Behind it two bots fight a war. QUICK GAME starts a match
-## at the SkillLadder's level, CHOOSE YOUR RIVAL at a fixed one; HOW TO PLAY. One player, no network.
+## at the SkillLadder's level, CHOOSE YOUR RIVAL at a fixed one, both alone; PLAY WITH OTHERS hosts a
+## lobby on LAN or Steam (feud_lobby.gd) or joins one; HOW TO PLAY.
 
 const D = preload("res://scripts/feud/feud_data.gd")
 const GAME := "res://scenes/feud.tscn"
 const Stepper = preload("res://scripts/ui/stepper.gd")
-const PAGES := ["home", "custom", "howto"]
+const PAGES := ["home", "custom", "others", "howto"]
+const PORT_TRIES := 10
 const GOLD := Color("#e8c37a")
 const EDGE := Color("#6b5434")
 const RIVALS := ["Builds slowly, keeps few masons and never raids. For learning.",
@@ -17,6 +19,12 @@ const START_AT := 210.0
 var _pages := {}
 var _page := "home"
 var _play: Button
+var _status: Label
+var _cancel: Button
+var _busy := false
+var _games: VBoxContainer
+var _name: LineEdit
+var _address: LineEdit
 var _ui := Control.new()
 var _sim: FeudSim
 var _view: FeudView
@@ -31,6 +39,8 @@ func _ready() -> void:
 	FeudConfig.ensure()
 	Settings.last_game = "feud"
 	FeudConfig.quick = false
+	FeudConfig.table = false
+	FeudHost.carry = null
 	Input.mouse_mode = Input.MOUSE_MODE_HIDDEN if Pad.using_pad else Input.MOUSE_MODE_VISIBLE
 	Audio.play_music("keep_menu_loop")
 	add_child(_cam)
@@ -38,9 +48,25 @@ func _ready() -> void:
 	_cam.far = 420.0
 	_new_war()
 	_build()
+	Net.session_started.connect(_go_to_game)
+	Net.joined.connect(_go_to_game)
+	Net.session_ended.connect(func(reason: String) -> void: _say(reason, UiTheme.ACCENT))
+	Lan.games_changed.connect(_sync_games)
+	if not Settings.auto_host and Settings.auto_join == "" and not Party.active():
+		Lan.listen(true)
+	_sync_games()
+	if Settings.menu_notice != "":
+		_say(Settings.menu_notice, UiTheme.ACCENT)
+		Settings.menu_notice = ""
 	_open_page(Settings.menu_page if Settings.menu_page in PAGES else "home")
 	_play.grab_focus.call_deferred()
-	if FeudConfig.play:
+	if Settings.auto_host:
+		Settings.auto_host = false
+		_host.call_deferred(false)
+	elif Settings.auto_join != "":
+		_join.call_deferred(Settings.auto_join, Settings.port)
+		Settings.auto_join = ""
+	elif FeudConfig.play:
 		FeudConfig.play = false
 		_start.call_deferred(false)
 	elif Settings.quick_play:
@@ -48,6 +74,7 @@ func _ready() -> void:
 		_start.call_deferred(true)
 
 func _exit_tree() -> void:
+	Lan.listen(false)
 	FeudConfig.save()
 	Settings.save()
 
@@ -154,6 +181,7 @@ func _build() -> void:
 	_pages.home = Control.new()   # the war itself
 	(_pages.home as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_pages.custom = _build_custom()
+	_pages.others = _build_others()
 	_pages.howto = _build_howto()
 	for key: String in PAGES:
 		var p: Control = _pages[key]
@@ -171,7 +199,7 @@ func _build_left() -> Control:
 	col.add_child(UiTheme.bold("GROW FARMS  ·  RAISE ARMIES  ·  TAKE THE SPOILS", 14, GOLD))
 	col.add_child(_gap(18))
 	_play = Button.new()
-	_play.text = "QUICK GAME"
+	_play.text = "START FOR THE PARTY" if Party.active() else "QUICK GAME"
 	_play.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_play.custom_minimum_size = Vector2(0, 80)
 	_play.add_theme_font_override("font", UiTheme.display_font())
@@ -189,19 +217,35 @@ func _build_left() -> Control:
 		Audio.flat("ui_click", -4.0)
 		_start(true))
 	col.add_child(_play)
-	col.add_child(UiTheme.bold("You against one rival  ·  %s" % SkillLadder.label(FeudConfig.LADDER_ID).replace("BOTS", "BOT"), 13, UiTheme.MUTED))
+	col.add_child(UiTheme.bold("1 v 1 up to 3 v 3: choose sides in the lobby" if _crowd() else "You against one rival  ·  %s" % SkillLadder.label(FeudConfig.LADDER_ID).replace("BOTS", "BOT"), 13, UiTheme.MUTED))
 	col.add_child(_gap(8))
-	col.add_child(_nav("CHOOSE YOUR RIVAL", "custom"))
+	if not _crowd():
+		col.add_child(_nav("CHOOSE YOUR RIVAL", "custom"))
+	if not Party.active():
+		col.add_child(_nav("PLAY WITH OTHERS", "others"))
 	col.add_child(_nav("HOW TO PLAY", "howto"))
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	col.add_child(spacer)
 	col.add_child(UiTheme.label("Wars won: %d" % FeudConfig.wins if FeudConfig.wins > 0 else "Best with a mouse. A war takes 10 to 20 minutes.", 14, UiTheme.MUTED))
+	var row := HBoxContainer.new()
+	_status = UiTheme.label("", 15, UiTheme.MUTED)
+	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(_status)
+	_cancel = UiTheme.button("Cancel", _give_up, 96)
+	_cancel.visible = false
+	row.add_child(_cancel)
+	col.add_child(row)
 	var back := _nav("◂  BACK TO THE PARTY" if Party.active() else "◂  ALL GAMES", "", _back)
 	back.add_theme_color_override("font_color", UiTheme.ACCENT)
 	col.add_child(back)
 	col.add_child(_nav("QUIT", "", func() -> void: Audio.quit_game()))
 	return col
+
+## A party with more people in it than this one.
+func _crowd() -> bool:
+	return Party.active() and Party.get_party().members().size() > 1
 
 func _gap(h: float) -> Control:
 	var c := Control.new()
@@ -286,6 +330,46 @@ func _build_custom() -> Control:
 	v.add_child(UiTheme.button("START THE WAR", func() -> void: _start(false), 260))
 	return f[0]
 
+func _build_others() -> Control:
+	var f := _frame("PLAY WITH OTHERS")
+	var v: VBoxContainer = f[1]
+	v.add_child(_text("1 v 1, 2 v 2 or 3 v 3. Friends on one side share what they see and win or lose together. Bots hold the seats nobody takes, so two friends can also stand together against bots."))
+	_name = LineEdit.new()
+	_name.text = Settings.player_name
+	_name.max_length = 16
+	_name.custom_minimum_size = Vector2(240, 40)
+	var who := HBoxContainer.new()
+	who.add_theme_constant_override("separation", 14)
+	who.add_child(UiTheme.label("Your name", 16, UiTheme.MUTED))
+	who.add_child(_name)
+	v.add_child(who)
+	v.add_child(UiTheme.bold("Host a war", 17, GOLD))
+	var hosts := HBoxContainer.new()
+	hosts.add_theme_constant_override("separation", 10)
+	hosts.add_child(UiTheme.button("ON YOUR NETWORK", _host.bind(false), 230))
+	var steam := UiTheme.button("ON STEAM", _host.bind(true), 230)
+	if not Net.steam_available():
+		steam.disabled = true
+		steam.tooltip_text = "Steam is not running"
+	hosts.add_child(steam)
+	v.add_child(hosts)
+	v.add_child(UiTheme.bold("Join a war", 17, GOLD))
+	_games = VBoxContainer.new()
+	_games.add_theme_constant_override("separation", 8)
+	v.add_child(_games)
+	v.add_child(_text("Or type the host's address. Steam friends join from a Steam invite.", 15, UiTheme.MUTED))
+	var direct := HBoxContainer.new()
+	direct.add_theme_constant_override("separation", 10)
+	_address = LineEdit.new()
+	_address.placeholder_text = "192.168.1.20 or 192.168.1.20:24690"
+	_address.text = Settings.last_address
+	_address.custom_minimum_size = Vector2(340, 42)
+	_address.text_submitted.connect(func(_t: String) -> void: _join_direct())
+	direct.add_child(_address)
+	direct.add_child(UiTheme.button("CONNECT", _join_direct, 140))
+	v.add_child(direct)
+	return f[0]
+
 func _build_howto() -> Control:
 	var f := _frame("HOW TO PLAY")
 	var v: VBoxContainer = f[1]
@@ -300,6 +384,7 @@ func _build_howto() -> Control:
 			["The Castle", "Tier 2. Men-at-arms hold a ford alone, bolts go through mail and into the next man, knights ride down a whole line unless it is spears, monks heal, trebuchets outrange every wall. It also lets you dig mines deeper (three times the iron) and turn farms into manors. A market trades the store that runs over for the one that is empty. A smithy improves blades, arrows and mail for everybody."],
 			["Veterans", "A man who fells three times his own price earns a chevron, and hits and holds better for each. The wounded are patched up beside a yard, for much less than a new man, or by a monk in the field."],
 			["Fog of war", "You see only what your men and houses see. Riders and watchtowers look furthest. Siege engines need somebody to see the target for them."],
+			["Allies", "In 2 v 2 and 3 v 3 everyone leads a realm of his own, with his own stores. Allies share their sight, and their builders can help on each other's sites. A realm whose Lord has fallen fights on; a side has lost when all its Lords have fallen. Alt and a click shows your allies a place."],
 			["Great Works", "Tier 3. A Walking Keep, War Elephants or the Warwolf, raised in a Great Yard. A bell warns both sides. Each has a cheap answer: men-at-arms and trebuchets, spears, riders. Your Lord is safe in his Keep (right click it) until it falls."]]:
 		v.add_child(UiTheme.bold(part[0], 17, GOLD))
 		v.add_child(_text(part[1]))
@@ -308,7 +393,7 @@ func _build_howto() -> Control:
 	g.columns = 4
 	g.add_theme_constant_override("h_separation", 14)
 	g.add_theme_constant_override("v_separation", 5)
-	for k: Array in [["Left drag", "select"], ["Right click", "go, attack, help, collect"], ["Q E R T G B H N J K", "build, train, or skills"], ["Shift", "line up several orders"],
+	for k: Array in [["Left drag", "select"], ["Right click", "go, attack, help, collect"], ["Q E R T G B H N J K", "build, train, or skills"], ["U", "collect: click or draw a circle"], ["Shift", "line up several orders"],
 			["Hold right, draw", "a battle line"], ["F", "march and fight"], ["V", "the Lord's great blow"], ["X", "stop"], ["C", "all soldiers"], ["Tab", "next idle builder"],
 			["WASD, edges", "look around"], ["Wheel", "zoom"], ["Ctrl + 1-9", "make a group"], ["Space", "go to the last alert"]]:
 		g.add_child(UiTheme.keycap(k[0], 13, GOLD))
@@ -330,17 +415,110 @@ func _open_page(key: String, focus := false) -> void:
 func _input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
 		get_viewport().set_input_as_handled()
-		if _page != "home":
+		if _busy:
+			_give_up()
+		elif _page != "home":
 			_open_page("home")
 			_play.grab_focus()
+
+# --- With others -------------------------------------------------------------------------
+
+func _sync_games() -> void:
+	if _games == null:
+		return
+	for c in _games.get_children():
+		_games.remove_child(c)
+		c.queue_free()
+	for g: Dictionary in Lan.list():
+		if str(g.get("mode", "")) != "feud":
+			continue
+		var row := HBoxContainer.new()
+		var l := UiTheme.label("%s  ·  %s  ·  %d here" % [g.name, g.map, int(g.players)], 16, UiTheme.TEXT)
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(l)
+		var join := UiTheme.button("JOIN", _join.bind(str(g.address), int(g.port)), 96)
+		join.disabled = not Lan.compatible(g) or int(g.players) >= Games.max_players("feud")
+		if not Lan.compatible(g):
+			join.tooltip_text = "Another version of the game"
+		row.add_child(join)
+		_games.add_child(row)
+	if _games.get_child_count() == 0:
+		_games.add_child(UiTheme.label("No war on your network yet. A friend's shows up here by itself.", 15, UiTheme.MUTED))
+
+func _keep_name() -> void:
+	Settings.player_name = Settings.clean_name(_name.text)
+	_name.text = Settings.player_name
+	Settings.save()
+
+func _host(steam: bool) -> void:
+	if _busy:
+		return
+	_keep_name()
+	FeudConfig.quick = false
+	FeudConfig.table = true
+	if steam:
+		if Net.host_steam() != OK:
+			_say("Steam is not available (is Steam running?)", UiTheme.ACCENT)
+		else:
+			_wait("Creating a Steam lobby…")
+		return
+	for i in PORT_TRIES:
+		var probe := PacketPeerUDP.new()
+		var free := probe.bind(Settings.port + i, "*") == OK
+		probe.close()
+		if free and Net.host_lan(Settings.port + i) == OK:
+			return
+	_say("Could not host: the ports are busy.", UiTheme.ACCENT)
+
+func _join_direct() -> void:
+	var text := _address.text.strip_edges()
+	if text == "":
+		_say("Enter the host's address.", UiTheme.ACCENT)
+		return
+	Settings.last_address = text
+	var colon := text.rfind(":") if text.count(":") == 1 else -1
+	_join(text if colon < 0 else text.left(colon), Settings.port if colon < 0 else text.substr(colon + 1).to_int())
+
+func _join(address: String, port: int) -> void:
+	if _busy:
+		return
+	_keep_name()
+	if Net.join_lan(address, port) != OK:
+		_say("Could not start joining.", UiTheme.ACCENT)
+		return
+	_wait("Connecting to %s…" % address)
+
+func _give_up() -> void:
+	if Net.active() and not Party.active():
+		Net.leave()
+	_say("Cancelled", UiTheme.MUTED)
+
+func _wait(text: String) -> void:
+	_say(text, UiTheme.ACCENT_2)
+	_busy = true
+	_cancel.visible = true
+
+func _say(text: String, color: Color) -> void:
+	_busy = false
+	_cancel.visible = false
+	_status.text = text
+	_status.add_theme_color_override("font_color", color)
+
+## Hosting or welcomed: the welcome says which game the host plays.
+func _go_to_game() -> void:
+	set_process(false)
+	var id := str(Net.welcome_state.get("game", "feud")) if Net.is_client() else "feud"
+	var scene := Games.scene_for(id)
+	get_tree().change_scene_to_file.call_deferred(scene if scene != "" else "res://scenes/arena.tscn")
 
 func _start(quick: bool) -> void:
 	FeudConfig.quick = quick
 	if Party.active():
-		# A party of one: the game needs no network, but the party must know where its host is.
 		Party.get_party().start("feud")
 		return
 	get_tree().change_scene_to_file.call_deferred(GAME)
 
 func _back() -> void:
+	if _busy:
+		_give_up()
 	get_tree().change_scene_to_file.call_deferred(Party.START if Party.active() else Games.START)

@@ -13,6 +13,8 @@ extends RefCounted
 ##   --feud-watch           a bot plays your side too
 ##   --feud-skip=<min>      bots play the first minutes before you see anything (tests, screenshots)
 ##   --feud-speed=<x>       game speed (tests)
+##   --feud-lands=<1..3>    host: realms on each side (2: 2 v 2)
+##   --feud-start=<n>       host: the war begins as soon as n people sit in the lobby (tests)
 ##   --feud-look=<x,y,dist> where the camera starts, in metres (screenshots)
 
 const PATH := "user://feud.cfg"
@@ -30,6 +32,9 @@ static var skip := 0.0
 static var speed := 1.0
 static var play := false
 static var look := Vector3.ZERO
+static var lands := 1              # realms on each side in a war with others: 1 v 1 to 3 v 3
+static var start_at := 0
+static var table := false         # others are awaited: the lobby comes first
 static var quick := false         # the next match uses and reports to the SkillLadder
 static var _loaded := false
 
@@ -42,6 +47,7 @@ static func ensure() -> void:
 		skill = clampi(int(cfg.get_value("match", "skill", skill)), 0, 2)
 		fog = bool(cfg.get_value("match", "fog", fog))
 		valley = clampi(int(cfg.get_value("match", "valley", valley)), 0, FeudMap.VALLEYS.size())
+		lands = clampi(int(cfg.get_value("match", "lands", lands)), 1, FeudHost.MOST_LANDS)
 		guide = bool(cfg.get_value("match", "guide", guide))
 		wins = int(cfg.get_value("stats", "wins", 0))
 	for arg in OS.get_cmdline_user_args():
@@ -55,6 +61,8 @@ static func ensure() -> void:
 			"--feud-skip": skip = clampf(value.to_float(), 0.0, 40.0)
 			"--feud-speed": speed = clampf(value.to_float(), 0.1, 20.0)
 			"--feud-play": play = true
+			"--feud-lands": lands = clampi(value.to_int(), 1, FeudHost.MOST_LANDS)
+			"--feud-start": start_at = value.to_int()
 			"--feud-look":
 				var p := value.split_floats(",")
 				if p.size() == 3:
@@ -75,6 +83,7 @@ static func save() -> void:
 	cfg.set_value("match", "skill", skill)
 	cfg.set_value("match", "fog", fog)
 	cfg.set_value("match", "valley", valley)
+	cfg.set_value("match", "lands", lands)
 	cfg.set_value("match", "guide", guide)
 	cfg.set_value("stats", "wins", wins)
 	cfg.save(PATH)

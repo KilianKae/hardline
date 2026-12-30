@@ -86,5 +86,48 @@ func _initialize() -> void:
 		works.sides[0].food = 5000.0
 		works.step()
 	ok(works.sides[0].craft[0] == 1 and smithy.queue.is_empty() and smithy.loops.is_empty(), "one level, and his list is empty")
+	_early()
 	print("[feud-repeat] %s" % ("all %d passed" % count if fails == 0 else "%d of %d FAILED" % [fails, count]))
 	quit(0 if fails == 0 else 1)
+
+## Orders given to a house that is still being built.
+func _early() -> void:
+	const S := D.Unit.SPEARS
+	const A := D.Unit.ARCHERS
+	var sim := fresh()
+	var y := house(sim, D.Build.YARD)
+	y.progress = 0.5
+	ok(sim.train(y.id, S) and sim.train(y.id, A, true) and sim.train(y.id, S), "a half-built yard takes orders")
+	ok(not sim.train(y.id, D.Unit.KNIGHTS), "but only for what it trains")
+	sim.untrain(y.id, 2)
+	ok(y.queue == [S, A] and y.loops == [false, true], "and gives them up again")
+	var iron: float = sim.sides[0].iron
+	sim.units.clear()   # nobody builds
+	sim.add_unit(0, D.Unit.LORD, FeudMap.center(FeudMap.base(0)) + Vector2(-20, 0))
+	for i in 50:
+		sim.step()
+	ok(not y.done() and y.train == 0.0 and y.queue.size() == 2 and sim.sides[0].iron >= iron, "they wait and cost nothing until it stands")
+	var men := []
+	for i in 4:
+		men.append(sim.add_unit(0, D.Unit.MASONS, y.pos + Vector2(-9, i * 1.5)).id)
+	sim.order_help(men, y.id)
+	var stop := sim.time + 600.0
+	while not y.done() and sim.time < stop:
+		sim.sides[0].iron = 1000.0
+		sim.sides[0].food = 5000.0
+		sim.step()
+	ok(y.done() and y.train == 0.0, "the last work on the walls trains nobody")
+	sim.step()
+	ok(y.train > 0.0, "one step after it stands the first is at work")
+	out(sim, 2)
+	ok(sim.sides[0].stats.trained >= 2 and y.queue == [A], "both come out, the repeating one goes on")
+
+	var works := fresh()
+	var smithy := house(works, D.Build.SMITHY)
+	smithy.progress = 0.5
+	ok(works.train(smithy.id, D.SMITH) and not works.train(smithy.id, D.SMITH), "a half-built smithy takes a craft, once")
+	smithy.progress = 1.0
+	works.sides[0].iron = 1000.0
+	works.sides[0].food = 5000.0
+	works.step()
+	ok(smithy.train > 0.0, "and starts on it when it stands")

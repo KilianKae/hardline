@@ -470,10 +470,13 @@ func _steer(delta: float) -> void:
 		_aim_in -= delta
 		if _aim_in <= 0.0:
 			_aim_in = AIM_SEND
-			_aim_seq += 1
-			var vc := view.sim.cannon(seat)
-			var cx := vc.x if vc != null else 0.0
-			Net.send_to_host([Proto.A_AIM, _aim_seq, float(_aim[0]), float(_aim[1]), int(_aim[2]), cx], false)
+			_send_aim(seat, false)
+
+## Client: this turn's aim and where the cannon has driven to.
+func _send_aim(seat: int, reliable: bool) -> void:
+	_aim_seq += 1
+	var c := view.sim.cannon(seat)
+	Net.send_to_host([Proto.A_AIM, _aim_seq, float(_aim[0]), float(_aim[1]), int(_aim[2]), c.x if c != null else 0.0], reliable)
 
 ## --bot test runs: a hard bot plays this machine's turns.
 func _autopilot(delta: float) -> void:
@@ -524,6 +527,9 @@ func _fire() -> void:
 	if server != null:
 		server.local_fire(seat, float(_aim[0]), float(_aim[1]), int(_aim[2]))
 	else:
+		# The last stretch driven since the 15 Hz report: the host must fire
+		# from where this player sees the cannon.
+		_send_aim(seat, true)
 		Net.send_to_host([Proto.A_FIRE, turn, float(_aim[0]), float(_aim[1]), int(_aim[2])])
 
 func _unhandled_input(event: InputEvent) -> void:

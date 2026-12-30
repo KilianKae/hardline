@@ -6,7 +6,7 @@ extends RefCounted
 ## before the game sees it, and only accepts each kind from the side that
 ## may send it. Raise PROTOCOL for any layout or meaning change.
 
-const PROTOCOL := 25
+const PROTOCOL := 26
 
 # Client -> host
 const HELLO := 1     # [protocol:int, name:String]
@@ -270,7 +270,7 @@ const PR_TAUNTED := 276 # [seat:int, kind:int]
 const SU_INPUT := 280  # [seq:int, pushes:PackedFloat32Array]  60 Hz: the last few (x, z, buttons) triples, oldest first, ending at seq
 const SU_LOOK := 281   # [color:int, pattern:int]  colour wish (-1 any) and marble pattern
 # Host -> client
-const SU_SNAP := 285   # [tick:int, round_time:float, rows:Array]  30 Hz; rows: SumoServer.row() layout
+const SU_SNAP := 285   # [tick:int, round_time:float, rows:Array, pickup:Array]  30 Hz; rows: SumoServer.row() layout; pickup: [kind:int, x:float, y:float]
 const SU_FLOW := 286   # [phase:int, left:float]  SumoServer.Phase and its seconds left
 const SU_SETUP := 287  # [setup:Dictionary]  arena, seed, round, wins to take, spawn order
 const SU_OUT := 288    # [id:int, by:int, place:int, time:float]  fell off (by: last knocker or -1)
@@ -302,7 +302,7 @@ const G_RESULTS := 314 # [rows:Array]  [id, name, color, bot, total, to_par, sun
 # simulates each shot and sends its record (shell segments, timed blasts
 # with their circle cuts, damage, falls); every peer replays it.
 # Client -> host
-const A_AIM := 320     # [seq:int, angle:float, power:float, shell:int]  ~15 Hz on your turn
+const A_AIM := 320     # [seq:int, angle:float, power:float, shell:int, x:float]  ~15 Hz on your turn, and once more (reliable) as you fire; x: where you drove the cannon
 const A_FIRE := 321    # [turn:int, angle:float, power:float, shell:int]  ArcSim.Shell
 const A_LOOK := 322    # [color:int]  colour wish (-1 any), right after the welcome
 # Host -> client
@@ -313,7 +313,7 @@ const A_ROUND := 332   # [round:Dictionary]
 ## Whose turn, the wind, seconds to fire, the host's terrain and cannon rows,
 ## the sudden-death flood's surface (ArcSim.NO_TIDE: none yet).
 const A_TURN := 333    # [turn:int, seat:int, wind:float, left:float, tops:PackedFloat32Array, cannons:Array, tide:float]
-const A_AIMING := 334  # [seat:int, angle:float, power:float, shell:int]  the active cannon's aim, ~15 Hz
+const A_AIMING := 334  # [seat:int, angle:float, power:float, shell:int, x:float]  the active cannon's aim, ~15 Hz
 const A_SHOT := 335    # [turn:int, record:Dictionary]  ArcSim.fire's record
 const A_RESULTS := 336 # [rows:Array]  [id, name, color, bot, wins, kills, damage] in final order
 
@@ -361,6 +361,18 @@ const FR_PING := 398     # [by_seat:int, seat:int, uid:int, row:int]  campaign: 
 const FR_BAND := 399     # [hands:Array]  campaign: the cards every hero holds, by seat
 const FR_PLAN := 400     # [by_seat:int, card:int, seat:int, uid:int, row:int]  campaign: the card a hero is about to play (-1 none) and where (row -1: open)
 
+# Feudline (401-419; 400 is Frontline's). The host runs the war (scripts/feud/feud_host.gd); the others get what their team sees.
+# Client -> host
+const F_ORDER := 401     # [op:int, ids:PackedFloat32Array, at:Vector2, n:int, flags:int, line:PackedFloat32Array]  FeudOrders.message
+const F_SEAT := 402      # [seat:int]  lobby: sit here
+const F_MARK := 403      # [at:Vector2]  shows a place to the allies
+# Host -> client
+const F_LOBBY := 410     # [lobby:Dictionary]  FeudHost.lobby(): on every change; live false while a war is on: back to the lobby
+const F_START := 411     # [setup:Dictionary]  valley, lands, fog and who sits where; the war begins
+const F_STEP := 412      # [tick:int, men:PackedByteArray, rest:Array]  10 Hz, reliable; FeudWire.Sender
+const F_OVER := 413      # [winner:int, report:Dictionary]  the winning team, both teams' history and every realm's sums
+const F_MARKED := 414    # [at:Vector2, seat:int]
+
 # Beltline (420-439; scripts/belt/). A Beltline host's WELCOME state has game
 # "belt". Every peer runs the same whole-number BeltSim; the host sends each
 # tick's commands, and the full state to whoever joins or has drifted.
@@ -392,6 +404,7 @@ const FROM_CLIENT := [HELLO, STATE, SHOT, THROW, BYE, PING, RELOAD, HIT,
 	A_AIM, A_FIRE, A_LOOK,
 	SW_INPUT, SW_LOOK,
 	FR_PLAY, FR_MULLIGAN, FR_DECK, FR_LOOK, FR_READY, FR_DRAFT, FR_ASK,
+	F_ORDER, F_SEAT, F_MARK,
 	BL_CMD, BL_MOVE, BL_SEAT, BL_RESYNC]
 
 const SCHEMA := {
@@ -558,7 +571,7 @@ const SCHEMA := {
 	PR_TAUNTED: [TYPE_INT, TYPE_INT],
 	SU_INPUT: [TYPE_INT, TYPE_PACKED_FLOAT32_ARRAY],
 	SU_LOOK: [TYPE_INT, TYPE_INT],
-	SU_SNAP: [TYPE_INT, TYPE_FLOAT, TYPE_ARRAY],
+	SU_SNAP: [TYPE_INT, TYPE_FLOAT, TYPE_ARRAY, TYPE_ARRAY],
 	SU_FLOW: [TYPE_INT, TYPE_FLOAT],
 	SU_SETUP: [TYPE_DICTIONARY],
 	SU_OUT: [TYPE_INT, TYPE_INT, TYPE_INT, TYPE_FLOAT],
@@ -576,14 +589,14 @@ const SCHEMA := {
 	G_SETUP: [TYPE_DICTIONARY],
 	G_EVENT: [TYPE_INT, TYPE_INT, TYPE_INT, TYPE_VECTOR2, TYPE_FLOAT],
 	G_RESULTS: [TYPE_ARRAY],
-	A_AIM: [TYPE_INT, TYPE_FLOAT, TYPE_FLOAT, TYPE_INT],
+	A_AIM: [TYPE_INT, TYPE_FLOAT, TYPE_FLOAT, TYPE_INT, TYPE_FLOAT],
 	A_FIRE: [TYPE_INT, TYPE_FLOAT, TYPE_FLOAT, TYPE_INT],
 	A_LOOK: [TYPE_INT],
 	A_SETUP: [TYPE_DICTIONARY],
 	A_FLOW: [TYPE_INT, TYPE_FLOAT],
 	A_ROUND: [TYPE_DICTIONARY],
 	A_TURN: [TYPE_INT, TYPE_INT, TYPE_FLOAT, TYPE_FLOAT, TYPE_PACKED_FLOAT32_ARRAY, TYPE_ARRAY, TYPE_FLOAT],
-	A_AIMING: [TYPE_INT, TYPE_FLOAT, TYPE_FLOAT, TYPE_INT],
+	A_AIMING: [TYPE_INT, TYPE_FLOAT, TYPE_FLOAT, TYPE_INT, TYPE_FLOAT],
 	A_SHOT: [TYPE_INT, TYPE_DICTIONARY],
 	A_RESULTS: [TYPE_ARRAY],
 	SW_INPUT: [TYPE_INT, TYPE_PACKED_FLOAT32_ARRAY],
@@ -614,6 +627,14 @@ const SCHEMA := {
 	FR_PING: [TYPE_INT, TYPE_INT, TYPE_INT, TYPE_INT],
 	FR_BAND: [TYPE_ARRAY],
 	FR_PLAN: [TYPE_INT, TYPE_INT, TYPE_INT, TYPE_INT, TYPE_INT],
+	F_ORDER: [TYPE_INT, TYPE_PACKED_FLOAT32_ARRAY, TYPE_VECTOR2, TYPE_INT, TYPE_INT, TYPE_PACKED_FLOAT32_ARRAY],
+	F_SEAT: [TYPE_INT],
+	F_MARK: [TYPE_VECTOR2],
+	F_LOBBY: [TYPE_DICTIONARY],
+	F_START: [TYPE_DICTIONARY],
+	F_STEP: [TYPE_INT, TYPE_PACKED_BYTE_ARRAY, TYPE_ARRAY],
+	F_OVER: [TYPE_INT, TYPE_DICTIONARY],
+	F_MARKED: [TYPE_VECTOR2, TYPE_INT],
 	BL_CMD: [TYPE_INT, TYPE_INT, TYPE_INT, TYPE_INT, TYPE_INT, TYPE_PACKED_FLOAT32_ARRAY],
 	BL_MOVE: [TYPE_VECTOR2],
 	BL_SEAT: [TYPE_INT],

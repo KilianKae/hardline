@@ -3,8 +3,9 @@ shader_type spatial;
 // colour. UV.x tells what moves: 1 / 2 legs, 3 weapon arm, 4 cloth in the wind, 5 / 6 a horse's legs.
 // INSTANCE_CUSTOM: step phase, walk 0-1, strike 0-1, side + 0.49 * flash.
 render_mode cull_disabled;
-uniform vec3 side_0 : source_color = vec3(0.12, 0.29, 0.66);
-uniform vec3 side_1 : source_color = vec3(0.66, 0.12, 0.10);
+// Linear, in the order of FeudView.SIDE_COLORS.
+const vec3 CLOTH[6] = vec3[](vec3(0.013, 0.068, 0.393), vec3(0.393, 0.013, 0.010), vec3(0.006, 0.300, 0.230),
+	vec3(0.560, 0.180, 0.008), vec3(0.170, 0.045, 0.420), vec3(0.500, 0.050, 0.240));
 uniform bool crowd = true;
 uniform int side = 0;
 uniform float flash = 0.0;
@@ -15,7 +16,7 @@ varying flat float lit;
 
 void vertex() {
 	float w = crowd ? INSTANCE_CUSTOM.w : float(side);
-	cloth = w >= 1.0 ? side_1 : side_0;
+	cloth = CLOTH[clamp(int(w), 0, 5)];
 	lit = crowd ? fract(w) * 2.04 : flash;
 	float part = UV.x;
 	if (crowd) {

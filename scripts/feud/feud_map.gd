@@ -7,10 +7,14 @@ enum { GRASS, WATER, FORD, WOODS, ROCK }
 
 const TILE := 2.0
 const W := 112
-const H := 72
+const LAND := 72        # one realm's strip of the valley, from north to south
 const BW := 56
-const BH := 36
-const SIZE := Vector2(W * TILE, H * TILE)
+# How many strips lie one below the other (one for each pair of realms), and what follows from it.
+# Set by the map made last: only one valley is played at a time.
+static var lands := 1
+static var H := LAND
+static var BH := LAND / 2
+static var SIZE := Vector2(W * TILE, LAND * TILE)
 
 const BASE := Vector2i(15, 45)   # the first side's Keep (its centre tile)
 const TIGHT := [1.0, 2.4, 1.25, 1.0]     # what a step costs by the room around it (_room)
@@ -51,7 +55,11 @@ var _open := PackedByteArray()    # per tile: 1 when it is joined to the fords, 
 var _foot := AStarGrid2D.new()
 var _horse := AStarGrid2D.new()
 
-func _init(which := 0) -> void:
+func _init(which := 0, strips := 1) -> void:
+	lands = strips
+	H = LAND * strips
+	BH = H / 2
+	SIZE = Vector2(W * TILE, H * TILE)
 	valley = VALLEYS[which]
 	ground.resize(W * H)
 	blocked.resize(W * H)
@@ -62,10 +70,11 @@ func _init(which := 0) -> void:
 	for y in H:
 		for x in W:
 			var p := Vector2i(x, y) if x < W / 2 else Vector2i(W - 1 - x, H - 1 - y)
-			ground[y * W + x] = _ground_at(p, noise)
-	for v: Vector2i in valley.veins:
-		veins.append(v)
-		veins.append(Vector2i(W - 2 - v.x, H - 2 - v.y))
+			ground[y * W + x] = _ground_at(Vector2i(p.x, p.y % LAND), noise)
+	for k in lands:
+		for v: Vector2i in valley.veins:
+			veins.append(v + Vector2i(0, k * LAND))
+			veins.append(Vector2i(W - 2 - v.x, H - 2 - v.y - k * LAND))
 	for v in veins:
 		for dy in range(-1, 3):
 			for dx in range(-1, 3):
@@ -148,13 +157,17 @@ func _weigh(r: Rect2i) -> void:
 
 ## The middle of the river, or of the valley where there is none.
 func river_x(y: float) -> float:
-	return W * 0.5 + (0.0 if valley.river.is_empty() else float(valley.river[1])) * sin((y - H * 0.5) / (H * 0.5) * PI)
+	return W * 0.5 + (0.0 if valley.river.is_empty() else float(valley.river[1])) * sin((fposmod(y, LAND) - LAND * 0.5) / (LAND * 0.5) * PI)
 
 func _in(list: Array, p: Vector2, wobble: float) -> bool:
 	for e: Array in list:
 		var d := Vector2((p.x - e[0]) / e[2], (p.y - e[1]) / e[3])
 		if d.length() < 1.0 + wobble:
 			return true
+		if lands > 1:   # what crosses the edge of a strip goes on in the next
+			for off in [-LAND, LAND]:
+				if Vector2(d.x, (p.y + off - e[1]) / e[3]).length() < 1.0 + wobble:
+					return true
 	return false
 
 func _ground_at(t: Vector2i, noise: FastNoiseLite) -> int:
@@ -176,7 +189,7 @@ func _soil_at(b: Vector2i, noise: FastNoiseLite) -> int:
 		for dx in 2:
 			if ground[(b.y * 2 + dy) * W + b.x * 2 + dx] != GRASS:
 				return 0
-	var p := Vector2(b * 2) + Vector2.ONE
+	var p := Vector2(b.x * 2, b.y * 2 % LAND) + Vector2.ONE
 	if _in(valley.rich, p, noise.get_noise_2d(p.x + 300.0, p.y) * 0.3):
 		return 2
 	return 0 if noise.get_noise_2d(p.x, p.y + 500.0) > 0.28 else 1
@@ -198,9 +211,13 @@ static func block(p: Vector2) -> Vector2i:
 static func block_center(b: Vector2i) -> Vector2:
 	return (Vector2(b) * 2.0 + Vector2.ONE) * TILE
 
-## Where a side's Keep stands (0 west, 1 east), as its centre tile.
+## Where a side's Keep stands (even: west, odd: east; 0 and 1 in the first strip), as its centre tile.
 static func base(side: int) -> Vector2i:
-	return BASE if side == 0 else Vector2i(W - 1, H - 1) - BASE
+	return (BASE if side & 1 == 0 else Vector2i(W - 1, LAND - 1) - BASE) + Vector2i(0, side / 2 * LAND)
+
+## The middle of a side's own strip.
+static func heart(side: int) -> Vector2:
+	return Vector2(W, LAND * (side / 2 * 2 + 1)) * TILE * 0.5
 
 func at(t: Vector2i) -> int:
 	return ground[t.y * W + t.x]
@@ -226,6 +243,26 @@ func set_blocked(r: Rect2i, on: bool) -> void:
 			blocked[y * W + x] = 1 if on else 0
 	_weigh(r.grow(2))
 	_flood()
+
+## The trees or the stones on a tile are gone: open ground from now on.
+func clear(t: Vector2i) -> void:
+	var rock := at(t) == ROCK
+	ground[t.y * W + t.x] = GRASS
+	if rock:
+		version += 1
+		_weigh(Rect2i(t, Vector2i.ONE).grow(2))
+		_flood()
+	else:
+		_weigh(Rect2i(t, Vector2i.ONE))
+
+## Can somebody stand on this tile or right beside it?
+func in_reach(t: Vector2i) -> bool:
+	for dy in range(-1, 2):
+		for dx in range(-1, 2):
+			var q := t + Vector2i(dx, dy)
+			if inside(q) and is_open(q):
+				return true
+	return false
 
 func vein_at(t: Vector2i) -> bool:
 	return veins.has(t)
