@@ -242,7 +242,7 @@ func _ground() -> void:
 		for x in FeudMap.BW:
 			var s := sim.map.soil[y * FeudMap.BW + x]
 			_soil_img.set_pixel(x, y, Color(1.0 if s == 2 else 0.0, 1.0 if s == 0 else 0.0, 0))
-	# Trodden roads from each Keep to the fords.
+	# Trodden roads from each side's home to the fords.
 	for f: Array in sim.map.valley.gates:
 		for s in sim.sides.size():
 			var row := int(f[0]) + s / 2 * FeudMap.LAND
@@ -569,16 +569,15 @@ func _body(b: FeudSim.Building) -> void:
 	k.model.mesh = FeudMeshes.building(b.type)
 	k.model.material_override = k.mat
 	k.root.add_child(k.model)
-	if b.type != D.Build.KEEP:
-		k.scaffold = MeshInstance3D.new()
-		k.scaffold.mesh = FeudMeshes.scaffold(b.size.x * FeudMap.TILE * 0.95, 3.4)
-		k.scaffold.material_override = _paint(0.9)
-		k.root.add_child(k.scaffold)
+	k.scaffold = MeshInstance3D.new()
+	k.scaffold.mesh = FeudMeshes.scaffold(b.size.x * FeudMap.TILE * 0.95, 3.4)
+	k.scaffold.material_override = _paint(0.9)
+	k.root.add_child(k.scaffold)
 	k.hp = b.hp
 	k.root.position = _at(b.pos)
 	# The gate faces the middle of the valley, a little towards the camera.
 	k.model.rotation.y = 0.35 if b.side & 1 == 0 else -0.35
-	if b.type in [D.Build.YARD, D.Build.KEEP, D.Build.CASTLE, D.Build.WORKS]:
+	if b.type in [D.Build.YARD, D.Build.CASTLE, D.Build.WORKS]:
 		k.model.rotation.y = 0.0
 	add_child(k.root)
 	_bodies[b.id] = k
@@ -664,7 +663,7 @@ func _draw_units(delta: float, k: float) -> void:
 	var ease_turn := 1.0 - exp(-delta * 12.0)
 	for c: FeudSim.Unit in sim.units.values():
 		var w: Figure = _figures.get(c.id)
-		if w == null or c.inside != 0:
+		if w == null:
 			continue
 		if not shows(c):
 			w.lost = true

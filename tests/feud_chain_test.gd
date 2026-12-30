@@ -26,7 +26,7 @@ func run(sim: FeudSim, seconds: float) -> void:
 	while sim.time < to and sim.winner < 0:
 		sim.step()
 
-## Free ground for a building near `off` metres from the Keep.
+## Free ground for a building near `off` metres from home.
 func spot(sim: FeudSim, type: int, off: Vector2) -> Vector2i:
 	for r in 12:
 		for i in 16:

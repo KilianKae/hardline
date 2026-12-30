@@ -11,7 +11,7 @@ const D = preload("res://scripts/feud/feud_data.gd")
 const DT := 0.1
 
 enum Ev { FALL, VOLLEY, CLASH, CHARGE, BUILT, PLACED, WRECK, FIELD, BURNT, TRAINED, SPOILS, COLLECT, SHOT, OVER, RAISE, BLOW, CRAFT, BELL, WILD, RANK, STRIKE, CAST, RAIN, TOSS, HEAL, LORD, CLEARED }
-enum Do { IDLE, MOVE, FIGHT, ATTACK, BUILD, HELP, COLLECT, BLOW, SHELTER, CAST }
+enum Do { IDLE, MOVE, FIGHT, ATTACK, BUILD, HELP, COLLECT, BLOW, CAST }
 
 class Realm:
 	var id := 0
@@ -35,6 +35,7 @@ class Realm:
 	var wits := 1.0          # how often they think of it (a weaker bot's forget)
 	var hungry := false
 	var lost := false
+	var settled := false     # it has had a house
 	var stats := {"mined": 0.0, "spoils": 0.0, "lost": 0.0, "killed": 0.0, "stone": 0.0, "wood": 0.0, "trained": 0, "burnt": 0, "fields": 0}
 
 class Unit:
@@ -85,7 +86,6 @@ class Unit:
 	var goad := 0             # who challenged him,
 	var goaded := 0.0         # and for how long that holds
 	var shot := 0.0           # seconds since an arrow hit, counting down
-	var inside := 0           # the Lord: the Keep he shelters in
 	var felled := 0.0         # iron of the foes it brought down
 	var rank := 0             # 0..3, by that
 	var mending := false
@@ -157,7 +157,7 @@ var rng := RandomNumberGenerator.new()
 var fog := false      # each side sees only what its own men and houses see
 var seen: Array[PackedByteArray] = [PackedByteArray(), PackedByteArray()]   # per team and block: 0 never, 1 once, 2 now
 var met := [{}, {}]   # the enemy buildings each team has seen: they stay on its map
-var bare := []        # per side: a Lord without a Keep: his banner is seen from everywhere
+var bare := []        # per side: its last house is gone: the Lord's banner is seen from everywhere
 var _late := []       # what happened between two steps, told with the next
 var _next := 1
 var _piles := 0
@@ -177,11 +177,7 @@ func start(seed_value := 1, valley := 0, lands := 1) -> void:
 	rng.seed = seed_value
 	for s in sides.size():
 		var c := FeudMap.base(s)
-		var keep := _add_building(s, D.Build.KEEP, c - Vector2i(2, 2))
-		keep.progress = 1.0
-		keep.hp = keep.hp_max
-		var out := Vector2(1, 0) if s & 1 == 0 else Vector2(-1, 0)
-		add_unit(s, D.Unit.LORD, FeudMap.center(c) + out * 9.0)
+		add_unit(s, D.Unit.LORD, FeudMap.center(c))
 
 ## An empty valley for a client's copy.
 func start_replica(valley: int, lands: int, with_fog: bool) -> void:
@@ -208,9 +204,6 @@ func hide() -> void:
 	fog = true
 	for s in 2:
 		seen[s].resize(FeudMap.BW * FeudMap.BH)
-		for b: Building in buildings.values():
-			if b.type == D.Build.KEEP and b.side & 1 != s:   # everybody knows where the Keeps are
-				met[s][b.id] = true
 		_watch(s)
 
 func _watch(team: int) -> void:
@@ -223,12 +216,11 @@ func _watch(team: int) -> void:
 		if c.side & 1 == team:
 			_reveal(grid, done, c.pos, float(c.data().get("sight", D.SIGHT)))
 	for s in range(team, sides.size(), 2):
-		bare[s] = true
+		bare[s] = sides[s].settled
 	for b: Building in buildings.values():
 		if b.side & 1 == team:
 			_reveal(grid, done, b.pos, float(b.data().get("sight", D.SIGHT_HOUSE)) if b.done() else D.SIGHT_SITE)
-			if b.type == D.Build.KEEP:
-				bare[b.side] = false
+			bare[b.side] = false
 	seen[team] = grid
 	for b: Building in buildings.values():
 		if b.side & 1 != team and not met[team].has(b.id):
@@ -343,7 +335,7 @@ func _add_building(side: int, type: int, at: Vector2i) -> Building:
 			_drop_field(Vector2i(x, y) / 2)
 	# Nobody is walled in.
 	for c: Unit in units.values():
-		if not map.is_open(FeudMap.tile(c.pos)) and c.inside == 0:
+		if not map.is_open(FeudMap.tile(c.pos)):
 			c.pos = FeudMap.center(map.open_tile(FeudMap.tile(c.pos), c.pos))
 	return b
 
@@ -351,7 +343,6 @@ func _add_building(side: int, type: int, at: Vector2i) -> Building:
 
 func _give(c: Unit, order: Dictionary, queue: bool) -> void:
 	if not queue:
-		c.inside = 0
 		c.orders.clear()
 		c.foe = 0
 		c.burn = Vector2i(-1, -1)
@@ -368,7 +359,7 @@ func _give(c: Unit, order: Dictionary, queue: bool) -> void:
 ## it, that site becomes his first order, or he would walk off and leave it.
 func _hold_site(c: Unit) -> void:
 	var b: Building = buildings.get(c.site)
-	if c.orders.is_empty() and c.labour > 0.0 and c.foe == 0 and c.inside == 0 and b != null and b.side == c.side and not b.done():
+	if c.orders.is_empty() and c.labour > 0.0 and c.foe == 0 and b != null and b.side == c.side and not b.done():
 		c.orders.append({"do": Do.HELP, "target": b.id, "pos": b.pos})
 		c.site = 0
 
@@ -577,19 +568,11 @@ func order_blow(id: int, at: Vector2) -> bool:
 	c.wind = 0.0
 	return true
 
-## Only the Lord, and only into his own Keep.
-func order_shelter(id: int) -> void:
-	var c: Unit = units.get(id)
-	var keeps := side_buildings(c.side, D.Build.KEEP) if c != null else []
-	if c != null and c.type == D.Unit.LORD and not keeps.is_empty():
-		_give(c, {"do": Do.SHELTER, "target": keeps[0].id, "pos": keeps[0].pos}, false)
-
 func order_stop(ids: Array) -> void:
 	for id: int in ids:
 		if units.has(id):
 			var c: Unit = units[id]
 			c.orders.clear()
-			c.inside = 0
 			c.foe = 0
 			c.burn = Vector2i(-1, -1)
 			c.path = PackedVector2Array()
@@ -659,7 +642,7 @@ func set_rally(building: int, at: Vector2) -> void:
 ## Tears down one of your own buildings for all its iron.
 func raze_own(building: int) -> void:
 	var b: Building = buildings.get(building)
-	if b != null and b.type != D.Build.KEEP:
+	if b != null:
 		sides[b.side].iron = minf(D.IRON_CAP, sides[b.side].iron + float(b.data().iron) * b.progress * 0.8)
 		_remove_building(b)
 		_late.append([Ev.WRECK, b.pos, b.side, b.type, b.size])
@@ -908,8 +891,6 @@ func _think(c: Unit, jobs: Array) -> void:
 				order.pace = 0.0
 				c.foe = 0
 				return
-			if units.has(c.foe) and units[c.foe].inside != 0:   # he hides: at the walls, then
-				c.foe = units[c.foe].inside
 			if not _engage(c, c.pos, INF):
 				_next_order(c)
 		Do.BUILD:
@@ -920,15 +901,6 @@ func _think(c: Unit, jobs: Array) -> void:
 				_next_order(c)
 			elif _reach(c, b):
 				jobs.append(["help", b, c.labour, c])
-		Do.SHELTER:
-			var keep: Building = buildings.get(int(order.target))
-			if keep == null:
-				c.inside = 0
-				_next_order(c)
-			elif c.inside != 0:
-				c.hp = minf(c.hp_max, c.hp + 15.0 * DT)
-			elif _reach(c, keep):
-				c.inside = keep.id
 		Do.BLOW:
 			_blow(c, order.pos)
 		Do.CAST:
@@ -1335,8 +1307,6 @@ func _sort_cells() -> void:
 	_fine.clear()
 	_big.clear()
 	for c: Unit in units.values():
-		if c.inside != 0:
-			continue
 		var k := Vector2i(c.pos / CELL)
 		if _cells.has(k):
 			_cells[k].append(c)
@@ -1427,7 +1397,7 @@ func _pos_of(id: int) -> Vector2:
 	return (buildings[id] as Building).pos
 
 func _alive(id: int) -> bool:
-	return id != 0 and (units.has(id) and units[id].inside == 0 or buildings.has(id))
+	return id != 0 and (units.has(id) or buildings.has(id))
 
 func _gap_to(c: Unit, id: int) -> float:
 	if units.has(id):
@@ -1541,7 +1511,7 @@ func _engage(c: Unit, from: Vector2, leash: float) -> bool:
 		return true
 	events.append([Ev.STRIKE, c.pos, c.id, c.side])
 	if foe == null:
-		_hurt_building(buildings[c.foe], _might(c) * float(d.raze))
+		_hurt_building(buildings[c.foe], _might(c) * raze(c.type, buildings[c.foe]))
 		events.append([Ev.CLASH, c.pos + c.dir * 1.2, c.side, false])
 		return true
 	var hit := _might(c) * D.versus(c.type, foe.type)
@@ -1861,7 +1831,7 @@ func _tend(c: Unit, scan: bool) -> bool:
 					worst = share
 					c.patient = o.id
 	var p: Unit = units.get(c.patient)
-	if p == null or p.hp >= p.hp_max or p.inside != 0:
+	if p == null or p.hp >= p.hp_max:
 		c.patient = 0
 		return false
 	if p.pos.distance_to(c.pos) > c.reach:
@@ -1931,7 +1901,7 @@ func _blow(c: Unit, at: Vector2) -> void:
 	events.append([Ev.BLOW, at, c.side])
 	for o: Unit in units.values():
 		var d := o.pos.distance_to(at) - o.radius * 0.5
-		if (o.side ^ c.side) & 1 == 1 and o.inside == 0 and d < D.BLOW_RADIUS:
+		if (o.side ^ c.side) & 1 == 1 and d < D.BLOW_RADIUS:
 			_hurt(o, D.BLOW_HIT * (D.BLOW_LORD if o.type == D.Unit.LORD else 1.0) * lerpf(1.0, 0.6, clampf(d / D.BLOW_RADIUS, 0.0, 1.0)), c.side, c.id)
 			_toss(o, o.pos - at, 6.5)
 	for b: Building in buildings.values():
@@ -1970,11 +1940,11 @@ func _land_arrows() -> void:
 						_toss(o, o.pos - (a.pos as Vector2), 4.0)
 			for b: Building in buildings.values():
 				if (b.side ^ int(a.side)) & 1 == 1 and b.gap(a.pos) < splash * 0.5:
-					_hurt_building(b, float(a.dmg) * float(D.UNITS[a.type].raze))
+					_hurt_building(b, float(a.dmg) * raze(a.type, b))
 			continue
-		if units.has(id) and units[id].inside == 0 or not buildings.has(id):
+		if units.has(id) or not buildings.has(id):
 			var c: Unit = units.get(id)
-			if c == null or c.inside != 0 or c.pos.distance_to(a.pos) > c.radius + 1.0:   # he is gone: whoever stands there now
+			if c == null or c.pos.distance_to(a.pos) > c.radius + 1.0:   # he is gone: whoever stands there now
 				c = null
 				for o in near(a.pos, 1.3):
 					if (o.side ^ int(a.side)) & 1 == 1:
@@ -1990,7 +1960,7 @@ func _land_arrows() -> void:
 					if o != c and (o.side ^ int(a.side)) & 1 == 1 and (o.pos - a.pos).dot(way) > 0.0 and absf(way.cross(o.pos - a.pos)) < o.radius + 0.35:
 						_arrow_hits(o, a, 0.55)
 		elif buildings.has(id):
-			_hurt_building(buildings[id], float(a.dmg) * float(D.UNITS[a.type].raze))
+			_hurt_building(buildings[id], float(a.dmg) * raze(a.type, buildings[id]))
 	arrows = flying
 
 func _arrow_hits(c: Unit, a: Dictionary, k: float) -> void:
@@ -2051,6 +2021,10 @@ func _drop_spoils(at: Vector2, iron: float) -> void:
 	spoils.append({"id": _piles, "pos": at, "iron": iron, "seed": rng.randi() % 1000})
 	events.append([Ev.SPOILS, at, iron])
 
+## The share of a soldier's blow or shot that tells on this house.
+static func raze(type: int, b: Building) -> float:
+	return maxf(float(D.UNITS[type].raze), float(b.data().get("frail", 0.0)))
+
 func _hurt_building(b: Building, dmg: float) -> void:
 	b.hp -= dmg
 	b.hurt = 4.0
@@ -2058,8 +2032,6 @@ func _hurt_building(b: Building, dmg: float) -> void:
 func _wreck(b: Building) -> void:
 	_remove_building(b)
 	var iron := float(b.data().iron) * b.progress * D.SPOILS_BUILDING
-	if b.type == D.Build.KEEP:
-		iron = 400.0
 	if iron > 5.0:
 		for i in 4:
 			_drop_spoils(b.pos + Vector2.from_angle(i * TAU / 4.0 + 0.6) * b.size.x * 0.8, iron / 4.0)
@@ -2124,13 +2096,13 @@ func _plough(b: Building) -> void:
 func _economy(s: Realm, jobs: Array) -> void:
 	var iron := 0.0
 	var food := 0.0
+	if not s.lost:
+		iron += D.LORD_IRON
+		food += D.LORD_FOOD
 	for b: Building in buildings.values():
 		if b.side != s.id or not b.done():
 			continue
 		match b.type:
-			D.Build.KEEP:
-				iron += D.KEEP_IRON
-				food += D.KEEP_FOOD
 			D.Build.MINE:
 				iron += D.MINE_IRON
 			D.Build.DEEP:
@@ -2172,7 +2144,7 @@ func _economy(s: Realm, jobs: Array) -> void:
 		if not b.done():
 			cost = b.data()
 		elif b.hp < b.hp_max - 1.0 and j[3] != null:
-			b.hp = minf(b.hp_max, b.hp + b.hp_max * labour * DT / float(b.data().work) * 0.5 if b.type != D.Build.KEEP else b.hp + labour * 3.0 * DT)
+			b.hp = minf(b.hp_max, b.hp + b.hp_max * labour * DT / float(b.data().work) * 0.5)
 			continue
 		elif not b.queue.is_empty():
 			cost = job(b)
@@ -2228,6 +2200,7 @@ func _economy(s: Realm, jobs: Array) -> void:
 	s.wood_now = 0.0
 
 func _finish(b: Building) -> void:
+	sides[b.side].settled = true
 	if D.is_farm(b.type) and b.fields.size() < D.field_max(b.type):
 		_plough(b)
 	events.append([Ev.BUILT, b.pos, b.side, b.type, b.id])

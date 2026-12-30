@@ -345,7 +345,7 @@ static func _thousands(n: int) -> String:
 
 func _iron_tip() -> Dictionary:
 	var s: FeudSim.Realm = game.sim.sides[game.me]
-	var rows := [["Mines and Keep", s.iron_in], ["Work", -s.iron_out]]
+	var rows := [["Mines and Lord", s.iron_in], ["Work", -s.iron_out]]
 	if s.spoils_in > 0.05:
 		rows.insert(1, ["Spoils and stones", s.spoils_in])
 	return {"title": "Iron", "right": "%s / %s" % [_thousands(int(s.iron)), _thousands(int(D.IRON_CAP))], "rows": rows,
@@ -353,7 +353,7 @@ func _iron_tip() -> Dictionary:
 
 func _food_tip() -> Dictionary:
 	var s: FeudSim.Realm = game.sim.sides[game.me]
-	var rows := [["Fields and Keep", s.food_in], ["Work", -s.food_out], ["Eaten by the army", -s.upkeep]]
+	var rows := [["Fields and Lord", s.food_in], ["Work", -s.food_out], ["Eaten by the army", -s.upkeep]]
 	if s.wood_in > 0.05:
 		rows.insert(1, ["Trees", s.wood_in])
 	return {"title": "Food", "right": "%s / %s" % [_thousands(int(s.food)), _thousands(int(D.FOOD_CAP))],
@@ -921,7 +921,7 @@ func _fill_building(b: FeudSim.Building) -> void:
 				"how": "Only some: right click their button, or Alt + their key"}, func() -> void: game.repeat())
 			if b.again:
 				_looped(all)
-		if b.type != D.Build.KEEP and (not b.done() or not D.TRAINS.has(b.type) and b.type != D.Build.SMITHY):
+		if not b.done() or not D.TRAINS.has(b.type) and b.type != D.Build.SMITHY:
 			_command("DEL", "Tear down", _order_sign("down"), {"tip": "Gives back most of its iron."}, func() -> void: game.tear_down())
 	_lay_out()
 
@@ -1015,7 +1015,7 @@ func _steps() -> Array:
 	var done := func(type: int) -> int: return sim.side_buildings(me, type).filter(func(b: FeudSim.Building) -> bool: return b.done()).size()
 	var soldiers := sim.side_units(me).filter(func(c: FeudSim.Unit) -> bool: return D.is_soldier(c.type)).size()
 	return [
-		["DIG FOR IRON", "Click your Lord (the crowned rider), press Q and click an ore vein: the reddish rocks near your Keep. Build two mines.  %d / 2" % mini(2, done.call(D.Build.MINE)), done.call(D.Build.MINE) >= 2],
+		["DIG FOR IRON", "Click your Lord (the crowned rider), press Q and click an ore vein: the reddish rocks close by. Build two mines.  %d / 2" % mini(2, done.call(D.Build.MINE)), done.call(D.Build.MINE) >= 2],
 		["GROW FOOD", "Press E and place a farm by dark green, flowered land: the best soil. It ploughs new fields by itself, so give it room.", done.call(D.Build.FARM) >= 1],
 		["CALL MEN", "Press R to build a Muster Yard. Hold Shift to line up several orders.", done.call(D.Build.YARD) >= 1],
 		["RAISE AN ARMY", "Click the yard and train masons to build for you, then soldiers. Spears beat riders, riders beat archers, archers beat axes, axes beat spears. Shift trains five, a right click repeats for ever.  %d / 10 soldiers" % mini(10, soldiers), soldiers >= 10 or st.killed > 150.0],
@@ -1200,7 +1200,7 @@ func _draw_marks() -> void:
 			continue
 		var great: bool = c.data().has("great")
 		var chief := c.type == D.Unit.LORD
-		var at: Vector2 = game.to_screen(view.unit_pos(c.id, game.blend) if c.inside == 0 else sim.buildings[c.inside].pos, 12.0 if c.inside != 0 else c.data().get("tall", 3.2 if c.radius < 1.0 else (4.6 if not chief else 5.4)))
+		var at: Vector2 = game.to_screen(view.unit_pos(c.id, game.blend), c.data().get("tall", 3.2 if c.radius < 1.0 else (4.6 if not chief else 5.4)))
 		if not screen.has_point(at):
 			continue
 		var on := chosen.has(c.id)

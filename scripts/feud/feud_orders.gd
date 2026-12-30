@@ -6,7 +6,7 @@ extends RefCounted
 
 const D = preload("res://scripts/feud/feud_data.gd")
 
-enum Op { MOVE, LINE, ATTACK, BUILD, HELP, COLLECT, BLOW, SHELTER, STOP, CAST, AUTO, TRAIN, UNTRAIN, AGAIN, RALLY, RAZE }
+enum Op { MOVE, LINE, ATTACK, BUILD, HELP, COLLECT, BLOW, STOP, CAST, AUTO, TRAIN, UNTRAIN, AGAIN, RALLY, RAZE }
 const FIGHT := 1
 const QUEUE := 2
 const ON := 4        # AUTO, AGAIN: on; TRAIN: again and again
@@ -78,7 +78,6 @@ static func apply(sim: FeudSim, side: int, msg: Array) -> int:
 				return 0
 			sim.order_collect(ids, spot, queue, clampf(n * 0.1, 1.0, 80.0), what)
 		Op.BLOW: return int(sim.order_blow(ids[0], spot))
-		Op.SHELTER: sim.order_shelter(ids[0])
 		Op.STOP: sim.order_stop(ids)
 		Op.CAST:
 			if not D.SKILL.has(n) or (D.SKILL[n].at == "ground") == (flags & HERE != 0):

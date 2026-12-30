@@ -374,7 +374,7 @@ func _build_howto() -> Control:
 	var f := _frame("HOW TO PLAY")
 	var v: VBoxContainer = f[1]
 	for part: Array in [
-			["The aim", "Bring down the enemy Lord, the crowned rider. Lose yours and you lose the war. Your Lord also builds and is your strongest fighter, so every use of him is a risk."],
+			["The aim", "Bring down the enemy Lord, the crowned rider. Lose yours and you lose the war. He is all you start with: he builds, brings in a little iron and food, and is your strongest fighter, so every use of him is a risk. Once a side's last house is gone, its Lord is seen from everywhere."],
 			["Iron and food", "Iron comes from mines on ore veins, and pays for things once. Food comes from farms and also feeds the army: a big host needs more fields. A farm ploughs up to eight fields around itself, and dark green soil yields almost three times as much."],
 			["Hands", "Builders do the work: more masons on one site finish it sooner, and use up the stores sooner. Yards train by themselves; masons sent to a yard speed it up."],
 			["Spoils", "The fallen leave 60% of their iron on the field, wrecks half. Whoever holds the ground sends masons to collect it. Win a fight near your own land and you can push back with their iron."],
@@ -385,7 +385,7 @@ func _build_howto() -> Control:
 			["Veterans", "A man who fells three times his own price earns a chevron, and hits and holds better for each. The wounded are patched up beside a yard, for much less than a new man, or by a monk in the field."],
 			["Fog of war", "You see only what your men and houses see. Riders and watchtowers look furthest. Siege engines need somebody to see the target for them."],
 			["Allies", "In 2 v 2 and 3 v 3 everyone leads a realm of his own, with his own stores. Allies share their sight, and their builders can help on each other's sites. A realm whose Lord has fallen fights on; a side has lost when all its Lords have fallen. Alt and a click shows your allies a place."],
-			["Great Works", "Tier 3. A Walking Keep, War Elephants or the Warwolf, raised in a Great Yard. A bell warns both sides. Each has a cheap answer: men-at-arms and trebuchets, spears, riders. Your Lord is safe in his Keep (right click it) until it falls."]]:
+			["Great Works", "Tier 3. A Walking Keep, War Elephants or the Warwolf, raised in a Great Yard. A bell warns both sides. Each has a cheap answer: men-at-arms and trebuchets, spears, riders."]]:
 		v.add_child(UiTheme.bold(part[0], 17, GOLD))
 		v.add_child(_text(part[1]))
 	v.add_child(UiTheme.bold("Controls", 17, GOLD))

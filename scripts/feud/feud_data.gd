@@ -5,7 +5,7 @@ extends RefCounted
 ## Costs drain while the work is done; `work` is labour-seconds.
 
 enum Unit { LORD, MASONS, SPEARS, ARCHERS, RIDERS, ARMS, CROSSBOWS, KNIGHTS, TREBUCHET, BASTION, ELEPHANTS, WARWOLF, AXES, MONKS }
-enum Build { KEEP, MINE, FARM, YARD, TOWER, CASTLE, DEEP, SMITHY, MANOR, WORKS, MARKET }
+enum Build { MINE, FARM, YARD, TOWER, CASTLE, DEEP, SMITHY, MANOR, WORKS, MARKET }
 
 ## One entry is one man (or one engine). hit: what a blow or shot does. swing: seconds between them.
 ## range 0 is melee, and `arm` is how far such a man reaches (spears strike from the second rank).
@@ -18,7 +18,7 @@ enum Build { KEEP, MINE, FARM, YARD, TOWER, CASTLE, DEEP, SMITHY, MANOR, WORKS, 
 const UNITS := {
 	Unit.LORD: {"sight": 36.0, "name": "Your Lord", "short": "LORD", "iron": 500, "food": 0, "work": 1, "hp": 2200.0,
 		"hit": 55.0, "swing": 0.9, "arm": 1.6, "cleave": 3, "range": 0.0, "speed": 5.6, "radius": 1.3, "labour": 10.0, "raze": 0.6, "horse": false, "heavy": true,
-		"tip": "Builds twice as fast as a mason and fights well. If he falls, you lose."},
+		"tip": "All you start with. Builds twice as fast as a mason, fights well and brings in a little iron and food. If he falls, you lose."},
 	Unit.MASONS: {"sight": 22.0, "name": "Mason", "many": "Masons", "short": "MASON", "iron": 50, "food": 200, "work": 110, "hp": 110.0,
 		"hit": 4.0, "swing": 1.2, "range": 0.0, "speed": 5.0, "radius": 0.8, "labour": 5.0, "raze": 0.2, "horse": false,
 		"tip": "Builds, repairs, and collects spoils, stones and trees."},
@@ -115,17 +115,21 @@ const WALLED := 0.4                # what gets through a shield wall or a pavise
 const GUARDED := 0.5               # and of anything under Challenge or in a Sanctuary
 
 ## size: tiles. labour: what a yard works at by itself. bows: how many men it shoots at together.
+## frail: every soldier's `raze` counts at least this much against it.
+## The Watchtower follows BAR's tier 1 towers (unit files, December 2026; energy at 70 to a metal).
+## There a tower has about the health of raiders of its price and no armour of its own. One the
+## price of 7 raiders falls to 1.1-1.9 times its price in tier 1 units, one the price of 3 to about
+## 2.4 times. Ours costs as much as 6 spearmen. It holds off small parties, not an army.
+## tests/feud_tower_test.gd measures it.
 const BUILDS := {
-	Build.KEEP: {"sight": 46.0, "name": "Keep", "iron": 0, "food": 0, "work": 1, "hp": 6500.0, "size": Vector2i(5, 5), "dps": 130.0, "range": 26.0, "bows": 6,
-		"tip": "Your seat. The Lord can shelter in it (right click): nobody touches him while it stands."},
 	Build.MINE: {"name": "Mine", "iron": 60, "food": 150, "work": 150, "hp": 420.0, "size": Vector2i(2, 2), "dps": 0.0, "range": 0.0,
 		"tip": "On an ore vein. +1.5 iron a second, at once."},
 	Build.FARM: {"name": "Farm", "iron": 100, "food": 0, "work": 150, "hp": 650.0, "size": Vector2i(3, 3), "dps": 0.0, "range": 0.0,
 		"tip": "Ploughs a new field every 20 s, up to 8, best soil first. Give it room."},
 	Build.YARD: {"name": "Muster Yard", "iron": 250, "food": 300, "work": 350, "hp": 1600.0, "size": Vector2i(4, 4), "dps": 0.0, "range": 0.0,
 		"labour": 10.0, "tip": "Trains units. Masons can help it work faster."},
-	Build.TOWER: {"sight": 56.0, "name": "Watchtower", "iron": 120, "food": 200, "work": 240, "hp": 1100.0, "size": Vector2i(2, 2), "dps": 44.0, "range": 24.0, "bows": 3,
-		"tip": "Archers on a platform. Guards a mine or a farm."},
+	Build.TOWER: {"sight": 56.0, "name": "Watchtower", "iron": 120, "food": 200, "work": 240, "hp": 950.0, "size": Vector2i(2, 2), "dps": 36.0, "range": 20.0, "bows": 3, "frail": 0.7,
+		"tip": "Archers on a platform. Sees far and drives off a few raiders. A real attack brings it down, so back it with men."},
 	Build.CASTLE: {"sight": 46.0, "name": "Castle", "iron": 900, "food": 2800, "work": 1300, "hp": 4200.0, "size": Vector2i(6, 6), "dps": 90.0, "range": 26.0, "bows": 5,
 		"labour": 14.0, "tip": "Tier 2: men-at-arms, crossbowmen, knights, monks, trebuchets, and deep mines. Let several builders raise it."},
 	Build.DEEP: {"name": "Deep mine", "iron": 300, "food": 1200, "work": 500, "hp": 900.0, "size": Vector2i(2, 2), "dps": 0.0, "range": 0.0, "needs": Build.CASTLE,
@@ -163,8 +167,8 @@ const START_IRON := 600.0
 const START_FOOD := 1200.0
 const IRON_CAP := 2000.0
 const FOOD_CAP := 6000.0
-const KEEP_IRON := 0.5
-const KEEP_FOOD := 5.0
+const LORD_IRON := 0.5              # what the Lord brings in while he lives, as BAR's commander does
+const LORD_FOOD := 5.0
 const MINE_IRON := 1.5
 const DEEP_IRON := 5.0
 

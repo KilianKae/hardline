@@ -14,10 +14,10 @@ const D = preload("res://scripts/feud/feud_data.gd")
 const Do = FeudSim.Do
 const Ev = FeudSim.Ev
 
-enum { MOVING = 1, WORKING = 2, AIR = 4, INSIDE = 8, MENDING = 16, BUFF = 32, ACT = 64, BURN = 128, FIGHTING = 256, BUSY = 512, FOE = 1024, RANK = 2048, CHOP = 8192 }
+enum { MOVING = 1, WORKING = 2, AIR = 4, MENDING = 16, BUFF = 32, ACT = 64, BURN = 128, FIGHTING = 256, BUSY = 512, FOE = 1024, RANK = 2048, CHOP = 8192 }
 
 static func _pack(c: FeudSim.Unit) -> int:
-	var flags := int(c.moving) * MOVING | int(c.working) * WORKING | int(c.air > 0.0) * AIR | int(c.inside != 0) * INSIDE | int(c.mending) * MENDING \
+	var flags := int(c.moving) * MOVING | int(c.working) * WORKING | int(c.air > 0.0) * AIR | int(c.mending) * MENDING \
 		| int(c.buff > 0.0) * BUFF | int(not c.act.is_empty()) * ACT | int(c.burn.x >= 0) * BURN | int(c.fighting > 0.0) * FIGHTING \
 		| int(not c.orders.is_empty()) * BUSY | int(c.foe != 0) * FOE | c.rank * RANK | int(c.chop.x >= 0) * CHOP
 	var turn := int(c.dir.angle() / TAU * 256.0 + 256.5) & 255
@@ -280,10 +280,6 @@ class Receiver:
 		c.moving = flags & MOVING != 0
 		c.working = flags & WORKING != 0
 		c.air = 0.0 if flags & AIR == 0 else (c.air if c.air > 0.0 else D.TOSS)
-		c.inside = 0
-		if flags & INSIDE != 0:
-			for b in sim.side_buildings(c.side, D.Build.KEEP):
-				c.inside = b.id
 		c.mending = flags & MENDING != 0
 		c.buff = float(flags & BUFF != 0)
 		c.act = {"far": true} if flags & ACT != 0 else {}

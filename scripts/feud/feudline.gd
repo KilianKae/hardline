@@ -608,7 +608,7 @@ func _find_idle() -> void:
 	var since := {}
 	if sim.winner < 0:
 		for c: FeudSim.Unit in sim.side_units(me):
-			if c.labour > 0.0 and c.orders.is_empty() and not c.working and not c.moving and c.inside == 0 and c.foe == 0:
+			if c.labour > 0.0 and c.orders.is_empty() and not c.working and not c.moving and c.foe == 0:
 				since[c.id] = _idle_since.get(c.id, sim.time)
 				if sim.time - float(since[c.id]) >= IDLE_GRACE:
 					_idle.append(c)
@@ -637,7 +637,7 @@ func _under(screen: Vector2) -> int:
 	var best := 0
 	var near := INF
 	for c: FeudSim.Unit in sim.units.values():
-		if c.inside != 0 or not view.shows(c):
+		if not view.shows(c):
 			continue
 		var p := view.unit_pos(c.id, blend)
 		var mid := to_screen(p, 1.2)
@@ -1010,13 +1010,7 @@ func _act(screen: Vector2) -> void:
 		if not soldiers.is_empty() and not builders.is_empty():
 			_go(builders, p, false, more)
 		return
-	var lord := sim.lord(me)
-	if b != null and b.type == D.Build.KEEP and b.side == me and lord != null and builders.has(lord.id) and b.hp > b.hp_max - 1.0:
-		order(Op.SHELTER, [lord.id])
-		builders.erase(lord.id)
-		if not builders.is_empty():
-			_go(builders, p, false, more)
-	elif b != null and not builders.is_empty() and (not b.done() or b.hp < b.hp_max - 1.0 or b.side == me and (D.TRAINS.has(b.type) or b.type == D.Build.SMITHY)):
+	if b != null and not builders.is_empty() and (not b.done() or b.hp < b.hp_max - 1.0 or b.side == me and (D.TRAINS.has(b.type) or b.type == D.Build.SMITHY)):
 		order(Op.HELP, builders, Vector2.ZERO, b.id, _flags(false, more))
 	elif not builders.is_empty() and _spoils_at(p):
 		_collect(builders, p, more, 16.0, D.Take.SPOILS)

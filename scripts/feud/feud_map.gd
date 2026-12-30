@@ -16,7 +16,7 @@ static var H := LAND
 static var BH := LAND / 2
 static var SIZE := Vector2(W * TILE, LAND * TILE)
 
-const BASE := Vector2i(15, 45)   # the first side's Keep (its centre tile)
+const BASE := Vector2i(15, 45)   # where the first side's Lord starts
 const TIGHT := [1.0, 2.4, 1.25, 1.0]     # what a step costs by the room around it (_room)
 
 ## The valleys. woods, rocks and rich soil are blots of one side's half, [x, y, radius x, radius y];
@@ -211,7 +211,7 @@ static func block(p: Vector2) -> Vector2i:
 static func block_center(b: Vector2i) -> Vector2:
 	return (Vector2(b) * 2.0 + Vector2.ONE) * TILE
 
-## Where a side's Keep stands (even: west, odd: east; 0 and 1 in the first strip), as its centre tile.
+## Where a side starts, its Lord's place (even: west, odd: east; 0 and 1 in the first strip).
 static func base(side: int) -> Vector2i:
 	return (BASE if side & 1 == 0 else Vector2i(W - 1, LAND - 1) - BASE) + Vector2i(0, side / 2 * LAND)
 

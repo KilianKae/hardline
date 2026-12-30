@@ -2778,8 +2778,11 @@ It answers one question first: is it fun to win a fight and push back with the s
   it most, and near death it runs wild among friend and foe) or **the Warwolf** (throws houses
   half across the valley; riders reach it). A bell tells both sides when one is begun, and a fallen
   one leaves over a thousand iron.
-- **The Keep shelters the Lord** (right click it): nobody touches him until it falls, so ending a
-  war takes a siege.
+- **You start with only the Lord**, as with BAR's commander: no house, 600 iron and 1,200 food. While
+  he lives he brings in 0.5 iron and 5 food a second. Nothing shelters him, so guard him.
+- **The Watchtower** holds off a few raiders, not an army. It follows BAR's tier 1 towers: as much
+  health as raiders of its price, no armour against soldiers, and it falls to 1.1 to 1.9 times its price
+  in tier 1 units (7 spearmen, 7 archers, 6 riders or 7 axemen). It reaches 20 m, archers 19 m.
 - **Veterans**: a man who fells 3, 7 and 14 times his own price earns a chevron each time (+8% dealt
   and -8% suffered each). At rest beside a yard the wounded are patched up for 35% of the price.
 - **Market**: trades by itself, at a loss, when one store is much fuller than the other. The answer to
@@ -2787,8 +2790,8 @@ It answers one question first: is it fun to win a fight and push back with the s
 - **Three valleys**, or a different one each war: the Three Fords, Kingswood (no river, a forest with
   three gaps) and the Broad Ford (one wide crossing with the best ore beside it).
 - **Fog of war**: you see what your men and houses see. Riders and watchtowers look furthest, houses
-  once seen stay on the map, and siege engines only throw at what somebody can see. A Lord without a
-  Keep is seen from everywhere. The bots play by the same rule. Off in the custom game if you like.
+  once seen stay on the map, and siege engines only throw at what somebody can see. A Lord whose
+  last house is gone is seen from everywhere. The bots play by the same rule. Off in the custom game if you like.
 - **The bot** plays by the same orders. Easy leaves you alone for seven minutes and keeps a small
   army, Normal raids and answers what you train, Hard also gets 25% more from its land. QUICK GAME
   uses the shared ladder (`SkillLadder`).
@@ -2840,6 +2843,7 @@ and has changed (about 8 KB/s for each player at 2 v 2), so a client never holds
 
 ```bash
 $GODOT --headless --path . -s res://tests/feud_sim_test.gd      # the rules
+$GODOT --headless --path . -s res://tests/feud_tower_test.gd    # what it takes to bring down a Watchtower
 $GODOT --headless --path . -s res://tests/feud_chain_test.gd    # building chains through half-built sites
 $GODOT --headless --path . -s res://tests/feud_repeat_test.gd   # repeating training orders
 $GODOT --headless --path . -s res://tests/feud_collect_test.gd  # trees, stones, spoils: the rules, then with the mouse

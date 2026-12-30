@@ -383,23 +383,6 @@ static func building(type: int, level := 0) -> ArrayMesh:
 
 static func _building(k: FeudMeshes, type: int, level: int) -> void:
 	match type:
-		D.Build.KEEP:
-			k.box(Vector3(0, -0.5, 0), Vector3(9.4, 1.1, 9.4), STONE_DARK, 0.97)
-			k.box(Vector3(0, 0.5, 0), Vector3(8.4, 3.0, 8.4), STONE)
-			_crown(k, Vector3(0, 3.5, 0), 3.95, 9, STONE)
-			for x: float in [-1.0, 1.0]:
-				for z: float in [-1.0, 1.0]:
-					k.tube(Vector3(x * 4.0, 0, z * 4.0), 1.35, 1.2, 4.9, STONE.lightened(0.05), 9)
-					k.tube(Vector3(x * 4.0, 4.9, z * 4.0), 1.65, 0.0, 1.9, TILE_ROOF, 9)
-			k.box(Vector3(0, 3.0, 0), Vector3(4.4, 5.2, 4.4), STONE.lightened(0.08), 0.96)
-			_crown(k, Vector3(0, 8.2, 0), 2.0, 5, STONE.lightened(0.08))
-			k.box(Vector3(0, 0.5, 4.25), Vector3(1.7, 2.3, 0.25), WOOD_DARK)
-			for x: float in [-2.4, 2.4]:
-				k.box(Vector3(x, 1.1, 4.27), Vector3(0.9, 2.0, 0.08), CLOTH)
-			for x: float in [-0.9, 0.9]:
-				k.box(Vector3(x, 5.6, 2.16), Vector3(0.35, 1.0, 0.12), Color("#2b2620"))
-			k.tube(Vector3(0, 8.2, 0), 0.09, 0.06, 4.2, WOOD_DARK, 5)
-			k.flag(Vector3(0, 10.9, 0), Vector2(2.6, 1.4))
 		D.Build.MINE:
 			k.tube(Vector3(0, 0, 0), 1.7, 1.4, 0.35, STONE_DARK, 9)
 			k.tube(Vector3(0, 0.36, 0), 1.0, 1.0, 0.02, Color("#14100d"), 9)

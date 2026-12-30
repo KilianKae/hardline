@@ -125,7 +125,7 @@ func _compare(sim: FeudSim, copy: FeudSim, t: int, wrong: Dictionary) -> void:
 		var k: FeudSim.Unit = copy.units[c.id]
 		if k.type != c.type or k.side != c.side or k.pos.distance_to(c.pos) > 0.03 or absf(k.dir.angle_to(c.dir)) > 0.05:
 			fail.call("places", [c.pos, k.pos])
-		if absf(k.hp - c.hp) > c.hp_max / 200.0 + 0.01 or k.rank != c.rank or (k.inside != 0) != (c.inside != 0):
+		if absf(k.hp - c.hp) > c.hp_max / 200.0 + 0.01 or k.rank != c.rank:
 			fail.call("health", [c.hp, k.hp])
 		if c.side & 1 == t and _orders_differ(c, k):
 			_suspects[t].append(c.id)
@@ -202,8 +202,10 @@ func _orders() -> void:
 	ok(give.call(0, Op.ATTACK, [mine.id], Vector2.ZERO, foe.id) == 0, "nobody aims at a man he cannot see")
 	ok(give.call(0, Op.ATTACK, [mine.id], Vector2.ZERO, sim.lord(2).id) == 0, "nor at an ally")
 	ok(give.call(0, Op.MOVE, [mine.id], Vector2(1e9, -1e9)) == 1 and Rect2(Vector2.ZERO, FeudMap.SIZE).has_point(mine.orders[0].pos), "a place off the map becomes its edge")
-	var keep: FeudSim.Building = sim.side_buildings(1, D.Build.KEEP)[0]
-	ok(give.call(0, Op.RAZE, [keep.id]) == 0 and give.call(0, Op.TRAIN, [keep.id], Vector2.ZERO, D.Unit.KNIGHTS) == 0, "nobody commands another's house")
+	var yard := sim._add_building(1, D.Build.YARD, sim.snap(D.Build.YARD, foe.pos + Vector2(-16, 14)))
+	yard.progress = 1.0
+	yard.hp = yard.hp_max
+	ok(give.call(0, Op.RAZE, [yard.id]) == 0 and give.call(0, Op.TRAIN, [yard.id], Vector2.ZERO, D.Unit.SPEARS) == 0, "nobody commands another's house")
 	var junk := 0
 	var luck := RandomNumberGenerator.new()
 	luck.seed = 4
@@ -217,7 +219,7 @@ func _orders() -> void:
 		junk += int(give.call(luck.randi_range(-1, 5), luck.randi_range(-2, 18), ids, Vector2(luck.randf_range(-99, 400), luck.randf_range(-99, 400)), luck.randi_range(-5, 60), luck.randi_range(0, 31), line) > 0)
 		if i % 40 == 0:
 			sim.step()
-	ok(sim.units.size() >= 4 and sim.side_buildings(1, D.Build.KEEP).size() == 1, "4000 senseless orders do no harm (%d were possible)" % junk)
+	ok(range(4).all(func(i: int) -> bool: return sim.lord(i) != null), "4000 senseless orders do no harm (%d were possible)" % junk)
 	for i in 300:
 		sim.step()
 	ok(sim.winner < 0, "and the war goes on")
