@@ -560,8 +560,8 @@ func _test_specials() -> void:
 		s.start_round()
 		ok.call(C.C_BLESSING, s.seat_power(0) == 0, "should stay only once")
 
-	# Fate Keeper: 4 at most, through a Shield, and never to my loss.
-	for c: Array in [[6, 6, 3], [12, 7, 8], [2, 3, 2]]:
+	# Fate Keeper: 3 at most, through a Shield, and never to my loss.
+	for c: Array in [[6, 6, 3], [12, 6, 9], [2, 3, 2]]:
 		for up: int in [0, C.UP]:
 			s = _board([], [[guard, 0, c[0]]], [C.C_KEEPER + up, C.C_BARREL])
 			s.submit_action(0, 0, 1, 1, -1)

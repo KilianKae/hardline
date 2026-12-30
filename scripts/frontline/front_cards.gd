@@ -383,7 +383,7 @@ static func _ensure() -> void:
 			Tgt.NONE, false, ["SHIELD"], "Blocks the first hit.", "shield", [
 				{"op": Op.DEPLOY, "row": Row.FRONT, "shield": true},
 			]),
-		_c(C_BUNKER_WALL, Faction.BASTION, "Stone Keep", 0, Kind.UNIT, Row.FRONT, 3,
+		_c(C_BUNKER_WALL, Faction.BASTION, "Stone Keep", 0, Kind.UNIT, Row.FRONT, 4,
 			Tgt.NONE, false, ["KEEP"], "Stays on board for the next round!", "tower", [
 				{"op": Op.DEPLOY, "row": Row.FRONT, "carryover": true},
 			]),
@@ -400,7 +400,7 @@ static func _ensure() -> void:
 			Tgt.NONE, false, ["REVIVE"], "Revives your strongest discarded unit with +3.", "star", [
 				{"op": Op.REVIVE, "row": Row.FRONT, "amount": 3},
 			]),
-		_c(C_HEAVY_GUNNER, Faction.BASTION, "Royal Guard", 0, Kind.UNIT, Row.FRONT, 6,
+		_c(C_HEAVY_GUNNER, Faction.BASTION, "Royal Guard", 0, Kind.UNIT, Row.FRONT, 5,
 			Tgt.NONE, false, ["STRIKE"], "Deal 2 to every Front enemy.", "shield", [
 				{"op": Op.DEPLOY, "row": Row.FRONT},
 				{"op": Op.STRIKE_ROW, "dmg": 2, "count": 99},
@@ -414,7 +414,7 @@ static func _ensure() -> void:
 			Tgt.NONE, true, ["KEEP"], "Shield. Stays for the next round!", "titan", [
 				{"op": Op.DEPLOY, "row": Row.FRONT, "shield": true, "carryover": true},
 			]),
-		_c(C_AEGIS_CORE, Faction.BASTION, "Crown Relic", 0, Kind.UNIT, Row.BACK, 4,
+		_c(C_AEGIS_CORE, Faction.BASTION, "Crown Relic", 0, Kind.UNIT, Row.BACK, 3,
 			Tgt.NONE, true, ["KEEP", "DRAW"], "Draw 1. Stays for the next round!", "crown", [
 				{"op": Op.DEPLOY, "row": Row.BACK, "carryover": true},
 				{"op": Op.DRAW, "count": 1},
@@ -494,9 +494,9 @@ static func _ensure() -> void:
 				{"op": Op.BLESS, "amount": 4, "cap": 12},
 			]),
 		_c(C_KEEPER, Faction.BASTION, "Fate Keeper", 0, Kind.UNIT, Row.BACK, 3,
-			Tgt.RIVAL_UNIT, false, ["SWAP"], "Swaps its Power with an enemy (max 4).", "scales", [
+			Tgt.RIVAL_UNIT, false, ["SWAP"], "Swaps its Power with an enemy (max 3).", "scales", [
 				{"op": Op.DEPLOY, "row": Row.BACK},
-				{"op": Op.SWAP_POWER, "cap": 4},
+				{"op": Op.SWAP_POWER, "cap": 3},
 			]),
 
 		# --- TOKEN ---
@@ -517,7 +517,7 @@ static func _ensure() -> void:
 			if int(d.id) == C_MIRROR:
 				u.desc = "Becomes a copy of an enemy, with +%d." % UP_POWER
 			elif int(d.id) == C_KEEPER:
-				u.desc = "Swaps Power with an enemy (max 4), then gets +%d." % UP_POWER
+				u.desc = "Swaps Power with an enemy (max 3), then gets +%d." % UP_POWER
 				u.power = int(d.power)
 				(u.ops as Array).append({"op": Op.BUFF_SELF, "amount": UP_POWER})
 		else:
