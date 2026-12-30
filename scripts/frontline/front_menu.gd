@@ -3,7 +3,7 @@ extends Control
 ## CAMPAIGN (three acts for one to four heroes, FrontWar), QUICK GAME (three rounds against one
 ## random rival), 4-faction deck picker with live 4-card parchment showcase, CLASSIC DUELS (six
 ## duels in a row, solo, FrontRun), CUSTOM GAME (2, 4, 6 or 8 seats, in duels), JOIN GAME, and
-## visual HOW TO PLAY.
+## visual HOW TO PLAY. TUTORIAL is a guided first duel (FrontLesson).
 
 const TABLE := "res://scenes/frontline.tscn"
 const Stepper = preload("res://scripts/ui/stepper.gd")
@@ -327,6 +327,7 @@ var _pages := {}
 var _page := "home"
 var _play: Button
 var _campaign: IconButton
+var _lesson: IconButton
 var _status: Label
 var _cancel: Button
 var _deck_btns: Array[DeckButton] = []
@@ -359,6 +360,9 @@ func _ready() -> void:
 	FrontConfig.ensure()
 	var from_run := FrontConfig.conquest
 	FrontConfig.conquest = false
+	var from_lesson := FrontConfig.lesson and not Settings.auto_host  # --front-lesson comes this way too
+	if from_lesson:
+		FrontConfig.lesson = false
 	var from_war := FrontConfig.warband and not Settings.auto_host  # --front-war comes this way too
 	if from_war:
 		FrontConfig.warband = false
@@ -383,11 +387,14 @@ func _ready() -> void:
 		_back_from_duels()
 	elif from_war:
 		_back_from_war()
+	elif from_lesson:
+		if FrontConfig.lesson_done:
+			_set_status("You know the basics! Pick a deck and try a QUICK GAME.", FrontArt.GOLD)
 	elif FrontConfig.war_lost:
 		_set_status("The saved campaign could not be read. A new one can begin.", UiTheme.ACCENT)
 	FrontConfig.war_lost = false
 	_open_page("duels" if from_run else "campaign" if from_war else (Settings.menu_page if Settings.menu_page in PAGES else FrontConfig.page))
-	(_run_go if from_run else _war_go if from_war else _campaign as Button).grab_focus.call_deferred()
+	(_run_go if from_run else _war_go if from_war else (_play if FrontConfig.lesson_done else _lesson) if from_lesson else _campaign as Button).grab_focus.call_deferred()
 	if Settings.auto_host:
 		Settings.auto_host = false
 		_host_lan.call_deferred()
@@ -491,6 +498,12 @@ func _build_left() -> Control:
 		FrontSound.play("confirm")
 		_quick_game())
 	col.add_child(play)
+
+	_lesson = _btn("TUTORIAL", _play_lesson, 0, "book")
+	_lesson.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_lesson.add_theme_font_size_override("font_size", 14)
+	_lesson.note = "" if FrontConfig.lesson_done else "START HERE"
+	col.add_child(_lesson)
 
 	var more := GridContainer.new()
 	more.columns = 2
@@ -642,6 +655,17 @@ func _play_duels() -> void:
 	_host_lan()
 	if not _busy:
 		FrontConfig.conquest = false  # no port: still here
+
+func _play_lesson() -> void:
+	if _busy:
+		return
+	if Party.active():
+		_set_status("The tutorial is for one player. Leave the party to play it.", UiTheme.ACCENT)
+		return
+	FrontConfig.lesson = true
+	_host_lan()
+	if not _busy:
+		FrontConfig.lesson = false  # no port: still here
 
 ## The first click asks, the second gives up.
 func _drop_run() -> void:

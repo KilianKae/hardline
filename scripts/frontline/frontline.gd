@@ -50,6 +50,7 @@ var _step_end := 0.0
 var _auto: FrontBot
 var _auto_in := 0.0
 var run: FrontRun          # this table plays Classic Duels (always solo, so always the host's)
+var lesson: FrontLesson    # this table is the tutorial (always solo too)
 var coop := false          # this table plays the campaign (FrontWarServer), alone or together
 var hands: Array = []      # the cards of every hero, by seat
 var plans := {}            # hero seat -> {id, own, uid, row}: what a friend is about to play
@@ -75,7 +76,8 @@ func _ready() -> void:
 		coop = FrontConfig.warband
 		server = FrontWarServer.new(self) if coop else FrontServer.new(self)
 		run = server.run
-		Lan.game_tag = "frontline" if run == null else "conquest"
+		lesson = server.lesson
+		Lan.game_tag = "conquest" if run != null else "lesson" if lesson != null else "frontline"
 		Lan.game_map = "Campaign" if coop else "%d seats" % server.seats
 	else:
 		coop = bool((Net.welcome_state.get("setup", {}) as Dictionary).get("war", false))
@@ -151,6 +153,11 @@ func _unhandled_input(event: InputEvent) -> void:
 	if _camp != null and _camp.shown():
 		if _camp.visible:
 			_camp.key(event)
+		return
+	if lesson != null and int(lesson_page().get("want", 0)) == FrontLesson.NOTHING and (event.is_action_pressed("ui_accept") or (event is InputEventKey and event.pressed and event.keycode == KEY_SPACE)):
+		if not event.is_echo():
+			lesson_next()
+		get_viewport().set_input_as_handled()
 		return
 	if phase == FrontServer.Phase.WARMUP or phase == FrontServer.Phase.ROUND_END or phase == FrontServer.Phase.RESULTS:
 		if event.is_action_pressed("ui_accept") or (event is InputEventKey and event.pressed and event.keycode == KEY_SPACE):
@@ -260,6 +267,30 @@ func has_any_playable_card() -> bool:
 func my_step() -> int:
 	return int(seat_state(my_seat).get("step", -1))
 
+# --- The tutorial --------------------------------------------------------------------------
+
+## What the tutorial says now (FrontLesson.page), {} if nothing.
+func lesson_page() -> Dictionary:
+	if lesson == null or not can_act() or view.hud.announcing():
+		return {}
+	var rows: Array = seat_state(my_seat).rows
+	return lesson.page(int(state.round), (rows[0] as Array).size() + (rows[1] as Array).size())
+
+## False while the tutorial waits for another move than this card (or FrontLesson.PASS).
+func lesson_allows(what: int) -> bool:
+	if lesson == null:
+		return true
+	# Also while its words are not up yet, so that a quick click cannot leave the script.
+	if view.hud.announcing():
+		return false
+	var page := lesson_page()
+	return page.is_empty() or int(page.want) == what
+
+func lesson_next() -> void:
+	if int(lesson_page().get("want", 0)) == FrontLesson.NOTHING:
+		FrontSound.play("page")
+		lesson.turn_page()
+
 # --- Choosing and forecasting ------------------------------------------------------------
 
 func _my_table() -> FrontSim:
@@ -356,6 +387,9 @@ func shown_option(hover_idx: int) -> Dictionary:
 func click_hand_card(idx: int) -> void:
 	if not can_act() or idx < 0 or idx >= hand.size():
 		return
+	if not lesson_allows(int(hand[idx])):
+		view.coach.nudge()
+		return
 	if aiming and idx == cursor:
 		fire_aim(aim_idx)
 		return
@@ -377,6 +411,9 @@ func begin_drag(idx: int) -> void:
 		FrontSound.play("pick")
 		return
 	if not can_act() or idx < 0 or idx >= hand.size():
+		return
+	if not lesson_allows(int(hand[idx])):
+		view.coach.nudge()
 		return
 	cursor = idx
 	aim_opts = options(idx)
@@ -405,7 +442,7 @@ func cancel_aim() -> void:
 		FrontSound.play("back")
 
 func can_swap() -> bool:
-	return can_act() and int(state.get("round", 0)) == 1 and not hand.is_empty() \
+	return lesson == null and can_act() and int(state.get("round", 0)) == 1 and not hand.is_empty() \
 		and int(seat_state(my_seat).get("rerolls_left", 0)) > 0 and deck_left > 0
 
 ## Round 1: trade the selected card for a new one, twice.
@@ -418,6 +455,9 @@ func reroll_selected() -> void:
 
 func send_ready() -> void:
 	if run != null and phase == FrontServer.Phase.RESULTS and _conquest_next():
+		return
+	if lesson != null and phase == FrontServer.Phase.RESULTS and battle_won():
+		_leave()
 		return
 	if ready_sent and coop:
 		return
@@ -458,6 +498,9 @@ func _play(idx: int, opt: Dictionary) -> void:
 
 func action_pass() -> void:
 	if not can_act():
+		return
+	if not lesson_allows(FrontLesson.PASS):
+		view.coach.nudge()
 		return
 	aiming = false
 	var step := my_step()
@@ -740,6 +783,8 @@ func _apply_message(msg: Array) -> void:
 			var offer: Array = msg[1]
 			if offer.is_empty():
 				choice.wait("Waiting for the others")
+			elif lesson != null:
+				_offer(offer, "Take a card", "Between rounds you draw a card, and take one of these. Any of them will do.")
 			else:
 				_offer(offer, "Take a card", "It is yours for the rest of the match." if offer.size() == FrontSim.DRAFT_CARDS else "It is yours for the rest of the match. You lost the round, so you see one more.")
 
@@ -947,6 +992,14 @@ func _step_auto(delta: float) -> void:
 		warcry()
 	elif coop and randf() < 0.1 and can_give_any() and not hand.is_empty() and not aiming:
 		give(randi() % hand.size(), _neediest())
+	elif lesson != null and can_act() and not aiming and (view.hud.announcing() or not lesson_page().is_empty()):
+		var want := int(lesson_page().get("want", FrontLesson.NOTHING))
+		if want == FrontLesson.NOTHING:
+			lesson_next()
+		elif want == FrontLesson.PASS:
+			action_pass()
+		else:
+			click_hand_card(hand.find(want))
 	elif phase == FrontServer.Phase.PLAY and can_act():
 		if hand.is_empty():
 			action_pass()
@@ -954,7 +1007,7 @@ func _step_auto(delta: float) -> void:
 			fire_aim(randi() % aim_opts.size())
 		else:
 			click_hand_card(randi() % hand.size())
-	elif phase == FrontServer.Phase.ROUND_END or ((run != null or coop) and phase == FrontServer.Phase.RESULTS):
+	elif phase == FrontServer.Phase.ROUND_END or ((run != null or lesson != null or coop) and phase == FrontServer.Phase.RESULTS):
 		send_ready()
 
 ## Between battles: anything that is allowed, now and then nothing at all.

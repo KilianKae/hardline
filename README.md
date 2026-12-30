@@ -2591,9 +2591,12 @@ squeezes, near misses, inputs, starved and rejected inputs, arena generation tim
 
 Two rows, four factions, and one hand of cards for three rounds. Every card adds Power, the side
 with more of it when both have passed takes the round, and two rounds win. The skill is in knowing
-when to stop. The menu has one big entry, the campaign, and four smaller ways to play:
+when to stop. The menu has one big entry, the campaign, a tutorial, and four smaller ways to play:
 
 - **CAMPAIGN**: a war in three acts for one to four heroes on one side of the table (below).
+- **TUTORIAL** (`FrontLesson`): one duel against a trainer. Round 1 is dealt and played by a script, and
+  a panel (`FrontCoach`) leads you through it: Power, turns, aiming a card, and passing in time. Rounds 2
+  and 3 are yours, against an Easy bot. Until it is won once, the menu says START HERE beside it.
 - **QUICK GAME**: one duel at once, against bots of your level (`SkillLadder`), or with the party.
 - **CLASSIC DUELS** (`FrontRun`): six named rivals in a row, alone, with two lives and a deck that
   grows after each win.
@@ -2646,7 +2649,8 @@ Broken Crownlands and the Hollow Throne.
 
 `scripts/frontline/`: `front_cards.gd` (all cards), `front_sim.gd` and `front_spells.gd` (rules, no
 nodes), `front_bot.gd`, `front_server.gd` (host), `frontline.gd` (the table), `front_view.gd`,
-`front_hud.gd`, `front_choice.gd`. The campaign adds `front_campaign.gd` (acts, maps, foes, events),
+`front_hud.gd`, `front_choice.gd`. The tutorial is `front_lesson.gd` (its script) and `front_coach.gd` (what
+it shows). The campaign adds `front_campaign.gd` (acts, maps, foes, events),
 `front_war.gd` (the war, pure state), `front_warband.gd` (rules of its battles), `front_war_bot.gd`,
 `front_war_server.gd` (host), `front_war_hud.gd`, `front_camp.gd`
 (what is shown between battles) with its screens `front_map.gd`, `front_stops.gd` and
@@ -2663,6 +2667,7 @@ $GODOT --headless --path . -s res://tests/frontline_coop.gd -- --bot --front-war
 $GODOT --headless --path . -s res://tests/frontline_coop_mouse.gd -- --front-war --front-allies=1 --front-speed=6 --port=25322    # the campaign by hand
 $GODOT --headless --path . -s res://tests/frontline_menu.gd -- --bot --front-speed=12 --port=25310    # the campaign's page: new, saved, given up, damaged saves, the way back
 $GODOT --headless --path . -s res://tests/frontline_run.gd -- --bot --front-speed=12 --port=25311     # Classic Duels through the real scenes
+$GODOT --headless --path . -s res://tests/frontline_lesson.gd -- --front-speed=8 --port=25313     # the tutorial, won and lost, and what it refuses
 $GODOT --headless --path . -s res://tests/frontline_net.gd -- --bot --front-seats=4 --front-speed=10 --front-warmup=8 --port=25312   # a table for four over the network
 tools/frontline_balance.py               # faction against faction; --conquest: Classic Duels
 tools/frontline_balance.py --war --grade 1 --heroes 1,4   # Hard bots play whole campaigns: how many they win
@@ -2676,7 +2681,8 @@ tools/godot_quiet.sh --path . --resolution 1280x720 -s res://tests/frontline_loo
 
 Frontline switches: `--frontline` (open Frontline), `--front-seats=2|4|6|8`, `--front-skill=0..2`,
 `--front-deck=0..3` (Suns, Tides, Leaves, Stars), `--front-pace=0..2`, `--front-warmup=<s>`,
-`--front-speed=<x>` (every timer), `--front-seed=<n>` (also a new campaign's map), `--front-quick`.
+`--front-speed=<x>` (every timer), `--front-seed=<n>` (also a new campaign's map), `--front-quick`,
+`--front-lesson` (the hosted table is the tutorial).
 For the campaign: `--front-war` (the hosted table is a campaign, so `--frontline --host --front-war`
 goes straight to the warcamp), `--front-allies=0..3` (bot heroes), `--front-grade=0..2` (Story,
 Normal, Heroic), `--front-act=0..2` (a new campaign starts in this act). Pages of the menu:

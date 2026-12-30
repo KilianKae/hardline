@@ -32,6 +32,7 @@ var fx := FrontFx.new()
 var spells: FrontSpells
 var hud: FrontHud
 var band: FrontWarHud           # only at a campaign's table
+var coach: FrontCoach          # only in the tutorial
 var units := {}               # uid -> FrontUnit on screen
 var line_y := 300.0
 var _t := 0.0
@@ -118,6 +119,11 @@ func _ready() -> void:
 	_arrow.draw.connect(_draw_arrow)
 	add_child(_arrow)
 	add_child(_cards)
+	if game.lesson != null:
+		coach = FrontCoach.new()
+		coach.view = self
+		coach.game = game
+		add_child(coach)
 	add_child(hud.over)
 	if band != null:
 		add_child(band.over)
@@ -287,6 +293,8 @@ func _gui_input(event: InputEvent) -> void:
 		elif event.button_index == MOUSE_BUTTON_LEFT:
 			_press_hand = -1
 			_dragging = false
+			if coach != null and coach.click(event.position):
+				return
 			if game.phase == FrontServer.Phase.PLAY:
 				_press_hand = _hand_at(event.position)
 				_press_at = event.position
@@ -820,6 +828,7 @@ func _step_hand(delta: float) -> void:
 			if c.wait <= 0.0 and show:
 				FrontSound.play("card", 0.0, 0.05)
 			continue
+		var open: bool = act and game.lesson_allows(c.id)
 		var picked: bool = i == (int(game.cursor) if game.aiming else _hover_hand)
 		var keyed: bool = _hover_hand < 0 and i == int(game.cursor) and act
 		var to := rest
@@ -857,8 +866,8 @@ func _step_hand(delta: float) -> void:
 			tilt += Vector2(-d.y, d.x) * 0.42
 		q.rot = tilt
 		q.lift = 26.0 if picked else 7.0
-		q.put("shade", lerpf(1.0, 0.62, float(not act)))
-		q.put("glow", Color(1.6, 1.15, 0.4, 0.85) if picked and act else (Color(1.5, 1.1, 0.45, 0.42 + 0.12 * sin(_t * 3.0 + i * 0.5)) if act else Color(0, 0, 0, 0)))
+		q.put("shade", lerpf(1.0, 0.62, float(not open)))
+		q.put("glow", Color(1.6, 1.15, 0.4, 0.85) if picked and open else (Color(1.5, 1.1, 0.45, 0.42 + 0.12 * sin(_t * 3.0 + i * 0.5)) if open else Color(0, 0, 0, 0)))
 
 ## A card taken on the choice screen comes to the hand from there.
 func deal_from(id: int, at: Rect2) -> void:

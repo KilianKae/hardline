@@ -49,6 +49,10 @@ func tell(text: String, icon := "", col := FrontArt.PAPER) -> void:
 func announce(title: String, sub: String, col := FrontArt.GOLD_BRIGHT, dur := 2.1) -> void:
 	_ann = {"title": title, "sub": sub, "col": col, "t": 0.0, "dur": dur}
 
+## A headline is over the table.
+func announcing() -> bool:
+	return not _ann.is_empty()
+
 func my_turn() -> void:
 	_turn_t = 0.0
 	_say = {}
@@ -514,6 +518,8 @@ func _coach() -> Array:
 		return ["%s: choose a target. Right-click to cancel." % str(FrontCards.get_card(int(game.hand[game.cursor])).name), LOSE]
 	if game.hand.is_empty():
 		return ["Your hand is empty. Pass to end your round.", FrontArt.GOLD_BRIGHT]
+	if not game.lesson_page().is_empty() and view._hover_hand < 0:
+		return ["", FrontArt.PAPER]  # FrontCoach says it
 	if bool(my_sd.get("again", false)) and view._hover_hand < 0:
 		return ["The drums roll on: play another card", FrontArt.GOLD_BRIGHT]
 	if int(my_sd.get("plays_left", -1)) == 1 and view._hover_hand < 0:
@@ -529,6 +535,9 @@ func _coach() -> Array:
 		if bool(game.forecast(hi).get("cancelled", false)):
 			return ["%s would be cancelled by a Rune Ward there." % str(d.name), LOSE]
 		return [str(d.desc), FrontArt.PAPER]
+	var ahead := int(my_sd.power) - int(rv_sd.power)
+	if game.lesson != null and ahead >= FrontBot.PASS_LEAD:
+		return ["You are far ahead. You could pass now, and let %s use up cards to catch you." % FrontLesson.RIVAL, WIN]
 	return ["Your turn: play one card, or pass", FrontArt.GOLD_BRIGHT]
 
 func _button(r: Rect2, title: String, sub: String, base: Color, on: bool, glow := 0.0, ci: CanvasItem = self) -> void:
@@ -627,7 +636,7 @@ func _draw_detail(s: Vector2) -> void:
 
 ## Three lines for someone who has never played, gone after the first card.
 func _draw_guide(_s: Vector2) -> void:
-	if game.phase != FrontServer.Phase.PLAY or game.has_played_once or int(game.state.get("round", 0)) != 1 or not _ann.is_empty() or view.focus_idx() >= 0:
+	if game.lesson != null or game.phase != FrontServer.Phase.PLAY or game.has_played_once or int(game.state.get("round", 0)) != 1 or not _ann.is_empty() or view.focus_idx() >= 0:
 		return
 	if game.coop and (int(game.state.war.turn) > 1 or not view._row_units(true, 1).is_empty() or view._reserve == [true, 1]):
 		return
@@ -774,5 +783,8 @@ func _draw_result(s: Vector2) -> void:
 		else:
 			label = "Try again"
 			sub = "One life left. Space"
+	if done and game.lesson != null:
+		label = "Finish" if good else "Try again"
+		sub = "Space"
 	view._confirm_rect = Rect2(c.x - 120, box.end.y + 16, 240, 62)
 	_button(view._confirm_rect, label, sub, Color("#a8761d"), true, 0.22 + 0.08 * sin(_t * 3.0), over)
