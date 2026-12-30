@@ -67,7 +67,7 @@ func drag(a: Vector2, b: Vector2, button := MOUSE_BUTTON_LEFT, label := "drag") 
 	get_tree().root.push_input(e, true)
 	await frames(2)
 
-func key(code: Key, ctrl := false, alt := false) -> void:
+func key(code: Key, ctrl := false, alt := false, shift := false) -> void:
 	for down in [true, false]:
 		var e := InputEventKey.new()
 		e.keycode = code
@@ -75,6 +75,7 @@ func key(code: Key, ctrl := false, alt := false) -> void:
 		e.pressed = down
 		e.ctrl_pressed = ctrl
 		e.alt_pressed = alt
+		e.shift_pressed = shift
 		get_tree().root.push_input(e, true)
 	await frames(2)
 
@@ -258,12 +259,39 @@ func _run() -> void:
 	ok((game._focus as Vector2).distance_to(FeudMap.SIZE * 0.5) < 8.0, "a click on the small map looks there")
 	await key(KEY_TAB)
 	ok(game.selection().size() == 1 and float((sim.units[game.selection()[0]] as FeudSim.Unit).data().labour) > 0.0, "Tab finds an idle builder")
+	# Idle builders: named on top, all chosen at once, and only after a moment without work.
+	var hands: Array = sim.side_units(0).filter(func(c: FeudSim.Unit) -> bool: return c.labour > 0.0)
+	var ids: Array = hands.map(func(c: FeudSim.Unit) -> int: return c.id)
+	sim.order_stop(ids)
+	await play(3.0)
+	var free: Array = game.idle_builders().map(func(c: FeudSim.Unit) -> int: return c.id)
+	ok(free.size() == hands.size() and free.size() == 2, "the Lord and the mason are idle (%d of %d)" % [free.size(), hands.size()])
+	ok(str(game.hud._idle.text).begins_with("LORD + 1 MASON IDLE"), "the bar names them: %s" % game.hud._idle.text)
+	await key(KEY_TAB, false, false, true)
+	var chosen: Array = game.selection()
+	ok(chosen.size() == free.size() and free.all(func(id: int) -> bool: return chosen.has(id)), "Shift + Tab takes all idle builders")
+	await look(sim.lord(0).pos, 50.0)
+	await shot("idle_near")
+	await look(sim.lord(0).pos, 110.0)
+	await shot("idle_far")
+	sim.order_move(free, sim.lord(0).pos + Vector2(3, 3))
+	await frames(2)
+	ok(game.idle_builders().is_empty() and game.hud._idle.text == "ALL BUSY", "with an order nobody is idle")
+	sim.order_stop(free)
+	game._find_idle()
+	ok(game.idle_builders().is_empty(), "nor in the first moment after it")
+	await play(3.0)
+	ok(game.idle_builders().size() == free.size(), "but soon again")
+	await click(game.hud._idle.get_global_rect().get_center())
+	ok(game.selection().size() == 1, "a click on the button takes one of them")
 	# The end.
 	sim.lord(1).hp = 0.5
 	sim.lord(1).pos = yard.pos + Vector2(0, 14)
 	sim.order_attack(army, sim.lord(1).id, false)
 	await play(40.0)
 	ok(sim.winner == 0, "their Lord falls: won")
+	await frames(2)
+	ok(game.idle_builders().is_empty(), "nobody is called idle after the war")
 	await get_tree().create_timer(2.4).timeout
 	ok(game.hud._results != null, "the result is shown")
 	await shot("result")

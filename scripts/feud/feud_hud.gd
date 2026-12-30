@@ -31,6 +31,7 @@ var _food_bar: ProgressBar
 var _clock: Label
 var _warn: Label
 var _idle: Button
+var _idle_lit := false
 var _card: PanelContainer
 var _title: Label
 var _info: Label
@@ -102,9 +103,11 @@ func _build_top() -> void:
 	_clock.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_clock.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	row.add_child(_clock)
-	_idle = _small("", func() -> void: game.select_idle())
-	_idle.tooltip_text = "Builders with nothing to do (Tab)"
-	_idle.custom_minimum_size.x = 128
+	_idle = _small("", func() -> void: game.select_idle(Input.is_key_pressed(KEY_SHIFT)))
+	_idle.tooltip_text = "Builders with nothing to do.  Click or Tab: the next one.  Shift + click or Shift + Tab: all of them"
+	_idle.custom_minimum_size.x = 232   # room for the longest text, so the bar never jumps
+	_idle.clip_text = true
+	_light_idle(false)
 	row.add_child(_idle)
 	var menu := _small("MENU", toggle_pause)
 	row.add_child(menu)
@@ -260,14 +263,37 @@ func refresh(delta: float) -> void:
 	elif s.iron >= D.IRON_CAP - 1.0 and s.food >= D.FOOD_CAP - 1.0:
 		warn = "Your stores are full: train more, or build another Muster Yard"
 	_warn.text = warn if game.sim.winner < 0 else ""
-	var idle: int = game.idle_builders().size()
-	_idle.text = "%d IDLE  (TAB)" % idle if idle > 0 else "ALL BUSY"
-	_idle.add_theme_color_override("font_color", FOOD if idle > 0 else UiTheme.DIM)
+	var idle: Array = game.idle_builders()
+	_idle.text = idle_text(idle)
+	if _idle_lit != not idle.is_empty():
+		_light_idle(not idle.is_empty())
 	_refresh_card()
 	_refresh_guide(delta)
 	marks.queue_redraw()
 	minimap.queue_redraw()
 	_hint.text = game.cursor_hint()
+
+## "LORD + 2 MASONS IDLE  (TAB)"
+static func idle_text(idle: Array) -> String:
+	if idle.is_empty():
+		return "ALL BUSY"
+	var lords := idle.filter(func(c: FeudSim.Unit) -> bool: return c.type == D.Unit.LORD).size()
+	var masons := idle.size() - lords
+	var who := []
+	if lords > 0:
+		who.append("LORD")
+	if masons > 0:
+		who.append("%d MASON%s" % [masons, "" if masons == 1 else "S"])
+	return " + ".join(who) + " IDLE  (TAB)"
+
+func _light_idle(on: bool) -> void:
+	_idle_lit = on
+	var fills := [FOOD, FOOD.lightened(0.25), FOOD.darkened(0.15)] if on else [Color("#2a2118"), Color("#3b2e20"), Color("#4a3a27")]
+	var states := ["normal", "hover", "pressed"]
+	for i in 3:
+		_idle.add_theme_stylebox_override(states[i], UiTheme.box(fills[i], Color("#fff0c4") if on else EDGE, 6, 1, 5))
+	for c: String in ["font_color", "font_hover_color", "font_pressed_color"]:
+		_idle.add_theme_color_override(c, Color("#231705") if on else UiTheme.DIM)
 
 func _refresh_card() -> void:
 	var ids: Array = game.selection()
@@ -655,6 +681,7 @@ func _draw_marks() -> void:
 		if c.hp < c.hp_max * 0.985 or on and chosen.size() <= 12:
 			var share := c.hp / c.hp_max
 			_bar(at, 90.0 if great else (44.0 if chief else lerpf(24.0, 16.0, big)), share, (GOOD if share > 0.4 else FOOD) if c.side == game.me else BAD, 6.0 if great or chief else 3.0)
+	_draw_idle(big, screen)
 	# What lies on the field, when there is someone to carry it.
 	var font := UiTheme.bold_font()
 	for p: Dictionary in sim.spoils:
@@ -716,6 +743,44 @@ func _draw_marks() -> void:
 	if drag.size.length() > 6.0:
 		marks.draw_rect(drag, Color(0.6, 1.0, 0.55, 0.12))
 		marks.draw_rect(drag, Color(0.7, 1.0, 0.65, 0.9), false, 1.5)
+
+## A hammer asleep in an amber bubble over every builder with nothing to do; one bubble with a
+## number for those who stand close together.
+func _draw_idle(big: float, screen: Rect2) -> void:
+	var signs := []   # [the bubble's tip, how many]
+	for c: FeudSim.Unit in game.idle_builders():
+		var chief := c.type == D.Unit.LORD
+		var tip: Vector2 = game.to_screen(game.view.unit_pos(c.id, game.blend), 5.4 if chief else 3.2)
+		if not screen.has_point(tip):
+			continue
+		# Clear of the health bar, the round sign and the chevrons.
+		tip.y -= (19.0 + big * 2.0 if chief else (12.0 if big > 0.42 else 5.0)) + (c.rank * 4.0 + 6.0 if c.rank > 0 else 0.0)
+		var found := false
+		for s: Array in signs:
+			if (s[0] as Vector2).distance_to(tip) < 30.0:
+				s[1] += 1
+				s[0].y = minf(s[0].y, tip.y)
+				found = true
+				break
+		if not found:
+			signs.append([tip, 1])
+	var beat := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.004)
+	var dark := Color("#231705")
+	var font := UiTheme.bold_font()
+	for s: Array in signs:
+		var r := 13.0 + beat * 1.5
+		var tip: Vector2 = s[0]
+		var at := tip - Vector2(0, r + 5.0)
+		marks.draw_circle(at, r + 3.0 + beat * 4.0, Color(FOOD, 0.3 * (1.0 - beat)), true, -1.0, true)
+		marks.draw_colored_polygon(PackedVector2Array([at + Vector2(-7, r * 0.7), at + Vector2(7, r * 0.7), tip + Vector2(0, 2)]), dark)
+		marks.draw_circle(at, r + 1.8, dark, true, -1.0, true)
+		marks.draw_colored_polygon(PackedVector2Array([at + Vector2(-5, r * 0.7), at + Vector2(5, r * 0.7), tip]), FOOD)
+		marks.draw_circle(at, r, FOOD, true, -1.0, true)
+		icon(marks, D.Unit.MASONS, at + Vector2(-2.5, 1.5), 7.0, dark)
+		marks.draw_string(font, at + Vector2(4.0, -2.0), "z", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, dark)
+		if s[1] > 1:
+			marks.draw_string_outline(font, at + Vector2(r + 4.0, 5.0), "x%d" % s[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 15, 5, dark)
+			marks.draw_string(font, at + Vector2(r + 4.0, 5.0), "x%d" % s[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 15, FOOD)
 
 ## A circle on the ground.
 func _circle(at: Vector2, r: float, col: Color, wide: float) -> void:
@@ -810,6 +875,10 @@ func _draw_map() -> void:
 			continue
 		minimap.draw_circle(at, 3.6 if big else 2.0, Color.BLACK)
 		minimap.draw_circle(at, 2.8 if big else 1.4, Color("#ffd84a") if big and c.side == game.me else (FeudView.SIDE_COLORS[c.side] as Color).lightened(0.25))
+	var beat := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.004)
+	for c: FeudSim.Unit in game.idle_builders():
+		minimap.draw_arc(c.pos * k, 5.0 + beat * 2.0, 0, TAU, 16, Color.BLACK, 3.5, true)
+		minimap.draw_arc(c.pos * k, 5.0 + beat * 2.0, 0, TAU, 16, FOOD, 2.0, true)
 	for a: Array in game.pings:
 		var r := 4.0 + fmod(float(a[1]) * 14.0, 14.0)
 		minimap.draw_arc((a[0] as Vector2) * k, r, 0, TAU, 20, BAD, 2.0)

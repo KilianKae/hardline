@@ -7,6 +7,7 @@ const D = preload("res://scripts/feud/feud_data.gd")
 const MENU := "res://scenes/feud_menu.tscn"
 const NEAR := 20.0
 const FAR := 120.0
+const IDLE_GRACE := 1.0        # game seconds without work before a builder counts as idle
 
 var sim: FeudSim
 var view: FeudView
@@ -31,6 +32,8 @@ var _panning := false
 var _line := PackedVector2Array()  # the battle line being drawn, on the ground
 var _line_from := Vector2.INF      # where the button went down, on the screen
 var _groups := {}
+var _idle: Array = []              # your builders with nothing to do, looked up once a frame
+var _idle_since := {}              # unit id -> game time its work ran out
 var _last_alert := Vector2.INF
 var _quiet := {}            # alert kind -> time it may sound again
 var _heard := {}            # sound -> msec it was last played
@@ -107,6 +110,7 @@ func _process(delta: float) -> void:
 		pings[i][1] += delta
 		if pings[i][1] > 5.0:
 			pings.remove_at(i)
+	_find_idle()
 	_move_camera(delta)
 	_show_ghost()
 	view.frame(delta, blend)
@@ -326,13 +330,31 @@ func select(ids: Array, add := false) -> void:
 	if not ids.is_empty():
 		Audio.flat("ui_toggle", -14.0)
 
+## The Lord and the masons who have had nothing to do for a moment.
 func idle_builders() -> Array:
-	return sim.side_units(me).filter(func(c: FeudSim.Unit) -> bool:
-		return float(c.data().labour) > 0.0 and c.orders.is_empty() and not c.working and not c.moving and c.inside == 0)
+	return _idle
 
-func select_idle() -> void:
+func _find_idle() -> void:
+	_idle = []
+	var since := {}
+	if sim.winner < 0:
+		for c: FeudSim.Unit in sim.side_units(me):
+			if c.labour > 0.0 and c.orders.is_empty() and not c.working and not c.moving and c.inside == 0 and c.foe == 0:
+				since[c.id] = _idle_since.get(c.id, sim.time)
+				if sim.time - float(since[c.id]) >= IDLE_GRACE:
+					_idle.append(c)
+	_idle_since = since
+
+## The next idle builder, or all of them.
+func select_idle(all := false) -> void:
 	var list := idle_builders()
 	if list.is_empty():
+		return
+	if all:
+		select(list.map(func(c: FeudSim.Unit) -> int: return c.id))
+		var screen := get_viewport().get_visible_rect()
+		if not list.any(func(c: FeudSim.Unit) -> bool: return screen.has_point(to_screen(c.pos))):
+			look_at_spot((list[0] as FeudSim.Unit).pos)
 		return
 	var i := 0
 	for k in list.size():
@@ -746,7 +768,7 @@ func _key(e: InputEventKey) -> void:
 		KEY_V: start_blow()
 		KEY_X: stop()
 		KEY_C: select(sim.side_units(me).filter(func(c: FeudSim.Unit) -> bool: return D.is_soldier(c.type)).map(func(c: FeudSim.Unit) -> int: return c.id))
-		KEY_TAB: select_idle()
+		KEY_TAB, KEY_BACKTAB: select_idle(e.shift_pressed)
 		KEY_SPACE:
 			var lord := sim.lord(me)
 			look_at_spot(_last_alert if _last_alert != Vector2.INF else (lord.pos if lord != null else _focus))
