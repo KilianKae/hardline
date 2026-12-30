@@ -1,0 +1,128 @@
+# Releases the game by itself: once main has had no new push for 15 minutes,
+# test it, build it and publish the next patch version. The game's updater
+# (scripts/app/updater.gd) then brings it to the players.
+#
+# - "[skip release]" in the last commit message of a push: that push starts no
+#   release (its changes go out with the next one).
+# - A new minor or major version: Actions > Release > Run workflow, or
+#   tools/release.sh 1.5.0 --notes "..." on a Mac.
+# - GODOT_VERSION must be the version the game was last released with. A new
+#   one makes every player download the full game again.
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version, such as 1.5.0 (auto = next patch version)
+        default: auto
+      notes:
+        description: Release notes (empty = the commit messages)
+        default: ""
+      draft:
+        description: Only a draft (players do not get it)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# Naming bash turns on pipefail.
+defaults:
+  run:
+    shell: bash
+
+env:
+  GODOT_VERSION: 4.8-rc1
+  GODOT_TEMPLATES: 4.8.rc1
+
+jobs:
+  settle:
+    name: Wait for 15 quiet minutes
+    if: github.event_name == 'push' && !contains(github.event.head_commit.message, '[skip release]')
+    runs-on: ubuntu-latest
+    # A newer push cancels this wait and starts its own.
+    concurrency:
+      group: release-settle
+      cancel-in-progress: true
+    steps:
+      - run: sleep 900
+
+  release:
+    name: Test, build, publish
+    needs: settle
+    if: ${{ !cancelled() && (needs.settle.result == 'success' || github.event_name == 'workflow_dispatch') }}
+    runs-on: macos-latest
+    timeout-minutes: 60
+    # One at a time, and never stopped halfway.
+    concurrency:
+      group: release-publish
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Decide the version
+        id: plan
+        env:
+          VERSION: ${{ inputs.version || 'auto' }}
+        run: |
+          tools/release.sh "$VERSION" --ci --plan | tee plan.txt
+          if grep -q "^nothing new" plan.txt; then echo "go=no" >> "$GITHUB_OUTPUT"; else echo "go=yes" >> "$GITHUB_OUTPUT"; fi
+          cat plan.txt >> "$GITHUB_STEP_SUMMARY"
+          rm plan.txt
+
+      - name: Godot and its export templates (cached)
+        if: steps.plan.outputs.go == 'yes'
+        id: godot
+        uses: actions/cache@v6
+        with:
+          path: ~/godot
+          key: godot-${{ env.GODOT_VERSION }}-macos-arm64-v1
+
+      - name: Download Godot
+        if: steps.plan.outputs.go == 'yes' && steps.godot.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/godot/templates "$RUNNER_TEMP/dl"
+          cd "$RUNNER_TEMP/dl"
+          gh release download "$GODOT_VERSION" -R godotengine/godot-builds \
+            -p "Godot_v${GODOT_VERSION}_macos.arm64.zip" -p "Godot_v${GODOT_VERSION}_export_templates.tpz" -p SHA512-SUMS.txt
+          grep -E " \*?Godot_v${GODOT_VERSION}_(macos\.arm64\.zip|export_templates\.tpz)$" SHA512-SUMS.txt > sums.txt
+          test "$(wc -l < sums.txt)" -eq 2
+          shasum -a 512 -c sums.txt
+          ditto -xk "Godot_v${GODOT_VERSION}_macos.arm64.zip" ~/godot
+          unzip -qj "Godot_v${GODOT_VERSION}_export_templates.tpz" templates/version.txt templates/macos.zip \
+            templates/windows_release_x86_64.exe templates/linux_release.x86_64 -d ~/godot/templates
+          rm -rf "$RUNNER_TEMP/dl"
+
+      - name: Set up Godot and import the project
+        if: steps.plan.outputs.go == 'yes'
+        run: |
+          T="$HOME/Library/Application Support/Godot/export_templates"
+          mkdir -p "$T"
+          ln -s ~/godot/templates "$T/$GODOT_TEMPLATES"
+          test "$(cat ~/godot/templates/version.txt)" = "$GODOT_TEMPLATES"
+          GODOT=$(ls -d ~/godot/*.app/Contents/MacOS/* | head -1)
+          "$GODOT" --version
+          echo "GODOT=$GODOT" >> "$GITHUB_ENV"
+          "$GODOT" --headless --path . --import > "$RUNNER_TEMP/import.log" 2>&1 || { tail -40 "$RUNNER_TEMP/import.log"; exit 1; }
+          git status --short
+
+      - name: Quick tests
+        if: steps.plan.outputs.go == 'yes'
+        run: tools/quick_tests.sh
+
+      - name: Build and publish
+        if: steps.plan.outputs.go == 'yes'
+        env:
+          VERSION: ${{ inputs.version || 'auto' }}
+          NOTES: ${{ inputs.notes }}
+          DRAFT: ${{ inputs.draft && '--draft' || '' }}
+        run: tools/release.sh "$VERSION" --ci --notes "$NOTES" $DRAFT
