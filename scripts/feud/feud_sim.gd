@@ -599,15 +599,16 @@ func order_stop(ids: Array) -> void:
 			c.post = c.pos
 
 ## `loop`: once out it goes to the end of the list again, for ever. Crafts never do.
+## A house still being built takes orders too: it starts on them the moment it stands.
 func train(building: int, type: int, loop := false) -> bool:
 	var b: Building = buildings.get(building)
 	if b != null and type >= D.SMITH:
-		if b.type != D.Build.SMITHY or not b.done() or craft_no(b.side, type - D.SMITH) != "":
+		if b.type != D.Build.SMITHY or craft_no(b.side, type - D.SMITH) != "":
 			return false
 		b.queue.append(type)
 		b.loops.append(false)
 		return true
-	if b == null or not D.TRAINS.has(b.type) or not b.done() or b.queue.size() >= 20 or not type in D.TRAINS[b.type]:
+	if b == null or not D.TRAINS.has(b.type) or b.queue.size() >= 20 or not type in D.TRAINS[b.type]:
 		return false
 	b.queue.append(type)
 	b.loops.append(loop or b.again)
@@ -2178,7 +2179,7 @@ func _economy(s: Realm, jobs: Array) -> void:
 		else:
 			continue
 		var part := labour * DT / float(cost.work)
-		plans.append([b, part, float(cost.iron) * part, float(cost.food) * part])
+		plans.append([b, part, float(cost.iron) * part, float(cost.food) * part, not b.done()])
 		iron_want += float(cost.iron) * part
 		food_want += float(cost.food) * part
 	s.iron_want = iron_want / DT
@@ -2194,7 +2195,9 @@ func _economy(s: Realm, jobs: Array) -> void:
 		s.food = maxf(0.0, s.food - p[3] * k)
 		s.iron_out += p[2] * k / DT
 		s.food_out += p[3] * k / DT
-		if not b.done():
+		if p[4]:   # work on the walls; with several builders one may finish them before the others' turn
+			if b.done():
+				continue
 			var before := b.progress
 			b.progress = minf(1.0, b.progress + p[1] * k)
 			b.hp = minf(b.hp_max, b.hp + b.hp_max * 0.95 * (b.progress - before))
