@@ -1,19 +1,32 @@
 class_name FeudHud
 extends CanvasLayer
-## Feudline's screen: stores and income on top, the map bottom left, what is selected and what it
-## can do bottom centre, first steps and alerts, the pause menu and the result. Marks over
-## soldiers (health, from far off their kind) are drawn by `marks`. The game (feudline.gd) does the work.
+## Feudline's screen: stores top left, clock, idle builders and menu on top, the map bottom left,
+## beside it who is selected and a grid of what they can do, first steps and alerts, the pause menu
+## and the result. Whatever has a "tip" is explained in one panel (_refresh_tip) as soon as the mouse is on it.
+## Marks over soldiers (health, from far off their kind) are drawn by `marks`. The game
+## (feudline.gd) does the work; the signs are in feud_icons.gd.
 
 const D = preload("res://scripts/feud/feud_data.gd")
+const Icons = preload("res://scripts/feud/feud_icons.gd")
 const IRON := Color("#a9c3dc")
 const FOOD := Color("#f0c25a")
 const GOOD := Color("#8fe07a")
 const BAD := Color("#ff6a57")
 const GOLD := Color("#e8c37a")
 const LOOP := Color("#7fd0f5")   # what repeats
-const PANEL := Color(0.075, 0.06, 0.045, 0.9)
-const EDGE := Color("#6b5434")
+const TEXT := Color("#f3ecdf")
+const MUTED := Color("#b9ae9b")
+const DIM := Color("#877c6b")
+const PANEL := Color(0.066, 0.056, 0.047, 0.93)
+const SLOT := Color(0.145, 0.121, 0.096, 1.0)
+const EDGE := Color(0.72, 0.58, 0.36, 0.42)
 const MAP_SIZE := Vector2(256, 165)
+const TILE := Vector2(88, 60)
+const MARGIN := 12.0
+const GAP := 8.0
+const CARD_HIGH := 143.0
+const CARD_WIDE := 380.0
+const CHIPS := 16                # as many fit on the card
 const KEYS := ["Q", "E", "R", "T", "G", "B", "H", "N", "J", "K"]
 
 var game: Node
@@ -23,39 +36,56 @@ var _fog_sheet := TextureRect.new()   # darkens the small map where nobody of yo
 var _fog_mat: ShaderMaterial
 var paused := false
 var _root := Control.new()
-var _iron: Label
-var _food: Label
-var _iron_flow: Label
-var _food_flow: Label
-var _iron_bar: ProgressBar
-var _food_bar: ProgressBar
+var _iron := {}           # what _store made
+var _food := {}
+var _army: Label
 var _clock: Label
 var _warn: Label
 var _idle: Button
 var _idle_lit := false
-var _card: PanelContainer
+var _groups: HBoxContainer
+var _groups_key := ""
+var _card: HBoxContainer
+var _face: Control
+var _face_of := []        # [is it a building, its type, its side, its rank]
 var _title: Label
+var _share: Label
+var _health: Control
+var _health_now := [1.0, GOOD]
 var _info: Label
+var _body: RichTextLabel
+var _orders: PanelContainer
 var _buttons: GridContainer
-var _queue: HBoxContainer
+var _queue: HFlowContainer
+var _working := 0.0       # how far the first on the list is
 var _guide: PanelContainer
+var _guide_count: Label
 var _guide_title: Label
 var _guide_text: Label
+var _guide_bar: Control
 var _alerts: VBoxContainer
 var _hint: Label
+var _tip: PanelContainer
+var _tip_box: VBoxContainer
+var _tip_key := ""
+var _tip_age := 0.0
 var _pause: PanelContainer
 var _pause_first: Button
 var _gp: GamePause
 var _results: PanelContainer
 var _card_key := ""
-var _skills := {}         # unit type -> its button's second line
+var _skills := {}         # unit type -> its button and how ready it is
 var _map_tex: ImageTexture
 var _step := -1
 var _step_done := 0.0
 
+static var _look: Theme
+static var _caps: FontVariation
+static var _band: StyleBoxTexture
+
 func _ready() -> void:
 	layer = 5
-	_root.theme = UiTheme.get_theme()
+	_root.theme = look()
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_root)
 	_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -67,121 +97,261 @@ func _ready() -> void:
 	_build_map()
 	_build_card()
 	_build_guide()
+	_build_tip()
 	_build_pause()
 
-static func plate(pad := 10) -> StyleBoxFlat:
-	return UiTheme.box(PANEL, EDGE, 8, 1, pad)
+# --- The look ----------------------------------------------------------------------------
 
-func _panel(pad := 10) -> PanelContainer:
+static func box(bg: Color, edge := Color.TRANSPARENT, border := 0, pad := 8.0, radius := 3) -> StyleBoxFlat:
+	var s := UiTheme.box(bg, edge, radius, border, 0)
+	s.set_content_margin_all(pad)
+	return s
+
+static func plate(pad := 8.0) -> StyleBoxFlat:
+	var s := box(PANEL, EDGE, 1, pad, 4)
+	s.shadow_color = Color(0, 0, 0, 0.35)
+	s.shadow_size = 6
+	return s
+
+## The shared theme in Feudline's colours: dark wood and bronze.
+static func look() -> Theme:
+	if _look != null:
+		return _look
+	_look = UiTheme.get_theme().duplicate() as Theme
+	_look.set_color("font_color", "Label", TEXT)
+	_look.set_color("font_color", "Button", TEXT)
+	for s: Array in [["normal", SLOT, EDGE], ["hover", Color("#3a2e20"), GOLD], ["pressed", Color("#4d3c26"), GOLD], ["hover_pressed", Color("#4d3c26"), GOLD],
+			["focus", Color.TRANSPARENT, GOLD], ["disabled", Color("#1a1612"), Color(EDGE, 0.2)]]:
+		_look.set_stylebox(s[0], "Button", box(s[1], s[2], 1, 9.0))
+	for s: String in ["grabber_area", "grabber_area_highlight"]:
+		var fill := _look.get_stylebox(s, "HSlider").duplicate() as StyleBoxFlat
+		fill.bg_color = GOLD.darkened(0.15)
+		_look.set_stylebox(s, "HSlider", fill)
+	_look.set_icon("grabber", "HSlider", UiTheme.dot_texture(8, TEXT, GOLD.darkened(0.15)))
+	_look.set_icon("grabber_highlight", "HSlider", UiTheme.dot_texture(9, Color.WHITE, GOLD))
+	return _look
+
+## Small spaced capitals: what a number or a panel is.
+static func caps(text: String, size := 11, color := DIM) -> Label:
+	if _caps == null:
+		_caps = FontVariation.new()
+		_caps.base_font = ThemeDB.fallback_font
+		_caps.variation_embolden = 0.6
+		_caps.spacing_glyph = 1
+	var l := UiTheme.label(text, size, color)
+	l.add_theme_font_override("font", _caps)
+	return l
+
+## A dark band that fades out to both sides, behind messages in the open.
+static func band() -> StyleBoxTexture:
+	if _band == null:
+		var g := Gradient.new()
+		g.offsets = PackedFloat32Array([0.0, 0.22, 0.78, 1.0])
+		g.colors = PackedColorArray([Color(PANEL, 0.0), Color(PANEL, 0.88), Color(PANEL, 0.88), Color(PANEL, 0.0)])
+		var t := GradientTexture2D.new()
+		t.gradient = g
+		t.width = 256
+		t.height = 4
+		_band = StyleBoxTexture.new()
+		_band.texture = t
+		_band.content_margin_left = 70
+		_band.content_margin_right = 70
+		_band.content_margin_top = 5
+		_band.content_margin_bottom = 5
+	return _band
+
+func _panel(pad := 8.0) -> PanelContainer:
 	var p := PanelContainer.new()
 	p.add_theme_stylebox_override("panel", plate(pad))
+	p.draw.connect(_corners.bind(p))
 	return p
 
-func _solid(p: PanelContainer) -> void:
-	p.add_theme_stylebox_override("panel", UiTheme.box(Color(PANEL, 0.98), EDGE, 12, 1, 26))
+## Bronze fittings on a panel's corners.
+func _corners(p: Control) -> void:
+	for x: float in [0.0, 1.0]:
+		for y: float in [0.0, 1.0]:
+			var at := Vector2(1.5 + x * (p.size.x - 3.0), 1.5 + y * (p.size.y - 3.0))
+			var dir := Vector2(1.0 - 2.0 * x, 1.0 - 2.0 * y)
+			p.draw_polyline(PackedVector2Array([at + Vector2(dir.x * 9.0, 0), at, at + Vector2(0, dir.y * 9.0)]), Color(GOLD, 0.85), 1.5)
 
-# --- Building the screen -----------------------------------------------------------------
+func _message(size: int, color: Color) -> Label:
+	var l := UiTheme.bold("", size, color)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.add_theme_stylebox_override("normal", band())
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return l
 
-func _build_top() -> void:
-	var bar := _panel(6)
-	_root.add_child(bar)
-	bar.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	bar.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	bar.offset_top = 8
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 26)
-	bar.add_child(row)
-	var a := _store(row, "IRON", IRON, "Mines dig it, and it lies on battlefields. Paid once.")
-	_iron = a[0]
-	_iron_flow = a[1]
-	_iron_bar = a[2]
-	var b := _store(row, "FOOD", FOOD, "Grows on fields. Paid for every soldier, and then armies eat: 1 a second for every 100 iron of soldiers.")
-	_food = b[0]
-	_food_flow = b[1]
-	_food_bar = b[2]
-	_clock = UiTheme.bold("0:00", 20, UiTheme.TEXT)
-	_clock.custom_minimum_size.x = 56
-	_clock.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_clock.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	row.add_child(_clock)
-	_idle = _small("", func() -> void: game.select_idle(Input.is_key_pressed(KEY_SHIFT)))
-	_idle.tooltip_text = "Builders with nothing to do.  Click or Tab: the next one.  Shift + click or Shift + Tab: all of them"
-	_idle.custom_minimum_size.x = 232   # room for the longest text, so the bar never jumps
-	_idle.clip_text = true
-	_light_idle(false)
-	row.add_child(_idle)
-	var menu := _small("MENU", toggle_pause)
-	row.add_child(menu)
-	_warn = UiTheme.bold("", 17, BAD, 6)
-	_warn.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_root.add_child(_warn)
-	_warn.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	_warn.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_warn.offset_top = 84
-	_alerts = VBoxContainer.new()
-	_alerts.alignment = BoxContainer.ALIGNMENT_BEGIN
-	_alerts.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_root.add_child(_alerts)
-	_alerts.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	_alerts.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_alerts.offset_top = 112
-	_hint = UiTheme.bold("", 16, UiTheme.TEXT, 6)
-	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_root.add_child(_hint)
-	_hint.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	_hint.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_hint.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_hint.offset_bottom = -186
+## A space of its own for something drawn.
+func _drawn(size: Vector2, paint: Callable) -> Control:
+	var c := Control.new()
+	c.custom_minimum_size = size
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	c.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	c.draw.connect(func() -> void: paint.call(c))
+	return c
 
-func _store(row: Control, title: String, color: Color, tip: String) -> Array:
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 0)
-	v.custom_minimum_size.x = 236
-	v.tooltip_text = tip
-	v.mouse_filter = Control.MOUSE_FILTER_PASS
-	row.add_child(v)
+func _row(gap: int) -> HBoxContainer:
 	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", gap)
 	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	v.add_child(h)
-	h.add_child(UiTheme.bold(title, 14, color))
-	var amount := UiTheme.bold("0", 20, UiTheme.TEXT)
-	amount.custom_minimum_size.x = 58
-	amount.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	h.add_child(amount)
-	var flow := UiTheme.label("", 14, UiTheme.MUTED)
-	flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	flow.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	h.add_child(flow)
-	var p := ProgressBar.new()
-	p.show_percentage = false
-	p.custom_minimum_size.y = 7
-	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	p.add_theme_stylebox_override("background", UiTheme.box(Color(0, 0, 0, 0.5), Color.TRANSPARENT, 3, 0, 0))
-	p.add_theme_stylebox_override("fill", UiTheme.box(color, Color.TRANSPARENT, 3, 0, 0))
-	v.add_child(p)
-	return [amount, flow, p]
+	return h
 
-func _small(text: String, cb: Callable) -> Button:
+func _column(gap: int) -> VBoxContainer:
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", gap)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return v
+
+func _button(text: String, cb: Callable, size := 13) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.focus_mode = Control.FOCUS_NONE
-	b.add_theme_font_size_override("font_size", 14)
-	b.add_theme_stylebox_override("normal", UiTheme.box(Color("#2a2118"), EDGE, 6, 1, 5))
-	b.add_theme_stylebox_override("hover", UiTheme.box(Color("#3b2e20"), GOLD, 6, 1, 5))
-	b.add_theme_stylebox_override("pressed", UiTheme.box(Color("#4a3a27"), GOLD, 6, 1, 5))
+	b.add_theme_font_size_override("font_size", size)
+	for s: String in ["normal", "hover", "pressed"]:
+		var x := look().get_stylebox(s, "Button").duplicate() as StyleBoxFlat
+		x.set_content_margin_all(5.0)
+		b.add_theme_stylebox_override(s, x)
 	b.pressed.connect(func() -> void:
 		Audio.flat("ui_click", -8.0)
 		cb.call())
 	return b
 
+# --- Building the screen -----------------------------------------------------------------
+
+func _build_top() -> void:
+	var left := _panel(0.0)
+	_root.add_child(left)
+	left.position = Vector2(MARGIN, 10)
+	var row := _row(0)
+	left.add_child(row)
+	_iron = _store(row, Icons.iron, IRON, _iron_tip)
+	_line(row)
+	_food = _store(row, Icons.food, FOOD, _food_tip)
+	_line(row)
+	var men := _cell(row, 78.0, {"title": "Soldiers", "text": "Every man who can fight. C chooses them all."})
+	men.add_child(_drawn(Vector2(18, 18), func(c: Control) -> void: Icons.shield(c, c.size * 0.5, 8.5, TEXT)))
+	_army = UiTheme.bold("0", 19)
+	men.add_child(_army)
+
+	var mid := _panel(0.0)
+	_root.add_child(mid)
+	mid.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	mid.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	mid.offset_top = 10
+	mid.custom_minimum_size = Vector2(92, 44)
+	_clock = UiTheme.bold("0:00", 19)
+	_clock.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_clock.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	mid.add_child(_clock)
+
+	var right := _panel(6.0)
+	_root.add_child(right)
+	right.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	right.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	right.offset_right = -MARGIN
+	right.offset_top = 10
+	var tools := _row(6)
+	right.add_child(tools)
+	_idle = _button("", func() -> void: game.select_idle(Input.is_key_pressed(KEY_SHIFT)))
+	_idle.set_meta("tip", {"title": "Idle builders", "text": "The Lord and masons with nothing to do.", "how": "Click or Tab: the next one\nShift + click or Shift + Tab: all of them"})
+	_idle.custom_minimum_size = Vector2(236, 32)   # room for the longest text, so the bar never jumps
+	_idle.clip_text = true
+	_light_idle(false)
+	tools.add_child(_idle)
+	var menu := _button("", toggle_pause)
+	menu.custom_minimum_size = Vector2(36, 32)
+	menu.set_meta("tip", {"title": "Menu", "text": "Pause, all keys, sound and leaving.  (Escape)"})
+	menu.draw.connect(func() -> void:
+		for i in 3:
+			menu.draw_rect(Rect2(menu.size * 0.5 + Vector2(-8, -6.5 + i * 5.5), Vector2(16, 2)), TEXT))
+	tools.add_child(menu)
+
+	var news := _column(4)
+	_root.add_child(news)
+	news.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	news.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	news.offset_top = 64
+	_warn = _message(15, BAD)
+	news.add_child(_warn)
+	_alerts = _column(4)
+	news.add_child(_alerts)
+	_hint = _message(15, TEXT)
+	_root.add_child(_hint)
+	_hint.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	_hint.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_hint.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_hint.offset_bottom = -MAP_SIZE.y - 30.0
+
+func _line(row: Control) -> void:
+	var c := ColorRect.new()
+	c.color = Color(EDGE, 0.25)
+	c.custom_minimum_size.x = 1
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(c)
+
+func _cell(row: Control, wide: float, tip: Variant) -> HBoxContainer:
+	var m := MarginContainer.new()
+	m.custom_minimum_size = Vector2(wide, 44)
+	for s: String in ["left", "right"]:
+		m.add_theme_constant_override("margin_" + s, 12)
+	m.set_meta("tip", tip)
+	row.add_child(m)
+	var h := _row(8)
+	m.add_child(h)
+	return h
+
+## A store: its sign, how much, what it gains or loses a second, and how full it is.
+func _store(row: Control, sign: Callable, color: Color, tip: Callable) -> Dictionary:
+	var h := _cell(row, 176.0, tip)
+	var state := {"full": 0.0}
+	h.add_child(_drawn(Vector2(20, 20), func(c: Control) -> void: sign.call(c, c.size * 0.5, 10.0, color)))
+	var amount := UiTheme.bold("0", 19)
+	amount.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h.add_child(amount)
+	var flow := UiTheme.bold("", 13)
+	h.add_child(flow)
+	var cell := h.get_parent() as Control
+	cell.draw.connect(func() -> void:
+		var r := Rect2(10, cell.size.y - 6.0, cell.size.x - 20.0, 2.5)
+		cell.draw_rect(r, Color(1, 1, 1, 0.1))
+		cell.draw_rect(Rect2(r.position, Vector2(r.size.x * state.full, r.size.y)), color))
+	state.merge({"amount": amount, "flow": flow, "cell": cell})
+	return state
+
+func _show_store(s: Dictionary, have: float, cap: float, net: float, short: bool) -> void:
+	s.amount.text = _thousands(int(have))
+	s.amount.add_theme_color_override("font_color", BAD if short else TEXT)
+	s.flow.text = "%+.1f" % net if absf(net) >= 0.05 else "0.0"
+	s.flow.add_theme_color_override("font_color", MUTED if absf(net) < 0.05 else (GOOD if net > 0.0 else BAD))
+	s.full = clampf(have / cap, 0.0, 1.0)
+	s.cell.queue_redraw()
+
+static func _thousands(n: int) -> String:
+	return str(n) if n < 1000 else "%d,%03d" % [n / 1000, n % 1000]
+
+func _iron_tip() -> Dictionary:
+	var s: FeudSim.Realm = game.sim.sides[game.me]
+	var rows := [["Mines and Keep", s.iron_in], ["Work", -s.iron_out]]
+	if s.spoils_in > 0.05:
+		rows.insert(1, ["Spoils", s.spoils_in])
+	return {"title": "Iron", "right": "%s / %s" % [_thousands(int(s.iron)), _thousands(int(D.IRON_CAP))], "rows": rows,
+		"text": "Dug by mines, and left on battlefields. Soldiers and buildings are paid while they are worked on."}
+
+func _food_tip() -> Dictionary:
+	var s: FeudSim.Realm = game.sim.sides[game.me]
+	return {"title": "Food", "right": "%s / %s" % [_thousands(int(s.food)), _thousands(int(D.FOOD_CAP))],
+		"rows": [["Fields and Keep", s.food_in], ["Work", -s.food_out], ["Eaten by the army", -s.upkeep]],
+		"text": "Grown on fields. Soldiers cost food, and then eat: 1 a second for every 100 iron of them."}
+
 func _build_map() -> void:
-	var p := _panel(4)
+	var p := _panel(4.0)
 	_root.add_child(p)
 	p.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	p.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	p.offset_left = 10
-	p.offset_bottom = -10
+	p.offset_left = MARGIN
+	p.offset_bottom = -MARGIN
 	minimap.custom_minimum_size = MAP_SIZE
+	minimap.clip_contents = true
 	minimap.draw.connect(_draw_map)
 	minimap.gui_input.connect(_map_input)
 	p.add_child(minimap)
@@ -190,89 +360,212 @@ func _build_map() -> void:
 	_fog_sheet.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_fog_sheet.visible = false
 	minimap.add_child(_fog_sheet)
+	_groups = _row(4)
+	_root.add_child(_groups)
+	_groups.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	_groups.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_groups.offset_left = MARGIN
+	_groups.offset_bottom = -MARGIN - MAP_SIZE.y - 14.0
 
 func _build_card() -> void:
-	_card = _panel(10)
+	_card = _row(int(GAP))
 	_root.add_child(_card)
 	_card.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)   # beside the small map
 	_card.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_card.offset_bottom = -10
-	_card.offset_left = MAP_SIZE.x + 28
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 6)
-	_card.add_child(v)
-	var head := HBoxContainer.new()
-	head.add_theme_constant_override("separation", 14)
+	_card.offset_bottom = -MARGIN
+	_card.offset_left = MARGIN + MAP_SIZE.x + 8.0 + GAP
+	var who := _panel(10.0)
+	who.custom_minimum_size = Vector2(CARD_WIDE, CARD_HIGH)
+	_card.add_child(who)
+	var v := _column(7)
+	who.add_child(v)
+	var head := _row(10)
 	v.add_child(head)
-	_title = UiTheme.bold("", 18, GOLD)
-	head.add_child(_title)
-	_info = UiTheme.label("", 14, UiTheme.MUTED)
-	_info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head.add_child(_info)
-	_queue = HBoxContainer.new()
-	_queue.add_theme_constant_override("separation", 4)
+	_face = _drawn(Vector2(46, 46), _draw_face)
+	head.add_child(_face)
+	var names := _column(3)
+	names.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(names)
+	var top := _row(8)
+	names.add_child(top)
+	_title = UiTheme.bold("", 16, GOLD)
+	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_title.clip_text = true
+	_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	top.add_child(_title)
+	_share = UiTheme.bold("", 12, MUTED)
+	top.add_child(_share)
+	_health = _drawn(Vector2(0, 5), func(c: Control) -> void:
+		c.draw_rect(Rect2(Vector2.ZERO, c.size), Color(0, 0, 0, 0.6))
+		c.draw_rect(Rect2(Vector2.ZERO, Vector2(c.size.x * _health_now[0], c.size.y)), _health_now[1]))
+	names.add_child(_health)
+	_info = UiTheme.label("", 12, MUTED)
+	_info.clip_text = true
+	_info.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	names.add_child(_info)
+	_queue = HFlowContainer.new()
+	_queue.add_theme_constant_override("h_separation", 5)
+	_queue.add_theme_constant_override("v_separation", 4)
+	_queue.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(_queue)
+	_body = RichTextLabel.new()
+	_body.bbcode_enabled = true
+	_body.scroll_active = false
+	_body.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_body.add_theme_font_size_override("normal_font_size", 12)
+	_body.add_theme_color_override("default_color", MUTED)
+	v.add_child(_body)
+	_orders = _panel(9.0)
+	_orders.size_flags_vertical = Control.SIZE_SHRINK_END
+	_card.add_child(_orders)
 	_buttons = GridContainer.new()
-	_buttons.columns = 6
-	_buttons.add_theme_constant_override("h_separation", 6)
-	_buttons.add_theme_constant_override("v_separation", 6)
-	v.add_child(_buttons)
+	_buttons.add_theme_constant_override("h_separation", 5)
+	_buttons.add_theme_constant_override("v_separation", 5)
+	_orders.add_child(_buttons)
 
 func _build_guide() -> void:
-	_guide = _panel(12)
+	_guide = _panel(12.0)
 	_root.add_child(_guide)
-	_guide.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
-	_guide.offset_left = 10
-	_guide.offset_top = 84
-	var v := VBoxContainer.new()
-	v.custom_minimum_size.x = 268
+	_guide.position = Vector2(MARGIN, 64)
+	var v := _column(5)
+	v.custom_minimum_size.x = 250
 	_guide.add_child(v)
-	var h := HBoxContainer.new()
+	var h := _row(6)
 	v.add_child(h)
-	_guide_title = UiTheme.bold("", 16, GOLD)
-	_guide_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	h.add_child(_guide_title)
-	h.add_child(_small("HIDE", func() -> void:
+	_guide_count = caps("")
+	_guide_count.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h.add_child(_guide_count)
+	var hide := _button("", func() -> void:
 		FeudConfig.guide = false
-		FeudConfig.save()))
-	_guide_text = UiTheme.label("", 15, UiTheme.TEXT)
+		FeudConfig.save())
+	hide.custom_minimum_size = Vector2(20, 20)
+	hide.set_meta("tip", {"title": "Hide first steps", "text": "The menu brings them back."})
+	hide.draw.connect(func() -> void:
+		for s: float in [-1.0, 1.0]:
+			hide.draw_line(hide.size * 0.5 + Vector2(-3.5, -3.5 * s), hide.size * 0.5 + Vector2(3.5, 3.5 * s), MUTED, 1.6, true))
+	h.add_child(hide)
+	_guide_title = UiTheme.bold("", 15, GOLD)
+	v.add_child(_guide_title)
+	_guide_text = UiTheme.label("", 13, TEXT)
 	_guide_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(_guide_text)
+	_guide_bar = _drawn(Vector2(0, 7), func(c: Control) -> void:
+		var n := _steps().size()
+		var w := (c.size.x - 4.0 * (n - 1)) / n
+		for i in n:
+			c.draw_rect(Rect2(i * (w + 4.0), 4.0, w, 3.0), GOLD if i < _step else (Color(GOLD, 0.45) if i == _step else Color(1, 1, 1, 0.12))))
+	v.add_child(_guide_bar)
+
+# --- What the mouse is on ----------------------------------------------------------------
+
+func _build_tip() -> void:
+	_tip = _panel(12.0)
+	_tip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tip.visible = false
+	_root.add_child(_tip)
+	_tip_box = _column(5)
+	_tip_box.custom_minimum_size.x = 270
+	_tip.add_child(_tip_box)
+
+## Explains the thing under the mouse: beside the bar on top, or above the cards at the bottom.
+func _refresh_tip(delta: float) -> void:
+	var on := _root.get_viewport().gui_get_hovered_control()
+	if on == null or not on.has_meta("tip") or not on.is_visible_in_tree() or game.sim.winner >= 0 or game.drawing() or game.drag_rect().size.length() > 6.0:
+		_tip.visible = false
+		_tip_key = ""
+		return
+	var meta: Variant = on.get_meta("tip")
+	var d: Dictionary = meta.call() if meta is Callable else meta
+	var key := str(d)
+	if key != _tip_key:
+		if _tip_key == "" or not _tip.visible:
+			_tip_age = 0.0
+		_tip_key = key
+		_fill_tip(d)
+	_tip.visible = true
+	_tip_age += delta
+	_tip.modulate.a = clampf((_tip_age - 0.05) / 0.1, 0.0, 1.0)   # its lines need a frame to find their height
+	_tip.reset_size()
+	var r := on.get_global_rect()
+	var low := r.position.y > _root.size.y * 0.5
+	var y := r.end.y + 12.0
+	if low:
+		y = minf(r.position.y - 8.0, _root.size.y - MARGIN - CARD_HIGH - GAP) - _tip.size.y
+	_tip.position = Vector2(clampf(r.get_center().x - _tip.size.x * 0.5, MARGIN, _root.size.x - MARGIN - _tip.size.x), y)
+
+func _fill_tip(d: Dictionary) -> void:
+	_clear(_tip_box)
+	var head := _row(8)
+	_tip_box.add_child(head)
+	var t := UiTheme.bold(d.title, 15, GOLD)
+	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(t)
+	if d.has("right"):
+		head.add_child(UiTheme.bold(d.right, 12, MUTED))
+	for c: Array in [["iron", Icons.iron, IRON], ["food", Icons.food, FOOD]]:
+		if int(d.get(c[0], 0)) > 0:
+			var cost := _row(4)
+			head.add_child(cost)
+			cost.add_child(_drawn(Vector2(14, 14), func(x: Control) -> void: c[1].call(x, x.size * 0.5, 6.5, c[2])))
+			cost.add_child(UiTheme.bold(_thousands(int(d[c[0]])), 13, c[2]))
+	if str(d.get("no", "")) != "":
+		_tip_line(d.no, BAD)
+	for row: Array in d.get("rows", []):
+		var h := _row(8)
+		_tip_box.add_child(h)
+		var l := UiTheme.label(row[0], 13, MUTED)
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		h.add_child(l)
+		h.add_child(UiTheme.bold("%+.1f" % row[1] if absf(row[1]) >= 0.05 else "0.0", 13, MUTED if absf(row[1]) < 0.05 else (GOOD if row[1] > 0.0 else BAD)))
+	if d.has("beats"):
+		_tip_line("Strong against " + d.beats, GOOD)
+		_tip_line("Weak against " + d.fears, BAD)
+	if str(d.get("text", "")) != "":
+		_tip_line(d.text, TEXT)
+	if d.has("how"):
+		_tip_line(d.how, DIM.lightened(0.15), 12)
+
+func _tip_line(text: String, color: Color, size := 13) -> void:
+	var l := UiTheme.label(text, size, color)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size.x = 270
+	_tip_box.add_child(l)
 
 # --- Every frame -------------------------------------------------------------------------
 
 func refresh(delta: float) -> void:
 	var s: FeudSim.Realm = game.sim.sides[game.me]
-	_iron.text = str(int(s.iron))
-	_food.text = str(int(s.food))
-	_iron_bar.max_value = D.IRON_CAP
-	_iron_bar.value = s.iron
-	_food_bar.max_value = D.FOOD_CAP
-	_food_bar.value = s.food
-	_iron_flow.text = "%+.1f%s   -%.1f" % [s.iron_in, "  +%d spoils" % roundi(s.spoils_in) if s.spoils_in > 0.5 else "", s.iron_out]
-	_food_flow.text = "%+d   -%d%s" % [roundi(s.food_in), roundi(s.food_out), "   eaten %d" % roundi(s.upkeep) if s.upkeep >= 0.5 else ""]
-	_iron_flow.add_theme_color_override("font_color", BAD if s.iron < 5.0 and s.iron_want > s.iron_in + 0.5 else UiTheme.MUTED)
-	_food_flow.add_theme_color_override("font_color", BAD if s.food < 5.0 and s.food_want + s.upkeep > s.food_in + 0.5 else UiTheme.MUTED)
+	_show_store(_iron, s.iron, D.IRON_CAP, s.iron_in + s.spoils_in - s.iron_out, s.iron < 5.0 and s.iron_want > s.iron_in + 0.5)
+	_show_store(_food, s.food, D.FOOD_CAP, s.food_in - s.food_out - s.upkeep, s.food < 5.0 and s.food_want + s.upkeep > s.food_in + 0.5)
+	_army.text = str(game.sim.side_units(game.me).filter(func(c: FeudSim.Unit) -> bool: return D.is_soldier(c.type)).size())
 	_clock.text = "%d:%02d" % [int(game.sim.time) / 60, int(game.sim.time) % 60]
 	var warn := ""
+	var full := false
 	if s.hungry:
-		warn = "YOUR ARMY IS HUNGRY and hits weaker: build farms"
+		warn = "Your army is hungry and hits weaker: build farms"
 	elif s.food < 5.0 and s.food_want > 1.0:
-		warn = "Work is slow: not enough FOOD. Build farms"
+		warn = "Out of food, work is slow: build farms"
 	elif s.iron < 5.0 and s.iron_want > 1.0:
-		warn = "Work is slow: not enough IRON. Build mines, collect spoils"
+		warn = "Out of iron, work is slow: build mines, collect spoils"
 	elif s.iron >= D.IRON_CAP - 1.0 and s.food >= D.FOOD_CAP - 1.0:
 		warn = "Your stores are full: train more, or build another Muster Yard"
-	_warn.text = warn if game.sim.winner < 0 else ""
+		full = true
+	_warn.text = warn
+	_warn.visible = warn != "" and game.sim.winner < 0
+	_warn.add_theme_color_override("font_color", GOLD if full else BAD)
 	var idle: Array = game.idle_builders()
 	_idle.text = idle_text(idle)
 	if _idle_lit != not idle.is_empty():
 		_light_idle(not idle.is_empty())
+	_refresh_groups()
 	_refresh_card()
 	_refresh_guide(delta)
+	_refresh_tip(delta)
 	marks.queue_redraw()
 	minimap.queue_redraw()
 	_hint.text = game.cursor_hint()
+	_hint.visible = _hint.text != ""
 
 ## "LORD + 2 MASONS IDLE  (TAB)"
 static func idle_text(idle: Array) -> String:
@@ -289,12 +582,65 @@ static func idle_text(idle: Array) -> String:
 
 func _light_idle(on: bool) -> void:
 	_idle_lit = on
-	var fills := [FOOD, FOOD.lightened(0.25), FOOD.darkened(0.15)] if on else [Color("#2a2118"), Color("#3b2e20"), Color("#4a3a27")]
+	var fills := [FOOD, FOOD.lightened(0.25), FOOD.darkened(0.15)] if on else [Color.TRANSPARENT, Color("#3a2e20"), Color("#4d3c26")]
 	var states := ["normal", "hover", "pressed"]
 	for i in 3:
-		_idle.add_theme_stylebox_override(states[i], UiTheme.box(fills[i], Color("#fff0c4") if on else EDGE, 6, 1, 5))
+		_idle.add_theme_stylebox_override(states[i], box(fills[i], Color("#fff0c4") if on else Color(EDGE, 0.2), 1, 5.0))
 	for c: String in ["font_color", "font_hover_color", "font_pressed_color"]:
-		_idle.add_theme_color_override(c, Color("#231705") if on else UiTheme.DIM)
+		_idle.add_theme_color_override(c, Color("#231705") if on else DIM)
+
+## The groups made with Ctrl + a number: number, most common kind, how many.
+func _refresh_groups() -> void:
+	var now: Array = game.groups() if game.sim.winner < 0 else []
+	if str(now) == _groups_key:
+		return
+	_groups_key = str(now)
+	_clear(_groups)
+	for g: Array in now:
+		var b := _button("", func() -> void: game.call_group(g[0]))
+		b.custom_minimum_size = Vector2(40, 30)
+		b.set_meta("tip", {"title": "Group %d" % g[0], "right": "%d men" % g[2], "text": "Click or press %d to choose it, twice to look there." % g[0]})
+		b.draw.connect(func() -> void:
+			_write(b, Vector2(5, 12), str(g[0]), 10, GOLD)
+			icon(b, g[1], Vector2(25, 11), 6.0, TEXT)
+			_write(b, Vector2(0, 26), str(g[2]), 10, MUTED, 36.0, HORIZONTAL_ALIGNMENT_RIGHT))
+		_groups.add_child(b)
+
+func _draw_face(c: Control) -> void:
+	if _face_of.is_empty():
+		return
+	var side: Color = FeudView.SIDE_COLORS[_face_of[2]]
+	c.draw_style_box(box(side.darkened(0.62), Color(side, 0.9), 1, 0.0), Rect2(Vector2.ZERO, c.size))
+	var at := c.size * 0.5
+	if _face_of[0]:
+		Icons.build(c, _face_of[1], at, 14.0, TEXT)
+	elif _face_of[1] < 0:   # several kinds
+		Icons.order(c, "fight", at, 13.0, TEXT)
+	else:
+		icon(c, _face_of[1], at, 13.0, TEXT)
+		for i: int in _face_of[3]:
+			var tip := Vector2(9.0, 8.0 + i * 4.5)
+			c.draw_polyline(PackedVector2Array([tip + Vector2(-4, 3), tip, tip + Vector2(4, 3)]), GOLD, 1.8, true)
+
+func _face_is(what: Array) -> void:
+	if what != _face_of:
+		_face_of = what
+		_face.queue_redraw()
+
+func _health_is(share: float, col: Color) -> void:
+	_health_now = [clampf(share, 0.0, 1.0), col]
+	_health.queue_redraw()
+
+static func _life(share: float) -> Color:
+	return GOOD if share > 0.55 else (FOOD if share > 0.28 else BAD)
+
+func _tell(info: String, body := "") -> void:
+	_info.text = info
+	_info.visible = info != ""
+	if _body.text != body:
+		_body.text = body
+	_body.visible = body != "" and _queue.get_child_count() == 0
+	_queue.visible = _queue.get_child_count() > 0
 
 func _refresh_card() -> void:
 	var ids: Array = game.selection()
@@ -321,178 +667,225 @@ func _refresh_card() -> void:
 		return
 	var castle: bool = game.sim.has_done(game.me, D.Build.CASTLE)
 	if building != null and counts.is_empty():
-		var d := building.data()
-		_title.text = str(d.name).to_upper() + ("" if building.side == game.me else "  (ENEMY)")
-		if not building.done():
-			_info.text = "Being built: %d%%" % int(building.progress * 100.0)
-		elif D.is_farm(building.type):
-			var gain := 0.0
-			for f in building.fields:
-				gain += game.sim.field_yield(f)
-			_info.text = "%d of %d fields  ·  +%.1f food a second" % [building.fields.size(), D.field_max(building.type), gain * (D.MANOR_YIELD if building.type == D.Build.MANOR else 1.0)]
-		elif building.type == D.Build.MARKET and building.side == game.me:
-			_info.text = "Trades by itself when one store is much fuller  ·  now: " + str({
-				0: "the stores are level, no trade",
-				1: "%.1f iron for %.0f food a second" % [D.SELL_IRON[0], D.SELL_IRON[1]],
-				-1: "%.0f food for %.1f iron a second" % [D.SELL_FOOD[0], D.SELL_FOOD[1]]}[game.sim.sides[game.me].trade])
-		elif building.side == game.me and building.loops.has(true):
-			_info.text = "%d / %d  ·  %s" % [int(building.hp), int(building.hp_max), "The whole list repeats for ever" if not building.loops.has(false) else "The blue ones on the list repeat for ever, the others are trained once"]
-		else:
-			_info.text = "%d / %d  ·  %s" % [int(building.hp), int(building.hp_max), d.tip]
-		key = "b%d %s %s %s %s" % [building.id, building.done(), building.queue, building.side, [building.again, building.loops]] + str(game.sim.sides[game.me].craft) + str(castle)
-		if key != _card_key:
-			_card_key = key
-			_fill_building(building)
-		if building.queue.size() > 0 and _queue.get_child_count() > 0:
-			var first := _queue.get_child(0) as Button
-			first.text = "%s %d%%" % [D.order(building.queue[0]).short, int(building.train * 100.0)]
+		_refresh_building(building, castle)
 		return
 	var kinds := counts.keys()
 	kinds.sort_custom(func(a: int, b: int) -> bool: return FeudSim.RANK[a] < FeudSim.RANK[b])
 	var one: FeudSim.Unit = game.sim.units.get(ids[0]) if ids.size() == 1 else null
 	var foe := key == "foe"
-	if kinds.size() == 1:
-		var d: Dictionary = D.UNITS[kinds[0]]
-		_title.text = (str(d.name) if ids.size() == 1 else D.some(kinds[0], ids.size())).to_upper()
-		var text := "%d%% health" % int(hp / maxf(1.0, hp_max) * 100.0)
-		if one != null and one.rank > 0:
-			text += "  ·  veteran %s, +%d%%" % [D.NUMERALS[one.rank], roundi(D.RANK_GAIN * one.rank * 100.0)]
-		if one != null and one.mending:
-			text += "  ·  being patched up"
-		if kinds[0] == D.Unit.LORD and not foe and one != null and one.rest > 0.0:
-			text += "  ·  great blow in %d s" % ceili(one.rest)
-		if d.has("beats"):
-			text += "  ·  beats %s, fears %s" % [d.beats, d.fears]
-		_info.text = text + "  ·  " + str(d.tip)
-	else:
-		_title.text = "%d SOLDIERS" % ids.size() if not counts.has(D.Unit.MASONS) else "%d MEN" % ids.size()
-		_info.text = "%d%% health" % int(hp / maxf(1.0, hp_max) * 100.0)
-	if foe:
-		_title.text = "ENEMY: " + _title.text
 	var auto: Dictionary = game.sim.sides[game.me].auto
 	key += "u%s %s %s %s" % [counts, builders, castle, auto]
 	if key != _card_key:
 		_card_key = key
-		_clear(_buttons)
-		_clear(_queue)
-		_skills.clear()
-		if foe:
-			return
-		if kinds.size() > 1:
-			for t: int in kinds:
-				_chip(t, counts[t])
+		_fill_men(kinds, counts, foe, builders, castle, auto)
+	var share := hp / maxf(1.0, hp_max)
+	var info := []
+	var body := ""
+	if kinds.size() == 1:
+		var d: Dictionary = D.UNITS[kinds[0]]
+		_title.text = str(d.name) if ids.size() == 1 else D.some(kinds[0], ids.size())
+		if one != null and one.rank > 0:
+			info.append("Veteran %s, +%d%%" % [D.NUMERALS[one.rank], roundi(D.RANK_GAIN * one.rank * 100.0)])
+		if one != null and one.mending:
+			info.append("Being patched up")
+		if kinds[0] == D.Unit.LORD and not foe and one != null:
+			info.append("Great blow in %d s" % ceili(one.rest) if one.rest > 0.0 else "Great blow ready")
+		if d.has("beats"):
+			body = "[color=#8fe07a]Strong vs[/color] %s   [color=#ff6a57]Weak vs[/color] %s\n" % [d.beats, d.fears]
+		body += str(d.tip)
+	else:
+		_title.text = "%d %s" % [ids.size(), "men" if counts.has(D.Unit.MASONS) else "soldiers"]
+	if foe:
+		_title.text = "The enemy Lord" if one != null and one.type == D.Unit.LORD else "Enemy: " + _title.text
+	_face_is([false, kinds[0] if kinds.size() == 1 else -1, 1 - game.me if foe else game.me, one.rank if one != null else 0])
+	_share.text = "%s / %s" % [_thousands(ceili(hp)), _thousands(int(hp_max))] if one != null else "%d%%" % roundi(share * 100.0)
+	_health_is(share, BAD if foe else _life(share))
+	_tell("  ·  ".join(info), body)
+	for t: int in _skills:
+		var k: Dictionary = _skills[t]
+		k.ready = 0
+		k.soon = INF
+		for id: int in game.of_kind(t):
+			var h: float = (game.sim.units[id] as FeudSim.Unit).hush
+			k.ready += int(h <= 0.0)
+			k.soon = minf(k.soon, h)
+		k.b.queue_redraw()
+
+func _refresh_building(b: FeudSim.Building, castle: bool) -> void:
+	var d := b.data()
+	var mine: bool = b.side == game.me
+	var key := "b%d %s %s %s %s" % [b.id, b.done(), b.queue, b.side, [b.again, b.loops]] + str(game.sim.sides[game.me].craft) + str(castle)
+	if key != _card_key:
+		_card_key = key
+		_fill_building(b)
+	_title.text = str(d.name) if mine else "Enemy: %s" % d.name
+	_face_is([true, b.type, b.side, 0])
+	_share.text = "%s / %s" % [_thousands(ceili(b.hp)), _thousands(int(b.hp_max))]
+	_health_is(b.hp / b.hp_max, _life(b.hp / b.hp_max) if mine else BAD)
+	var info := ""
+	if not b.done():
+		_share.text = "%d%%" % int(b.progress * 100.0)
+		_health_is(b.progress, GOLD)
+		info = "Being built"
+	elif D.is_farm(b.type):
+		var gain := 0.0
+		for f in b.fields:
+			gain += game.sim.field_yield(f)
+		info = "%d of %d fields  ·  +%.1f food a second" % [b.fields.size(), D.field_max(b.type), gain * (D.MANOR_YIELD if b.type == D.Build.MANOR else 1.0)]
+	elif b.type == D.Build.MARKET and mine:
+		info = str({
+			0: "The stores are level, no trade",
+			1: "Now: %.1f iron for %.0f food a second" % [D.SELL_IRON[0], D.SELL_IRON[1]],
+			-1: "Now: %.0f food for %.1f iron a second" % [D.SELL_FOOD[0], D.SELL_FOOD[1]]}[game.sim.sides[game.me].trade])
+	elif mine and not b.queue.is_empty():
+		_working = clampf(b.train, 0.0, 1.0)
+		info = "%s  %d%%" % [D.order(b.queue[0], _level(b, b.queue[0])).name, int(_working * 100.0)]
+		if b.queue.size() > 1:
+			info += "  ·  %d waiting" % (b.queue.size() - 1)
+		if _queue.get_child_count() > 0:
+			(_queue.get_child(0) as Control).queue_redraw()
+	elif mine and _buttons.get_child_count() > 1:
+		info = "Nothing in work"
+	_tell(info, str(d.tip))
+
+func _level(b: FeudSim.Building, what: int) -> int:
+	return game.sim.sides[b.side].craft[what - D.SMITH] if what >= D.SMITH else 0
+
+func _fill_men(kinds: Array, counts: Dictionary, foe: bool, builders: bool, castle: bool, auto: Dictionary) -> void:
+	_clear(_buttons)
+	_clear(_queue)
+	_skills.clear()
+	if kinds.size() > 1 and not foe:
+		for t: int in kinds:
+			_chip(t, counts[t])
+	if not foe:
 		if builders:
 			for i in D.BUILDABLE.size():
 				var t: int = D.BUILDABLE[i]
-				_command(KEYS[i], D.BUILDS[t].name, D.BUILDS[t], func() -> void: game.start_placing(t))
-				if D.BUILDS[t].has("needs") and not castle:
-					var last := _buttons.get_child(-1) as Button
-					last.modulate.a = 0.45
-					last.tooltip_text = "Needs a %s.  " % D.BUILDS[D.BUILDS[t].needs].name + last.tooltip_text
+				var d: Dictionary = D.BUILDS[t]
+				var locked: bool = d.has("needs") and not castle
+				_command(KEYS[i], d.name, _build_sign(t), d, func() -> void: game.start_placing(t), "Needs a %s" % D.BUILDS[d.needs].name if locked else "")
 		else:
 			for i in D.SKILL_ORDER.size():
 				if counts.has(D.SKILL_ORDER[i]):
 					_skill(KEYS[i], D.SKILL_ORDER[i], auto[D.SKILL_ORDER[i]])
-			_command("F", "Fight there", {"tip": "Then click the ground: march, and fight whatever is on the way."}, func() -> void: game.start_fight())
+			_command("F", "Fight there", _order_sign("fight"), {"tip": "March, and fight whatever is on the way.", "how": "Then click the ground, or hold and draw a line"}, func() -> void: game.start_fight())
 		if counts.has(D.Unit.LORD):
-			_command("V", "Great blow", {"iron": 0, "food": int(D.BLOW_FOOD), "tip": "Strikes everyone in a circle close to the Lord and throws them off their feet. Then he rests %d s." % int(D.BLOW_REST)}, func() -> void: game.start_blow())
-		_command("X", "Stop", {"tip": "Drop all orders and hold here."}, func() -> void: game.stop())
-	for t: int in _skills:
-		var ready := 0
-		var soon := INF
-		for id: int in game.of_kind(t):
-			var h: float = (game.sim.units[id] as FeudSim.Unit).hush
-			ready += int(h <= 0.0)
-			soon = minf(soon, h)
-		var l: Label = _skills[t][0]
-		l.text = ("%d ready" % ready if ready > 0 else "in %d s" % ceili(soon)) + ("  AUTO" if auto[t] else "")
-		l.add_theme_color_override("font_color", GOOD if ready > 0 else UiTheme.DIM)
+			_command("V", "Great blow", _order_sign("blow"), {"iron": 0, "food": int(D.BLOW_FOOD), "tip": "Strikes everyone in a circle close to the Lord and throws them off their feet. Then he rests %d s." % int(D.BLOW_REST)}, func() -> void: game.start_blow())
+		_command("X", "Stop", _order_sign("stop"), {"tip": "Drop all orders and hold here."}, func() -> void: game.stop())
+	_lay_out()
+
+## Two rows of buttons, as wide as they need to be.
+func _lay_out() -> void:
+	var n := _buttons.get_child_count()
+	_buttons.columns = maxi(1, ceili(n * 0.5))
+	_orders.visible = n > 0
+	_card.reset_size.call_deferred()
+
+func _order_sign(what: String) -> Callable:
+	return func(on: CanvasItem, at: Vector2, r: float, col: Color) -> void: Icons.order(on, what, at, r, col)
+
+func _build_sign(type: int) -> Callable:
+	return func(on: CanvasItem, at: Vector2, r: float, col: Color) -> void: Icons.build(on, type, at, r, col)
+
+func _write(on: Control, at: Vector2, text: String, size: int, col: Color, wide := -1.0, align := HORIZONTAL_ALIGNMENT_LEFT) -> void:
+	on.draw_string(UiTheme.bold_font(), at, text, align, wide, size, col)
+
+## A small square on the card: a kind among the chosen, or something on a house's list.
+func _square(sign: Callable, n: int, tip: Dictionary, cb: Callable, color := TEXT) -> Button:
+	var b := _button("", cb)
+	b.custom_minimum_size = Vector2(40, 33)
+	b.set_meta("tip", tip)
+	b.draw.connect(func() -> void:
+		sign.call(b, Vector2(20 if n < 2 else 15, 16), 8.0, color)
+		if n > 1:
+			_write(b, Vector2(0, 28), str(n), 12, TEXT, 36.0, HORIZONTAL_ALIGNMENT_RIGHT))
+	_queue.add_child(b)
+	return b
+
+func _unit_sign(type: int) -> Callable:
+	return func(on: CanvasItem, at: Vector2, r: float, col: Color) -> void: icon(on, type, at, r, col)
+
+func _what_sign(what: int) -> Callable:
+	if what < D.SMITH:
+		return _unit_sign(what)
+	return func(on: CanvasItem, at: Vector2, r: float, col: Color) -> void: Icons.craft(on, what - D.SMITH, at, r, col)
 
 ## One kind among the chosen: a click keeps only them, a right click lets them go.
 func _chip(type: int, n: int) -> void:
-	var b := _small("     %d" % n, func() -> void: game.narrow(type))
-	b.custom_minimum_size = Vector2(54, 28)
-	b.tooltip_text = "%s.  Click: only them.  Right click: without them" % D.some(type, n)
-	b.draw.connect(func() -> void: icon(b, type, Vector2(16, b.size.y * 0.5), 7.5, GOLD))
+	var b := _square(_unit_sign(type), n, {"title": D.some(type, n), "how": "Click: only them\nRight click: without them"}, func() -> void: game.narrow(type), GOLD)
+	_right(b, func() -> void: game.narrow(type, true))
+
+func _right(b: Button, cb: Callable) -> void:
 	b.gui_input.connect(func(e: InputEvent) -> void:
 		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_RIGHT:
 			b.accept_event()
-			game.narrow(type, true))
-	_queue.add_child(b)
+			cb.call())
 
 func _skill(key: String, type: int, auto: bool) -> void:
 	var k: Dictionary = D.SKILL[type]
-	_command(key, k.name, {"tip": "%s  Again after %d s.\nRight click (or Alt + %s): they do it of themselves: %s" % [k.tip, int(k.rest), key, "ON" if auto else "OFF"]}, func() -> void: game.use_skill(type))
-	var b := _buttons.get_child(-1) as Button
-	b.custom_minimum_size.x = maxf(b.custom_minimum_size.x, 128.0)
-	b.gui_input.connect(func(e: InputEvent) -> void:
-		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_RIGHT:
-			b.accept_event()
-			game.toggle_auto(type))
-	var l := UiTheme.bold("", 12, GOOD)
-	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	b.get_child(0).add_child(l)
-	_skills[type] = [l]
+	var state := {"ready": 0, "soon": 0.0, "rest": float(k.rest), "auto": auto}
+	var sign := func(on: CanvasItem, at: Vector2, r: float, col: Color) -> void: Icons.skill(on, type, at, r, col)
+	var b := _command(key, k.name, sign, {"right": "again after %d s" % int(k.rest), "tip": k.tip,
+		"how": "Right click or Alt + %s: they use it of themselves (now %s)" % [key, "ON" if auto else "OFF"]}, func() -> void: game.use_skill(type), "", state)
+	_right(b, func() -> void: game.toggle_auto(type))
+	state.b = b
+	_skills[type] = state
 
 func _fill_building(b: FeudSim.Building) -> void:
 	_clear(_buttons)
 	_clear(_queue)
-	if b.side != game.me:
-		return
-	if b.type == D.Build.SMITHY and b.done():
-		_list(b)
-		for i in 3:
-			var level: int = game.sim.sides[b.side].craft[i]
-			var no: String = game.sim.craft_no(b.side, i)
-			var d := D.order(D.SMITH + i, level)
-			if level >= 3:
-				d = {"name": "%s III" % D.CRAFTS[i].name, "tip": ""}
-			_command(KEYS[i], d.name, d, func() -> void: game.train(D.SMITH + i))
-			if no != "":
-				var last := _buttons.get_child(-1) as Button
-				last.modulate.a = 0.45
-				last.tooltip_text = no + ".  " + last.tooltip_text
-	elif D.TRAINS.has(b.type) and b.done():
-		_list(b)
-		for i in D.TRAINS[b.type].size():
-			var t: int = D.TRAINS[b.type][i]
-			_command(KEYS[i], D.UNITS[t].name, D.UNITS[t], func() -> void: game.train(t))
-			var button := _buttons.get_child(-1) as Button
-			button.tooltip_text += "\nRight click (or Alt + %s): train them again and again.  Shift: five" % KEYS[i]
-			button.gui_input.connect(func(e: InputEvent) -> void:
-				if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_RIGHT:
-					button.accept_event()
-					game.train(t, true))
-		_command("B", "Repeat all: %s" % ("ON" if b.again else "OFF"), {"tip": "On: the whole list, and all you add to it, is trained again and again.\nTo repeat only some: right click their button (or Alt + their key)."}, func() -> void: game.repeat())
-		if b.again:
-			_looped(_buttons.get_child(-1) as Button, false)
-	elif b.type != D.Build.KEEP:
-		_command("DEL", "Tear down", {"tip": "Gives back most of its iron."}, func() -> void: game.tear_down())
+	_skills.clear()
+	if b.side == game.me:
+		if b.type == D.Build.SMITHY and b.done():
+			_list(b)
+			for i in 3:
+				var level: int = game.sim.sides[b.side].craft[i]
+				var d := D.order(D.SMITH + i, level)
+				if level >= 3:
+					d = {"name": "%s III" % D.CRAFTS[i].name, "tip": D.CRAFTS[i].tip}
+				_command(KEYS[i], d.name, _what_sign(D.SMITH + i), d, func() -> void: game.train(D.SMITH + i), game.sim.craft_no(b.side, i))
+		elif D.TRAINS.has(b.type) and b.done():
+			_list(b)
+			for i in D.TRAINS[b.type].size():
+				var t: int = D.TRAINS[b.type][i]
+				var d: Dictionary = D.UNITS[t].duplicate()
+				d.how = "Shift: five  ·  Right click or Alt + %s: again and again" % KEYS[i]
+				_right(_command(KEYS[i], str(d.name).trim_prefix("The "), _unit_sign(t), d, func() -> void: game.train(t)), func() -> void: game.train(t, true))
+			var all := _command("B", "Repeat: %s" % ("ON" if b.again else "OFF"), loop_sign, {"tip": "On: the whole list, and all you add to it, is trained again and again.",
+				"how": "Only some: right click their button, or Alt + their key"}, func() -> void: game.repeat())
+			if b.again:
+				_looped(all)
+		elif b.type != D.Build.KEEP:
+			_command("DEL", "Tear down", _order_sign("down"), {"tip": "Gives back most of its iron."}, func() -> void: game.tear_down())
+	_lay_out()
 
 func _list(b: FeudSim.Building) -> void:
 	var i := 0
 	while i < b.queue.size():   # the one at work, then the rest: several alike in a row on one button
+		if _queue.get_child_count() == CHIPS - 1 and i + 1 < b.queue.size():
+			_queue.add_child(UiTheme.bold(" +%d" % (b.queue.size() - i), 13, MUTED))
+			return
 		var n := 1
 		while i > 0 and i + n < b.queue.size() and b.queue[i + n] == b.queue[i] and b.loops[i + n] == b.loops[i]:
 			n += 1
 		var last := i + n - 1
-		var chip := _small(str(D.order(b.queue[i]).short) + (" x%d" % n if n > 1 else ""), func() -> void: game.cancel_training(b.id, last))
-		chip.tooltip_text = "Repeats for ever.  Click to cancel" if b.loops[i] else "Trained once.  Click to cancel"
+		var what: int = b.queue[i]
+		var chip := _square(_what_sign(what), n, {"title": D.order(what, _level(b, what)).name, "text": "Repeats for ever." if b.loops[i] else "Trained once." if what < D.SMITH else "",
+			"how": "Click: cancel"}, func() -> void: game.cancel_training(b.id, last))
 		if b.loops[i]:
 			_looped(chip)
-		_queue.add_child(chip)
+			chip.draw.connect(func() -> void: loop_sign(chip, Vector2(33, 8), 3.6, LOOP))
+		if i == 0:   # filling up as the work goes on
+			chip.draw.connect(func() -> void:
+				chip.draw_rect(Rect2(1, 1, (chip.size.x - 2.0) * _working, chip.size.y - 2.0), Color(GOLD, 0.2))
+				chip.draw_rect(Rect2(1, chip.size.y - 4.0, (chip.size.x - 2.0) * _working, 3.0), GOLD))
 		i += n
 
-## Blue, for what repeats; with the sign in front of its text.
-func _looped(b: Button, sign_too := true) -> void:
+## Blue, for what repeats.
+func _looped(b: Button) -> void:
 	for state: Array in [["normal", "#1b3140"], ["hover", "#27465a"], ["pressed", "#315870"]]:
-		var box := UiTheme.box(Color(state[1]), LOOP, 6, 1, 5)
-		if sign_too:
-			box.content_margin_left = 25.0
-		b.add_theme_stylebox_override(state[0], box)
-	if sign_too:
-		b.draw.connect(func() -> void: loop_sign(b, Vector2(14, b.size.y * 0.5), 5.5, LOOP))
+		b.add_theme_stylebox_override(state[0], box(Color(state[1]), LOOP, 1, 5.0))
 
 ## Two arrows chasing each other in a ring.
 static func loop_sign(on: CanvasItem, at: Vector2, r: float, col: Color) -> void:
@@ -503,39 +896,50 @@ static func loop_sign(on: CanvasItem, at: Vector2, r: float, col: Color) -> void
 		var ahead := out.orthogonal() * -1.0
 		on.draw_colored_polygon(PackedVector2Array([at + out * r * 1.6, at + out * r + ahead * r * 0.9, at + out * r * 0.4]), col)
 
-func _clear(box: Container) -> void:
-	for c in box.get_children():
-		box.remove_child(c)
+func _clear(what: Container) -> void:
+	for c in what.get_children():
+		what.remove_child(c)
 		c.queue_free()
 
-func _command(key: String, text: String, d: Dictionary, cb: Callable) -> void:
-	var b := _small("", cb)
-	b.custom_minimum_size = Vector2(maxf(110.0 if d.has("iron") else 74.0, UiTheme.bold_font().get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 44.0), 48)
-	b.tooltip_text = ("%d iron, %d food.  " % [d.iron, d.food] if d.has("iron") else "") + str(d.get("tip", ""))
-	var v := VBoxContainer.new()
-	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	v.alignment = BoxContainer.ALIGNMENT_CENTER
-	v.add_theme_constant_override("separation", 2)
-	b.add_child(v)
-	v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var h := HBoxContainer.new()
-	h.alignment = BoxContainer.ALIGNMENT_CENTER
-	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	h.add_theme_constant_override("separation", 5)
-	h.add_child(UiTheme.keycap(key, 11, GOLD))
-	h.add_child(UiTheme.bold(text, 13))
-	v.add_child(h)
-	if d.has("iron"):
-		var c := HBoxContainer.new()
-		c.add_theme_constant_override("separation", 9)
-		c.alignment = BoxContainer.ALIGNMENT_CENTER
-		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		if int(d.iron) > 0:
-			c.add_child(UiTheme.bold(str(d.iron), 13, IRON))
-		if int(d.food) > 0:
-			c.add_child(UiTheme.bold(str(d.food), 13, FOOD))
-		v.add_child(c)
+## A button of the grid: its key, its sign, what it costs, its name. `no`: why it cannot be had yet.
+## `state`: for a skill, how many are ready or how long until the first is.
+func _command(key: String, text: String, sign: Callable, d: Dictionary, cb: Callable, no := "", state := {}) -> Button:
+	var b := _button("", cb)
+	b.custom_minimum_size = TILE
+	var tip := {"title": text, "text": d.get("tip", ""), "no": no}
+	for k: String in ["iron", "food", "beats", "fears", "how", "right"]:
+		if d.has(k):
+			tip[k] = d[k]
+	b.set_meta("tip", tip)
+	var costs := []
+	for c: Array in [["iron", Icons.iron, IRON], ["food", Icons.food, FOOD]]:
+		if int(d.get(c[0], 0)) > 0:
+			costs.append([str(int(d[c[0]])), c[1], c[2]])
+	var wide := costs.any(func(c: Array) -> bool: return str(c[0]).length() > 3)
+	var size := 11
+	while size > 9 and UiTheme.bold_font().get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x > TILE.x - 8.0:
+		size -= 1
+	b.draw.connect(func() -> void:
+		var tint := TEXT if no == "" else DIM
+		var at := Vector2(b.size.x * (0.5 if costs.is_empty() and state.is_empty() else (0.31 if wide else 0.38)), 25 if wide else 23)
+		if not state.is_empty():
+			var ready: bool = state.ready > 0
+			tint = TEXT if ready else DIM
+			if not ready and state.soon < INF:   # the shade sinks as they rest
+				b.draw_rect(Rect2(1, 1, b.size.x - 2.0, (b.size.y - 2.0) * clampf(state.soon / state.rest, 0.0, 1.0)), Color(0, 0, 0, 0.5))
+			_write(b, Vector2(0, 28), str(state.ready) if ready else "%ds" % ceili(minf(state.soon, 99.0)), 14, GOOD if ready else MUTED, b.size.x - 8.0, HORIZONTAL_ALIGNMENT_RIGHT)
+			if state.auto:
+				_write(b, Vector2(0, 13), "AUTO", 9, LOOP, b.size.x - 7.0, HORIZONTAL_ALIGNMENT_RIGHT)
+		sign.call(b, at, 10.0 if wide else 11.5, tint)
+		_write(b, Vector2(6, 14), key, 11, GOLD if no == "" else DIM)
+		for i in costs.size():
+			var y := 16.0 + i * 15.0 if costs.size() > 1 else 24.0
+			var c: Color = costs[i][2] if no == "" else DIM
+			_write(b, Vector2(0, y + 4.0), costs[i][0], 11, c, b.size.x - 17.0, HORIZONTAL_ALIGNMENT_RIGHT)
+			costs[i][1].call(b, Vector2(b.size.x - 10.0, y), 4.5, c)
+		_write(b, Vector2(3, b.size.y - 8.0), text, size, tint, b.size.x - 6.0, HORIZONTAL_ALIGNMENT_CENTER))
 	_buttons.add_child(b)
+	return b
 
 # --- First steps -------------------------------------------------------------------------
 
@@ -556,6 +960,9 @@ func _steps() -> Array:
 		["BRING DOWN THEIR LORD", "Select soldiers, hold right and draw a line: they form up on it. Then press F and click in the east. Burn farms with riders on the way. The enemy Lord's fall wins the war.", false],
 	]
 
+static func _sentence(text: String) -> String:
+	return text.left(1) + text.substr(1).to_lower()
+
 func _refresh_guide(delta: float) -> void:
 	_guide.visible = FeudConfig.guide and game.sim.winner < 0 and not FeudConfig.watch
 	if not _guide.visible:
@@ -569,12 +976,16 @@ func _refresh_guide(delta: float) -> void:
 			_step += 1
 			_step_done = 0.0
 			Audio.flat("front_confirm", -8.0)
-	_guide_title.text = "%d. %s" % [_step + 1, steps[_step][0]]
-	_guide_text.text = steps[_step][1]
+	_guide_count.text = "FIRST STEPS   %d / %d" % [_step + 1, steps.size()]
+	_guide_title.text = _sentence(steps[_step][0])
+	if _guide_text.text != steps[_step][1]:
+		_guide_text.text = steps[_step][1]
+		_guide.reset_size.call_deferred()
+		_guide_bar.queue_redraw()
 
-func alert(text: String, color := UiTheme.TEXT) -> void:
-	var l := UiTheme.bold(text, 17, color, 6)
-	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+func alert(text: String, color := TEXT) -> void:
+	var l := _message(16, color)
+	l.text = text
 	_alerts.add_child(l)
 	while _alerts.get_child_count() > 3:
 		var old := _alerts.get_child(0)
@@ -965,34 +1376,76 @@ func _map_input(e: InputEvent) -> void:
 
 # --- Pause and result --------------------------------------------------------------------
 
+const HELP := [
+	["Left click, drag", "select"], ["Right click", "go, work, attack"], ["Hold right and draw", "a battle line, or spoils to collect"],
+	["Shift", "line up orders, train five"], ["Q E R T G B H N J K", "the buttons at the bottom"], ["Alt + key", "skill of themselves, training again and again"],
+	["F", "march and fight there"], ["V", "the Lord's great blow"], ["X", "stop"], ["C", "all soldiers"], ["Tab", "next idle builder"], ["Space", "last alert"],
+	["Ctrl + 1-9, then 1-9", "make a group, call it"], ["WASD, screen edge, wheel", "look around, zoom"]]
+
+## A big panel in the middle: a title over a fine line, then what the caller puts in.
+func _sheet(title: String, size: int, color: Color) -> Array:
+	var p := _panel(28.0)
+	var s := plate(28.0)
+	s.bg_color.a = 0.98
+	s.shadow_size = 24
+	p.add_theme_stylebox_override("panel", s)
+	var shade := ColorRect.new()   # the field and the rest of the screen step back
+	shade.color = Color(0.02, 0.015, 0.01, 0.55)
+	_root.add_child(shade)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shade.visible = false
+	p.visibility_changed.connect(func() -> void: shade.visible = p.visible)
+	_root.add_child(p)
+	shade.visible = true
+	var v := _column(12)
+	p.add_child(v)
+	var t := UiTheme.bold(title, size, color)
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(t)
+	var line := _drawn(Vector2(0, 9), func(c: Control) -> void:
+		var m := c.size * 0.5
+		for x: float in [-1.0, 1.0]:
+			c.draw_line(m + Vector2(x * 12.0, 0), m + Vector2(x * minf(m.x, 170.0), 0), Color(GOLD, 0.5), 1.0)
+		c.draw_colored_polygon(PackedVector2Array([m + Vector2(-5, 0), m + Vector2(0, -4), m + Vector2(5, 0), m + Vector2(0, 4)]), GOLD))
+	v.add_child(line)
+	return [p, v]
+
 func _build_pause() -> void:
-	_pause = _panel(26)
-	_solid(_pause)
-	_pause.theme = UiTheme.get_theme()
+	var sheet := _sheet("PAUSED", 26, GOLD)
+	_pause = sheet[0]
+	_pause.theme = look()
 	_pause.visible = false
-	_root.add_child(_pause)
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 10)
-	v.custom_minimum_size = Vector2(360, 0)
-	_pause.add_child(v)
-	var title := UiTheme.display("PAUSED", 30)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(title)
-	var note := UiTheme.label("", 14, UiTheme.MUTED)
+	var note := UiTheme.label("", 13, MUTED)
 	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(note)
+	sheet[1].add_child(note)
+	var sides := _row(32)
+	sheet[1].add_child(sides)
+	var v := _column(10)
+	v.custom_minimum_size = Vector2(300, 0)
+	sides.add_child(v)
 	_pause_first = UiTheme.button("RESUME", toggle_pause)
 	v.add_child(_pause_first)
-	var keys := UiTheme.label("WASD or the screen's edge: look around  ·  wheel: zoom\nLeft drag: select  ·  right click: go, work, attack\nHold right and draw: a battle line, or what masons collect\nF: fight there  ·  V: the Lord's great blow  ·  X: stop  ·  Shift: line up orders\nQ E R T G B H N J: the soldiers' skills  ·  Alt + key: they use it of themselves\nIn a yard, Alt + key or right click: train it again and again  ·  B: repeat all\nC: all soldiers  ·  Tab: idle builders  ·  Space: last alert\nCtrl + 1-9: make a group  ·  1-9: call it", 14, UiTheme.MUTED)
-	keys.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(keys)
 	v.add_child(UiTheme.button("SHOW FIRST STEPS", func() -> void:
 		FeudConfig.guide = true
 		FeudConfig.save()
 		toggle_pause()))
 	v.add_child(UiTheme.button("START OVER", func() -> void: game.again()))
 	v.add_child(UiTheme.button(Party.leave_label("LEAVE THE WAR"), func() -> void: game.leave_game()))
-	_gp = GamePause.attach(self, _pause, toggle_pause, {"note": note, "countdown": false, "party_parent": v, "party_width": 360})
+	_line(sides)
+	var g := GridContainer.new()
+	g.columns = 2
+	g.add_theme_constant_override("h_separation", 18)
+	g.add_theme_constant_override("v_separation", 6)
+	sides.add_child(g)
+	for row: Array in HELP:
+		var l := UiTheme.bold(row[0], 13, GOLD)
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		g.add_child(l)
+		g.add_child(UiTheme.label(row[1], 13, TEXT))
+	_gp = GamePause.attach(self, _pause, toggle_pause, {"note": note, "countdown": false, "party_parent": v, "party_width": 300})
+	for c in v.get_children():
+		if c is SoundSliders:   # it brings the shared theme along
+			c.theme = look()
 
 func toggle_pause() -> void:
 	if _results != null:
@@ -1000,42 +1453,47 @@ func toggle_pause() -> void:
 	paused = not paused
 	_pause.visible = paused
 	_gp.sync(paused)
+	_tip.visible = false
 	if paused:
 		_pause.reset_size()
 		_pause.position = (_root.size - _pause.size) * 0.5
 		_pause_first.grab_focus()
 
 func show_result(won: bool, note: String, history: Array) -> void:
-	_results = _panel(26)
-	_solid(_results)
-	_root.add_child(_results)
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 10)
+	_warn.visible = false
+	_hint.visible = false
+	_tip.visible = false
+	var sheet := _sheet("VICTORY" if won else "YOUR LORD HAS FALLEN", 38 if won else 30, GOLD if won else BAD)
+	_results = sheet[0]
+	var v: VBoxContainer = sheet[1]
 	v.custom_minimum_size.x = 560
-	_results.add_child(v)
-	var t := UiTheme.display("VICTORY" if won else "YOUR LORD HAS FALLEN", 44 if won else 36, GOLD if won else BAD, 8)
-	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(t)
-	var sub := UiTheme.label(note, 16, UiTheme.TEXT)
+	var sub := UiTheme.label(note, 15, TEXT)
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(sub)
-	v.add_child(UiTheme.section("IRON IN THE FIELD, MINUTE BY MINUTE"))
+	v.add_child(caps("IRON IN THE FIELD, MINUTE BY MINUTE"))
 	var graph := Control.new()
 	graph.custom_minimum_size = Vector2(560, 120)
 	graph.draw.connect(func() -> void: _draw_graph(graph, history))
 	v.add_child(graph)
 	var g := GridContainer.new()
 	g.columns = 3
-	g.add_theme_constant_override("h_separation", 40)
+	g.add_theme_constant_override("h_separation", 24)
 	v.add_child(g)
 	var mine: Dictionary = game.sim.sides[game.me].stats
 	var theirs: Dictionary = game.sim.sides[1 - game.me].stats
 	for row: Array in [["", "YOU", "RIVAL"], ["Iron mined", mine.mined, theirs.mined], ["Iron from spoils", mine.spoils, theirs.spoils], ["Men raised", mine.trained, theirs.trained],
 			["Iron of men lost", mine.lost, theirs.lost], ["Fields burnt", mine.burnt, theirs.burnt]]:
 		for i in 3:
-			var l := UiTheme.label(str(row[i]) if row[i] is String else str(int(row[i])), 16, UiTheme.MUTED if i == 0 or row[0] == "" else UiTheme.TEXT)
+			var l: Label
+			if row[0] == "":
+				l = caps(row[i], 11, DIM if i == 0 else (FeudView.SIDE_COLORS[game.me if i == 1 else 1 - game.me] as Color).lightened(0.2))
+			else:
+				l = UiTheme.label(row[i], 15, MUTED) if i == 0 else UiTheme.bold(_thousands(int(row[i])), 15)
 			if i == 0:
-				l.custom_minimum_size.x = 260
+				l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			else:
+				l.custom_minimum_size.x = 90
+				l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 			g.add_child(l)
 	var h := HBoxContainer.new()
 	h.alignment = BoxContainer.ALIGNMENT_CENTER

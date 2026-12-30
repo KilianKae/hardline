@@ -2762,13 +2762,14 @@ gamepad controls and sounds of its own (it borrows Frontline's and Keepline's).
 | Shift | line up orders (half-built sites too), place several, train five |
 | C, Tab, Space | all soldiers, next idle builder (Shift + Tab: all of them), last alert |
 | Ctrl + 1-9, 1-9 | make a group, call it |
+| Mouse on anything of the HUD | explains it: price, strengths, where a store's gains and losses come from |
 | WASD, arrows, screen edge, middle drag, wheel | camera |
 | Esc | pause |
 
 `scripts/feud/`: `feud_data.gd` (all numbers), `feud_map.gd` (the valley, the same for both sides),
 `feud_sim.gd` (rules at 10 steps a second, no nodes), `feud_bot.gd`, `feud_view.gd` and
 `feud_meshes.gd` (3D, everything built in code), `feudline.gd` (match, camera, orders),
-`feud_hud.gd`, `feud_menu.gd`, `feud_preview.gd`, `feud_config.gd`. No network session.
+`feud_hud.gd` (its signs, drawn in code: `feud_icons.gd`), `feud_menu.gd`, `feud_preview.gd`, `feud_config.gd`. No network session.
 
 ```bash
 $GODOT --headless --path . -s res://tests/feud_sim_test.gd      # the rules

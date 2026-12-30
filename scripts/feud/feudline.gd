@@ -792,17 +792,44 @@ func _choose(end: Vector2, add: bool) -> void:
 		select([id] if id != 0 else [], add)
 	_last_click = now
 
+## Chooses group 1-9. Twice in a row: looks there too.
+func call_group(n: int) -> void:
+	var key := KEY_0 + n
+	if not _groups.has(key):
+		return
+	var live := _living(key)
+	if _last_group[0] == key and Time.get_ticks_msec() - int(_last_group[1]) < 320 and not live.is_empty():
+		look_at_spot((sim.units[live[0]] as FeudSim.Unit).pos)
+	select(live)
+	_last_group = [key, Time.get_ticks_msec()]
+
+func _living(key: int) -> Array:
+	return (_groups[key] as Array).filter(func(id: int) -> bool: return sim.units.has(id))
+
+## The groups with anybody left in them: [number, most common kind, how many].
+func groups() -> Array:
+	var out := []
+	for key: int in range(KEY_1, KEY_9 + 1):
+		if not _groups.has(key):
+			continue
+		var counts := {}
+		var live := _living(key)
+		for id: int in live:
+			var t: int = (sim.units[id] as FeudSim.Unit).type
+			counts[t] = int(counts.get(t, 0)) + 1
+		if not live.is_empty():
+			var kinds := counts.keys()
+			kinds.sort_custom(func(a: int, b: int) -> bool: return counts[a] > counts[b] or counts[a] == counts[b] and a < b)
+			out.append([key - KEY_0, kinds[0], live.size()])
+	return out
+
 func _key(e: InputEventKey) -> void:
 	var key := e.physical_keycode if e.physical_keycode != 0 else e.keycode
 	if key >= KEY_1 and key <= KEY_9:
 		if e.ctrl_pressed or e.meta_pressed:
 			_groups[key] = _mine()
-		elif _groups.has(key):
-			var live: Array = (_groups[key] as Array).filter(func(id: int) -> bool: return sim.units.has(id))
-			if _last_group[0] == key and Time.get_ticks_msec() - int(_last_group[1]) < 320 and not live.is_empty():
-				look_at_spot((sim.units[live[0]] as FeudSim.Unit).pos)
-			select(live)
-			_last_group = [key, Time.get_ticks_msec()]
+		else:
+			call_group(key - KEY_0)
 		return
 	match key:
 		KEY_ESCAPE:

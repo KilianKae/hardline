@@ -203,6 +203,10 @@ func _run() -> void:
 	ok(yard.queue.size() == 7 and yard.loops[6] and yard.loops.count(true) == 1, "Alt + Q: spearmen again and again, the rest once")
 	await frames(3)
 	var button := func() -> Vector2: return (game.hud._buttons.get_child(1) as Control).get_global_rect().get_center()   # made anew after each order
+	move(button.call())
+	await frames(20)
+	ok(game.hud._tip.visible and game.hud._tip_key.contains("Archer"), "the mouse on a button explains it")
+	await shot("tip")
 	await click(button.call(), MOUSE_BUTTON_RIGHT)
 	ok(yard.queue.size() == 8 and yard.queue[7] == D.Unit.ARCHERS and yard.loops[7], "a right click on the archers' button: them too")
 	await click(button.call())
@@ -240,6 +244,11 @@ func _run() -> void:
 	await key(KEY_1)
 	ok(game.selection().size() == army.size(), "1 calls the group")
 	ok(game._focus.distance_to(seat) < 0.5, "and leaves the camera, however soon after a click")
+	await key(KEY_C)
+	game.narrow(D.Unit.SPEARS)
+	await get_tree().create_timer(0.4).timeout   # sooner would be "twice": look there
+	await click((game.hud._groups.get_child(0) as Control).get_global_rect().get_center())
+	ok(game.selection().size() == army.size(), "and so does its button over the small map")
 	await key(KEY_F)
 	await click(at(yard.rally + Vector2(8, 4)))
 	var first: FeudSim.Unit = sim.units[army[0]]
