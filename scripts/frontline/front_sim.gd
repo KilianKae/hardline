@@ -29,6 +29,7 @@ const MAX_QUEUE_DEPTH := 100
 ## Limits on what grows every turn.
 const ENT_GROWTH := 3
 const DRUID_ALLIES := 2
+const DRUID_TOTAL := 6  # and this much in all: it gave 2 a turn for as long as it stood
 const SEED_GROWTH := 11
 const REST_MAX := 6
 const WILDFIRE_DMG := 1
@@ -73,6 +74,7 @@ class Unit:
 	var marked := false
 	var ward := false
 	var timer := 0       # my turns until it hatches
+	var given := 0       # Power it has handed out so far (Archdruid)
 	var keep := 0        # Power it starts the next round with (0: its printed Power)
 
 	func copy() -> Unit:
@@ -89,6 +91,7 @@ class Unit:
 		c.marked = marked
 		c.ward = ward
 		c.timer = timer
+		c.given = given
 		c.keep = keep
 		return c
 
@@ -97,7 +100,7 @@ class Unit:
 			"uid": uid, "iid": inst.iid if inst != null else 0,
 			"id": card_id, "owner": owner, "row": row,
 			"base": base_power, "power": power, "shield": shield,
-			"carry": carryover, "marked": marked, "ward": ward, "timer": timer, "keep": keep,
+			"carry": carryover, "marked": marked, "ward": ward, "timer": timer, "given": given, "keep": keep,
 		}
 
 class Seat:
@@ -872,6 +875,7 @@ func _exec_op(op_d: Dictionary, ctx: Dictionary, queue: Array, events: Array) ->
 				me.keep = target.keep
 				me.ward = target.ward
 				me.timer = target.timer
+				me.given = target.given
 				events.append({"ev": Ev.MORPH, "seat": s.idx, "uid": me.uid, "of": target.uid, "unit": me.to_dict()})
 
 		FrontCards.Op.TAKE_CARD:
@@ -1101,7 +1105,8 @@ func _end_of_turn_triggers(s: Seat, events: Array) -> void:
 				var weakest: Array = s.rows[FrontCards.Row.FRONT].duplicate()
 				weakest.sort_custom(func(a: Unit, b: Unit) -> bool:
 					return a.power < b.power if a.power != b.power else a.uid < b.uid)
-				for ally: Unit in weakest.slice(0, DRUID_ALLIES):
+				for ally: Unit in weakest.slice(0, mini(DRUID_ALLIES, DRUID_TOTAL - u.given)):
+					u.given += 1
 					_buff_unit(s, ally, 1, events)
 	if not q.is_empty():
 		_drain_queue(q, events)
@@ -1225,6 +1230,7 @@ func what_if(c: FrontSim) -> FrontSim:
 				v.marked = u.marked
 				v.ward = u.ward
 				v.timer = u.timer
+				v.given = u.given
 				v.keep = u.keep
 				to.append(v)
 	return c
@@ -1311,6 +1317,7 @@ func read_public(state: Dictionary, my_seat: int, hand_ids: Array, discard_ids: 
 				u.marked = bool(ud.marked)
 				u.ward = bool(ud.ward)
 				u.timer = int(ud.timer)
+				u.given = int(ud.get("given", 0))
 				u.keep = int(ud.keep)
 				n.rows[r].append(u)
 				c._next_uid = maxi(c._next_uid, u.uid + 1)
@@ -1429,7 +1436,7 @@ func state_hash() -> int:
 		for r in range(2 if _has_board(s.idx) else 0):
 			for u: Unit in s.rows[r]:
 				mix.call(u.uid * 43 + u.card_id * 13 + u.power * 7 + (1 if u.shield else 0))
-				mix.call(u.timer * 31 + u.keep)
+				mix.call(u.timer * 31 + u.keep + u.given * 1021)
 	return int(st[0])
 
 # --- Target Selection & Public State -----------------------------------------------------

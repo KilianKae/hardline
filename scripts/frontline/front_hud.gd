@@ -597,6 +597,9 @@ func _draw_detail(s: Vector2) -> void:
 			notes.append(["Keep", "Stays for the next round%s." % (" with %d Power" % int(u.data.keep) if int(u.data.get("keep", 0)) > 0 else ""), FrontArt.GOLD_BRIGHT, "lock"])
 		if int(u.data.get("timer", 0)) > 0:
 			notes.append(["Hatches in %d" % int(u.data.timer), "+%d Power at the end of its owner's turn." % FrontSim.SEED_GROWTH, WIN, "seed"])
+		if FrontCards.base(id) == FrontCards.C_HILL_COMMANDER:
+			var left := FrontSim.DRUID_TOTAL - int(u.data.get("given", 0))
+			notes.append(["%d Power left to give" % left, "+1 to your 2 weakest Front allies each turn." if left > 0 else "It has given all it had.", WIN, "up"])
 		if FrontCards.base(id) in [FrontCards.C_SENTINEL, FrontCards.C_PHOENIX, FrontCards.C_BEAR]:
 			notes.append([str(d.name), str(d.desc), FrontArt.PAPER_WARM, "star" if (d.keywords as Array).is_empty() else FrontArt.keyword_icon(str(d.keywords[0]))])
 	if notes.is_empty():

@@ -537,7 +537,7 @@ func _show_on_board(events: Array) -> void:
 					"uid": int(ev.uid), "id": int(ev.card_id), "owner": int(ev.get("who", ev.seat)), "row": int(ev.row),
 					"base": p, "power": p, "eff": p, "shield": bool(ev.get("shield", false)),
 					"carry": bool(ev.get("carry", false)), "marked": false, "ward": bool(ev.get("ward", false)),
-					"keep": 0, "timer": 0})
+					"keep": 0, "timer": 0, "given": 0})
 			FrontSim.Ev.STEAL:
 				var u := _take_unit(seat_state(int(ev.from_seat)), int(ev.uid))
 				if not u.is_empty():

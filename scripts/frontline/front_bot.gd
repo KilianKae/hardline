@@ -208,7 +208,7 @@ func _side_value(sim: FrontSim, seat_idx: int, foe: int) -> float:
 			match FrontCards.base(u.card_id):
 				FrontCards.C_FLAK_TURRET: v += 0.8 * turns
 				FrontCards.C_BURST_TROOPER: v += minf(turns, float(maxi(0, u.base_power + FrontSim.ENT_GROWTH - u.power)))
-				FrontCards.C_HILL_COMMANDER: v += turns * float(clampi(front, 1, FrontSim.DRUID_ALLIES)) * 0.9
+				FrontCards.C_HILL_COMMANDER: v += minf(turns * float(clampi(front, 1, FrontSim.DRUID_ALLIES)), float(FrontSim.DRUID_TOTAL - u.given)) * 0.9
 				FrontCards.C_BARREL: v += 2.6 if foe_units > 0 else 1.5
 				FrontCards.C_HOLO_DECOY: v += 0.8 * CARD_VALUE if later else 0.0
 				FrontCards.C_PHOENIX: v += 2.0

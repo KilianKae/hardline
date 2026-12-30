@@ -373,7 +373,7 @@ static func _ensure() -> void:
 				{"op": Op.SUMMON_TOKEN, "row": Row.FRONT, "count": 3, "power": 3},
 			]),
 		_c(C_HILL_COMMANDER, Faction.VANGUARD, "Archdruid", 0, Kind.UNIT, Row.BACK, 5,
-			Tgt.NONE, true, ["RALLY"], "Every turn: +1 to your 2 weakest Front allies.", "tree", [
+			Tgt.NONE, true, ["RALLY"], "Every turn: +1 to your 2 weakest Front allies, 6 in all.", "tree", [
 				{"op": Op.DEPLOY, "row": Row.BACK},
 			]),
 

@@ -238,7 +238,10 @@ func _draw_top() -> void:
 	match FrontCards.base(cid):
 		FrontCards.C_FLAK_TURRET: marks.append(["target", HARM])
 		FrontCards.C_BURST_TROOPER: marks.append(["up", GROW])
-		FrontCards.C_HILL_COMMANDER: marks.append(["up", GROW])
+		FrontCards.C_HILL_COMMANDER:
+			var left := FrontSim.DRUID_TOTAL - int(data.get("given", 0))
+			if left > 0:
+				marks.append(["up", GROW, str(left)])
 		FrontCards.C_BARREL: marks.append(["bomb", HARM])
 		FrontCards.C_HOLO_DECOY: marks.append(["cards", TRICK])
 		FrontCards.C_PHOENIX: marks.append(["bird", LAST])

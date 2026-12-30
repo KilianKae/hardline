@@ -215,6 +215,12 @@ func _test_effects() -> void:
 	var was := g.seat_power(0)
 	g._end_of_turn_triggers(g.seats[0], [])
 	_check(g.seat_power(0) == was + FrontSim.DRUID_ALLIES, "Archdruid should lift two allies")
+	var twin := g.clone()
+	for _i in range(9):
+		g._end_of_turn_triggers(g.seats[0], [])
+		twin._end_of_turn_triggers(twin.seats[0], [])
+	_check(g.seat_power(0) == was + FrontSim.DRUID_TOTAL, "Archdruid should give %d in all, gave %d" % [FrontSim.DRUID_TOTAL, g.seat_power(0) - was])
+	_check(twin.seat_power(0) == g.seat_power(0), "a cloned Archdruid should remember what it gave")
 	var ent := _deal(2, 3, [], [])
 	ent._spawn_unit(ent.seats[0], 0, FrontSim.CardInst.new(0, FrontCards.C_BURST_TROOPER, 0, true), 5, false, false, [])
 	for _i in range(9):
