@@ -314,7 +314,28 @@ func _give(c: Unit, order: Dictionary, queue: bool) -> void:
 		c.burn = Vector2i(-1, -1)
 		c.goal = Vector2.INF
 		c.path = PackedVector2Array()
+	else:
+		_hold_site(c)
+	c.site = 0
 	c.orders.append(order)
+
+## A builder who helps on a half-built site of his own accord: before anything is lined up behind
+## it, that site becomes his first order, or he would walk off and leave it.
+func _hold_site(c: Unit) -> void:
+	var b: Building = buildings.get(c.site)
+	if c.orders.is_empty() and c.labour > 0.0 and c.foe == 0 and c.inside == 0 and b != null and b.side == c.side and not b.done():
+		c.orders.append({"do": Do.HELP, "target": b.id, "pos": b.pos})
+		c.site = 0
+
+## The own building this order is work on, null while it is not begun.
+func site_of(side: int, o: Dictionary) -> Building:
+	if int(o.do) == Do.HELP:
+		return buildings.get(int(o.target))
+	if int(o.do) == Do.BUILD:
+		for b: Building in buildings.values():
+			if b.tile == o.tile and b.type == int(o.build) and b.side == side:
+				return b
+	return null
 
 ## Who stands in front.
 const RANK := {D.Unit.ARMS: 0, D.Unit.SPEARS: 1, D.Unit.AXES: 2, D.Unit.KNIGHTS: 3, D.Unit.RIDERS: 4, D.Unit.LORD: 5, D.Unit.ARCHERS: 6, D.Unit.CROSSBOWS: 7, D.Unit.MONKS: 8, D.Unit.TREBUCHET: 9, D.Unit.MASONS: 10, D.Unit.BASTION: 0, D.Unit.ELEPHANTS: 0, D.Unit.WARWOLF: 11}
@@ -483,6 +504,11 @@ func order_build(ids: Array, type: int, at: Vector2i, queue := false) -> void:
 func order_help(ids: Array, building: int, queue := false) -> void:
 	for id: int in ids:
 		if units.has(id) and buildings.has(building) and float((units[id] as Unit).data().labour) > 0.0:
+			var c: Unit = units[id]
+			if queue:
+				_hold_site(c)
+				if not c.orders.is_empty() and site_of(c.side, c.orders[-1]) == buildings[building]:
+					continue   # it is what he does last anyway
 			_give(units[id], {"do": Do.HELP, "target": building, "pos": (buildings[building] as Building).pos}, queue)
 
 func order_collect(ids: Array, at: Vector2, queue := false, radius := 16.0) -> void:
@@ -824,7 +850,7 @@ func _think(c: Unit, jobs: Array) -> void:
 			_do_build(c, order, jobs)
 		Do.HELP:
 			var b: Building = buildings.get(int(order.target))
-			if b == null or not _needs_help(b, true):
+			if b == null or not _needs_help(b, c.orders.size() == 1):   # a yard needs hands for ever: not with more to do
 				_next_order(c)
 			elif _reach(c, b):
 				jobs.append(["help", b, c.labour, c])

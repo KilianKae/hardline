@@ -39,6 +39,7 @@ var _last_click := 0
 var _last_group := [0, 0]          # the group key pressed last, and when
 var _quick := false
 var _mouse_at := Vector2(-1, -1)   # the pointer, from its events
+var hover: FeudSim.Building        # the half-built site a click would send the builders to
 
 func _ready() -> void:
 	FeudConfig.ensure()
@@ -367,6 +368,31 @@ func _under(screen: Vector2) -> int:
 			return b.id
 	return 0
 
+## An own building under the pointer that is not finished, whoever stands in front of it.
+func _site(screen: Vector2) -> FeudSim.Building:
+	var g := to_ground(screen)
+	var low := to_ground(screen + Vector2(0, 22))
+	for b: FeudSim.Building in sim.buildings.values():
+		if b.side == me and not b.done() and (b.gap(g) <= 0.6 or b.gap(low) <= 0.0):
+			return b
+	return null
+
+## The site a click would go on with while a new building is being placed.
+func _site_placing(screen: Vector2) -> FeudSim.Building:
+	return null if sim.why_not(me, _placing, sim.snap(_placing, to_ground(screen))) == "" else _site(screen)
+
+func _find_hover() -> FeudSim.Building:
+	if _mine(true).is_empty() or get_viewport().gui_get_hovered_control() != null:
+		return null
+	if _placing >= 0:
+		return _site_placing(_mouse_at)
+	if aiming() or _drag != Vector2.INF or drawing():
+		return null
+	var id := _under(_mouse_at)
+	if sim.units.has(id) and (sim.units[id] as FeudSim.Unit).side != me:
+		return null
+	return _site(_mouse_at)
+
 func drag_rect() -> Rect2:
 	if _drag == Vector2.INF:
 		return Rect2()
@@ -382,6 +408,8 @@ func cancel_aim() -> void:
 	_cast = -1
 
 func cursor_hint() -> String:
+	if hover != null:
+		return "%s: go on building the %s (%d%%).  Shift: add it to the chain" % ["Click" if _placing >= 0 else "Right click", D.BUILDS[hover.type].name, int(hover.progress * 100.0)]
 	if _placing >= 0:
 		var at := sim.snap(_placing, to_ground(_mouse_at))
 		var no := sim.why_not(me, _placing, at)
@@ -518,9 +546,16 @@ func _show_ghost() -> void:
 	if _placing >= 0:
 		at = sim.snap(_placing, to_ground(_mouse_at))
 		ok = sim.why_not(me, _placing, at) == ""
-	view.ghost(_placing, at, ok)
+	hover = _find_hover()
+	view.ghost(_placing if hover == null else -1, at, ok)
 
 func _place(screen: Vector2) -> void:
+	var site := _site_placing(screen)
+	if site != null:   # one that stands half built: go on with it
+		_go_on(site, Input.is_key_pressed(KEY_SHIFT))
+		if not Input.is_key_pressed(KEY_SHIFT):
+			_placing = -1
+		return
 	var at := sim.snap(_placing, to_ground(screen))
 	if sim.why_not(me, _placing, at) != "":
 		Audio.flat("denied", -8.0)
@@ -530,6 +565,10 @@ func _place(screen: Vector2) -> void:
 	Audio.flat("pull_grab", -8.0)
 	if not more:
 		_placing = -1
+
+func _go_on(site: FeudSim.Building, more: bool) -> void:
+	sim.order_help(_mine(true), site.id, more)
+	Audio.flat("pull_grab", -8.0)
 
 ## A drawn line: soldiers form up along it. Builders alone take it as a circle to collect in.
 func _begin_line(screen: Vector2) -> void:
@@ -595,6 +634,8 @@ func _act(screen: Vector2) -> void:
 	var id := _under(screen)
 	var foe: FeudSim.Unit = sim.units.get(id)
 	var b: FeudSim.Building = sim.buildings.get(id)
+	if foe != null and foe.side == me and not builders.is_empty():   # the men at work stand in front of it
+		b = _site(screen)
 	Audio.flat("ui_click", -10.0)
 	if foe != null and foe.side != me or b != null and b.side != me:
 		sim.order_attack(all if soldiers.is_empty() else soldiers, id, more)
@@ -711,6 +752,10 @@ func _choose(end: Vector2, add: bool) -> void:
 		select(soldiers if not soldiers.is_empty() else ids, add)
 		return
 	var id := _under(end)
+	var site: FeudSim.Building = sim.buildings.get(id)
+	if add and site != null and site.side == me and not site.done() and not _mine(true).is_empty():
+		_go_on(site, true)
+		return
 	var now := Time.get_ticks_msec()
 	if id != 0 and now - _last_click < 320 and sim.units.has(id) and (sim.units[id] as FeudSim.Unit).side == me:
 		var type := (sim.units[id] as FeudSim.Unit).type
