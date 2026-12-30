@@ -1,16 +1,26 @@
 class_name FrontWarServer
 extends FrontServer
-## Host of a co-op Conquest (FrontWar, FrontWarband): one to four heroes, people or bots,
-## at one shared board.
-## Phases: CAMP (gather, choose decks) -> PLAY <-> ROUND_END, DRAFT -> RESULTS -> SPOILS
-## (everyone takes a reward) -> ROAD (vote) -> SHRINE (vote) or SPOILS again -> PLAY ...
+## Host of the campaign (FrontWar, FrontWarband): one to four heroes, people or bots, at one
+## shared board.
+## Phases: CAMP (gather, choose decks) -> ROAD (vote on the map) -> what waits there: a battle
+## (PLAY <-> ROUND_END, DRAFT -> RESULTS -> SPOILS, everyone takes a reward -> SHRINE, vote),
+## SPOILS (forge), SHRINE, REST, MARKET or EVENT -> ROAD ... FrontWar.todo() says which.
 ## All heroes act during the same turn, so there is one clock for the whole warband.
 
-## What FR_ASK asks for; [a, b] in brackets.
-enum Ask { GRADE, ALLIES, PICK, VOTE, CRY, GIVE, PING, NEW, PLAN }
+## What FR_ASK asks for; [a, b] in brackets. Append only.
+##   PICK, SKIP: the reward [index]. VOTE [index into roads, shrine or the event's options].
+##   REST [FrontWar.Camp]. BUY [index into my stall]. DROP [index into my deck].
+##   LEAVE: done at the merchant, or no card goes home from the camp after all.
+enum Ask { GRADE, ALLIES, PICK, VOTE, CRY, GIVE, PING, NEW, PLAN, SKIP, REST, BUY, DROP, LEAVE }
 
 const PICK_TIME := 30.0
 const VOTE_TIME := 25.0
+const ROAD_TIME := 40.0       # a map to read, not three cards
+const EVENT_TIME := 40.0
+const REST_TIME := 30.0
+const PART_TIME := 30.0       # choosing the card that goes home
+const MARKET_TIME := 60.0
+const SETTLE := 0.9           # the last vote is seen before it counts; until then minds may change
 const TURN_MUL := 2.0         # there is more to talk about than in a duel
 const PING_GAP := 0.35
 const PLAN_GAP := 0.05
@@ -20,7 +30,15 @@ const CATCH_UP := 0.15        # seconds of play still on screens when the next m
 
 var war: FrontWar
 var hero_of := {}             # peer or bot id -> index in war.heroes
+var _lent := {}              # player -> true: leads another's hero until this battle is over
+var _decided := false        # the battle on the table is written into the war
 var votes := {}               # peer id -> choice
+var camps := {}               # peer id -> FrontWar.Camp, at the campfire
+var gone := {}                # peer id -> true: done at the merchant, or with sending cards home
+var news := ""                # what the last stop did that nobody chose, to be told
+var _settle := 0.0            # seconds until the votes count, once everyone has voted
+var _walking := false         # the way over the map is still to be watched
+var _fight := {}              # the foe of the battle on the table, for FR_WAR
 var stories := 0              # battles seen by this table, for `match_no`
 var _screen := 0.0            # seconds of events the slowest screen still has to act out
 var _enemy_in := 0.0
@@ -38,7 +56,7 @@ func _init(p_table: Node = null) -> void:
 	super(p_table)
 	run = null
 	if FrontConfig.war == null or FrontConfig.war.over:
-		FrontConfig.war = FrontWar.create(FrontConfig.grade)
+		FrontConfig.new_war()
 	war = FrontConfig.war
 	turn_total = FrontConfig.turn_seconds() * TURN_MUL
 	phase = Phase.CAMP
@@ -80,14 +98,16 @@ func _set_allies(n: int) -> void:
 		hero_of.erase(r.id)
 	while bots_now.size() < n:
 		var used := players.values().map(func(r: Rec) -> String: return r.name)
-		var names := FrontWar.ALLY_NAMES.filter(func(s: String) -> bool: return not used.has(s))
-		var b := _make_rec(_next_bot_id, str(names[0]), true, false)
-		_next_bot_id -= 1
-		b.color = _assign_color(-1)
-		# Bots bring what the warband lacks.
+		# A bot's hero from before goes on under its name; a new one brings what the warband lacks.
+		var old: Array = war.heroes.filter(func(h: Dictionary) -> bool: return bool(h.bot) and not used.has(str(h.name)))
 		var seen := players.values().map(func(r: Rec) -> int: return r.deck_pref)
 		var free: Array = range(4).filter(func(f: int) -> bool: return not seen.has(f) and f != FrontConfig.deck)
-		b.deck_pref = free[0] if not free.is_empty() else _rng.randi_range(0, 3)
+		var pref: int = (old[0].run as FrontRun).faction if not old.is_empty() else (free[0] if not free.is_empty() else _rng.randi_range(0, 3))
+		var names: Array = FrontWar.ALLY_NAMES[pref].filter(func(s: String) -> bool: return not used.has(s))
+		var b := _make_rec(_next_bot_id, str(old[0].name) if not old.is_empty() else str(names[0]) if not names.is_empty() else "Ally %d" % used.size(), true, false)
+		_next_bot_id -= 1
+		b.color = _assign_color(-1)
+		b.deck_pref = pref
 		players[b.id] = b
 		bots_now.append(b)
 
@@ -96,7 +116,7 @@ func _enlist(r: Rec) -> void:
 	if not war.begun or hero_of.has(r.id):
 		return
 	var pref := r.deck_pref if r.deck_pref >= 0 else _rng.randi_range(0, 3)
-	hero_of[r.id] = war.enlist(r.name, pref, r.bot, hero_of.values(), _rng)
+	hero_of[r.id] = war.enlist(r.name, pref, r.bot, hero_of.values(), _rng, r.id == Net.local_id)
 
 func faction_of(r: Rec) -> int:
 	if hero_of.has(r.id):
@@ -107,6 +127,8 @@ func add_local(id: int, player_name: String) -> void:
 	super.add_local(id, player_name)
 	_set_allies(ally_bots().size())
 	_enlist(players[id])
+	for r in ally_bots():
+		_enlist(r)  # the camp shows their decks and gold
 	_send_war()
 
 func _on_hello(from: int, proto_ver: int, pname: String) -> void:
@@ -125,7 +147,9 @@ func _on_hello(from: int, proto_ver: int, pname: String) -> void:
 	if stand_in == null and (in_battle() or warband_size() >= FrontWar.MAX_HEROES):
 		var free := ally_bots()
 		if not free.is_empty():
-			stand_in = free[0]
+			# A bot with a hero of its own, before one that keeps a friend's place.
+			var own: Array = free.filter(_own_hero)
+			stand_in = own[0] if not own.is_empty() else free[0]
 		else:
 			Net.refuse(from, "The warband is full" if warband_size() >= FrontWar.MAX_HEROES else "The warband is in battle. Join when it is over")
 			return
@@ -144,8 +168,12 @@ func _on_hello(from: int, proto_ver: int, pname: String) -> void:
 		players.erase(stand_in.id)
 		if hero_of.has(stand_in.id):
 			hero_of[from] = hero_of[stand_in.id]
-			war.heroes[hero_of[from]].name = hero_name
-			war.heroes[hero_of[from]].bot = false
+			var hero: Dictionary = war.heroes[hero_of[from]]
+			if str(hero.name) != hero_name and (not _own_hero(stand_in) or war.heroes.any(func(h: Dictionary) -> bool: return str(h.name) == hero_name)):
+				_lent[from] = true  # only until this battle is over
+			else:
+				hero.name = hero_name
+				hero.bot = false
 			hero_of.erase(stand_in.id)
 		if rec.seat >= 0 and rec.seat < seat_ids.size():
 			seat_ids[rec.seat] = from
@@ -155,9 +183,27 @@ func _on_hello(from: int, proto_ver: int, pname: String) -> void:
 		rec.color = _assign_color(-1)
 	players[from] = rec
 	_enlist(rec)
+	if phase == Phase.EVENT:
+		# What everybody could pay for may be too much for the one who has just come.
+		for id: int in votes.keys():
+			if not war.can_choose(votes[id], _fielded()):
+				votes.erase(id)
 	_send_welcome(from)
 	_send_setup()
 	_send_war()
+
+## This bot leads a hero that was a bot's from the start.
+func _own_hero(r: Rec) -> bool:
+	return hero_of.has(r.id) and str(war.heroes[hero_of[r.id]].name) == r.name
+
+## Whoever took a seat in the middle of a battle now gets a hero of their own.
+func _return_lent() -> void:
+	var back: Array = _lent.keys().filter(func(id: int) -> bool: return players.has(id) and not (players[id] as Rec).bot)
+	_lent.clear()
+	for id: int in back:
+		hero_of.erase(id)
+	for id: int in back:
+		_enlist(players[id])
 
 func _waiting_hero(hero_name: String) -> bool:
 	for i in range(war.heroes.size()):
@@ -170,12 +216,12 @@ func peer_gone(id: int) -> void:
 		return
 	var rec: Rec = players[id]
 	votes.erase(id)
+	camps.erase(id)
+	gone.erase(id)
 	_sent.erase(id)
 	_shown.erase(id)
 	if in_battle() and rec.seat >= 0:
-		rec.bot = true
-		rec.local = false
-		rec.name = "%s (Bot)" % rec.name
+		_hand_to_bot(rec)
 		brains[rec.seat] = FrontWarBot.new(2, _rng.randi())
 		if phase == Phase.PLAY and _on_turn(rec.seat):
 			_bot_timers[rec.seat] = 1.0
@@ -189,6 +235,14 @@ func peer_gone(id: int) -> void:
 	# It may have been the one everybody was waiting for.
 	_check_ready_skip()
 	_check_choices()
+
+func _hand_to_bot(rec: Rec) -> void:
+	var was := rec.id
+	super._hand_to_bot(rec)
+	if hero_of.has(was):
+		hero_of[rec.id] = hero_of[was]
+		hero_of.erase(was)
+	_lent.erase(was)
 
 func handle(from: int, msg: Array) -> void:
 	if int(msg[0]) == Proto.FR_ASK:
@@ -222,12 +276,37 @@ func _ask(from: int, what: int, a: int, b: int) -> void:
 		Ask.NEW:
 			if boss and phase == Phase.CAMP and war.begun:
 				_new_war()
-		Ask.PICK:
+		Ask.PICK, Ask.SKIP:
 			if phase == Phase.SPOILS:
-				_pick(from, a)
+				_pick(from, a if what == Ask.PICK else -1)
+			return
 		Ask.VOTE:
-			if phase in [Phase.ROAD, Phase.SHRINE] and a >= 0 and a < _ballot().size():
+			# `b`: the phase this answers, 0 if unsaid. A late one is no answer to the next question.
+			if (b == 0 or b == phase) and _can_vote(a):
 				votes[from] = a
+				_send_war()
+				_check_choices()
+			return
+		Ask.REST:
+			if phase == Phase.REST and not war.cleared and _can_camp(rec, a):
+				camps[from] = a
+				_send_war()
+				_check_choices()
+			return
+		Ask.BUY:
+			if phase == Phase.MARKET and not gone.has(from) and hero_of.has(from) and war.buy(hero_of[from], a, _rng):
+				FrontConfig.save()
+				_send_war()
+			return
+		Ask.DROP:
+			if phase >= Phase.CAMP and hero_of.has(from) and war.drop_card(hero_of[from], a):
+				FrontConfig.save()
+				_send_war()
+				_check_choices()
+			return
+		Ask.LEAVE:
+			if phase == Phase.MARKET or phase == Phase.REST and war.cleared:
+				gone[from] = true
 				_send_war()
 				_check_choices()
 			return
@@ -314,10 +393,14 @@ func step(delta: float) -> void:
 				left -= dt
 			if left <= 0.0:
 				_onward()
-		Phase.SPOILS, Phase.ROAD, Phase.SHRINE:
+		Phase.SPOILS, Phase.ROAD, Phase.SHRINE, Phase.REST, Phase.MARKET, Phase.EVENT:
 			if not solo:
 				left -= dt
-			if left <= 0.0:
+			if _settle > 0.0:
+				_settle -= dt
+				if _settle <= 0.0:
+					_count_votes()
+			elif left <= 0.0:
 				_time_is_up()
 	if _flow_acc >= FLOW_INTERVAL:
 		_flow_acc = 0.0
@@ -367,7 +450,7 @@ func _intend(s_idx: int) -> void:
 ## Bots leave the Warcry to people for a turn before they call it themselves.
 func _bot_cry() -> bool:
 	var patience := 0 if humans().all(func(r: Rec) -> bool: return sim.seats[r.seat].passed) else 1
-	if _full_turns <= patience:
+	if _full_turns <= patience or band().oath == FrontWarband.Oath.QUIET and band().cries == 1:
 		return false
 	var who := FrontWarBot.pick_cry(band(), brains.keys().filter(func(i: int) -> bool: return band().is_hero(i)))
 	if who < 0:
@@ -386,8 +469,8 @@ func _on_turn_timeout(seat_idx: int) -> void:
 # --- A battle -----------------------------------------------------------------------------------
 
 func _start_match() -> void:
-	_clear_ready()
-	votes.clear()
+	_forget_choices()
+	news = ""
 	war.begun = true
 	players.erase(_boss_id)
 	seat_ids.clear()
@@ -413,8 +496,10 @@ func _start_match() -> void:
 	seat_ids.append(boss.id)
 	brains[boss.seat] = war.make_bot(_rng.randi())
 	seats = seat_ids.size()
+	_decided = false
+	_fight = _foe_dict(who.size())
 	sim = FrontWarband.new()
-	war.deal(band(), who, _rng.randi())
+	war.deal(band(), who, war.deal_seed())
 	for i in range(band().heroes):
 		if brains.has(i):
 			sim.apply_mulligan(i, (brains[i] as FrontBot).pick_mulligan(sim.seats[i].hand))
@@ -436,7 +521,7 @@ func _begin_round() -> void:
 	_full_turns = 0
 	_intents.clear()
 	_shown.clear()
-	_screen = INTRO_RUN if sim.round_no == 1 else INTRO
+	_screen = INTRO_RUN + _walk() if sim.round_no == 1 else INTRO
 	_sent.clear()
 	_schedule()
 	_send_hands(HAND_DRAW)
@@ -479,6 +564,8 @@ func _after_resolution(seat_idx: int, evs: Array) -> void:
 		_bot_timers.clear()
 		_send_state()
 		_broadcast([Proto.FR_RESULTS, _results_rows(), sim.match_over])
+		if sim.match_over:
+			_decide()
 	else:
 		_schedule()
 		_send_state()
@@ -519,22 +606,35 @@ func _enter_results() -> void:
 	phase = Phase.RESULTS
 	left = RESULTS_TIME
 	match_no += 1
+	_decide()
+	_return_lent()
+	_clear_ready()
+	_broadcast([Proto.FR_RESULTS, _results_rows(), true])
+	_send_war()
+	_send_flow()
+
+## Writes the battle into the war and saves, as soon as the last round is over: leaving
+## before the results must not undo a defeat.
+func _decide() -> void:
+	if _decided:
+		return
+	_decided = true
 	var won := band().heroes_won()
 	var who: Array = []
 	for i in range(band().heroes):
 		who.append(hero_of[seat_ids[i]])
 	war.record(who, band())
+	_return_lent()
+	war.company = _fielded().size()
 	war.report(won, _rng)
 	if won and not war.over:
 		war.make_rewards(_fielded(), _rng)
+	elif not won:
+		war.learn(_fielded(), _rng)
 	if war.is_won():
 		FrontConfig.wars_won += 1
 		FrontConfig.war_best = maxi(FrontConfig.war_best, war.grade)
 	FrontConfig.save()
-	_clear_ready()
-	_broadcast([Proto.FR_RESULTS, _results_rows(), true])
-	_send_war()
-	_send_flow()
 
 func _fielded() -> Array:
 	return (humans() + ally_bots()).filter(func(r: Rec) -> bool: return hero_of.has(r.id)).map(func(r: Rec) -> int: return hero_of[r.id])
@@ -548,32 +648,41 @@ func _results_rows() -> Array:
 
 # --- Between battles -----------------------------------------------------------------------------
 
-## The next thing the war needs: a new war, rewards, a vote, or a battle.
-func _onward() -> void:
+func _forget_choices() -> void:
 	_clear_ready()
 	votes.clear()
+	camps.clear()
+	gone.clear()
+	_settle = 0.0
+
+## The next thing the war waits for (FrontWar.todo): a choice, a vote, a battle, or a new war.
+func _onward() -> void:
+	_forget_choices()
 	if war.over:
 		_new_war()
 		return
 	war.begun = true
 	for r: Rec in humans() + ally_bots():
 		_enlist(r)
-	for r in ally_bots():
-		var mine := _run_of(r)
-		if not mine.reward.is_empty():
-			mine.take(FrontWar.best_reward(mine))
-	if humans().any(func(r: Rec) -> bool: return not _run_of(r).reward.is_empty()):
-		_enter(Phase.SPOILS, PICK_TIME)
-	elif not war.shrine.is_empty():
-		_enter(Phase.SHRINE, VOTE_TIME)
-	elif not war.roads.is_empty():
-		_enter(Phase.ROAD, VOTE_TIME)
-	else:
-		_start_match()
+	_bots_choose()
+	match war.todo(_fielded()):
+		FrontWar.Step.SPOILS: _enter(Phase.SPOILS, PICK_TIME)
+		FrontWar.Step.SHRINE: _enter(Phase.SHRINE, VOTE_TIME)
+		FrontWar.Step.REST: _enter(Phase.REST, REST_TIME)
+		FrontWar.Step.MARKET: _enter(Phase.MARKET, MARKET_TIME)
+		FrontWar.Step.EVENT: _enter(Phase.EVENT, EVENT_TIME)
+		FrontWar.Step.BATTLE: _start_match()
+		_: _enter(Phase.ROAD, ROAD_TIME)
+
+## Seconds the screens show the banner moving over the map before anything else, once.
+func _walk() -> float:
+	var walk := FrontMap.TRAVEL if _walking else 0.0
+	_walking = false
+	return walk
 
 func _enter(p: int, time: float) -> void:
 	phase = p as Phase
-	left = time
+	left = time + _walk()
 	_clear_table()
 	FrontConfig.save()
 	_send_setup()
@@ -587,61 +696,174 @@ func _clear_table() -> void:
 	seat_ids.clear()
 	brains.clear()
 	sim = null
+	_fight = {}
 	for r: Rec in players.values():
 		r.seat = -1
 
 func _new_war() -> void:
-	FrontConfig.war = FrontWar.create(FrontConfig.grade)
-	war = FrontConfig.war
+	war = FrontConfig.new_war()
 	hero_of.clear()
+	news = ""
+	_forget_choices()
 	_enter(Phase.CAMP, -1.0)
 
 func _run_of(r: Rec) -> FrontRun:
 	return war.heroes[hero_of[r.id]].run
 
+## Takes a reward, or leaves it (-1) for a little gold.
 func _pick(from: int, idx: int) -> void:
 	var r := _run_of(players[from]) if hero_of.has(from) else null
-	if r == null or idx < 0 or idx >= r.reward.size():
+	if r == null or r.reward.is_empty() or idx < -1 or idx >= r.reward.size():
 		return
-	r.take(idx)
+	if idx < 0:
+		war.skip(hero_of[from])
+	else:
+		war.take(hero_of[from], idx)
 	FrontConfig.save()
 	_send_war()  # shows this reward as taken, before the next one
 	_check_choices()
 
-func _ballot() -> Array:
-	return war.roads if phase == Phase.ROAD else war.shrine
+func _can_vote(i: int) -> bool:
+	match phase:
+		Phase.ROAD: return i >= 0 and i < war.roads.size()
+		Phase.SHRINE: return i >= 0 and i < war.shrine.size()
+		Phase.EVENT: return war.can_choose(i, _fielded())
+	return false
 
+func _can_camp(r: Rec, camp: int) -> bool:
+	if not hero_of.has(r.id) or camp < 0 or camp >= FrontWar.CAMPS.size():
+		return false
+	return camp != FrontWar.Camp.PART or _run_of(r).deck.size() - int(war.heroes[hero_of[r.id]].drops) > FrontWar.MIN_DECK
+
+## This hero chose to part with a card and has not said yet with which.
+func _parting(r: Rec) -> bool:
+	return war.cleared and camps.get(r.id, -1) == FrontWar.Camp.PART and not gone.has(r.id) \
+		and int(war.heroes[hero_of[r.id]].drops) > 0 and _run_of(r).deck.size() > FrontWar.MIN_DECK
+
+## Moves on once nobody is left to wait for.
 func _check_choices() -> void:
-	if humans().is_empty():
+	var who := humans()
+	if who.is_empty():
 		return
-	if phase == Phase.SPOILS and humans().all(func(r: Rec) -> bool: return _run_of(r).reward.is_empty()):
-		_onward()
-	elif phase in [Phase.ROAD, Phase.SHRINE] and humans().all(func(r: Rec) -> bool: return votes.has(r.id)):
-		_count_votes()
+	match phase:
+		Phase.SPOILS:
+			if who.all(func(r: Rec) -> bool: return _run_of(r).reward.is_empty()):
+				_onward()
+		Phase.ROAD, Phase.SHRINE, Phase.EVENT:
+			if not who.all(func(r: Rec) -> bool: return votes.has(r.id)):
+				_settle = 0.0
+			elif who.size() == 1:
+				_count_votes()
+			elif _settle <= 0.0:
+				_settle = SETTLE
+		Phase.REST:
+			if war.cleared:
+				if not who.any(_parting):
+					_onward()
+			elif who.all(func(r: Rec) -> bool: return camps.has(r.id)):
+				_break_camp()
+		Phase.MARKET:
+			if who.all(func(r: Rec) -> bool: return gone.has(r.id)):
+				_close_market()
 
 func _time_is_up() -> void:
-	if phase == Phase.SPOILS:
-		for r in humans():
-			var mine := _run_of(r)
-			if not mine.reward.is_empty():
-				mine.take(FrontWar.best_reward(mine))
-		_onward()
-	else:
-		_count_votes()
+	match phase:
+		Phase.SPOILS:
+			for r in humans():
+				var mine := _run_of(r)
+				if not mine.reward.is_empty():
+					war.take(hero_of[r.id], FrontWar.best_reward(mine))
+			_onward()
+		Phase.REST:
+			if war.cleared:
+				_onward()  # the card to send home may still be chosen later
+			else:
+				for r in humans():
+					if not camps.has(r.id):
+						camps[r.id] = FrontWarBot.pick_camp(war, hero_of[r.id])
+				_break_camp()
+		Phase.MARKET:
+			_close_market()
+		_:
+			_count_votes()
 
 ## Most votes win; chance decides a tie.
 func _count_votes() -> void:
-	var list := _ballot()
-	var tally: Array = list.map(func(_x: int) -> int: return 0)
-	for v: int in votes.values():
-		tally[v] += 1
+	_settle = 0.0
+	war.company = _fielded().size()
+	var size: int = {Phase.ROAD: war.roads.size(), Phase.SHRINE: war.shrine.size()}.get(phase, war.options().size())
+	var list: Array = range(size).filter(_can_vote)
+	if list.is_empty():
+		war.finish_stop()  # nothing here that this warband could do
+		_onward()
+		return
+	var tally: Array = list.map(func(i: int) -> int: return votes.values().count(i))
 	var best: Array = range(list.size()).filter(func(i: int) -> bool: return tally[i] == tally.max())
 	var pick: int = list[best[_rng.randi_range(0, best.size() - 1)]]
-	if phase == Phase.ROAD:
-		war.take_road(pick, _fielded(), _rng)
-	else:
-		war.take_relic(pick)
+	if phase == Phase.EVENT and int(tally.max()) == 0:
+		pick = FrontWarBot.pick_event(war, _fielded())  # nobody spoke up: nothing rash
+	match phase:
+		Phase.ROAD:
+			news = ""
+			war.travel(war.roads[pick], _fielded(), _rng)
+			_walking = true
+		Phase.SHRINE:
+			war.take_relic(war.shrine[pick])
+		Phase.EVENT:
+			news = war.choose_event(pick, _fielded(), _rng)
 	_onward()
+
+## Everybody has said how they spend the night. Whoever parts with a card chooses it now.
+func _break_camp() -> void:
+	var how := {}
+	for r in humans():
+		how[hero_of[r.id]] = camps[r.id]
+	for r in ally_bots():
+		how[hero_of[r.id]] = FrontWarBot.pick_camp(war, hero_of[r.id])
+	var before := war.lives
+	war.rest(how, _rng)
+	news = "Rested. A lost life returns." if war.lives > before else ""
+	if not humans().any(_parting):
+		_onward()
+		return
+	left = PART_TIME
+	FrontConfig.save()
+	_send_war()
+	_send_flow()
+
+func _close_market() -> void:
+	# Bots shop last, so nothing is gone before people have seen it.
+	news = " ".join(ally_bots().map(func(r: Rec) -> String: return _bot_shop(r)).filter(func(s: String) -> bool: return s != ""))
+	war.finish_stop()
+	_onward()
+
+# --- What bot heroes choose (at votes they follow the people) ------------------------------------
+
+func _bots_choose() -> void:
+	for r in ally_bots():
+		var mine := _run_of(r)
+		if not mine.reward.is_empty():
+			war.take(hero_of[r.id], FrontWar.best_reward(mine))
+		_bot_drop(hero_of[r.id])
+
+func _bot_drop(hero: int) -> void:
+	while war.drop_card(hero, FrontWarBot.pick_drop(war, hero)):
+		pass
+
+## Returns what the others should hear of it.
+func _bot_shop(r: Rec) -> String:
+	var hero: int = hero_of[r.id]
+	var told: Array[String] = []
+	var item := FrontWarBot.pick_buy(war, hero)
+	while item >= 0:
+		var it: Dictionary = war.heroes[hero].stall.items[item]
+		if not war.buy(hero, item, _rng):
+			break
+		if str(it.kind) in ["life", "relic"]:
+			told.append("%s bought %s for the warband." % [r.name, "a life" if str(it.kind) == "life" else "the " + str(FrontWarband.RELICS[int(it.id)].name)])
+		item = FrontWarBot.pick_buy(war, hero)
+	_bot_drop(hero)
+	return " ".join(told)
 
 func _check_ready_skip() -> void:
 	if phase == Phase.CAMP:
@@ -657,12 +879,29 @@ func _setup_dict() -> Dictionary:
 	d["war"] = true
 	for row: Dictionary in d.roster:
 		if int(row.id) == _boss_id:
-			row.faction = int(war.rival().faction) if sim == null else sim.seats[sim.seat_count - 1].faction
+			row.faction = int(war.rival().get("faction", 0)) if sim == null else sim.seats[sim.seat_count - 1].faction
 	return d
 
 func _send_welcome(to: int) -> void:
 	super._send_welcome(to)
 	_send_war()
+
+## Who waits at the stop the warband stands on, sized for `n` heroes; {} if nobody does.
+func _foe_dict(n: int) -> Dictionary:
+	var who := war.rival()
+	if who.is_empty():
+		return {}
+	var foe := war.foe(n, _fielded())
+	return {"name": who.name, "title": who.title, "faction": who.faction, "face": who.face, "line": who.line, "kind": int(war.stop().kind), "act": war.act,
+		"plays": foe.plays, "edge": foe.edge, "hand": foe.hand, "power": foe.power, "last": foe.last, "need": FrontWarband.needed(foe.need, war.relics)}
+
+## Decided at the campfire or the merchant.
+func _chose(r: Rec) -> bool:
+	if r.bot:
+		return true
+	if phase == Phase.REST:
+		return not _parting(r) if war.cleared else camps.has(r.id)
+	return phase == Phase.MARKET and gone.has(r.id)
 
 func _send_war() -> void:
 	if not Net.active():
@@ -670,30 +909,38 @@ func _send_war() -> void:
 	var who: Array = []
 	for r: Rec in humans() + ally_bots():
 		var h := {"id": r.id, "name": r.name, "bot": r.bot, "color": r.color, "faction": faction_of(r), "ready": r.ready,
-			"cards": 16, "won": [], "busy": false, "deeds": {}}
+			"nth": who.filter(func(o: Dictionary) -> bool: return int(o.faction) == faction_of(r)).size(),
+			"cards": 16, "won": [], "busy": false, "deeds": {}, "gold": FrontWar.START_GOLD, "drops": 0, "chose": false, "camp": camps.get(r.id, -1)}
 		if hero_of.has(r.id):
 			var mine := _run_of(r)
+			var hero: Dictionary = war.heroes[hero_of[r.id]]
 			h.cards = mine.deck.size()
 			h.won = mine.won.duplicate()
-			h.deeds = (war.heroes[hero_of[r.id]].deeds as Dictionary).duplicate()
+			h.deeds = (hero.deeds as Dictionary).duplicate()
 			h.busy = not mine.reward.is_empty()
+			h.gold = hero.gold
+			h.drops = hero.drops
+			h.chose = _chose(r)
 		who.append(h)
-	var n := clampi(who.size(), 1, FrontWar.MAX_HEROES)
-	var at := mini(war.at, FrontRun.RIVALS.size() - 1)
-	var foe := FrontWar.foe(at, n, war.grade, war.warpath)
+	# A battle keeps its foe to the end of the results, when the war has already moved on.
+	var foe := _fight if in_battle() else ({} if war.cleared else _foe_dict(clampi(who.size(), 1, FrontWar.MAX_HEROES)))
 	var all := {"phase": phase, "host": Net.local_id, "grade": war.grade, "at": war.at, "lives": war.lives, "max_lives": war.max_lives(),
 		"relics": war.relics.duplicate(), "warpath": war.warpath, "supplies": war.supplies, "begun": war.begun, "over": war.over,
-		"won": war.is_won(), "roads": war.roads.duplicate(), "shrine": war.shrine.duplicate(), "path": war.path.duplicate(),
-		"battles": war.battles, "oath": war.oath, "oaths": war.oaths, "morale": war.morale, "votes": votes.duplicate(), "who": who, "allies": ally_bots().size(),
-		"foe": {"plays": foe.plays, "edge": foe.edge, "hand": foe.hand, "power": foe.power, "last": foe.last, "need": foe.need}}
+		"won": war.is_won(), "seed": war.seed, "act": war.act, "here": war.here, "trail": war.trail.duplicate(), "cleared": war.cleared,
+		"roads": war.roads.duplicate(), "shrine": war.shrine.duplicate(), "tale": war.tale,
+		"can": range(war.options().size()).map(func(i: int) -> bool: return war.can_choose(i, _fielded())),
+		"battles": war.battles, "oath": war.oath, "oaths": war.oaths, "morale": war.morale, "votes": votes.duplicate(), "who": who,
+		"allies": ally_bots().size(), "foe": foe, "news": news}
 	for r in humans():
 		var mine := all.duplicate()
-		mine["reward"] = []
-		mine["badges"] = []
-		mine["deck"] = []
+		mine.merge({"reward": [], "badges": [], "deck": [], "gold": FrontWar.START_GOLD, "drops": 0, "stall": {}, "camp": camps.get(r.id, -1), "skip_gold": FrontWar.SKIP_GOLD})
 		if hero_of.has(r.id):
 			var rr := _run_of(r)
+			var hero: Dictionary = war.heroes[hero_of[r.id]]
 			mine.reward = rr.reward.duplicate()
 			mine.badges = rr.reward.map(rr.badge)
 			mine.deck = rr.deck.duplicate()
+			mine.gold = hero.gold
+			mine.drops = hero.drops
+			mine.stall = (hero.stall as Dictionary).duplicate(true)
 		Net.send_to(r.id, [Proto.FR_WAR, mine])

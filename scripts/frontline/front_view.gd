@@ -9,6 +9,8 @@ extends Control
 const DRAG_START := 14.0
 const GROUNDS := ["suns", "tides", "leaves", "stars"]
 const GLOWS := [Color(1.35, 0.32, 0.045), Color(0.08, 0.55, 0.92), Color(0.9, 1.5, 0.35), Color(1.3, 0.85, 0.25)]
+## A campaign's light by act: an evening sun, a cold moon, the crown's own glow.
+const SKIES := [Color(1.0, 0.62, 0.28, 0.35), Color(0.30, 0.52, 1.0, 0.5), Color(0.62, 0.20, 0.85, 0.6)]
 const LEFT := 158.0
 const RIGHT := 184.0
 const TOP := 52.0
@@ -29,7 +31,7 @@ var game: Node
 var fx := FrontFx.new()
 var spells: FrontSpells
 var hud: FrontHud
-var band: FrontWarHud           # only at a co-op Conquest table
+var band: FrontWarHud           # only at a campaign's table
 var units := {}               # uid -> FrontUnit on screen
 var line_y := 300.0
 var _t := 0.0
@@ -177,7 +179,12 @@ func side_glow(is_own: bool) -> Color:
 
 func token_fit(is_own: bool, row: int) -> float:
 	# Farther lanes are smaller: the table leans away.
-	return (row_rect(is_own, row).size.y - 7.0) / FrontFaces.TOKEN.y * ([1.0, 1.0][row] if is_own else [0.965, 0.93][row])
+	var r := row_rect(is_own, row)
+	var full: float = (r.size.y - 7.0) / FrontFaces.TOKEN.y * ([1.0, 1.0][row] if is_own else [0.965, 0.93][row])
+	# In a crowd they stand smaller, so that more of each can be seen.
+	var n := _row_units(is_own, row).size()
+	var room := (r.size.x - 96.0) / (FrontFaces.TOKEN.x * full * (1.0 + 0.74 * maxi(0, n - 1)))
+	return full * clampf(room, 0.68, 1.0)
 
 func _slots(is_own: bool, row: int, n: int) -> Array[Vector2]:
 	var r := row_rect(is_own, row)
@@ -433,8 +440,9 @@ func _step_shaders() -> void:
 	for i in range(2):
 		var sd: Dictionary = game.seat_state(game.my_seat if i == 0 else game.target_seat)
 		var f := int(sd.get("faction", FrontConfig.deck if i == 0 else 1))
-		if band != null and int(game.phase) == FrontServer.Phase.CAMP and i == 1:
-			f = int(FrontRun.RIVALS[clampi(int(game.war.get("at", 0)), 0, FrontRun.RIVALS.size() - 1)].faction)
+		if band != null and int(game.phase) >= FrontServer.Phase.CAMP and i == 1 and not (game.war as Dictionary).is_empty():
+			# Between battles: the land of whoever comes next, at the latest the Warlord.
+			f = int(game.war_foe().get("faction", FrontRun.RIVALS[FrontCampaign.boss_of(int(game.war.seed), int(game.war.act))].faction))
 		if _grounds[i] != f:
 			_grounds[i] = f
 			dress(m, i, f)
@@ -476,6 +484,11 @@ func _step_shaders() -> void:
 		else:
 			at.append(Vector4.ZERO)
 			cols.append(Vector4.ZERO)
+	if band != null and list.size() < 8:
+		# The act's own sky, over the enemy's end of the field.
+		var sky: Color = SKIES[clampi(int(game.war_act()), 0, SKIES.size() - 1)]
+		at[7] = Vector4(size.x * 0.5, 40.0, size.x * 0.62, 0)
+		cols[7] = Vector4(sky.r, sky.g, sky.b, sky.a * (0.92 + 0.08 * sin(_t * 0.7)))
 	m.set_shader_parameter("lights", at)
 	m.set_shader_parameter("light_col", cols)
 	var waves := PackedVector4Array()
@@ -489,6 +502,7 @@ func _step_shaders() -> void:
 	_post_mat.set_shader_parameter("shocks", waves)
 	_post_mat.set_shader_parameter("heat", heat)
 	_post_mat.set_shader_parameter("split", fx.split)
+	_post_mat.set_shader_parameter("act", int(game.war_act()) if band != null else -1)
 	_post_mat.set_shader_parameter("flash", Vector4(fx.flash.r, fx.flash.g, fx.flash.b, fx.flash.a))
 
 ## The front line leaps towards the loser and stays there a while.
@@ -954,7 +968,7 @@ func land() -> void:
 			fx.shock(f.to, 0.5)
 	_reserve = []
 
-## The Warlord of a co-op Conquest has its back to the wall.
+## The foe has its back to the wall.
 func last_stand(text: String) -> void:
 	hud.announce("%s's last stand" % str(game.seat_name(game.target_seat)), text, Color("#ff7a5a"), 3.2)
 	FrontSound.play("rival")

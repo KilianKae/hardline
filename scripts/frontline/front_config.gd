@@ -14,9 +14,10 @@ extends RefCounted
 ##   --front-speed=<x>       every timer runs this many times faster (tests)
 ##   --front-seed=<n>        deterministic RNG seed (tests)
 ##   --front-quick           play as QUICK GAME (bots from SkillLadder)
-##   --front-war             the hosted table is a co-op Conquest
+##   --front-war             the hosted table is a campaign (with --host: straight into its warcamp)
 ##   --front-allies=<0..3>   its bot heroes at the start
 ##   --front-grade=<0..2>    its difficulty: story, normal, heroic
+##   --front-act=<0..2>      a new campaign starts in this act (tests; --front-seed also fixes its map)
 
 const PATH := "user://frontline.cfg"
 const PACE_NAMES := ["Relaxed", "Normal", "Fast"]
@@ -35,14 +36,18 @@ static var quick_match := false
 static var matches_won := 0
 static var rounds_won := 0
 static var conquests_won := 0
-static var run: FrontRun          # the Conquest in progress, or null
+static var run: FrontRun          # the Classic Duels in progress, or null
 static var conquest := false      # the next table plays `run`
-static var war: FrontWar          # the co-op Conquest in progress, or null
-static var warband := false       # the next hosted table is a co-op Conquest
+static var war: FrontWar          # the campaign in progress, or null
+static var war_lost := false      # a campaign was saved, but could not be read
+static var warband := false       # the next hosted table plays `war`
+static var act := 0               # where a new campaign starts
+static var page := "home"         # the menu page to come back to
 static var allies := 0
 static var grade := 1
 static var wars_won := 0
 static var war_best := -1         # the hardest grade a war was won on
+static var act_best := -1         # the furthest act reached
 static var _loaded := false
 static var _launch := false
 
@@ -60,23 +65,7 @@ static func ensure() -> void:
 	if not Settings.automated():
 		var cfg := ConfigFile.new()
 		if cfg.load(PATH) == OK:
-			seats = FrontSim.even_seats(int(cfg.get_value("frontline", "seats", seats)))
-			skill = clampi(int(cfg.get_value("frontline", "skill", skill)), 0, 2)
-			deck = clampi(int(cfg.get_value("frontline", "deck", deck)), 0, 3)
-			pace = clampi(int(cfg.get_value("frontline", "pace", pace)), 0, 2)
-			matches_won = int(cfg.get_value("records", "matches_won", 0))
-			rounds_won = int(cfg.get_value("records", "rounds_won", 0))
-			conquests_won = int(cfg.get_value("records", "conquests_won", 0))
-			var saved: Variant = cfg.get_value("conquest", "run", {})
-			if saved is Dictionary and not saved.is_empty():
-				run = FrontRun.from_dict(saved)
-			allies = clampi(int(cfg.get_value("war", "allies", allies)), 0, FrontWar.MAX_HEROES - 1)
-			grade = clampi(int(cfg.get_value("war", "grade", grade)), 0, 2)
-			wars_won = int(cfg.get_value("records", "wars_won", 0))
-			war_best = clampi(int(cfg.get_value("records", "war_best", -1)), -1, 2)
-			var campaign: Variant = cfg.get_value("war", "war", {})
-			if campaign is Dictionary and not campaign.is_empty():
-				war = FrontWar.from_dict(campaign)
+			read(cfg)
 	for arg in OS.get_cmdline_user_args():
 		var key := arg.get_slice("=", 0)
 		var value := arg.substr(key.length() + 1)
@@ -92,9 +81,60 @@ static func ensure() -> void:
 			"--front-war": warband = true
 			"--front-allies": allies = clampi(value.to_int(), 0, FrontWar.MAX_HEROES - 1)
 			"--front-grade": grade = clampi(value.to_int(), 0, 2)
+			"--front-act": act = clampi(value.to_int(), 0, FrontCampaign.ACTS.size() - 1)
 			"--front-quick":
 				quick = true
 				quick_match = true
+
+## Everything from a settings file. A run or a war that cannot be played is left out.
+static func read(cfg: ConfigFile) -> void:
+	seats = FrontSim.even_seats(int(cfg.get_value("frontline", "seats", seats)))
+	skill = clampi(int(cfg.get_value("frontline", "skill", skill)), 0, 2)
+	deck = clampi(int(cfg.get_value("frontline", "deck", deck)), 0, 3)
+	pace = clampi(int(cfg.get_value("frontline", "pace", pace)), 0, 2)
+	matches_won = int(cfg.get_value("records", "matches_won", 0))
+	rounds_won = int(cfg.get_value("records", "rounds_won", 0))
+	conquests_won = int(cfg.get_value("records", "conquests_won", 0))
+	wars_won = int(cfg.get_value("records", "wars_won", 0))
+	war_best = clampi(int(cfg.get_value("records", "war_best", -1)), -1, FrontWar.GRADES.size() - 1)
+	act_best = clampi(int(cfg.get_value("records", "act_best", -1)), -1, FrontCampaign.ACTS.size() - 1)
+	allies = clampi(int(cfg.get_value("war", "allies", allies)), 0, FrontWar.MAX_HEROES - 1)
+	grade = clampi(int(cfg.get_value("war", "grade", grade)), 0, FrontWar.GRADES.size() - 1)
+	var duels: Variant = cfg.get_value("conquest", "run", {})
+	run = FrontRun.from_dict(duels) if duels is Dictionary and not duels.is_empty() else null
+	var saved: Variant = cfg.get_value("war", "war", {})
+	war = FrontWar.from_dict(saved) if saved is Dictionary and not saved.is_empty() else null
+	war_lost = war == null and not (saved is Dictionary and saved.is_empty())
+
+static func write(cfg: ConfigFile) -> void:
+	cfg.set_value("frontline", "seats", seats)
+	cfg.set_value("frontline", "skill", skill)
+	cfg.set_value("frontline", "deck", deck)
+	cfg.set_value("frontline", "pace", pace)
+	cfg.set_value("records", "matches_won", matches_won)
+	cfg.set_value("records", "rounds_won", rounds_won)
+	cfg.set_value("records", "conquests_won", conquests_won)
+	cfg.set_value("records", "wars_won", wars_won)
+	cfg.set_value("records", "war_best", war_best)
+	cfg.set_value("records", "act_best", act_best)
+	cfg.set_value("war", "allies", allies)
+	cfg.set_value("war", "grade", grade)
+	if run != null and not run.over:
+		cfg.set_value("conquest", "run", run.to_dict())
+	if war_going():
+		cfg.set_value("war", "war", war.to_dict())
+
+## True if there is a war to come back to.
+static func war_going() -> bool:
+	return war != null and war.begun and not war.over
+
+## A campaign that nobody has marched in yet.
+static func new_war() -> FrontWar:
+	war = FrontWar.create(grade, seed)
+	if act > 0:
+		war.act = act
+		war.open_roads()
+	return war
 
 static func turn_seconds() -> float:
 	ensure()
@@ -105,22 +145,10 @@ static func wants_launch() -> bool:
 	return _launch
 
 static func save() -> void:
+	if war != null and war.begun:
+		act_best = maxi(act_best, war.act)
 	if Settings.automated():
 		return
 	var cfg := ConfigFile.new()
-	cfg.set_value("frontline", "seats", seats)
-	cfg.set_value("frontline", "skill", skill)
-	cfg.set_value("frontline", "deck", deck)
-	cfg.set_value("frontline", "pace", pace)
-	cfg.set_value("records", "matches_won", matches_won)
-	cfg.set_value("records", "rounds_won", rounds_won)
-	cfg.set_value("records", "conquests_won", conquests_won)
-	if run != null and not run.over:
-		cfg.set_value("conquest", "run", run.to_dict())
-	cfg.set_value("war", "allies", allies)
-	cfg.set_value("war", "grade", grade)
-	cfg.set_value("records", "wars_won", wars_won)
-	cfg.set_value("records", "war_best", war_best)
-	if war != null and war.begun and not war.over:
-		cfg.set_value("war", "war", war.to_dict())
+	write(cfg)
 	cfg.save(PATH)

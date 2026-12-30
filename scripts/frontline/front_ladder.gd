@@ -1,6 +1,6 @@
 class_name FrontLadder
 extends Control
-## Conquest's map on Frontline's menu: the six rivals in order, what is behind you, who
+## The map of Classic Duels on Frontline's menu: the six rivals in order, what is behind you, who
 ## waits next, and the deck you bring.
 
 const ROW := 62.0
@@ -36,10 +36,8 @@ func _draw() -> void:
 		var pic := Rect2(r.position + Vector2(10, 7), Vector2(76, ROW - 14))
 		var art := FrontArt.tex_card(int(d.face))
 		if art != null:
-			var ts := art.get_size()
-			var h := ts.x * pic.size.y / pic.size.x
 			var tone := Color(dim, dim, dim) if not beaten else Color(0.42, 0.40, 0.38)
-			draw_texture_rect_region(art, pic, Rect2(0, (ts.y - h) * 0.3, ts.x, h), tone)
+			draw_texture_rect_region(art, pic, FrontArt.cut(int(d.face), pic.size, 0.3), tone)
 		FrontPlate.frame(self, pic.grow(2.0), FrontPlate.Rim.GOLD if next or boss and not beaten else FrontPlate.Rim.IRON, FrontPlate.BRONZE.darkened(0.3 if beaten else 0.0))
 		if beaten:
 			FrontArt.badge(self, "crown", pic.get_center(), 16.0, FrontArt.GOLD, FrontArt.GOLD_BRIGHT)

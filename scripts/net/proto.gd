@@ -6,7 +6,7 @@ extends RefCounted
 ## before the game sees it, and only accepts each kind from the side that
 ## may send it. Raise PROTOCOL for any layout or meaning change.
 
-const PROTOCOL := 23
+const PROTOCOL := 24
 
 # Client -> host
 const HELLO := 1     # [protocol:int, name:String]
@@ -347,7 +347,7 @@ const FR_DECK := 382     # [deck:int]  preferred faction 0..3 (-1 = random)
 const FR_LOOK := 383     # [color:int]  colour wish (-1 any), right after the welcome
 const FR_READY := 384    # []  skip warm-up / round-end / results
 const FR_DRAFT := 385    # [idx:int]  the offered card to take between rounds
-const FR_ASK := 386      # [what:int, a:int, b:int]  co-op Conquest: FrontWarServer.Ask
+const FR_ASK := 386      # [what:int, a:int, b:int]  campaign: FrontWarServer.Ask
 # Host -> client
 const FR_SETUP := 390    # [setup:Dictionary]  seats, roster, round, rounds, match
 const FR_FLOW := 391     # [phase:int, left:float]  FrontServer.Phase and its seconds left
@@ -356,10 +356,10 @@ const FR_STATE := 393    # [state:Dictionary]  public table: boards, energy, sco
 const FR_EVENT := 394    # [events:Array]  turn resolution events for animations, vfx and log
 const FR_RESULTS := 395  # [rows:Array, final:bool]  rows in standing order
 const FR_OFFER := 396    # [cards:Array]  private: card ids to pick one from (empty = picked)
-const FR_WAR := 397      # [war:Dictionary]  co-op Conquest: the campaign, votes, and this player's own reward
-const FR_PING := 398     # [by_seat:int, seat:int, uid:int, row:int]  co-op Conquest: a hero points at something
-const FR_BAND := 399     # [hands:Array]  co-op Conquest: the cards every hero holds, by seat
-const FR_PLAN := 400     # [by_seat:int, card:int, seat:int, uid:int, row:int]  co-op Conquest: the card a hero is about to play (-1 none) and where (row -1: open)
+const FR_WAR := 397      # [war:Dictionary]  the campaign, its map and votes, and this player's own reward, deck, gold and stall
+const FR_PING := 398     # [by_seat:int, seat:int, uid:int, row:int]  campaign: a hero points at something
+const FR_BAND := 399     # [hands:Array]  campaign: the cards every hero holds, by seat
+const FR_PLAN := 400     # [by_seat:int, card:int, seat:int, uid:int, row:int]  campaign: the card a hero is about to play (-1 none) and where (row -1: open)
 
 const FROM_CLIENT := [HELLO, STATE, SHOT, THROW, BYE, PING, RELOAD, HIT,
 	VOTE, LOOK, EMOTE, R_STATE, R_GRAB, R_USE, R_HIT, R_VOTE, R_LOOK, R_HORN,

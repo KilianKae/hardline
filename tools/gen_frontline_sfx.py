@@ -56,6 +56,8 @@ LOUD = {
     # the match
     "front_round": -13.0, "front_round_win": -12.0, "front_round_loss": -13.0,
     "front_match_win": -10.5, "front_match_loss": -12.0,
+    # the campaign between battles
+    "front_coin": -19.0, "front_travel": -17.5, "front_fire": -19.0, "front_page": -20.0, "front_act": -11.5,
 }
 
 
@@ -525,6 +527,47 @@ def match_loss():
     return hall(mix((filt(h, "lp", 900.0), 0.5), (drums([(0.0, 0.6), (0.8, 0.5), (1.6, 1.0)], L), 0.22), (ch, 0.14, 0.6), (bell_toll(2.4), 0.14, 1.6)), 0.38, 1.6)
 
 
+# --- The campaign -------------------------------------------------------------------------
+
+def coin():
+    """A few struck coins dropped into a purse."""
+    rng = random.Random(701)
+    ring = zeros(0.55)
+    for k, t in enumerate((0.0, 0.055, 0.095, 0.165, 0.25)):
+        f = 2350.0 * rng.uniform(0.85, 1.25)
+        place(ring, modal([(f, 1.0, 0.05), (f * 1.006, 0.7, 0.045), (f * 1.52, 0.6, 0.035), (f * 2.31, 0.35, 0.02)], 0.3), t, 1.0 - 0.13 * k)
+    return hall(mix((ring, 0.62), (paper(0.3, 702, 2300.0, 16), 0.2, 0.02), (thump(0.2, 170.0, 95.0, 0.012, 0.03), 0.18, 0.25)), 0.14, 0.5)
+
+
+def travel():
+    """Four hooves on a dirt road, walking off."""
+    out = zeros(0.95)
+    for k, (t, f) in enumerate(((0.0, 300.0), (0.19, 235.0), (0.38, 290.0), (0.57, 225.0))):
+        hoof = mix((wood(f, 0.16, 711 + k, 0.022), 0.5), (footfall(0.25, 715 + k, 84.0), 0.38), (crackle(0.2, 719 + k, 10, 0.0, 0.13, 900.0, 2800.0, 0.008), 0.12))
+        place(out, enorm(hoof), t, 1.0 - 0.16 * k)
+    return hall(out, 0.16, 0.6)
+
+
+def campfire():
+    """Logs catch, crackle, and settle."""
+    return hall(mix((fire(2.0, 0.45, 721, 520.0, 60), 0.72), (crackle(2.0, 725, 26, 0.1, 1.8, 900.0, 3600.0, 0.014, 0.9), 0.18),
+                    (harp(["D4", "A4", "F4"], 0.24, 1.7, 727, lute_note), 0.1, 0.25)), 0.16, 0.7)
+
+
+def page():
+    """A heavy leaf turned over and laid down."""
+    lift = mul(filt(ga.white(0.42, 731), "bp", curve(0.42, [(0.0, 1700.0), (0.26, 3900.0), (0.42, 2300.0)]), 0.9), bump(0.42, 0.24, 1.6))
+    return hall(mix((lift, 0.5), (crackle(0.45, 732, 34, 0.0, 0.36, 1900.0, 5600.0, 0.005, 0.6), 0.3), (paper(0.16, 733, 2100.0, 12), 0.2, 0.31)), 0.16, 0.5)
+
+
+def act():
+    """A new land opens: drums, two horn calls, and the choir behind them."""
+    L = 3.6
+    h = horns([(0.0, "D3", 0.36, 0.7), (0.36, "A3", 0.72, 0.9), (1.2, "C4", 0.3, 0.7), (1.5, "D3", 1.7, 0.7), (1.5, "A3", 1.7, 0.8), (1.5, "D4", 1.7, 1.0)], L)
+    ch = fade_tail(fit(choir(["D3", "A3", "D4"], 1.6), 2.2), 0.8)
+    return hall(mix((h, 0.5), (drums([(0.0, 0.9), (0.36, 0.5), (1.2, 0.6), (1.5, 1.2)], L), 0.3), (ch, 0.12, 1.3), (harp(["D4", "A4", "D5"], 0.12, 1.8, 741), 0.08, 1.6)), 0.36, 1.5)
+
+
 MAKERS = {
     "front_hover": hover, "front_tick": tick, "front_pick": pick, "front_back": back, "front_shuffle": shuffle,
     "front_confirm": confirm, "front_turn": turn, "front_pass": give_up, "front_play": play, "front_rival": rival,
@@ -537,6 +580,7 @@ MAKERS = {
     "front_wildfire": wildfire, "front_blizzard": blizzard, "front_bloom": bloom, "front_sanctuary": sanctuary,
     "front_clear": clear, "front_round": round_start, "front_round_win": round_win, "front_round_loss": round_loss,
     "front_match_win": match_win, "front_match_loss": match_loss,
+    "front_coin": coin, "front_travel": travel, "front_fire": campfire, "front_page": page, "front_act": act,
 }
 NUMBERED = {"front_card": (card, 3), "front_hit_blade": (hit_blade, 3), "front_destroy": (destroy, 2), "front_buff": (buff, 6)}
 

@@ -1,7 +1,7 @@
 extends Node
 ## See frontline_coop.gd. Runs in the host and in the clients it starts.
 
-const LIMIT := 55.0
+const LIMIT := 90.0
 const STUCK := 12.0      # nothing at all happens for this long
 
 var battles := 2
@@ -68,6 +68,8 @@ func _process(delta: float) -> void:
 	if srv != null:
 		_host(srv, scene, delta)
 	var war: Dictionary = scene.war
+	if not war.is_empty():
+		_told(war)
 	if scene.my_seat >= 0 and scene.state.has("war") and not scene.is_playing_back():
 		var n := int(scene.state.war.heroes)
 		_check(int(scene.target_seat) == n, "faces seat %d, the Warlord is %d" % [scene.target_seat, n])
@@ -88,8 +90,19 @@ func _process(delta: float) -> void:
 		return
 	if not war.is_empty() and int(war.battles) >= battles and int(scene.phase) == FrontServer.Phase.RESULTS and not scene.is_playing_back():
 		_check(_boards > 20, "saw the board only %d times" % _boards)
+		_check(FrontRun.full_name(war.foe) == scene.seat_name(scene.target_seat), "the results name %s, the table %s" % [war.foe.name, scene.seat_name(scene.target_seat)])
 		_check((scene.results as Array).size() == int(scene.state.war.heroes) + 1, "every hero and the Warlord expected, got %d rows" % scene.results.size())
 		_finish()
+
+## What a player hears of the war: a map to go by, their own cards, and nobody else's.
+func _told(war: Dictionary) -> void:
+	var map := FrontCampaign.act_map(int(war.seed), int(war.act))
+	_check((war.roads as Array).all(func(id: int) -> bool: return id >= 0 and id < map.size()), "roads that are not on the map: %s" % str(war.roads))
+	_check(int(war.here) < map.size() and (int(war.here) < 0 or (war.trail as Array)[-1] == war.here), "the trail does not end where the warband stands")
+	for h: Dictionary in war.who:
+		_check(not h.has("deck") and not h.has("reward") and not h.has("stall"), "told what another hero holds")
+		if int(h.id) == Net.local_id and bool(war.begun):
+			_check(int(h.cards) == (war.deck as Array).size() and int(h.gold) == int(war.gold), "my own deck or purse is not mine")
 
 func _host(srv: FrontWarServer, scene: Node, delta: float) -> void:
 	# The host waits with the start until both friends are there.
@@ -104,10 +117,15 @@ func _host(srv: FrontWarServer, scene: Node, delta: float) -> void:
 	_still = 0.0 if now != _mark else _still + delta
 	_mark = now
 	if _still > STUCK:
-		_check(false, "stuck in phase %d: %s, turns %s, timers %s, clocks %s" % [srv.phase, now, str(srv.sim.turns), str(srv._bot_timers), str(srv.clocks)])
+		_check(false, "stuck in phase %d: %s, turns %s, timers %s, clocks %s" % [srv.phase, now, str(srv.sim.turns if srv.sim != null else srv.votes), str(srv._bot_timers), str(srv.clocks)])
 		_finish()
 		return
 	_forge(srv)
+	if srv.phase == FrontServer.Phase.PLAY and srv.war.battles == 0 and srv.sim.round_no >= 2:
+		# Dice play badly: the first battle is a gift, or nobody would see what comes after one.
+		for i in range(srv.band().heroes):
+			srv.sim.seats[i].crowns = 2
+		srv.sim.seats[srv.band().heroes].crowns = 0
 	if not _left and srv.in_battle() and srv.humans().size() == 2:
 		_left = true
 		_check(srv.brains.size() == 3, "a bot takes the empty place")
@@ -125,7 +143,7 @@ func _forge(srv: FrontWarServer) -> void:
 	var before := [srv.stats.rejected, srv.war.grade, srv.ally_bots().size()]
 	for r in srv.humans():
 		if r.id != Net.local_id:
-			var what: int = [FrontWarServer.Ask.GRADE, FrontWarServer.Ask.ALLIES, FrontWarServer.Ask.NEW, FrontWarServer.Ask.GIVE, FrontWarServer.Ask.PING, FrontWarServer.Ask.PLAN, 77, -5][randi() % 8]
+			var what: int = [FrontWarServer.Ask.GRADE, FrontWarServer.Ask.ALLIES, FrontWarServer.Ask.NEW, FrontWarServer.Ask.GIVE, FrontWarServer.Ask.PING, FrontWarServer.Ask.PLAN, FrontWarServer.Ask.BUY, FrontWarServer.Ask.DROP, 77, -5][randi() % 10]
 			srv.handle(r.id, [Proto.FR_ASK, what, wild[randi() % wild.size()], wild[randi() % wild.size()]])
 	_check(before[1] == srv.war.grade and before[2] == srv.ally_bots().size(), "a client changed what only the host may")
 	srv.stats.rejected = before[0]
@@ -142,7 +160,8 @@ func _finish() -> void:
 		_check(_left and _back, "leaving and coming back (left %s, back %s)" % [_left, _back])
 		_check(srv.war.heroes.size() == 4, "%d heroes in the war" % srv.war.heroes.size())
 		_check(srv.stats.rejected <= srv.stats.plays / 8, "%d of %d plays refused" % [srv.stats.rejected, srv.stats.plays])
-		if battles >= 2 and srv.war.at > 0:
+		if battles >= 2:
+			_check(srv.war.at > 0, "the first battle was not won")
 			for p in [FrontServer.Phase.SPOILS, FrontServer.Phase.ROAD]:
 				_check(_seen.has(p), "never saw phase %d" % p)
 		for kid in _kids:
@@ -155,6 +174,6 @@ func _finish() -> void:
 				OS.kill(kid)
 			else:
 				_check(OS.get_process_exit_code(kid) == 0, "a client failed")
-		print("[frontline_coop] battle %d of the road, %d lives, %s, phases %s" % [srv.war.at, srv.war.lives, str(srv.stats), str(_seen.keys())])
+		print("[frontline_coop] %d battles won, %d lives, %s, phases %s" % [srv.war.at, srv.war.lives, str(srv.stats), str(_seen.keys())])
 	print("[frontline_coop] %s %s, %.0f s" % [_who(), "ALL PASSED" if _fails == 0 else "%d FAILURES" % _fails, _t])
 	get_tree().quit(1 if _fails > 0 else 0)

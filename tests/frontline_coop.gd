@@ -1,5 +1,5 @@
 extends SceneTree
-## Co-op Conquest over the network, through the real scenes. This process hosts with one bot
+## The campaign over the network, through the real scenes. This process hosts with one bot
 ## hero; two more processes join. One of them leaves during the first battle (a bot takes
 ## over), comes back by name, and leaves again when the rewards come. Everyone plays until --battles are decided. Checks that all
 ## screens show the same shared board, that nobody waits for ever, and that no card is lost.

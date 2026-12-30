@@ -202,7 +202,7 @@ func _draw() -> void:
 	view._confirm_rect = Rect2()
 	var s := size
 	_draw_top(s)
-	if game.phase == FrontServer.Phase.WARMUP or game.coop and game.phase in [FrontServer.Phase.CAMP, FrontServer.Phase.SPOILS, FrontServer.Phase.ROAD, FrontServer.Phase.SHRINE]:
+	if game.phase == FrontServer.Phase.WARMUP or game.coop and int(game.phase) >= FrontServer.Phase.CAMP:
 		return
 	for i in range(4):
 		_draw_lane(i)
@@ -277,8 +277,9 @@ func _draw_top(s: Vector2) -> void:
 		_line(Vector2(332, 30), "Duel %d of %d" % [_duel_no(), FrontRun.RIVALS.size()], 96, 14, FrontArt.PAPER_WARM, HORIZONTAL_ALIGNMENT_LEFT, 4)
 		_lives(self, Vector2(442, 25), 9.0)
 	elif game.coop and not (game.war as Dictionary).is_empty():
-		var moved: bool = game.phase == FrontServer.Phase.RESULTS and game.battle_won()
-		_line(Vector2(322, 30), "Battle %d of 6" % clampi(int(game.war.at) + (0 if moved else 1), 1, 6), 84, 13, FrontArt.PAPER_WARM, HORIZONTAL_ALIGNMENT_LEFT, 4)
+		_line(Vector2(322, 22), "Act %d" % (int(game.war_act()) + 1), 84, 14, FrontArt.GOLD_BRIGHT, HORIZONTAL_ALIGNMENT_LEFT, 4)
+		if int(game.war_stop()) >= 0:
+			_line(Vector2(322, 38), str(FrontCampaign.STOPS[int(game.war_stop())].name), 84, 12, FrontArt.PAPER_WARM, HORIZONTAL_ALIGNMENT_LEFT, 3)
 		for i in range(int(game.war.max_lives)):
 			_heart(self, Vector2(415 + i * 20, 25), 7.5, i < int(game.war.lives))
 	_glass(Rect2(s.x - 84, 14, 30, 21), FrontArt.GOLD_DARK, 7)
@@ -420,7 +421,7 @@ func _draw_crest(is_mine: bool) -> void:
 	if gold > 0.0:
 		var up := 1.0 + 0.5 * (1.0 - gold)
 		FrontArt.icon(self, "crown", c + Vector2(0, -57), 13.5 * up, Color(FrontArt.GOLD_BRIGHT, gold))
-	var nm: String = ("Warband" if game.coop and view.band.heroes() > 1 else "You") if is_mine else str(game.seat_name(game.target_seat))
+	var nm: String = ("Warband" if game.coop and view.band.heroes() > 1 else "You") if is_mine else str(game.war_foe().get("name", game.seat_name(game.target_seat)))
 	_line(c + Vector2(-76, -74), nm, 152, FrontArt.fit_size(_f(), nm, 140, 17), FrontArt.PAPER)
 	# Rounds won.
 	var most := crowns_shown()
@@ -549,7 +550,7 @@ func _draw_buttons(s: Vector2) -> void:
 	if wins:
 		_button(view._pass_rect, "Win round", "Pass and save cards  [P]", Color("#2f9a4a"), true, 0.45 + 0.15 * sin(_t * 5.0))
 	else:
-		_button(view._pass_rect, "Pass", "Stop for this round  [P]" if on else ("You passed" if bool(my_sd.get("passed", false)) else "Not your turn"), Color("#a33a26") if on else Color("#3b302a"), on, 0.16 if on else 0.0)
+		_button(view._pass_rect, "Pass", "Stop for this round  [P]" if on else ("You passed" if bool(my_sd.get("passed", false)) else ("The cards are landing" if int(my_sd.get("turn", -1)) == int(game.my_seat) else "Not your turn")), Color("#a33a26") if on else Color("#3b302a"), on, 0.16 if on else 0.0)
 	if view._swap_rect.size.x > 0.0:
 		var id := int(game.hand[clampi(game.cursor, 0, game.hand.size() - 1)])
 		_button(view._swap_rect, "Swap card", "%s  [R]  %d left" % [FrontArt.board_label(id), int(my_sd.get("rerolls_left", 0))], Color("#2b62a8"), true)
@@ -682,7 +683,7 @@ func _headline(c: Vector2, title: String, col: Color, sub: String, fade: float, 
 	for y in [-74.0, 72.0]:
 		over.draw_texture_rect(FrontArt.fx("streak"), Rect2(c.x - 560, c.y + y - 7, 1120, 14), false, Color(col, 0.95 * fade))
 	over.draw_set_transform(c, 0.0, Vector2.ONE * k)
-	_line(Vector2(-600, 12), title, 1200, 62, Color(col.lightened(0.2), fade), HORIZONTAL_ALIGNMENT_CENTER, 12, over)
+	_line(Vector2(-600, 12), title, 1200, FrontArt.fit_size(_f(), title, 1040.0, 62), Color(col.lightened(0.2), fade), HORIZONTAL_ALIGNMENT_CENTER, 12, over)
 	over.draw_set_transform(Vector2.ZERO)
 	_line(c + Vector2(-600, 50), sub, 1200, 20, Color(FrontArt.PAPER, fade), HORIZONTAL_ALIGNMENT_CENTER, 7, over)
 
@@ -717,7 +718,7 @@ func _draw_result(s: Vector2) -> void:
 	var tie := not done and mine == theirs
 	var title := ""
 	if done:
-		title = ("Conquest won" if game.run.is_won() else "Conquest lost") if game.run != null and game.run.over else "Victory" if place == 1 else ("%s place" % _ordinal(place) if many else "Defeat")
+		title = ("All six duels won" if game.run.is_won() else "The duels are lost") if game.run != null and game.run.over else "Victory" if place == 1 else ("%s place" % _ordinal(place) if many else "Defeat")
 	else:
 		title = "Round tied" if tie else ("Round won" if good else "Round lost")
 	var col := FrontArt.GOLD_BRIGHT if good or tie else BLOOD

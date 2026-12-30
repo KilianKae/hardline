@@ -9,7 +9,7 @@ var _pings := 0
 
 func _ready() -> void:
 	_run.call_deferred()
-	get_tree().create_timer(45.0).timeout.connect(func() -> void:
+	get_tree().create_timer(110.0).timeout.connect(func() -> void:
 		_check(false, "timed out")
 		_end())
 
@@ -54,6 +54,105 @@ func _spot(id: String) -> void:
 	if await _until(func() -> bool: return _g._camp.visible and _g._camp._spots.has(id), "camp button " + id):
 		await _click((_g._camp._spots[id] as Rect2).get_center())
 
+func _tap(key: Key) -> void:
+	for down: bool in [true, false]:
+		var e := InputEventKey.new()
+		e.keycode = key
+		e.pressed = down
+		get_viewport().push_input(e, true)
+	await get_tree().process_frame
+
+## Presses a button until it has done its work: a title card may still take the first click.
+func _press(id: String, done: Callable, what: String, sec := 8.0) -> bool:
+	var end := Time.get_ticks_msec() + int(sec * 1000)
+	while not bool(done.call()):
+		if Time.get_ticks_msec() > end:
+			_check(false, "never happened: %s (button %s of %s)" % [what, id, str(_g._camp._spots.keys())])
+			return false
+		if _g._camp.visible and _g._camp._spots.has(id):
+			await _click((_g._camp._spots[id] as Rect2).get_center())
+		await get_tree().create_timer(0.1).timeout
+	return true
+
+## Sets the warband before a stop of this kind and goes there over the map.
+func _travel(kind: int) -> bool:
+	var srv: FrontWarServer = _g.server
+	var war := srv.war
+	for act in range(3):
+		var map := FrontCampaign.act_map(war.seed, act)
+		for s: Dictionary in map:
+			for id: int in s.next:
+				if int(map[id].kind) != kind:
+					continue
+				var way := [int(s.id)]
+				while int(map[way[0]].layer) > 0:
+					way.push_front(int(map.filter(func(m: Dictionary) -> bool: return (m.next as Array).has(way[0]))[0].id))
+				war.act = act
+				war.trail.assign(way)
+				war.here = way[-1]
+				war.finish_stop()
+				srv._onward()
+				await _until(func() -> bool: return _g.phase == P.ROAD and _g._camp.map.visible, "the map opens")
+				return await _press("vote%d" % war.roads.find(id), func() -> bool: return war.here == id, "a click on the map goes to the %s" % FrontCampaign.STOPS[kind].name)
+	_check(false, "no %s anywhere" % FrontCampaign.STOPS[kind].name)
+	return false
+
+## The stops that are no battle, each by its own buttons.
+func _stops() -> void:
+	var srv: FrontWarServer = _g.server
+	var war := srv.war
+	var me: Dictionary = war.heroes[srv.hero_of[Net.local_id]]
+	var run: FrontRun = me.run
+
+	# The merchant: buy the removal, send a card home, leave.
+	if await _travel(FrontCampaign.Stop.MERCHANT):
+		await _until(func() -> bool: return _g.phase == P.MARKET, "the merchant")
+		me.gold = 200
+		srv._send_war()
+		var items: Array = me.stall.items
+		var drop: int = range(items.size()).filter(func(i: int) -> bool: return str(items[i].kind) == "drop")[0]
+		await _press("buy%d" % drop, func() -> bool: return int(me.drops) == 1, "a click buys")
+		_check(int(me.gold) == 200 - int(items[drop].price), "the merchant took %d" % (200 - int(me.gold)))
+		var cards := run.deck.size()
+		await _press("part", func() -> bool: return _g._camp.deck.visible, "the deck opens to part with a card")
+		await _press("card1", func() -> bool: return _g._camp._spots.has("yes"), "a click picks the card")
+		await _press("yes", func() -> bool: return run.deck.size() == cards - 1, "the card goes home")
+		await _press("leave", func() -> bool: return war.cleared, "the merchant is left behind")
+
+	# A look at the deck and back, by keys.
+	if await _travel(FrontCampaign.Stop.CAMP):
+		await _until(func() -> bool: return _g.phase == P.REST and _g._camp.stops.visible, "the campfire")
+		await _tap(KEY_D)
+		await _until(func() -> bool: return _g._camp.deck.visible, "D opens the deck", 2.0)
+		await _tap(KEY_D)
+		await _until(func() -> bool: return _g._camp.stops.visible, "D closes it", 2.0)
+		await _tap(KEY_TAB)
+		await _until(func() -> bool: return _g._camp.map.visible, "Tab opens the map", 2.0)
+		await _tap(KEY_TAB)
+		await _until(func() -> bool: return _g._camp.stops.visible, "Tab closes it", 2.0)
+		await _press("rest1", func() -> bool: return war.cleared, "a click chooses the drill")
+		await _until(func() -> bool: return _g.phase == P.SPOILS and _g.choice.is_open(), "the drill offers an upgrade")
+		var gold := int(me.gold)
+		await _tap(KEY_TAB)
+		await _until(func() -> bool: return _g._camp.map.visible and not _g.choice.is_open(), "Tab shows the map before I choose", 2.0)
+		await _tap(KEY_TAB)
+		await _until(func() -> bool: return _g.choice.is_open(), "and the cards again", 2.0)
+		await _click(_g.choice.skip_rect().get_center())
+		await _until(func() -> bool: return int(me.gold) == gold + FrontWar.SKIP_GOLD, "a click leaves the reward for gold", 3.0)
+
+	if await _travel(FrontCampaign.Stop.EVENT):
+		await _until(func() -> bool: return _g.phase == P.EVENT, "the event")
+		var can := range(war.options().size()).filter(func(i: int) -> bool: return war.can_choose(i, srv._fielded()))
+		await _press("vote%d" % can[0], func() -> bool: return war.tale < 0, "a click answers the event")
+		war.shrine.clear()
+		run.reward.clear()
+
+	if await _travel(FrontCampaign.Stop.SHRINE):
+		await _until(func() -> bool: return _g.phase == P.SHRINE, "the shrine")
+		var relics := war.relics.size()
+		await _press("vote1", func() -> bool: return war.relics.size() == relics + 1, "a click takes a relic")
+		await _until(func() -> bool: return _g.phase == P.ROAD, "the map again")
+
 func _run() -> void:
 	await get_tree().create_timer(0.3).timeout
 	_g = get_tree().current_scene
@@ -67,8 +166,9 @@ func _run() -> void:
 	await get_tree().process_frame
 	await _spot("bot-")
 	await _until(func() -> bool: return srv.warband_size() == 2, "and leaves", 3.0)
-	await _spot("go")
-	if not await _until(func() -> bool: return _g.phase == P.PLAY and _g.can_act() and _g.hand.size() >= 8 and _g.view._hand_rects.size() == _g.hand.size(), "the battle starts"):
+	await _press("go", func() -> bool: return srv.phase == P.ROAD, "the war begins")
+	await _press("vote1", func() -> bool: return srv.war.trail.size() == 1, "a click chooses the first road")
+	if not await _until(func() -> bool: return _g.phase == P.PLAY and not _g._camp.visible and _g.can_act() and _g.hand.size() >= 8 and _g.view._hand_rects.size() == _g.hand.size(), "the battle starts"):
 		return _end()
 	var b := srv.band()
 
@@ -123,7 +223,7 @@ func _run() -> void:
 	if await _until(func() -> bool: return _g.can_act(), "my last turn"):
 		await _click(_g.view._pass_rect.get_center())
 	for ph: int in [P.ROUND_END, P.RESULTS]:
-		if await _until(func() -> bool: return _g.phase == ph and not _g.is_playing_back() and _g.view._confirm_rect.size.x > 0.0, "phase %d" % ph, 12.0):
+		if await _until(func() -> bool: return _g.phase == ph and not _g.is_playing_back() and _g.view._confirm_rect.size.x > 0.0, "phase %d" % ph, 14.0):
 			await _click(_g.view._confirm_rect.get_center())
 	if not await _until(func() -> bool: return _g.phase == P.SPOILS and _g.choice.is_open(), "my reward"):
 		return _end()
@@ -131,7 +231,8 @@ func _run() -> void:
 	await get_tree().process_frame
 	await _click(_g.choice.card_rect(1).get_center())
 	await _until(func() -> bool: return run.won.size() == 1, "a click takes the reward", 3.0)
-	await _spot("vote1")
-	await _until(func() -> bool: return srv.war.path.size() == 1, "a vote chooses the road", 3.0)
-	await _until(func() -> bool: return srv.war.at == 1, "one Warlord beaten", 3.0)
+	_check(srv.war.at == 1, "one battle won, not %d" % srv.war.at)
+	await _press("vote0", func() -> bool: return srv.war.trail.size() == 2, "a vote chooses the road")
+	run.reward.clear()
+	await _stops()
 	_end()

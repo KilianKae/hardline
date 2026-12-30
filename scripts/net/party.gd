@@ -209,10 +209,11 @@ func start(id: String) -> void:
 	var g := Games.by_id(id)
 	if not is_host() or g.is_empty():
 		return
-	if roster.size() > Games.max_players(id):
+	var full := Games.too_many(id, roster.size())
+	if full != "":
 		# The game would refuse the extra players, who would drop out of the
 		# party: stay in the party view (the START button checks this too).
-		notice = "%s seats %d: the party has %d." % [str(g.get("title", id)).capitalize(), Games.max_players(id), roster.size()]
+		notice = full
 		print("[party] %s refused: it seats %d, the party has %d" % [id, Games.max_players(id), roster.size()])
 		changed.emit()
 		return
@@ -240,10 +241,11 @@ func host_from_menu() -> bool:
 	# The game whose setup the host opened; not Settings.last_game, which
 	# several menus never set (it would start the previous game).
 	var id := setting_up if setting_up != "" else pick
-	if roster.size() > Games.max_players(id):
+	var full := Games.too_many(id, roster.size())
+	if full != "":
 		# The game would refuse the extra players (and they would lose the
 		# party): back to the party view instead.
-		notice = "%s seats %d: the party has %d." % [str(Games.by_id(id).get("title", id)).capitalize(), Games.max_players(id), roster.size()]
+		notice = full
 		setting_up = ""
 		get_tree().change_scene_to_file.call_deferred(START)
 		return true
