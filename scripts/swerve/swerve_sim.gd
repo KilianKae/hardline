@@ -297,12 +297,20 @@ func cell_at(p: Vector2) -> int:
 		return OUT
 	return occ[y * gw + x]
 
+const PROBE_ANGLES := [0.0, 0.55, -0.55, 1.1, -1.1]
+const PROBE_ANGLES_FAT := [0.0, 0.37, -0.37, 0.73, -0.73, 1.1, -1.1]
+
+## Collision radius of a head with trail width `w` (shared by probe() and SwerveView).
+static func hit_radius(w: float) -> float:
+	return w * 0.5 + 0.8
+
 ## What a head with this width would hit at p heading `ang`: 0 nothing, a
 ## slot + 1, OUT or OBST. Its own trail laid after `own_after` is skipped
 ## (the neck behind it); `ghost` passes trails, `wrap` passes the edge.
 func probe(slot: int, p: Vector2, ang: float, w: float, own_after: int, ghost := false, wrap := false) -> int:
-	var r := w * 0.5 + 0.8
-	for a: float in [0.0, 0.55, -0.55, 1.1, -1.1]:
+	var r := hit_radius(w)
+	var angles: Array = PROBE_ANGLES_FAT if w > WIDTH else PROBE_ANGLES
+	for a: float in angles:
 		var q := p + Vector2.from_angle(ang + a) * r
 		var x := int(floor(q.x / CELL))
 		var y := int(floor(q.y / CELL))
