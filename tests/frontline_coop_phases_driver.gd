@@ -37,7 +37,7 @@ func _ready() -> void:
 	Net.transport = _net
 	FrontConfig.ensure()
 	_check(Settings.automated(), "this run would touch the player's own save")
-	for one: Callable in [_alone, _together, _late, _whose_hero, _camp_parting, _market, _event, _skipping, _acts, _host_rights, _forged, _whole_wars]:
+	for one: Callable in [_alone, _together, _late, _same_id, _party_size, _whose_hero, _camp_parting, _market, _event, _skipping, _acts, _host_rights, _forged, _whole_wars]:
 		var before := _fails
 		one.call()
 		print("[frontline_coop_phases] %s %s" % [one.get_method().trim_prefix("_"), "ok" if _fails == before else "FAILED"])
@@ -564,6 +564,82 @@ func _whose_hero() -> void:
 	_go(srv, Stop.SHRINE)
 	_ask(srv, 1, A.VOTE, 0, P.EVENT)
 	_check(srv.phase == P.SHRINE, "a late vote decided the next question")
+
+## Says hello as a peer the transport has just connected.
+func _connect_as(srv: FrontServer, id: int, pname: String) -> void:
+	Net._on_peer_joined(id)
+	srv.handle(id, [Proto.HELLO, Proto.PROTOCOL, pname])
+
+func _lose(srv: FrontServer, id: int) -> void:
+	Net._drop_member(id)
+	srv.peer_gone(id)
+
+func _back(srv: FrontServer, id: int, what: String) -> void:
+	_check(Net.members.has(id) and not Net._awaiting.has(id), "%s: a friend back on Steam is not let in" % what)
+	_check(srv.players.has(id) and not (srv.players[id] as FrontServer.Rec).bot, "%s: a friend back on Steam is still a bot" % what)
+
+## On Steam a friend who drops out comes back with the same id (on LAN with a new one).
+func _same_id() -> void:
+	const MIA := 76561198000000002
+	# In the same battle, and twice.
+	var srv := _table(1, 1)
+	_connect_as(srv, MIA, "Mia")
+	_all_ready(srv)
+	_answer(srv, 1)
+	_answer(srv, MIA)
+	_pass(srv, 2.0)
+	_check(srv.phase == P.PLAY, "no battle to drop out of")
+	var hero: int = srv.hero_of[MIA]
+	var seat: int = srv.players[MIA].seat
+	for n in range(2):
+		_lose(srv, MIA)
+		_check(not srv.players.has(MIA) and srv.ally_bots().size() == 2 and srv.brains.has(seat), "no bot stands in")
+		_connect_as(srv, MIA, "Mia")
+		_back(srv, MIA, "campaign battle")
+		_check(srv.hero_of.get(MIA, -1) == hero and srv.seat_ids[seat] == MIA and srv.players[MIA].seat == seat, "Mia is back without her hero and seat")
+		_check(not srv.brains.has(seat) and srv.ally_bots().size() == 1, "the bot still plays for Mia")
+	# Only after the battle: the stand-in fought to the end.
+	_lose(srv, MIA)
+	_fight(srv, true)
+	_all_ready(srv)
+	_pass(srv, 60.0)
+	_check(not srv.in_battle(), "the battle does not end without Mia")
+	_connect_as(srv, MIA, "Mia")
+	_back(srv, MIA, "after the battle")
+	_check(srv.hero_of.get(MIA, -1) == hero and srv.humans().size() == 2 and srv.ally_bots().size() == 1, "Mia does not get her hero back after the battle")
+	# A duel, at a table with another bot: her own seat, not the first free one.
+	FrontConfig.seats = 4
+	Net.members.clear()
+	var duel := FrontServer.new()
+	duel.add_local(1, "Host")
+	_connect_as(duel, 5, "Lou")
+	_connect_as(duel, MIA, "Mia")
+	duel._start_match()
+	seat = duel.players[MIA].seat
+	_lose(duel, 5)
+	_lose(duel, MIA)
+	_connect_as(duel, MIA, "Mia")
+	_back(duel, MIA, "duel")
+	_check(duel.players.has(MIA) and duel.players[MIA].seat == seat and duel.seat_ids[seat] == MIA, "Mia sits on another seat of the duel")
+	FrontConfig.seats = 2
+	Net.members.clear()
+
+## A campaign has room for four; the party must not lose the fifth by starting one.
+func _party_size() -> void:
+	var was := FrontConfig.warband
+	var party := Party.get_party()
+	party.hosting = true
+	for n in range(1, 6):
+		party._add(n, "P%d" % n)
+	FrontConfig.warband = true
+	party.start("frontline")
+	_check(party.playing == "" and party.notice.contains("campaign seats 4"), "a party of five starts a campaign")
+	_check(Games.too_many("frontline", 4) == "", "a party of four cannot start a campaign")
+	FrontConfig.warband = false
+	_check(Games.too_many("frontline", 8) == "" and Games.too_many("frontline", 9) != "", "eight fit at a table of duels")
+	FrontConfig.warband = was
+	party.notice = ""
+	party._reset()
 
 ## Any numbers at any time.
 func _forged() -> void:

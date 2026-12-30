@@ -138,15 +138,28 @@ func peer_gone(id: int) -> void:
 		_send_setup()
 	elif rec.seat >= 0 and sim != null:
 		# Replace departed human with a bot in the same seat.
-		rec.bot = true
-		rec.local = false
-		rec.name = rec.name + " (Bot)"
+		_hand_to_bot(rec)
 		brains[rec.seat] = FrontBot.new(FrontConfig.bot_skill(), _rng.randi())
 		if phase == Phase.PLAY and _on_turn(rec.seat):
 			_schedule_bot(rec.seat)
 		_send_setup()
 		if phase == Phase.DRAFT and not sim.seats[rec.seat].offer.is_empty():
 			_draft(rec.seat, (brains[rec.seat] as FrontBot).pick_draft(sim, rec.seat))
+
+## A bot takes over this player's seat, under an id of its own: on Steam a friend who comes
+## back has the same id as before, and must not be taken for someone already at the table.
+func _hand_to_bot(rec: Rec) -> void:
+	players.erase(rec.id)
+	rec.id = _next_bot_id
+	_next_bot_id -= 1
+	rec.bot = true
+	rec.local = false
+	rec.name = _stand_in_name(rec.name)
+	players[rec.id] = rec
+	seat_ids[rec.seat] = rec.id
+
+func _stand_in_name(pname: String) -> String:
+	return "%s (Bot)" % pname
 
 func _on_hello(from: int, proto_ver: int, pname: String) -> void:
 	if proto_ver != Proto.PROTOCOL:
@@ -174,8 +187,11 @@ func _on_hello(from: int, proto_ver: int, pname: String) -> void:
 		_send_welcome(from)
 		_send_setup()
 		return
-	# Mid-match join: take over a bot seat if available.
-	for sid in seat_ids:
+	# Mid-match join: take over a bot seat if available, first the one left behind.
+	var own := _stand_in_name(Settings.clean_name(pname))
+	var order := seat_ids.filter(func(sid: int) -> bool: return players.has(sid) and (players[sid] as Rec).name == own)
+	order.append_array(seat_ids)
+	for sid: int in order:
 		var r: Rec = players.get(sid)
 		if r != null and r.bot:
 			var seat := r.seat

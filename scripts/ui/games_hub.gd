@@ -566,11 +566,7 @@ func _start() -> void:
 func _cannot_start() -> String:
 	if _party.pick == "":
 		return "Pick a game first."
-	var top := Games.max_players(_party.pick)
-	var n := _party.members().size()
-	if n > top:
-		return "%s seats %d: the party has %d." % [str(Games.by_id(_party.pick).title).capitalize(), top, n]
-	return ""
+	return Games.too_many(_party.pick, _party.members().size())
 
 func _setup() -> void:
 	if _party.pick != "":
