@@ -67,13 +67,14 @@ func drag(a: Vector2, b: Vector2, button := MOUSE_BUTTON_LEFT, label := "drag") 
 	get_tree().root.push_input(e, true)
 	await frames(2)
 
-func key(code: Key, ctrl := false) -> void:
+func key(code: Key, ctrl := false, alt := false) -> void:
 	for down in [true, false]:
 		var e := InputEventKey.new()
 		e.keycode = code
 		e.physical_keycode = code
 		e.pressed = down
 		e.ctrl_pressed = ctrl
+		e.alt_pressed = alt
 		get_tree().root.push_input(e, true)
 	await frames(2)
 
@@ -188,12 +189,12 @@ func _run() -> void:
 	await click(at(yard.pos))
 	ok(game.selection() == [yard.id], "a click selects the yard")
 	sim.sides[0].iron += 900.0   # two mines alone would take minutes
-	for k in [KEY_T, KEY_Q, KEY_Q, KEY_E, KEY_R]:
+	for k in [KEY_G, KEY_Q, KEY_Q, KEY_E, KEY_R, KEY_T]:
 		await key(k)
-	ok(yard.queue.size() == 5, "five companies in the queue")
-	await key(KEY_G)
-	ok(yard.again, "G: the yard repeats its list")
-	await key(KEY_G)
+	ok(yard.queue.size() == 6, "six men in the queue")
+	await key(KEY_B)
+	ok(yard.again, "B: the yard repeats its list")
+	await key(KEY_B)
 	var flag := yard.pos + Vector2(9, 0)
 	await click(at(flag), MOUSE_BUTTON_RIGHT)
 	ok(yard.rally.distance_to(flag) < 1.0, "a right click sets where they gather")
@@ -203,20 +204,20 @@ func _run() -> void:
 		await play(30.0)
 		if yard.queue.is_empty():
 			break
-	ok(sim.side_companies(0).size() == 6, "all five came out (%d companies)" % sim.side_companies(0).size())
+	ok(sim.side_units(0).size() == 7, "all six came out (%d units)" % sim.side_units(0).size())
 	ok(sim.fields.values().has(sim.side_buildings(0, D.Build.FARM)[0].id), "the farm ploughed fields")
 	# Choose the army with C, group it, march and fight.
 	await key(KEY_C)
 	var army: Array = game.selection()
-	ok(army.size() == 4, "C selects the four companies of soldiers (%d)" % army.size())
+	ok(army.size() == 5, "C selects the five soldiers (%d)" % army.size())
 	await key(KEY_1, true)
 	await key(KEY_X)
 	await look(yard.rally)
 	var box := Rect2(at(yard.rally), Vector2.ZERO)
 	for id: int in army:
-		box = box.expand(at((sim.companies[id] as FeudSim.Company).pos))
+		box = box.expand(at((sim.units[id] as FeudSim.Unit).pos))
 	await drag(box.position - Vector2(30, 40), box.end + Vector2(30, 30))
-	ok(not game.selection().is_empty() and game.selection().all(func(id: int) -> bool: return D.is_soldier((sim.companies[id] as FeudSim.Company).type)), "a box over the army takes the soldiers (%d)" % game.selection().size())
+	ok(not game.selection().is_empty() and game.selection().all(func(id: int) -> bool: return D.is_soldier((sim.units[id] as FeudSim.Unit).type)), "a box over the army takes the soldiers (%d)" % game.selection().size())
 	await shot("army")
 	await click(at(yard.rally + Vector2(-26, 12)))
 	var seat: Vector2 = game._focus
@@ -225,24 +226,38 @@ func _run() -> void:
 	ok(game._focus.distance_to(seat) < 0.5, "and leaves the camera, however soon after a click")
 	await key(KEY_F)
 	await click(at(yard.rally + Vector2(8, 4)))
-	var first: FeudSim.Company = sim.companies[army[0]]
+	var first: FeudSim.Unit = sim.units[army[0]]
 	ok(not first.orders.is_empty() and int(first.orders[0].do) == FeudSim.Do.FIGHT, "F and a click: march and fight")
 	await key(KEY_X)
 	ok(first.orders.is_empty(), "X stops them")
 	await click(at(yard.rally + Vector2(6, 6)), MOUSE_BUTTON_RIGHT)
 	ok(not first.orders.is_empty() and int(first.orders[0].do) == FeudSim.Do.MOVE, "a right click: go there")
 	await drag(at(yard.rally + Vector2(-12, 14)), at(yard.rally + Vector2(12, 14)), MOUSE_BUTTON_RIGHT, "line")
-	var spots: Array = army.map(func(id: int) -> Vector2: return (sim.companies[id] as FeudSim.Company).orders[0].pos)
+	var spots: Array = army.map(func(id: int) -> Vector2: return (sim.units[id] as FeudSim.Unit).orders[0].pos)
 	var wide := 0.0
 	for p: Vector2 in spots:
 		wide = maxf(wide, p.distance_to(spots[0]))
 	ok(wide > 6.0 and spots.all(func(p: Vector2) -> bool: return absf(p.y - yard.rally.y - 14) < 7.0), "a line drawn with the right button: they form up on it (%.0f m wide)" % wide)
+	# Skills: one at once, one aimed, one switched to automatic.
+	var of := func(type: int) -> FeudSim.Unit: return sim.units[army.filter(func(id: int) -> bool: return (sim.units[id] as FeudSim.Unit).type == type)[0]]
+	await key(KEY_Q)
+	ok(of.call(D.Unit.SPEARS).buff > 0.0, "Q: the spearmen make a shield wall")
+	await key(KEY_E)
+	ok(game.aiming() and not game.skill_aim().is_empty(), "E: the archers' rain wants a place")
+	await click(at(of.call(D.Unit.ARCHERS).pos + Vector2(8, 5)))
+	ok(of.call(D.Unit.ARCHERS).hush > 0.0 and not game.aiming(), "a click there, and it falls")
+	await shot("skills")
+	var was: bool = sim.sides[0].auto[D.Unit.RIDERS]
+	await key(KEY_R, false, true)
+	ok(sim.sides[0].auto[D.Unit.RIDERS] != was, "Alt + R: the riders spur of themselves")
+	game.narrow(D.Unit.SPEARS)
+	ok(game.selection().size() == 2, "a click on a kind keeps only the two spearmen")
 	# The small map moves the camera.
 	var map: Control = game.hud.minimap
 	await click(map.get_global_rect().get_center())
 	ok((game._focus as Vector2).distance_to(FeudMap.SIZE * 0.5) < 8.0, "a click on the small map looks there")
 	await key(KEY_TAB)
-	ok(game.selection().size() == 1 and float((sim.companies[game.selection()[0]] as FeudSim.Company).data().labour) > 0.0, "Tab finds an idle builder")
+	ok(game.selection().size() == 1 and float((sim.units[game.selection()[0]] as FeudSim.Unit).data().labour) > 0.0, "Tab finds an idle builder")
 	# The end.
 	sim.lord(1).hp = 0.5
 	sim.lord(1).pos = yard.pos + Vector2(0, 14)

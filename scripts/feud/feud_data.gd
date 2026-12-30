@@ -1,91 +1,140 @@
 class_name FeudData
 extends RefCounted
-## Every number of Feudline's core (docs/research/medieval_rts_design.md): companies,
+## Every number of Feudline's core (docs/research/medieval_rts_design.md): units,
 ## buildings, farms, spoils and upkeep. Distances are metres, times seconds.
 ## Costs drain while the work is done; `work` is labour-seconds.
 
-enum Unit { LORD, MASONS, SPEARS, ARCHERS, RIDERS, ARMS, CROSSBOWS, KNIGHTS, TREBUCHET, BASTION, ELEPHANTS, WARWOLF }
+enum Unit { LORD, MASONS, SPEARS, ARCHERS, RIDERS, ARMS, CROSSBOWS, KNIGHTS, TREBUCHET, BASTION, ELEPHANTS, WARWOLF, AXES, MONKS }
 enum Build { KEEP, MINE, FARM, YARD, TOWER, CASTLE, DEEP, SMITHY, MANOR, WORKS, MARKET }
 
-## charge: extra damage of a hit at a run. volley: seconds between shots. splash: metres round the shot.
-## hold: it cannot shoot closer than this.
+## One entry is one man (or one engine). hit: what a blow or shot does. swing: seconds between them.
+## range 0 is melee, and `arm` is how far such a man reaches (spears strike from the second rank).
+## charge: extra damage of a blow at a run. cleave: how many more in front of him are hit half as hard.
+## shield: the share of an arrow it stops when it comes from the front. splash: metres round the shot.
+## hold: it cannot shoot closer than this. heal: health a second it gives a wounded friend in `range`.
 ## great: a Great Work. Everybody hears of it. guns: how many it shoots at, also while it moves.
 ## trample: metres round its foe where the rest is hit half as hard. wheels: keeps out of woods.
-## men: soldiers in a full company. dps is the whole company's, at full strength.
-## range 0 is melee. raze: damage factor against buildings.
+## heavy: nothing throws it off its feet. raze: damage factor against buildings.
 const UNITS := {
-	Unit.LORD: {"sight": 36.0, "name": "Your Lord", "short": "LORD", "iron": 500, "food": 0, "work": 1, "men": 1, "hp": 2200.0,
-		"dps": 60.0, "range": 0.0, "speed": 5.2, "radius": 1.4, "labour": 10.0, "raze": 0.6, "horse": false,
-		"tip": "Builds twice as fast as masons and fights well. If he falls, you lose."},
-	Unit.MASONS: {"sight": 22.0, "name": "Masons", "short": "MASONS", "iron": 60, "food": 250, "work": 130, "men": 4, "hp": 160.0,
-		"dps": 4.0, "range": 0.0, "speed": 4.8, "radius": 1.7, "labour": 5.0, "raze": 0.2, "horse": false,
-		"tip": "Build, repair, and carry spoils home."},
-	Unit.SPEARS: {"name": "Spearmen", "short": "SPEARS", "iron": 50, "food": 220, "work": 120, "men": 10, "hp": 420.0,
-		"dps": 22.0, "range": 0.0, "speed": 4.4, "radius": 2.4, "labour": 0.0, "raze": 0.6, "horse": false,
-		"tip": "Hold the line. Beat riders, suffer under arrows."},
-	Unit.ARCHERS: {"name": "Archers", "short": "ARCHERS", "iron": 60, "food": 200, "work": 120, "men": 8, "hp": 200.0,
-		"dps": 21.0, "range": 20.0, "speed": 4.5, "radius": 2.3, "labour": 0.0, "raze": 0.2, "horse": false,
-		"tip": "Shoot far. Beat spearmen, die to riders. Weak against woods and walls."},
-	Unit.RIDERS: {"sight": 44.0, "name": "Riders", "short": "RIDERS", "iron": 80, "food": 250, "work": 150, "men": 6, "hp": 430.0,
-		"dps": 27.0, "range": 0.0, "speed": 8.6, "radius": 2.6, "labour": 0.0, "raze": 0.35, "horse": true,
-		"charge": 70.0, "tip": "Fast. Charge archers, burn fields. Never charge spears."},
-	Unit.ARMS: {"name": "Men-at-arms", "short": "ARMS", "iron": 200, "food": 650, "work": 300, "men": 8, "hp": 1350.0,
-		"dps": 58.0, "range": 0.0, "speed": 3.9, "radius": 2.4, "labour": 0.0, "raze": 0.8, "horse": false,
-		"tip": "In full mail: arrows hardly hurt them. Crossbows do."},
-	Unit.CROSSBOWS: {"name": "Crossbowmen", "short": "BOLTS", "iron": 210, "food": 650, "work": 300, "men": 8, "hp": 480.0,
-		"dps": 58.0, "range": 23.0, "speed": 4.0, "radius": 2.3, "labour": 0.0, "raze": 0.25, "horse": false, "volley": 3.0,
-		"tip": "Pierce mail. Helpless when riders or knights reach them."},
-	Unit.KNIGHTS: {"sight": 36.0, "name": "Knights", "short": "KNIGHTS", "iron": 340, "food": 1050, "work": 460, "men": 6, "hp": 1650.0,
-		"dps": 82.0, "range": 0.0, "speed": 8.0, "radius": 2.7, "labour": 0.0, "raze": 0.4, "horse": true,
-		"charge": 280.0, "tip": "The charge breaks any line but spears. Give them room to run, and keep them out of woods."},
-	Unit.TREBUCHET: {"sight": 24.0, "name": "Trebuchet", "short": "TREBUCHET", "iron": 380, "food": 1000, "work": 480, "men": 1, "hp": 650.0,
-		"dps": 34.0, "range": 46.0, "speed": 2.7, "radius": 2.5, "labour": 0.0, "raze": 3.2, "horse": false, "volley": 7.0, "splash": 4.5, "hold": 12.0,
-		"tip": "Outranges every wall and tower. Slow, and lost without guards."},
-	Unit.BASTION: {"sight": 42.0, "name": "Walking Keep", "short": "WALKING KEEP", "iron": 2400, "food": 6500, "work": 2800, "men": 1, "hp": 10500.0,
-		"dps": 215.0, "range": 15.0, "speed": 2.1, "radius": 4.6, "labour": 0.0, "raze": 1.0, "horse": false, "wheels": true, "volley": 1.6, "guns": 5, "great": true, "tall": 11.0,
-		"tip": "A fortress on wheels that shoots all round as it rolls. Trebuchets break it, and so do many men at its foot."},
-	Unit.ELEPHANTS: {"name": "War Elephants", "short": "ELEPHANTS", "iron": 1600, "food": 5500, "work": 2200, "men": 3, "hp": 7000.0,
-		"dps": 240.0, "range": 0.0, "speed": 5.4, "radius": 4.2, "labour": 0.0, "raze": 1.6, "horse": true, "charge": 600.0, "trample": 5.0, "great": true, "tall": 6.0,
-		"tip": "Trample whole companies. Spears hurt them most, and near death they run wild among friend and foe."},
-	Unit.WARWOLF: {"sight": 24.0, "name": "The Warwolf", "short": "WARWOLF", "iron": 2000, "food": 5500, "work": 2500, "men": 1, "hp": 1700.0,
-		"dps": 68.0, "range": 105.0, "speed": 1.7, "radius": 4.0, "labour": 0.0, "raze": 2.6, "horse": false, "wheels": true, "volley": 13.0, "splash": 8.0, "hold": 22.0, "great": true, "tall": 9.0, "scale": 1.9,
-		"tip": "Throws houses half across the valley. Riders reach it: guard it well."},
+	Unit.LORD: {"sight": 36.0, "name": "Your Lord", "short": "LORD", "iron": 500, "food": 0, "work": 1, "hp": 2200.0,
+		"hit": 55.0, "swing": 0.9, "arm": 1.6, "cleave": 3, "range": 0.0, "speed": 5.6, "radius": 1.3, "labour": 10.0, "raze": 0.6, "horse": false, "heavy": true,
+		"tip": "Builds twice as fast as a mason and fights well. If he falls, you lose."},
+	Unit.MASONS: {"sight": 22.0, "name": "Mason", "many": "Masons", "short": "MASON", "iron": 50, "food": 200, "work": 110, "hp": 110.0,
+		"hit": 4.0, "swing": 1.2, "range": 0.0, "speed": 5.0, "radius": 0.8, "labour": 5.0, "raze": 0.2, "horse": false,
+		"tip": "Builds, repairs, and carries spoils home."},
+	Unit.SPEARS: {"name": "Spearman", "many": "Spearmen", "short": "SPEAR", "iron": 15, "food": 55, "work": 36, "hp": 150.0,
+		"hit": 10.0, "swing": 1.1, "arm": 2.2, "shield": 0.25, "range": 0.0, "speed": 4.6, "radius": 0.75, "labour": 0.0, "raze": 0.5, "horse": false,
+		"beats": "riders and knights", "fears": "axemen", "tip": "Strikes from the second rank. Standing still he is braced: whoever charges him from the front falls on his point."},
+	Unit.ARCHERS: {"name": "Archer", "many": "Archers", "short": "ARCHER", "iron": 19, "food": 52, "work": 38, "hp": 75.0,
+		"hit": 22.0, "swing": 1.7, "range": 19.0, "speed": 4.8, "radius": 0.75, "labour": 0.0, "raze": 0.15, "horse": false,
+		"beats": "axemen", "fears": "riders", "tip": "Shoots far, and dies to whoever reaches him. Shields stop his arrows from the front, so shoot from the side."},
+	Unit.RIDERS: {"sight": 44.0, "name": "Rider", "many": "Riders", "short": "RIDER", "iron": 25, "food": 62, "work": 46, "hp": 160.0,
+		"hit": 12.0, "swing": 1.0, "arm": 1.2, "range": 0.0, "speed": 8.8, "radius": 1.05, "labour": 0.0, "raze": 0.3, "horse": true,
+		"charge": 34.0, "beats": "archers and masons", "fears": "spearmen", "tip": "Fast. Knocks men down at a gallop and burns fields. Go round the spears."},
+	Unit.AXES: {"name": "Axeman", "many": "Axemen", "short": "AXE", "iron": 21, "food": 56, "work": 40, "hp": 130.0,
+		"hit": 15.0, "swing": 1.1, "arm": 1.0, "cleave": 2, "range": 0.0, "speed": 5.1, "radius": 0.8, "labour": 0.0, "raze": 1.3, "horse": false,
+		"beats": "spearmen and buildings", "fears": "archers", "tip": "Wide swings that hit three at once. No shield: keep him out of the arrows."},
+	Unit.ARMS: {"name": "Man-at-arms", "many": "Men-at-arms", "short": "ARMS", "iron": 68, "food": 170, "work": 100, "hp": 480.0,
+		"hit": 23.0, "swing": 1.2, "arm": 1.0, "shield": 0.5, "range": 0.0, "speed": 4.2, "radius": 0.8, "labour": 0.0, "raze": 0.8, "horse": false,
+		"beats": "all levies", "fears": "crossbowmen", "tip": "In full mail. Holds a ford alone while the others do the killing."},
+	Unit.CROSSBOWS: {"name": "Crossbowman", "many": "Crossbowmen", "short": "BOLT", "iron": 70, "food": 165, "work": 100, "hp": 150.0,
+		"hit": 58.0, "swing": 3.0, "range": 22.0, "speed": 4.2, "radius": 0.8, "labour": 0.0, "raze": 0.25, "horse": false, "pierce": 6.0,
+		"beats": "men-at-arms", "fears": "riders and knights", "tip": "His bolt goes through shield and mail, and into whoever stands behind."},
+	Unit.KNIGHTS: {"sight": 36.0, "name": "Knight", "many": "Knights", "short": "KNIGHT", "iron": 112, "food": 270, "work": 150, "hp": 560.0,
+		"hit": 27.0, "swing": 1.1, "arm": 1.4, "range": 0.0, "speed": 8.0, "radius": 1.15, "labour": 0.0, "raze": 0.4, "horse": true,
+		"charge": 85.0, "beats": "crossbowmen and archers", "fears": "spearmen", "tip": "Send his charge along a line and it is gone. Keep him out of woods, and off braced spears."},
+	Unit.MONKS: {"name": "Monk", "many": "Monks", "short": "MONK", "iron": 40, "food": 200, "work": 90, "hp": 110.0,
+		"hit": 0.0, "swing": 1.0, "range": 8.0, "heal": 24.0, "speed": 4.8, "radius": 0.75, "labour": 0.0, "raze": 0.0, "horse": false,
+		"beats": "attrition", "fears": "everybody", "tip": "Heals the wounded close by. Does not fight: keep him behind the line."},
+	Unit.TREBUCHET: {"sight": 24.0, "name": "Trebuchet", "many": "Trebuchets", "short": "TREBUCHET", "iron": 340, "food": 700, "work": 430, "hp": 600.0,
+		"hit": 150.0, "swing": 7.0, "range": 46.0, "speed": 2.9, "radius": 2.2, "labour": 0.0, "raze": 4.8, "horse": false, "splash": 4.0, "hold": 12.0, "heavy": true,
+		"beats": "walls and crowds", "fears": "riders", "tip": "Outranges every wall and tower. Slow, and lost without guards."},
+	Unit.BASTION: {"sight": 42.0, "name": "Walking Keep", "many": "Walking Keeps", "short": "WALKING KEEP", "iron": 2400, "food": 4000, "work": 2800, "hp": 10500.0,
+		"hit": 62.0, "swing": 1.3, "range": 15.0, "speed": 2.1, "radius": 4.6, "labour": 0.0, "raze": 1.0, "horse": false, "wheels": true, "guns": 10, "great": true, "heavy": true, "tall": 11.0,
+		"beats": "archers and riders", "fears": "trebuchets and men-at-arms", "tip": "A fortress on wheels that shoots all round as it rolls. Many men at its foot break it too."},
+	Unit.ELEPHANTS: {"name": "War Elephant", "many": "War Elephants", "short": "ELEPHANT", "iron": 1600, "food": 3500, "work": 2200, "hp": 8000.0,
+		"hit": 130.0, "swing": 1.0, "arm": 1.6, "range": 0.0, "speed": 5.4, "radius": 2.7, "labour": 0.0, "raze": 1.6, "horse": true, "charge": 250.0, "trample": 4.6, "great": true, "heavy": true, "tall": 8.0, "scale": 1.6,
+		"beats": "every line", "fears": "spearmen", "tip": "Throws whole ranks aside. Near death it runs wild among friend and foe."},
+	Unit.WARWOLF: {"sight": 24.0, "name": "The Warwolf", "many": "Warwolves", "short": "WARWOLF", "iron": 2000, "food": 3500, "work": 2500, "hp": 1700.0,
+		"hit": 500.0, "swing": 13.0, "range": 105.0, "speed": 1.7, "radius": 4.0, "labour": 0.0, "raze": 4.6, "horse": false, "wheels": true, "splash": 8.0, "hold": 22.0, "great": true, "heavy": true, "tall": 9.0, "scale": 1.9,
+		"beats": "towns", "fears": "riders", "tip": "Throws houses half across the valley. Guard it well."},
 }
 
 ## Damage factor, attacker -> defender (1 when missing).
 const VERSUS := {
-	Unit.SPEARS: {Unit.RIDERS: 1.6, Unit.KNIGHTS: 1.7, Unit.ARMS: 0.75, Unit.ELEPHANTS: 2.6, Unit.BASTION: 1.0},
+	Unit.SPEARS: {Unit.RIDERS: 1.8, Unit.KNIGHTS: 1.9, Unit.ARMS: 0.75, Unit.ELEPHANTS: 4.0},
+	Unit.AXES: {Unit.SPEARS: 1.2, Unit.ARMS: 0.65, Unit.RIDERS: 0.8, Unit.KNIGHTS: 0.75, Unit.TREBUCHET: 1.6, Unit.BASTION: 1.5},
+	Unit.ARCHERS: {Unit.AXES: 1.7, Unit.BASTION: 0.3, Unit.ELEPHANTS: 0.7, Unit.WARWOLF: 0.3, Unit.RIDERS: 0.75, Unit.LORD: 0.5, Unit.ARMS: 0.45, Unit.KNIGHTS: 0.4, Unit.TREBUCHET: 0.3},
+	Unit.RIDERS: {Unit.ARCHERS: 1.6, Unit.MASONS: 1.6, Unit.MONKS: 1.6, Unit.SPEARS: 0.8, Unit.CROSSBOWS: 1.5, Unit.ARMS: 0.7, Unit.TREBUCHET: 2.0, Unit.WARWOLF: 2.0, Unit.ELEPHANTS: 0.7, Unit.BASTION: 0.6},
+	Unit.ARMS: {Unit.KNIGHTS: 0.9},
+	Unit.CROSSBOWS: {Unit.ARMS: 1.45, Unit.KNIGHTS: 1.15, Unit.LORD: 0.7, Unit.TREBUCHET: 0.4, Unit.WARWOLF: 0.4, Unit.BASTION: 0.45},
+	Unit.KNIGHTS: {Unit.ARCHERS: 1.3, Unit.CROSSBOWS: 1.4, Unit.MASONS: 1.6, Unit.MONKS: 1.6, Unit.SPEARS: 0.8, Unit.TREBUCHET: 1.8, Unit.WARWOLF: 1.8, Unit.BASTION: 0.6},
+	Unit.TREBUCHET: {Unit.LORD: 0.5, Unit.RIDERS: 0.8, Unit.BASTION: 4.5, Unit.ELEPHANTS: 1.3},
 	Unit.BASTION: {Unit.ARMS: 0.55, Unit.KNIGHTS: 0.6, Unit.ELEPHANTS: 0.6, Unit.LORD: 0.6},
 	Unit.WARWOLF: {Unit.LORD: 0.5, Unit.BASTION: 1.8},
-	Unit.ARCHERS: {Unit.BASTION: 0.3, Unit.ELEPHANTS: 0.7, Unit.WARWOLF: 0.3, Unit.RIDERS: 0.7, Unit.LORD: 0.5, Unit.ARMS: 0.45, Unit.KNIGHTS: 0.5, Unit.TREBUCHET: 0.3},
-	Unit.RIDERS: {Unit.ARCHERS: 1.35, Unit.MASONS: 1.6, Unit.SPEARS: 0.8, Unit.CROSSBOWS: 1.35, Unit.ARMS: 0.7, Unit.TREBUCHET: 1.8, Unit.WARWOLF: 1.8, Unit.ELEPHANTS: 0.7, Unit.BASTION: 0.6},
-	Unit.ARMS: {Unit.SPEARS: 1.15, Unit.KNIGHTS: 0.9},
-	Unit.CROSSBOWS: {Unit.ARMS: 1.45, Unit.KNIGHTS: 1.1, Unit.LORD: 0.7, Unit.TREBUCHET: 0.4, Unit.WARWOLF: 0.4, Unit.BASTION: 0.45},
-	Unit.KNIGHTS: {Unit.ARCHERS: 1.3, Unit.CROSSBOWS: 1.4, Unit.MASONS: 1.6, Unit.SPEARS: 0.7, Unit.TREBUCHET: 1.8, Unit.WARWOLF: 1.8, Unit.BASTION: 0.6},
-	Unit.TREBUCHET: {Unit.LORD: 0.5, Unit.RIDERS: 0.7, Unit.KNIGHTS: 0.7, Unit.BASTION: 4.5, Unit.ELEPHANTS: 1.3},
 }
 
-## size: tiles. labour: what a yard works at by itself.
+## The one thing each kind does on order. at: "self", "foe" (his foe or the nearest) or "ground".
+## last: seconds it works. rest: seconds before the next. auto: whether men do it of themselves
+## until told otherwise: what saves them is automatic, what wins the fight is the player's.
+const SKILL := {
+	Unit.SPEARS: {"name": "Shield wall", "at": "self", "last": 7.0, "rest": 20.0, "auto": true,
+		"tip": "7 s behind the shields: arrows hardly hurt, and no charge breaks them from any side. They walk at half speed."},
+	Unit.ARCHERS: {"name": "Rain of arrows", "at": "ground", "reach": 25.0, "radius": 5.0, "last": 2.6, "rest": 18.0, "auto": false,
+		"tip": "All shoot high at one circle. Whoever stays in it is hurt badly, whoever walks out is not."},
+	Unit.RIDERS: {"name": "Spur", "at": "self", "last": 4.5, "rest": 18.0, "auto": false,
+		"tip": "4.5 s at a mad gallop: catch them, or get away. The next blow counts as a charge."},
+	Unit.AXES: {"name": "Throw axe", "at": "foe", "reach": 10.0, "last": 0.0, "rest": 13.0, "auto": true,
+		"tip": "A thrown axe at whoever is in front, 40 damage. Shields do not stop it."},
+	Unit.ARMS: {"name": "Challenge", "at": "self", "radius": 7.0, "last": 4.0, "rest": 20.0, "auto": true,
+		"tip": "For 4 s every foe within 7 m must turn on him, and he takes half the harm."},
+	Unit.CROSSBOWS: {"name": "Pavise", "at": "self", "last": 9.0, "rest": 20.0, "auto": true,
+		"tip": "Plants his great shield for 9 s: he stands still, reloads much faster, and arrows hardly hurt."},
+	Unit.KNIGHTS: {"name": "Charge!", "at": "ground", "reach": 28.0, "last": 0.0, "rest": 22.0, "auto": false,
+		"tip": "A gallop straight through whatever is on the line. Everyone on it is thrown aside, unless he holds a braced spear."},
+	Unit.TREBUCHET: {"name": "Fire pot", "at": "ground", "reach": 46.0, "radius": 5.0, "last": 7.0, "rest": 28.0, "auto": false,
+		"tip": "The next shot is burning pitch: 7 s of fire where it lands, for men, houses and fields."},
+	Unit.MONKS: {"name": "Sanctuary", "at": "self", "radius": 6.5, "last": 5.0, "rest": 28.0, "auto": true,
+		"tip": "For 5 s your men within 6 m of where he stands take half the harm."},
+}
+## Whose skill has which key: always the same one, whoever else is chosen.
+const SKILL_ORDER := [Unit.SPEARS, Unit.ARCHERS, Unit.RIDERS, Unit.AXES, Unit.ARMS, Unit.CROSSBOWS, Unit.KNIGHTS, Unit.TREBUCHET, Unit.MONKS]
+
+const REAR := 1.35                 # a blow or arrow from behind
+const BRACE := 0.7                 # seconds a spearman must stand before he is braced
+const TOSS := 1.1                  # seconds until a man thrown down is up again
+const STURDY := 2.5                # and before he can be thrown again
+const RAIN_HIT := 1.7              # of each archer, on everyone in the circle, five times
+const RAIN_MOST := 14              # archers that count for one circle
+const AXE_HIT := 40.0
+const RIDE_SPEED := 17.0           # the knights' charge: metres a second,
+const RIDE_HIT := 70.0             # what it does to each it meets,
+const RIDE_BACK := 170.0           # and what a braced spear does to the knight
+const FIRE_HIT := 9.0              # every half second
+const WALLED := 0.4                # what gets through a shield wall or a pavise of an arrow
+const GUARDED := 0.5               # and of anything under Challenge or in a Sanctuary
+
+## size: tiles. labour: what a yard works at by itself. bows: how many men it shoots at together.
 const BUILDS := {
-	Build.KEEP: {"sight": 46.0, "name": "Keep", "iron": 0, "food": 0, "work": 1, "hp": 6500.0, "size": Vector2i(5, 5), "dps": 80.0, "range": 26.0,
+	Build.KEEP: {"sight": 46.0, "name": "Keep", "iron": 0, "food": 0, "work": 1, "hp": 6500.0, "size": Vector2i(5, 5), "dps": 130.0, "range": 26.0, "bows": 6,
 		"tip": "Your seat. The Lord can shelter in it (right click): nobody touches him while it stands."},
 	Build.MINE: {"name": "Mine", "iron": 60, "food": 150, "work": 150, "hp": 420.0, "size": Vector2i(2, 2), "dps": 0.0, "range": 0.0,
 		"tip": "On an ore vein. +1.5 iron a second, at once."},
 	Build.FARM: {"name": "Farm", "iron": 100, "food": 0, "work": 150, "hp": 650.0, "size": Vector2i(3, 3), "dps": 0.0, "range": 0.0,
 		"tip": "Ploughs a new field every 20 s, up to 8, best soil first. Give it room."},
 	Build.YARD: {"name": "Muster Yard", "iron": 250, "food": 300, "work": 350, "hp": 1600.0, "size": Vector2i(4, 4), "dps": 0.0, "range": 0.0,
-		"labour": 10.0, "tip": "Trains companies. Masons can help it work faster."},
-	Build.TOWER: {"sight": 56.0, "name": "Watchtower", "iron": 120, "food": 200, "work": 240, "hp": 1100.0, "size": Vector2i(2, 2), "dps": 40.0, "range": 24.0,
+		"labour": 10.0, "tip": "Trains units. Masons can help it work faster."},
+	Build.TOWER: {"sight": 56.0, "name": "Watchtower", "iron": 120, "food": 200, "work": 240, "hp": 1100.0, "size": Vector2i(2, 2), "dps": 44.0, "range": 24.0, "bows": 3,
 		"tip": "Archers on a platform. Guards a mine or a farm."},
-	Build.CASTLE: {"sight": 46.0, "name": "Castle", "iron": 900, "food": 2800, "work": 1300, "hp": 4200.0, "size": Vector2i(6, 6), "dps": 60.0, "range": 26.0,
-		"labour": 14.0, "tip": "Tier 2: men-at-arms, crossbowmen, knights, trebuchets, and deep mines. Let several builders raise it."},
+	Build.CASTLE: {"sight": 46.0, "name": "Castle", "iron": 900, "food": 2800, "work": 1300, "hp": 4200.0, "size": Vector2i(6, 6), "dps": 90.0, "range": 26.0, "bows": 5,
+		"labour": 14.0, "tip": "Tier 2: men-at-arms, crossbowmen, knights, monks, trebuchets, and deep mines. Let several builders raise it."},
 	Build.DEEP: {"name": "Deep mine", "iron": 300, "food": 1200, "work": 500, "hp": 900.0, "size": Vector2i(2, 2), "dps": 0.0, "range": 0.0, "needs": Build.CASTLE,
 		"on": Build.MINE, "tip": "Digs one of your mines deeper: +5 iron a second in place of 1.5."},
 	Build.SMITHY: {"name": "Smithy", "iron": 200, "food": 400, "work": 350, "hp": 1100.0, "size": Vector2i(3, 3), "dps": 0.0, "range": 0.0,
 		"labour": 8.0, "tip": "Better blades, arrows and mail for every soldier you have, and all to come."},
 	Build.MANOR: {"name": "Manor", "iron": 200, "food": 700, "work": 450, "hp": 1500.0, "size": Vector2i(3, 3), "dps": 0.0, "range": 0.0, "needs": Build.CASTLE,
 		"on": Build.FARM, "tip": "Turns a farm into a manor: up to 12 fields, and each gives 1.6 times as much."},
-	Build.WORKS: {"name": "Great Yard", "iron": 1200, "food": 4000, "work": 1500, "hp": 3200.0, "size": Vector2i(6, 6), "dps": 0.0, "range": 0.0, "needs": Build.CASTLE,
+	Build.WORKS: {"name": "Great Yard", "iron": 1200, "food": 2500, "work": 1500, "hp": 3200.0, "size": Vector2i(6, 6), "dps": 0.0, "range": 0.0, "needs": Build.CASTLE,
 		"labour": 22.0, "tip": "Tier 3: one Great Work at a time. A bell tells the whole valley when you begin one."},
 	Build.MARKET: {"name": "Market", "iron": 120, "food": 500, "work": 300, "hp": 900.0, "size": Vector2i(3, 3), "dps": 0.0, "range": 0.0,
 		"tip": "Trades by itself, at a loss, when one store is much fuller than the other: iron for food or food for iron."},
@@ -93,12 +142,12 @@ const BUILDS := {
 const BUILDABLE := [Build.MINE, Build.FARM, Build.YARD, Build.TOWER, Build.CASTLE, Build.DEEP, Build.SMITHY, Build.MANOR, Build.WORKS, Build.MARKET]
 ## What each house trains.
 const TRAINS := {
-	Build.YARD: [Unit.SPEARS, Unit.ARCHERS, Unit.RIDERS, Unit.MASONS],
-	Build.CASTLE: [Unit.ARMS, Unit.CROSSBOWS, Unit.KNIGHTS, Unit.TREBUCHET],
+	Build.YARD: [Unit.SPEARS, Unit.ARCHERS, Unit.RIDERS, Unit.AXES, Unit.MASONS],
+	Build.CASTLE: [Unit.ARMS, Unit.CROSSBOWS, Unit.KNIGHTS, Unit.TREBUCHET, Unit.MONKS],
 	Build.WORKS: [Unit.BASTION, Unit.ELEPHANTS, Unit.WARWOLF],
 }
 
-## What the smith works on, bought level by level like companies. Orders for him are SMITH + the line.
+## What the smith works on, bought level by level like units. Orders for him are SMITH + the line.
 enum Craft { BLADES, ARROWS, MAIL }
 const SMITH := 100
 const CRAFTS := {
@@ -142,21 +191,21 @@ const HUNGRY := 0.75
 const SPOILS := 0.6
 const SPOILS_BUILDING := 0.5
 const COLLECT_PER_LABOUR := 1.0     # iron a second for each labour
-const VOLLEY := 2.0                 # seconds between volleys
+const VOLLEY := 2.0                 # seconds between a tower's volleys
 const ARROW_SPEED := 30.0
-const SIGHT := 30.0               # metres a company sees; a building sees SIGHT_HOUSE
+const SIGHT := 30.0               # metres a man sees; a building sees SIGHT_HOUSE
 const SIGHT_HOUSE := 24.0
 const SIGHT_SITE := 10.0          # while it is being built
 ## Veterans: iron felled, as a multiple of their own price, for each rank. A rank adds RANK_GAIN to
 ## what they deal and takes as much off what they suffer.
-const RANK_AT := [1.0, 2.5, 5.0]
+const RANK_AT := [3.0, 7.0, 14.0]
 const RANK_GAIN := 0.08
-## Beside a yard, a Castle or a Great Yard a resting company fills its ranks again.
-const REFILL := 0.035              # share of its strength a second
-const REFILL_NEAR := 9.0           # metres from the walls
-const REFILL_COST := 0.7           # of the price of the men who come back
+## Beside a yard, a Castle or a Great Yard the wounded at rest are patched up, for a price.
+const MEND := 0.05                 # of its health a second
+const MEND_NEAR := 10.0            # metres from the walls
+const MEND_COST := 0.35            # of the price of a whole new one
 const WILD := 0.22                 # elephants run wild below this share of their health
-const CHARGE_RUN := 9.0             # metres at a run before a charge counts
+const CHARGE_RUN := 8.0             # metres at a run before a charge counts
 
 ## The Lord's great blow (as BAR's commander has his): strikes everyone in a circle close by, eats
 ## into the food, and then needs a while.
@@ -165,9 +214,9 @@ const BLOW_REST := 14.0
 const BLOW_REACH := 9.0
 const BLOW_RADIUS := 5.0
 const BLOW_WIND := 0.6              # seconds he raises the sword: time to get away
-const BLOW_HIT := 420.0
+const BLOW_HIT := 150.0
 const BLOW_LORD := 0.5              # less against another Lord
-const BLOW_WALLS := 0.8
+const BLOW_WALLS := 2.2
 
 static func is_farm(type: int) -> bool:
 	return type == Build.FARM or type == Build.MANOR
@@ -175,7 +224,7 @@ static func is_farm(type: int) -> bool:
 static func field_max(type: int) -> int:
 	return MANOR_MAX if type == Build.MANOR else FIELD_MAX
 
-## Name, short, iron, food and work of what stands in a house's list: a company or a smith's craft.
+## Name, short, iron, food and work of what stands in a house's list: a soldier or a smith's craft.
 static func order(what: int, level := 0) -> Dictionary:
 	if what < SMITH:
 		return UNITS[what]
@@ -185,6 +234,10 @@ static func order(what: int, level := 0) -> Dictionary:
 
 static func versus(a: int, b: int) -> float:
 	return float((VERSUS.get(a, {}) as Dictionary).get(b, 1.0))
+
+## "3 Spearmen", "1 Knight".
+static func some(type: int, n: int) -> String:
+	return "%d %s" % [n, UNITS[type].many if n != 1 else str(UNITS[type].name).trim_prefix("The ")]
 
 static func is_soldier(type: int) -> bool:
 	return type >= Unit.SPEARS

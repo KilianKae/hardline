@@ -106,7 +106,7 @@ func _process(delta: float) -> void:
 func _busiest() -> Vector2:
 	var sum := Vector2.ZERO
 	var n := 0.0
-	for c: FeudSim.Company in _sim.companies.values():
+	for c: FeudSim.Unit in _sim.units.values():
 		var w := 6.0 if c.fighting > 0.0 else (0.1 if D.is_soldier(c.type) else 0.0)
 		sum += c.pos * w
 		n += w
@@ -294,9 +294,11 @@ func _build_howto() -> Control:
 			["Iron and food", "Iron comes from mines on ore veins, and pays for things once. Food comes from farms and also feeds the army: a big host needs more fields. A farm ploughs up to eight fields around itself, and dark green soil yields almost three times as much."],
 			["Hands", "Builders do the work: more masons on one site finish it sooner, and use up the stores sooner. Yards train by themselves; masons sent to a yard speed it up."],
 			["Spoils", "The fallen leave 60% of their iron on the field, wrecks half. Whoever holds the ground sends masons to collect it. Win a fight near your own land and you can push back with their iron."],
-			["Who beats whom", "Spearmen beat riders. Riders beat archers and masons, and burn fields. Archers wear down spearmen, but need someone in front of them."],
-			["The Castle", "Tier 2. Men-at-arms shrug off arrows, crossbows pierce mail, knights break a line at a gallop unless it is spears, trebuchets outrange every wall. It also lets you dig mines deeper (three times the iron) and turn farms into manors. A market trades the store that runs over for the one that is empty. A smithy improves blades, arrows and mail for everybody."],
-			["Veterans", "A company that fells more than it cost earns chevrons, and hits and holds better for each. Take it back beside a yard before it is gone: its ranks fill up again, for less than a new one."],
+			["Who beats whom", "Spearmen beat riders, riders beat archers, archers beat axemen, axemen beat spearmen. Riders also burn fields, and axemen break houses."],
+			["The fight", "Every soldier is his own man. A blow from behind hurts a third more. Shields stop arrows from the front only. Arrows fly to where a man was going: turn, and they miss. A horse at a gallop throws men down, but a spearman who stands still is braced, and it falls on his point."],
+			["Skills", "Each kind has one, always on the same key: shield wall, rain of arrows, spur, throwing axe, challenge, pavise, charge, fire pot, sanctuary. A right click on its button (or Alt and the key) lets them use it of themselves. Get out of red circles."],
+			["The Castle", "Tier 2. Men-at-arms hold a ford alone, bolts go through mail and into the next man, knights ride down a whole line unless it is spears, monks heal, trebuchets outrange every wall. It also lets you dig mines deeper (three times the iron) and turn farms into manors. A market trades the store that runs over for the one that is empty. A smithy improves blades, arrows and mail for everybody."],
+			["Veterans", "A man who fells three times his own price earns a chevron, and hits and holds better for each. The wounded are patched up beside a yard, for much less than a new man, or by a monk in the field."],
 			["Fog of war", "You see only what your men and houses see. Riders and watchtowers look furthest. Siege engines need somebody to see the target for them."],
 			["Great Works", "Tier 3. A Walking Keep, War Elephants or the Warwolf, raised in a Great Yard. A bell warns both sides. Each has a cheap answer: men-at-arms and trebuchets, spears, riders. Your Lord is safe in his Keep (right click it) until it falls."]]:
 		v.add_child(UiTheme.bold(part[0], 17, GOLD))
@@ -306,7 +308,7 @@ func _build_howto() -> Control:
 	g.columns = 4
 	g.add_theme_constant_override("h_separation", 14)
 	g.add_theme_constant_override("v_separation", 5)
-	for k: Array in [["Left drag", "select"], ["Right click", "go, attack, help, collect"], ["Q E R T G B H N J K", "build, or train"], ["Shift", "line up several orders"],
+	for k: Array in [["Left drag", "select"], ["Right click", "go, attack, help, collect"], ["Q E R T G B H N J K", "build, train, or skills"], ["Shift", "line up several orders"],
 			["Hold right, draw", "a battle line"], ["F", "march and fight"], ["V", "the Lord's great blow"], ["X", "stop"], ["C", "all soldiers"], ["Tab", "next idle builder"],
 			["WASD, edges", "look around"], ["Wheel", "zoom"], ["Ctrl + 1-9", "make a group"], ["Space", "go to the last alert"]]:
 		g.add_child(UiTheme.keycap(k[0], 13, GOLD))

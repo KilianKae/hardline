@@ -2587,7 +2587,7 @@ One person against one bot, on one map: the playable core of the design in
 It answers one question first: is it fun to win a fight and push back with the spoils?
 
 - **Two stores.** Iron comes from mines on ore veins and pays for things once. Food comes from
-  farms, pays for companies and then feeds them (1 a second for every 100 iron of soldiers); an
+  farms, pays for soldiers and then feeds them (1 a second for every 100 iron of soldiers); an
   army without food hits weaker. Costs drain while the work goes on, so empty stores slow the
   work down instead of stopping it.
 - **Hands.** The Lord and the masons build. More of them on one site finish it sooner and use up
@@ -2595,25 +2595,32 @@ It answers one question first: is it fun to win a fight and push back with the s
 - **Farms grow.** A farm ploughs up to eight fields around itself, one every 20 s, rich soil
   first (almost three times the yield). At four and eight fields it gets a barn and a windmill.
 - **Spoils.** The fallen leave 60% of their iron where they fell, wrecks half. Masons carry it home.
-- **The Lord's great blow** fells most of a company at once, takes 300 food and a rest of 14 s. The
-  sword is up for a moment first, so a watchful enemy walks out of it.
-- **Companies:** spearmen beat riders, riders beat archers and masons and burn fields, archers wear
-  down spearmen from behind a line.
-- **The Castle** (tier 2, 900 iron and 2,800 food) trains specialists: men-at-arms whom arrows hardly
-  hurt, crossbowmen who pierce mail, knights whose charge breaks any line but spears, trebuchets
-  that outrange every wall. It also allows **deep mines**: +5 iron a second in place of 1.5.
+- **The Lord's great blow** fells everyone but the heavily armoured in a circle, takes 300 food and a
+  rest of 14 s. The sword is up for a moment first, so a watchful enemy walks out of it.
+- **Every soldier is a unit of his own.** Spearmen beat riders, riders beat archers, archers beat
+  axemen, axemen beat spearmen. Riders also burn fields, axemen break houses.
+- **The fight.** Men strike blow by blow, spears over the shoulder of the man in front. A hit from
+  behind hurts 35% more. Shields stop arrows from the front only, and an arrow misses whoever has
+  turned since it was shot. A horse at a gallop throws men down; a spearman who has stood still for
+  0.7 s is braced, and the horse falls on his point instead.
+- **Skills**, one for each kind, always on the same key (table below). Those that save a man are
+  automatic, those that win a fight are yours to time; a right click on the button switches that.
+- **The Castle** (tier 2, 900 iron and 2,800 food) trains specialists: men-at-arms who hold a ford
+  alone, crossbowmen whose bolts go through mail and into the next man, knights who ride down a
+  line, monks who heal, trebuchets that outrange every wall. It also allows **deep mines**: +5 iron
+  a second in place of 1.5.
 - **The smithy** improves blades, arrows and mail for the whole army, 10% a level, three levels each
   (from level II a Castle is needed). **Manors** (with a Castle) take over a farm: up to 12 fields
   at 1.6 times the yield.
 - **Great Works** (tier 3): a Great Yard raises a **Walking Keep** (a fortress that shoots all round as
-  it rolls; trebuchets and men-at-arms break it), **War Elephants** (trample companies; spears hurt
-  them most, and near death they run wild among friend and foe) or **the Warwolf** (throws houses
+  it rolls; trebuchets and men-at-arms break it), a **War Elephant** (throws whole ranks aside; spears hurt
+  it most, and near death it runs wild among friend and foe) or **the Warwolf** (throws houses
   half across the valley; riders reach it). A bell tells both sides when one is begun, and a fallen
   one leaves over a thousand iron.
 - **The Keep shelters the Lord** (right click it): nobody touches him until it falls, so ending a
   war takes a siege.
-- **Veterans**: a company that fells more iron than it cost earns up to three chevrons (+8% dealt and
-  -8% suffered each). At rest beside a yard its ranks fill again for 70% of the price.
+- **Veterans**: a man who fells 3, 7 and 14 times his own price earns a chevron each time (+8% dealt
+  and -8% suffered each). At rest beside a yard the wounded are patched up for 35% of the price.
 - **Market**: trades by itself, at a loss, when one store is much fuller than the other. The answer to
   2,000 idle iron and no bread.
 - **Three valleys**, or a different one each war: the Three Fords, Kingswood (no river, a forest with
@@ -2631,13 +2638,15 @@ gamepad controls and sounds of its own (it borrows Frontline's and Keepline's).
 | Control | Does |
 | --- | --- |
 | Left click, drag, double click | select one, a group, all of that kind on screen |
-| Right click | go, attack, help build, collect spoils; with a yard: where new companies gather |
+| Right click | go, attack, help build, collect spoils; with a yard: where new soldiers gather |
 | Q E R T G B H N J K | mine, farm, yard, watchtower, castle, deep mine, smithy, manor, great yard, market |
-| Q E R T | with a yard: spearmen, archers, riders, masons; with a castle: men-at-arms, crossbowmen, knights, trebuchet |
+| Q E R T G | with a yard: spearmen, archers, riders, axemen, masons; with a castle: men-at-arms, crossbowmen, knights, trebuchet, monks |
+| Q E R T G B H N J | with soldiers, their skills: shield wall, rain of arrows, spur, throw axe, challenge, pavise, charge, fire pot, sanctuary |
+| Alt + that key, right click on the button | they use it of themselves, or no longer |
 | V | with the Lord: his great blow, a circle he strikes at once for 300 food |
 | Hold right and draw | soldiers form a battle line along it; masons collect every spoil in the circle |
 | F, X | march and fight (click, or draw a line), stop |
-| G | with a yard or castle: repeat its list for ever |
+| B | with a yard or castle: repeat its list for ever |
 | Shift | line up orders, place several, train five |
 | C, Tab, Space | all soldiers, next idle builder, last alert |
 | Ctrl + 1-9, 1-9 | make a group, call it |
@@ -2652,7 +2661,7 @@ gamepad controls and sounds of its own (it borrows Frontline's and Keepline's).
 ```bash
 $GODOT --headless --path . -s res://tests/feud_sim_test.gd      # the rules
 $GODOT --headless --path . -s res://tests/feud_play_test.gd     # the opening, played with real mouse and key events
-$GODOT --headless --path . -s res://tests/feud_match_test.gd -- --games=4 --skills=1,1 --seed=1   # bot against bot; --log, --duel, --tune
+$GODOT --headless --path . -s res://tests/feud_match_test.gd -- --games=4 --skills=1,1 --seed=1   # bot against bot; --log, --duel, --duel2, --dull=0 (that side uses no skills)
 ```
 
 Feudline switches: `--feud` (open Feudline), `--feud-play` (straight into a match),

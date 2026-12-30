@@ -182,6 +182,30 @@ static func _soldier(k: FeudMeshes, type: int) -> void:
 				var a := -0.9 + i * 0.36
 				k.box(Vector3(-0.3, 1.1 + sin(a) * 0.78, 0.18 + cos(a) * 0.4), Vector3(0.06, 0.3, 0.07), WOOD_PALE)
 			k.part = 0.0
+		D.Unit.AXES:
+			_man(k, 0.0, CLOTH, true, SKIN)   # bare arms
+			k.box(Vector3(0, 1.28, -0.05), Vector3(0.74, 0.24, 0.46), Color("#4a3a2c"), 0.8)   # a fur on his shoulders
+			k.box(Vector3(0, 1.38, 0.14), Vector3(0.2, 0.2, 0.08), Color("#8a5a2c"))           # beard
+			k.box(Vector3(0, 1.66, -0.02), Vector3(0.31, 0.1, 0.31), Color("#8a5a2c"), 0.7)
+			k.part = 3.0
+			k.at = Transform3D(Basis(Vector3.RIGHT, 0.55), Vector3(0.38, 0.85, 0.12))
+			k.box(Vector3.ZERO, Vector3(0.07, 1.5, 0.07), WOOD_PALE)
+			k.box(Vector3(0, 1.1, 0.2), Vector3(0.07, 0.5, 0.42), STEEL.lightened(0.15), 0.8)
+			k.box(Vector3(0, 1.2, -0.14), Vector3(0.07, 0.28, 0.22), STEEL, 0.8)
+			k.at = Transform3D.IDENTITY
+			k.part = 0.0
+		D.Unit.MONKS:
+			k.tube(Vector3(0, 0.05, 0), 0.4, 0.26, 1.35, Color("#efe7d2"), 8)   # a white habit
+			k.box(Vector3(0, 0.3, 0.33), Vector3(0.24, 0.95, 0.05), CLOTH, 0.8)
+			for x: float in [-0.3, 0.3]:
+				k.box(Vector3(x, 0.8, 0.1), Vector3(0.19, 0.55, 0.26), Color("#e2d8c0"))
+			k.box(Vector3(0, 1.4, 0.02), Vector3(0.27, 0.3, 0.27), SKIN)
+			k.tube(Vector3(0, 1.45, -0.07), 0.24, 0.12, 0.3, CLOTH, 7)
+			k.part = 3.0
+			k.box(Vector3(0.42, 0.1, 0.2), Vector3(0.07, 2.2, 0.07), WOOD_PALE)
+			k.box(Vector3(0.42, 1.95, 0.2), Vector3(0.44, 0.09, 0.08), Color("#f2c53d"))
+			k.box(Vector3(0.42, 1.75, 0.2), Vector3(0.09, 0.6, 0.09), Color("#f2c53d"))
+			k.part = 0.0
 		D.Unit.RIDERS:
 			_horse(k, HORSE, true)
 			_man(k, 0.85, CLOTH, false)

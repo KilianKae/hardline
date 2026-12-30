@@ -2,9 +2,10 @@ extends SceneTree
 ## Bot against bot, headless: how Feudline's matches run. For tuning, and the balance checks of
 ## tests/feud_sim_test.gd run on the same pieces.
 ##
-##   $GODOT --headless --path . -s res://tests/feud_match_test.gd -- --games=4 --skills=1,1 --seed=1 [--log] [--duel] [--tune=0.6,6,7,1.4,1]
+##   $GODOT --headless --path . -s res://tests/feud_match_test.gd -- --games=4 --skills=1,1 --seed=1 [--log] [--duel] [--duel2] [--dull=0] [--tune=0.6,6,7,1.4,1]
 ##
-## --log prints both sides every minute; --duel only fights equal-cost groups of each company type.
+## --log prints both sides every minute; --duel only fights equal-cost groups of each kind. --dull: that side never
+## uses a skill.
 
 const D = preload("res://scripts/feud/feud_data.gd")
 const LIMIT := 25.0   # minutes
@@ -61,20 +62,30 @@ static func play(seed_value: int, skills: Array, log_on := false, brief := false
 	var bots := [FeudBot.new(0, skills[0], seed_value), FeudBot.new(1, skills[1], seed_value + 77)]
 	var t0 := Time.get_ticks_msec()
 	var firsts := {}
+	var dull := -1
+	var host := [0, 0]   # the largest army each had
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--dull="):
+			dull = a.get_slice("=", 1).to_int()
 	var slowest := 0
 	while sim.winner < 0 and sim.time < LIMIT * 60.0:
 		var u := Time.get_ticks_usec()
 		for b: FeudBot in bots:
 			b.think(sim)
+		if dull >= 0:   # what the skills are worth: one side does without
+			sim.sides[dull].wits = 0.0
 		sim.step()
 		slowest = maxi(slowest, Time.get_ticks_usec() - u)
+		if sim.ticks % 50 == 0:
+			for s in 2:
+				host[s] = maxi(host[s], sim.side_units(s).filter(func(c: FeudSim.Unit) -> bool: return D.is_soldier(c.type)).size())
 		for e: Array in sim.events:
 			var key := ""
 			match int(e[0]):
 				FeudSim.Ev.FALL: key = "blood"
 				FeudSim.Ev.BURNT: key = "burnt"
 				FeudSim.Ev.COLLECT: key = "spoils"
-				FeudSim.Ev.TRAINED: key = "company" if not D.UNITS[int(e[3])].has("great") else str(D.UNITS[int(e[3])].name)
+				FeudSim.Ev.TRAINED: key = "soldier" if not D.UNITS[int(e[3])].has("great") else str(D.UNITS[int(e[3])].name)
 				FeudSim.Ev.BUILT: key = {D.Build.YARD: "yard", D.Build.CASTLE: "castle", D.Build.DEEP: "deep", D.Build.WORKS: "works"}.get(int(e[3]), "")
 			if key != "" and not firsts.has(key):
 				firsts[key] = clock(sim.time)
@@ -82,15 +93,15 @@ static func play(seed_value: int, skills: Array, log_on := false, brief := false
 			var line := "%5s" % clock(sim.time)
 			for s in sim.sides:
 				var n := {}
-				for c: FeudSim.Company in sim.side_companies(s.id):
+				for c: FeudSim.Unit in sim.side_units(s.id):
 					n[c.type] = int(n.get(c.type, 0)) + 1
-				line += "  | Fe %4d +%.1f -%.1f  Fo %4d +%2d -%2d eat %2d  M%d F%d Y%d T%d C%d D%d  ma%d sp%d ar%d ri%d / A%d X%d K%d T%d %s" % [s.iron, s.iron_in, s.iron_out, s.food, s.food_in, s.food_out, s.upkeep,
+				line += "  | Fe %4d +%.1f -%.1f  Fo %4d +%2d -%2d eat %2d  M%d F%d Y%d T%d C%d D%d  ma%d sp%d ar%d ri%d ax%d / A%d X%d K%d T%d m%d %s" % [s.iron, s.iron_in, s.iron_out, s.food, s.food_in, s.food_out, s.upkeep,
 					sim.side_buildings(s.id, D.Build.MINE).size(), sim.side_buildings(s.id, D.Build.FARM).size(), sim.side_buildings(s.id, D.Build.YARD).size(), sim.side_buildings(s.id, D.Build.TOWER).size(), sim.side_buildings(s.id, D.Build.CASTLE).size(), sim.side_buildings(s.id, D.Build.DEEP).size(),
-					n.get(1, 0), n.get(2, 0), n.get(3, 0), n.get(4, 0), n.get(5, 0), n.get(6, 0), n.get(7, 0), n.get(8, 0), ["wait", "ATK", "DEF"][(bots[s.id] as FeudBot).state]]
+					n.get(1, 0), n.get(2, 0), n.get(3, 0), n.get(4, 0), n.get(12, 0), n.get(5, 0), n.get(6, 0), n.get(7, 0), n.get(8, 0), n.get(13, 0), ["wait", "ATK", "DEF"][(bots[s.id] as FeudBot).state]]
 			print(line, "  spoils ", int(sim.spoils.reduce(func(a: float, p: Dictionary) -> float: return a + float(p.iron), 0.0)))
 	if brief:
 		return sim
-	print("[feud-match] seed %d skills %s: winner %d at %s, firsts %s" % [seed_value, skills, sim.winner, clock(sim.time), firsts])
+	print("[feud-match] seed %d skills %s: winner %d at %s, largest armies %s, firsts %s" % [seed_value, skills, sim.winner, clock(sim.time), host, firsts])
 	for s in sim.sides:
 		print("    side %d mined %d spoils %d killed %d lost %d trained %d burnt %d" % [s.id, s.stats.mined, s.stats.spoils, s.stats.killed, s.stats.lost, s.stats.trained, s.stats.burnt])
 	print("    %d ticks in %d ms, slowest %d us" % [sim.ticks, Time.get_ticks_msec() - t0, slowest])
@@ -116,45 +127,47 @@ static func _duel(a: Dictionary, b: Dictionary, seed_value: int) -> float:
 		var army: Dictionary = [a, b][s]
 		for type: int in army:
 			for i in int(army[type]):
-				var c := sim.add_company(s, type, mid + Vector2(-20 if s == 0 else 20, (ids.size() % 6 - 2.5) * 5.0) + Vector2((ids.size() / 6) * (-5 if s == 0 else 5), 0) + Vector2(luck.randf_range(-1.5, 1.5), luck.randf_range(-1.5, 1.5)))
+				var c := sim.add_unit(s, type, mid + Vector2(-16 if s == 0 else 16, (ids.size() % 10 - 4.5) * 2.3) + Vector2((ids.size() / 10) * (-2.3 if s == 0 else 2.3), 0) + Vector2(luck.randf_range(-0.5, 0.5), luck.randf_range(-0.5, 0.5)))
 				ids.append(c.id)
 				total[s] += FeudBot.worth(c)
 		sim.order_move(ids, mid + Vector2(20 if s == 0 else -20, 0), true)
+	for s in sim.sides:   # everybody uses his skill as he sees fit
+		for t: int in s.auto:
+			s.auto[t] = true
 	sim.sides[0].food = 1e6
 	sim.sides[1].food = 1e6
 	for i in 1200:
 		sim.step()
 		var left := [0.0, 0.0]
-		for c: FeudSim.Company in sim.companies.values():
+		for c: FeudSim.Unit in sim.units.values():
 			if D.is_soldier(c.type):
 				left[c.side] += FeudBot.worth(c)
 		if left[0] <= 0.0 or left[1] <= 0.0 or i == 1199:
 			return left[0] / total[0] - left[1] / total[1]
 	return 0.0
 
-## Castle companies against what their price buys, three a side.
+static func price(t: int) -> float:
+	return float(D.UNITS[t].iron) + float(D.UNITS[t].food) * 0.25
+
+## `n` of one kind against as many of another as the same price buys.
+static func even(a: int, b: int, n: int) -> float:
+	var nb := maxi(1, roundi(n * price(a) / price(b)))
+	var out := duel({a: n}, {b: nb})
+	print("[feud-duel] %-28s %+.2f" % ["%s v %s" % [D.some(a, n), D.some(b, nb)], out])
+	return out
+
+## The Castle's men and the Great Works against what their price buys.
 static func duels2() -> void:
-	var worth := {}
-	for t: int in D.UNITS:
-		worth[t] = float(D.UNITS[t].iron) + float(D.UNITS[t].food) * 0.25
-	for p: Array in [[5, 2], [5, 3], [5, 4], [6, 5], [6, 2], [7, 6], [7, 3], [7, 2], [7, 5], [4, 6]]:
-		var na := 3
-		var nb := maxi(1, roundi(na * worth[p[0]] / worth[p[1]]))
-		print("[feud-duel] %d %s v %d %s: %+.2f" % [na, D.UNITS[p[0]].short, nb, D.UNITS[p[1]].short, duel({p[0]: na}, {p[1]: nb})])
+	for p: Array in [[5, 2], [5, 3], [5, 4], [5, 12], [6, 5], [6, 2], [7, 6], [7, 3], [7, 2], [7, 5], [7, 12], [4, 6]]:
+		even(p[0], p[1], 6 if p[0] != 4 else 15)
 	for t: int in [9, 10, 11]:
-		var n := {2: roundi(worth[t] / worth[2]), 4: roundi(worth[t] / worth[4]), 5: maxi(1, roundi(worth[t] / worth[5])), 7: maxi(1, roundi(worth[t] / worth[7])), 8: maxi(1, roundi(worth[t] / worth[8]))}
-		for f: int in n:
-			print("[feud-duel] 1 %s v %d %s: %+.2f" % [D.UNITS[t].short, n[f], D.UNITS[f].short, duel({t: 1}, {f: n[f]})])
-	print("[feud-duel] mixed Castle (2 arms 2 bolts 1 knights) v 6 spears 6 archers 5 riders: %+.2f" % duel({5: 2, 6: 2, 7: 1}, {2: 6, 3: 6, 4: 5}))
+		for f: int in [2, 3, 4, 5, 7, 8, 12]:
+			even(t, f, 1)
 
 static func duels() -> void:
-	var names := {2: "spears", 3: "archers", 4: "riders"}
-	for n in [1, 3, 8]:
-		for p: Array in [[2, 4], [4, 3], [3, 2]]:
-			# Equal worth: spears 115, archers 120, riders 155.
-			var w := {2: 115.0, 3: 120.0, 4: 155.0}
-			var na := maxi(1, roundi(n * 120.0 / w[p[0]]))
-			var nb := maxi(1, roundi(n * 120.0 / w[p[1]]))
-			print("[feud-duel] %d %s v %d %s: %+.2f" % [na, names[p[0]], nb, names[p[1]], duel({p[0]: na}, {p[1]: nb})])
-	print("[feud-duel] mixed 4sp+4ar v 8 spears: %+.2f" % duel({2: 4, 3: 4}, {2: 8}))
-	print("[feud-duel] mixed 4sp+4ar v 6 riders: %+.2f" % duel({2: 4, 3: 4}, {4: 6}))
+	for n in [2, 6, 16]:
+		for p: Array in [[2, 4], [4, 3], [3, 12], [12, 2], [2, 3], [4, 12]]:
+			even(p[0], p[1], n)
+	print("[feud-duel] mixed 10sp+10ar v 20 spears: %+.2f" % duel({2: 10, 3: 10}, {2: 20}))
+	print("[feud-duel] mixed 10sp+10ar v 15 riders: %+.2f" % duel({2: 10, 3: 10}, {4: 15}))
+	print("[feud-duel] 6 arms+2 monks v 8 arms: %+.2f" % duel({5: 6, 13: 2}, {5: 8}))

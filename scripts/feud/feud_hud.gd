@@ -2,7 +2,7 @@ class_name FeudHud
 extends CanvasLayer
 ## Feudline's screen: stores and income on top, the map bottom left, what is selected and what it
 ## can do bottom centre, first steps and alerts, the pause menu and the result. Marks over
-## companies (health, their kind) are drawn by `marks`. The game (feudline.gd) does the work.
+## soldiers (health, from far off their kind) are drawn by `marks`. The game (feudline.gd) does the work.
 
 const D = preload("res://scripts/feud/feud_data.gd")
 const IRON := Color("#a9c3dc")
@@ -46,6 +46,7 @@ var _pause_first: Button
 var _gp: GamePause
 var _results: PanelContainer
 var _card_key := ""
+var _skills := {}         # unit type -> its button's second line
 var _map_tex: ImageTexture
 var _step := -1
 var _step_done := 0.0
@@ -92,7 +93,7 @@ func _build_top() -> void:
 	_iron = a[0]
 	_iron_flow = a[1]
 	_iron_bar = a[2]
-	var b := _store(row, "FOOD", FOOD, "Grows on fields. Paid for every company, and then armies eat: 1 a second for every 100 iron of soldiers.")
+	var b := _store(row, "FOOD", FOOD, "Grows on fields. Paid for every soldier, and then armies eat: 1 a second for every 100 iron of soldiers.")
 	_food = b[0]
 	_food_flow = b[1]
 	_food_bar = b[2]
@@ -277,8 +278,8 @@ func _refresh_card() -> void:
 	var hp_max := 0.0
 	var builders := false
 	for id: int in ids:
-		if game.sim.companies.has(id):
-			var c: FeudSim.Company = game.sim.companies[id]
+		if game.sim.units.has(id):
+			var c: FeudSim.Unit = game.sim.units[id]
 			counts[c.type] = int(counts.get(c.type, 0)) + 1
 			hp += c.hp
 			hp_max += c.hp_max
@@ -317,29 +318,40 @@ func _refresh_card() -> void:
 			var first := _queue.get_child(0) as Button
 			first.text = "%s %d%%" % [D.order(building.queue[0]).short, int(building.train * 100.0)]
 		return
-	var names: PackedStringArray = []
-	for t: int in counts:
-		names.append("%d %s" % [counts[t], str(D.UNITS[t].name).trim_prefix("The ")] if t != D.Unit.LORD else "The Lord")
-	if names.size() > 4:
-		names = PackedStringArray(["%d companies" % ids.size()])
-	_title.text = ", ".join(names).to_upper() if key != "foe" else "ENEMY: " + ", ".join(names).to_upper()
-	var rest := ""
-	if counts.has(D.Unit.LORD) and key != "foe" and game.sim.lord(game.me) != null and game.sim.lord(game.me).rest > 0.0:
-		rest = "  ·  great blow in %d s" % ceili(game.sim.lord(game.me).rest)
-	if ids.size() == 1 and game.sim.companies.has(ids[0]):
-		var one: FeudSim.Company = game.sim.companies[ids[0]]
-		if one.rank > 0:
-			rest += "  ·  veterans %s, +%d%%" % [D.NUMERALS[one.rank], roundi(D.RANK_GAIN * one.rank * 100.0)]
-		if one.refilling:
-			rest += "  ·  filling their ranks"
-	_info.text = "Strength %d%%" % int(hp / maxf(1.0, hp_max) * 100.0) + rest + ("  ·  " + str(D.UNITS[counts.keys()[0]].tip) if counts.size() == 1 else "")
-	key += "u%s %s %s" % [counts.keys(), builders, castle]
+	var kinds := counts.keys()
+	kinds.sort_custom(func(a: int, b: int) -> bool: return FeudSim.RANK[a] < FeudSim.RANK[b])
+	var one: FeudSim.Unit = game.sim.units.get(ids[0]) if ids.size() == 1 else null
+	var foe := key == "foe"
+	if kinds.size() == 1:
+		var d: Dictionary = D.UNITS[kinds[0]]
+		_title.text = (str(d.name) if ids.size() == 1 else D.some(kinds[0], ids.size())).to_upper()
+		var text := "%d%% health" % int(hp / maxf(1.0, hp_max) * 100.0)
+		if one != null and one.rank > 0:
+			text += "  ·  veteran %s, +%d%%" % [D.NUMERALS[one.rank], roundi(D.RANK_GAIN * one.rank * 100.0)]
+		if one != null and one.mending:
+			text += "  ·  being patched up"
+		if kinds[0] == D.Unit.LORD and not foe and one != null and one.rest > 0.0:
+			text += "  ·  great blow in %d s" % ceili(one.rest)
+		if d.has("beats"):
+			text += "  ·  beats %s, fears %s" % [d.beats, d.fears]
+		_info.text = text + "  ·  " + str(d.tip)
+	else:
+		_title.text = "%d SOLDIERS" % ids.size() if not counts.has(D.Unit.MASONS) else "%d MEN" % ids.size()
+		_info.text = "%d%% health" % int(hp / maxf(1.0, hp_max) * 100.0)
+	if foe:
+		_title.text = "ENEMY: " + _title.text
+	var auto: Dictionary = game.sim.sides[game.me].auto
+	key += "u%s %s %s %s" % [counts, builders, castle, auto]
 	if key != _card_key:
 		_card_key = key
 		_clear(_buttons)
 		_clear(_queue)
-		if key.begins_with("foe"):
+		_skills.clear()
+		if foe:
 			return
+		if kinds.size() > 1:
+			for t: int in kinds:
+				_chip(t, counts[t])
 		if builders:
 			for i in D.BUILDABLE.size():
 				var t: int = D.BUILDABLE[i]
@@ -349,10 +361,50 @@ func _refresh_card() -> void:
 					last.modulate.a = 0.45
 					last.tooltip_text = "Needs a %s.  " % D.BUILDS[D.BUILDS[t].needs].name + last.tooltip_text
 		else:
+			for i in D.SKILL_ORDER.size():
+				if counts.has(D.SKILL_ORDER[i]):
+					_skill(KEYS[i], D.SKILL_ORDER[i], auto[D.SKILL_ORDER[i]])
 			_command("F", "Fight there", {"tip": "Then click the ground: march, and fight whatever is on the way."}, func() -> void: game.start_fight())
 		if counts.has(D.Unit.LORD):
-			_command("V", "Great blow", {"iron": 0, "food": int(D.BLOW_FOOD), "tip": "Strikes everyone in a circle close to the Lord: a whole company at once. Then he rests %d s." % int(D.BLOW_REST)}, func() -> void: game.start_blow())
+			_command("V", "Great blow", {"iron": 0, "food": int(D.BLOW_FOOD), "tip": "Strikes everyone in a circle close to the Lord and throws them off their feet. Then he rests %d s." % int(D.BLOW_REST)}, func() -> void: game.start_blow())
 		_command("X", "Stop", {"tip": "Drop all orders and hold here."}, func() -> void: game.stop())
+	for t: int in _skills:
+		var ready := 0
+		var soon := INF
+		for id: int in game.of_kind(t):
+			var h: float = (game.sim.units[id] as FeudSim.Unit).hush
+			ready += int(h <= 0.0)
+			soon = minf(soon, h)
+		var l: Label = _skills[t][0]
+		l.text = ("%d ready" % ready if ready > 0 else "in %d s" % ceili(soon)) + ("  AUTO" if auto[t] else "")
+		l.add_theme_color_override("font_color", GOOD if ready > 0 else UiTheme.DIM)
+
+## One kind among the chosen: a click keeps only them, a right click lets them go.
+func _chip(type: int, n: int) -> void:
+	var b := _small("     %d" % n, func() -> void: game.narrow(type))
+	b.custom_minimum_size = Vector2(54, 28)
+	b.tooltip_text = "%s.  Click: only them.  Right click: without them" % D.some(type, n)
+	b.draw.connect(func() -> void: icon(b, type, Vector2(16, b.size.y * 0.5), 7.5, GOLD))
+	b.gui_input.connect(func(e: InputEvent) -> void:
+		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_RIGHT:
+			b.accept_event()
+			game.narrow(type, true))
+	_queue.add_child(b)
+
+func _skill(key: String, type: int, auto: bool) -> void:
+	var k: Dictionary = D.SKILL[type]
+	_command(key, k.name, {"tip": "%s  Again after %d s.\nRight click (or Alt + %s): they do it of themselves: %s" % [k.tip, int(k.rest), key, "ON" if auto else "OFF"]}, func() -> void: game.use_skill(type))
+	var b := _buttons.get_child(-1) as Button
+	b.custom_minimum_size.x = maxf(b.custom_minimum_size.x, 128.0)
+	b.gui_input.connect(func(e: InputEvent) -> void:
+		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_RIGHT:
+			b.accept_event()
+			game.toggle_auto(type))
+	var l := UiTheme.bold("", 12, GOOD)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.get_child(0).add_child(l)
+	_skills[type] = [l]
 
 func _fill_building(b: FeudSim.Building) -> void:
 	_clear(_buttons)
@@ -377,15 +429,21 @@ func _fill_building(b: FeudSim.Building) -> void:
 		for i in D.TRAINS[b.type].size():
 			var t: int = D.TRAINS[b.type][i]
 			_command(KEYS[i], D.UNITS[t].name, D.UNITS[t], func() -> void: game.train(t))
-		_command("G", "Repeat: %s" % ("ON" if b.again else "OFF"), {"tip": "On: what comes out goes on the list again, so the yard never stands still."}, func() -> void: game.repeat())
+		_command("B", "Repeat: %s" % ("ON" if b.again else "OFF"), {"tip": "On: what comes out goes on the list again, so the yard never stands still."}, func() -> void: game.repeat())
 	elif b.type != D.Build.KEEP:
 		_command("DEL", "Tear down", {"tip": "Gives back most of its iron."}, func() -> void: game.tear_down())
 
 func _list(b: FeudSim.Building) -> void:
-	for i in b.queue.size():
-		var chip := _small(D.order(b.queue[i]).short, func() -> void: game.cancel_training(b.id, i))
+	var i := 0
+	while i < b.queue.size():   # the one at work, then the rest: several alike in a row on one button
+		var n := 1
+		while i > 0 and i + n < b.queue.size() and b.queue[i + n] == b.queue[i]:
+			n += 1
+		var last := i + n - 1
+		var chip := _small(str(D.order(b.queue[i]).short) + (" x%d" % n if n > 1 else ""), func() -> void: game.cancel_training(b.id, last))
 		chip.tooltip_text = "Click to cancel"
 		_queue.add_child(chip)
+		i += n
 
 func _clear(box: Container) -> void:
 	for c in box.get_children():
@@ -428,12 +486,13 @@ func _steps() -> Array:
 	var me: int = game.me
 	var st: Dictionary = sim.sides[me].stats
 	var done := func(type: int) -> int: return sim.side_buildings(me, type).filter(func(b: FeudSim.Building) -> bool: return b.done()).size()
-	var soldiers := sim.side_companies(me).filter(func(c: FeudSim.Company) -> bool: return D.is_soldier(c.type)).size()
+	var soldiers := sim.side_units(me).filter(func(c: FeudSim.Unit) -> bool: return D.is_soldier(c.type)).size()
 	return [
 		["DIG FOR IRON", "Click your Lord (the crowned rider), press Q and click an ore vein: the reddish rocks near your Keep. Build two mines.  %d / 2" % mini(2, done.call(D.Build.MINE)), done.call(D.Build.MINE) >= 2],
 		["GROW FOOD", "Press E and place a farm by dark green, flowered land: the best soil. It ploughs new fields by itself, so give it room.", done.call(D.Build.FARM) >= 1],
 		["CALL MEN", "Press R to build a Muster Yard. Hold Shift to line up several orders.", done.call(D.Build.YARD) >= 1],
-		["RAISE AN ARMY", "Click the yard and train masons to build for you, then soldiers. Spears beat riders, riders beat archers, archers wear down spears.  %d / 4 companies" % mini(4, soldiers), soldiers >= 4 or st.killed > 150.0],
+		["RAISE AN ARMY", "Click the yard and train masons to build for you, then soldiers. Spears beat riders, riders beat archers, archers beat axes, axes beat spears. Shift trains five.  %d / 10 soldiers" % mini(10, soldiers), soldiers >= 10 or st.killed > 150.0],
+		["USE THEIR SKILLS", "Choose soldiers with C. Each kind has one skill, on its own key: try E with archers and click on a crowd. Right click a skill's button and they use it of themselves.", soldiers >= 10 and game.sim.units.values().any(func(c: FeudSim.Unit) -> bool: return c.side == me and c.hush > 0.0) or st.killed > 400.0],
 		["TAKE THE SPOILS", "The fallen leave their iron on the field. Send masons to the dropped shields with a right click: that is how you push back.  %d / 60 iron" % mini(60, int(st.spoils)), st.spoils >= 60.0],
 		["RAISE A CASTLE", "Press G with several builders and place it at home: it trains knights and trebuchets, and lets you dig your mines deeper (B). Keep an army while you save for it.", done.call(D.Build.CASTLE) >= 1],
 		["BRING DOWN THEIR LORD", "Select soldiers, hold right and draw a line: they form up on it. Then press F and click in the east. Burn farms with riders on the way. The enemy Lord's fall wins the war.", false],
@@ -482,6 +541,12 @@ static func icon(on: CanvasItem, type: int, at: Vector2, r: float, col: Color) -
 			on.draw_arc(at + Vector2(-r * 0.5, 0), r, -1.25, 1.25, 10, col, r * 0.28)
 			on.draw_line(at + Vector2(-r, 0), at + Vector2(r, 0), col, r * 0.24)
 			on.draw_line(at + Vector2(-r * 0.2, -r * 0.92), at + Vector2(-r * 0.2, r * 0.92), col, r * 0.12)
+		D.Unit.AXES:
+			on.draw_line(at + Vector2(-r * 0.6, r), at + Vector2(r * 0.35, -r * 0.8), col, r * 0.26)
+			on.draw_colored_polygon(PackedVector2Array([at + Vector2(-r * 0.05, -r * 0.95), at + Vector2(r * 0.85, -r * 0.75), at + Vector2(r, r * 0.25), at + Vector2(r * 0.1, -r * 0.1)]), col)
+		D.Unit.MONKS:
+			on.draw_line(at + Vector2(0, -r), at + Vector2(0, r), col, r * 0.36)
+			on.draw_line(at + Vector2(-r * 0.65, -r * 0.35), at + Vector2(r * 0.65, -r * 0.35), col, r * 0.36)
 		D.Unit.ARMS:
 			on.draw_colored_polygon(PackedVector2Array([at + Vector2(-r * 0.8, -r * 0.85), at + Vector2(r * 0.8, -r * 0.85), at + Vector2(r * 0.8, r * 0.1), at + Vector2(0, r), at + Vector2(-r * 0.8, r * 0.1)]), col)
 		D.Unit.CROSSBOWS:
@@ -520,24 +585,33 @@ func _draw_marks() -> void:
 	var view: FeudView = game.view
 	var screen := Rect2(Vector2(-40, -40), marks.size + Vector2(80, 80))
 	var chosen: Dictionary = view.selected
-	# Where the chosen ones are going.
+	# Where the chosen ones are going: one line for all who go to about the same place.
+	var ways := {}
 	for id: int in chosen:
-		var c: FeudSim.Company = sim.companies.get(id)
+		var c: FeudSim.Unit = sim.units.get(id)
 		if c == null or c.side != game.me:
 			var y: FeudSim.Building = sim.buildings.get(id)
 			if y != null and y.rally != Vector2.INF and y.side == game.me:
 				_dash(game.to_screen(y.pos), game.to_screen(y.rally), Color(GOLD, 0.7))
 				marks.draw_circle(game.to_screen(y.rally), 5.0, Color(GOLD, 0.8), false, 2.0)
 			continue
-		var from: Vector2 = game.to_screen(view.company_pos(id, game.blend))
+		var from := view.unit_pos(id, game.blend)
 		for o: Dictionary in c.orders:
-			var to: Vector2 = game.to_screen(_goal(o))
-			var col := BAD if int(o.do) in [FeudSim.Do.FIGHT, FeudSim.Do.ATTACK] else GOOD
-			_dash(from, to, Color(col, 0.55))
-			marks.draw_circle(to, 4.0, Color(col, 0.8), false, 1.5)
+			var to := _goal(o)
+			var hot := int(o.do) in [FeudSim.Do.FIGHT, FeudSim.Do.ATTACK, FeudSim.Do.CAST]
+			var way := [Vector2i(from / 14.0), Vector2i(to / 14.0), hot]
+			if not ways.has(way):
+				ways[way] = [Vector2.ZERO, Vector2.ZERO, 0]
+			ways[way][0] += from
+			ways[way][1] += to
+			ways[way][2] += 1
+			marks.draw_circle(game.to_screen(to), 2.5, Color(BAD if hot else GOOD, 0.7))
 			from = to
+	for way: Array in ways:
+		var w: Array = ways[way]
+		_dash(game.to_screen(w[0] / w[2]), game.to_screen(w[1] / w[2]), Color(BAD if way[2] else GOOD, 0.6))
 	# Orders to build something that is not there yet.
-	for c: FeudSim.Company in sim.companies.values():
+	for c: FeudSim.Unit in sim.units.values():
 		if c.side != game.me:
 			continue
 		for o: Dictionary in c.orders:
@@ -556,26 +630,31 @@ func _draw_marks() -> void:
 			_bar(at, 54.0, b.progress, GOLD)
 		elif b.hp < b.hp_max * 0.98 or chosen.has(b.id):
 			_bar(at, 54.0, b.hp / b.hp_max, GOOD if b.side == game.me else BAD)
-	for c: FeudSim.Company in sim.companies.values():
+	for c: FeudSim.Unit in sim.units.values():
 		if not view.shows(c):
 			continue
-		var at: Vector2 = game.to_screen(view.company_pos(c.id, game.blend) if c.inside == 0 else sim.buildings[c.inside].pos, 12.0 if c.inside != 0 else c.data().get("tall", 3.6 if c.type != D.Unit.LORD else 5.2))
+		var great: bool = c.data().has("great")
+		var chief := c.type == D.Unit.LORD
+		var at: Vector2 = game.to_screen(view.unit_pos(c.id, game.blend) if c.inside == 0 else sim.buildings[c.inside].pos, 12.0 if c.inside != 0 else c.data().get("tall", 3.2 if c.radius < 1.0 else (4.6 if not chief else 5.4)))
 		if not screen.has_point(at):
 			continue
-		var r := lerpf(8.0, 10.0, big) * (1.3 if c.type == D.Unit.LORD else (1.7 if c.data().has("great") else 1.0))
-		var side: Color = FeudView.SIDE_COLORS[c.side]
 		var on := chosen.has(c.id)
-		marks.draw_circle(at, r * 1.45, Color(0.05, 0.04, 0.03, 0.85))
-		marks.draw_circle(at, r * 1.3, side.darkened(0.25))
-		marks.draw_arc(at, r * 1.45, 0, TAU, 20, Color.WHITE if on else Color(1, 1, 1, 0.35), 2.0 if on else 1.0, true)
-		icon(marks, c.type, at, r * 0.72, Color("#fff4dd"))
+		var side: Color = FeudView.SIDE_COLORS[c.side]
+		# Close by the men speak for themselves; from high up each needs his sign.
+		if great or chief or big > 0.42:
+			var r := (6.0 if not great and not chief else 11.0) + big * 1.5
+			marks.draw_circle(at, r * 1.4, Color(0.05, 0.04, 0.03, 0.85))
+			marks.draw_circle(at, r * 1.25, side.darkened(0.25))
+			if on:
+				marks.draw_arc(at, r * 1.4, 0, TAU, 16, Color.WHITE, 1.5, true)
+			icon(marks, c.type, at, r * 0.76, Color("#fff4dd"))
+			at.y += r * 1.4 + 4.0
 		for i in c.rank:   # a chevron for every rank
-			var tip := at + Vector2(0, -r * 1.6 - 3.0 - i * 5.0)
-			var chevron := PackedVector2Array([tip + Vector2(-6, 4), tip, tip + Vector2(6, 4)])
-			marks.draw_polyline(chevron, Color(0, 0, 0, 0.8), 4.5, true)
-			marks.draw_polyline(chevron, GOLD, 2.2, true)
-		if c.hp < c.hp_max * 0.99 or on:
-			_bar(at + Vector2(0, r * 1.45 + 5.0), 34.0 if not c.data().has("great") else 90.0, c.hp / c.hp_max, GOOD if c.hp > c.hp_max * 0.4 else FOOD)
+			var tip := at + Vector2(0, -7.0 - i * 4.0) - Vector2(0, 26.0 if great or chief else (17.0 if big > 0.42 else 0.0))
+			marks.draw_polyline(PackedVector2Array([tip + Vector2(-5, 3), tip, tip + Vector2(5, 3)]), GOLD, 2.0, true)
+		if c.hp < c.hp_max * 0.985 or on and chosen.size() <= 12:
+			var share := c.hp / c.hp_max
+			_bar(at, 90.0 if great else (44.0 if chief else lerpf(24.0, 16.0, big)), share, (GOOD if share > 0.4 else FOOD) if c.side == game.me else BAD, 6.0 if great or chief else 3.0)
 	# What lies on the field, when there is someone to carry it.
 	var font := UiTheme.bold_font()
 	for p: Dictionary in sim.spoils:
@@ -592,16 +671,43 @@ func _draw_marks() -> void:
 		if lord != null:
 			_circle(lord.pos, D.BLOW_REACH, Color(GOLD, 0.4), 1.5)
 			_circle(blow, D.BLOW_RADIUS, Color(BAD, 0.95), 2.5)
-	for c: FeudSim.Company in sim.companies.values():
+	for c: FeudSim.Unit in sim.units.values():
 		if not c.orders.is_empty() and int(c.orders[0].do) == FeudSim.Do.BLOW and c.wind > 0.0 and view.shows(c):
 			_circle(c.orders[0].pos, D.BLOW_RADIUS, Color(BAD, 0.9), 3.0)
+	# Skills at work on the ground: gold is yours, red is where not to stand.
+	for z: Dictionary in sim.zones:
+		if view.shows_spot(z.pos) or z.side == game.me:
+			var col := GOLD if z.side == game.me else BAD
+			_circle(z.pos, z.r, Color(col, 0.55 + 0.4 * float(float(z.from) > sim.time)), 2.0)
+	for c: FeudSim.Unit in sim.units.values():
+		if c.goaded > 0.0 and view.shows(c) and sim.units.has(c.goad):   # challenged
+			marks.draw_line(game.to_screen(view.unit_pos(c.id, game.blend), 1.5), game.to_screen(view.unit_pos(c.goad, game.blend), 1.5), Color(GOLD, 0.35), 1.5)
+	var aim: Dictionary = game.skill_aim()
+	if not aim.is_empty() and not (aim.ids as Array).is_empty():
+		var k: Dictionary = D.SKILL[aim.type]
+		if k.has("radius"):
+			_circle(aim.at, k.radius, Color(GOLD, 0.95), 2.5)
+		var lanes: Dictionary = sim.charge_lanes(aim.ids, aim.at) if aim.type == D.Unit.KNIGHTS else {}
+		for id: int in aim.ids:
+			var c: FeudSim.Unit = sim.units[id]
+			var off: Vector2 = lanes.get(id, aim.at) - c.pos
+			var far := off.length() > float(k.reach)
+			var to: Vector2 = c.pos + off.limit_length(k.reach)
+			var col := Color(GOLD, 0.15 if c.hush > 0.0 else (0.3 if far else 0.8))
+			if aim.type == D.Unit.KNIGHTS:   # the lane each rides down
+				var across: Vector2 = off.normalized().orthogonal() * 1.6
+				for e: Vector2 in [across, -across]:
+					marks.draw_line(game.to_screen(c.pos + e), game.to_screen(to + e), col, 1.5, true)
+				marks.draw_polyline(PackedVector2Array([game.to_screen(to + across * 1.6), game.to_screen(to + off.normalized() * 2.5), game.to_screen(to - across * 1.6)]), col, 2.5, true)
+			else:
+				_dash(game.to_screen(c.pos), game.to_screen(to), Color(col, col.a * 0.4))
 	var plan: Dictionary = game.plan()
 	if plan.has("spots"):
 		var spots: PackedVector2Array = plan.spots
 		for p in spots:
 			var ring := PackedVector2Array()
 			for i in 13:
-				ring.append(game.to_screen(p + Vector2.from_angle(i * TAU / 12.0) * 2.1))
+				ring.append(game.to_screen(p + Vector2.from_angle(i * TAU / 12.0) * 0.85))
 			marks.draw_colored_polygon(ring.slice(0, 12), Color(GOOD, 0.22))
 			marks.draw_polyline(ring, Color(GOOD, 0.95), 1.5, true)
 	elif plan.has("middle"):
@@ -620,8 +726,8 @@ func _circle(at: Vector2, r: float, col: Color, wide: float) -> void:
 
 func _goal(o: Dictionary) -> Vector2:
 	if int(o.do) == FeudSim.Do.ATTACK:
-		if game.sim.companies.has(int(o.target)):
-			return (game.sim.companies[int(o.target)] as FeudSim.Company).pos
+		if game.sim.units.has(int(o.target)):
+			return (game.sim.units[int(o.target)] as FeudSim.Unit).pos
 		if game.sim.buildings.has(int(o.target)):
 			return (game.sim.buildings[int(o.target)] as FeudSim.Building).pos
 	return o.pos
@@ -630,10 +736,10 @@ func _dash(a: Vector2, b: Vector2, col: Color) -> void:
 	if a.distance_to(b) > 4.0 and a.distance_to(b) < 6000.0:
 		marks.draw_dashed_line(a, b, col, 2.0, 9.0)
 
-func _bar(at: Vector2, w: float, k: float, col: Color) -> void:
-	var r := Rect2(at - Vector2(w * 0.5, 3), Vector2(w, 6))
-	marks.draw_rect(r.grow(1.5), Color(0, 0, 0, 0.75))
-	marks.draw_rect(Rect2(r.position, Vector2(w * clampf(k, 0, 1), 6)), col)
+func _bar(at: Vector2, w: float, k: float, col: Color, h := 6.0) -> void:
+	var r := Rect2(at - Vector2(w * 0.5, h * 0.5), Vector2(w, h))
+	marks.draw_rect(r.grow(1.5 if h > 4.0 else 1.0), Color(0, 0, 0, 0.75))
+	marks.draw_rect(Rect2(r.position, Vector2(w * clampf(k, 0, 1), h)), col)
 
 # --- The small map -----------------------------------------------------------------------
 
@@ -692,7 +798,7 @@ func _draw_map() -> void:
 	for b: FeudSim.Building in sim.buildings.values():   # a Great Work in the making
 		if b.rung and fmod(sim.time, 1.0) < 0.6:
 			minimap.draw_circle(b.pos * k, 8.0, Color.WHITE, false, 2.0)
-	for c: FeudSim.Company in sim.companies.values():
+	for c: FeudSim.Unit in sim.units.values():
 		if not view.shows(c):
 			continue
 		var at := c.pos * k
@@ -702,8 +808,8 @@ func _draw_map() -> void:
 			minimap.draw_circle(at, 5.6, FeudView.SIDE_COLORS[c.side])
 			icon(minimap, c.type, at, 3.8, Color.WHITE)
 			continue
-		minimap.draw_circle(at, 3.6 if big else 2.7, Color.BLACK)
-		minimap.draw_circle(at, 2.8 if big else 1.9, Color("#ffd84a") if big and c.side == game.me else (FeudView.SIDE_COLORS[c.side] as Color).lightened(0.25))
+		minimap.draw_circle(at, 3.6 if big else 2.0, Color.BLACK)
+		minimap.draw_circle(at, 2.8 if big else 1.4, Color("#ffd84a") if big and c.side == game.me else (FeudView.SIDE_COLORS[c.side] as Color).lightened(0.25))
 	for a: Array in game.pings:
 		var r := 4.0 + fmod(float(a[1]) * 14.0, 14.0)
 		minimap.draw_arc((a[0] as Vector2) * k, r, 0, TAU, 20, BAD, 2.0)
@@ -746,7 +852,7 @@ func _build_pause() -> void:
 	v.add_child(note)
 	_pause_first = UiTheme.button("RESUME", toggle_pause)
 	v.add_child(_pause_first)
-	var keys := UiTheme.label("WASD or the screen's edge: look around  ·  wheel: zoom\nLeft drag: select  ·  right click: go, work, attack\nHold right and draw: a battle line, or what masons collect\nF: fight there  ·  V: the Lord's great blow  ·  X: stop  ·  Shift: line up orders\nC: all soldiers  ·  Tab: idle builders  ·  Space: last alert\nCtrl + 1-9: make a group  ·  1-9: call it", 14, UiTheme.MUTED)
+	var keys := UiTheme.label("WASD or the screen's edge: look around  ·  wheel: zoom\nLeft drag: select  ·  right click: go, work, attack\nHold right and draw: a battle line, or what masons collect\nF: fight there  ·  V: the Lord's great blow  ·  X: stop  ·  Shift: line up orders\nQ E R T G B H N J: the soldiers' skills  ·  Alt + key: they use it of themselves\nC: all soldiers  ·  Tab: idle builders  ·  Space: last alert\nCtrl + 1-9: make a group  ·  1-9: call it", 14, UiTheme.MUTED)
 	keys.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(keys)
 	v.add_child(UiTheme.button("SHOW FIRST STEPS", func() -> void:
@@ -793,7 +899,7 @@ func show_result(won: bool, note: String, history: Array) -> void:
 	v.add_child(g)
 	var mine: Dictionary = game.sim.sides[game.me].stats
 	var theirs: Dictionary = game.sim.sides[1 - game.me].stats
-	for row: Array in [["", "YOU", "RIVAL"], ["Iron mined", mine.mined, theirs.mined], ["Iron from spoils", mine.spoils, theirs.spoils], ["Companies raised", mine.trained, theirs.trained],
+	for row: Array in [["", "YOU", "RIVAL"], ["Iron mined", mine.mined, theirs.mined], ["Iron from spoils", mine.spoils, theirs.spoils], ["Men raised", mine.trained, theirs.trained],
 			["Iron of men lost", mine.lost, theirs.lost], ["Fields burnt", mine.burnt, theirs.burnt]]:
 		for i in 3:
 			var l := UiTheme.label(str(row[i]) if row[i] is String else str(int(row[i])), 16, UiTheme.MUTED if i == 0 or row[0] == "" else UiTheme.TEXT)

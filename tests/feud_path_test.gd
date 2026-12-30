@@ -1,5 +1,5 @@
 extends SceneTree
-## How Feudline's companies find their way and get along on it: marches, fords, a crowded town,
+## How Feudline's men find their way and get along on it: marches, fords, a crowded town,
 ## groups crossing, many on one foe, orders into the river. Prints numbers, and fails when they
 ## get worse than the limits.
 ##
@@ -37,8 +37,8 @@ func fresh() -> FeudSim:
 func band(sim: FeudSim, at: Vector2, types: Array, side := 0) -> Array:
 	var ids := []
 	for i in types.size():
-		var p := at + Vector2((i / 5) * -5.6, (i % 5 - 2) * 5.6)
-		ids.append(sim.add_company(side, types[i], FeudMap.center(sim.map.open_tile(FeudMap.tile(p), at))).id)
+		var p := at + Vector2((i / 10) * -2.4, (i % 10 - 4.5) * 2.4)
+		ids.append(sim.add_unit(side, types[i], FeudMap.center(sim.map.open_tile(FeudMap.tile(p), at))).id)
 	return ids
 
 func mix(n: int) -> Array:
@@ -55,7 +55,7 @@ func watch(sim: FeudSim, ids: Array, limit: float) -> Dictionary:
 	var head := {}
 	var done := {}
 	for id: int in ids:
-		var c: FeudSim.Company = sim.companies[id]
+		var c: FeudSim.Unit = sim.units[id]
 		var way := sim.map.path(c.pos, c.orders[0].pos, c.data().horse)
 		var from := c.pos
 		var t := 0.0
@@ -70,7 +70,7 @@ func watch(sim: FeudSim, ids: Array, limit: float) -> Dictionary:
 	while sim.time < start + limit:
 		sim.step()
 		for i in ids.size():
-			var c: FeudSim.Company = sim.companies[ids[i]]
+			var c: FeudSim.Unit = sim.units[ids[i]]
 			var d: Vector2 = c.pos - at[c.id]
 			at[c.id] = c.pos
 			if sim.map.solid(FeudMap.tile(c.pos)):
@@ -85,7 +85,7 @@ func watch(sim: FeudSim, ids: Array, limit: float) -> Dictionary:
 				m.last = sim.time - start
 				m.late = maxf(m.late, m.last - ideal[c.id])
 			for j in range(i + 1, ids.size()):
-				var o: FeudSim.Company = sim.companies[ids[j]]
+				var o: FeudSim.Unit = sim.units[ids[j]]
 				var need: float = (float(c.data().radius) + float(o.data().radius)) * 0.6
 				if c.pos.distance_to(o.pos) < need:
 					m.overlap += 1.0
@@ -98,12 +98,12 @@ func watch(sim: FeudSim, ids: Array, limit: float) -> Dictionary:
 	for i in 30:   # let them settle, then they should stand still
 		sim.step()
 	for id: int in ids:
-		at[id] = sim.companies[id].pos
+		at[id] = sim.units[id].pos
 	for i in 50:
 		sim.step()
 		for id: int in ids:
-			m.jitter += at[id].distance_to(sim.companies[id].pos) / ids.size()
-			at[id] = sim.companies[id].pos
+			m.jitter += at[id].distance_to(sim.units[id].pos) / ids.size()
+			at[id] = sim.units[id].pos
 	return m
 
 func tell(name: String, m: Dictionary, n: int, late: float) -> void:
@@ -111,21 +111,21 @@ func tell(name: String, m: Dictionary, n: int, late: float) -> void:
 		"%-22s %d/%d there, last at %.0f s (%.0f late), %d ticks in walls, overlap %.3f, turning %.1f rad/100 m, fidget %.2f m" % [name, m.home, n, m.last, m.late, m.walls, m.overlap, m.turn, m.jitter])
 
 func march() -> void:
-	for n in [8, 24]:
+	for n in [8, 60]:
 		var sim := fresh()
 		var ids := band(sim, Vector2(62, 88), mix(n))
 		sim.order_move(ids, Vector2(150, 56))
-		tell("march of %d" % n, watch(sim, ids, 120.0), n, 9.0 if n < 10 else 18.0)
+		tell("march of %d" % n, watch(sim, ids, 120.0), n, 9.0 if n < 10 else 20.0)
 	var sim := fresh()
-	var ids := band(sim, Vector2(50, 100), mix(12))
+	var ids := band(sim, Vector2(50, 100), mix(36))
 	sim.order_move(ids, Vector2(60, 40))
-	tell("through woods, 12", watch(sim, ids, 90.0), 12, 10.0)
+	tell("through woods, 36", watch(sim, ids, 90.0), 36, 14.0)
 
 func ford() -> void:
 	var sim := fresh()
-	var ids := band(sim, Vector2(84, 72), mix(20))
+	var ids := band(sim, Vector2(84, 72), mix(60))
 	sim.order_move(ids, Vector2(144, 72), true)
-	tell("over a ford, 20", watch(sim, ids, 90.0), 20, 16.0)
+	tell("over a ford, 60", watch(sim, ids, 90.0), 60, 20.0)
 
 func town() -> void:
 	var sim := fresh()
@@ -135,20 +135,20 @@ func town() -> void:
 		var t := sim.snap(type, home + p)
 		if sim.why_not(0, type, t) == "":
 			sim._add_building(0, type, t).progress = 1.0
-	var ids := band(sim, home + Vector2(-12, 20), mix(10))
+	var ids := band(sim, home + Vector2(-12, 20), mix(30))
 	sim.order_move(ids, home + Vector2(44, -4))
-	tell("out of a town, 10", watch(sim, ids, 60.0), 10, 9.0)
+	tell("out of a town, 30", watch(sim, ids, 60.0), 30, 14.0)
 
 func cross() -> void:
 	var sim := fresh()
-	var a := band(sim, Vector2(60, 98), mix(10))
-	var b := band(sim, Vector2(104, 98), mix(10))
+	var a := band(sim, Vector2(60, 98), mix(30))
+	var b := band(sim, Vector2(104, 98), mix(30))
 	sim.order_move(a, Vector2(100, 98))
 	sim.order_move(b, Vector2(56, 98))
-	tell("two groups crossing", watch(sim, a + b, 60.0), 20, 8.0)
+	tell("two groups crossing", watch(sim, a + b, 60.0), 60, 12.0)
 	# And one walks through friends who stand there.
 	sim = fresh()
-	b = band(sim, Vector2(84, 98), mix(15))
+	b = band(sim, Vector2(84, 98), mix(40))
 	for i in 20:
 		sim.step()
 	a = band(sim, Vector2(56, 98), mix(5))
@@ -157,7 +157,7 @@ func cross() -> void:
 
 func ring() -> void:
 	var sim := fresh()
-	var foe := sim.add_company(1, U.SPEARS, Vector2(84, 98))
+	var foe := sim.add_unit(1, U.SPEARS, Vector2(84, 98))
 	foe.hp_max = 1e6
 	foe.hp = 1e6
 	var ids := band(sim, Vector2(60, 98), [U.SPEARS, U.SPEARS, U.SPEARS, U.SPEARS, U.SPEARS, U.SPEARS, U.SPEARS, U.SPEARS])
@@ -166,36 +166,36 @@ func ring() -> void:
 		sim.step()
 	var on := 0
 	for id: int in ids:
-		if sim.companies.has(id) and sim.companies[id].fighting > 0.6:
+		if sim.units.has(id) and sim.units[id].fighting > 0.6:
 			on += 1
-	ok(on >= 5, "around one foe: %d of 8 strike" % on)
+	ok(on >= 6, "around one foe: %d of 8 strike" % on)
 
 ## Houses built round a spot: whoever stands there gets out, and so do those trained inside.
 func yard() -> void:
 	var sim := fresh()
 	var mid := Vector2i(42, 49)
-	var c := sim.add_company(0, U.SPEARS, FeudMap.center(mid))
+	var c := sim.add_unit(0, U.SPEARS, FeudMap.center(mid))
 	for t: Vector2i in [Vector2i(-4, -1), Vector2i(2, -1), Vector2i(-1, -4), Vector2i(-1, 2), Vector2i(-5, -5), Vector2i(2, -5), Vector2i(-5, 3), Vector2i(2, 3)]:
 		sim._add_building(0, D.Build.FARM, mid + t).progress = 1.0
 	ok(sim.map.is_open(FeudMap.tile(c.pos)), "nobody stays walled in")
 	sim._muster(sim.side_buildings(0, D.Build.FARM)[1], U.RIDERS)
 	var all := true
-	for o: FeudSim.Company in sim.side_companies(0):
+	for o: FeudSim.Unit in sim.side_units(0):
 		all = all and (o.type == U.LORD or sim.map.is_open(FeudMap.tile(o.pos)))
 	ok(all, "nobody is trained into a walled-in yard")
 
 func river() -> void:
 	var sim := fresh()
-	var ids := band(sim, Vector2(80, 72), mix(12))
+	var ids := band(sim, Vector2(80, 72), mix(36))
 	var to := Vector2(sim.map.river_x(24) * 2.0 - 7.0, 48)   # on the bank: half the ranks would swim
 	sim.order_move(ids, to)
 	var m := watch(sim, ids, 60.0)
 	var far := 0.0
 	var near := INF
 	for i in ids.size():
-		var p: Vector2 = sim.companies[ids[i]].pos
+		var p: Vector2 = sim.units[ids[i]].pos
 		far = maxf(far, p.distance_to(to))
 		for j in i:
-			near = minf(near, p.distance_to(sim.companies[ids[j]].pos))
-	tell("to the river bank, 12", m, 12, 12.0)
-	ok(far < 26.0 and near > 2.8, "they stand together on this side: the farthest %.0f m off, no closer than %.1f m" % [far, near])
+			near = minf(near, p.distance_to(sim.units[ids[j]].pos))
+	tell("to the river bank, 36", m, 36, 14.0)
+	ok(far < 26.0 and near > 1.0, "they stand together on this side: the farthest %.0f m off, no closer than %.1f m" % [far, near])

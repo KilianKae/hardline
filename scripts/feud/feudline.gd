@@ -5,7 +5,7 @@ extends Node3D
 
 const D = preload("res://scripts/feud/feud_data.gd")
 const MENU := "res://scenes/feud_menu.tscn"
-const NEAR := 26.0
+const NEAR := 20.0
 const FAR := 120.0
 
 var sim: FeudSim
@@ -19,11 +19,12 @@ var _bots: Array = []
 var _acc := 0.0
 var _cam := Camera3D.new()
 var _focus := Vector2.ZERO
-var _dist := 62.0
-var _want_dist := 62.0
+var _dist := 50.0
+var _want_dist := 50.0
 var _placing := -1
 var _fight := false
 var _blow := false                 # choosing where the Lord strikes
+var _cast := -1                    # or where men of this kind use their skill
 var _shake := 0.0
 var _drag := Vector2.INF
 var _panning := false
@@ -100,7 +101,7 @@ func _process(delta: float) -> void:
 			_react()
 	blend = _acc / FeudSim.DT if sim.winner < 0 else 1.0
 	for id: int in view.selected.keys():
-		if not sim.companies.has(id) and not sim.buildings.has(id) or sim.companies.has(id) and not view.shows(sim.companies[id]):
+		if not sim.units.has(id) and not sim.buildings.has(id) or sim.units.has(id) and not view.shows(sim.units[id]):
 			view.selected.erase(id)
 	for i in range(pings.size() - 1, -1, -1):
 		pings[i][1] += delta
@@ -114,8 +115,8 @@ func _process(delta: float) -> void:
 		_finish()
 	if Settings.quit_after > 0.0 and Time.get_ticks_msec() / 1000.0 >= Settings.quit_after:
 		Settings.quit_after = 0.0
-		print("[feud-summary] time %.0f winner %d companies %d buildings %d fields %d piles %d fps %d" % [
-			sim.time, sim.winner, sim.companies.size(), sim.buildings.size(), sim.fields.size(), sim.spoils.size(), Engine.get_frames_per_second()])
+		print("[feud-summary] time %.0f winner %d units %d buildings %d fields %d piles %d fps %d" % [
+			sim.time, sim.winner, sim.units.size(), sim.buildings.size(), sim.fields.size(), sim.spoils.size(), Engine.get_frames_per_second()])
 		Audio.quit_game()
 
 func _finish() -> void:
@@ -173,6 +174,11 @@ func _react() -> void:
 					_warn("fight", e[1], "")
 			FeudSim.Ev.VOLLEY: _hear("throw", e[1], -11.0, 80)
 			FeudSim.Ev.CHARGE: _hear("front_land_heavy", e[1], -6.0, 200)
+			FeudSim.Ev.TOSS: _hear("front_land_heavy", e[1], -10.0, 140)
+			FeudSim.Ev.RAIN: _hear("throw", e[2], -7.0, 60)
+			FeudSim.Ev.CAST:
+				if int(e[2]) == me or int(e[3]) == D.Unit.KNIGHTS:
+					_hear("front_turn", e[1], -7.0, 250)
 			FeudSim.Ev.RAISE: _hear("front_turn", e[1], -2.0, 200)
 			FeudSim.Ev.BLOW:
 				_hear("front_land_heavy", e[1], 4.0, 100)
@@ -300,7 +306,7 @@ func selection() -> Array:
 func _mine(builders := false, soldiers := false) -> Array:
 	var out := []
 	for id: int in view.selected:
-		var c: FeudSim.Company = sim.companies.get(id)
+		var c: FeudSim.Unit = sim.units.get(id)
 		if c != null and c.side == me and (not builders or float(c.data().labour) > 0.0) and (not soldiers or float(c.data().labour) == 0.0):
 			out.append(id)
 	return out
@@ -321,7 +327,7 @@ func select(ids: Array, add := false) -> void:
 		Audio.flat("ui_toggle", -14.0)
 
 func idle_builders() -> Array:
-	return sim.side_companies(me).filter(func(c: FeudSim.Company) -> bool:
+	return sim.side_units(me).filter(func(c: FeudSim.Unit) -> bool:
 		return float(c.data().labour) > 0.0 and c.orders.is_empty() and not c.working and not c.moving and c.inside == 0)
 
 func select_idle() -> void:
@@ -330,23 +336,24 @@ func select_idle() -> void:
 		return
 	var i := 0
 	for k in list.size():
-		if view.selected.has((list[k] as FeudSim.Company).id):
+		if view.selected.has((list[k] as FeudSim.Unit).id):
 			i = (k + 1) % list.size()
-	select([(list[i] as FeudSim.Company).id])
-	look_at_spot((list[i] as FeudSim.Company).pos)
+	select([(list[i] as FeudSim.Unit).id])
+	look_at_spot((list[i] as FeudSim.Unit).pos)
 
-## The company or building under the pointer, companies first. 0: none.
+## The unit or building under the pointer, units first. 0: none.
 func _under(screen: Vector2) -> int:
 	var best := 0
 	var near := INF
-	for c: FeudSim.Company in sim.companies.values():
+	for c: FeudSim.Unit in sim.units.values():
 		if c.inside != 0 or not view.shows(c):
 			continue
-		var p := view.company_pos(c.id, blend)
+		var p := view.unit_pos(c.id, blend)
 		var mid := to_screen(p, 1.2)
-		var r := maxf(18.0, mid.distance_to(to_screen(p + Vector2(float(c.data().radius) + 0.4, 0), 1.2)))
-		var sign := to_screen(p, c.data().get("tall", 3.6 if c.type != D.Unit.LORD else 5.2))
-		var d := minf(mid.distance_to(screen), sign.distance_to(screen) + r - 16.0)
+		var r := maxf(15.0, mid.distance_to(to_screen(p + Vector2(float(c.data().radius) + 0.4, 0), 1.2)) * (1.0 if c.side == me else 1.25))
+		var d := mid.distance_to(screen)
+		if c.data().has("tall") or c.type == D.Unit.LORD:
+			d = minf(d, to_screen(p, c.data().get("tall", 5.2)).distance_to(screen) + r - 16.0)
 		if d < r and d < near:
 			near = d
 			best = c.id
@@ -366,12 +373,13 @@ func drag_rect() -> Rect2:
 	return Rect2(_drag, _mouse_at - _drag).abs()
 
 func aiming() -> bool:
-	return _fight or _blow or _placing >= 0
+	return _fight or _blow or _placing >= 0 or _cast >= 0
 
 func cancel_aim() -> void:
 	_blow = false
 	_fight = false
 	_placing = -1
+	_cast = -1
 
 func cursor_hint() -> String:
 	if _placing >= 0:
@@ -387,6 +395,8 @@ func cursor_hint() -> String:
 		return "Click to build the %s.  Shift: several.  Right click: cancel" % D.BUILDS[_placing].name
 	if _blow:
 		return "Click where the Lord strikes.  Right click: cancel"
+	if _cast >= 0:
+		return "%s: click where.  Right click: cancel" % D.SKILL[_cast].name
 	if _fight:
 		return "Click where to fight, or hold and draw a line.  Right click: cancel"
 	if drawing():
@@ -416,6 +426,38 @@ func start_blow() -> void:
 		return
 	cancel_aim()
 	_blow = true
+
+## The skill of one kind of chosen men: at once, or after a click where it shall fall.
+func use_skill(type: int) -> void:
+	var ids := of_kind(type)
+	if ids.is_empty():
+		return
+	if ids.all(func(id: int) -> bool: return (sim.units[id] as FeudSim.Unit).hush > 0.0):
+		hud.alert("%s: not yet" % D.SKILL[type].name, FeudHud.BAD)
+		Audio.flat("denied", -8.0)
+		return
+	cancel_aim()
+	if D.SKILL[type].at == "ground":
+		_cast = type
+	elif sim.order_cast(ids, type) == 0:
+		Audio.flat("denied", -8.0)
+	else:
+		Audio.flat("front_confirm", -8.0)
+
+func of_kind(type: int) -> Array:
+	return _mine().filter(func(id: int) -> bool: return (sim.units[id] as FeudSim.Unit).type == type)
+
+func toggle_auto(type: int) -> void:
+	sim.order_auto(me, type, not sim.sides[me].auto[type])
+	Audio.flat("ui_toggle", -8.0)
+
+## For the marks: {type, at, ids} while a skill is being aimed.
+func skill_aim() -> Dictionary:
+	return {"type": _cast, "at": to_ground(_mouse_at), "ids": of_kind(_cast)} if _cast >= 0 else {}
+
+## Only the men of this kind stay chosen (or all but them).
+func narrow(type: int, away := false) -> void:
+	select(selection().filter(func(id: int) -> bool: return sim.units.has(id) and ((sim.units[id] as FeudSim.Unit).type == type) != away))
 
 func blow_aim() -> Vector2:
 	return to_ground(_mouse_at) if _blow else Vector2.INF
@@ -469,6 +511,8 @@ func _order_fight(p: Vector2) -> void:
 func _show_ghost() -> void:
 	if _placing >= 0 and _mine(true).is_empty():
 		_placing = -1
+	if _cast >= 0 and of_kind(_cast).is_empty():
+		_cast = -1
 	var at := Vector2i.ZERO
 	var ok := false
 	if _placing >= 0:
@@ -510,8 +554,8 @@ func plan() -> Dictionary:
 	var ids := _mine()
 	var mid := Vector2.ZERO
 	for id: int in ids:
-		mid += (sim.companies[id] as FeudSim.Company).pos / ids.size()
-	return {"spots": FeudSim.line_spots(_line, ids.size(), mid)[0]}
+		mid += (sim.units[id] as FeudSim.Unit).pos / ids.size()
+	return {"spots": FeudSim.line_spots(_line, ids.size(), mid, FeudSim.spacing(ids.map(func(id: int) -> FeudSim.Unit: return sim.units[id])))[0]}
 
 func _end_line(screen: Vector2) -> void:
 	_mouse_at = screen
@@ -549,7 +593,7 @@ func _act(screen: Vector2) -> void:
 	var builders := _mine(true)
 	var soldiers := _mine(false, true)
 	var id := _under(screen)
-	var foe: FeudSim.Company = sim.companies.get(id)
+	var foe: FeudSim.Unit = sim.units.get(id)
 	var b: FeudSim.Building = sim.buildings.get(id)
 	Audio.flat("ui_click", -10.0)
 	if foe != null and foe.side != me or b != null and b.side != me:
@@ -641,6 +685,11 @@ func _mouse(e: InputEventMouseButton) -> void:
 					if sim.order_blow(sim.lord(me).id, to_ground(e.position)):
 						Audio.flat("front_confirm", -6.0)
 					_blow = false
+				elif _cast >= 0:
+					if sim.order_cast(of_kind(_cast), _cast, to_ground(e.position).clamp(Vector2(3, 3), FeudMap.SIZE - Vector2(3, 3))) > 0:
+						Audio.flat("front_confirm", -6.0)
+					if not e.shift_pressed:
+						_cast = -1
 				elif _placing >= 0:
 					_place(e.position)
 				elif _fight:
@@ -653,7 +702,7 @@ func _choose(end: Vector2, add: bool) -> void:
 	if box.size.length() > 8.0:
 		var ids := []
 		var soldiers := []
-		for c: FeudSim.Company in sim.side_companies(me):
+		for c: FeudSim.Unit in sim.side_units(me):
 			if box.has_point(to_screen(c.pos, 1.0)):
 				ids.append(c.id)
 				if D.is_soldier(c.type):
@@ -663,11 +712,11 @@ func _choose(end: Vector2, add: bool) -> void:
 		return
 	var id := _under(end)
 	var now := Time.get_ticks_msec()
-	if id != 0 and now - _last_click < 320 and sim.companies.has(id) and (sim.companies[id] as FeudSim.Company).side == me:
-		var type := (sim.companies[id] as FeudSim.Company).type
+	if id != 0 and now - _last_click < 320 and sim.units.has(id) and (sim.units[id] as FeudSim.Unit).side == me:
+		var type := (sim.units[id] as FeudSim.Unit).type
 		var screen := get_viewport().get_visible_rect()
 		var same := []
-		for c: FeudSim.Company in sim.side_companies(me):
+		for c: FeudSim.Unit in sim.side_units(me):
 			if c.type == type and screen.has_point(to_screen(c.pos)):
 				same.append(c.id)
 		select(same, add)
@@ -681,9 +730,9 @@ func _key(e: InputEventKey) -> void:
 		if e.ctrl_pressed or e.meta_pressed:
 			_groups[key] = _mine()
 		elif _groups.has(key):
-			var live: Array = (_groups[key] as Array).filter(func(id: int) -> bool: return sim.companies.has(id))
+			var live: Array = (_groups[key] as Array).filter(func(id: int) -> bool: return sim.units.has(id))
 			if _last_group[0] == key and Time.get_ticks_msec() - int(_last_group[1]) < 320 and not live.is_empty():
-				look_at_spot((sim.companies[live[0]] as FeudSim.Company).pos)
+				look_at_spot((sim.units[live[0]] as FeudSim.Unit).pos)
 			select(live)
 			_last_group = [key, Time.get_ticks_msec()]
 		return
@@ -696,7 +745,7 @@ func _key(e: InputEventKey) -> void:
 		KEY_F: start_fight()
 		KEY_V: start_blow()
 		KEY_X: stop()
-		KEY_C: select(sim.side_companies(me).filter(func(c: FeudSim.Company) -> bool: return D.is_soldier(c.type)).map(func(c: FeudSim.Company) -> int: return c.id))
+		KEY_C: select(sim.side_units(me).filter(func(c: FeudSim.Unit) -> bool: return D.is_soldier(c.type)).map(func(c: FeudSim.Unit) -> int: return c.id))
 		KEY_TAB: select_idle()
 		KEY_SPACE:
 			var lord := sim.lord(me)
@@ -712,10 +761,15 @@ func _key(e: InputEventKey) -> void:
 				elif _yard() != null and _yard().type == D.Build.SMITHY:
 					if i < 3:
 						train(D.SMITH + i)
-				elif _yard() != null and i < 4:
+				elif _yard() != null and i < D.TRAINS[_yard().type].size():
 					train(D.TRAINS[_yard().type][i])
-				elif _yard() != null and key == KEY_G:
+				elif _yard() != null and key == KEY_B:
 					repeat()
+				elif i < D.SKILL_ORDER.size() and not of_kind(D.SKILL_ORDER[i]).is_empty():
+					if e.alt_pressed:
+						toggle_auto(D.SKILL_ORDER[i])
+					else:
+						use_skill(D.SKILL_ORDER[i])
 				else:
 					return
 			else:

@@ -149,6 +149,10 @@ One rule each, so a new player can tell them apart at a glance:
 Men fall one at a time as it loses health and drop their spoils there. You get big medieval
 battles with few orders, and the computer simulates far fewer units.
 
+> **Changed in the game (December 2026):** companies were tried and dropped. In Feudline every
+> soldier is a unit of his own, with facing, bracing and one skill for each kind; the prices are in
+> `scripts/feud/feud_data.gd`.
+
 ### Tier 1: Muster Yard (250 iron, 300 food)
 
 | Company | Iron | Food | Job |
