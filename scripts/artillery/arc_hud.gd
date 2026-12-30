@@ -327,6 +327,8 @@ class Canvas extends Control:
 			var at: Vector2 = g.to_screen(Vector2(c.x, v.cannon_y(c.seat, v.play_clock()) - 66.0))
 			var col: Color = g.seat_color(c.seat)
 			var name: String = g.seat_name(c.seat)
+			if bool(g.seat_info(c.seat).get("bot", false)):
+				name += "  (bot)"
 			if l.dead:
 				_text(name, at + Vector2(-70, 0), 13, Color(UiTheme.MUTED, 0.7), false, HORIZONTAL_ALIGNMENT_CENTER, 140.0, 4)
 				continue
@@ -397,7 +399,10 @@ class Canvas extends Control:
 				draw_rect(Rect2(x + 4, yy + 1, r.size.x - 8, h - 2), Color(col, 0.16))
 			draw_rect(Rect2(x + 12, yy + 7, 10, 10), col if not dead else col.darkened(0.6))
 			var name: String = g.seat_name(seat)
-			_text(name, Vector2(x + 30, yy + 17), 15, (UiTheme.TEXT if not dead else UiTheme.MUTED), false, HORIZONTAL_ALIGNMENT_LEFT, 104.0, 4)
+			var is_bot := bool(info.get("bot", false))
+			_text(name, Vector2(x + 30, yy + 17), 15, (UiTheme.TEXT if not dead else UiTheme.MUTED), false, HORIZONTAL_ALIGNMENT_LEFT, 76.0 if is_bot else 104.0, 4)
+			if is_bot:
+				_text("BOT", Vector2(x + 106, yy + 16), 11, UiTheme.MUTED, false, HORIZONTAL_ALIGNMENT_RIGHT, 28.0, 3)
 			var hp := l.hp if l != null else 0
 			var bw := 54.0
 			var br := Rect2(x + 138, yy + 9, bw, 6)

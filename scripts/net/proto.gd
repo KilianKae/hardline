@@ -270,7 +270,7 @@ const PR_TAUNTED := 276 # [seat:int, kind:int]
 const SU_INPUT := 280  # [seq:int, pushes:PackedFloat32Array]  60 Hz: the last few (x, z, buttons) triples, oldest first, ending at seq
 const SU_LOOK := 281   # [color:int, pattern:int]  colour wish (-1 any) and marble pattern
 # Host -> client
-const SU_SNAP := 285   # [tick:int, round_time:float, rows:Array]  30 Hz; rows: SumoServer.row() layout
+const SU_SNAP := 285   # [tick:int, round_time:float, rows:Array, pickup:Array]  30 Hz; rows: SumoServer.row() layout; pickup: [kind:int, x:float, y:float]
 const SU_FLOW := 286   # [phase:int, left:float]  SumoServer.Phase and its seconds left
 const SU_SETUP := 287  # [setup:Dictionary]  arena, seed, round, wins to take, spawn order
 const SU_OUT := 288    # [id:int, by:int, place:int, time:float]  fell off (by: last knocker or -1)
@@ -302,7 +302,7 @@ const G_RESULTS := 314 # [rows:Array]  [id, name, color, bot, total, to_par, sun
 # simulates each shot and sends its record (shell segments, timed blasts
 # with their circle cuts, damage, falls); every peer replays it.
 # Client -> host
-const A_AIM := 320     # [seq:int, angle:float, power:float, shell:int]  ~15 Hz on your turn
+const A_AIM := 320     # [seq:int, angle:float, power:float, shell:int, x:float]  ~15 Hz on your turn, and once more (reliable) as you fire; x: where you drove the cannon
 const A_FIRE := 321    # [turn:int, angle:float, power:float, shell:int]  ArcSim.Shell
 const A_LOOK := 322    # [color:int]  colour wish (-1 any), right after the welcome
 # Host -> client
@@ -313,7 +313,7 @@ const A_ROUND := 332   # [round:Dictionary]
 ## Whose turn, the wind, seconds to fire, the host's terrain and cannon rows,
 ## the sudden-death flood's surface (ArcSim.NO_TIDE: none yet).
 const A_TURN := 333    # [turn:int, seat:int, wind:float, left:float, tops:PackedFloat32Array, cannons:Array, tide:float]
-const A_AIMING := 334  # [seat:int, angle:float, power:float, shell:int]  the active cannon's aim, ~15 Hz
+const A_AIMING := 334  # [seat:int, angle:float, power:float, shell:int, x:float]  the active cannon's aim, ~15 Hz
 const A_SHOT := 335    # [turn:int, record:Dictionary]  ArcSim.fire's record
 const A_RESULTS := 336 # [rows:Array]  [id, name, color, bot, wins, kills, damage] in final order
 
@@ -556,7 +556,7 @@ const SCHEMA := {
 	PR_TAUNTED: [TYPE_INT, TYPE_INT],
 	SU_INPUT: [TYPE_INT, TYPE_PACKED_FLOAT32_ARRAY],
 	SU_LOOK: [TYPE_INT, TYPE_INT],
-	SU_SNAP: [TYPE_INT, TYPE_FLOAT, TYPE_ARRAY],
+	SU_SNAP: [TYPE_INT, TYPE_FLOAT, TYPE_ARRAY, TYPE_ARRAY],
 	SU_FLOW: [TYPE_INT, TYPE_FLOAT],
 	SU_SETUP: [TYPE_DICTIONARY],
 	SU_OUT: [TYPE_INT, TYPE_INT, TYPE_INT, TYPE_FLOAT],
@@ -574,14 +574,14 @@ const SCHEMA := {
 	G_SETUP: [TYPE_DICTIONARY],
 	G_EVENT: [TYPE_INT, TYPE_INT, TYPE_INT, TYPE_VECTOR2, TYPE_FLOAT],
 	G_RESULTS: [TYPE_ARRAY],
-	A_AIM: [TYPE_INT, TYPE_FLOAT, TYPE_FLOAT, TYPE_INT],
+	A_AIM: [TYPE_INT, TYPE_FLOAT, TYPE_FLOAT, TYPE_INT, TYPE_FLOAT],
 	A_FIRE: [TYPE_INT, TYPE_FLOAT, TYPE_FLOAT, TYPE_INT],
 	A_LOOK: [TYPE_INT],
 	A_SETUP: [TYPE_DICTIONARY],
 	A_FLOW: [TYPE_INT, TYPE_FLOAT],
 	A_ROUND: [TYPE_DICTIONARY],
 	A_TURN: [TYPE_INT, TYPE_INT, TYPE_FLOAT, TYPE_FLOAT, TYPE_PACKED_FLOAT32_ARRAY, TYPE_ARRAY, TYPE_FLOAT],
-	A_AIMING: [TYPE_INT, TYPE_FLOAT, TYPE_FLOAT, TYPE_INT],
+	A_AIMING: [TYPE_INT, TYPE_FLOAT, TYPE_FLOAT, TYPE_INT, TYPE_FLOAT],
 	A_SHOT: [TYPE_INT, TYPE_DICTIONARY],
 	A_RESULTS: [TYPE_ARRAY],
 	SW_INPUT: [TYPE_INT, TYPE_PACKED_FLOAT32_ARRAY],
