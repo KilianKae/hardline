@@ -9,8 +9,9 @@ extends Node3D
 const D = preload("res://scripts/feud/feud_data.gd")
 const Op = FeudOrders.Op
 const MENU := "res://scenes/feud_menu.tscn"
+const PITCH_HIGH := 1.08    # how steeply the camera looks down from high above
 const NEAR := 20.0
-const FAR := 120.0
+const HIGH := 120.0        # from here up the view no longer changes, only grows, to the whole valley (farthest)
 const BEHIND := 4                # at most so many steps does a client keep in hand against late ones
 const IDLE_GRACE := 1.0        # game seconds without work before a builder counts as idle
 
@@ -409,7 +410,7 @@ func _hear(sound: String, at: Vector2, volume := 0.0, gap := 90) -> void:
 	if far > 1.6:
 		return
 	_heard[sound] = now
-	Audio.flat(sound, volume - far * 14.0 - _dist * 0.05, 0.08)
+	Audio.flat(sound, volume - far * 14.0 - minf(_dist, HIGH) * 0.05, 0.08)
 
 func _react() -> void:
 	for e: Array in sim.events:
@@ -508,16 +509,26 @@ func _warn(kind: String, at: Vector2, text: String) -> void:
 # --- Camera ------------------------------------------------------------------------------
 
 func _aim_camera() -> void:
-	var pitch := lerpf(0.82, 1.08, zoom_out())
+	var pitch := lerpf(0.82, PITCH_HIGH, zoom_out())
 	var at := Vector3(_focus.x, 0, _focus.y)
 	_cam.position = at + Vector3(0, sin(pitch), cos(pitch)) * _dist
 	_cam.look_at(at)
+	_cam.far = maxf(420.0, _dist * 2.0)
+	view.sun.directional_shadow_max_distance = maxf(170.0, _dist * 1.4)
 	if _shake > 0.0:
 		_cam.position += Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * _shake * _shake * 3.0
 
 ## 0 close to the men, 1 high above.
 func zoom_out() -> float:
-	return clampf((_dist - NEAR) / (FAR - NEAR), 0.0, 1.0)
+	return clampf((_dist - NEAR) / (HIGH - NEAR), 0.0, 1.0)
+
+## As far as the wheel goes: the whole valley in one look, whatever its size.
+func farthest() -> float:
+	var s := get_viewport().get_visible_rect().size
+	var slope := tan(deg_to_rad(_cam.fov * 0.5))
+	var half := FeudMap.SIZE * 0.5
+	var nearer := half.y * cos(PITCH_HIGH)   # the valley's near edge is this much closer than its middle
+	return maxf(HIGH, 1.1 * (nearer + maxf(half.x * s.y / s.x, half.y * sin(PITCH_HIGH)) / slope))
 
 func _move_camera(delta: float) -> void:
 	var move := Vector2.ZERO
@@ -531,9 +542,13 @@ func _move_camera(delta: float) -> void:
 				move.x += float(m.x > size.x - 4.0) - float(m.x < 4.0)
 				move.y += float(m.y > size.y - 4.0) - float(m.y < 4.0)
 	_focus += move.limit_length(1.0) * delta * (18.0 + _dist * 0.85)
-	_focus = _focus.clamp(Vector2(8, 8), FeudMap.SIZE - Vector2(8, 2))
 	_shake = maxf(0.0, _shake - delta)
+	_want_dist = minf(_want_dist, farthest())   # the window may have changed its shape
 	_dist = lerpf(_dist, _want_dist, 1.0 - exp(-delta * 12.0))
+	# The higher above HIGH, the closer to the valley's middle: it fills the screen, not the void around it.
+	var high := clampf(inverse_lerp(HIGH, maxf(farthest(), HIGH + 1.0), _dist), 0.0, 1.0)
+	var mid := FeudMap.SIZE * 0.5
+	_focus = _focus.clamp(Vector2(8, 8).lerp(mid, high), (FeudMap.SIZE - Vector2(8, 2)).lerp(mid + Vector2(0, mid.y * 0.5), high))   # southwards: out from under the panels
 	_aim_camera()
 
 func to_screen(p: Vector2, y := 0.0) -> Vector2:
@@ -1055,9 +1070,9 @@ func _unhandled_input(e: InputEvent) -> void:
 	elif e is InputEventMouseMotion and _panning:
 		_focus -= to_ground(e.position) - to_ground(e.position - e.relative)
 	elif e is InputEventPanGesture:
-		_want_dist = clampf(_want_dist * (1.0 + e.delta.y * 0.04), NEAR, FAR)
+		_want_dist = clampf(_want_dist * (1.0 + e.delta.y * 0.04), NEAR, farthest())
 	elif e is InputEventMagnifyGesture:
-		_want_dist = clampf(_want_dist / e.factor, NEAR, FAR)
+		_want_dist = clampf(_want_dist / e.factor, NEAR, farthest())
 	elif e is InputEventKey and e.pressed and not e.echo:
 		_key(e)
 	elif e is InputEventJoypadButton and e.pressed and e.button_index == JOY_BUTTON_START:
@@ -1068,9 +1083,9 @@ func _mouse(e: InputEventMouseButton) -> void:
 		MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN:
 			if e.pressed:
 				var before := to_ground(e.position)
-				_want_dist = clampf(_want_dist * (0.88 if e.button_index == MOUSE_BUTTON_WHEEL_UP else 1.14), NEAR, FAR)
+				_want_dist = clampf(_want_dist * (0.88 if e.button_index == MOUSE_BUTTON_WHEEL_UP else 1.14), NEAR, farthest())
 				if e.button_index == MOUSE_BUTTON_WHEEL_UP:   # towards the pointer
-					_focus = _focus.lerp(before, 0.1)
+					_focus = _focus.lerp(before, 0.12)
 		MOUSE_BUTTON_MIDDLE when e.pressed:
 			_panning = true
 		MOUSE_BUTTON_RIGHT:

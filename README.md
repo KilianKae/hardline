@@ -2776,7 +2776,7 @@ Not there yet: gamepad controls and sounds of its own (it borrows Frontline's an
 | C, Tab, Space | all soldiers, next idle builder (Shift + Tab: all of them), last alert |
 | Ctrl + 1-9, 1-9 | make a group, call it |
 | Mouse on anything of the HUD | explains it: price, strengths, where a store's gains and losses come from |
-| WASD, arrows, screen edge, middle drag, wheel | camera |
+| WASD, arrows, screen edge, middle drag, wheel | camera; the wheel goes out until the whole valley is in view, and in to where the pointer is |
 | Esc | pause |
 
 `scripts/feud/`: `feud_data.gd` (all numbers), `feud_map.gd` (the valley, the same for both sides),
@@ -2795,6 +2795,7 @@ $GODOT --headless --path . -s res://tests/feud_chain_test.gd    # building chain
 $GODOT --headless --path . -s res://tests/feud_repeat_test.gd   # repeating training orders
 $GODOT --headless --path . -s res://tests/feud_collect_test.gd  # trees, stones, spoils: the rules, then with the mouse
 $GODOT --headless --path . -s res://tests/feud_play_test.gd     # the opening, played with real mouse and key events
+$GODOT --headless --path . -s res://tests/feud_zoom_test.gd -- --feud-lands=3   # the wheel: the whole valley (of 1-3 realms a side) in view
 $GODOT --headless --path . -s res://tests/feud_net_test.gd      # what the network sends, who may order what, the team rules
 tests/feud_net_play.sh                                          # real wars between several copies of the game, a minute
 $GODOT --headless --path . -s res://tests/feud_match_test.gd -- --games=4 --skills=1,1 --seed=1   # bot against bot; --log, --duel, --duel2, --dull=0 (that side uses no skills)
