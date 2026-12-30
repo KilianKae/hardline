@@ -125,6 +125,7 @@ class Seat:
 	var again := false    # plays another card before the foe's turn
 	var snared := false   # its next own unit arrives with 1 Power
 	var plays_left := -1  # cards it may still play this round (-1: any number)
+	var lent := false     # both piles are another table's (what_if): copy before changing them
 
 	## Compatibility getters returning card_id arrays (for UI/bots/wire).
 	var hand: Array[int]:
@@ -178,6 +179,7 @@ var _initial_card_count := 0
 var _next_token_iid := 100000
 var _next_uid := 1
 var _rng := RandomNumberGenerator.new()
+var _spare: Array[Unit] = []   # units of a what_if table, used again for the next try
 
 ## `decks` replaces a seat's standard deck with a list of card ids (Conquest).
 func setup(p_seats: int, factions: Array, p_seed: int = 0, decks: Array = []) -> void:
@@ -259,6 +261,7 @@ func force_hand_for_test(seat_idx: int, desired_cids: Array[int]) -> void:
 ## Draws `count` cards for `s` (reshuffling discard if draw pile empty, burning over HAND_CAP).
 func _draw_cards(s: Seat, count: int, events: Array, queue: Array = []) -> int:
 	var drawn := 0
+	_own_piles(s)
 	for _i in range(count):
 		if s.deck_insts.is_empty():
 			if s.discard_insts.is_empty():
@@ -424,6 +427,7 @@ func start_round() -> Array:
 
 func _retire_unit_inst(u: Unit) -> void:
 	if u.inst != null and not u.inst.is_token:
+		_own_piles(seats[u.inst.home_seat])
 		seats[u.inst.home_seat].discard_insts.append(u.inst)
 
 func _turn_energy() -> int:
@@ -445,6 +449,12 @@ func row_power(seat_idx: int, row: int) -> int:
 		return 0
 	var s := seats[seat_idx]
 	var total := 0
+	var hex: int = s.hexes[row]
+	if hex != FrontCards.Hex.EMP and hex != FrontCards.Hex.FORTIFY:
+		for u: Unit in s.rows[row]:
+			if u.power > 0:
+				total += u.power
+		return total
 	for u: Unit in s.rows[row]:
 		total += unit_effective_power(s, u)
 	return total
@@ -625,6 +635,7 @@ func _finish_limbo(s: Seat, inst: CardInst) -> void:
 	var idx := s.limbo_insts.find(inst)
 	if idx >= 0:
 		s.limbo_insts.remove_at(idx)
+		_own_piles(seats[inst.home_seat])
 		seats[inst.home_seat].discard_insts.append(inst)
 
 ## Single data-driven effect op interpreter.
@@ -651,7 +662,7 @@ func _exec_op(op_d: Dictionary, ctx: Dictionary, queue: Array, events: Array) ->
 				s.snared = false
 				_why = "snare"
 				_src = -1
-				var lost := maxi(0, int(def.power) - 1)
+				var lost := maxi(0, u.base_power - 1)
 				u.power -= lost
 				if lost > 0:
 					events.append({"ev": Ev.DAMAGE, "seat": s.idx, "uid": u.uid, "amount": lost, "by_seat": t_seat, "blocked": false, "why": _why, "src": -1})
@@ -796,6 +807,7 @@ func _exec_op(op_d: Dictionary, ctx: Dictionary, queue: Array, events: Array) ->
 					best_i = i
 			if best_i >= 0:
 				var rev_inst := s.discard_insts[best_i]
+				_own_piles(s)
 				s.discard_insts.remove_at(best_i)
 				var rd := FrontCards.get_card(rev_inst.card_id)
 				var born: Dictionary = (rd.ops as Array)[0]
@@ -1024,6 +1036,7 @@ func _bounce_unit(seat_idx: int, u: Unit, events: Array) -> void:
 	s.rows[u.row].erase(u)
 	var home := seats[u.inst.home_seat]
 	if home.hand_insts.size() >= home.hand_cap:
+		_own_piles(home)
 		home.discard_insts.append(u.inst)
 		events.append({"ev": Ev.BURN, "seat": home.idx, "card_id": u.card_id})
 	else:
@@ -1149,6 +1162,79 @@ func _blank() -> FrontSim:
 	return FrontSim.new()
 
 ## Copy to try plays on. Card instances never change, so only units and lists are copied.
+## A copy good for one try_play and nothing else. It reuses the table `c` that it returned the
+## last time (or null), and borrows the piles: bots try thousands of plays, and this is most of it.
+func what_if(c: FrontSim) -> FrontSim:
+	if c == null or c.seats.size() != seats.size():
+		c = _blank()
+		for _s in seats:
+			c.seats.append(Seat.new())
+	c.seat_count = seat_count
+	c.foes.assign(foes)
+	c.turns.assign(turns)
+	c.pairings = pairings
+	c.round_no = round_no
+	c.step_no = step_no
+	c._next_uid = _next_uid
+	c._next_token_iid = _next_token_iid
+	c._why = "card"
+	c._src = -1
+	c._rng.seed = 1  # as in clone()
+	var pool := c._spare
+	var used := 0
+	for i in range(seats.size()):
+		var s := seats[i]
+		var n := c.seats[i]
+		n.idx = s.idx
+		n.faction = s.faction
+		n.deck_insts = s.deck_insts
+		n.discard_insts = s.discard_insts
+		n.lent = true
+		n.hand_insts.assign(s.hand_insts)
+		n.limbo_insts.clear()
+		n.energy = START_ENERGY
+		n.passed = s.passed
+		n.done = s.done
+		n.again = s.again
+		n.snared = s.snared
+		n.plays_left = s.plays_left
+		n.crowns = s.crowns
+		n.margin = s.margin
+		n.late_wins = s.late_wins
+		n.hand_cap = s.hand_cap
+		if not _has_board(s.idx):
+			continue
+		n.hexes.assign(s.hexes)
+		for r in range(2):
+			var to: Array = n.rows[r]
+			to.clear()
+			for u: Unit in s.rows[r]:
+				if used == pool.size():
+					pool.append(Unit.new())
+				var v := pool[used]
+				used += 1
+				v.uid = u.uid
+				v.inst = u.inst
+				v.card_id = u.card_id
+				v.owner = u.owner
+				v.row = u.row
+				v.base_power = u.base_power
+				v.power = u.power
+				v.shield = u.shield
+				v.carryover = u.carryover
+				v.marked = u.marked
+				v.ward = u.ward
+				v.timer = u.timer
+				v.keep = u.keep
+				to.append(v)
+	return c
+
+func _own_piles(s: Seat) -> void:
+	if s.lent:
+		s.lent = false
+		s.deck_insts = s.deck_insts.duplicate()
+		s.discard_insts = s.discard_insts.duplicate()
+
 func clone() -> FrontSim:
 	var c := _blank()
 	c.seat_count = seat_count

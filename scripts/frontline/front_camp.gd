@@ -1,97 +1,225 @@
 class_name FrontCamp
-extends Control
-## Everything between the battles of a co-op Conquest, over the battlefield: gathering the
-## warband, the map with its Warlords, and the votes for the road and for a relic.
-## Drawn by hand; whatever can be pressed is a spot (id -> rect) for mouse, keys and pad.
+extends FrontScreen
+## Everything between the battles of the co-op campaign, over the battlefield. This screen is
+## the warcamp where the warband gathers; it also hosts the war map (FrontMap), what waits at
+## the stops (FrontStops) and the deck (FrontDeck), and decides which of them is in front.
+## Drawn by hand; whatever can be pressed is a spot (id -> rect) for mouse, keys and pad. All
+## of them share `_spots`, so a test finds what is on screen right here:
+##   warcamp   "go" ready, "deck0".."deck3" faction, "grade0".."grade2" difficulty, "bot+", "bot-",
+##             "drop" give the war up (press twice)
+##   header    "deck" (D), "map" (Tab), "back" (leaves the map again)
+##   map       "vote0".. the ways ahead, "stop<id>" any other stop, "march" goes the way shown
+##   campfire  "rest0" rest, "rest1" train, "rest2" part ways; then "part" picks the card, "leave" keeps all
+##   merchant  "buy0".. the wares, "leave", and "part" while a card may be sent home
+##   event     "vote0".. the options          shrine  "vote0".. the relics
+##   deck      "card0".. each kind of card, "yes" / "no" for the one going home, "close"
 
-const ROW_W := 1180.0
+const P := FrontServer.Phase
+const PHASES := [P.CAMP, P.SPOILS, P.ROAD, P.SHRINE, P.REST, P.MARKET, P.EVENT]
 
-var game: Node
-var _t := 0.0
-var _spots := {}
-var _focus := "go"
+var map := FrontMap.new()
+var stops := FrontStops.new()
+var deck := FrontDeck.new()
+var _over := Control.new()       # news, above whatever is in front
+var _look := ""                  # "deck" or "map", opened over the page of this phase
 var _drop_asked := false
-var _mouse := Vector2(-1, -1)
 var _phase := -1
+var _was := Vector2i(-1, -2)     # act and stop at the last look, to see the warband set off
+var _act_told := -1
+var _part_asked := false
+var _news := ""
+var _news_t := 0.0
 
 func _init() -> void:
-	mouse_filter = Control.MOUSE_FILTER_STOP
-	visible = false
-
-func shown() -> bool:
-	return game != null and game.coop and int(game.phase) in [FrontServer.Phase.CAMP, FrontServer.Phase.SPOILS, FrontServer.Phase.ROAD, FrontServer.Phase.SHRINE]
+	super()
+	warm()
+	for p: FrontScreen in [map, stops, deck]:
+		p._spots = _spots
+		p.wants.connect(_wants)
+		add_child(p)
+		p.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	wants.connect(_wants)
+	deck.closed.connect(func() -> void: _open_look(""))
+	deck.picked.connect(func(i: int) -> void: game.ask(FrontWarServer.Ask.DROP, i))
+	_over.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_over)
+	_over.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_over.draw.connect(_draw_news)
 
 func _exit_tree() -> void:
 	FrontPlate.clear()
+	clear_art()
+
+## Between battles, and until the banner has reached the next one.
+func shown() -> bool:
+	return game != null and game.coop and (int(game.phase) in PHASES or map.travelling())
+
+## The page that is in front.
+func front() -> FrontScreen:
+	if _look == "deck":
+		return deck
+	if _look == "map" or map.travelling() or _phase == P.ROAD:
+		return map
+	return stops if _phase in [P.REST, P.MARKET, P.EVENT, P.SHRINE] else self
 
 func _process(delta: float) -> void:
 	if game == null:
 		return
-	var on: bool = shown() and not game.is_playing_back()
+	for p: FrontScreen in [map, stops, deck]:
+		p.game = game
+	delta *= FrontConfig.speed
+	if game.coop:
+		map.prepare()
+	_see_travel()
+	var on: bool = shown() and (map.travelling() or not game.is_playing_back())
 	if on != visible:
 		visible = on
 	if not on:
-		_phase = -1
+		if _phase != -1:
+			_leave()
 		return
 	if int(game.phase) != _phase:
-		_phase = int(game.phase)
-		_t = 0.0
-		_drop_asked = false
-		_focus = "go" if _phase == FrontServer.Phase.CAMP else "vote0"
-	_t += delta * FrontConfig.speed
-	queue_redraw()
+		_enter(int(game.phase))
+	_watch()
+	var now := front()
+	for p: FrontScreen in [map, stops, deck]:
+		if p.visible != (p == now):
+			p.visible = p == now
+			_spots.clear()
+	map.looking = _look == "map"
+	# Arrived at a battle: the map lifts from the table.
+	modulate.a = 1.0 if int(game.phase) in PHASES else clampf((1.35 - map.travel_t) / 0.25, 0.0, 1.0)
+	if now != deck:
+		now.step(delta)
+	_news_t = maxf(0.0, _news_t - delta)
+	_over.queue_redraw()
 
-# --- Pressing things ---------------------------------------------------------------------------
+func step(delta: float) -> void:
+	_tick(delta)
 
-func _gui_input(event: InputEvent) -> void:
-	if event is InputEventMouseMotion:
-		_mouse = event.position
-		for id: String in _spots:
-			if (_spots[id] as Rect2).has_point(_mouse) and id != _focus:
-				_focus = id
-				FrontSound.play("hover", 0.0, 0.06)
-	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		for id: String in _spots:
-			if (_spots[id] as Rect2).has_point(event.position):
-				_focus = id
-				press(id)
-				return
+func _leave() -> void:
+	_phase = -1
+	_look = ""
+	_spots.clear()
+	modulate.a = 1.0
+	if game.choice.aside:
+		game.choice.aside = false
+		game.choice.close()
 
-func key(event: InputEvent) -> void:
-	for a: Array in [["ui_left", Vector2.LEFT], ["ui_right", Vector2.RIGHT], ["ui_up", Vector2.UP], ["ui_down", Vector2.DOWN]]:
-		if event.is_action_pressed(a[0]):
-			_move(a[1])
-			return
-	if event is InputEventKey and event.pressed and event.keycode >= KEY_1 and event.keycode <= KEY_3 and _spots.has("vote%d" % (event.keycode - KEY_1)):
-		_focus = "vote%d" % (event.keycode - KEY_1)
-		press(_focus)
-	elif event.is_action_pressed("ui_accept") or (event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_SPACE):
-		press(_focus)
+func _enter(phase: int) -> void:
+	if game.choice.aside:
+		# The rewards are over while I was looking at something else.
+		game.choice.aside = false
+		if phase != P.SPOILS:
+			game.choice.close()
+	_phase = phase
+	_look = ""
+	_spots.clear()
+	_t = 0.0
+	_drop_asked = false
+	_part_asked = false
+	_focus = "go"
+	game.choice.can_look = phase == P.SPOILS
+	if not game.choice.look.is_connected(_wants):
+		game.choice.look.connect(_wants)
+	if phase == P.ROAD:
+		map.opened()
+		map._focus = ""
+	elif phase in [P.REST, P.MARKET, P.EVENT, P.SHRINE]:
+		stops.opened(phase)
 
-## The nearest spot that way.
-func _move(way: Vector2) -> void:
-	if not _spots.has(_focus):
-		_focus = "" if _spots.is_empty() else str(_spots.keys()[0])
+## A way was chosen when the warband stands somewhere new in the same act.
+func _see_travel() -> void:
+	var w: Dictionary = game.war
+	if not game.coop or not w.has("here"):
 		return
-	var from := (_spots[_focus] as Rect2).get_center()
-	var best := ""
-	var best_d := INF
-	for id: String in _spots:
-		var d := (_spots[id] as Rect2).get_center() - from
-		var along := d.dot(way)
-		if id == _focus or along < 8.0:
-			continue
-		var cost := along + 2.2 * absf(d.dot(way.orthogonal()))
-		if cost < best_d:
-			best_d = cost
-			best = id
-	if best != "":
-		_focus = best
-		FrontSound.play("tick")
+	var now := Vector2i(int(w.act), int(w.here))
+	if now == _was:
+		return
+	if _was.y > -2 and now.x == _was.x and now.y >= 0 and _phase == P.ROAD:
+		_look = ""
+		map.set_off(_was.y)
+	_was = now
+
+## What the last word from the host asks of the screens.
+func _watch() -> void:
+	var w := war()
+	if w.is_empty():
+		return
+	var act := int(w.get("act", 0))
+	if _phase == P.ROAD and int(w.get("here", -1)) < 0 and _act_told != act:
+		_act_told = act
+		map.open_act()
+	var told := str(w.get("news", ""))
+	if told != _news:
+		_news = told
+		_news_t = 0.6 + 2.2 + told.length() * 0.045 if told != "" else 0.0
+	var cards: Array = w.get("deck", [])
+	if deck.visible:
+		deck.set_cards(cards)
+	var drops := int(w.get("drops", 0))
+	if _look == "deck" and deck.picking and drops <= 0:
+		_open_look("")
+	var asked: bool = int(w.get("phase", -1)) == _phase and drops > 0 and cards.size() > FrontWar.MIN_DECK \
+		and (_phase == P.ROAD and map.card_t <= 0.0 or _phase == P.REST and bool(w.get("cleared", false)))
+	if asked and not _part_asked and _look == "" and not map.travelling():
+		_part_asked = true
+		_wants("part")
+
+func _wants(what: String) -> void:
+	match what:
+		"deck": _open_look("" if _look == "deck" else "deck")
+		"map": _open_look("" if _look == "map" else "map")
+		"back": _open_look("")
+		"part":
+			_open_look("deck")
+			deck.open(war().deck, true)
+
+func _open_look(what: String) -> void:
+	if what == _look or map.travelling():
+		return
+	if what == "deck" and (war().get("deck", []) as Array).is_empty() or what == "map" and _phase == P.ROAD:
+		return
+	_look = what
+	_spots.clear()
+	game.choice.put_aside(what != "" and _phase == P.SPOILS)
+	if what == "deck":
+		deck.game = game
+		deck.open(war().deck)
+	elif what == "map":
+		FrontSound.play("page")
+		map._focus = "stop%d" % map.here()
+		map._t = 0.0
 
 func press(id: String) -> void:
-	if not _spots.has(id):
+	if front() != self:
+		front().press(id)
+	else:
+		super.press(id)
+
+## B and Escape first close what was opened for a look; only then do they mean the pause menu.
+func _unhandled_input(event: InputEvent) -> void:
+	if not visible or game == null or game.get("paused") == true or not event.is_action_pressed("ui_cancel"):
 		return
+	if front() == deck:
+		deck.back()
+	elif _look == "map":
+		_open_look("")
+	else:
+		return
+	get_viewport().set_input_as_handled()
+
+func key(event: InputEvent) -> void:
+	if _look == "map" and (is_key(event, KEY_TAB) or is_pad(event, JOY_BUTTON_B)):
+		_open_look("")
+	elif front() != self:
+		front().key(event)
+	elif _phase == P.SPOILS and (is_key(event, KEY_D) or is_key(event, KEY_TAB)):
+		_wants("deck" if is_key(event, KEY_D) else "map")
+	else:
+		super.key(event)
+
+func _pressed(id: String) -> void:
 	if id != "drop":
 		_drop_asked = false
 	if id == "go":
@@ -107,325 +235,312 @@ func press(id: String) -> void:
 		game.ask(FrontWarServer.Ask.GRADE, id.trim_prefix("grade").to_int())
 	elif id == "bot+" or id == "bot-":
 		FrontSound.play("card")
-		game.ask(FrontWarServer.Ask.ALLIES, int(game.war.get("allies", 0)) + (1 if id == "bot+" else -1))
+		game.ask(FrontWarServer.Ask.ALLIES, int(war().get("allies", 0)) + (1 if id == "bot+" else -1))
 	elif id == "drop":
 		FrontSound.play("back")
 		if _drop_asked:
 			game.ask(FrontWarServer.Ask.NEW)
 		_drop_asked = not _drop_asked
-	elif id.begins_with("vote"):
-		FrontSound.play("pick")
-		game.ask(FrontWarServer.Ask.VOTE, id.trim_prefix("vote").to_int())
 
 # --- Drawing ---------------------------------------------------------------------------------------
 
-func _text(at: Vector2, s: String, w: float, px: int, col: Color, align := HORIZONTAL_ALIGNMENT_CENTER, outline := 4) -> void:
-	FrontArt.text(self, FrontArt.title_font(), at, s, align, w, px, col, outline)
-
-func _body(at: Vector2, s: String, w: float, px: int, col: Color, align := HORIZONTAL_ALIGNMENT_LEFT) -> float:
-	var y := at.y
-	for l in FrontArt.wrap(FrontArt.body_font(), s, w, px):
-		draw_string(FrontArt.body_font(), Vector2(at.x, y), l, align, w, px, col)
-		y += px * 1.3
-	return y
-
-func _glass(r: Rect2, edge: Color, rim := FrontPlate.Rim.IRON) -> void:
-	FrontPlate.plate(self, r, FrontPlate.DARK, rim, edge)
-
-func _picture(r: Rect2, card: int, tone := Color.WHITE, from := 0.25) -> void:
-	var art := FrontArt.tex_card(card)
-	if art == null:
+## What the last stop did that nobody chose, for a few seconds.
+func _draw_news() -> void:
+	if _news_t <= 0.0 or _news == "" or map.card_t > 0.0 or _look == "deck":
 		return
-	var ts := art.get_size()
-	var h := minf(ts.y, ts.x * r.size.y / r.size.x)
-	draw_texture_rect_region(art, r, Rect2(0, (ts.y - h) * from, ts.x, h), tone)
-
-func _press_spot(id: String, r: Rect2, label: String, sub := "", base := Color("#6b3f16"), picked := false, px := 17) -> void:
-	_spots[id] = r
-	var hot := _focus == id
-	var big := id == "go"
-	if hot:
-		FrontPlate.glow(self, r, Color(1.0, 0.82, 0.42, 0.85))
-	elif picked and not big:
-		FrontPlate.glow(self, r, Color(1.0, 0.80, 0.36, 0.45))
-	FrontPlate.plate(self, r, base.lightened(0.14) if hot else (base if picked else base.darkened(0.42)),
-		FrontPlate.Rim.STUDS if big else (FrontPlate.Rim.GOLD if hot or picked else FrontPlate.Rim.IRON), FrontPlate.BRONZE.darkened(0.15))
-	var f := FrontArt.title_font()
-	var y := r.size.y * 0.5 + px * 0.36 if sub == "" else r.size.y * 0.46
-	_text(r.position + Vector2(0, y), label, r.size.x, FrontArt.fit_size(f, label, r.size.x - 14, px), FrontArt.GOLD_BRIGHT if hot or picked and not big else FrontArt.PAPER)
-	if sub != "":
-		_text(r.position + Vector2(0, r.size.y - 11), sub, r.size.x, FrontArt.fit_size(f, sub, r.size.x - 12, 12), FrontArt.PAPER_WARM, HORIZONTAL_ALIGNMENT_CENTER, 3)
+	var a := clampf(_news_t / 0.4, 0.0, 1.0)
+	var w := minf(size.x - 640.0, FrontArt.body_font().get_string_size(_news, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x + 70.0)
+	var lines := FrontArt.wrap(FrontArt.body_font(), _news, w - 60.0, 18)
+	var c := size.x * 0.5
+	var r := Rect2(c - w * 0.5, 58, w, 17.0 + lines.size() * 24.0)
+	_over.draw_texture_rect(FrontArt.fx("glow"), r.grow(50.0), false, Color(0, 0, 0, 0.7 * a))
+	FrontPlate.plate(_over, r, Color(Color("#4a2f1c"), a), FrontPlate.Rim.GOLD, Color(FrontPlate.BRONZE, a))
+	for i in range(lines.size()):
+		FrontArt.text(_over, FrontArt.body_font(), Vector2(r.position.x, r.position.y + 26.0 + i * 24.0), lines[i], HORIZONTAL_ALIGNMENT_CENTER, w, 18, Color(FrontArt.PAPER, a), 3)
 
 func _draw() -> void:
+	if front() != self:
+		return
 	_spots.clear()
-	var w: Dictionary = game.war
-	if w.is_empty():
+	if war().is_empty():
 		return
-	var s := size
+	if _phase == P.SPOILS:
+		# The rewards lie above this; here is who still chooses.
+		_scene("camp", Color(0.62, 0.58, 0.60))
+		_shade(Rect2(0, size.y * 0.55, size.x, size.y * 0.45), Color(0.02, 0.01, 0.01, 0.2), Color(0.02, 0.01, 0.01, 0.92))
+		_party(size.y - 104.0, func(h: Dictionary) -> bool: return not bool(h.busy))
+		return
+	_draw_camp()
+	_draw_tip()
+
+func _draw_camp() -> void:
+	var w := war()
 	var u := clampf(_t / 0.35, 0.0, 1.0)
-	draw_rect(Rect2(Vector2.ZERO, s), Color(0.022, 0.014, 0.018, 0.80 * u if _phase == FrontServer.Phase.CAMP else 0.93))
-	var c := s.x * 0.5
-	if _phase == FrontServer.Phase.SPOILS:
-		_draw_party_strip(s.y - 92.0)
-		return
-	var title := "The Warcamp"
-	var sub := "Up to four heroes, one battlefield, six Warlords"
-	if _phase == FrontServer.Phase.ROAD:
-		title = "Which way now?"
-		sub = "Everyone votes. Chance settles a tie."
-	elif _phase == FrontServer.Phase.SHRINE:
-		title = "The shrine's gift"
-		sub = "Choose one relic together. It serves the whole warband to the end."
-	elif bool(w.begun):
-		title = "The warband returns"
-		sub = "Everyone's deck is as they left it."
-	draw_texture_rect(FrontArt.fx("glow"), Rect2(c - 420, -90, 840, 260), false, Color(FrontArt.GOLD.darkened(0.3), 0.35 * u))
-	_text(Vector2(c - 600, 48), title, 1200, 38, FrontArt.GOLD_BRIGHT, HORIZONTAL_ALIGNMENT_CENTER, 9)
-	_text(Vector2(c - 600, 72), sub, 1200, 15, FrontArt.PAPER_WARM)
-	if not bool(game.solo_table()) and game.timed and _phase != FrontServer.Phase.CAMP:
-		FrontArt.icon(self, "hourglass", Vector2(s.x - 88, 34), 14.0, FrontArt.PAPER_WARM)
-		_text(Vector2(s.x - 120, 44), "%d" % int(ceilf(game.phase_left)), 90, 28, FrontArt.GOLD_BRIGHT, HORIZONTAL_ALIGNMENT_RIGHT)
-	_draw_map(w, c, 88.0)
-	if _phase == FrontServer.Phase.CAMP:
-		_draw_camp(w, s)
-	else:
-		_draw_votes(w, s)
-
-func _draw_map(w: Dictionary, c: float, top: float) -> void:
-	var n := FrontRun.RIVALS.size()
-	var pitch := minf(188.0, (size.x - 60.0) / n)
-	var box := Vector2(pitch - 46.0, 72.0)
-	var path: Array = w.path
-	for i in range(n):
-		var d: Dictionary = FrontRun.RIVALS[i]
-		var at := Vector2(c + (i - (n - 1) * 0.5) * pitch, top + box.y * 0.5 + 6.0)
-		var beaten: bool = i < int(w.at)
-		var next: bool = i == int(w.at)
-		if i < n - 1:
-			var a := at + Vector2(box.x * 0.5 + 3, 0)
-			var b := at + Vector2(pitch - box.x * 0.5 - 3, 0)
-			draw_line(a, b, Color(0.03, 0.015, 0.01, 0.9), 7.0, true)
-			draw_line(a, b, FrontArt.GOLD if beaten else Color("#5d4526"), 3.0, true)
-			if beaten and i < path.size():
-				var m := (a + b) * 0.5
-				FrontArt.badge(self, FrontWar.ROADS[int(path[i])].icon, m, 15.0, FrontArt.GOLD, FrontArt.GOLD_BRIGHT)
-		var r := Rect2(at - box * 0.5, box)
-		var fc := FrontCards.faction_color(int(d.faction))
-		var boss := i == n - 1
-		var edge := r.grow(3.0)
-		if next:
-			draw_texture_rect(FrontArt.fx("glow"), r.grow(38.0), false, Color(FrontArt.GOLD, 0.34 + 0.08 * sin(_t * 3.0)))
-			FrontPlate.glow(self, edge, Color(1.0, 0.82, 0.42, 0.8 + 0.2 * sin(_t * 3.0)))
-		FrontPlate.plate(self, edge, FrontPlate.DARK, FrontPlate.Rim.NONE)
-		var tone := 1.0 if next else (0.34 if beaten else 0.62)
-		_picture(r, int(d.face), Color(tone, tone, tone))
-		FrontPlate.frame(self, edge, FrontPlate.Rim.STUDS if next else FrontPlate.Rim.IRON, fc.lightened(0.15) if not beaten else FrontPlate.BRONZE.darkened(0.45))
-		if beaten:
-			FrontArt.badge(self, "crown", at, 17.0, FrontArt.GOLD, FrontArt.GOLD_BRIGHT)
-		elif boss:
-			FrontArt.badge(self, "skull", Vector2(r.end.x - 3, r.position.y + 5), 13.0, Color("#e0573c"), Color("#ffd9c4"))
-		if not beaten:
-			FrontPlate.crest(self, int(d.faction), Vector2(r.position.x + 5, r.end.y - 5), 12.0, 1.0 if next else 0.7)
-		_text(Vector2(at.x - pitch * 0.5, r.end.y + 22), str(d.name), pitch, 15 if next else 13, FrontArt.GOLD_BRIGHT if next else (Color("#8f836f") if beaten else FrontArt.PAPER_WARM), HORIZONTAL_ALIGNMENT_CENTER, 3)
-
-func _draw_camp(w: Dictionary, s: Vector2) -> void:
-	var left := maxf(24.0, (s.x - ROW_W) * 0.5)
-	var top := 204.0
-	_draw_foe(w, Rect2(left, top, 420, 312))
-	# The heroes, and the places still free.
-	var who: Array = w.who
-	var x := left + 436.0
-	var room := s.x - left - x
-	var cw := (room - 36.0) / 4.0
-	var boss: bool = int(w.host) == Net.local_id
-	for i in range(FrontWar.MAX_HEROES):
-		var r := Rect2(x + i * (cw + 12.0), top, cw, 190)
-		if i < who.size():
-			_draw_hero(who[i], r)
-			if boss and i == who.size() - 1 and bool(who[i].bot):
-				_press_spot("bot-", Rect2(r.position.x + 10, r.end.y - 38, cw - 20, 28), "Send away", "", Color("#3b302a"), false, 13)
-		else:
-			FrontPlate.plate(self, r, Color(FrontPlate.DARK.darkened(0.25), 0.7), FrontPlate.Rim.IRON, Color("#6d5a45"))
-			FrontPlate.medal(self, Vector2(r.get_center().x, r.position.y + 34), 17.0, Color("#1a1110"), Color(0.5, 0.45, 0.4))
-			_text(r.position + Vector2(0, 78), "Open seat", cw, 16, Color("#cbb896"))
-			_body(r.position + Vector2(10, 100), "Friends can join you here.", cw - 20, 13, Color("#a8977a"), HORIZONTAL_ALIGNMENT_CENTER)
-			if boss and i == who.size():
-				_press_spot("bot+", Rect2(r.position.x + 10, r.end.y - 44, cw - 20, 32), "Add a bot", "", Color("#6b3f16"), false, 14)
-	var me := {}
-	for h: Dictionary in who:
-		if int(h.id) == Net.local_id:
-			me = h
-	var y := top + 204.0
-	if me.is_empty():
-		return
-	var mine := int(me.faction)
-	if not bool(w.begun):
-		for f in range(4):
-			_press_spot("deck%d" % f, Rect2(x + f * (cw + 12.0), y, cw, 46), FrontCards.faction_name(f).capitalize(), str(FrontCards.FACTION_SUBS[f]), FrontCards.faction_color(f).darkened(0.35), f == mine, 17)
-			var name_w := FrontArt.title_font().get_string_size(FrontCards.faction_name(f).capitalize(), HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x
-			FrontPlate.crest(self, f, Vector2(x + f * (cw + 12.0) + cw * 0.5 - name_w * 0.5 - 15.0, y + 14.0), 9.5, 1.0 if f == mine else 0.75)
-	else:
-		var deck: Array = w.deck
-		var gains: Array[String] = []
-		for id: int in me.won:
-			gains.append(str(FrontCards.get_card(id).name))
-		_text(Vector2(x, y + 17), "Your deck: %d cards" % deck.size(), room, 15, FrontArt.PAPER, HORIZONTAL_ALIGNMENT_LEFT)
-		_body(Vector2(x, y + 38), "Won so far: " + ", ".join(gains) if not gains.is_empty() else "Every victory adds a card to it.", room, 13, FrontArt.PAPER_WARM)
-	var cy := y + 60.0
-	var half := (room - 12.0) * 0.5
-	var n := maxi(1, who.size())
-	_glass(Rect2(x, cy, half, 48), FrontCards.faction_color(mine).darkened(0.2))
-	FrontArt.badge(self, FrontWarband.CRY_ICONS[mine], Vector2(x + 26, cy + 24), 16.0, FrontArt.GOLD, FrontCards.faction_light(mine))
-	_text(Vector2(x + 50, cy + 20), "Your Warcry: %s" % FrontWarband.CRY_NAMES[mine] if not bool(w.morale) else "%s, ready at the start" % FrontWarband.CRY_NAMES[mine], half - 60, 14, FrontArt.GOLD_BRIGHT, HORIZONTAL_ALIGNMENT_LEFT, 3)
-	draw_string(FrontArt.body_font(), Vector2(x + 50, cy + 38), FrontWarband.cry_text(mine, n), HORIZONTAL_ALIGNMENT_LEFT, half - 60, 13, FrontArt.PAPER_WARM)
-	# The warband's goal for this battle.
-	var ox := x + half + 12.0
-	var o := int(w.oath)
-	_glass(Rect2(ox, cy, half, 48), FrontArt.GOLD_DARK)
-	FrontArt.badge(self, FrontWarband.OATHS[o].icon, Vector2(ox + 26, cy + 24), 16.0, FrontArt.GOLD, FrontArt.GOLD_BRIGHT)
-	_text(Vector2(ox + 50, cy + 20), "%s: %s" % [FrontWarband.OATHS[o].name, FrontWarband.oath_text(o, n)], half - 60, FrontArt.fit_size(FrontArt.title_font(), "%s: %s" % [FrontWarband.OATHS[o].name, FrontWarband.oath_text(o, n)], half - 62, 14), FrontArt.GOLD_BRIGHT, HORIZONTAL_ALIGNMENT_LEFT, 3)
-	draw_string(FrontArt.body_font(), Vector2(ox + 50, cy + 38), "Keep it to begin the next battle with your Warcry ready." if int(w.at) < FrontRun.RIVALS.size() - 1 else "The last oath of the war. Keep it for the chronicle.", HORIZONTAL_ALIGNMENT_LEFT, half - 60, 12, FrontArt.PAPER_WARM)
-	# Bottom: difficulty or relics on the left, the way out into battle on the right.
-	var by := top + 326.0
-	_hearts(w, Vector2(left + 12, by + 26))
-	var gx := left + 12.0 + int(w.max_lives) * 28.0 + 14.0
-	if not bool(w.begun):
-		for g in range(3):
-			var r := Rect2(gx + g * 104.0, by + 4, 98, 44)
-			var sub: String = ["3 lives", "2 lives", "stronger foes"][g]
-			if boss:
-				_press_spot("grade%d" % g, r, FrontWar.GRADES[g], sub, Color("#5a3418"), g == int(w.grade), 15)
-			elif g == int(w.grade):
-				_text(r.position + Vector2(0, 27), FrontWar.GRADES[g], 98, 17, FrontArt.GOLD_BRIGHT, HORIZONTAL_ALIGNMENT_LEFT)
-	else:
-		_text(Vector2(gx, by + 31), FrontWar.GRADES[int(w.grade)], 80, 15, FrontArt.PAPER_WARM, HORIZONTAL_ALIGNMENT_LEFT)
-		if boss:
-			_press_spot("drop", Rect2(gx + 90, by + 6, 210, 40), "Really give this war up?" if _drop_asked else "Start a new war", "", Color("#a03320") if _drop_asked else Color("#3b302a"), _drop_asked, 14)
-	_relics(w, Vector2(left, by + 62), s.x - left * 2.0)
-	if boss and not Party.active() and who.filter(func(h: Dictionary) -> bool: return not bool(h.bot)).size() < FrontWar.MAX_HEROES:
-		_body(Vector2(s.x - left - 330, by + 80), "Friends join from JOIN GAME in Frontline's menu. A bot makes room for them.", 330, 13, Color("#a8977a"), HORIZONTAL_ALIGNMENT_CENTER)
-	var waiting: bool = game.ready_sent
-	var others := who.filter(func(h: Dictionary) -> bool: return not bool(h.bot) and not bool(h.ready) and int(h.id) != Net.local_id)
-	var note := "Space" if others.is_empty() else "Waiting for %s" % ", ".join(others.map(func(h: Dictionary) -> String: return str(h.name)))
-	if waiting:
-		_glass(Rect2(s.x - left - 330, by - 4, 330, 60), FrontArt.GOLD_DARK)
-		_text(Vector2(s.x - left - 330, by + 32), note, 330, FrontArt.fit_size(FrontArt.title_font(), note, 310, 17), FrontArt.PAPER_WARM)
-	else:
-		_press_spot("go", Rect2(s.x - left - 330, by - 4, 330, 60), "March to battle" if game.solo_table() else "I am ready", note, FrontPlate.BURNISHED, true, 24)
-
-func _draw_foe(w: Dictionary, r: Rect2) -> void:
-	var d: Dictionary = FrontRun.RIVALS[mini(int(w.at), FrontRun.RIVALS.size() - 1)]
+	_scene("camp", Color(u, u, u))
+	_shade(Rect2(0, size.y * 0.35, size.x, size.y * 0.65), Color(0.02, 0.01, 0.01, 0.10), Color(0.02, 0.01, 0.01, 0.90))
+	var fire := Vector2(size.x * 0.5, size.y * 0.62)
+	_glow(Rect2(fire - Vector2(520, 330), Vector2(1040, 660)), Color(1.0, 0.45, 0.12, 0.10 + 0.03 * sin(_t * 7.0)))
+	var begun := bool(w.begun)
 	var foe: Dictionary = w.foe
-	var fc := FrontCards.faction_color(int(d.faction))
-	_glass(r, fc, FrontPlate.Rim.STUDS)
-	var pic := Rect2(r.position + Vector2(10, 10), Vector2(r.size.x - 20, 102))
-	_picture(pic, int(d.face), Color.WHITE, 0.2)
-	draw_rect(Rect2(pic.position.x, pic.end.y - 40, pic.size.x, 40), Color(0, 0, 0, 0.62))
+	var title := "The warcamp"
+	var sub := "Choose your banner. Three acts lie ahead." if alone() else "Choose your banners. Three acts lie ahead."
+	if begun:
+		title = "Before the battle" if not foe.is_empty() else ("Back at the fire" if alone() else "The warband returns")
+		sub = "Your deck is as you left it" if alone() else "Everyone's deck is as they left it"
+	_header(title, sub, ["deck", "map"] if begun else [])
+	var wide := minf(1220.0, size.x - 48.0)
+	var left := (size.x - wide) * 0.5
+	var top := 104.0
+	var h := size.y - top - 116.0
+	var gap := 16.0
+	var side := 338.0
+	# Night behind the panels: slivers of tent between them would look like a fault.
+	var night := Color(0.035, 0.025, 0.035, 0.93)
+	_shade(Rect2(left, top - 26.0, wide, 44), Color(night, 0.0), night)
+	draw_rect(Rect2(left, top + 18.0, wide, h - 18.0), night)
+	_shade(Rect2(left, top + h, wide, 44), night, Color(night, 0.0))
+	_draw_me(Rect2(left, top, side, h))
+	var mid := Rect2(left + side + gap, top, wide - side - 300.0 - gap * 2.0, h)
+	if foe.is_empty():
+		_draw_act(mid)
+	else:
+		_draw_foe(foe, mid)
+	_draw_band(Rect2(mid.end.x + gap, top, 300, h))
+	_draw_out(left, wide)
+
+func _boss() -> bool:
+	return int(war().host) == Net.local_id
+
+## My hero, and the banners to choose from.
+func _draw_me(r: Rect2) -> void:
+	var mine := me()
+	if mine.is_empty():
+		return
+	var w := war()
+	var f := int(mine.faction)
+	var begun := bool(w.begun)
+	var col := FrontCards.faction_color(f)
+	_glass(r, col.lightened(0.05), FrontPlate.Rim.STUDS)
+	var pic := Rect2(r.position + Vector2(11, 11), Vector2(r.size.x - 22, r.size.y - (292.0 if not begun else 246.0)))
+	_picture(pic, FrontWarHud.FACES[f], Color.WHITE, 0.12)
+	_shade(Rect2(pic.position.x, pic.end.y - 80, pic.size.x, 80), Color(0, 0, 0, 0), Color(0.03, 0.01, 0.01, 0.92))
 	FrontPlate.frame(self, pic.grow(1.0), FrontPlate.Rim.IRON, FrontPlate.BRONZE)
-	FrontPlate.crest(self, int(d.faction), Vector2(pic.position.x + 26, pic.end.y - 20), 18.0)
-	_text(Vector2(pic.position.x + 52, pic.end.y - 13), FrontRun.full_name(d), pic.size.x - 160, FrontArt.fit_size(FrontArt.title_font(), FrontRun.full_name(d), pic.size.x - 164, 22), FrontArt.PAPER, HORIZONTAL_ALIGNMENT_LEFT, 5)
-	_text(Vector2(pic.end.x - 120, pic.end.y - 13), "Battle %d of %d" % [mini(int(w.at) + 1, 6), FrontRun.RIVALS.size()], 108, 14, FrontArt.GOLD_BRIGHT, HORIZONTAL_ALIGNMENT_RIGHT, 3)
-	var x := r.position.x + 18.0
-	var y := _body(Vector2(x, pic.end.y + 24), str(d.line), r.size.x - 36, 14, FrontArt.PAPER_WARM)
+	FrontPlate.crest(self, f, Vector2(pic.end.x - 30, pic.end.y - 30), 21.0)
+	_line(Vector2(pic.position.x + 14, pic.end.y - 34), str(mine.name), pic.size.x - 80, 25, FrontArt.PAPER, HORIZONTAL_ALIGNMENT_LEFT, 6)
+	_line(Vector2(pic.position.x + 14, pic.end.y - 13), "%s: %s" % [FrontCards.faction_name(f).capitalize(), str(FrontCards.FACTION_SUBS[f])], pic.size.x - 80, 15, FrontCards.faction_light(f), HORIZONTAL_ALIGNMENT_LEFT, 4)
+	var x := r.position.x + 14.0
+	var rw := r.size.x - 28.0
+	var y := pic.end.y + 14.0
+	if not begun:
+		for i in range(4):
+			var b := Rect2(x + (i % 2) * (rw * 0.5 + 4.0), y + floorf(i * 0.5) * 52.0, rw * 0.5 - 4.0, 45)
+			_press_spot("deck%d" % i, b, "      " + FrontCards.faction_name(i).capitalize(), "", FrontCards.faction_color(i).darkened(0.35), i == f, 17)
+			FrontPlate.crest(self, i, Vector2(b.position.x + 24, b.get_center().y), 13.0, 1.0 if i == f else 0.75)
+		y += 112.0
+	else:
+		_gold(Vector2(x + 4, y + 16), int(w.gold), 22)
+		_line(Vector2(x + 110, y + 23), "%d cards in your deck" % (w.deck as Array).size(), rw - 112, 16, FrontArt.PAPER_WARM, HORIZONTAL_ALIGNMENT_RIGHT)
+		y += 48.0
+		var n := (mine.won as Array).size()
+		_line(Vector2(x + 4, y + 8), "%d cards won so far" % n if n != 1 else "One card won so far", rw - 8, 16, FrontArt.PAPER_WARM)
+		y += 26.0
+	var box := Rect2(x, y, rw, r.end.y - 14.0 - y)
+	FrontPlate.plate(self, box, Color("#33231a"), FrontPlate.Rim.IRON, col.darkened(0.1))
+	FrontArt.badge(self, FrontWarband.CRY_ICONS[f], Vector2(box.position.x + 34, box.get_center().y), 22.0, FrontArt.GOLD, FrontCards.faction_light(f))
+	var bx := box.position.x + 68.0
+	var bw := box.size.x - 82.0
+	var lines := _fit_lines(FrontWarband.cry_text(f, maxi(1, who().size())), bw, 16, 3).size()
+	var by := box.get_center().y - 10.0 * lines - 6.0
+	_line(Vector2(bx, by), "Your Warcry" if not bool(w.morale) else "Your Warcry, ready at once", bw, 14, FrontArt.PAPER_WARM)
+	_line(Vector2(bx, by + 21), FrontWarband.CRY_NAMES[f], bw, 20, FrontArt.GOLD_BRIGHT, HORIZONTAL_ALIGNMENT_LEFT, 4)
+	_body(Vector2(bx, by + 42), FrontWarband.cry_text(f, maxi(1, who().size())), bw, 16, FrontArt.PAPER, HORIZONTAL_ALIGNMENT_LEFT, 3)
+
+## The act ahead: its land, its keep and who sits in it.
+func _draw_act(r: Rect2) -> void:
+	var act := int(war().act)
+	var acts: Dictionary = FrontCampaign.ACTS[act]
+	_glass(r, FrontPlate.BRONZE, FrontPlate.Rim.STUDS)
+	var pic := Rect2(r.position + Vector2(11, 11), Vector2(r.size.x - 22, r.size.y - 188.0))
+	var t := art("sheet_%d" % act)
+	var ts := t.get_size()
+	var sh := ts.x * 0.6 * pic.size.y / pic.size.x
+	draw_texture_rect_region(t, pic, Rect2(ts.x * 0.2, (ts.y - sh) * 0.5, ts.x * 0.6, sh), Color(0.88, 0.80, 0.72))
+	var ground := pic.end.y - 34.0
+	var land: Dictionary = FrontMap.LANDS[act]
+	var c := pic.get_center().x
+	for s: Array in [[land.high[0], -205.0, -92.0, 150.0], [land.high[1], 206.0, -98.0, 144.0], [land.high[0], -96.0, -122.0, 120.0], [land.wood[0], -188.0, -18.0, 122.0], [land.wood[1], 196.0, -20.0, 116.0], [land.mark[0], -100.0, 8.0, 96.0], [land.open[0], 116.0, 12.0, 98.0]]:
+		if absf(s[1]) + float(s[3]) * 0.5 < pic.size.x * 0.5 and ground + float(s[2]) - float(s[3]) * 0.5 > pic.position.y:
+			map._stamp(self, FrontMap.STAMPS.find(s[0]), Vector2(c + float(s[1]), ground + float(s[2])), float(s[3]))
+	var keep := minf(pic.size.y * 1.02, 280.0)
+	draw_texture_rect_region(art("keeps"), Rect2(c - keep * 0.5, pic.end.y - keep * 1.02, keep, keep), Rect2(act * 640.0, 0, 640, 640))
+	_shade(Rect2(pic.position, Vector2(pic.size.x, 74)), Color(0.05, 0.02, 0.01, 0.88), Color(0.05, 0.02, 0.01, 0.0))
+	_shade(Rect2(pic.position.x, pic.end.y - 60, pic.size.x, 60), Color(0.05, 0.02, 0.01, 0.0), Color(0.05, 0.02, 0.01, 0.75))
+	FrontPlate.frame(self, pic.grow(1.0), FrontPlate.Rim.IRON, FrontPlate.BRONZE)
+	_text(pic.position + Vector2(0, 25), "Act %d" % (act + 1), pic.size.x, 16, FrontArt.PAPER_WARM)
+	_line(pic.position + Vector2(10, 53), str(acts.name), pic.size.x - 20, 27, FrontArt.GOLD_BRIGHT, HORIZONTAL_ALIGNMENT_CENTER, 7)
+	var foe := FrontCampaign.foe_info(FrontCampaign.Stop.BOSS, FrontCampaign.boss_of(int(war().seed), act))
+	var x := r.position.x + 22.0
+	var w := r.size.x - 44.0
+	var y := _body(Vector2(x, pic.end.y + 28), str(acts.text), w, 17, FrontArt.PAPER, HORIZONTAL_ALIGNMENT_CENTER, 2)
+	FrontPlate.rule(self, Vector2(r.get_center().x + 6, y - 6), Vector2(r.end.x - 60, y - 6), 0.7)
+	FrontPlate.rule(self, Vector2(r.get_center().x - 6, y - 6), Vector2(r.position.x + 60, y - 6), 0.7)
+	var m := Vector2(x + 44.0, minf(y + 50.0, r.end.y - 58.0))
+	portrait(self, m, 34.0, int(foe.face))
+	draw_texture_rect(art("ring_boss"), Rect2(m - Vector2(0, 3.8) - Vector2.ONE * 66.0, Vector2.ONE * 132.0), false)
+	_line(Vector2(m.x + 66, m.y - 14), "The Warlord who holds it", w - 112, 14, FrontArt.PAPER_WARM)
+	_line(Vector2(m.x + 66, m.y + 10), FrontRun.full_name(foe), w - 112, 22, FrontArt.PAPER, HORIZONTAL_ALIGNMENT_LEFT, 5)
+	_body(Vector2(m.x + 66, m.y + 31), str(foe.line), w - 112, 14, DIM, HORIZONTAL_ALIGNMENT_LEFT, 2)
+
+## The battle that waits: who, what they can do, and the oath.
+func _draw_foe(foe: Dictionary, r: Rect2) -> void:
+	var fc := FrontCards.faction_color(int(foe.faction))
+	_glass(r, fc, FrontPlate.Rim.STUDS)
 	var p := int(foe.power)
-	var n := maxi(1, (w.who as Array).size())
-	var pr := Rect2(r.position.x + 10, y + 1, r.size.x - 20, 64)
-	FrontPlate.plate(self, pr, Color("#5e1f16"), FrontPlate.Rim.IRON, Color("#e0573c"))
-	FrontArt.badge(self, FrontWarband.POWER_ICONS[p], pr.position + Vector2(29, 32), 19.0, Color("#e0573c"), Color("#ffc4ae"))
-	_text(pr.position + Vector2(56, 22), "%s, every %d turns" % [FrontWarband.POWER_NAMES[p], FrontWarband.POWER_EVERY], pr.size.x - 66, 15, Color("#ffb39a"), HORIZONTAL_ALIGNMENT_LEFT, 3)
-	var what := FrontWarband.power_text(p, n) if p != FrontWarband.Power.CROWN else "Borrows the other Warlords' powers in turn"
-	var end := int(foe.last)
-	var stand := "Last stand: %s" % (FrontWarband.POWER_NAMES[end] if end != p else "borrows their last stands too")
-	_text(Vector2(x, pr.end.y + 22), stand, r.size.x - 36, 14, Color("#ffb39a"), HORIZONTAL_ALIGNMENT_LEFT, 3)
-	if end != p:
-		_body(Vector2(x, pr.end.y + 39), FrontWarband.power_text(end, n), r.size.x - 36, 12, FrontArt.PAPER_WARM)
-	draw_string(FrontArt.body_font(), pr.position + Vector2(56, 38), what, HORIZONTAL_ALIGNMENT_LEFT, pr.size.x - 64, 13, FrontArt.PAPER)
-	draw_string(FrontArt.body_font(), pr.position + Vector2(56, 53), "Deal %d damage together to break it" % int(foe.need), HORIZONTAL_ALIGNMENT_LEFT, pr.size.x - 64, 13, FrontArt.PAPER_WARM)
-	var line := "Against %s: %d cards, plays %d a turn%s" % ["one hero" if n == 1 else "%d heroes" % n, int(foe.hand), int(foe.plays), ", units +%d Power" % int(foe.edge) if int(foe.edge) > 0 else (", units %d Power" % int(foe.edge) if int(foe.edge) < 0 else "")]
-	_text(Vector2(x, r.end.y - 13), line, r.size.x - 36, FrontArt.fit_size(FrontArt.title_font(), line, r.size.x - 40, 14), FrontArt.GOLD_BRIGHT, HORIZONTAL_ALIGNMENT_LEFT, 3)
+	var n := maxi(1, who().size())
+	var pic := Rect2(r.position + Vector2(11, 11), Vector2(r.size.x - 22, r.size.y - (296.0 if p >= 0 else 200.0)))
+	_picture(pic, int(foe.face), Color.WHITE, 0.15)
+	_shade(Rect2(pic.position.x, pic.end.y - 74, pic.size.x, 74), Color(0, 0, 0, 0), Color(0.03, 0.01, 0.01, 0.92))
+	FrontPlate.frame(self, pic.grow(1.0), FrontPlate.Rim.IRON, FrontPlate.BRONZE)
+	FrontPlate.crest(self, int(foe.faction), Vector2(pic.position.x + 32, pic.end.y - 30), 21.0)
+	_line(Vector2(pic.position.x + 64, pic.end.y - 38), str(FrontCampaign.STOPS[int(foe.kind)].name), pic.size.x - 80, 15, FrontArt.PAPER_WARM, HORIZONTAL_ALIGNMENT_LEFT, 4)
+	_line(Vector2(pic.position.x + 64, pic.end.y - 13), FrontRun.full_name(foe), pic.size.x - 80, 25, FrontArt.PAPER, HORIZONTAL_ALIGNMENT_LEFT, 6)
+	var x := r.position.x + 20.0
+	var w := r.size.x - 40.0
+	var y := _body(Vector2(x, pic.end.y + 27), str(foe.line), w, 16, FrontArt.PAPER_WARM, HORIZONTAL_ALIGNMENT_LEFT, 2)
+	if p >= 0:
+		var box := Rect2(r.position.x + 11, y - 6, r.size.x - 22, 76)
+		FrontPlate.plate(self, box, Color("#5e1f16"), FrontPlate.Rim.IRON, Color("#e0573c"))
+		FrontArt.badge(self, FrontWarband.POWER_ICONS[p], box.position + Vector2(36, 38), 23.0, Color("#e0573c"), Color("#ffc4ae"))
+		_line(box.position + Vector2(72, 25), "%s, every %d turns" % [FrontWarband.POWER_NAMES[p], FrontWarband.POWER_EVERY], box.size.x - 86, 18, Color("#ffb39a"))
+		_body(box.position + Vector2(72, 45), FrontWarband.power_text(p, n) if p != FrontWarband.Power.CROWN else "Borrows the other Warlords' powers in turn", box.size.x - 86, 15, FrontArt.PAPER, HORIZONTAL_ALIGNMENT_LEFT, 1)
+		_line(box.position + Vector2(72, 64), "Deal %d damage to break it" % int(foe.need) if n == 1 else "Deal %d damage together to break it" % int(foe.need), box.size.x - 86, 14, FrontArt.PAPER_WARM)
+		y = box.end.y + 24.0
+		var last := int(foe.last)
+		if last >= 0:
+			_line(Vector2(x, y), "Last stand: %s" % (FrontWarband.POWER_NAMES[last] if last != FrontWarband.Power.CROWN else "all of their last powers"), w, 16, Color("#ffb39a"))
+			y += 23.0
+	var line := "%d cards, plays %d a turn" % [int(foe.hand), int(foe.plays)]
+	if int(foe.edge) != 0:
+		line += ", units %+d Power" % int(foe.edge)
+	_line(Vector2(x, y), line, w, 16, FrontArt.GOLD_BRIGHT)
+	# The goal beside winning.
+	var o := int(war().oath)
+	if o < 0:
+		return
+	var ob := Rect2(r.position.x + 11, r.end.y - 85.0, r.size.x - 22, 74)
+	FrontPlate.plate(self, ob, Color("#3a2a18"), FrontPlate.Rim.IRON, FrontArt.GOLD_DARK)
+	FrontArt.badge(self, FrontWarband.OATHS[o].icon, ob.position + Vector2(36, 37), 22.0, FrontArt.GOLD, FrontArt.GOLD_BRIGHT)
+	_line(ob.position + Vector2(72, 25), FrontWarband.oath_name(o, n), ob.size.x - 86, 18, FrontArt.GOLD_BRIGHT)
+	_line(ob.position + Vector2(72, 45), FrontWarband.oath_text(o, n), ob.size.x - 86, 15, FrontArt.PAPER)
+	_line(ob.position + Vector2(72, 63), "Keep it for %d gold and a ready Warcry next time" % FrontWar.OATH_PAY, ob.size.x - 86, 14, FrontArt.PAPER_WARM)
 
-func _draw_hero(h: Dictionary, r: Rect2) -> void:
-	var col: Color = Player.COLORS[posmod(int(h.color), Player.COLORS.size())]
-	var f := int(h.faction)
-	_glass(r, col.lightened(0.1), FrontPlate.Rim.GOLD if bool(h.ready) else FrontPlate.Rim.IRON)
-	var pic := Rect2(r.position + Vector2(6, 6), Vector2(r.size.x - 12, 90))
-	_picture(pic, FrontWarHud.FACES[f])
-	draw_rect(Rect2(pic.position.x, pic.end.y - 3, pic.size.x, 3), col)
-	FrontPlate.crest(self, f, Vector2(r.end.x - 24, pic.end.y - 14), 15.0)
-	var nm := str(h.name) + (" (you)" if int(h.id) == Net.local_id else "")
-	_text(Vector2(r.position.x, pic.end.y + 22), nm, r.size.x, FrontArt.fit_size(FrontArt.title_font(), nm, r.size.x - 14, 16), col.lightened(0.45))
-	_text(Vector2(r.position.x, pic.end.y + 40), "%s, %d cards" % [FrontCards.faction_name(f).capitalize(), int(h.cards)], r.size.x, 12, FrontCards.faction_light(f), HORIZONTAL_ALIGNMENT_CENTER, 3)
-	if not bool(h.bot):
-		_text(Vector2(r.position.x, r.end.y - 16), "Ready" if bool(h.ready) else "Choosing", r.size.x, 14, Color("#9dff8f") if bool(h.ready) else Color("#a8977a"))
+## How hard, and who comes along.
+func _draw_band(r: Rect2) -> void:
+	var w := war()
+	_glass(r, FrontPlate.BRONZE.darkened(0.1))
+	var x := r.position.x + 16.0
+	var rw := r.size.x - 32.0
+	var y := r.position.y + 32.0
+	_line(Vector2(x, y), "Difficulty", rw, 19, FrontArt.GOLD_BRIGHT)
+	var g := int(w.grade)
+	var words := ["3 lives, foes at -1 Power", "2 lives, foes as they are", "2 lives, foes at +1 Power"]
+	if not bool(w.begun) and _boss():
+		y += 14.0
+		for i in range(3):
+			var b := Rect2(x, y, rw, 42)
+			_press_spot("grade%d" % i, b, "", "", Color("#5a3418"), i == g, 17)
+			var hot := i == g or _focus == "grade%d" % i
+			_line(Vector2(x + 16, y + 27), FrontWar.GRADES[i], 86, 18, FrontArt.GOLD_BRIGHT if hot else FrontArt.PAPER)
+			_line(Vector2(x + 100, y + 26), words[i], rw - 114, 14, FrontArt.PAPER_WARM if hot else DIM, HORIZONTAL_ALIGNMENT_RIGHT, 2)
+			y += 49.0
+		y += 8.0
+	else:
+		_line(Vector2(x, y + 25), "%s: %s" % [FrontWar.GRADES[g], words[g]], rw, 16, FrontArt.PAPER)
+		y += 48.0
+	FrontPlate.rule(self, Vector2(x + 4, y), Vector2(r.end.x - 16, y), 0.7)
+	y += 28.0
+	var all := who()
+	_line(Vector2(x, y), "On your own" if alone() else "The warband", rw, 19, FrontArt.GOLD_BRIGHT)
+	y += 12.0
+	if alone():
+		y = _body(Vector2(x, y + 14), "Made to be won alone. Company is welcome too.", rw, 15, FrontArt.PAPER_WARM, HORIZONTAL_ALIGNMENT_LEFT, 1) - 2.0
+	else:
+		for h: Dictionary in all:
+			var c := Vector2(x + 18, y + 20)
+			face(self, h, c, 16.0)
+			var f := int(h.faction)
+			FrontPlate.crest(self, f, Vector2(r.end.x - 32, c.y), 12.0)
+			_line(Vector2(x + 44, c.y - 1), "You" if int(h.id) == Net.local_id else str(h.name), rw - 80, 17, FrontArt.PAPER)
+			var note := "Follows you" if bool(h.bot) else ("Ready" if bool(h.ready) else "Choosing")
+			_line(Vector2(x + 44, c.y + 15), "%s. %s" % [FrontCards.faction_name(f).capitalize(), note], rw - 80, 13, GOOD if bool(h.ready) and not bool(h.bot) else DIM, HORIZONTAL_ALIGNMENT_LEFT, 2)
+			y += 44.0
+		y += 8.0
+	var low := r.end.y - (102.0 if _boss() and people().size() < FrontWar.MAX_HEROES and not Party.active() else (56.0 if _boss() else 10.0))
+	_draw_facts(x, y, rw - 4.0, low)
+	if not _boss():
+		return
+	var room := all.size() < FrontWar.MAX_HEROES
+	var bots := int(w.get("allies", 0)) > 0
+	var by := r.end.y - 50.0
+	if room:
+		_press_spot("bot+", Rect2(x, by, rw if not bots else rw * 0.5 - 4.0, 36), "Add a bot", "", Color("#6b3f16"), false, 16)
+	if bots:
+		_press_spot("bot-", Rect2(x + rw * 0.5 + 4.0 if room else x, by, rw * 0.5 - 4.0 if room else rw, 36), "Send one away" if room else "Send a bot away", "", Color("#4a3a30"), false, 15)
+	if people().size() < FrontWar.MAX_HEROES and not Party.active() and by - y > 34.0:
+		_body(Vector2(x, by - 30.0 if by - y > 48.0 else by - 24.0), "Up to three friends can join you: they press JOIN GAME in Frontline's menu.", rw, 14, DIM, HORIZONTAL_ALIGNMENT_LEFT, 2)
 
-func _hearts(w: Dictionary, at: Vector2) -> void:
-	for i in range(int(w.max_lives)):
-		FrontPlate.heart(self, at + Vector2(i * 28, 0), 11.5, i < int(w.lives))
+## What there is still room for: this war so far, and my records of all wars.
+func _draw_facts(x: float, y: float, w: float, end: float) -> void:
+	var war_now := war()
+	var rows: Array = []
+	var title := "Your records"
+	if bool(war_now.begun):
+		title = "This war so far"
+		rows.append(["blades", "Battles won", str(int(war_now.at))])
+		var deeds: Dictionary = me().get("deeds", {})
+		if int(deeds.get("damage", 0)) > 0:
+			rows.append(["sword", "Your damage", str(int(deeds.damage))])
+		if int(deeds.get("kills", 0)) > 0:
+			rows.append(["skull", "Units you felled", str(int(deeds.kills))])
+		rows.append(["spell", "Relics found", str((war_now.relics as Array).size())])
+	else:
+		rows.append(["crown", "Wars won", str(FrontConfig.wars_won)])
+		if FrontConfig.war_best >= 0:
+			rows.append(["star", "Hardest win", FrontWar.GRADES[FrontConfig.war_best]])
+		else:
+			rows.append(["flag", "Furthest", "Act %d" % (FrontConfig.act_best + 1) if FrontConfig.act_best >= 0 else "Not marched yet"])
+	var fit := mini(rows.size(), int((end - y - 40.0) / 25.0))
+	if fit < 2:
+		return
+	FrontPlate.rule(self, Vector2(x + 4, y), Vector2(x + w, y), 0.7)
+	y += 27.0
+	_line(Vector2(x, y), title, w, 19, FrontArt.GOLD_BRIGHT)
+	for i in range(fit):
+		y += 25.0
+		FrontArt.icon(self, rows[i][0], Vector2(x + 10, y - 5), 8.0, FrontArt.PAPER_WARM)
+		_line(Vector2(x + 28, y), rows[i][1], w * 0.55, 15, FrontArt.PAPER_WARM)
+		_line(Vector2(x + w * 0.55, y), rows[i][2], w * 0.45, 16, FrontArt.PAPER, HORIZONTAL_ALIGNMENT_RIGHT)
 
-func _relics(w: Dictionary, at: Vector2, room: float) -> void:
-	var x := at.x
-	if bool(w.warpath) or bool(w.supplies):
-		var road := FrontWar.Road.WARPATH if bool(w.warpath) else FrontWar.Road.MUSTER
-		x = _chip(Vector2(x, at.y), FrontWar.ROADS[road].icon, FrontWar.ROADS[road].name, Color("#ff9a7a") if bool(w.warpath) else FrontArt.GOLD_BRIGHT)
-	for r: int in w.relics:
-		if x > at.x + room - 120.0:
-			break
-		x = _chip(Vector2(x, at.y), FrontWarband.RELICS[r].icon, FrontWarband.RELICS[r].name, FrontArt.SPECIAL_BRIGHT)
-
-func _chip(at: Vector2, icon: String, s: String, col: Color) -> float:
-	var w := FrontArt.title_font().get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 48.0
-	_glass(Rect2(at + Vector2(4, 0), Vector2(w - 4, 28)), FrontPlate.BRONZE.darkened(0.2))
-	FrontArt.badge(self, icon, at + Vector2(16, 14), 16.0, col.darkened(0.15), col)
-	_text(at + Vector2(38, 19), s, w, 13, col, HORIZONTAL_ALIGNMENT_LEFT, 3)
-	return at.x + w + 8.0
-
-func _draw_votes(w: Dictionary, s: Vector2) -> void:
-	var road := _phase == FrontServer.Phase.ROAD
-	var list: Array = w.roads if road else w.shrine
-	var cw := 300.0
-	var c := s.x * 0.5
-	for i in range(list.size()):
-		var d: Dictionary = (FrontWar.ROADS if road else FrontWarband.RELICS)[int(list[i])]
-		var id := "vote%d" % i
-		var enter := 1.0 - pow(1.0 - clampf((_t - 0.08 * i) / 0.35, 0.0, 1.0), 3.0)
-		var r := Rect2(c + (i - (list.size() - 1) * 0.5) * (cw + 26.0) - cw * 0.5, 218.0 + 30.0 * (1.0 - enter), cw, 300)
-		_spots[id] = r
-		var hot := _focus == id
-		var mine := int((w.votes as Dictionary).get(Net.local_id, -1)) == i
-		if hot or mine:
-			draw_texture_rect(FrontArt.fx("glow"), r.grow(70.0), false, Color(FrontArt.GOLD_BRIGHT, 0.30 if mine else 0.2))
-			FrontPlate.glow(self, r, Color(1.0, 0.82, 0.42, 1.0 if mine else 0.45))
-		FrontPlate.plate(self, r, Color("#4a2f1c") if mine else (Color("#3a2820") if hot else FrontPlate.DARK), FrontPlate.Rim.STUDS if mine else (FrontPlate.Rim.GOLD if hot else FrontPlate.Rim.IRON))
-		var ic := Vector2(r.get_center().x, r.position.y + 78)
-		var tint := FrontArt.GOLD_BRIGHT if road else FrontArt.SPECIAL_BRIGHT
-		draw_texture_rect(FrontArt.fx("glow"), Rect2(ic - Vector2.ONE * 90, Vector2.ONE * 180), false, Color(tint.darkened(0.3), 0.4))
-		FrontArt.badge(self, str(d.icon), ic, 48.0, FrontArt.GOLD if road else FrontArt.SPECIAL, tint)
-		_text(Vector2(r.position.x, r.position.y + 158), d.name, cw, 25, FrontArt.GOLD_BRIGHT if mine or hot else FrontArt.PAPER, HORIZONTAL_ALIGNMENT_CENTER, 6)
-		_body(Vector2(r.position.x + 22, r.position.y + 184), d.text, cw - 44, 16, FrontArt.PAPER_WARM, HORIZONTAL_ALIGNMENT_CENTER)
-		# Who wants this one.
-		var fans: Array = (w.who as Array).filter(func(h: Dictionary) -> bool: return int((w.votes as Dictionary).get(int(h.id), -1)) == i)
-		for k in range(fans.size()):
-			_face(fans[k], Vector2(r.get_center().x + (k - (fans.size() - 1) * 0.5) * 50.0, r.end.y - 30), 20.0)
-		if fans.is_empty() and hot:
-			_text(Vector2(r.position.x, r.end.y - 22), "Vote  [%d]" % (i + 1), cw, 15, FrontArt.GOLD_BRIGHT)
-	_draw_party_strip(s.y - 140.0)
-	_relics(w, Vector2(maxf(24.0, (s.x - ROW_W) * 0.5), s.y - 50.0), ROW_W)
-
-func _face(h: Dictionary, at: Vector2, r: float) -> void:
-	var col: Color = Player.COLORS[posmod(int(h.color), Player.COLORS.size())]
-	FrontPlate.medal(self, at, r, col.darkened(0.15))
-	_text(at + Vector2(-r, r * 0.42), str(h.name).left(1).to_upper(), r * 2.0, int(r * 1.1), FrontArt.PAPER)
-
-## Everybody, and who is still thinking.
-func _draw_party_strip(y: float) -> void:
-	var w: Dictionary = game.war
-	var who: Array = w.who
-	var cw := 210.0
-	for i in range(who.size()):
-		var h: Dictionary = who[i]
-		var at := Vector2(size.x * 0.5 + (i - (who.size() - 1) * 0.5) * cw - cw * 0.5 + 34.0, y + 34.0)
-		_face(h, at, 21.0)
-		_text(at + Vector2(30, -2), "You" if int(h.id) == Net.local_id else str(h.name), cw - 72, 15, FrontArt.PAPER, HORIZONTAL_ALIGNMENT_LEFT, 3)
-		var thinking: bool = bool(h.busy) if _phase == FrontServer.Phase.SPOILS else not (w.votes as Dictionary).has(int(h.id))
-		var line := "Follows you" if bool(h.bot) else (("Choosing" + ".".repeat(1 + int(_t * 2.0) % 3)) if thinking else "Decided")
-		_text(at + Vector2(30, 16), line, cw - 72, 12, Color("#a8977a") if thinking or bool(h.bot) else Color("#9dff8f"), HORIZONTAL_ALIGNMENT_LEFT, 2)
+## The way out, large, and giving up, small.
+func _draw_out(left: float, wide: float) -> void:
+	var w := war()
+	var y := size.y - 96.0
+	var c := size.x * 0.5
+	var many := people().size() > 1
+	var others := waiting_for(func(h: Dictionary) -> bool: return bool(h.ready))
+	if bool(w.begun) and _boss():
+		_press_spot("drop", Rect2(left, y + 11, 230, 42), "Really give this war up?" if _drop_asked else "Start a new war", "", Color("#a03320") if _drop_asked else Color("#4a3a30"), _drop_asked, 16)
+	var r := Rect2(c - 210, y, 420, 66)
+	if bool(game.ready_sent):
+		_glass(r, FrontArt.GOLD_DARK, FrontPlate.Rim.GOLD)
+		_line(r.position + Vector2(12, 41), others if others != "" else "To arms", 396, 20, FrontArt.PAPER_WARM, HORIZONTAL_ALIGNMENT_CENTER)
+		return
+	_glow(r.grow(70.0), Color(1.0, 0.66, 0.24, 0.30 + 0.08 * sin(_t * 2.6)))
+	var label := "Begin the war"
+	if not (w.foe as Dictionary).is_empty():
+		label = "March to battle"
+	elif bool(w.begun):
+		label = "March on"
+	_press_spot("go", r, "I am ready" if many else label, others, FrontPlate.BURNISHED, true, 28)
+	if wide > 0.0 and others == "":
+		_line(Vector2(r.end.x + 16, y + 40), "Space", 80, 14, DIM)

@@ -1,7 +1,8 @@
 class_name FrontWarHud
 extends Control
-## What a co-op Conquest adds to the table: the heroes on the right, the Warlord's power
-## and how close it is to breaking on top, the Warcry, gifts, pings, and the end of a battle.
+## What the campaign adds to the table: the heroes on the right, the foe's power and how
+## close it is to breaking on top, the Warcry, gifts, pings, and the end of a battle, of an
+## act and of the war. For one hero alone it speaks to "you".
 
 const FACES := [FrontCards.C_ROCKET_TROOPER, FrontCards.C_RECON_DRONE, FrontCards.C_SQUAD_CAPTAIN, FrontCards.C_JUGGERNAUT]
 ## What a hero is remembered for after a battle: [deed, title, how it reads].
@@ -19,12 +20,14 @@ var _bar := 0.0
 var _charge := 0.0
 var _hurt := 0.0
 var _oath_pop := 0.0
+var _had_feather := false
 var _oath_was := -2         # 1 kept so far, 0 open, -1 lost
 var _peek := -1             # the friend whose cards are shown
 var _peek_key := -1         # asked for by key instead of mouse
 var _peek_t := 0.0
 var _fan: Array[FrontQuad] = []
 var _pop := {}              # hero seat -> glow left
+var _act_told := false      # the fanfare of a won act has sounded
 
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -54,6 +57,10 @@ func plate_at(mp: Vector2) -> int:
 
 func banner() -> Rect2:
 	return Rect2(474.0, 4.0, size.x - 474.0 - 196.0, 45.0)
+
+## True if every power of the foe is a word to leave out: a skirmish has none.
+func no_power() -> bool:
+	return int(band().get("power", -1)) < 0
 
 ## What the Warlord's power will do to this unit, shown only in the turn before it goes off.
 func threat(uid: int) -> int:
@@ -94,7 +101,7 @@ func _draw_oath() -> void:
 		draw_texture_rect(FrontArt.fx("glow"), r.grow(36.0), false, Color(col, 0.6 * _oath_pop))
 	view.hud._glass(r, col.darkened(0.25), 11, self)
 	FrontArt.badge(self, FrontWarband.OATHS[o].icon, r.position + Vector2(16, 16), 13.0, col, col.lightened(0.35), col.darkened(0.82))
-	var nm: String = FrontWarband.OATHS[o].name
+	var nm := FrontWarband.oath_name(o, heroes())
 	_text(r.position + Vector2(33, 21), nm, r.size.x - 38, FrontArt.fit_size(FrontArt.title_font(), nm, r.size.x - 42, 14), col.lightened(0.3), HORIZONTAL_ALIGNMENT_LEFT, 2)
 	var y := r.position.y + 41.0
 	for l in FrontArt.wrap(FrontArt.body_font(), FrontWarband.oath_text(o, heroes()), r.size.x - 20, 12):
@@ -206,12 +213,18 @@ func _process(delta: float) -> void:
 	_t += delta
 	_step_peek(delta)
 	_step_oath(delta)
+	if game.phase == FrontServer.Phase.PLAY:
+		_had_feather = (band().get("relics", []) as Array).has(FrontWarband.Relic.FEATHER)
 	var b := band()
 	_bar = lerpf(_bar, float(b.get("got", 0)) / maxf(1.0, float(b.get("need", 1))), 1.0 - exp(-delta * 7.0))
 	_charge = lerpf(_charge, float(b.get("charge", 0)) / maxf(1.0, float(b.get("cry_cost", 1))), 1.0 - exp(-delta * 7.0))
 	_hurt = maxf(0.0, _hurt - delta * 2.0)
 	for k: int in _pop.keys():
 		_pop[k] = maxf(0.0, float(_pop[k]) - delta * 1.2)
+	var fanfare: bool = _act_won() and not game.is_playing_back()
+	if fanfare and not _act_told:
+		FrontSound.play("act")
+	_act_told = fanfare
 	cry_rect = Rect2(view._pass_rect.position.x, view._pass_rect.end.y + 9.0, view._pass_rect.size.x, 62.0)
 	queue_redraw()
 	over.queue_redraw()
@@ -252,9 +265,16 @@ func _draw_banner() -> void:
 	var side := 118.0
 	var x := r.position.x + 48.0
 	var w := r.size.x - 48.0 - side
-	if asleep:
+	if p < 0:
+		var done := bool(foe.get("passed", false))
+		var nm := str(game.seat_name(game.target_seat))
+		FrontArt.badge(self, "flag" if done else "blades", r.position + Vector2(25, 22), 17.0, FrontArt.GOLD_DARK, Color("#a8977a") if done else FrontArt.PAPER_WARM, Color(0.07, 0.05, 0.04, 0.95))
+		_text(Vector2(x, r.position.y + 19), nm, w, FrontArt.fit_size(FrontArt.title_font(), nm, w - 6.0, 16), FrontArt.PAPER)
+		_text(Vector2(x, r.position.y + 37), "Has passed" if done else "A skirmish: cards against cards, no powers", w, 13, Color("#cbb896"))
+	elif asleep:
+		var out := "%s has passed: no more powers" % game.seat_name(game.target_seat)
 		FrontArt.badge(self, "flag", r.position + Vector2(25, 22), 17.0, FrontArt.GOLD_DARK, Color("#a8977a"), Color(0.07, 0.05, 0.04, 0.95))
-		_text(Vector2(x, r.position.y + 28), "%s has passed: no more powers" % game.seat_name(game.target_seat), w, 15, FrontArt.PAPER_WARM)
+		_text(Vector2(x, r.position.y + 28), out, w, FrontArt.fit_size(FrontArt.title_font(), out, w - 6.0, 15), FrontArt.PAPER_WARM)
 	else:
 		var c := r.position + Vector2(25, 22)
 		FrontArt.badge(self, FrontWarband.POWER_ICONS[p], c, 17.0, edge, edge.lightened(0.4), Color(0.10, 0.04, 0.03, 0.95))
@@ -279,7 +299,7 @@ func _draw_banner() -> void:
 	draw_line(Vector2(sx, r.position.y + 8), Vector2(sx, r.end.y - 8), Color(1, 0.9, 0.7, 0.18), 1.0)
 	FrontArt.icon(self, "cards", Vector2(sx + 18, r.position.y + 14), 7.5, FrontArt.PAPER_WARM)
 	_text(Vector2(sx + 31, r.position.y + 19), "%d in hand" % int(foe.get("hand_count", 0)), 84, 13, FrontArt.PAPER)
-	_text(Vector2(sx + 10, r.position.y + 37), "Last stand" if bool(b.rage) else "Plays %d a turn" % int(b.plays), 104, 12, Color("#ff8a6a") if bool(b.rage) else Color("#cbb896"))
+	_text(Vector2(sx + 10, r.position.y + 37), "Passed" if bool(foe.get("passed", false)) else ("Last stand" if bool(b.rage) else "Plays %d a turn" % int(b.plays)), 104, 12, Color("#ff8a6a") if bool(b.rage) else Color("#cbb896"))
 
 func _draw_plate(i: int) -> void:
 	var sd: Dictionary = game.seat_state(i)
@@ -326,7 +346,7 @@ func _draw_plate(i: int) -> void:
 		line = "Watching"
 		lc = Color("#cbb896")
 	elif on:
-		line = "Choosing" + ".".repeat(1 + int(_t * 2.0) % 3) if not me else "Your move"
+		line = "Choosing" + ".".repeat(1 + int(_t * 2.0) % 3) if not me else ("Your move" if game.can_act() else "Your move next")
 		lc = FrontArt.GOLD_BRIGHT
 		var p := plan(i)
 		if not p.is_empty():
@@ -384,9 +404,9 @@ func coach() -> Array:
 		return ["Drop the card on a hero to hand it over", FrontArt.GOLD_BRIGHT]
 	if cry_rect.has_point(view._mouse):
 		var text := FrontWarband.cry_text(int(me.faction), heroes())
-		return [text if int(b.charge) >= int(b.cry_cost) else "%s  Fill it by helping each other: boost their units, or finish what they hit." % text if heroes() > 1 else text + "  Fill it by destroying units and breaking powers.", FrontArt.PAPER]
+		return [text if int(b.charge) >= int(b.cry_cost) else "%s  Fill it by helping each other: boost their units, or finish what they hit." % text if heroes() > 1 else text + ("  Fill it by destroying units." if no_power() else "  Fill it by destroying units and breaking powers."), FrontArt.PAPER]
 	if bool(me.passed):
-		return ["You passed. You can still call the Warcry or hand a card to a friend." if heroes() > 1 and game.can_give_any() else "You passed. Your units keep fighting for the warband.", FrontArt.PAPER_WARM]
+		return ["You passed. You can still call the Warcry or hand a card to a friend." if heroes() > 1 and game.can_give_any() else ("You passed. Your units keep fighting." if heroes() == 1 else "You passed. Your units keep fighting for the warband."), FrontArt.PAPER_WARM]
 	if bool(b.enemy_turn):
 		return ["%s answers" % game.seat_name(game.target_seat), Color("#cbb896")]
 	if game.aiming and not game.aim_opts.is_empty():
@@ -409,21 +429,32 @@ func coach() -> Array:
 	if bool(me.get("again", false)):
 		return ["The drums roll on: play another card", FrontArt.GOLD_BRIGHT]
 	if int(me.get("plays_left", -1)) == 1:
-		return ["The Last Bell has rung: this is your final card this round.", FrontHud.LOSE]
+		return ["Your last card this round", FrontHud.LOSE]
 	if bool(foe.passed):
-		return ["%s has passed and you lead. If everyone passes, the round is won!" % game.seat_name(game.target_seat) if lead > 0 else "%s has passed. Get past %d Power together." % [game.seat_name(game.target_seat), int(foe.power)], FrontHud.WIN if lead > 0 else FrontArt.GOLD_BRIGHT]
+		return [("%s has passed and you lead. If everyone passes, the round is won!" if heroes() > 1 else "%s has passed and you lead. Pass, and the round is won!") % game.seat_name(game.target_seat) if lead > 0 else ("%s has passed. Get past %d Power together." if heroes() > 1 else "%s has passed. Get past %d Power.") % [game.seat_name(game.target_seat), int(foe.power)], FrontHud.WIN if lead > 0 else FrontArt.GOLD_BRIGHT]
 	if int(b.charge) >= int(b.cry_cost):
 		return ["The Warcry is ready: any one of you can call it" if heroes() > 1 else "The Warcry is ready", FrontArt.GOLD_BRIGHT]
+	var more := int(me.get("plays_left", -1))
+	if more > 1 and more <= 3:
+		return ["Your turn: %d more cards this round, or pass" % more, FrontArt.GOLD_BRIGHT]
+	if more > 3 and int(game.state.get("round", 1)) == 1:
+		return ["Your turn: play one card, or pass. You may play %d more this round." % more, FrontArt.GOLD_BRIGHT]
 	return ["Your turn: play one card, or pass. Everyone plays at the same time." if heroes() > 1 else "Your turn: play one card, or pass", FrontArt.GOLD_BRIGHT]
 
 func guide() -> Array:
 	return [
 		["crown", "One army, one board" if heroes() > 1 else "Hold the most Power", "All your units count together. Win two rounds." if heroes() > 1 else "when both have passed. Win two rounds."],
-		["blades", "One card each turn", "Then the Warlord answers with %d.%s" % [int(band().get("plays", 1)), " Hover a friend to see their hand." if heroes() > 1 else ""]],
-		["skull", "Break its power", "Hit hard enough together before it goes off."],
+		["blades", "One card each turn", "Then the enemy answers with %d.%s" % [int(band().get("plays", 1)), " Hover a friend to see their hand." if heroes() > 1 else ""]],
+		["flag", "Pass to save cards", "You get only 2 more for each new round."] if no_power()
+			else ["skull", "Break its power", "Hit hard enough%s before it goes off." % (" together" if heroes() > 1 else "")],
 	]
 
 # --- The end of a round and of the battle ----------------------------------------------------
+
+## The battle on screen ended an act, but not the war.
+func _act_won() -> bool:
+	return game.phase == FrontServer.Phase.RESULTS and game.battle_won() and not bool(game.war.get("over", false)) \
+		and int(game.war_foe().get("kind", -1)) == FrontCampaign.Stop.BOSS
 
 func _draw_over() -> void:
 	if game != null and not band().is_empty():
@@ -437,19 +468,26 @@ func _draw_over() -> void:
 	var good: bool = game.battle_won() if done else mine >= theirs
 	var war: Dictionary = game.war
 	var title := ""
-	if done:
-		title = "The war is won" if bool(war.get("won", false)) else ("The war is lost" if bool(war.get("over", false)) else ("%s falls" % game.seat_name(game.target_seat) if good else "Driven back"))
+	var foe: Dictionary = game.war_foe()
+	var act: int = game.war_act()
+	var act_won := _act_won()
+	if act_won:
+		title = "Act %d is won" % (act + 1)
+	elif done:
+		title = "The war is won" if bool(war.get("won", false)) else ("The war is lost" if bool(war.get("over", false)) else ("%s falls" % str(foe.get("name", "The enemy")) if good else "Driven back"))
 	else:
-		title = "Round tied" if mine == theirs else ("Round won" if good else "Round lost")
+		title = "Round tied: a crown for each" if mine == theirs else ("Round won" if good else "Round lost")
 	var col: Color = FrontArt.GOLD_BRIGHT if good else FrontHud.BLOOD
 	var u := clampf(view.hud._panel_t / 0.45, 0.0, 1.0)
 	var k := 1.0 - pow(1.0 - u, 3.0)
-	over.draw_rect(Rect2(Vector2.ZERO, s), Color(0.02, 0.012, 0.015, 0.76 * k))
+	over.draw_rect(Rect2(Vector2.ZERO, s), Color(0.02, 0.012, 0.015, 0.88 * k))
 	var c := s.x * 0.5
 	if good:
-		view.hud.rays(over, Vector2(c, 130), 600.0 * k, 0.5)
+		view.hud.rays(over, Vector2(c, 130), (760.0 if act_won else 600.0) * k, 0.5)
 	FrontArt.icon(over, "crown" if good else "skull", Vector2(c, 72), 24.0, Color(col, u))
-	_text(Vector2(c - 500, 146), title, 1000, 56, Color(col, u), HORIZONTAL_ALIGNMENT_CENTER, 12, over)
+	# An act's end strikes the title in like a seal.
+	var px := FrontArt.fit_size(FrontArt.title_font(), title, 960.0, 56)
+	_text(Vector2(c - 500, 146), title, 1000, int(px * (1.0 + (0.5 * pow(1.0 - u, 2.0) if act_won else 0.0))), Color(col, u), HORIZONTAL_ALIGNMENT_CENTER, 12, over)
 	var rounds: Array = []
 	var theirs_r: Array = []
 	for row: Dictionary in game.results:
@@ -463,19 +501,24 @@ func _draw_over() -> void:
 	var ending: bool = done and bool(war.get("over", false))
 	var tale := "   ".join(scores) if not scores.is_empty() else "%d : %d" % [mine, theirs]
 	if ending:
-		var kept := int(war.oaths)
-		tale = "%s. %d of %d Warlords fell in %d battles.%s" % [FrontWar.GRADES[int(war.grade)], int(war.at), FrontRun.RIVALS.size(), int(war.battles),
-			"" if kept == 0 else " %d %s kept." % [kept, "oath" if kept == 1 else "oaths"]]
-		_draw_chronicle(c, 190.0, u)
-	_text(Vector2(c - 500, 176), tale, 1000, 19, Color(FrontArt.PAPER, u), HORIZONTAL_ALIGNMENT_CENTER, 4, over)
+		tale = _war_tale(war)
+		_draw_chronicle(c, 188.0, u)
+	elif act_won:
+		_draw_chronicle(c, 188.0, u)
+		tale = "%s has fallen.  Ahead lies %s." % [game.seat_name(game.target_seat), _the(FrontCampaign.ACTS[mini(act + 1, FrontCampaign.ACTS.size() - 1)].name)]
+	if act_won or bool(war.get("won", false)) and done:
+		_gold_leaf(u)
+	_text(Vector2(c - 500, 176), tale, 1000, FrontArt.fit_size(FrontArt.title_font(), tale, 980.0, 19), Color(FrontArt.PAPER, u), HORIZONTAL_ALIGNMENT_CENTER, 4, over)
 	# Everybody who fought, and what they did.
 	var n := heroes()
 	var w := 224.0
 	var deeds: Array = (band().get("deeds", []) as Array).duplicate()
 	var top := 200.0
+	var story := ending or act_won
+	if story:
+		top = 262.0
 	if ending:
 		# The whole war, not just its last battle.
-		top = 262.0
 		for i in range(deeds.size()):
 			for h: Dictionary in war.who:
 				if int(h.id) == int(game.seat_ids[i]) and not (h.deeds as Dictionary).is_empty():
@@ -485,10 +528,10 @@ func _draw_over() -> void:
 		var sd: Dictionary = game.seat_state(i)
 		var hc: Color = game.hero_color(i)
 		var enter := 1.0 - pow(1.0 - clampf((view.hud._panel_t - 0.15 - 0.1 * i) / 0.4, 0.0, 1.0), 3.0)
-		var r := Rect2(c + (i - (n - 1) * 0.5) * (w + 16.0) - w * 0.5, top + 40.0 * (1.0 - enter), w, 516.0 - top + 40.0 * float(ending))
+		var r := Rect2(c + (i - (n - 1) * 0.5) * (w + 16.0) - w * 0.5, top + 40.0 * (1.0 - enter), w, 516.0 - top + 40.0 * float(ending) + 22.0 * float(act_won))
 		over.draw_set_transform(Vector2.ZERO)
 		view.hud._glass(r, Color(hc, enter), 14, over)
-		var pic := Rect2(r.position + Vector2(8, 8), Vector2(w - 16, 90 if ending else 112))
+		var pic := Rect2(r.position + Vector2(8, 8), Vector2(w - 16, 90 if ending else (74 if act_won else 112)))
 		var art := FrontArt.tex_card(FACES[int(sd.faction)])
 		if art != null:
 			var ts := art.get_size()
@@ -501,66 +544,133 @@ func _draw_over() -> void:
 		_text(Vector2(r.position.x, pic.end.y + 45), titles[i], w, 15, Color(FrontArt.GOLD_BRIGHT, enter), HORIZONTAL_ALIGNMENT_CENTER, 3, over)
 		var d: Dictionary = deeds[i]
 		var y := pic.end.y + 73.0
-		for e: Array in [["sword", "Damage", d.damage], ["up", "Power given", d.power], ["skull", "Destroyed", d.kills], ["hand", "Helped", d.helped], ["bomb", "Powers broken", d.broke]]:
+		var rows := [["sword", "Damage", d.damage], ["up", "Power given", d.power], ["skull", "Destroyed", d.kills], ["hand", "Helped", d.helped], ["bomb", "Powers broken", d.broke]]
+		if n == 1:
+			rows.remove_at(3)  # alone there is nobody to help
+		if no_power():
+			rows.pop_back()
+		if done and not ending and good:
+			rows.append(["coin", "Gold", "+%d" % _pay(foe)])
+		elif ending and i < (war.who as Array).size():
+			rows.append(["coin", "Gold left", (war.who[i] as Dictionary).get("gold", 0)])
+		for e: Array in rows:
 			FrontArt.icon(over, e[0], Vector2(r.position.x + 24, y - 5), 7.0, Color(FrontArt.GOLD, enter))
 			_text(Vector2(r.position.x + 40, y), e[1], w - 90, 14, Color(FrontArt.PAPER_WARM, enter), HORIZONTAL_ALIGNMENT_LEFT, 2, over)
-			_text(Vector2(r.end.x - 60, y), str(int(e[2])), 44, 17, Color(FrontArt.PAPER, enter), HORIZONTAL_ALIGNMENT_RIGHT, 2, over)
-			y += 25.0
+			_text(Vector2(r.end.x - 60, y), str(e[2]), 44, 17, Color(FrontArt.PAPER, enter), HORIZONTAL_ALIGNMENT_RIGHT, 2, over)
+			y += 25.0 if rows.size() < 6 and not act_won else 22.0
 	var label := "Next round"
 	if bool(game.state.get("match_over", false)):
 		label = "See what comes"
 	if done:
-		label = "Back to camp" if bool(war.get("over", false)) else ("Claim your reward" if good else "Try again")
+		label = "Back to camp" if ending else ("Claim your reward" if good else "Learn from it")
 	var line := ""
 	if done and not bool(war.get("over", false)):
 		line = "%d of %d lives left" % [int(war.get("lives", 0)), int(war.get("max_lives", 0))] if not good else ""
+		if not good and _had_feather and not (war.relics as Array).has(FrontWarband.Relic.FEATHER):
+			line = "The Phoenix Feather burns up: no life lost"
 		if good and bool(band().get("oath_kept", false)):
-			line = "%s kept: the next battle begins with your Warcry ready" % FrontWarband.OATHS[int(band().oath)].name
+			line = "%s kept: %d gold, and the next battle begins with your Warcry ready" % [FrontWarband.oath_name(int(band().oath), heroes()), FrontWar.OATH_PAY]
 	if not done and good and mine != theirs and game.battle_open():
 		line = "%s will make a last stand" % game.seat_name(game.target_seat)
+	if act_won and int(war.lives) < int(war.max_lives):
+		line = "A lost life returns with the new act" + (".  " + line if line != "" else "")
 	if line != "":
 		_text(Vector2(c - 400, 560), line, 800, 16, Color(FrontHud.LOSE if not good or not done else FrontArt.GOLD_BRIGHT, u), HORIZONTAL_ALIGNMENT_CENTER, 4, over)
-	var sub := "Waiting for the others" if game.ready_sent else ("Space" if bool(game.state.get("no_timer", false)) else "Space, or in %.0f" % maxf(0.0, game.phase_left))
+	var sub := ("" if game.solo_table() else _waiting()) if game.ready_sent else ("Space" if bool(game.state.get("no_timer", false)) else "Space, or in %.0f" % maxf(0.0, game.phase_left))
 	view._confirm_rect = Rect2(c - 130, 574, 260, 60)
 	view.hud._button(view._confirm_rect, label, sub, Color("#a8761d"), not game.ready_sent, 0.2, over)
 
-## The road behind the warband, once the war is over: every Warlord met, and the relics won.
+## What this foe paid each hero (FrontWar.report).
+func _pay(foe: Dictionary) -> int:
+	return int(FrontWar.PAY[clampi(int(foe.get("kind", 0)), 0, 2)])
+
+## "Waiting for Ada and Finn": people who have not said they are ready.
+func _waiting() -> String:
+	var who: Array = (game.war.get("who", []) as Array).filter(func(h: Dictionary) -> bool: return not bool(h.bot) and not bool(h.ready) and int(h.id) != Net.local_id)
+	return "Waiting for %s" % " and ".join(who.map(func(h: Dictionary) -> String: return str(h.name))) if not who.is_empty() else "One moment"
+
+static func _the(place: String) -> String:
+	return place if not place.begins_with("The ") else "the " + place.substr(4)
+
+## The whole war in a line.
+func _war_tale(war: Dictionary) -> String:
+	var lords := FrontCampaign.ACTS.size() if bool(war.won) else int(war.act)
+	var parts: Array[String] = [FrontWar.GRADES[int(war.grade)], "%d of %d battles won" % [int(war.at), int(war.battles)],
+		"%d Warlord%s beaten" % [lords, "" if lords == 1 else "s"]]
+	if int(war.oaths) > 0:
+		parts.append("%d oath%s kept" % [int(war.oaths), "" if int(war.oaths) == 1 else "s"])
+	var tale := ",  ".join(parts) + "."
+	if not bool(war.won):
+		tale += "  Beaten at last by %s." % FrontRun.full_name(game.war_foe())
+	return tale
+
+## The way behind the heroes once an act or the war is over: the three acts, each with its
+## Warlord, the stops of the last one, and at the very end the relics they carried.
 func _draw_chronicle(c: float, top: float, u: float) -> void:
 	var war: Dictionary = game.war
-	var count := FrontRun.RIVALS.size()
-	var won: bool = bool(war.won)
-	for i in range(count):
-		var show := clampf(view.hud._panel_t / 0.25 - 0.8 - i * 0.7, 0.0, 1.0)
-		var box := Rect2(c + (i - (count - 1) * 0.5) * 118.0 - 48.0, top + 2.0, 96, 54)
-		var beaten := i < int(war.at)
-		var fell := i == int(war.at) and not won
-		if i < count - 1:
-			over.draw_line(Vector2(box.end.x, box.get_center().y), Vector2(box.end.x + 22, box.get_center().y), Color(FrontArt.GOLD if beaten else FrontArt.GOLD_DARK, 0.8 * u), 2.0, true)
-		view.hud._glass(box, Color(FrontArt.GOLD_BRIGHT if beaten else (FrontHud.LOSE if fell else FrontArt.GOLD_DARK), u), 7, over)
-		var art := FrontArt.tex_card(int(FrontRun.RIVALS[i].face))
+	var on := not bool(war.over)
+	var won: bool = bool(war.won) or on
+	var last: int = game.war_act()
+	var acts := FrontCampaign.ACTS.size()
+	var w := 330.0
+	for a in range(acts):
+		var show := clampf(view.hud._panel_t / 0.25 - 0.8 - a * 1.2, 0.0, 1.0)
+		var beaten := a < last or won and a == last
+		var fell := a == last and not won
+		var box := Rect2(c + (a - (acts - 1) * 0.5) * (w + 14.0) - w * 0.5, top, w, 62)
+		view.hud._glass(box, Color(FrontArt.GOLD_BRIGHT if beaten else (FrontHud.LOSE if fell else FrontArt.GOLD_DARK), u), 9, over)
+		var lord: Dictionary = FrontRun.RIVALS[FrontCampaign.boss_of(int(war.seed), a)]
+		# Whoever ended the war stands in for the Warlord nobody reached.
+		var who: Dictionary = game.war_foe() if fell and not game.war_foe().is_empty() else lord
+		var art := FrontArt.tex_card(int(who.face))
+		var pic := Rect2(box.position + Vector2(5, 5), Vector2(74, 52))
 		if art != null:
 			var ts := art.get_size()
-			var tone := 0.55 if beaten or fell else 0.25
-			var pic := box.grow(-4.0)
+			var tone := 0.6 if beaten or fell else 0.22
 			var h := ts.x * pic.size.y / pic.size.x
 			over.draw_texture_rect_region(art, pic, Rect2(0, (ts.y - h) * 0.25, ts.x, h), Color(tone, tone, tone, u))
 		if (beaten or fell) and show > 0.0:
-			var s := 14.0 * (1.0 + 1.6 * pow(1.0 - show, 2.0))
-			FrontArt.icon(over, "crown" if beaten else "skull", box.get_center(), s, Color(FrontArt.GOLD_BRIGHT if beaten else FrontHud.LOSE, show))
-	if won:
-		# Gold leaf comes down over the victors.
-		for i in range(70):
-			var k := fposmod(_t * (0.07 + 0.05 * fposmod(i * 0.37, 1.0)) + i * 0.173, 1.0)
-			var at := Vector2(size.x * fposmod(i * 0.618, 1.0) + sin(_t * 1.3 + i) * 24.0, k * (size.y + 40.0) - 20.0)
-			var turn := _t * (1.0 + fposmod(i * 0.29, 1.0) * 2.0) + i
-			over.draw_colored_polygon(PackedVector2Array([at + Vector2(6, 0).rotated(turn), at + Vector2(0, 3.5 * absf(cos(turn * 1.7)) + 0.6).rotated(turn),
-				at + Vector2(-6, 0).rotated(turn), at + Vector2(0, -3.5 * absf(cos(turn * 1.7)) - 0.6).rotated(turn)]), Color(1.0, 0.78 + 0.15 * sin(i), 0.35, 0.75 * u))
+			FrontArt.icon(over, "crown" if beaten else "skull", pic.get_center(), 14.0 * (1.0 + 1.6 * pow(1.0 - show, 2.0)), Color(FrontArt.GOLD_BRIGHT if beaten else FrontHud.LOSE, show))
+		var x := pic.end.x + 10.0
+		var room := box.end.x - x - 8.0
+		var dim := 1.0 if beaten or fell else 0.5
+		_text(Vector2(x, box.position.y + 23), str(FrontCampaign.ACTS[a].name), room, 15, Color(FrontArt.GOLD_BRIGHT if beaten else FrontArt.PAPER, u * dim), HORIZONTAL_ALIGNMENT_LEFT, 3, over)
+		if a == last and int(war.act) == last and not (war.trail as Array).is_empty():
+			var map := FrontCampaign.act_map(int(war.seed), a)
+			for i in range((war.trail as Array).size()):
+				var at := Vector2(x + 10.0 + i * 29.0, box.position.y + 43)
+				if i > 0:
+					over.draw_line(at - Vector2(19, 0), at - Vector2(10, 0), Color(FrontArt.GOLD, 0.7 * u), 1.6, true)
+				var here := fell and i == (war.trail as Array).size() - 1
+				FrontArt.icon(over, FrontCampaign.STOPS[int(map[int(war.trail[i])].kind)].icon, at, 7.5, Color(FrontHud.LOSE if here else FrontArt.GOLD_BRIGHT, u))
+		else:
+			var line := "%s fell here" % lord.name if beaten else ("%s holds it" % lord.name if on else "Never reached")
+			_text(Vector2(x, box.position.y + 46), line, room, FrontArt.fit_size(FrontArt.title_font(), line, room, 13), Color(FrontArt.PAPER_WARM, u * dim), HORIZONTAL_ALIGNMENT_LEFT, 2, over)
+	# The relics, under the button.
+	var relics: Array = war.relics
+	if on or relics.is_empty():
+		return
+	var step := minf(46.0, 1000.0 / maxf(1.0, relics.size()))
+	view.hud._glass(Rect2(c - relics.size() * step * 0.5 - 14.0, 646, relics.size() * step + 28.0, 44), Color(FrontArt.SPECIAL, u), 9, over)
+	for i in range(relics.size()):
+		FrontArt.badge(over, FrontWarband.RELICS[int(relics[i])].icon, Vector2(c + (i - (relics.size() - 1) * 0.5) * step, 668), 16.0, Color(FrontArt.SPECIAL, u), Color(FrontArt.SPECIAL_BRIGHT, u))
+
+## Gold leaf comes down over the victors.
+func _gold_leaf(u: float) -> void:
+	for i in range(70):
+		var k := fposmod(_t * (0.07 + 0.05 * fposmod(i * 0.37, 1.0)) + i * 0.173, 1.0)
+		var at := Vector2(size.x * fposmod(i * 0.618, 1.0) + sin(_t * 1.3 + i) * 24.0, k * (size.y + 40.0) - 20.0)
+		var turn := _t * (1.0 + fposmod(i * 0.29, 1.0) * 2.0) + i
+		over.draw_colored_polygon(PackedVector2Array([at + Vector2(6, 0).rotated(turn), at + Vector2(0, 3.5 * absf(cos(turn * 1.7)) + 0.6).rotated(turn),
+			at + Vector2(-6, 0).rotated(turn), at + Vector2(0, -3.5 * absf(cos(turn * 1.7)) - 0.6).rotated(turn)]), Color(1.0, 0.78 + 0.15 * sin(i), 0.35, 0.75 * u))
 
 func _titles(deeds: Array) -> Array[String]:
 	var out: Array[String] = []
 	for _d in deeds:
 		out.append("")
 	for t: Array in TITLES:
+		if deeds.size() == 1 and t[0] == "helped":
+			continue
 		var best := -1
 		for i in range(deeds.size()):
 			if out[i] == "" and int(deeds[i][t[0]]) > (0 if best < 0 else int(deeds[best][t[0]])):

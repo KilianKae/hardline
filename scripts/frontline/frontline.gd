@@ -15,6 +15,7 @@ var roster := {}
 var seat_ids: Array[int] = []
 var my_seat := -1
 var phase := FrontServer.Phase.WARMUP
+var _veterans_painted := false
 var phase_left := 0.0
 var turn_left := 14.0
 var turn_total := 14.0
@@ -48,8 +49,8 @@ var _step_t := 0.0
 var _step_end := 0.0
 var _auto: FrontBot
 var _auto_in := 0.0
-var run: FrontRun          # this table plays a Conquest (always solo, so always the host's)
-var coop := false          # this table plays a co-op Conquest (FrontWarServer)
+var run: FrontRun          # this table plays Classic Duels (always solo, so always the host's)
+var coop := false          # this table plays the campaign (FrontWarServer), alone or together
 var hands: Array = []      # the cards of every hero, by seat
 var plans := {}            # hero seat -> {id, own, uid, row}: what a friend is about to play
 var _plan := []            # mine, as last sent
@@ -61,6 +62,7 @@ var gifting := false       # dragging a card that can only be handed to a friend
 var _camp: FrontCamp
 var _cry_sent := false
 var _took: Array = []      # the reward I have just chosen from
+var _on_road := 0.0        # seconds the banner still travels over the map; the rest waits
 
 func _ready() -> void:
 	Settings.last_game = "frontline"
@@ -74,7 +76,7 @@ func _ready() -> void:
 		server = FrontWarServer.new(self) if coop else FrontServer.new(self)
 		run = server.run
 		Lan.game_tag = "frontline" if run == null else "conquest"
-		Lan.game_map = "co-op Conquest" if coop else "%d seats" % server.seats
+		Lan.game_map = "Campaign" if coop else "%d seats" % server.seats
 	else:
 		coop = bool((Net.welcome_state.get("setup", {}) as Dictionary).get("war", false))
 	if coop:
@@ -91,6 +93,7 @@ func _ready() -> void:
 	add_child(choice)
 	choice.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	choice.chosen.connect(_on_drafted)
+	choice.skipped.connect(_on_skipped)
 	PartyExitBar.attach(self, func() -> bool: return phase in [FrontServer.Phase.RESULTS, FrontServer.Phase.CAMP])
 	if run != null:
 		FrontFaces.need(self, run.deck)
@@ -186,13 +189,26 @@ func _choice_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("ui_accept") or (event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_SPACE):
 		choice.confirm()
 
+## Leaves the reward: a small deck draws its best cards more often.
+func _on_skipped() -> void:
+	if run != null and not run.reward.is_empty():
+		run.skip()
+		_reward_done()
+	elif coop and phase == FrontServer.Phase.SPOILS:
+		_took = war.reward
+		choice.close()
+		ask(FrontWarServer.Ask.SKIP)
+
+func _reward_done() -> void:
+	FrontConfig.save()
+	FrontFaces.need(self, run.deck)
+	choice.close()
+	send_ready()
+
 func _on_drafted(idx: int) -> void:
 	if run != null and not run.reward.is_empty():
 		run.take(idx)
-		FrontConfig.save()
-		FrontFaces.need(self, run.deck)
-		choice.close()
-		send_ready()
+		_reward_done()
 		return
 	if coop and phase == FrontServer.Phase.SPOILS:
 		_took = war.reward
@@ -409,7 +425,7 @@ func send_ready() -> void:
 	FrontSound.play("confirm")
 	Net.send_to_host([Proto.FR_READY])
 
-## After a Conquest duel: the reward first, or back to the map when the run is over.
+## After a Classic Duel: the reward first, or back to the map when the run is over.
 ## False if the next duel can start.
 func _conquest_next() -> bool:
 	if run.over:
@@ -419,7 +435,7 @@ func _conquest_next() -> bool:
 		return false
 	FrontSound.play("confirm")
 	FrontFaces.need(self, run.reward)
-	choice.open(run.reward, "Choose your reward", "It joins your deck for the rest of the Conquest.", run.reward.map(run.badge))
+	_offer(run.reward, "Choose your reward", "It joins your deck for the rest of the run.", run.reward.map(run.badge), "Take nothing")
 	return true
 
 func _play(idx: int, opt: Dictionary) -> void:
@@ -453,7 +469,7 @@ func action_pass() -> void:
 # --- Acting out turns --------------------------------------------------------------------
 
 func is_playing_back() -> bool:
-	return not _steps.is_empty() or not _inbox.is_empty()
+	return not _steps.is_empty() or not _inbox.is_empty() or _on_road > 0.0
 
 ## Each effect sets off, travels, and changes the board as it lands (FrontBeats).
 func _start_playback(events: Array) -> void:
@@ -491,7 +507,8 @@ func _step_playback(delta: float) -> void:
 		if _step_t < _step_end:
 			return
 		_steps = []
-	while not _inbox.is_empty() and _steps.is_empty():
+	_on_road = maxf(0.0, _on_road - delta * FrontConfig.speed)
+	while not _inbox.is_empty() and _steps.is_empty() and _on_road <= 0.0:
 		_apply_message(_inbox.pop_front())
 
 ## Applies events to the board on screen, so each card changes it as it lands.
@@ -673,7 +690,10 @@ func _apply_message(msg: Array) -> void:
 		Proto.FR_BAND:
 			hands = msg[1]
 		Proto.FR_WAR:
+			var was := war
 			war = msg[1]
+			if phase == FrontServer.Phase.ROAD and not was.is_empty() and int(was.act) == int(war.act) and int(war.here) >= 0 and int(was.here) != int(war.here):
+				_on_road = FrontMap.TRAVEL * 1.05  # the map lifts as the last of the way is walked
 			_sync_war()
 		Proto.FR_HAND:
 			hand = (msg[1] as Array).duplicate()
@@ -699,10 +719,9 @@ func _apply_message(msg: Array) -> void:
 				_last_round = rd
 				var sub_s := "Most Power takes the round. Two rounds win." if seat_ids.size() == 2 else "Your rival this round: %s" % seat_name(target_seat)
 				if coop:
-					var foe: Dictionary = FrontRun.RIVALS[mini(int(war.get("at", 0)), FrontRun.RIVALS.size() - 1)]
-					view.show_round_announce("Battle %d: %s" % [int(war.get("at", 0)) + 1, FrontRun.full_name(foe)] if rd == 1 else ("Round 2" if rd == 2 else "Final round"), str(foe.line) if rd == 1 else "Most Power takes the round. Two rounds win.", 3.4 if rd == 1 else 2.1)
-					if bool(state.war.rage):
-						var p := int(state.war.power)
+					view.show_round_announce("Act %d: %s" % [war_act() + 1, seat_name(target_seat)] if rd == 1 else ("Round 2" if rd == 2 else "Final round"), str(war_foe().get("line", "")) if rd == 1 else "Most Power takes the round. Two rounds win.", 3.4 if rd == 1 else 2.1)
+					var p := int(state.war.power)
+					if bool(state.war.rage) and p >= 0:
 						view.last_stand("%s: %s" % [FrontWarband.POWER_NAMES[p], FrontWarband.power_text(p, int(state.war.heroes))])
 				elif run != null and rd == 1:
 					view.show_round_announce("Duel %d: %s" % [run.at + 1, FrontRun.full_name(run.rival())], str(run.rival().line), 3.4)
@@ -722,7 +741,7 @@ func _apply_message(msg: Array) -> void:
 			if offer.is_empty():
 				choice.wait("Waiting for the others")
 			else:
-				choice.open(offer, "Take a card", "It is yours for the rest of the match." if offer.size() == FrontSim.DRAFT_CARDS else "It is yours for the rest of the match. You lost the round, so you see one more.")
+				_offer(offer, "Take a card", "It is yours for the rest of the match." if offer.size() == FrontSim.DRAFT_CARDS else "It is yours for the rest of the match. You lost the round, so you see one more.")
 
 func _apply_setup(setup: Dictionary) -> void:
 	turn_total = float(setup.get("turn_total", 14.0))
@@ -741,7 +760,30 @@ func _apply_setup(setup: Dictionary) -> void:
 	if my_seat >= 0 and (target_seat == my_seat or target_seat >= seat_ids.size()):
 		target_seat = (my_seat + 1) % maxi(1, seat_ids.size())
 
-# --- Co-op Conquest ------------------------------------------------------------------------
+# --- The campaign ---------------------------------------------------------------------------
+
+## Opens the choice. With `skip` the cards may be left, by a button that says so.
+func _offer(cards: Array, title: String, sub: String, badges: Array = [], skip := "") -> void:
+	choice.skip_text = skip
+	choice.open(cards, title, sub, badges)
+
+## Who waits in the battle ahead or on the table (FR_WAR), {} if nobody does.
+func war_foe() -> Dictionary:
+	return war.get("foe", {})
+
+## The act of this battle: at its results the war may already stand in the next.
+func war_act() -> int:
+	return int(war_foe().get("act", war.get("act", 0)))
+
+## The kind of stop the warband stands on (FrontCampaign.Stop), or -1.
+func war_stop() -> int:
+	if not war_foe().is_empty():
+		return int(war_foe().kind)
+	return -1 if war.is_empty() or int(war.here) < 0 else int(FrontCampaign.act_map(int(war.seed), int(war.act))[int(war.here)].kind)
+
+## Nobody else in the warband, no bots either: the words on screen speak to one player.
+func alone() -> bool:
+	return (war.get("who", []) as Array).size() <= 1
 
 func ask(what: int, a := 0, b := 0) -> void:
 	Net.send_to_host([Proto.FR_ASK, what, a, b])
@@ -750,6 +792,9 @@ func solo_table() -> bool:
 	return (war.get("who", []) as Array).filter(func(h: Dictionary) -> bool: return not bool(h.bot)).size() <= 1
 
 func hero_color(seat: int) -> Color:
+	if coop:
+		var f := int(seat_state(seat).get("faction", 0))
+		return FrontArt.hero_color(f, range(maxi(0, seat)).filter(func(i: int) -> bool: return int(seat_state(i).get("faction", -1)) == f).size())
 	var id: int = seat_ids[seat] if seat >= 0 and seat < seat_ids.size() else -1
 	return Player.COLORS[posmod(int(roster.get(id, {}).get("color", 0)), Player.COLORS.size())]
 
@@ -864,15 +909,19 @@ func _sync_war() -> void:
 	var reward: Array = war.reward
 	if reward.is_empty():
 		_took = []
-	# Upgraded cards are painted when needed: mine, and those the others will play or hand me.
-	var cards: Array = war.deck.duplicate()
-	for h: Dictionary in war.who:
-		cards.append_array(h.won)
-	FrontFaces.need(self, cards)
+	if not _veterans_painted:
+		# Foes, friends and merchants bring upgraded cards of every kind: all are painted once.
+		_veterans_painted = true
+		FrontFaces.need(self, FrontCards.all_ids().filter(FrontCards.can_upgrade).map(func(id: int) -> int: return id + FrontCards.UP))
 	if phase == FrontServer.Phase.SPOILS and not reward.is_empty() and reward != _took and not choice.is_open():
 		FrontFaces.need(self, reward)
-		var forged: bool = reward.all(func(id: int) -> bool: return id >= FrontCards.UP)
-		choice.open(reward, "The forge is hot" if forged else "Choose your reward", "Upgrade one kind of card in your deck." if forged else "It joins your deck for the rest of the war. Everyone chooses their own.", war.badges)
+		var forged: bool = (war.badges as Array).all(func(s: String) -> bool: return s.begins_with("Upgrade"))
+		var title := "Choose your reward"
+		var sub := "It joins your deck for the rest of the war." + ("" if alone() else " Everyone chooses their own.")
+		if forged:
+			title = {FrontCampaign.Stop.FORGE: "The forge is hot", FrontCampaign.Stop.CAMP: "An evening of drill", FrontCampaign.Stop.FIGHT: "What the defeat taught you", FrontCampaign.Stop.ELITE: "What the defeat taught you", FrontCampaign.Stop.BOSS: "What the defeat taught you"}.get(war_stop(), "Choose an upgrade")
+			sub = "Upgrade one kind of card in your deck."
+		_offer(reward, title, sub, war.badges, "Leave it for %d gold" % int(war.skip_gold))
 
 func _on_peer_gone(id: int) -> void:
 	if server != null:
@@ -888,12 +937,12 @@ func _step_auto(delta: float) -> void:
 		return
 	_auto_in = 0.35
 	if choice.is_open():
-		choice.confirm(randi() % choice.cards.size())
+		if choice.skip_text != "" and randf() < 0.1:
+			choice.skip()
+		else:
+			choice.confirm(randi() % choice.cards.size())
 	elif _camp != null and _camp.shown():
-		if phase == FrontServer.Phase.CAMP:
-			send_ready()
-		elif phase != FrontServer.Phase.SPOILS and not (war.get("votes", {}) as Dictionary).has(Net.local_id):
-			ask(FrontWarServer.Ask.VOTE, randi() % 3)
+		_auto_camp()
 	elif can_cry() and randf() < 0.3:
 		warcry()
 	elif coop and randf() < 0.1 and can_give_any() and not hand.is_empty() and not aiming:
@@ -907,6 +956,36 @@ func _step_auto(delta: float) -> void:
 			click_hand_card(randi() % hand.size())
 	elif phase == FrontServer.Phase.ROUND_END or ((run != null or coop) and phase == FrontServer.Phase.RESULTS):
 		send_ready()
+
+## Between battles: anything that is allowed, now and then nothing at all.
+func _auto_camp() -> void:
+	const ASK := FrontWarServer.Ask
+	if war.is_empty() or int(war.phase) != phase:
+		return
+	var voted: bool = (war.votes as Dictionary).has(Net.local_id)
+	var me: Array = (war.who as Array).filter(func(h: Dictionary) -> bool: return int(h.id) == Net.local_id)
+	var chose: bool = not me.is_empty() and bool(me[0].chose)
+	if phase != FrontServer.Phase.CAMP and int(war.drops) > 0 and randf() < 0.7:
+		ask(ASK.DROP, randi() % maxi(1, (war.deck as Array).size()))
+		return
+	match phase:
+		FrontServer.Phase.CAMP: send_ready()
+		FrontServer.Phase.ROAD: if not voted: ask(ASK.VOTE, randi() % maxi(1, (war.roads as Array).size()))
+		FrontServer.Phase.SHRINE: if not voted: ask(ASK.VOTE, randi() % maxi(1, (war.shrine as Array).size()))
+		FrontServer.Phase.EVENT: if not voted: ask(ASK.VOTE, randi() % maxi(1, (war.can as Array).size()))
+		FrontServer.Phase.REST:
+			if not chose:
+				if int(war.camp) < 0:
+					ask(ASK.REST, randi() % FrontWar.CAMPS.size())
+				else:
+					ask(ASK.LEAVE)
+		FrontServer.Phase.MARKET:
+			if not chose:
+				var items: Array = (war.stall as Dictionary).get("items", [])
+				if items.is_empty() or randf() < 0.4:
+					ask(ASK.LEAVE)
+				else:
+					ask(ASK.BUY, randi() % items.size())
 
 # --- Pause menu --------------------------------------------------------------------------
 

@@ -47,6 +47,10 @@ var pass_behind := PASS_BEHIND
 
 var skill := 1
 var _rng := RandomNumberGenerator.new()
+var _sketch: FrontSim   # the table plays are tried on
+
+## Cards that are worth more than their Power, see _side_value.
+static var _busy := PackedByteArray()
 
 func _init(p_skill: int = 1, p_seed: int = 0) -> void:
 	skill = clampi(p_skill, 0, 2)
@@ -145,7 +149,8 @@ func _score_plays(sim: FrontSim, seat_idx: int, hand: Array[int], rival: int) ->
 		var best_o: Dictionary = opts[0]
 		var best_gap := 0
 		for o: Dictionary in opts:
-			var c := sim.clone()
+			_sketch = sim.what_if(_sketch)
+			var c := _sketch
 			c.try_play(seat_idx, i, int(o.row), int(o.seat), int(o.uid))
 			var v := _board_value(c, seat_idx, rival) - before
 			var drawn := c.seats[seat_idx].hand_insts.size() - (hand_before - 1)
@@ -186,11 +191,20 @@ func _side_value(sim: FrontSim, seat_idx: int, foe: int) -> float:
 	var later := not _is_last_round(sim, seat_idx)
 	var front: int = s.rows[0].size()
 	var foe_units: int = sim.seats[foe].rows[0].size() + sim.seats[foe].rows[1].size()
+	if _busy.is_empty():
+		_busy.resize(2 * FrontCards.UP)
+		for id: int in [FrontCards.C_FLAK_TURRET, FrontCards.C_BURST_TROOPER, FrontCards.C_HILL_COMMANDER, FrontCards.C_BARREL, FrontCards.C_HOLO_DECOY,
+				FrontCards.C_PHOENIX, FrontCards.C_SENTINEL, FrontCards.C_BEAR, FrontCards.C_SEED]:
+			_busy[id] = 1
+			_busy[id + FrontCards.UP] = 1
 	for r in range(2):
 		for u: FrontSim.Unit in s.rows[r]:
-			v += (1.4 if u.shield else 0.0) + (1.2 if u.ward else 0.0) - (1.3 if u.marked else 0.0)
+			if u.shield or u.ward or u.marked:
+				v += (1.4 if u.shield else 0.0) + (1.2 if u.ward else 0.0) - (1.3 if u.marked else 0.0)
 			if u.carryover and later:
 				v += 0.7 * float(u.keep if u.keep > 0 else u.base_power)
+			if _busy[u.card_id] == 0:
+				continue
 			match FrontCards.base(u.card_id):
 				FrontCards.C_FLAK_TURRET: v += 0.8 * turns
 				FrontCards.C_BURST_TROOPER: v += minf(turns, float(maxi(0, u.base_power + FrontSim.ENT_GROWTH - u.power)))

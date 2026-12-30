@@ -1,5 +1,5 @@
 extends SceneTree
-## Conquest through the real scenes: a win and its reward, a lost life, leaving before a
+## Classic Duels through the real scenes: a win and its reward, a lost life, leaving before a
 ## reward is taken and coming back, the boss, and running out of lives.
 ##
 ## Run:

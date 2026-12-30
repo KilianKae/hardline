@@ -1,6 +1,6 @@
 class_name FrontLadder
 extends Control
-## Conquest's map on Frontline's menu: the six rivals in order, what is behind you, who
+## The map of Classic Duels on Frontline's menu: the six rivals in order, what is behind you, who
 ## waits next, and the deck you bring.
 
 const ROW := 62.0

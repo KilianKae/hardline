@@ -1,12 +1,13 @@
 extends Control
 ## Frontline's tavern title screen (scenes/frontline_menu.tscn):
-## QUICK GAME (three rounds against one random rival), 4-faction deck picker with live 4-card
-## parchment showcase, CONQUEST (six duels in a row, solo),
-## CUSTOM GAME (2, 4, 6 or 8 seats, in duels), JOIN GAME, and visual HOW TO PLAY.
+## CAMPAIGN (three acts for one to four heroes, FrontWar), QUICK GAME (three rounds against one
+## random rival), 4-faction deck picker with live 4-card parchment showcase, CLASSIC DUELS (six
+## duels in a row, solo, FrontRun), CUSTOM GAME (2, 4, 6 or 8 seats, in duels), JOIN GAME, and
+## visual HOW TO PLAY.
 
 const TABLE := "res://scenes/frontline.tscn"
 const Stepper = preload("res://scripts/ui/stepper.gd")
-const PAGES := ["home", "conquest", "warband", "custom", "join", "howto"]
+const PAGES := ["home", "campaign", "duels", "custom", "join", "howto"]
 const SKILLS := ["Easy", "Normal", "Hard"]
 const ACCENT := Color("#e29a3b")
 
@@ -71,21 +72,21 @@ class HowToCanvas extends Control:
 		var font := FrontArt.title_font()
 		var reg := FrontArt.body_font()
 		# Top card anatomy box
-		FrontPlate.plate(self, Rect2(0, 0, s.x, 224), FrontPlate.DARK, FrontPlate.Rim.STUDS)
-		var c1 := Vector2(100, 112)
-		DeckShowcase.gild(self, c1, 0.95)
-		FrontArt.draw_card(self, FrontCards.C_SHOTGUNNER, c1, 0.95)
+		FrontPlate.plate(self, Rect2(0, 0, s.x, 194), FrontPlate.DARK, FrontPlate.Rim.STUDS)
+		var c1 := Vector2(88, 97)
+		DeckShowcase.gild(self, c1, 0.84)
+		FrontArt.draw_card(self, FrontCards.C_SHOTGUNNER, c1, 0.84)
 		# Callouts beside card 1
-		var cx := 192.0
+		var cx := 170.0
 		var cw := s.x - cx - 22.0
-		FrontArt.text(self, font, Vector2(cx, 38), "HOW A CARD WORKS", HORIZONTAL_ALIGNMENT_LEFT, cw, 19, FrontArt.GOLD)
-		FrontPlate.rule(self, Vector2(cx + 232, 32), Vector2(s.x - 24, 32))
+		FrontArt.text(self, font, Vector2(cx, 34), "HOW A CARD WORKS", HORIZONTAL_ALIGNMENT_LEFT, cw, 19, FrontArt.GOLD)
+		FrontPlate.rule(self, Vector2(cx + 232, 28), Vector2(s.x - 24, 28))
 		var notes := [
 			["", "GEM (TOP LEFT) = POWER", "Adds directly to your round score. Highest total Power wins the round!"],
 			["cards", "ONE CARD PER TURN", "Any card, any turn. Click it, then click a target if it needs one, or drag it there."],
 			["sword", "WORD UNDER THE NAME = WHAT IT DOES", "Strike damages enemy · Shield blocks 1st hit · Spy draws 2 · Keep stays next round."],
 		]
-		var ny := 76.0
+		var ny := 69.0
 		for item: Array in notes:
 			var at := Vector2(cx + 18, ny)
 			var gem := FrontFaces.gem(FrontCards.faction_color(0))
@@ -96,10 +97,10 @@ class HowToCanvas extends Control:
 				FrontArt.badge(self, item[0], at, 17.0, FrontArt.GOLD, FrontArt.PAPER)
 			FrontArt.text(self, font, Vector2(cx + 48, ny - 3), item[1], HORIZONTAL_ALIGNMENT_LEFT, cw - 48, 15, FrontArt.GOLD_BRIGHT, 3)
 			draw_string(reg, Vector2(cx + 48, ny + 15), item[2], HORIZONTAL_ALIGNMENT_LEFT, cw - 48, FrontArt.fit_size(reg, item[2], cw - 50, 14), FrontArt.PAPER_WARM)
-			ny += 50.0
+			ny += 47.0
 
 		# Bottom 5-step winning loop
-		var top := 236.0
+		var top := 204.0
 		FrontPlate.plate(self, Rect2(0, top, s.x, s.y - top), FrontPlate.DARK, FrontPlate.Rim.STUDS)
 		FrontArt.text(self, font, Vector2(22, top + 32), "HOW TO WIN", HORIZONTAL_ALIGNMENT_LEFT, s.x - 36, 19, FrontArt.GOLD)
 		FrontPlate.rule(self, Vector2(162, top + 26), Vector2(s.x - 24, top + 26))
@@ -110,23 +111,68 @@ class HowToCanvas extends Control:
 			["FIRST TO 2 ROUNDS WINS", "At a bigger table you duel a new rival each round: most rounds won wins."],
 			["NO TIMER VS BOTS", "Online, run out of time once and a card is played for you; twice and you pass."],
 		]
-		var pitch := minf(50.0, (s.y - top - 64.0) / steps.size())
+		var pitch := minf(50.0, (s.y - top - 58.0) / steps.size())
 		for i in range(steps.size()):
-			var at := Vector2(38, top + 48.0 + pitch * (i + 0.5))
+			var at := Vector2(38, top + 46.0 + pitch * (i + 0.5))
 			FrontPlate.medal(self, at, 15.0, Color("#7a2f1c"))
 			FrontArt.text(self, font, at + Vector2(-15, 6), str(i + 1), HORIZONTAL_ALIGNMENT_CENTER, 30, 17, FrontArt.PAPER)
 			FrontArt.text(self, font, at + Vector2(28, -3), steps[i][0], HORIZONTAL_ALIGNMENT_LEFT, s.x - 90, 15, FrontArt.GOLD_BRIGHT, 3)
 			draw_string(reg, at + Vector2(28, 15), steps[i][1], HORIZONTAL_ALIGNMENT_LEFT, s.x - 90, 14, FrontArt.PAPER_WARM)
+
+## The same for the campaign: what is different there, and what each stop on the map is.
+class HowToCampaign extends Control:
+	const RULES := [
+		["shield", "ONE BOARD", "Every hero has a deck and a hand of their own, but your units stand and count together."],
+		["bomb", "BREAK THEIR POWER", "Lieutenants and Warlords gather a power. Deal enough damage in time to break it."],
+		["drum", "CALL THE WARCRY", "Helping each other fills it. Alone, felling units does. Each faction has its own."],
+		["star", "KEEP THE OATH", "Each battle has one. Keep it for gold, and the next battle starts with the Warcry ready."],
+		["coin", "GROW YOUR DECK", "A win pays gold and a card or an upgrade. Relics serve the whole warband."],
+		["heart", "MIND YOUR LIVES", "A lost battle costs one, teaches you an upgrade, and the same foe waits again. The war is saved between battles."],
+	]
+	func _draw() -> void:
+		var bold := FrontArt.title_font()
+		var reg := FrontArt.body_font()
+		var below := 172.0
+		var h := size.y - below - 10.0
+		FrontPlate.plate(self, Rect2(0, 0, size.x, h), FrontPlate.DARK, FrontPlate.Rim.STUDS)
+		FrontArt.text(self, bold, Vector2(22, 34), "WHAT IS DIFFERENT IN A WAR", HORIZONTAL_ALIGNMENT_LEFT, size.x - 36, 19, FrontArt.GOLD)
+		FrontPlate.rule(self, Vector2(338, 28), Vector2(size.x - 24, 28))
+		var pitch := minf(50.0, (h - 58.0) / RULES.size())
+		for i in range(RULES.size()):
+			var at := Vector2(40, 46.0 + pitch * (i + 0.5))
+			FrontArt.badge(self, RULES[i][0], at, 16.0, FrontArt.GOLD, FrontArt.PAPER)
+			FrontArt.text(self, bold, at + Vector2(28, -3), RULES[i][1], HORIZONTAL_ALIGNMENT_LEFT, size.x - 92, 15, FrontArt.GOLD_BRIGHT, 3)
+			var s: String = RULES[i][2]
+			draw_string(reg, at + Vector2(28, 15), s, HORIZONTAL_ALIGNMENT_LEFT, size.x - 92, FrontArt.fit_size(reg, s, size.x - 94, 14), FrontArt.PAPER_WARM)
+		var top := size.y - below
+		FrontPlate.plate(self, Rect2(0, top, size.x, below), FrontPlate.DARK, FrontPlate.Rim.STUDS)
+		FrontArt.text(self, bold, Vector2(22, top + 32), "STOPS ON THE MAP", HORIZONTAL_ALIGNMENT_LEFT, size.x - 36, 19, FrontArt.GOLD)
+		FrontPlate.rule(self, Vector2(236, top + 26), Vector2(size.x - 24, top + 26))
+		var half := (size.x - 36.0) * 0.5
+		var rows := ceili(FrontCampaign.STOPS.size() * 0.5)
+		for i in range(FrontCampaign.STOPS.size()):
+			var stop: Dictionary = FrontCampaign.STOPS[i]
+			var at := Vector2(38.0 + floori(float(i) / rows) * half, top + 58.0 + (i % rows) * 30.0)
+			FrontArt.badge(self, FrontSaga.mark(i), at, 12.5, FrontArt.GOLD, FrontArt.PAPER)
+			FrontArt.text(self, bold, at + Vector2(20, 5), str(stop.name), HORIZONTAL_ALIGNMENT_LEFT, 84, FrontArt.fit_size(bold, str(stop.name), 82, 14), FrontArt.GOLD_BRIGHT, 3)
+			var lines := FrontArt.wrap(reg, str(stop.text), half - 126.0, 13)
+			for k in range(mini(lines.size(), 2)):
+				draw_string(reg, at + Vector2(106, 5.0 + k * 14.0 - (7.0 if lines.size() > 1 else 0.0)), lines[k], HORIZONTAL_ALIGNMENT_LEFT, half - 120, 13, FrontArt.PAPER_WARM)
 
 ## A plate button with a small medallion on its left. The button of the open page stays lit.
 class IconButton extends Button:
 	var mark := ""
 	var mark_r := 13.0
 	var open := false
+	var main := false     # the big one: always bright, brighter still while its page is open
+	var note := ""        # small words on the right
 	func light(on: bool) -> void:
 		if on == open:
 			return
 		open = on
+		if main:
+			queue_redraw()
+			return
 		FrontPlate.button_styles(self, Color("#7d4a20") if on else FrontPlate.LEATHER, FrontPlate.LEATHER_HOT, FrontPlate.LEATHER_DEEP,
 			FrontPlate.Rim.GOLD if on else FrontPlate.Rim.IRON, FrontPlate.Rim.GOLD, 46.0)
 		if on:
@@ -144,6 +190,8 @@ class IconButton extends Button:
 			FrontArt.badge(self, mark, c, mark_r, rim, Color("#fff6d8"), Color("#c07a1c"))
 		else:
 			FrontArt.badge(self, mark, c, mark_r, rim, FrontArt.GOLD_BRIGHT if lit else FrontArt.PAPER_WARM.darkened(0.45 if disabled else 0.0))
+		if note != "":
+			FrontArt.text(self, FrontArt.title_font(), Vector2(size.x - 138.0, size.y * 0.5 + 5.0), note, HORIZONTAL_ALIGNMENT_RIGHT, 120, 13, FrontArt.GOLD_BRIGHT, 4)
 
 ## A table found on the LAN: its host, its seats and who sits there, its address.
 class TableButton extends IconButton:
@@ -278,6 +326,7 @@ class Heading extends Label:
 var _pages := {}
 var _page := "home"
 var _play: Button
+var _campaign: IconButton
 var _status: Label
 var _cancel: Button
 var _deck_btns: Array[DeckButton] = []
@@ -292,6 +341,8 @@ var _port_edit: LineEdit
 var _run_go: Button
 var _run_drop: Button
 var _war_go: Button
+var _war_steam: Button
+var _war_drop: Button
 var _war_note: Label
 var _busy := false
 var _elapsed := 0.0
@@ -308,9 +359,10 @@ func _ready() -> void:
 	FrontConfig.ensure()
 	var from_run := FrontConfig.conquest
 	FrontConfig.conquest = false
-	var from_war := FrontConfig.warband and not Settings.auto_host
+	var from_war := FrontConfig.warband and not Settings.auto_host  # --front-war comes this way too
 	if from_war:
 		FrontConfig.warband = false
+	FrontConfig.act_best = maxi(FrontConfig.act_best, FrontConfig.war.act if FrontConfig.war_going() else -1)
 	theme = FrontPlate.make_theme()
 	Input.mouse_mode = Input.MOUSE_MODE_HIDDEN if Pad.using_pad else Input.MOUSE_MODE_VISIBLE
 	Audio.play_music("front_menu_loop")
@@ -327,18 +379,15 @@ func _ready() -> void:
 		Settings.menu_notice = ""
 	elif Party.active():
 		_set_status("Party of %d: pick your deck, then QUICK GAME starts Frontline for everyone." % Party.get_party().roster.size(), FrontArt.GOLD)
-	_open_page("conquest" if from_run else "warband" if from_war else (Settings.menu_page if Settings.menu_page in PAGES else "home"))
 	if from_run:
-		if FrontConfig.run != null and FrontConfig.run.over:
-			if FrontConfig.run.is_won():
-				_set_status("You won the Conquest! Won so far: %d." % FrontConfig.conquests_won, FrontArt.GOLD)
-			else:
-				_set_status("The run ended at %s. A new one is waiting." % FrontRun.full_name(FrontConfig.run.rival()), UiTheme.ACCENT)
-			FrontConfig.run = null
-			_sync_run()
-		_run_go.grab_focus.call_deferred()
-	else:
-		_play.grab_focus.call_deferred()
+		_back_from_duels()
+	elif from_war:
+		_back_from_war()
+	elif FrontConfig.war_lost:
+		_set_status("The saved campaign could not be read. A new one can begin.", UiTheme.ACCENT)
+	FrontConfig.war_lost = false
+	_open_page("duels" if from_run else "campaign" if from_war else (Settings.menu_page if Settings.menu_page in PAGES else FrontConfig.page))
+	(_run_go if from_run else _war_go if from_war else _campaign as Button).grab_focus.call_deferred()
 	if Settings.auto_host:
 		Settings.auto_host = false
 		_host_lan.call_deferred()
@@ -389,8 +438,8 @@ func _build() -> void:
 	row.add_child(host)
 
 	_pages.home = _build_home()
-	_pages.conquest = _build_conquest()
-	_pages.warband = _build_warband()
+	_pages.campaign = _build_campaign()
+	_pages.duels = _build_duels()
 	_pages.custom = _build_custom()
 	_pages.join = _build_join()
 	_pages.howto = _build_howto()
@@ -417,46 +466,42 @@ func _build_left() -> Control:
 	over.custom_minimum_size.y = 58
 	over.add_child(title)
 	col.add_child(over)
-	col.add_child(UiTheme.label("Fantasy Card Duel · 2–8 Players", 15, Color("#e8d9be"), 4))
+	col.add_child(UiTheme.label("Fantasy Card Battles · 1–8 Players", 15, Color("#e8d9be"), 4))
 
 	var sp0 := Control.new()
 	sp0.custom_minimum_size.y = 8
 	col.add_child(sp0)
 
+	_campaign = IconButton.new()
+	_campaign.main = true
+	_big(_campaign, "CAMPAIGN", "map", 80, 27, 23.0)
+	_campaign.pressed.connect(func() -> void:
+		FrontSound.play("page")
+		_open_page("campaign")
+		_war_go.grab_focus())
+	_nav.campaign = _campaign
+	col.add_child(_campaign)
+
 	var play := IconButton.new()
-	play.mark = "blades"
-	play.mark_r = 22.0
 	_play = play
-	_play.text = "QUICK GAME"
-	_play.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	_play.custom_minimum_size = Vector2(0, 76)
-	_play.add_theme_font_size_override("font_size", 25)
-	_play.add_theme_constant_override("outline_size", 6)
-	_play.add_theme_color_override("font_color", FrontArt.PAPER)
-	FrontPlate.button_styles(_play, FrontPlate.BURNISHED, FrontPlate.BURNISHED.lightened(0.16), FrontPlate.BURNISHED.darkened(0.4),
-		FrontPlate.Rim.STUDS, FrontPlate.Rim.STUDS, 66.0)
-	_play.pressed.connect(func() -> void:
+	_big(play, "QUICK GAME", "blades", 56, 20, 17.0)
+	FrontPlate.button_styles(play, Color("#7d4a20"), FrontPlate.LEATHER_HOT, FrontPlate.LEATHER_DEEP, FrontPlate.Rim.GOLD, FrontPlate.Rim.GOLD, 58.0)
+	play.note = SkillLadder.label(FrontConfig.LADDER_ID)
+	play.pressed.connect(func() -> void:
 		FrontSound.play("confirm")
 		_quick_game())
-	col.add_child(_play)
+	col.add_child(play)
 
-	var tag := UiTheme.label(SkillLadder.label(FrontConfig.LADDER_ID), 13, FrontArt.GOLD_BRIGHT, 4)
-	tag.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
-	tag.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	tag.offset_right = -18
-	tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_play.add_child(tag)
-
-	var conquests := HBoxContainer.new()
-	conquests.add_theme_constant_override("separation", 6)
-	for b: Button in [_nav_btn("CONQUEST", "conquest", "crown"), _nav_btn("CO-OP CONQUEST", "warband", "shield")]:
+	var more := GridContainer.new()
+	more.columns = 2
+	more.add_theme_constant_override("h_separation", 6)
+	more.add_theme_constant_override("v_separation", 8)
+	for b: Button in [_nav_btn("CLASSIC DUELS", "duels", "sword"), _nav_btn("CUSTOM GAME", "custom", "scales"),
+			_nav_btn("JOIN GAME", "join", "flag"), _nav_btn("HOW TO PLAY", "howto", "eye")]:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.add_theme_font_size_override("font_size", 14)
-		conquests.add_child(b)
-	col.add_child(conquests)
-	col.add_child(_nav_btn("CUSTOM GAME", "custom", "scales"))
-	col.add_child(_nav_btn("JOIN GAME", "join", "flag"))
-	col.add_child(_nav_btn("HOW TO PLAY", "howto", "eye"))
+		more.add_child(b)
+	col.add_child(more)
 
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -474,6 +519,18 @@ func _build_left() -> Control:
 
 	col.add_child(_btn("◂  ALL GAMES", _back_to_hub, 0))
 	return col
+
+func _big(b: IconButton, label: String, mark: String, h: float, px: int, r: float) -> void:
+	b.text = label
+	b.mark = mark
+	b.mark_r = r
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.custom_minimum_size = Vector2(0, h)
+	b.add_theme_font_size_override("font_size", px)
+	b.add_theme_constant_override("outline_size", 6)
+	b.add_theme_color_override("font_color", FrontArt.PAPER)
+	FrontPlate.button_styles(b, FrontPlate.BURNISHED, FrontPlate.BURNISHED.lightened(0.16), FrontPlate.BURNISHED.darkened(0.4),
+		FrontPlate.Rim.STUDS, FrontPlate.Rim.STUDS, r * 2.0 + 22.0)
 
 func _build_home() -> Control:
 	var box := VBoxContainer.new()
@@ -549,19 +606,19 @@ func _stepper_row(mark: String, label: String, opts: Array, current: int, cb: Ca
 	r.add_child(st)
 	return r
 
-func _build_conquest() -> Control:
+func _build_duels() -> Control:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 10)
-	box.add_child(_heading("CONQUEST"))
+	box.add_child(_heading("CLASSIC DUELS"))
 	var ladder := FrontLadder.new()
 	ladder.custom_minimum_size.y = FrontRun.RIVALS.size() * (FrontLadder.ROW + 6.0) + 28.0
 	box.add_child(ladder)
 	var actions := HBoxContainer.new()
 	actions.add_theme_constant_override("separation", 12)
-	_run_go = _btn("", _play_conquest, 330)
+	_run_go = _btn("", _play_duels, 330)
 	_burnish(_run_go)
 	actions.add_child(_run_go)
-	_run_drop = _btn("GIVE UP RUN", _drop_run, 160)
+	_run_drop = _btn("", _drop_run, 170)
 	actions.add_child(_run_drop)
 	box.add_child(actions)
 	_sync_run()
@@ -570,14 +627,14 @@ func _build_conquest() -> Control:
 func _sync_run() -> void:
 	var run := FrontConfig.run
 	_run_drop.visible = run != null
-	_ask_drop(false)
+	_ask_drop(_run_drop, false)
 	_run_go.text = "CONTINUE: DUEL %d" % (run.at + 1) if run != null else "START WITH THE %s DECK" % FrontCards.faction_name(FrontConfig.deck)
 
-func _play_conquest() -> void:
+func _play_duels() -> void:
 	if _busy:
 		return
 	if Party.active():
-		_set_status("This Conquest is for one player. With friends, choose CO-OP CONQUEST.", UiTheme.ACCENT)
+		_set_status("Classic Duels are for one player. With friends, choose CAMPAIGN.", UiTheme.ACCENT)
 		return
 	if FrontConfig.run == null:
 		FrontConfig.run = FrontRun.start(FrontConfig.deck)
@@ -588,76 +645,80 @@ func _play_conquest() -> void:
 
 ## The first click asks, the second gives up.
 func _drop_run() -> void:
-	if _run_drop.text == "GIVE UP RUN":
-		_ask_drop(true)
+	if not _sure(_run_drop):
 		return
 	FrontConfig.run = null
 	FrontConfig.save()
 	_sync_run()
 	_run_go.grab_focus()
 
+const DROP := "GIVE UP"
+const DROP_SURE := "REALLY GIVE UP?"
+
+func _sure(b: Button) -> bool:
+	if b.text == DROP:
+		_ask_drop(b, true)
+		return false
+	return true
+
 ## Turns red while it waits for the second click.
-func _ask_drop(sure: bool) -> void:
-	_run_drop.text = "REALLY GIVE UP?" if sure else "GIVE UP RUN"
+func _ask_drop(b: Button, sure: bool) -> void:
+	b.text = DROP_SURE if sure else DROP
 	var tint := Color("#7a2416") if sure else FrontPlate.LEATHER
-	FrontPlate.button_styles(_run_drop, tint, Color("#a03320") if sure else FrontPlate.LEATHER_HOT, FrontPlate.LEATHER_DEEP,
+	FrontPlate.button_styles(b, tint, Color("#a03320") if sure else FrontPlate.LEATHER_HOT, FrontPlate.LEATHER_DEEP,
 		FrontPlate.Rim.GOLD if sure else FrontPlate.Rim.IRON, FrontPlate.Rim.GOLD, 16.0)
 
-func _build_warband() -> Control:
+func _back_from_duels() -> void:
+	var run := FrontConfig.run
+	if run == null or not run.over:
+		return
+	if run.is_won():
+		_set_status("You won all six Classic Duels! Won so far: %d." % FrontConfig.conquests_won, FrontArt.GOLD)
+	else:
+		_set_status("The run ended at %s. A new one is waiting." % FrontRun.full_name(run.rival()), UiTheme.ACCENT)
+	FrontConfig.run = null
+	_sync_run()
+
+# --- The campaign ----------------------------------------------------------------------------
+
+func _build_campaign() -> Control:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 12)
-	box.add_child(_heading("CO-OP CONQUEST"))
-	box.add_child(UiTheme.label("One to four heroes share one side of the table against the six Warlords.", 16, FrontArt.PAPER, 4))
-	for e: Array in [
-		["merge", "ONE BOARD", "Every hero has their own deck and hand, but all your units stand and count together."],
-		["cards", "PLAY TOGETHER", "You all play in the same turn, in any order. Then the Warlord answers."],
-		["bomb", "BREAK THEIR POWER", "Each Warlord gathers a power. Deal enough damage together to break it in time."],
-		["drum", "CALL THE WARCRY", "Helping each other fills it. Any hero can spend it, and each faction's is different."],
-		["any", "CHOOSE THE ROAD", "After a win, take your own reward, then vote on the way ahead."],
-		["up", "EVERY HERO COUNTS", "The Warlords grow stronger with every hero. Bots can fill empty seats."],
-	]:
-		var row := PanelContainer.new()
-		row.custom_minimum_size.y = 44
-		row.add_theme_stylebox_override("panel", FrontPlate.style(FrontPlate.DARK, FrontPlate.Rim.IRON, FrontPlate.BRONZE.darkened(0.2), Color.TRANSPARENT, 12, 6))
-		var v := HBoxContainer.new()
-		v.add_theme_constant_override("separation", 12)
-		row.add_child(v)
-		v.add_child(_medallion(e[0], 15.0))
-		var t := UiTheme.label(e[1], 14, FrontArt.GOLD_BRIGHT)
-		t.custom_minimum_size.x = 160
-		v.add_child(t)
-		var l := UiTheme.label(e[2], 14, FrontArt.PAPER_WARM)
-		l.add_theme_font_override("font", FrontArt.body_font())
-		l.add_theme_constant_override("outline_size", 0)
-		l.add_theme_constant_override("line_spacing", -3)
-		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		v.add_child(l)
-		box.add_child(row)
+	box.add_child(FrontSaga.new())
+	var actions := HBoxContainer.new()
+	actions.add_theme_constant_override("separation", 12)
+	_war_go = _btn("", _play_war.bind(false), 300)
+	_burnish(_war_go)
+	actions.add_child(_war_go)
+	_war_steam = _btn("HOST ON STEAM", _play_war.bind(true), 178)
+	actions.add_child(_war_steam)
+	_war_drop = _btn("", _drop_war, 184)
+	actions.add_child(_war_drop)
+	box.add_child(actions)
 	_war_note = UiTheme.label("", 14, FrontArt.PAPER, 4)
 	_war_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(_war_note)
-	var actions := HBoxContainer.new()
-	actions.add_theme_constant_override("separation", 12)
-	_war_go = _btn("", _play_warband.bind(false), 300)
-	_burnish(_war_go)
-	actions.add_child(_war_go)
-	actions.add_child(_btn("HOST ON STEAM", _play_warband.bind(true), 190))
-	(actions.get_child(1) as Button).visible = not Party.active()
-	box.add_child(actions)
+	_sync_war()
 	return box
 
 func _sync_war() -> void:
-	var war := FrontConfig.war
-	var going := war != null and war.begun and not war.over
-	_war_go.text = "PLAY WITH THE PARTY" if Party.active() else ("CONTINUE THE WAR" if going else "GATHER A WARBAND")
-	_war_note.text = "Your war: battle %d of %d, %d %s left. " % [war.at + 1, FrontRun.RIVALS.size(), war.lives, "life" if war.lives == 1 else "lives"] if going else ""
+	var going := FrontConfig.war_going()
+	var party := Party.active()
+	_war_go.text = ("CONTINUE THE WAR" if going else "BEGIN THE WAR") + (" TOGETHER" if party else "")
+	_war_steam.visible = not party
+	_war_drop.visible = going
+	_ask_drop(_war_drop, false)
+	_campaign.note = "ACT %s" % FrontSaga.NUMERALS[FrontConfig.war.act] if going else "1-4 HEROES"
+	_campaign.queue_redraw()
+	var notes: Array[String] = []
 	if FrontConfig.wars_won > 0:
-		_war_note.text += "Wars won: %d%s. " % [FrontConfig.wars_won, "" if FrontConfig.war_best < 0 else ", hardest on %s" % FrontWar.GRADES[FrontConfig.war_best]]
-	if not Party.active():
-		_war_note.text += "Friends join from JOIN GAME, or start from a party."
+		notes.append("Wars won: %d%s." % [FrontConfig.wars_won, "" if FrontConfig.war_best < 0 else ", the hardest on %s" % FrontWar.GRADES[FrontConfig.war_best]])
+	elif FrontConfig.act_best > 0:
+		notes.append("Furthest so far: Act %s." % FrontSaga.NUMERALS[FrontConfig.act_best])
+	notes.append("The whole party marches with you." if party else "Friends can join your warcamp from JOIN GAME.")
+	_war_note.text = "  ".join(notes)
 
-func _play_warband(steam: bool) -> void:
+func _play_war(steam: bool) -> void:
 	if _busy:
 		return
 	if Party.active() and Party.get_party().roster.size() > FrontWar.MAX_HEROES:
@@ -670,6 +731,28 @@ func _play_warband(steam: bool) -> void:
 		_host_lan()
 	if not _busy:
 		FrontConfig.warband = false  # no port or no Steam: still here
+
+func _drop_war() -> void:
+	if not _sure(_war_drop):
+		return
+	FrontConfig.war = null
+	FrontConfig.save()
+	_sync_war()
+	_war_go.grab_focus()
+
+func _back_from_war() -> void:
+	var war := FrontConfig.war
+	if FrontConfig.war_going():
+		if _status.text == "":
+			_set_status("Your war is saved. Come back any time.", FrontArt.GOLD)
+	elif war != null and war.over:
+		if war.is_won():
+			_set_status("The Hollow King has fallen, and the crown is yours! Wars won: %d." % FrontConfig.wars_won, FrontArt.GOLD)
+		else:
+			_set_status("The war was lost in Act %s, after %d %s won. A new one can begin." % [FrontSaga.NUMERALS[war.act], war.at,
+				"battle" if war.at == 1 else "battles"], UiTheme.ACCENT)
+		FrontConfig.war = null
+		_sync_war()
 
 func _build_custom() -> Control:
 	var box := VBoxContainer.new()
@@ -753,10 +836,25 @@ func _build_join() -> Control:
 	return box
 
 func _build_howto() -> Control:
-	var c := HowToCanvas.new()
-	c.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	c.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	return c
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 10)
+	var tabs := HBoxContainer.new()
+	tabs.add_theme_constant_override("separation", 12)
+	box.add_child(tabs)
+	var sheets: Array[Control] = [HowToCanvas.new(), HowToCampaign.new()]
+	var show := func(i: int) -> void:
+		for k in range(sheets.size()):
+			sheets[k].visible = k == i
+			(tabs.get_child(k) as IconButton).light(k == i)
+	for i in range(sheets.size()):
+		var b := _btn(["THE DUEL", "THE CAMPAIGN"][i], show.bind(i), 0, ["blades", "map"][i])
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.custom_minimum_size.y = 40
+		tabs.add_child(b)
+		sheets[i].size_flags_vertical = Control.SIZE_EXPAND_FILL
+		box.add_child(sheets[i])
+	show.call(0)
+	return box
 
 func _heading(text: String, px := 23, col := FrontArt.GOLD) -> Heading:
 	var h := Heading.new()
@@ -792,13 +890,14 @@ func _burnish(b: Button) -> void:
 
 func _open_page(key: String) -> void:
 	_page = key
+	FrontConfig.page = key
 	for k: String in PAGES:
 		(_pages[k] as Control).visible = (k == key)
 		if _nav.has(k):
 			(_nav[k] as IconButton).light(k == key)
-	if key == "conquest":
+	if key == "duels":
 		_sync_run()
-	elif key == "warband":
+	elif key == "campaign":
 		_sync_war()
 	elif key == "custom":
 		_deck_step.set_index(FrontConfig.deck)
@@ -808,6 +907,7 @@ func _open_page(key: String) -> void:
 func _quick_game() -> void:
 	if _busy:
 		return
+	FrontConfig.page = "home"
 	FrontConfig.quick = not Party.active()
 	FrontConfig.quick_match = true
 	FrontConfig.save()
@@ -899,4 +999,5 @@ func _set_status(text: String, col: Color) -> void:
 		_status.add_theme_color_override("font_color", col)
 
 func _back_to_hub() -> void:
+	FrontConfig.page = "home"
 	get_tree().change_scene_to_file(Games.START)

@@ -61,9 +61,9 @@ func _duel(win: bool) -> void:
 func _run() -> void:
 	await _until(_in_menu)
 	var menu := get_tree().current_scene
-	menu._open_page("conquest")
+	menu._open_page("duels")
 	_check(not menu._run_drop.visible, "nothing to give up before the first run")
-	menu._play_conquest()
+	menu._play_duels()
 	await _until(_on_table)
 	var run := FrontConfig.run
 	var srv: FrontServer = get_tree().current_scene.server
@@ -75,9 +75,9 @@ func _run() -> void:
 	_check(get_tree().current_scene.seat_name(1) == "Tamsin", "the first rival should be Tamsin")
 
 	await _duel(true)
-	await _until(func() -> bool: return run.won.size() == 1)
+	await _until(func() -> bool: return run.at == 1 and run.reward.is_empty())  # taken, or left
 	_check(run.at == 1 and run.lives == 2, "a win moves on: at %d, %d lives" % [run.at, run.lives])
-	_check(run.deck.size() in [16, 17, 18] and (run.deck.size() > 16 or run.deck.any(func(id: int) -> bool: return id >= FrontCards.UP)), "the reward should be in the deck")
+	_check(run.won.is_empty() or run.deck.size() in [16, 17, 18] and (run.deck.size() > 16 or run.deck.any(func(id: int) -> bool: return id >= FrontCards.UP)), "the reward should be in the deck")
 
 	await _until(func() -> bool: return srv.phase == FrontServer.Phase.PLAY)
 	for _i in range(5):
@@ -100,10 +100,9 @@ func _run() -> void:
 	scene._leave()
 	await _until(_in_menu)
 	menu = get_tree().current_scene
-	_check(menu._page == "conquest" and menu._run_go.text == "CONTINUE: DUEL 3" and FrontConfig.run == run, "the menu should offer to continue")
-	var before := run.won.size()
-	menu._play_conquest()
-	await _until(func() -> bool: return _on_table() and run.won.size() > before)
+	_check(menu._page == "duels" and menu._run_go.text == "CONTINUE: DUEL 3" and FrontConfig.run == run, "the menu should offer to continue")
+	menu._play_duels()
+	await _until(func() -> bool: return _on_table() and run.reward.is_empty())  # taken, or left
 	srv = get_tree().current_scene.server
 	_check(srv.phase == FrontServer.Phase.WARMUP or srv.sim.round_no <= 1, "the reward comes before the duel")
 	await _until(func() -> bool: return srv.phase == FrontServer.Phase.PLAY)
@@ -122,7 +121,7 @@ func _run() -> void:
 	_check(FrontConfig.run == null and not FrontConfig.conquest, "a finished run is cleared")
 
 	# Two losses end a run.
-	get_tree().current_scene._play_conquest()
+	get_tree().current_scene._play_duels()
 	await _until(_on_table)
 	run = FrontConfig.run
 	await _duel(false)

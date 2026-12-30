@@ -1,9 +1,12 @@
 class_name FrontChoice
 extends Control
 ## Pick one of a few cards, large, by mouse, keys or pad: the draft between rounds, and
-## Conquest's rewards. Covers the table but leaves the hand below in sight.
+## the rewards of a campaign or duels. Covers the table but leaves the hand below in sight.
+## With `skip_text` the cards may be left: click it, or press down and then confirm.
 
 signal chosen(idx: int)
+signal skipped
+signal look(what: String)    # "deck" or "map": a look before choosing (FrontCamp shows it)
 
 const LEAVE := 176.0     # free at the bottom, for the hand
 
@@ -11,7 +14,12 @@ var cards: Array[int] = []
 var badges: Array[String] = []   # a word above each card, or empty
 var title := ""
 var sub := ""
+var skip_text := ""              # on the button that leaves the cards; empty: one must be taken
+var can_look := false            # FrontCamp has a deck and a map to show
+var aside := false               # out of sight while it does
 var idx := 0
+var _on_skip := false
+var _hot := ""                   # the look button under the pointer
 var _t := 0.0
 var _rise: Array[float] = []
 
@@ -20,21 +28,32 @@ func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 
 func open(p_cards: Array, p_title: String, p_sub: String, p_badges: Array = []) -> void:
+	if aside and Array(cards) == p_cards:
+		return
 	cards.assign(p_cards)
 	badges.assign(p_badges)
 	title = p_title
 	sub = p_sub
 	idx = 0
+	_on_skip = false
 	_t = 0.0
 	_rise.clear()
 	for _c in cards:
 		_rise.append(0.0)
-	visible = true
+	visible = not aside
 	FrontSound.play("shuffle")
 
 func close() -> void:
 	cards.clear()
+	skip_text = ""
 	visible = false
+
+## Steps out of the way for a look at the deck or the map, and back.
+func put_aside(on: bool) -> void:
+	if aside == on or on and not is_open():
+		return
+	aside = on
+	visible = not on and not cards.is_empty()
 
 ## The same screen without cards, while others still choose.
 func wait(text: String) -> void:
@@ -47,16 +66,53 @@ func is_open() -> bool:
 
 func step(dir: int) -> void:
 	if is_open():
-		idx = posmod(idx + dir, cards.size())
+		if not _on_skip:
+			idx = posmod(idx + dir, cards.size())
+		_on_skip = false
 		FrontSound.play("tick")
 
 func confirm(i := -1) -> void:
 	if not is_open() or i >= cards.size():
 		return
+	if i < 0 and _on_skip:
+		skip()
+		return
 	if i >= 0:
 		idx = i
 	FrontSound.play("confirm")
 	chosen.emit(idx)
+
+func skip() -> void:
+	if is_open() and skip_text != "":
+		FrontSound.play("coin" if "gold" in skip_text else "back")
+		skipped.emit()
+
+func skip_rect() -> Rect2:
+	var w := FrontArt.title_font().get_string_size(skip_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x + 60.0
+	return Rect2(size.x * 0.5 - w * 0.5, size.y - 72.0, w, 44)
+
+func look_rect(what: String) -> Rect2:
+	return Rect2(size.x - 20.0 - (96.0 if what == "deck" else 202.0), 17, 96, 34)
+
+## Keys the table does not know about: down to the button and up again, a look at the deck.
+func _unhandled_input(event: InputEvent) -> void:
+	if not is_open():
+		return
+	if skip_text != "" and not _on_skip and event.is_action_pressed("ui_down"):
+		_on_skip = true
+		FrontSound.play("tick")
+	elif _on_skip and event.is_action_pressed("ui_up"):
+		_on_skip = false
+		FrontSound.play("tick")
+	elif skip_text != "" and FrontScreen.is_key(event, KEY_BACKSPACE):
+		skip()
+	elif can_look and (FrontScreen.is_key(event, KEY_D) or FrontScreen.is_pad(event, JOY_BUTTON_Y)):
+		look.emit("deck")
+	elif can_look and (FrontScreen.is_key(event, KEY_TAB) or FrontScreen.is_pad(event, JOY_BUTTON_BACK)):
+		look.emit("map")
+	else:
+		return
+	get_viewport().set_input_as_handled()
 
 func card_rect(i: int) -> Rect2:
 	var h := minf(size.y - LEAVE - (276.0 if not badges.is_empty() else 246.0), 300.0)
@@ -69,10 +125,25 @@ func _gui_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseMotion:
 		for i in range(cards.size()):
-			if i != idx and card_rect(i).has_point(event.position):
+			if (i != idx or _on_skip) and card_rect(i).has_point(event.position):
 				idx = i
+				_on_skip = false
 				FrontSound.play("hover", 0.0, 0.06)
+		if skip_text != "" and not _on_skip and skip_rect().has_point(event.position):
+			_on_skip = true
+			FrontSound.play("hover", 0.0, 0.06)
+		_hot = ""
+		for what: String in ["deck", "map"]:
+			if can_look and look_rect(what).has_point(event.position):
+				_hot = what
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		if skip_text != "" and skip_rect().has_point(event.position):
+			skip()
+			return
+		for what: String in ["deck", "map"]:
+			if can_look and look_rect(what).has_point(event.position):
+				look.emit(what)
+				return
 		for i in range(cards.size()):
 			if card_rect(i).has_point(event.position):
 				confirm(i)
@@ -87,7 +158,7 @@ func _process(delta: float) -> void:
 	delta *= FrontConfig.speed
 	_t += delta
 	for i in range(_rise.size()):
-		_rise[i] = lerpf(_rise[i], 1.0 if i == idx else 0.0, 1.0 - exp(-delta * 14.0))
+		_rise[i] = lerpf(_rise[i], 1.0 if i == idx and not _on_skip else 0.0, 1.0 - exp(-delta * 14.0))
 	queue_redraw()
 
 func _draw() -> void:
@@ -111,10 +182,24 @@ func _draw() -> void:
 			draw_circle(Vector2(c + (i - 1) * 20.0, 188), 4.0, Color(FrontArt.GOLD_BRIGHT, lit * u), true, -1.0, true)
 	for i in range(cards.size()):
 		_draw_choice(i)
+	if is_open():
+		if skip_text != "":
+			_draw_button(skip_rect(), skip_text, _on_skip, 17, u)
+		if can_look:
+			_draw_button(look_rect("deck"), "Deck", _hot == "deck", 15, u, "D")
+			_draw_button(look_rect("map"), "Map", _hot == "map", 15, u, "Tab")
+
+func _draw_button(r: Rect2, label: String, on: bool, px: int, u: float, k := "") -> void:
+	if on:
+		FrontPlate.glow(self, r, Color(1.0, 0.82, 0.42, 0.85 * u))
+	FrontPlate.plate(self, r, Color(Color("#6b4022") if on else Color("#33221b"), u), FrontPlate.Rim.GOLD if on else FrontPlate.Rim.IRON, Color(FrontPlate.BRONZE.darkened(0.15), u))
+	FrontArt.text(self, FrontArt.title_font(), r.position + Vector2(0, r.size.y * 0.5 + px * 0.35), label, HORIZONTAL_ALIGNMENT_CENTER, r.size.x - k.length() * 9.0, px, Color(FrontArt.GOLD_BRIGHT if on else FrontArt.PAPER, u), 3)
+	if k != "":
+		FrontArt.text(self, FrontArt.title_font(), r.position + Vector2(0, r.size.y * 0.5 + 5), k, HORIZONTAL_ALIGNMENT_RIGHT, r.size.x - 10, 11, Color(FrontScreen.DIM, u), 2)
 
 func _draw_choice(i: int) -> void:
 	var d := FrontCards.get_card(cards[i])
-	var on := i == idx
+	var on := i == idx and not _on_skip
 	var enter := 1.0 - pow(1.0 - clampf((_t - 0.07 * i) / 0.35, 0.0, 1.0), 3.0)
 	var base := card_rect(i)
 	var r := base.grow(6.0 * _rise[i])
@@ -141,6 +226,15 @@ func _draw_choice(i: int) -> void:
 	var x := base.get_center().x - w * 0.5
 	var y := base.end.y + 20.0
 	var notes: Array = []
+	if i < badges.size() and badges[i].begins_with("Upgrade"):
+		var old := FrontCards.get_card(FrontCards.base(cards[i]))
+		var gain: Array[String] = []
+		if int(old.get("power", 0)) != int(d.get("power", 0)):
+			gain.append("Power %d, was %d." % [int(d.power), int(old.power)])
+		if str(old.desc) != str(d.desc):
+			gain.append("Before: %s" % str(old.desc) if str(old.desc) != "" else "It can do this now.")
+		if not gain.is_empty():
+			notes.append(["What improves", " ".join(gain), Color("#8dffa8"), "RALLY"])
 	for kw: String in d.keywords:
 		notes.append([kw.capitalize(), str(FrontCards.KEYWORD_HELP.get(kw, "")), FrontArt.keyword_color(kw).lightened(0.45), kw])
 	for n: Array in notes:

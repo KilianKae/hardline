@@ -43,7 +43,8 @@ const ICONS: Array[String] = [
 	"heart", "sword", "blades", "bow", "any", "shield", "up", "eye", "lock", "weather", "spell", "paw",
 	"flame", "ankh", "moon", "hand", "bomb", "target", "skull", "cards", "drum", "bird", "wave", "mirror",
 	"hook", "seed", "echo", "merge", "bell", "tower", "scales", "crown", "sun", "snow", "bloom", "temple",
-	"hourglass", "leaf", "drop", "star", "arrow", "flag"]
+	"hourglass", "leaf", "drop", "star", "arrow", "flag",
+	"coin", "map", "anvil", "campfire", "tent", "unknown", "boot", "key", "cup", "lantern", "book", "horn", "helm", "potion", "feather"]
 ## The faction crests in the order of the factions, then the layers of a badge.
 const PARTS: Array[String] = ["emblem_suns", "emblem_tides", "emblem_leaves", "emblem_stars", "disc", "disc_rim", "disc_light"]
 const ROW_ICONS: Array[String] = ["blades", "bow", "any"]
@@ -75,10 +76,25 @@ static func tex_parchment() -> Texture2D:
 		_tex_parchment = load("res://assets/frontline/card_parchment.png") as Texture2D
 	return _tex_parchment
 
+## A hero's colour in a warband: their faction's, never the enemy's red. `nth`: how many
+## heroes before them serve the same faction.
+static func hero_color(faction: int, nth := 0) -> Color:
+	var c := [Color("#f5a63c"), Color("#4f9dff"), Color("#5cc56a"), Color("#c9b6ff")][clampi(faction, 0, 3)] as Color
+	return c if nth == 0 else Color.from_hsv(fposmod(c.h + 0.09 * nth, 1.0), minf(1.0, c.s + 0.12 * nth), c.v * (1.0 - 0.12 * nth))
+
+## Pictures of the campaign's people and places. Where a card's id picks a picture, FACE + an
+## index into this list shows one of these instead.
+const FACE := 1000
+const FACES: Array[String] = ["people/king", "people/hero_suns", "people/hero_tides", "people/hero_leaves", "people/hero_stars",
+	"people/corvane", "people/weaver", "people/crane", "people/finch", "people/rook", "people/hob", "people/wick", "people/brannoc",
+	"people/toll", "people/orrin", "people/vane", "scenes/forge", "scenes/village", "scenes/yard", "scenes/auction", "scenes/letter",
+	"scenes/inn", "scenes/ditch", "scenes/bridge"]
+
 static func tex_card(card_id: int) -> Texture2D:
 	if _tex_cards.has(card_id):
 		return _tex_cards[card_id] as Texture2D
-	var path := "res://assets/frontline/cards/card_%d.png" % FrontCards.base(card_id)
+	var path := "res://assets/frontline/%s.webp" % FACES[card_id - FACE] if card_id >= FACE and card_id < FACE + FACES.size() \
+		else "res://assets/frontline/cards/card_%d.png" % FrontCards.base(card_id)
 	var t: Texture2D = load(path) as Texture2D if ResourceLoader.exists(path) else null
 	_tex_cards[card_id] = t
 	return t

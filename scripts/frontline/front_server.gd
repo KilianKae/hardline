@@ -5,7 +5,7 @@ extends RefCounted
 ## Phases: WARMUP -> MULLIGAN -> PLAY -> ROUND_END -> DRAFT -> PLAY ... -> RESULTS -> next match.
 
 enum Phase { WARMUP, MULLIGAN, PLAY, ROUND_END, RESULTS, DRAFT,
-	CAMP, SPOILS, ROAD, SHRINE }  # these four: co-op Conquest only (FrontWarServer)
+	CAMP, SPOILS, ROAD, SHRINE, REST, MARKET, EVENT }  # from CAMP on: between a campaign's battles (FrontWarServer)
 
 const WARMUP_TIME := 7.0
 const WARMUP_SOLO := 0.5
@@ -15,7 +15,7 @@ const ROUND_END_TIME := 5.5
 const RESULTS_TIME := 14.0
 const DRAFT_TIME := 18.0
 const INTRO := 1.4      # the round's title is read before the first turn's clock runs
-const INTRO_RUN := 2.8  # with a Conquest rival's line under it
+const INTRO_RUN := 2.8  # with a rival's line under it
 const FLOW_INTERVAL := 0.8
 
 const HAND_DEAL := 0
@@ -50,7 +50,7 @@ var match_no := 1
 var seats := 4
 var turn_total := 14.0
 var clocks: Array[float] = []  # seat -> seconds left for the turn in its duel
-var run: FrontRun       # set when this table plays a Conquest
+var run: FrontRun       # set when this table plays Classic Duels
 var _bot_timers := {}   # seat -> float seconds until bot acts
 var _flow_acc := 0.0
 var _rng := RandomNumberGenerator.new()
@@ -156,7 +156,7 @@ func _on_hello(from: int, proto_ver: int, pname: String) -> void:
 		_send_welcome(from)
 		return
 	if run != null:
-		Net.refuse(from, "This table is on a Conquest")
+		Net.refuse(from, "This table plays Classic Duels, alone")
 		return
 	if phase == Phase.WARMUP:
 		if players.size() >= 8:

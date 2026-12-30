@@ -107,7 +107,7 @@ static func heart(on: CanvasItem, c: Vector2, r: float, full: bool) -> void:
 ## A gold rule that fades out, with a lozenge at its strong end.
 static func rule(on: CanvasItem, from: Vector2, to: Vector2, a := 1.0) -> void:
 	var g := FrontArt.GOLD
-	on.draw_polygon(PackedVector2Array([from + Vector2(0, -1), to + Vector2(0, -0.3), to + Vector2(0, 0.3), from + Vector2(0, 1)]),
+	on.draw_polygon(PackedVector2Array([from + Vector2(0, -0.8), to + Vector2(0, -0.8), to + Vector2(0, 0.8), from + Vector2(0, 0.8)]),
 		PackedColorArray([Color(g, 0.8 * a), Color(g, 0.0), Color(g, 0.0), Color(g, 0.8 * a)]))
 	on.draw_colored_polygon(PackedVector2Array([from + Vector2(-4, 0), from + Vector2(0, -4), from + Vector2(4, 0), from + Vector2(0, 4)]), Color(FrontArt.GOLD_BRIGHT, a))
 

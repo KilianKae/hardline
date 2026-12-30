@@ -45,6 +45,8 @@ so it plays solo too. Press PLAY and you are in a match within seconds.
     [Arcline](#arcline-artillery-duel)).
   - **Swerveline:** 2-8 glowing lines that never stop; dodge every trail, slip through the gaps
     (see [Swerveline](#swerveline-trail-steering)).
+  - **Frontline:** a fantasy card game of nerve: three rounds with one hand, as a duel or as a
+    campaign for one to four heroes on one side (see [Frontline](#frontline-fantasy-card-battles)).
 - **One war game for one player:** **Feudline**, a medieval real-time strategy game against a bot:
   farms that grow, armies that eat, and spoils to push back with (see
   [Feudline](#feudline-medieval-real-time-war)).
@@ -61,7 +63,9 @@ python3 tools/gen_sprites.py   # assets/sprites/*.svg (clean vector, Godot impor
 python3 tools/gen_audio.py     # assets/sfx/*.wav + assets/music/arena_loop.wav (pure-stdlib synth)
 python3 tools/gen_map.py       # maps/*.txt (the five maps) + validator report; fails loudly
 $GODOT --headless --path . -s res://tools/make_splash.gd   # assets/splash.png (boot splash) from logo.svg
+python3 tools/gen_frontline_sfx.py [name ...]   # assets/sfx/front_*.wav (Frontline's effects, mixed against its music)
 python3 tools/gen_frontline_icons.py   # assets/frontline/icons/*.png (Frontline's icons, crests and badges; needs rsvg-convert)
+/Applications/Blender.app/Contents/MacOS/Blender -b --python tools/gen_frontline_map.py   # assets/frontline/map (the campaign's maps and scenes, about ten minutes; needs Blender)
 tools/godot_quiet.sh --path . --resolution 320x180 -s res://tools/gen_frontline_hud.gd      # assets/frontline/hud (medals, plaques, buttons)
 tools/godot_quiet.sh --path . --resolution 320x180 -s res://tools/gen_frontline_plates.gd   # assets/frontline/ui (menu plates, rims, medals)
 tools/godot_quiet.sh --path . --resolution 1600x900 -s res://tests/frontline_sheet.gd -- --out=/abs/dir   # all Frontline icons, badges and cards on pages to judge
@@ -715,6 +719,7 @@ everyone's Quick Play, and finds theirs.
 | 24960-24979 | Teeterline |
 | 24980-24999 | Swerveline |
 | 25130-25139 | Puttline |
+| 25300-25399 | Frontline |
 | 25410-25459 | the party and the start screen (`party_test` 25410-25419, its demo 25430-25439, `start_screen_test` 25450-25459) |
 
 Running `qa_run.py` beside another session: pass `--ports=` from your own block.
@@ -2579,6 +2584,101 @@ replays, prediction corrections and error, arena hash checks, first crash, dropp
 host, `[swerve-host-summary]` (rounds, matches, average round, first crash, orbs, wipes, duels,
 squeezes, near misses, inputs, starved and rejected inputs, arena generation time) and
 `[swerve-standings]`.
+
+## Frontline (fantasy card battles)
+
+Two rows, four factions, and one hand of cards for three rounds. Every card adds Power, the side
+with more of it when both have passed takes the round, and two rounds win. The skill is in knowing
+when to stop. The menu has one big entry, the campaign, and four smaller ways to play:
+
+- **CAMPAIGN**: a war in three acts for one to four heroes on one side of the table (below).
+- **QUICK GAME**: one duel at once, against bots of your level (`SkillLadder`), or with the party.
+- **CLASSIC DUELS** (`FrontRun`): six named rivals in a row, alone, with two lives and a deck that
+  grows after each win.
+- **CUSTOM GAME**: 2, 4, 6 or 8 seats in duels, a new rival each round. **JOIN GAME** finds tables
+  and warcamps on the LAN.
+
+### The campaign
+
+The Hollow King wears the crown of four banners. Three acts lead to him: the Border Marches, the
+Broken Crownlands and the Hollow Throne.
+
+- **The map.** Each act is a map of seven layers whose roads part and meet again, drawn from a seed,
+  so no two wars look alike (`FrontCampaign.act_map`). All of it is in view from the start, so you
+  can plan; only the events keep their secret. The warband votes on every step.
+- **Stops**: a **skirmish** against a captain, a **lieutenant** (harder, with a power, and worth a relic),
+  a **campfire** (rest, train, or send a card home), a **forge** (upgrade a card), a **shrine** (choose a
+  relic), a **merchant** (cards, removals, a relic, a life, for gold) and the **unknown** (a small
+  story with a choice). A **Warlord** ends each act. The Hollow King always ends the last.
+- **One side, one board.** Every hero has a deck and a hand of their own, but their units stand and
+  count together. All play in the same turn, in any order, then the foe answers. It grows with the
+  number of heroes. Bots can fill the warband.
+- **Powers.** Lieutenants and Warlords gather a power and let it loose after three turns, unless the
+  heroes deal enough damage first. One that has lost a round makes its last stand with another power.
+- **The Warcry** fills when heroes help each other (alone: when you fell a unit) and when a power
+  breaks. Each faction has its own. **Oaths** are a goal for one battle; keep it for some
+  gold, and the next battle starts with the Warcry ready.
+- **What you win**: gold for every hero, and a new card or an upgrade, or neither for some more gold (a
+  small deck draws its best cards more often). From the second act on, cards new to a deck come upgraded. Relics serve the whole warband until the war ends.
+- **Lives** are shared: three on Story, two on Normal and Heroic. A lost battle costs one, every hero
+  learns an upgrade from it, and the same foe waits again; every new act gives one back.
+- **Three or four heroes** each play at most six or five cards a round (`FrontWarband.ROUND_CARDS`).
+- **Saving.** The war is saved on the host between battles (`FrontConfig.war`, validated by
+  `FrontWar.from_dict`). A battle left half-way is dealt the same cards again. The war goes on with more or fewer friends; a bot looks after the hero of
+  whoever is missing. The menu shows it at a glance: the act, the way taken, the Warlords beaten,
+  lives, relics, heroes and their gold.
+
+| Control | Does |
+| --- | --- |
+| Click a card, then its target; or drag it there | play it (left/right and Enter or Space; pad: D-pad and A) |
+| P or X, pad X | pass |
+| R, pad Y | swap a card in round 1 (two in all) |
+| C, pad RB | campaign: call the Warcry |
+| 1-4, or drag onto a hero; pad LB | campaign: hand a card to a friend, once a round |
+| Tab, left stick click | campaign, in battle: look at a friend's hand |
+| Arrows or D-pad, Enter or Space or A, 1-9 | campaign, between battles: point at a road or a choice, take it |
+| D, pad Y; Tab, pad Back | campaign, between battles: my deck; the map |
+| Esc, B | take back an aim, pause |
+
+### Code, tests and switches
+
+`scripts/frontline/`: `front_cards.gd` (all cards), `front_sim.gd` and `front_spells.gd` (rules, no
+nodes), `front_bot.gd`, `front_server.gd` (host), `frontline.gd` (the table), `front_view.gd`,
+`front_hud.gd`, `front_choice.gd`. The campaign adds `front_campaign.gd` (acts, maps, foes, events),
+`front_war.gd` (the war, pure state), `front_warband.gd` (rules of its battles), `front_war_bot.gd`,
+`front_war_server.gd` (host), `front_war_hud.gd`, `front_camp.gd`
+(what is shown between battles) with its screens `front_map.gd`, `front_stops.gd` and
+`front_deck.gd` on `front_screen.gd`. The menu is
+`front_menu.gd` with `front_saga.gd` (the campaign's page) and `front_ladder.gd` (Classic Duels);
+settings, records and saves are in `front_config.gd` (`user://frontline.cfg`).
+
+```sh
+$GODOT --headless --path . -s res://tests/frontline_sim_test.gd       # the rules, with bots and balance
+$GODOT --headless --path . -s res://tests/frontline_warband.gd        # the rules of a warband's battles
+$GODOT --headless --path . -s res://tests/frontline_campaign.gd       # maps, stops, gold, events and saves of the war
+$GODOT --headless --path . -s res://tests/frontline_coop_phases.gd -- --front-war --front-speed=1 --port=25320   # the campaign's host in every phase: votes, time-outs, forged numbers, saves
+$GODOT --headless --path . -s res://tests/frontline_coop.gd -- --bot --front-war --front-allies=1 --front-speed=30 --port=25321   # the campaign over the network, with people who leave and come back
+$GODOT --headless --path . -s res://tests/frontline_coop_mouse.gd -- --front-war --front-allies=1 --front-speed=6 --port=25322    # the campaign by hand
+$GODOT --headless --path . -s res://tests/frontline_menu.gd -- --bot --front-speed=12 --port=25310    # the campaign's page: new, saved, given up, damaged saves, the way back
+$GODOT --headless --path . -s res://tests/frontline_run.gd -- --bot --front-speed=12 --port=25311     # Classic Duels through the real scenes
+$GODOT --headless --path . -s res://tests/frontline_net.gd -- --bot --front-seats=4 --front-speed=10 --front-warmup=8 --port=25312   # a table for four over the network
+tools/frontline_balance.py               # faction against faction; --conquest: Classic Duels
+tools/frontline_balance.py --war --grade 1 --heroes 1,4   # Hard bots play whole campaigns: how many they win
+# Pictures of the menu; --war=<act>,<stops>,<heroes>[,<grade>[,<wars won>]] shows one under way, --press=<text> clicks
+tools/godot_quiet.sh --path . --resolution 1280x720 -s res://tests/frontline_look.gd -- --bot --look=frontline_menu --page=campaign --war=1,4,3 --at=2.5 --out=/abs/dir/menu
+# The campaign's screens between battles without a server; --headless without --out only checks them
+tools/godot_quiet.sh --path . --resolution 1600x900 -s res://tests/frontline_screens.gd -- --bot --shots=map,market --heroes=1,4 --act=0 --out=/abs/dir/name
+# Pictures of the campaign itself: it marches on to the next road|spoils|shrine|rest|market|event|battle
+tools/godot_quiet.sh --path . --resolution 1280x720 -s res://tests/frontline_look.gd -- --look=frontline --front-war --war=0,1,2 --step=market --at=5 --out=/abs/dir/market
+```
+
+Frontline switches: `--frontline` (open Frontline), `--front-seats=2|4|6|8`, `--front-skill=0..2`,
+`--front-deck=0..3` (Suns, Tides, Leaves, Stars), `--front-pace=0..2`, `--front-warmup=<s>`,
+`--front-speed=<x>` (every timer), `--front-seed=<n>` (also a new campaign's map), `--front-quick`.
+For the campaign: `--front-war` (the hosted table is a campaign, so `--frontline --host --front-war`
+goes straight to the warcamp), `--front-allies=0..3` (bot heroes), `--front-grade=0..2` (Story,
+Normal, Heroic), `--front-act=0..2` (a new campaign starts in this act). Pages of the menu:
+`--menu-page=home|campaign|duels|custom|join|howto`.
 
 ## Feudline (medieval real-time war)
 
