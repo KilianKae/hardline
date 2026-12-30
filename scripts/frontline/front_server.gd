@@ -51,6 +51,7 @@ var seats := 4
 var turn_total := 14.0
 var clocks: Array[float] = []  # seat -> seconds left for the turn in its duel
 var run: FrontRun       # set when this table plays Classic Duels
+var lesson: FrontLesson # set when this table is the tutorial
 var _bot_timers := {}   # seat -> float seconds until bot acts
 var _flow_acc := 0.0
 var _rng := RandomNumberGenerator.new()
@@ -61,13 +62,14 @@ func _init(p_table: Node = null) -> void:
 	table = p_table
 	FrontConfig.ensure()
 	run = FrontConfig.run if FrontConfig.conquest else null
+	lesson = FrontLesson.new() if FrontConfig.lesson else null
 	seats = FrontConfig.table_seats()
 	turn_total = FrontConfig.turn_seconds()
 	_rng.seed = FrontConfig.seed if FrontConfig.seed != 0 else randi()
 	left = FrontConfig.warmup if FrontConfig.warmup >= 0.0 else (WARMUP_SOLO if _is_solo_quick() else WARMUP_TIME)
 
 func _is_solo_quick() -> bool:
-	return run != null or not Party.active() and (FrontConfig.quick or Settings.quick_play)
+	return run != null or lesson != null or not Party.active() and (FrontConfig.quick or Settings.quick_play)
 
 func add_local(id: int, player_name: String) -> void:
 	var rec := _make_rec(id, player_name, false, true)
@@ -170,6 +172,9 @@ func _on_hello(from: int, proto_ver: int, pname: String) -> void:
 		return
 	if run != null:
 		Net.refuse(from, "This table plays Classic Duels, alone")
+		return
+	if lesson != null:
+		Net.refuse(from, "This table is a tutorial, for one player")
 		return
 	if phase == Phase.WARMUP:
 		if players.size() >= 8:
@@ -366,7 +371,7 @@ func _start_match() -> void:
 	while seat_ids.size() < seats:
 		var bid := _next_bot_id
 		_next_bot_id -= 1
-		var bname: String = bot_names[ni % bot_names.size()] if run == null else str(run.rival().name)
+		var bname: String = str(run.rival().name) if run != null else FrontLesson.RIVAL if lesson != null else bot_names[ni % bot_names.size()]
 		ni += 1
 		if used_names.has(bname):
 			bname += " %d" % ni
@@ -376,7 +381,7 @@ func _start_match() -> void:
 		b.seat = seat_ids.size()
 		players[bid] = b
 		seat_ids.append(bid)
-		brains[b.seat] = FrontBot.new(bot_skill, _rng.randi()) if run == null else run.make_bot(_rng.randi())
+		brains[b.seat] = run.make_bot(_rng.randi()) if run != null else lesson.make_bot(_rng.randi()) if lesson != null else FrontBot.new(bot_skill, _rng.randi())
 
 	# Assign factions (humans get their choice; bots spread across all 4 factions).
 	var factions: Array = []
@@ -400,6 +405,8 @@ func _start_match() -> void:
 	sim = FrontSim.new()
 	if run != null:
 		run.deal(sim, _rng.randi())
+	elif lesson != null:
+		lesson.deal(sim, _rng.randi())
 	else:
 		sim.setup(seats, factions, _rng.randi())
 	# Bots do their smart mulligan immediately; humans get 2 instant Turn-1 rerolls inline!
@@ -418,6 +425,8 @@ func _begin_draft() -> void:
 	phase = Phase.DRAFT
 	left = DRAFT_TIME
 	sim.make_offers()
+	if lesson != null:
+		lesson.offer(sim)
 	for i: int in brains:
 		sim.pick_draft(i, (brains[i] as FrontBot).pick_draft(sim, i))
 	_send_state()
@@ -441,6 +450,8 @@ func _draft(seat_idx: int, idx: int) -> void:
 func _begin_round() -> void:
 	_clear_ready()
 	var evs := sim.start_round()
+	if lesson != null:
+		lesson.open_round(sim)
 	phase = Phase.PLAY
 	clocks.clear()
 	for i in range(sim.seat_count):
@@ -557,9 +568,11 @@ func _enter_results() -> void:
 	var local_rec: Rec = players.get(Net.local_id)
 	if local_rec != null and local_rec.seat >= 0:
 		var won := not order.is_empty() and order[0] == local_rec.seat
-		FrontConfig.rounds_won += sim.seats[local_rec.seat].crowns
-		if won:
-			FrontConfig.matches_won += 1
+		if lesson != null:
+			FrontConfig.lesson_done = FrontConfig.lesson_done or won  # no match for the records
+		else:
+			FrontConfig.rounds_won += sim.seats[local_rec.seat].crowns
+			FrontConfig.matches_won += int(won)
 		if run != null:
 			run.report(won, _rng)
 			FrontConfig.conquests_won += int(run.is_won())

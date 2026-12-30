@@ -14,6 +14,7 @@ extends RefCounted
 ##   --front-speed=<x>       every timer runs this many times faster (tests)
 ##   --front-seed=<n>        deterministic RNG seed (tests)
 ##   --front-quick           play as QUICK GAME (bots from SkillLadder)
+##   --front-lesson          the hosted table is the tutorial (with --host: straight into it)
 ##   --front-war             the hosted table is a campaign (with --host: straight into its warcamp)
 ##   --front-allies=<0..3>   its bot heroes at the start
 ##   --front-grade=<0..2>    its difficulty: story, normal, heroic
@@ -38,6 +39,8 @@ static var rounds_won := 0
 static var conquests_won := 0
 static var run: FrontRun          # the Classic Duels in progress, or null
 static var conquest := false      # the next table plays `run`
+static var lesson := false        # the next table is the tutorial (FrontLesson)
+static var lesson_done := false   # it was won once: the menu no longer points at it
 static var war: FrontWar          # the campaign in progress, or null
 static var war_lost := false      # a campaign was saved, but could not be read
 static var warband := false       # the next hosted table plays `war`
@@ -56,7 +59,7 @@ static func bot_skill() -> int:
 
 ## Seats of the next table: a quick game is one duel, and grows with the players who join.
 static func table_seats() -> int:
-	return 2 if quick_match or conquest else FrontSim.even_seats(seats)
+	return 2 if quick_match or conquest or lesson else FrontSim.even_seats(seats)
 
 static func ensure() -> void:
 	if _loaded:
@@ -78,6 +81,7 @@ static func ensure() -> void:
 			"--front-warmup": warmup = value.to_float()
 			"--front-speed": speed = clampf(value.to_float(), 0.1, 50.0)
 			"--front-seed": seed = value.to_int()
+			"--front-lesson": lesson = true
 			"--front-war": warband = true
 			"--front-allies": allies = clampi(value.to_int(), 0, FrontWar.MAX_HEROES - 1)
 			"--front-grade": grade = clampi(value.to_int(), 0, 2)
@@ -95,6 +99,7 @@ static func read(cfg: ConfigFile) -> void:
 	matches_won = int(cfg.get_value("records", "matches_won", 0))
 	rounds_won = int(cfg.get_value("records", "rounds_won", 0))
 	conquests_won = int(cfg.get_value("records", "conquests_won", 0))
+	lesson_done = bool(cfg.get_value("records", "lesson_done", false))
 	wars_won = int(cfg.get_value("records", "wars_won", 0))
 	war_best = clampi(int(cfg.get_value("records", "war_best", -1)), -1, FrontWar.GRADES.size() - 1)
 	act_best = clampi(int(cfg.get_value("records", "act_best", -1)), -1, FrontCampaign.ACTS.size() - 1)
@@ -114,6 +119,7 @@ static func write(cfg: ConfigFile) -> void:
 	cfg.set_value("records", "matches_won", matches_won)
 	cfg.set_value("records", "rounds_won", rounds_won)
 	cfg.set_value("records", "conquests_won", conquests_won)
+	cfg.set_value("records", "lesson_done", lesson_done)
 	cfg.set_value("records", "wars_won", wars_won)
 	cfg.set_value("records", "war_best", war_best)
 	cfg.set_value("records", "act_best", act_best)
