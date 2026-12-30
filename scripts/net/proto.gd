@@ -6,7 +6,7 @@ extends RefCounted
 ## before the game sees it, and only accepts each kind from the side that
 ## may send it. Raise PROTOCOL for any layout or meaning change.
 
-const PROTOCOL := 24
+const PROTOCOL := 25
 
 # Client -> host
 const HELLO := 1     # [protocol:int, name:String]
@@ -361,6 +361,18 @@ const FR_PING := 398     # [by_seat:int, seat:int, uid:int, row:int]  campaign: 
 const FR_BAND := 399     # [hands:Array]  campaign: the cards every hero holds, by seat
 const FR_PLAN := 400     # [by_seat:int, card:int, seat:int, uid:int, row:int]  campaign: the card a hero is about to play (-1 none) and where (row -1: open)
 
+# Feudline (401-419; 400 is Frontline's). The host runs the war (scripts/feud/feud_host.gd); the others get what their team sees.
+# Client -> host
+const F_ORDER := 401     # [op:int, ids:PackedFloat32Array, at:Vector2, n:int, flags:int, line:PackedFloat32Array]  FeudOrders.message
+const F_SEAT := 402      # [seat:int]  lobby: sit here
+const F_MARK := 403      # [at:Vector2]  shows a place to the allies
+# Host -> client
+const F_LOBBY := 410     # [lobby:Dictionary]  FeudHost.lobby(): on every change; live false while a war is on: back to the lobby
+const F_START := 411     # [setup:Dictionary]  valley, lands, fog and who sits where; the war begins
+const F_STEP := 412      # [tick:int, men:PackedByteArray, rest:Array]  10 Hz, reliable; FeudWire.Sender
+const F_OVER := 413      # [winner:int, report:Dictionary]  the winning team, both teams' history and every realm's sums
+const F_MARKED := 414    # [at:Vector2, seat:int]
+
 const FROM_CLIENT := [HELLO, STATE, SHOT, THROW, BYE, PING, RELOAD, HIT,
 	VOTE, LOOK, EMOTE, R_STATE, R_GRAB, R_USE, R_HIT, R_VOTE, R_LOOK, R_HORN,
 	T_STATE, T_EVENT,
@@ -377,7 +389,8 @@ const FROM_CLIENT := [HELLO, STATE, SHOT, THROW, BYE, PING, RELOAD, HIT,
 	G_SHOT, G_AIM, G_LOOK,
 	A_AIM, A_FIRE, A_LOOK,
 	SW_INPUT, SW_LOOK,
-	FR_PLAY, FR_MULLIGAN, FR_DECK, FR_LOOK, FR_READY, FR_DRAFT, FR_ASK]
+	FR_PLAY, FR_MULLIGAN, FR_DECK, FR_LOOK, FR_READY, FR_DRAFT, FR_ASK,
+	F_ORDER, F_SEAT, F_MARK]
 
 const SCHEMA := {
 	HELLO: [TYPE_INT, TYPE_STRING],
@@ -599,6 +612,14 @@ const SCHEMA := {
 	FR_PING: [TYPE_INT, TYPE_INT, TYPE_INT, TYPE_INT],
 	FR_BAND: [TYPE_ARRAY],
 	FR_PLAN: [TYPE_INT, TYPE_INT, TYPE_INT, TYPE_INT, TYPE_INT],
+	F_ORDER: [TYPE_INT, TYPE_PACKED_FLOAT32_ARRAY, TYPE_VECTOR2, TYPE_INT, TYPE_INT, TYPE_PACKED_FLOAT32_ARRAY],
+	F_SEAT: [TYPE_INT],
+	F_MARK: [TYPE_VECTOR2],
+	F_LOBBY: [TYPE_DICTIONARY],
+	F_START: [TYPE_DICTIONARY],
+	F_STEP: [TYPE_INT, TYPE_PACKED_BYTE_ARRAY, TYPE_ARRAY],
+	F_OVER: [TYPE_INT, TYPE_DICTIONARY],
+	F_MARKED: [TYPE_VECTOR2, TYPE_INT],
 }
 
 ## Snapshot player row: [id, pos, aim, weapon, flags, hp, armor]

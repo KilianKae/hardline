@@ -2,13 +2,13 @@ extends SceneTree
 ## Bot against bot, headless: how Feudline's matches run. For tuning, and the balance checks of
 ## tests/feud_sim_test.gd run on the same pieces.
 ##
-##   $GODOT --headless --path . -s res://tests/feud_match_test.gd -- --games=4 --skills=1,1 --seed=1 [--log] [--duel] [--duel2] [--dull=0] [--tune=0.6,6,7,1.4,1]
+##   $GODOT --headless --path . -s res://tests/feud_match_test.gd -- --games=4 --skills=1,1 --seed=1 [--log] [--duel] [--duel2] [--dull=0] [--tune=0.6,6,7,1.4,1] [--lands=2]
 ##
 ## --log prints both sides every minute; --duel only fights equal-cost groups of each kind. --dull: that side never
 ## uses a skill.
 
 const D = preload("res://scripts/feud/feud_data.gd")
-const LIMIT := 25.0   # minutes
+static var LIMIT := 25.0   # minutes (--limit=)
 
 func _initialize() -> void:
 	var games := 4
@@ -22,6 +22,7 @@ func _initialize() -> void:
 			var p := a.get_slice("=", 1).split(",")
 			skills = [p[0].to_int(), p[1].to_int()]
 		if a == "--log": log_on = true
+		if a.begins_with("--limit="): LIMIT = a.get_slice("=", 1).to_float()
 		if a.begins_with("--tune="):   # other numbers for the hard bot (FeudBot.SKILLS)
 			var row := a.get_slice("=", 1).split_floats(",")
 			FeudBot.SKILLS[2] = [row[0], int(row[1]), int(row[2]), row[3], row[4] > 0.0]
@@ -56,17 +57,25 @@ static func play(seed_value: int, skills: Array, log_on := false, brief := false
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--valley="):
 			valley = a.get_slice("=", 1).to_int()
-	sim.start(seed_value, valley)
+	var lands := 1   # realms on each side: 2 is 2 v 2, the skills then go to west and east
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--lands="):
+			lands = a.get_slice("=", 1).to_int()
+	sim.start(seed_value, valley, lands)
 	if not "--nofog" in OS.get_cmdline_user_args():
 		sim.hide()
-	var bots := [FeudBot.new(0, skills[0], seed_value), FeudBot.new(1, skills[1], seed_value + 77)]
+	var bots := []
+	for i in lands * 2:
+		bots.append(FeudBot.new(i, skills[i % 2], seed_value + i * 77))
 	var t0 := Time.get_ticks_msec()
 	var firsts := {}
 	var dull := -1
-	var host := [0, 0]   # the largest army each had
+	var host := []   # the largest army each had
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--dull="):
 			dull = a.get_slice("=", 1).to_int()
+	host.resize(lands * 2)
+	host.fill(0)
 	var slowest := 0
 	while sim.winner < 0 and sim.time < LIMIT * 60.0:
 		var u := Time.get_ticks_usec()
@@ -77,12 +86,13 @@ static func play(seed_value: int, skills: Array, log_on := false, brief := false
 		sim.step()
 		slowest = maxi(slowest, Time.get_ticks_usec() - u)
 		if sim.ticks % 50 == 0:
-			for s in 2:
+			for s in lands * 2:
 				host[s] = maxi(host[s], sim.side_units(s).filter(func(c: FeudSim.Unit) -> bool: return D.is_soldier(c.type)).size())
 		for e: Array in sim.events:
 			var key := ""
 			match int(e[0]):
 				FeudSim.Ev.FALL: key = "blood"
+				FeudSim.Ev.LORD: key = "Lord %d" % e[2]
 				FeudSim.Ev.BURNT: key = "burnt"
 				FeudSim.Ev.COLLECT: key = "spoils"
 				FeudSim.Ev.TRAINED: key = "soldier" if not D.UNITS[int(e[3])].has("great") else str(D.UNITS[int(e[3])].name)

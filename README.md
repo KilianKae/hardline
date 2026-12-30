@@ -47,7 +47,7 @@ so it plays solo too. Press PLAY and you are in a match within seconds.
     (see [Swerveline](#swerveline-trail-steering)).
   - **Frontline:** a fantasy card game of nerve: three rounds with one hand, as a duel or as a
     campaign for one to four heroes on one side (see [Frontline](#frontline-fantasy-card-battles)).
-- **One war game for one player:** **Feudline**, a medieval real-time strategy game against a bot:
+- **One war game for 1-6 players:** **Feudline**, a medieval real-time strategy game, alone against a bot, 1 v 1, or in teams up to 3 v 3:
   farms that grow, armies that eat, and spoils to push back with (see
   [Feudline](#feudline-medieval-real-time-war)).
 
@@ -2690,7 +2690,7 @@ Normal, Heroic), `--front-act=0..2` (a new campaign starts in this act). Pages o
 
 ## Feudline (medieval real-time war)
 
-One person against one bot, on one map: the playable core of the design in
+Alone against a bot, or 1 v 1, 2 v 2 and 3 v 3 on LAN or Steam: the playable core of the design in
 `docs/research/medieval_rts_design.md`. Bring down the enemy Lord; lose yours and the war is lost.
 It answers one question first: is it fun to win a fight and push back with the spoils?
 
@@ -2742,8 +2742,17 @@ It answers one question first: is it fun to win a fight and push back with the s
   army, Normal raids and answers what you train, Hard also gets 25% more from its land. QUICK GAME
   uses the shared ladder (`SkillLadder`).
 
-Not there yet: more players,
-gamepad controls and sounds of its own (it borrows Frontline's and Keepline's).
+**With others** (PLAY WITH OTHERS, or a party): the lobby shows who sits where, west against east. The
+host sets the size of the teams, the valley, the bots and the fog.
+
+- Everyone leads a realm of his own. The valley grows by one strip of land for each pair of realms.
+- Allies share their sight and can build and repair for each other. Alt + click shows them a place.
+- A realm whose Lord has fallen fights on; a side has lost when all its Lords have fallen.
+- Bots hold every free seat, so friends can also stand together against bots. Whoever leaves is
+  replaced by a bot at once; whoever joins during the war takes over a bot's realm.
+- After the war the host calls everybody back to the lobby. If the host leaves, the war ends.
+
+Not there yet: gamepad controls and sounds of its own (it borrows Frontline's and Keepline's).
 
 | Control | Does |
 | --- | --- |
@@ -2769,16 +2778,24 @@ gamepad controls and sounds of its own (it borrows Frontline's and Keepline's).
 `scripts/feud/`: `feud_data.gd` (all numbers), `feud_map.gd` (the valley, the same for both sides),
 `feud_sim.gd` (rules at 10 steps a second, no nodes), `feud_bot.gd`, `feud_view.gd` and
 `feud_meshes.gd` (3D, everything built in code), `feudline.gd` (match, camera, orders),
-`feud_hud.gd` (its signs, drawn in code: `feud_icons.gd`), `feud_menu.gd`, `feud_preview.gd`, `feud_config.gd`. No network session.
+`feud_hud.gd` (its signs, drawn in code: `feud_icons.gd`), `feud_menu.gd`, `feud_preview.gd`, `feud_config.gd`.
+
+The network: the host runs the war at 10 steps a second. `feud_orders.gd` is the one shape of every
+order, checked before it is carried out; `feud_wire.gd` turns each step into what one team may see
+and has changed (about 8 KB/s for each player at 2 v 2), so a client never holds what the fog hides;
+`feud_host.gd` keeps seats, bots and the lobby (`feud_lobby.gd`). Clients show the war 0.1 to 0.2 s late.
 
 ```bash
 $GODOT --headless --path . -s res://tests/feud_sim_test.gd      # the rules
 $GODOT --headless --path . -s res://tests/feud_chain_test.gd    # building chains through half-built sites
 $GODOT --headless --path . -s res://tests/feud_repeat_test.gd   # repeating training orders
 $GODOT --headless --path . -s res://tests/feud_play_test.gd     # the opening, played with real mouse and key events
+$GODOT --headless --path . -s res://tests/feud_net_test.gd      # what the network sends, who may order what, the team rules
+tests/feud_net_play.sh                                          # real wars between several copies of the game, a minute
 $GODOT --headless --path . -s res://tests/feud_match_test.gd -- --games=4 --skills=1,1 --seed=1   # bot against bot; --log, --duel, --duel2, --dull=0 (that side uses no skills)
 ```
 
 Feudline switches: `--feud` (open Feudline), `--feud-play` (straight into a match),
 `--feud-skill=0..2`, `--feud-seed=N`, `--feud-watch` (a bot plays your side too), `--feud-skip=MIN`
-(bots play the first minutes), `--feud-speed=X`, `--feud-look=x,y,distance` (first view, metres).
+(bots play the first minutes), `--feud-speed=X`, `--feud-look=x,y,distance` (first view, metres), `--feud-lands=1..3` (host: realms
+on each side), `--feud-start=N` (host: begin once N people are there). `--host`, `--join=ADDRESS`.

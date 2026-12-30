@@ -1,12 +1,17 @@
 extends Node3D
-## Feudline's match (scenes/feud.tscn): one person against one bot on one map, the playable core of
-## docs/research/medieval_rts_design.md. Runs the FeudSim at its fixed step, moves the camera, and
-## turns clicks and keys into the sim's orders. Local only: it opens no network session.
+## Feudline's match (scenes/feud.tscn), the playable core of docs/research/medieval_rts_design.md:
+## one person against a bot, or 1 v 1 to 3 v 3 over the network. Runs the FeudSim at its fixed step,
+## moves the camera, and turns clicks and keys into orders (all through order()).
+##
+## Alone there is no lobby. With others, whoever hosts runs the war (`host`, a FeudHost) and the rest
+## show a copy of it that is filled in step by step from Proto.F_STEP (`_wire`).
 
 const D = preload("res://scripts/feud/feud_data.gd")
+const Op = FeudOrders.Op
 const MENU := "res://scenes/feud_menu.tscn"
 const NEAR := 20.0
 const FAR := 120.0
+const BEHIND := 4                # at most so many steps does a client keep in hand against late ones
 const IDLE_GRACE := 1.0        # game seconds without work before a builder counts as idle
 
 var sim: FeudSim
@@ -16,7 +21,18 @@ var me := 0
 var blend := 0.0
 var pings: Array = []       # [where, seconds shown] for the small map
 var history: Array = []     # iron in soldiers, both sides, every 10 s
+var host: FeudHost
+var names := []             # who holds each realm
 var _bots: Array = []
+var _wire: FeudWire.Receiver
+var _steps: Array = []      # a client's: what has arrived and is not shown yet
+var _spare := 1             # how many it keeps: more after one came too late, fewer again when all is well
+var _smooth := 0.0          # seconds since that happened
+var _flow := false          # they are being shown (not waiting for the first few)
+var _over := {}             # a client's: the host's report
+var _lobby: FeudLobby
+var _moving := false        # a client on its way back to the lobby: what comes now is for there
+var _calm := 0.0            # seconds since a mark was last sent
 var _acc := 0.0
 var _cam := Camera3D.new()
 var _focus := Vector2.ZERO
@@ -50,28 +66,83 @@ func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	Audio.play_music("keep_loop")
 	_quick = FeudConfig.quick
-	sim = FeudSim.new()
-	var luck := FeudConfig.seed if FeudConfig.seed != 0 else randi() % 100000 + 1
-	sim.start(luck, FeudConfig.pick_valley(luck))
-	if FeudConfig.fog:
-		sim.hide()
-	_bots.append(FeudBot.new(1, FeudConfig.rival_skill(), luck))
-	if FeudConfig.watch or FeudConfig.skip > 0.0:
-		_bots.append(FeudBot.new(0, FeudConfig.rival_skill(), luck + 9))
-	while sim.time < FeudConfig.skip * 60.0 and sim.winner < 0:
-		_think_and_step()
-	if not FeudConfig.watch and _bots.size() > 1:
-		_bots.pop_back()
+	if not Net.is_host():
+		FeudHost.carry = null
+	PartyExitBar.attach(self, func() -> bool: return _ended)
+	Net.message.connect(_on_message)
+	Net.session_ended.connect(_on_session_ended)
+	Net.peer_gone.connect(func(id: int) -> void:
+		if host != null:
+			host.gone(id))
+	if Net.is_client():
+		_quick = false
+		var w := Net.welcome_state
+		if w.get("setup", {}).is_empty():
+			_open_lobby(w.get("lobby", {}))
+		else:
+			begin(w.setup)
+	elif Net.is_host():
+		host = FeudHost.carry if FeudHost.carry != null else FeudHost.new()
+		FeudHost.carry = null
+		host.game = self
+		host.prune()
+		_quick = _quick and Net.members.is_empty()
+		# A party with nobody else in it wants no lobby. Whoever joins later takes a bot's realm.
+		if FeudConfig.table or host.people() > 1 or not Net.peer_ids().is_empty():
+			_open_lobby(host.lobby())
+			host.tell()
+		else:
+			host.set_lands(1)
+			host.begin()
+	else:
+		var luck := FeudConfig.seed if FeudConfig.seed != 0 else randi() % 100000 + 1
+		sim = FeudSim.new()
+		sim.start(luck, FeudConfig.pick_valley(luck))
+		if FeudConfig.fog:
+			sim.hide()
+		names = ["You", "Your rival"]
+		_bots.append(FeudBot.new(1, FeudConfig.rival_skill(), luck))
+		if FeudConfig.watch or FeudConfig.skip > 0.0:
+			_bots.append(FeudBot.new(0, FeudConfig.rival_skill(), luck + 9))
+		while sim.time < FeudConfig.skip * 60.0 and sim.winner < 0:
+			_think_and_step()
+		if not FeudConfig.watch and _bots.size() > 1:
+			_bots.pop_back()
+		_show()
+	Net.set_dispatch(Net.active())
+
+func _exit_tree() -> void:
+	Net.set_dispatch(false)
+	if Lan.game_tag == "feud":
+		Lan.game_tag = ""
+		Lan.game_map = ""
+
+## A war with others begins (the host's own, or as it told us).
+func begin(setup: Dictionary) -> void:
+	if _lobby != null:
+		_lobby.queue_free()
+		_lobby = null
+	me = int(setup.seat)
+	names = setup.names
+	if host != null:
+		sim = host.make_sim()
+	else:
+		sim = FeudSim.new()
+		sim.start_replica(int(setup.valley), int(setup.lands), bool(setup.fog))
+		_wire = FeudWire.Receiver.new(sim)
+	_show()
+
+func _show() -> void:
 	view = FeudView.new()
 	add_child(view)
 	view.setup(sim)
-	if FeudConfig.fog and not FeudConfig.watch:
+	if sim.fog and not FeudConfig.watch:
 		view.cover(me)
 	add_child(_cam)
 	_cam.fov = 38.0
 	_cam.far = 420.0
 	_cam.make_current()
-	_focus = FeudMap.center(FeudMap.base(me)) + Vector2(6, 0)
+	_focus = FeudMap.center(FeudMap.base(me)) + Vector2(-6 if me & 1 else 6, 0)
 	if FeudConfig.look != Vector3.ZERO:
 		_focus = Vector2(FeudConfig.look.x, FeudConfig.look.y)
 		_dist = FeudConfig.look.z
@@ -80,30 +151,47 @@ func _ready() -> void:
 	hud = FeudHud.new()
 	hud.game = self
 	add_child(hud)
-	PartyExitBar.attach(self, func() -> bool: return _ended)
-	if not FeudConfig.watch:
-		var lord := sim.lord(me)
-		if lord != null:
-			view.selected[lord.id] = true
+	_choose_lord()
+
+func _choose_lord() -> void:
+	var lord := sim.lord(me)
+	if lord != null and not FeudConfig.watch:
+		view.selected[lord.id] = true
 
 func _think_and_step() -> void:
-	for b: FeudBot in _bots:
+	for b: FeudBot in (host.bots.values() if host != null else _bots):
 		b.think(sim)
 	sim.step()
 	if sim.ticks % 100 == 1:
-		history.append(Vector2(sim.army_iron(0), sim.army_iron(1)))
+		history.append(Vector2(sim.team_iron(0), sim.team_iron(1)))
 
 func _process(delta: float) -> void:
+	_calm += delta
+	if Settings.quit_after > 0.0 and Time.get_ticks_msec() / 1000.0 >= Settings.quit_after:
+		Settings.quit_after = 0.0
+		if sim != null:
+			print("[feud-summary] time %.0f winner %d units %d buildings %d fields %d piles %d fps %d" % [
+				sim.time, sim.winner, sim.units.size(), sim.buildings.size(), sim.fields.size(), sim.spoils.size(), Engine.get_frames_per_second()])
+		Audio.quit_game()
+	if sim == null:
+		if host != null and FeudConfig.start_at > 0 and host.people() >= FeudConfig.start_at:
+			host.begin()
+		return
 	delta = minf(delta, 0.1)
-	_acc = minf(_acc + delta * FeudConfig.speed, 0.5)
-	while _acc >= FeudSim.DT:
-		_acc -= FeudSim.DT
-		if sim.winner < 0:
-			view.before_step()
-			_think_and_step()
-			view.after_step()
-			_react()
-	blend = _acc / FeudSim.DT if sim.winner < 0 else 1.0
+	if _wire != null:
+		_follow(delta)
+	else:
+		_acc = minf(_acc + delta * FeudConfig.speed, 0.5)
+		while _acc >= FeudSim.DT:
+			_acc -= FeudSim.DT
+			if sim.winner < 0:
+				view.before_step()
+				_think_and_step()
+				if host != null:
+					host.after_step()
+				view.after_step()
+				_react()
+		blend = _acc / FeudSim.DT if sim.winner < 0 else 1.0
 	for id: int in view.selected.keys():
 		if not sim.units.has(id) and not sim.buildings.has(id) or sim.units.has(id) and not view.shows(sim.units[id]):
 			view.selected.erase(id)
@@ -118,20 +206,20 @@ func _process(delta: float) -> void:
 	hud.refresh(delta)
 	if sim.winner >= 0 and not _ended:
 		_finish()
-	if Settings.quit_after > 0.0 and Time.get_ticks_msec() / 1000.0 >= Settings.quit_after:
-		Settings.quit_after = 0.0
-		print("[feud-summary] time %.0f winner %d units %d buildings %d fields %d piles %d fps %d" % [
-			sim.time, sim.winner, sim.units.size(), sim.buildings.size(), sim.fields.size(), sim.spoils.size(), Engine.get_frames_per_second()])
-		Audio.quit_game()
 
 func _finish() -> void:
 	_ended = true
 	cancel_aim()
 	view.uncover()
 	view.selected.clear()
-	var won := sim.winner == me
-	var note := "The enemy Lord fell after %d:%02d." % [int(sim.time) / 60, int(sim.time) % 60] if won else "The war lasted %d:%02d." % [int(sim.time) / 60, int(sim.time) % 60]
-	if not FeudConfig.watch and FeudConfig.skip <= 0.0:
+	if host != null:
+		host.finish(history)
+	var won := sim.winner == me & 1
+	var clock := "%d:%02d" % [int(sim.time) / 60, int(sim.time) % 60]
+	var note := "The war lasted %s." % clock
+	if won:
+		note = ("The enemy Lord fell after %s." if sim.sides.size() == 2 else "The last enemy Lord fell after %s.") % clock
+	if not Net.active() and not FeudConfig.watch and FeudConfig.skip <= 0.0 or host != null and host.people() == 1:
 		if won:
 			FeudConfig.wins += 1
 			FeudConfig.guide = false
@@ -146,15 +234,169 @@ func _finish() -> void:
 	if is_inside_tree():
 		hud.show_result(won, note, history)
 
+## Whether this machine may begin the next war: alone, or as the host.
+func can_again() -> bool:
+	return not Net.is_client()
+
+## The next war begins from the lobby, not at once.
+func has_lobby() -> bool:
+	return host != null and (FeudConfig.table or host.people() > 1)
+
 func again() -> void:
 	get_tree().paused = false
+	if host != null:
+		host.to_lobby()
 	get_tree().reload_current_scene.call_deferred()
 
 func leave_game() -> void:
 	get_tree().paused = false
 	if Party.leave_game():
 		return
+	if Net.active():
+		Net.leave()
+		Settings.menu_notice = ""
 	get_tree().change_scene_to_file.call_deferred(MENU)
+
+# --- With others -------------------------------------------------------------------------
+
+func is_foe(side: int) -> bool:
+	return (side ^ me) & 1 == 1
+
+## Two people or more, or realms on your side: names matter.
+func many() -> bool:
+	return sim.sides.size() > 2 or Net.active()
+
+func name_of(side: int) -> String:
+	return str(names[side]) if side < names.size() else ""
+
+func _on_session_ended(reason: String) -> void:
+	get_tree().paused = false
+	Settings.menu_notice = reason
+	get_tree().change_scene_to_file.call_deferred(MENU)
+
+func _on_message(from: int, msg: Array) -> void:
+	if host != null:
+		if from != Net.local_id:
+			host.handle(from, msg)
+		return
+	if not Net.is_client():
+		return
+	if _moving:
+		Net._enqueue(from, msg)
+		return
+	match int(msg[0]):
+		Proto.F_LOBBY:
+			var state: Dictionary = msg[1]
+			names = (state.seats as Array).map(func(s: Array) -> String: return str(s[1]))
+			if sim == null:
+				_open_lobby(state)
+			elif not state.live:   # the host went back to the lobby
+				Net.welcome_state = {"game": "feud", "lobby": state}
+				get_tree().paused = false
+				get_tree().reload_current_scene.call_deferred()
+				Net.set_dispatch(false)
+				_moving = true
+		Proto.F_START:
+			if sim == null:
+				begin(msg[1])
+		Proto.F_STEP:
+			if _wire != null:
+				_steps.append(msg)
+		Proto.F_OVER: _over = {"winner": int(msg[1]), "report": msg[2]}
+		Proto.F_MARKED: marked(msg[1], int(msg[2]))
+
+func _open_lobby(state: Dictionary) -> void:
+	if _lobby == null:
+		_lobby = FeudLobby.new()
+		_lobby.game = self
+		add_child(_lobby)
+	_lobby.show_state(state)
+
+func lobby_changed(state: Dictionary) -> void:
+	if _lobby != null:
+		_lobby.show_state(state)
+	names = (state.seats as Array).map(func(s: Array) -> String: return str(s[1]))
+
+func take_seat(seat: int) -> void:
+	if host != null:
+		host.ask_seat(Net.local_id, seat)
+	else:
+		Net.send_to_host([Proto.F_SEAT, seat])
+
+## Host: somebody took over a bot's realm, or left his.
+func joined(seat: int) -> void:
+	hud.alert("%s joins the war" % name_of(seat), FeudView.SIDE_COLORS[seat])
+
+func left(pname: String, seat: int) -> void:
+	hud.alert("%s left: a bot leads that realm now" % pname, FeudView.SIDE_COLORS[seat])
+
+## A client shows the host's steps at the pace they were made, always a little behind the newest.
+func _follow(delta: float) -> void:
+	if not _flow:
+		_flow = _steps.size() > _spare or not _over.is_empty()   # after the last one there is nothing to wait for
+	_smooth += delta
+	if _smooth > 20.0 and _spare > 1:
+		_spare -= 1
+		_smooth = 0.0
+	if _flow:
+		var late := _steps.size() - (_spare if _over.is_empty() else 0)
+		_acc += delta * (1.0 + clampf(late * 0.06, -0.05, 1.0))
+		if late > 30:   # the window slept, or the net did: catch up at once
+			_acc += (late - 2) * FeudSim.DT
+	while _acc >= FeudSim.DT and _flow:
+		if _steps.is_empty():
+			_flow = false
+			_spare = mini(_spare + 1, BEHIND)
+			_smooth = 0.0
+			_acc = FeudSim.DT
+			break
+		_acc -= FeudSim.DT
+		var msg: Array = _steps.pop_front()
+		var first := sim.ticks == 0
+		view.before_step()
+		_wire.apply(msg[1], msg[2], msg[3])
+		view.after_step()
+		if first:
+			_choose_lord()
+			var lord := sim.lord(me)
+			if lord != null and FeudConfig.look == Vector3.ZERO:
+				_focus = lord.pos
+		_react()
+	blend = clampf(_acc / FeudSim.DT, 0.0, 1.0)
+	if not _over.is_empty() and _steps.is_empty() and sim.winner < 0:
+		history = Array(_over.report.history)
+		for i in mini(sim.sides.size(), (_over.report.stats as Array).size()):
+			sim.sides[i].stats = _over.report.stats[i]
+		sim.winner = _over.winner
+
+## Every order goes through here: carried out at once, or sent to the host. False: impossible.
+func order(op: int, ids: Array, at := Vector2.ZERO, n := 0, flags := 0, line := PackedVector2Array()) -> bool:
+	if ids.is_empty() and op != Op.AUTO or sim.winner >= 0:
+		return false
+	var msg := FeudOrders.message(op, ids, at, n, flags, line)
+	if _wire == null:
+		return FeudOrders.apply(sim, me, msg) > 0
+	Net.send_to_host(msg)
+	return true
+
+## Alt and a click: the allies see where.
+func mark(at: Vector2) -> void:
+	if sim.sides.size() <= 2 or _calm < 0.4:
+		return
+	_calm = 0.0
+	if host != null:
+		host.mark(me, at)
+	else:
+		Net.send_to_host([Proto.F_MARK, at])
+
+func marked(at: Vector2, seat: int) -> void:
+	if hud == null or seat < 0 or seat >= sim.sides.size():
+		return
+	pings.append([at, 0.0, seat])
+	_last_alert = at
+	Audio.flat("front_rival", -9.0)
+	if seat != me:
+		hud.alert("%s: look here!  (Space)" % name_of(seat), FeudView.SIDE_COLORS[seat])
 
 # --- What the player hears and is told ---------------------------------------------------
 
@@ -170,7 +412,7 @@ func _hear(sound: String, at: Vector2, volume := 0.0, gap := 90) -> void:
 
 func _react() -> void:
 	for e: Array in sim.events:
-		if e[1] is Vector2 and not view.shows_spot(e[1]) and not (int(e[0]) == FeudSim.Ev.BELL or int(e[0]) == FeudSim.Ev.TRAINED):
+		if e[1] is Vector2 and not view.shows_spot(e[1]) and not (int(e[0]) == FeudSim.Ev.BELL or int(e[0]) in [FeudSim.Ev.TRAINED, FeudSim.Ev.LORD]):
 			continue
 		match int(e[0]):
 			FeudSim.Ev.CLASH:
@@ -204,10 +446,11 @@ func _react() -> void:
 					hud.alert("%s finished" % D.BUILDS[int(e[3])].name)
 			FeudSim.Ev.BELL:
 				var mine := int(e[2]) == me
-				hud.alert("The bell rings: %s %s" % ["you begin the" if mine else "THE ENEMY BEGINS", str(D.UNITS[int(e[3])].name).trim_prefix("The ").to_upper()], FeudHud.GOLD if mine else FeudHud.BAD)
+				var ally := not is_foe(int(e[2]))
+				hud.alert("The bell rings: %s %s" % ["you begin the" if mine else ("%s begins the" % name_of(int(e[2])) if ally else "THE ENEMY BEGINS"), str(D.UNITS[int(e[3])].name).trim_prefix("The ").to_upper()], FeudHud.GOLD if ally else FeudHud.BAD)
 				Audio.flat("front_rival", -2.0)
 				Audio.flat("front_confirm", -2.0)
-				if not mine:
+				if not ally:
 					pings.append([e[1], 0.0])
 					_last_alert = e[1]
 			FeudSim.Ev.RANK:
@@ -222,10 +465,15 @@ func _react() -> void:
 					hud.alert("The smith is done: %s %s" % [D.CRAFTS[int(e[3])].name, D.NUMERALS[int(e[4])]], FeudHud.GOLD)
 			FeudSim.Ev.TRAINED:
 				if D.UNITS[int(e[3])].has("great"):
-					hud.alert("%s: the %s is ready" % ["YOURS" if int(e[2]) == me else "THE ENEMY", str(D.UNITS[int(e[3])].name).trim_prefix("The ")], FeudHud.GOLD if int(e[2]) == me else FeudHud.BAD)
+					hud.alert("%s: the %s is ready" % ["YOURS" if int(e[2]) == me else ("THE ENEMY" if is_foe(int(e[2])) else name_of(int(e[2]))), str(D.UNITS[int(e[3])].name).trim_prefix("The ")], FeudHud.GOLD if not is_foe(int(e[2])) else FeudHud.BAD)
 					Audio.flat("front_rival", -2.0)
 				elif int(e[2]) == me:
 					Audio.flat("front_pick", -12.0)
+			FeudSim.Ev.LORD:
+				if sim.sides.size() > 2:
+					var foe := is_foe(int(e[2]))
+					hud.alert("YOUR LORD HAS FALLEN! Your men fight on for your allies" if int(e[2]) == me else ("The enemy Lord of %s has fallen" if foe else "%s has lost the Lord") % name_of(int(e[2])), FeudHud.GOLD if foe else FeudHud.BAD)
+					Audio.flat("front_match_win" if foe else "front_match_loss", -8.0)
 			FeudSim.Ev.BURNT:
 				_hear("front_burn", e[1], -3.0, 300)
 				if int(e[2]) == me:
@@ -455,6 +703,12 @@ func cursor_hint() -> String:
 
 # --- Orders from the player --------------------------------------------------------------
 
+func _flags(fight: bool, more: bool) -> int:
+	return (FeudOrders.FIGHT if fight else 0) | (FeudOrders.QUEUE if more else 0)
+
+func _go(ids: Array, p: Vector2, fight: bool, more: bool) -> void:
+	order(Op.MOVE, ids, p, 0, _flags(fight, more))
+
 func start_placing(type: int) -> void:
 	if not _mine(true).is_empty():
 		_fight = false
@@ -489,7 +743,7 @@ func use_skill(type: int) -> void:
 	cancel_aim()
 	if D.SKILL[type].at == "ground":
 		_cast = type
-	elif sim.order_cast(ids, type) == 0:
+	elif not order(Op.CAST, ids, Vector2.ZERO, type, FeudOrders.HERE):
 		Audio.flat("denied", -8.0)
 	else:
 		Audio.flat("front_confirm", -8.0)
@@ -498,7 +752,7 @@ func of_kind(type: int) -> Array:
 	return _mine().filter(func(id: int) -> bool: return (sim.units[id] as FeudSim.Unit).type == type)
 
 func toggle_auto(type: int) -> void:
-	sim.order_auto(me, type, not sim.sides[me].auto[type])
+	order(Op.AUTO, [], Vector2.ZERO, type, 0 if sim.sides[me].auto[type] else FeudOrders.ON)
 	Audio.flat("ui_toggle", -8.0)
 
 ## For the marks: {type, at, ids} while a skill is being aimed.
@@ -513,15 +767,16 @@ func blow_aim() -> Vector2:
 	return to_ground(_mouse_at) if _blow else Vector2.INF
 
 func stop() -> void:
-	sim.order_stop(_mine())
+	order(Op.STOP, _mine())
 
 ## `loop`: it goes back on the list each time it comes out.
 func train(type: int, loop := false) -> void:
 	var y := _yard()
-	if y != null and sim.train(y.id, type, loop):
+	var on := FeudOrders.ON if loop else 0
+	if y != null and (type < D.SMITH or sim.craft_no(me, type - D.SMITH) == "") and order(Op.TRAIN, [y.id], Vector2.ZERO, type, on):
 		if Input.is_key_pressed(KEY_SHIFT) and type < D.SMITH:
 			for i in 4:
-				sim.train(y.id, type, loop)
+				order(Op.TRAIN, [y.id], Vector2.ZERO, type, on)
 		Audio.flat("ui_click", -8.0)
 	else:
 		Audio.flat("denied", -10.0)
@@ -530,31 +785,33 @@ func train(type: int, loop := false) -> void:
 func repeat() -> void:
 	var y := _yard()
 	if y != null:
-		sim.set_again(y.id, not y.again)
+		order(Op.AGAIN, [y.id], Vector2.ZERO, 0, 0 if y.again else FeudOrders.ON)
 		Audio.flat("ui_toggle", -8.0)
 
 func cancel_training(id: int, index: int) -> void:
-	sim.untrain(id, index)
+	var b: FeudSim.Building = sim.buildings.get(id)
+	if b != null and index < b.queue.size():
+		order(Op.UNTRAIN, [id], Vector2(b.queue[index], 0), index)
 
 func tear_down() -> void:
 	for id: int in view.selected.keys():
 		var b: FeudSim.Building = sim.buildings.get(id)
 		if b != null and b.side == me:
-			view.before_step()
-			sim.raze_own(id)
-			view.after_step()
+			order(Op.RAZE, [id])
 
 func map_click(p: Vector2, right: bool) -> void:
-	if _fight and not right:
+	if Input.is_key_pressed(KEY_ALT) and not right and sim.sides.size() > 2:
+		mark(p)
+	elif _fight and not right:
 		_order_fight(p)
 	elif right and not _mine().is_empty():
-		sim.order_move(_mine(), p, false, Input.is_key_pressed(KEY_SHIFT))
+		_go(_mine(), p, false, Input.is_key_pressed(KEY_SHIFT))
 		Audio.flat("ui_click", -10.0)
 	elif not right:
 		look_at_spot(p)
 
 func _order_fight(p: Vector2) -> void:
-	sim.order_move(_mine(), p, true, Input.is_key_pressed(KEY_SHIFT))
+	_go(_mine(), p, true, Input.is_key_pressed(KEY_SHIFT))
 	Audio.flat("front_turn", -10.0)
 	if not Input.is_key_pressed(KEY_SHIFT):
 		_fight = false
@@ -584,13 +841,13 @@ func _place(screen: Vector2) -> void:
 		Audio.flat("denied", -8.0)
 		return
 	var more := Input.is_key_pressed(KEY_SHIFT)
-	sim.order_build(_mine(true), _placing, at, more)
+	order(Op.BUILD, _mine(true), Vector2(at), _placing, _flags(false, more))
 	Audio.flat("pull_grab", -8.0)
 	if not more:
 		_placing = -1
 
 func _go_on(site: FeudSim.Building, more: bool) -> void:
-	sim.order_help(_mine(true), site.id, more)
+	order(Op.HELP, _mine(true), Vector2.ZERO, site.id, _flags(false, more))
 	Audio.flat("pull_grab", -8.0)
 
 ## A drawn line: soldiers form up along it. Builders alone take it as a circle to collect in.
@@ -629,9 +886,9 @@ func _end_line(screen: Vector2) -> void:
 		var more := Input.is_key_pressed(KEY_SHIFT)
 		var p := plan()
 		if p.has("middle"):
-			sim.order_collect(ids, p.middle, more, p.radius)
+			order(Op.COLLECT, ids, p.middle, roundi(p.radius * 10.0), _flags(false, more))
 		else:
-			sim.order_line(ids, _line, _fight, more)
+			order(Op.LINE, ids, Vector2.ZERO, 0, _flags(_fight, more), _line)
 		Audio.flat("front_turn", -10.0)
 		if not more:
 			_fight = false
@@ -649,7 +906,7 @@ func _act(screen: Vector2) -> void:
 	if all.is_empty():
 		var y := _yard()
 		if y != null:
-			sim.set_rally(y.id, p)
+			order(Op.RALLY, [y.id], p)
 			Audio.flat("ui_click", -10.0)
 		return
 	var builders := _mine(true)
@@ -660,27 +917,27 @@ func _act(screen: Vector2) -> void:
 	if foe != null and foe.side == me and not builders.is_empty():   # the men at work stand in front of it
 		b = _site(screen)
 	Audio.flat("ui_click", -10.0)
-	if foe != null and foe.side != me or b != null and b.side != me:
-		sim.order_attack(all if soldiers.is_empty() else soldiers, id, more)
+	if foe != null and is_foe(foe.side) or b != null and is_foe(b.side):
+		order(Op.ATTACK, all if soldiers.is_empty() else soldiers, Vector2.ZERO, id, _flags(false, more))
 		if not soldiers.is_empty() and not builders.is_empty():
-			sim.order_move(builders, p, false, more)
+			_go(builders, p, false, more)
 		return
 	var lord := sim.lord(me)
-	if b != null and b.type == D.Build.KEEP and lord != null and builders.has(lord.id) and b.hp > b.hp_max - 1.0:
-		sim.order_shelter(lord.id)
+	if b != null and b.type == D.Build.KEEP and b.side == me and lord != null and builders.has(lord.id) and b.hp > b.hp_max - 1.0:
+		order(Op.SHELTER, [lord.id])
 		builders.erase(lord.id)
 		if not builders.is_empty():
-			sim.order_move(builders, p, false, more)
-	elif b != null and not builders.is_empty() and (not b.done() or b.hp < b.hp_max - 1.0 or D.TRAINS.has(b.type) or b.type == D.Build.SMITHY):
-		sim.order_help(builders, b.id, more)
+			_go(builders, p, false, more)
+	elif b != null and not builders.is_empty() and (not b.done() or b.hp < b.hp_max - 1.0 or b.side == me and (D.TRAINS.has(b.type) or b.type == D.Build.SMITHY)):
+		order(Op.HELP, builders, Vector2.ZERO, b.id, _flags(false, more))
 	elif not builders.is_empty() and _spoils_at(p):
-		sim.order_collect(builders, p, more)
+		order(Op.COLLECT, builders, p, 160, _flags(false, more))
 	elif not builders.is_empty():
-		sim.order_move(all, p, false, more)
+		_go(all, p, false, more)
 		return
 	if not soldiers.is_empty():
 		# Riders sent onto an enemy field burn it.
-		sim.order_move(soldiers, p, sim.fields.has(FeudMap.block(p)) and (sim.buildings[sim.fields[FeudMap.block(p)]] as FeudSim.Building).side != me, more)
+		_go(soldiers, p, sim.fields.has(FeudMap.block(p)) and is_foe((sim.buildings[sim.fields[FeudMap.block(p)]] as FeudSim.Building).side), more)
 
 func _spoils_at(p: Vector2) -> bool:
 	for s: Dictionary in sim.spoils:
@@ -691,6 +948,8 @@ func _spoils_at(p: Vector2) -> bool:
 # --- Input -------------------------------------------------------------------------------
 
 func _input(e: InputEvent) -> void:
+	if sim == null:
+		return
 	if e is InputEventMouse:
 		_mouse_at = e.position
 		if _line_from != Vector2.INF and e is InputEventMouseMotion:
@@ -711,6 +970,10 @@ func _input(e: InputEvent) -> void:
 			_drag = Vector2.INF
 
 func _unhandled_input(e: InputEvent) -> void:
+	if sim == null:
+		if e.is_action_pressed("ui_cancel"):
+			leave_game()
+		return
 	if _ended or hud.paused:
 		return
 	if e is InputEventMouseButton:
@@ -745,12 +1008,14 @@ func _mouse(e: InputEventMouseButton) -> void:
 					_begin_line(e.position)
 		MOUSE_BUTTON_LEFT:
 			if e.pressed:
-				if _blow:
-					if sim.order_blow(sim.lord(me).id, to_ground(e.position)):
+				if e.alt_pressed and sim.sides.size() > 2:
+					mark(to_ground(e.position))
+				elif _blow:
+					if sim.lord(me) != null and order(Op.BLOW, [sim.lord(me).id], to_ground(e.position)):
 						Audio.flat("front_confirm", -6.0)
 					_blow = false
 				elif _cast >= 0:
-					if sim.order_cast(of_kind(_cast), _cast, to_ground(e.position).clamp(Vector2(3, 3), FeudMap.SIZE - Vector2(3, 3))) > 0:
+					if order(Op.CAST, of_kind(_cast), to_ground(e.position), _cast):
 						Audio.flat("front_confirm", -6.0)
 					if not e.shift_pressed:
 						_cast = -1

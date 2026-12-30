@@ -122,8 +122,8 @@ const LIST := [
 		"scene": "res://scenes/frontline.tscn", "join_title": "Frontline table", "flag": "--frontline",
 		"preview": "res://scripts/frontline/front_preview.gd"},
 	{"id": "feud", "title": "FEUDLINE", "blurb": "Medieval real-time war: grow farms, raise armies, take the spoils.",
-		"win": "Bring down the enemy Lord. Lose yours and the war is lost.",
-		"players": "1", "color": "#e8c37a", "menu": "res://scenes/feud_menu.tscn",
+		"win": "Bring down the enemy Lords: alone, 1 v 1, or in teams up to 3 v 3.",
+		"players": "1-6", "color": "#e8c37a", "menu": "res://scenes/feud_menu.tscn",
 		"scene": "res://scenes/feud.tscn", "join_title": "Feudline war", "flag": "--feud",
 		"preview": "res://scripts/feud/feud_preview.gd"},
 ]
@@ -134,7 +134,7 @@ const RESERVED_IDS := {
 	"marble": "140-159", "keep": "160-179",
 	"stack": "180-199", "pull": "200-219", "dice": "220-239", "slap": "240-259",
 	"president": "260-279", "sumo": "280-299", "golf": "300-319", "artillery": "320-339",
-	"party": "340-359", "swerve": "360-379", "frontline": "380-399", "feud": "400-419",
+	"party": "340-359", "swerve": "360-379", "frontline": "380-399", "feud": "401-419",
 }
 
 ## The start screen, which is also the party view.

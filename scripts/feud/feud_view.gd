@@ -5,7 +5,8 @@ extends Node3D
 ## frame() every frame with how far the next step is (0-1). x is x, the sim's y is z.
 
 const D = preload("res://scripts/feud/feud_data.gd")
-const SIDE_COLORS := [Color("#4d86ff"), Color("#ff5348")]
+## Sides 0, 2, 4 (the west) wear cold colours, 1, 3, 5 (the east) warm ones; also in feud_figure.gdshader.
+const SIDE_COLORS := [Color("#4d86ff"), Color("#ff5348"), Color("#35d0c0"), Color("#ffa23a"), Color("#a678ff"), Color("#ff6fc0")]
 const MAN := 1.42          # soldiers are drawn a little larger than life
 const MAX_MEN := 400
 const MAX_RINGS := 700
@@ -81,11 +82,11 @@ func setup(s: FeudSim) -> void:
 	var mat := ShaderMaterial.new()
 	mat.shader = FIGURE
 	for type: int in D.UNITS:
-		_men[type] = _multi(FeudMeshes.soldier(type), MAX_MEN if type >= D.Unit.SPEARS and not D.UNITS[type].has("great") else 120, mat)
+		_men[type] = _multi(FeudMeshes.soldier(type), MAX_MEN if type >= D.Unit.SPEARS and not D.UNITS[type].has("great") else 120 * FeudMap.lands, mat)
 	_fallen = _multi(FeudMeshes.fallen(), MAX_FALLEN, mat)
 	_arms = _multi(FeudMeshes.arms(), MAX_ARMS, _paint(0.35, 0.6))
-	_plots = _multi(FeudMeshes.soil_plot(), 400, _paint(0.95))
-	_crops = _multi(FeudMeshes.crop(), 400, _paint(0.9), false, true)
+	_plots = _multi(FeudMeshes.soil_plot(), 400 * FeudMap.lands, _paint(0.95))
+	_crops = _multi(FeudMeshes.crop(), 400 * FeudMap.lands, _paint(0.9), false, true)
 	var shaft := BoxMesh.new()
 	shaft.size = Vector3(0.06, 0.06, 1.1)
 	_arrows = _multi(shaft, MAX_ARROWS, _plain(Color("#e8dcc0")), false)
@@ -131,7 +132,7 @@ func shows_spot(p: Vector2) -> bool:
 func _fog_image() -> Image:
 	var data := PackedByteArray()
 	data.resize(FeudMap.BW * FeudMap.BH)
-	var grid := sim.seen[maxi(eyes, 0)]
+	var grid := sim.seen[maxi(eyes, 0) & 1]
 	for i in data.size():
 		data[i] = [0, 128, 255][grid[i]]
 	return Image.create_from_data(FeudMap.BW, FeudMap.BH, false, Image.FORMAT_R8, data)
@@ -237,8 +238,9 @@ func _ground() -> void:
 			_soil_img.set_pixel(x, y, Color(1.0 if s == 2 else 0.0, 1.0 if s == 0 else 0.0, 0))
 	# Trodden roads from each Keep to the fords.
 	for f: Array in sim.map.valley.gates:
-		var ford := Vector2(sim.map.river_x(f[0]), f[0])
-		for s in 2:
+		for s in sim.sides.size():
+			var row := int(f[0]) + s / 2 * FeudMap.LAND
+			var ford := Vector2(sim.map.river_x(row), row)
 			var from := Vector2(FeudMap.base(s))
 			var n := 260
 			for i in n:
@@ -265,10 +267,11 @@ func _ground() -> void:
 	_land_mat.set_shader_parameter("land", ImageTexture.create_from_image(img))
 	_land_mat.set_shader_parameter("soil", _soil_tex)
 	_land_mat.set_shader_parameter("noise", noise)
+	_land_mat.set_shader_parameter("size", FeudMap.SIZE)
 	var m := PlaneMesh.new()
 	m.size = FeudMap.SIZE + Vector2(120, 120)
 	m.subdivide_width = 300
-	m.subdivide_depth = 230
+	m.subdivide_depth = int(m.size.y * 0.87)
 	m.center_offset = Vector3(FeudMap.SIZE.x, 0, FeudMap.SIZE.y) * 0.5
 	land = MeshInstance3D.new()
 	land.mesh = m
@@ -517,7 +520,7 @@ func _body(b: FeudSim.Building) -> void:
 	k.hp = b.hp
 	k.root.position = _at(b.pos)
 	# The gate faces the middle of the valley, a little towards the camera.
-	k.model.rotation.y = 0.35 if b.side == 0 else -0.35
+	k.model.rotation.y = 0.35 if b.side & 1 == 0 else -0.35
 	if b.type in [D.Build.YARD, D.Build.KEEP, D.Build.CASTLE, D.Build.WORKS]:
 		k.model.rotation.y = 0.0
 	add_child(k.root)
@@ -739,7 +742,7 @@ func _flame(at: Vector2, y: float) -> void:
 func _draw_fields(delta: float) -> void:
 	var n := 0
 	for f: Vector2i in sim.fields:
-		if n >= 400:
+		if n >= _plots.instance_count:
 			break
 		if eyes >= 0 and not shows_house(sim.buildings[sim.fields[f]]):
 			continue
