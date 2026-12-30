@@ -17,6 +17,7 @@ import numpy as np
 import frontline_paint as fp
 from frontline_paint import _box
 from frontline_paint import *
+import gen_frontline_scenes as gs              # stones, boards, cloth, people and the brush of the event pictures
 
 ARGS = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 OUT = next((a[6:] for a in ARGS if a.startswith("--out=")), os.path.join(fp.HERE, "..", "assets", "frontline", "map"))
@@ -695,100 +696,189 @@ def forest(y, n, seed, m, w=11, h=(2.4, 4.2)):
     g = r_(seed)
     for i in range(n): pine(-w + 2 * w * (i + g.uniform(0.2, 0.8)) / n, y + g.uniform(-0.8, 0.8), g.uniform(*h), m, bark(), seed + i)
 
+def wide():
+    """Only the strip that crop() keeps is rendered."""
+    r = bpy.context.scene.render; r.use_border = True; r.use_crop_to_border = False; r.border_min_x = 0; r.border_max_x = 1; r.border_min_y = 0.20; r.border_max_y = 0.80
+
+def scene_save(img, name, vig=0.5):
+    save(name, crop(gs.brush(img, size=2.0, vig=vig, vx=0.92, vy=1.45, cy=0.48, bristle=0.10, keep=0.55)), 88)
+
+def gap_tent(x, y, w, d, h, rot, m, patch, seed=1, lit=0.0):
+    """A soldier's tent: canvas over a ridge pole, mended often, one flap thrown back."""
+    g = r_(seed); wd = gs.wood("grey")
+    def b():
+        U, V = np.meshgrid(np.linspace(-1, 1, 150), np.linspace(0, 1, 90)); A = np.abs(U); sag = 0.10 * np.sin(V * pi) * (0.4 + 0.6 * (1 - A)) + 0.12 * np.sin(A * pi) * (0.55 + 0.45 * np.sin(V * 5 + seed)); wr = 0.016 * np.sin(V * 42 + 6 * A + 3 * np.sin(A * 5)) * A * (1 - A) * 3
+        P = lambda U, V, off=0.0: np.stack([U * w / 2 * (1 - 0.12 * np.sin(np.abs(U) * pi)) + np.sign(U) * off, (V - 0.5) * d * (1 + 0.06 * np.abs(U)) - 0.10 * (1 - np.abs(U)) * np.sign(0.5 - V), h * (1 - np.abs(U) ** 0.94) + 0.02 + off], -1)
+        Q = P(U, V); Q[..., 2] = np.maximum(0.02, Q[..., 2] - sag * h * 0.55 + wr); n = 0.05 * (value_noise(V * 14, V * 0 + 2.2, seed) - 0.5); Q[..., 2] += np.where(A > 0.97, n + 0.03, 0); o = loft(Q, m, closed=False); q = o.modifiers.new("t", "SOLIDIFY"); q.thickness = 0.02
+        for i in range(5):                          # patches, sewn on with big stitches
+            u0 = g.choice([-1, 1]) * g.uniform(0.25, 0.75); v0 = g.uniform(0.15, 0.85); su, sv = g.uniform(0.10, 0.17), g.uniform(0.07, 0.12); a, c = np.meshgrid(np.linspace(-1, 1, 24), np.linspace(-1, 1, 24)); uu, vv = np.clip(u0 + a * su, -1, 1), np.clip(v0 + c * sv, 0, 1); iu = ((uu + 1) / 2 * 149).astype(int); iv = (vv * 89).astype(int); R = Q[iv, iu].copy(); R += np.stack([np.sign(uu) * 0.022, 0 * uu, 0 * uu + 0.022], -1); loft(R, patch[i % len(patch)], closed=False)
+            for t in np.linspace(-0.9, 0.9, 8):
+                for e in (0, -1): j = int((t + 1) / 2 * 23); p = R[e, j]; tube([p + V3_(0, -0.03, 0.012), p + V3_(0, 0.03, 0.012)], 0.006, gs.rope_m(), 4)
+        for s_ in (-1, 1): gs.beam((0, s_ * d * 0.49, 0), (0.02, s_ * d * 0.50, h + 0.22), 0.075, wd, 3)
+        gs.beam((0, -d * 0.56, h + 0.03), (0, d * 0.54, h + 0.03), 0.06, wd, 5)
+        box((0, d * 0.40, h * 0.42), (w * 0.62, 0.04, h * 0.8), mat("tentdark", "#1a120e", "#080506", rough=1.0), bevel=0)
+        for s_ in (-1, 1):                          # the flaps
+            U2, V2 = np.meshgrid(np.linspace(0, 1, 40), np.linspace(0, 1, 60)); open__ = 0.42 if s_ < 0 else 0.80; x_ = s_ * (w * 0.5 * V2 * (1 - open__ * U2 * np.sin(np.clip(V2, 0, 1) * pi * 0.62))); y_ = -d * 0.5 - 0.05 - 0.05 * np.sin(U2 * 13 + V2 * 3) * V2 - 0.16 * U2 * V2 * open__; o = loft(np.stack([x_, y_, h * (1 - V2) + 0.02], -1), m, closed=False); q = o.modifiers.new("t", "SOLIDIFY"); q.thickness = 0.015
+        for s_ in (-1, 1):
+            for v_ in (-0.5, 0.0, 0.5): p = (s_ * w * 0.47, v_ * d, 0.12); q = (s_ * (w * 0.5 + 0.55), v_ * d * 1.15, 0.0); tube([p, q], 0.012, gs.rope_m(), 5); gs.beam((q[0] - s_ * 0.04, q[1], -0.05), (q[0] + s_ * 0.05, q[1], 0.18), 0.045, wd, 4)
+        tube([(0, -d * 0.5, h + 0.1), (0.15, -d * 0.5 - 1.1, 0)], 0.012, gs.rope_m(), 5)
+    e = group(new_objects(b), (x, y, 0), (0, 0, rot))
+    if lit: light((x + 0.0, y, 0.7), (x, y, 0), lit, "#ff9a48", 0.2, "POINT")
+    return e
+
+def V3_(*a): return np.array(a, float)
+
+def bedroll(at, rot, m, m2, L=1.75):
+    def b():
+        U, V = np.meshgrid(np.linspace(-1, 1, 60), np.linspace(0, 1, 90)); body_ = 0.17 * np.clip(1 - np.abs(U) ** 3, 0, 1) ** 0.6 * (0.6 + 0.25 * np.sin(V * 5 + 1)); Z = 0.03 + body_ + 0.018 * np.sin(V * 26 + U * 4) * (1 - np.abs(U)) + 0.015 * np.sin(U * 11 + V * 9); loft(np.stack([U * 0.40 * (1 + 0.06 * np.sin(V * 9)), V * L, Z], -1), m, closed=False)
+        o = gs.block((0, L + 0.08, 0.14), (0.62, 0.32, 0.20), m2, r=0.09, rough=0.03, n=8); U, V = np.meshgrid(np.linspace(-1, 1, 40), np.linspace(0, 1, 20)); loft(np.stack([U * 0.42, L * 0.72 + V * 0.30 + 0.03 * np.sin(U * 5), 0.05 + 0.19 * np.clip(1 - np.abs(U) ** 3, 0, 1) ** 0.6 + 0.02 * np.sin(V * 6)], -1), m2, closed=False)
+    return group(new_objects(b), at, (0, 0, rot))
+
+def rolled(at, rot, m, L=0.75, r=0.15):
+    def b():
+        S = np.linspace(0.15, 1, 140); A = S * 2 * pi * 4.2; loft([[(x, math.cos(a) * r * s, r + math.sin(a) * r * s) for a, s in zip(A, S)] for x in np.linspace(-L / 2, L / 2, 14)], m, closed=False)
+        for x in (-0.24, 0.24): gs.rope([(x, math.cos(a) * (r + 0.012), r + math.sin(a) * (r + 0.012)) for a in np.linspace(0, 2 * pi, 30)], 0.012)
+    return group(new_objects(b), at, (0, 0, rot))
+
+def spear(a, b, s=1.0):
+    a, b = np.array(a, float), np.array(b, float); d = (b - a) / np.linalg.norm(b - a); gs.sweep([a, (a + b) / 2, b], 0.020 * s, gs.wood("brown"), 10, 0.06); e = plate([(0, 0), (0.022, 0.03), (0.050, 0.10), (0.030, 0.22), (0, 0.36), (-0.030, 0.22), (-0.050, 0.10), (-0.022, 0.03)], 0.016, gs.steelm(), bevel=0.006); e.location = b; e.rotation_euler = Vector(d).to_track_quat("Z", "Y").to_euler()
+
 def camp():
-    stage(1024 if DRAFT else 2304, 40)
-    camera((0, -10.5, 2.3), (0, 0, 0.62), 34); world(38, 0.07, flat="#26305c")
-    ground("#4a3a2a", "#1e1610")
-    dark = mat("nightpine", "#22342e", "#0a1012", rough=1.0, scale=5, bump=0.3, dirt=0.8); forest(9.5, 24, 2, dark, 14); forest(7.6, 13, 40, dark, 14, (1.8, 3.0))
-    pavilion(-4.35, 2.9, 1.65, 2.75, 1, 0.42); pavilion(4.45, 2.8, 1.65, 2.75, 0, -0.42); pavilion(-1.75, 5.6, 1.35, 2.2, 3, 0.12, 0.8); pavilion(1.95, 5.8, 1.35, 2.2, 2, -0.12, 0.8)
-    hung(-2.45, 1.75, 2.35, 0.80, 1.45, 0, 0.12); hung(2.5, 1.7, 2.35, 0.80, 1.45, 1, -0.12)
-    w = mat("log", "#5c3c22", "#1c100a", rough=0.95, scale=4, bump=0.6, edge="#a87848")
-    for i in range(7):
-        a = i * 2 * pi / 7; tube([(math.cos(a) * 0.52, math.sin(a) * 0.52, 0.08), (math.cos(a + 0.3) * 0.05, math.sin(a + 0.3) * 0.05, 0.50)], 0.07, w, 12, 0.2, i)
-    s = stone("grey")
-    for i in range(13): ball((math.cos(i * 2 * pi / 13) * 0.82, math.sin(i * 2 * pi / 13) * 0.82, 0.10), (0.17 + 0.03 * math.sin(i * 5), 0.14, 0.12 + 0.03 * math.cos(i * 3)), s, rot=(0, 0, i), seg=14)
-    for x, rz in ((-2.05, 1.25), (2.05, -1.25)):
-        q = (math.cos(rz) * 0.95, math.sin(rz) * 0.95); tube([(x - q[0], 0.35 - q[1], 0.20), (x + q[0], 0.35 + q[1], 0.20)], 0.20, w, 18, 0.15, 3)
-    traveller(-1.95, 0.40, 1.35, "#5a2a22", seed=1); traveller(1.95, 0.45, -1.35, "#24405c", seed=4); traveller(0.95, 1.75, -0.42, "#4a3626", seed=7); traveller(-3.35, 1.1, 0.55, "#4c4038", True, 2)
-    shield(-3.05, -0.70, 0.46, 0.46, 3, -0.30, 0.18); shield(3.10, -0.65, 0.46, 0.46, 2, -0.30, -0.18)
-    crate(-3.75, -0.15, 0.72, 0.25); crate(3.85, -0.10, 0.76, -0.3); crate(3.95, -0.05, 0.50, 0.2, 0.80); barrel(-4.55, -0.1, 0.36, 0.9)
-    o = lathe([(0.0, 0.0), (0.16, 0.02), (0.21, 0.14), (0.17, 0.28), (0.19, 0.31), (0.15, 0.31), (0.13, 0.26)], black_iron(), 40); o.location = (0.98, -0.62, 0.05)
-    light((0, -0.15, 0.95), (0, 0, 0), 400, "#ff8430", 0.35, "POINT"); light((0, -1.5, 1.2), (0, 0, 0), 60, "#ffa860", 0.8, "POINT"); light((-7, 6, 10), (0, 0, 0), 1500, "#7c98f0", 3.0); light((-5, -7, 7), (0, 0, 1), 600, "#7c92e0", 4.0)
-    sub = shoot(1.0, ink=0.7)
-    img = moon(night("#0a1030", "#322a4c", "#5a4a80", seed=2), 0.275, 0.262, 0.020)
-    img = over(img, sub); fx_, fy_ = project((0, 0, 0.12))
-    img = screen(img, glow(fx_, fy_ - 0.03, 0.22, "#ff6a18", 0.36))
-    img = screen(img, flames(fx_, fy_ + 0.004, 0.075, 0.150, 3, tongues=6, detail=1.5)); img = screen(img, sparks(60, (fx_ - 0.05, 0.24, fx_ + 0.045, fy_ - 0.12), "#ffb050", (0.6, 1.5), 0.9, 4, streak=1.2))
-    scene_finish(img, "camp")
+    stage(1152 if DRAFT else 2304, 80); wide()
+    camera((0, -10.5, 2.3), (0, 0, 0.62), 34); gs.ambient("#5a74a8", 0.16)
+    f = lambda X, Y: 0.12 * (fbm(X * 0.7 + 30, Y * 0.7 + 30, 5, 5) - 0.5) * smooth(0.9, 2.2, np.hypot(X, Y)) + 0.05 * (fbm(X * 5 + 30, Y * 5 + 30, 6, 3) - 0.5) + 0.02
+    gs.terrain(-13, 13, -9, 18, f, gs.surf("campsoil", "#6c5640", "#241a12", "#3e3626", scale=1.8, rough=0.95, bump=0.8, vary=0, dab=0.3), 340); gs.stones_on(80, (-7, 7, -6, 5), f, gs.rockm("grey"), (0.05, 0.17), 3); gs.grass(1300, (-9, 9, -7, 8), f, gs.surf("campgrass", "#5c6440", "#1c2014", scale=3, vary=0, dirt=0.3), (0.10, 0.34), 4, 0.2, lambda x, y: math.hypot(x, y) > 2.3)
+    fm = gs.surf("firs", "#3a4c40", "#0c1412", "#26342e", scale=3, rough=1.0, vary=0.3, dab=0.2, dirt=0.4); g = r_(4)
+    for i in range(15): x = -10.5 + 21 * (i + g.uniform(0.15, 0.85)) / 15; gs.fir((x, g.uniform(6.6, 8.5), 0), g.uniform(4.6, 7.0), fm, i)
+    for i in range(20): x = -16 + 32 * (i + g.uniform(0.1, 0.9)) / 20; gs.fir((x, g.uniform(10.5, 14), 0), g.uniform(6.5, 9.5), fm, i + 30)
+    for x, y, h, r in ((-6.3, 1.2, 9, 0.30), (6.5, 1.6, 9, 0.34), (-7.6, 4.0, 9, 0.28), (7.9, 4.6, 9, 0.3)): tube([(x, y, -0.1), (x + 0.05, y, 0.5), (x + 0.12, y, 4), (x + 0.1, y, h)], [r * 1.5, r, r * 0.9, r * 0.8], gs.surf("trunk", "#5a4636", "#16100c", "#3a3c30", scale=5, rough=0.95, bump=1.0, bumpd=0.03), 24, 0.35, int(x))
+    can = gs.cloth("canvas1", "#8c7e64", "#3a3024", "#5e5644", scale=2.6, dab=0.25); can2 = gs.cloth("canvas2", "#6e7060", "#2a2a22", "#4c4a3c", scale=2.6, dab=0.25); pt = [gs.cloth("patch%d" % i, *c) for i, c in enumerate((("#6a4632", "#24150d"), ("#5a5c48", "#1e1e16"), ("#a08c68", "#4a3c28")))]
+    gap_tent(-3.95, 2.3, 2.7, 3.0, 2.05, 0.62, can, pt, 3, 26); gap_tent(4.05, 2.4, 2.7, 3.0, 2.05, -0.62, can2, pt[::-1], 8, 0); gap_tent(-1.2, 5.2, 2.3, 2.6, 1.75, 0.15, can2, pt, 12, 0)
+    gs.wagon((2.0, 5.3, 0), 0.22, 2)
+    # The fire, its stones, its wood.
+    w = gs.surf("logm", "#6a482e", "#1c100a", "#3a2a20", scale=6, rough=0.95, bump=0.9, edge="#b08458", bumpd=0.02)
+    for i in range(8): a = i * 2 * pi / 8 + 0.2; tube([(math.cos(a) * 0.62, math.sin(a) * 0.62, 0.07), (math.cos(a + 0.25) * 0.06, math.sin(a + 0.25) * 0.06, 0.52 + 0.05 * (i % 3))], [0.085, 0.07, 0.06], w, 14, 0.3, i)
+    for i in range(13): a = i * 2 * pi / 13; gs.block((math.cos(a) * 0.88, math.sin(a) * 0.88, 0.11), (0.34 + 0.06 * math.sin(i * 5), 0.27, 0.25 + 0.05 * math.cos(i * 3)), gs.rockm("grey"), (0, 0, a + 1.5), r=0.09, rough=0.03, seed=i)
+    hot = shine("ember1", "#ff5a10", 3.5); hot2 = shine("ember2", "#ffa640", 6)
+    for i in range(70): a = g.uniform(0, 6.28); q = 0.55 * g.random() ** 0.6; s = g.uniform(0.04, 0.09); gs.block((math.cos(a) * q, math.sin(a) * q, 0.07 + 0.05 * g.random()), (s, s * 0.8, s * 0.7), hot2 if g.random() < 0.35 else hot, tuple(g.uniform(-1, 1, 3)), r=s * 0.3, rough=s * 0.1, seed=i, n=3)
+    for x, rz, L in ((-2.05, 1.15, 0.95), (2.10, -1.2, 0.95)): q = (math.cos(rz) * L, math.sin(rz) * L); tube([(x - q[0], 0.35 - q[1], 0.22), (x, 0.35, 0.23), (x + q[0], 0.35 + q[1], 0.21)], [0.23, 0.22, 0.20], w, 30, 0.25, 3)
+    wo = [gs.cloth("bw%d" % i, *c, scale=7, bump=0.5) for i, c in enumerate((("#6a3228", "#200c09"), ("#4a5444", "#151a12"), ("#8a7a5c", "#33291a"), ("#46506a", "#12151e")))]
+    bedroll((-3.15, -1.25, 0.03), -0.95 + pi / 2 * 0, wo[0], wo[2]); bedroll((3.0, -1.35, 0.03), 0.95, wo[3], wo[2]); rolled((-2.55, 0.72, 0.42), 1.15, wo[1], 0.7, 0.14); rolled((3.55, 0.75, 0.02), 0.5, wo[0]); gs.sack((2.75, 1.1, 0.02), 0.27, gs.cloth("burlap", "#a88c60", "#4a3820", "#7a6444", scale=7), (0, 0, 1), 3); gs.sack((-3.3, 0.85, 0.02), 0.25, gs.cloth("burlap", "#a88c60", "#4a3820"), (0, 0, 2), 5)
+    # A pot over the edge of it.
+    T = V3_(1.02, -0.18, 1.45); [gs.sweep([T + V3_(math.cos(a) * 0.62, math.sin(a) * 0.62, -1.45), T + V3_(-math.cos(a) * 0.06, -math.sin(a) * 0.06, 0.12)], 0.026, gs.wood("grey"), 8, 0.2, i) for i, a in enumerate((0.3, 2.4, 4.5))]; tube([T, T + V3_(0, 0, -0.62)], 0.010, gs.ironm(), 6); gs.turned([(0, 0), (0.13, 0.02), (0.20, 0.12), (0.19, 0.24), (0.15, 0.30), (0.18, 0.33), (0.165, 0.335), (0.13, 0.30), (0, 0.27)], gs.ironm(), tuple(T + V3_(0, 0, -0.98))); tube([T + V3_(math.cos(a) * 0.17, 0, -0.66 + math.sin(a) * 0.17) for a in np.linspace(0, pi, 16)], 0.009, gs.ironm(), 6)
+    # Arms, laid by for the night.
+    for i in range(5): spear((-5.55 + 0.20 * i, 0.55, 0), (-5.05 + 0.04 * i, 1.05, 2.25 + 0.08 * (i % 2)))
+    gs.beam((-5.7, 1.0, 0), (-5.6, 1.0, 1.5), 0.09, gs.wood("grey"), 2); gs.beam((-4.5, 1.0, 0), (-4.6, 1.0, 1.5), 0.09, gs.wood("grey"), 3); gs.beam((-5.8, 1.0, 1.38), (-4.4, 1.0, 1.40), 0.07, gs.wood("grey"), 4)
+    shield(-2.62, -0.42, 0.44, 0.42, 3, -0.42, 0.55); shield(4.75, 0.45, 0.46, 0.46, 2, -0.35, -0.30); gs.sword((2.55, -0.62, 0.86), (-0.12, 0.35, -0.92), 0.3, 0.85, s=1.0); gs.sword((-1.72, -0.72, 0.84), (0.10, 0.38, -0.92), 0.2, 0.85); gs.chest_box((5.1, 0.95, 0), (0.8, 0.6, 0.55), (0, 0, -0.3), gs.wood("brown"), 3); gs.keg((4.35, -0.35, 0), 0.30, 0.75)
+    light((0, -0.15, 0.95), (0, 0, 0), 520, "#ff9040", 0.35, "POINT"); light((0, -0.6, 1.5), (0, 0, 0), 170, "#ffa860", 0.5, "POINT"); light((-7, 9, 12), (0, 0, 0), 3000, "#8fb0ff", 2.0); light((5, -9, 7), (0, 0, 1), 260, "#7088d0", 4.0)
+    sub, d = gs.take(1.0, 0.6); img = moon(gs.heavens("#0c1636", "#22305a", "#4a5478", None, 5, "#1a2446", 0.7, 0.2, 0.5), 0.285, 0.285, 0.020)
+    img = screen(img, sparks(120, (0, 0.2, 1, 0.42), "#e8e8ff", (0.5, 1.6), 0.5, 3, glowk=0.3)); img = over(img, sub); img = gs.air(img, np.minimum(d, 60), "#2c3c64", 13.5, 32.0, 0.80, 0.8); x, y = grid()
+    img = screen(img, haze(k=0.40, scale=3, seed=9, stretch=4)[..., None] * hexc("#5470a8") * gs.beyond(d, 15.0, 1.5) * (smooth(0.36, 0.52, y))[..., None]); fx_, fy_ = project((0, 0, 0.12))
+    img = screen(img, glow(fx_, fy_ - 0.03, 0.24, "#ff6a18", 0.36)); fire_ = np.maximum(gs.blaze(fx_, fy_ + 0.004, 0.085, 0.155, 11, 1.0, 0.05, detail=1.3), gs.blaze(fx_ + 0.004, fy_ + 0.006, 0.105, 0.085, 5, 0.95, detail=1.5)); img = screen(img, fire_ * np.maximum(gs.beyond(d, 9.9, 0.2), 0.25)); img = screen(img, sparks(80, (fx_ - 0.06, 0.24, fx_ + 0.07, fy_ - 0.12), "#ffb050", (0.5, 1.4), 0.9, 4, streak=1.4))
+    scene_save(img, "camp")
 
 def merchant():
-    stage(1024 if DRAFT else 2304, 40)
-    camera((0, -9.5, 2.3), (0, 0, 1.75), 36); world(38, 0.06, flat="#2a2030")
-    ground("#54402c", "#241a10"); dark = mat("nightpine", "#24342c", "#0c1512", rough=1.0, scale=5, bump=0.3, dirt=0.8); forest(7.5, 20, 5, dark, 12)
-    w = mat("log", "#7a5230", "#2c190c", rough=0.85, scale=3, bump=0.6, stretch=(1, 4, 4), edge="#c09060"); cl1 = mat("aw1", "#a83a22", "#6a1c10", rough=0.9, scale=3, bump=0.2, dirt=0.6); cl2 = mat("aw2", "#e2cc98", "#a8895a", rough=0.9, scale=3, bump=0.2, dirt=0.6)
-    for x in (-3.4, 3.4):
-        tube([(x, -0.4, 0), (x, -0.4, 3.0)], 0.09, w, 10); tube([(x, 1.9, 0), (x, 1.9, 3.7)], 0.09, w, 10)
-    n = 14
-    for i in range(n):                       # the awning, striped and scalloped
-        x0 = -3.8 + 7.6 * i / n; x1 = x0 + 7.6 / n; m = cl1 if i % 2 else cl2
-        R = [[(x, y, z - 0.10 * math.sin(pi * u) * (0.3 + v)) for u, x in ((0, x0), (0.25, x0 * 0.75 + x1 * 0.25), (0.5, (x0 + x1) / 2), (0.75, x0 * 0.25 + x1 * 0.75), (1, x1))] for v, y, z in ((0, 2.0, 3.85), (0.5, 0.8, 3.55), (1, -0.6, 3.05))]
-        loft(R, m, closed=False)
-        c = (x0 + x1) / 2; r = (x1 - x0) / 2
-        plate([(x0, 3.0), (x1, 3.0)] + [(c + r * math.cos(a), 2.72 - r * 0.8 * math.sin(a)) for a in np.linspace(0, pi, 9)], 0.03, m, at=(0, -0.62, 0))
-    box((0, -0.45, 0.52), (6.9, 0.10, 0.98), mat("panel", "#4a2e1a", "#1e1008", rough=0.8, scale=3, bump=0.4, stretch=(4, 1, 1)), bevel=0.0)
-    for z in (0.10, 0.96): box((0, -0.54, z), (7.0, 0.12, 0.14), w, bevel=0.02)
-    for i in range(9): box((-3.44 + i * 0.86, -0.54, 0.52), (0.13, 0.12, 0.80), w, bevel=0.02)
-    for i in range(8):                       # each field of the front: a diamond boss
-        o = box((-3.01 + i * 0.86, -0.51, 0.52), (0.34, 0.08, 0.34), w, rot=(0, pi / 4, 0), bevel=0.03); ball((-3.01 + i * 0.86, -0.57, 0.52), 0.05, brass(), seg=16)
-    box((0, -0.25, 1.08), (7.2, 0.95, 0.11), w, bevel=0.03)
-    for z in (1.75, 2.45): box((0, 1.8, z), (6.4, 0.5, 0.07), w, bevel=0.02)
-    g = r_(4); cols = ["#4a7a5a", "#8a3a5a", "#c08a30", "#3a5a9a", "#9a4a2a"]
-    for z in (1.79, 2.49):                   # jars, flasks and books on the shelves
-        x = -3.0
-        while x < 3.0:
-            k = g.integers(3); h = g.uniform(0.28, 0.48); c = cols[int(g.integers(5))]
-            if k == 0: o = lathe([(0.0, 0), (0.15, 0), (0.17, h * 0.5), (0.07, h * 0.75), (0.07, h), (0.10, h * 1.03)], mat("gl" + c, c, "#201418", rough=0.15, coat=1.0, bump=0.02, edge="#ffe0b0"), 24); o.location = (x, 1.75, z); x += 0.42
-            elif k == 1:
-                for j in range(4): box((x + j * 0.10, 1.75, z + h * 0.45), (0.085, 0.3, h * g.uniform(0.75, 0.95)), mat("bk" + cols[(j + int(x * 3)) % 5], cols[(j + int(x * 3)) % 5], "#1c1010", rough=0.7, bump=0.2, edge="#e8c890"), bevel=0.012)
-                x += 0.5
-            else: ball((x + 0.05, 1.75, z + 0.16), (0.19, 0.19, 0.16), mat("pot", "#a0683a", "#4a2a14", rough=0.6, bump=0.3, edge="#e8b080"), seg=20); x += 0.46
-    barrel(-4.35, -0.9, 0.44, 1.05); crate(4.35, -0.95, 0.86, -0.22); crate(4.45, -0.85, 0.55, 0.25, 0.90); crate(-4.95, -1.5, 0.62, 0.3)
-    for i in range(16): ball((g.uniform(-2.6, 2.6), -0.45, 1.17), (0.07, 0.07, 0.022), brass(), seg=14)
-    lamp = shine("lamp", "#ffb850", 7)
-    for x in (-2.2, 0.0, 2.2):
-        tube([(x, -0.5, 3.0), (x, -0.5, 2.62)], 0.012, black_iron(), 5); ball((x, -0.5, 2.42), (0.11, 0.11, 0.15), lamp, seg=18); torus_ = [(x + 0.13 * math.cos(a), -0.5 + 0.13 * math.sin(a), 2.27) for a in np.linspace(0, 2 * pi, 20)]; tube(torus_, 0.02, black_iron(), 6)
-        lathe([(0.17, 0), (0.02, 0.12)], black_iron(), 20).location = (x, -0.5, 2.55); light((x, -0.75, 2.3), (0, 0, 0), 95, "#ffa848", 0.12, "POINT")
-    light((0, 0.6, 2.9), (0, 1.5, 1.5), 110, "#ffe2bc", 0.5, "POINT"); light((-5, -5, 7), (0, 0, 1), 260, "#8898e0", 3); box((0, 2.12, 1.75), (6.7, 0.08, 3.5), mat("back", "#5a3c24", "#24140a", rough=0.9, scale=3, bump=0.4, stretch=(5, 1, 1)), bevel=0.0)
-    light((0, -5.0, 1.6), (0, 0, 0.7), 90, "#ffb070", 3.0)
-    sub = shoot(1.0, ink=0.7); img = over(night("#0c1230", "#33263c", "#5a4a70", seed=7), sub)
-    for x in (-2.2, 0.0, 2.2):
-        a, b = project((x, -0.5, 2.42)); img = screen(img, glow(a, b, 0.10, "#ffa040", 0.6))
-    scene_finish(img, "merchant")
+    stage(1152 if DRAFT else 2304, 80); wide()
+    camera((0, -5.3, 1.52), (0, 0, 1.02), 35); gs.ambient("#5a6c9c", 0.15); g = r_(4); wd = gs.wood("brown"); dk = gs.wood("dark")
+    f = lambda X, Y: 0.08 * (fbm(X * 0.9 + 30, Y * 0.9 + 30, 5, 5) - 0.5); gs.terrain(-12, 12, -5, 16, f, gs.surf("campsoil", "#6c5640", "#241a12", "#3e3626", scale=1.8, rough=0.95, bump=0.8, vary=0), 220)
+    fm = gs.surf("firs", "#3a4c40", "#0c1412", "#26342e", scale=3, rough=1.0, vary=0.3, dab=0.2, dirt=0.4)
+    for i in range(16): x = -12 + 24 * (i + g.uniform(0.15, 0.85)) / 16; gs.fir((x, g.uniform(6.0, 9.5), 0), g.uniform(4.5, 7.5), fm, i)
+    # The stall: poles, a mended roof of old cloth, sides hung with more of it.
+    for x in (-2.55, 2.55): gs.beam((x, -0.55, 0), (x, -0.55, 2.42), 0.12, dk, 3); gs.beam((x, 1.75, 0), (x, 1.75, 2.9), 0.12, dk, 4); gs.beam((x, -0.7, 2.36), (x, 1.85, 2.84), 0.09, dk, 5)
+    gs.beam((-2.9, -0.55, 2.38), (2.9, -0.55, 2.38), 0.11, dk, 6); aw = gs.cloth("awn", "#6a4a38", "#22140e", "#4a3a2c", scale=2.4, dab=0.28); aw2 = gs.cloth("awn2", "#5a5a46", "#1c1c14", "#3e3a2a", scale=2.4, dab=0.28); aw3 = gs.cloth("awn3", "#8a7450", "#36291a", "#5e4c34", scale=3)
+    U, V = np.meshgrid(np.linspace(-1, 1, 260), np.linspace(0, 1, 70)); sg = 0.10 * np.abs(np.sin(U * pi * 1.5)) ** 0.8 * np.sin(V * pi * 0.9 + 0.2); rag = 0.09 * value_noise(U * 7 + 20, U * 0 + 3.3, 5) + 0.05 * value_noise(U * 34 + 60, U * 0 + 7.3, 6)
+    fall = np.clip((V - 0.80) / 0.20, 0, 1); q = np.clip(V / 0.80, 0, 1); loft(np.stack([U * 2.95, 1.95 - 2.62 * q - 0.05 * fall - 0.03 * np.sin(U * 21) * fall, 2.92 - 0.46 * q - sg * (1 - fall) - fall * (0.17 + rag) + 0.02 * np.sin(U * 30 + V * 4)], -1), aw, closed=False)
+    for i, (u0, v0, su, sv, m) in enumerate(((-0.62, 0.90, 0.09, 0.055, aw3), (0.38, 0.91, 0.07, 0.05, aw2), (0.80, 0.90, 0.06, 0.06, aw3))):
+        a, c = np.meshgrid(np.linspace(-1, 1, 20), np.linspace(-1, 1, 12)); uu, vv = u0 + a * su, v0 + c * sv; loft(np.stack([uu * 2.95, 0 * uu - 0.745 - 0.03 * np.sin(uu * 21), 2.46 - np.clip((vv - 0.80) / 0.20, 0, 1) * 0.20 + 0.02 * np.sin(uu * 30)], -1), m, closed=False)
+    gs.drape((-2.22, 0.1, 2.42), 1.0, 2.3, aw2, 5, 0.09, 0.10, 4, 0.25, 0.35); gs.drape((2.22, 0.1, 2.42), 1.0, 2.3, aw2, 5, 0.09, 0.10, 9, -0.25, 0.35); gs.drape((0, 1.95, 2.95), 5.4, 3.0, gs.cloth("backc", "#4a3428", "#160d0a", "#30241c", scale=3), 17, 0.08, 0.02, 6)
+    # Shelves with everything on them.
+    for z in (1.08, 1.56, 2.04): gs.board((-2.4, 1.55, z), (2.4, 1.55, z), 0.36, 0.045, wd, 0, int(z * 9))
+    for x in (-2.4, -0.85, 0.85, 2.4): gs.beam((x, 1.72, 0), (x, 1.72, 2.4), 0.07, dk, 3)
+    cols = [("#3e6a58", "#10201a"), ("#6e2e40", "#1e0a10"), ("#a8762c", "#38220a"), ("#34507e", "#0c1426"), ("#7a4a2c", "#24120a")]
+    def ware(x, y, z, s=1.0):
+        k = int(g.integers(5)); c = cols[int(g.integers(5))]; h = g.uniform(0.20, 0.34) * s
+        if k in (0, 1): m = gs.surf("glass" + c[0], *c, rough=0.16, bump=0.05, dirt=0.4, edge="#e8dcc0", edger=0.006, dab=0.1); r = g.uniform(0.055, 0.085) * s; gs.turned([(0, 0), (r, 0), (r * 1.12, h * 0.15), (r * 1.08, h * 0.45), (r * 0.40, h * 0.70), (r * 0.36, h * 0.92), (r * 0.52, h * 0.95), (r * 0.50, h), (0, h)], m, (x, y, z), seg=26); gs.turned([(0, h), (r * 0.36, h), (r * 0.32, h * 1.10), (0, h * 1.10)], gs.wood("pale"), (x, y, z), seg=14); return 0.21 * s
+        if k == 2:
+            t = 0
+            for j in range(4): b = g.uniform(0.045, 0.075) * s; c = cols[int(g.integers(5))]; gs.block((x - 0.08 + t + b / 2, y, z + h * 0.45), (b - 0.006, 0.20 * s, h * g.uniform(0.8, 0.95)), gs.surf("book" + c[0], *c, scale=6, rough=0.7, edge="#c8a870", edger=0.006), (0, 0.05 * (j == 3), 0), r=0.010, rough=0.002, seed=j, n=4); t += b
+            return t + 0.10
+        if k == 3: r = g.uniform(0.09, 0.12) * s; gs.turned([(0, 0), (r * 0.6, 0), (r, r * 0.6), (r * 1.05, r), (r * 0.7, r * 1.6), (r * 0.55, r * 1.75), (r * 0.7, r * 1.95), (r * 0.6, r * 1.95), (0, r * 1.5)], gs.surf("potm", "#8a6242", "#2c1a10", "#5a4632", scale=5, rough=0.7, edge="#c89a6c", edger=0.006), (x, y, z), seg=30, wob=0.04, seed=int(x * 9)); return 0.27 * s
+        gs.goblet((x, y, z), 1.35 * s, gs.brassm() if g.random() < 0.6 else gs.steelm()); return 0.16 * s
+    for z in (1.10, 1.585, 2.065):
+        x = -2.28
+        while x < 2.25: x += ware(x, 1.50, z)
+    # The trader.
+    ck = gs.cloth("trader", "#3e4a44", "#0e1412", "#2c3430", scale=5, sheen=0.1); tu = gs.cloth("tradert", "#5a3a28", "#1a0e08", "#3e2a1e")
+    def trinkets():
+        gs.tube([(0.20 * math.sin(a), -0.20 - 0.03 * math.cos(a), 1.30 - 0.17 * math.cos(a)) for a in np.linspace(-1.9, 1.9, 40)], 0.008, gs.goldm(), 6); gs.turned([(0, 0), (0.035, 0), (0.038, 0.006), (0, 0.010)], gs.goldm(), (0, -0.235, 1.13), (pi / 2, 0, 0), 24)
+    gs.person((0.0, 0.10, 0.02), 0.06, 1.90, ck, tu, arms=(((-0.44, -0.16, 1.02), (-0.46, -0.52, 0.97)), ((0.42, -0.18, 1.10), (0.24, -0.50, 1.14))), seed=6, wide=1.16, open_=0.42, bow=0.10, turn=-0.05, extra=trinkets, beard=gs.surf("beardt", "#8a7c6a", "#3a3028", dab=0, scale=20), robe=True)
+    gs.turned([(0, 0), (0.028, 0), (0.030, 0.003), (0.028, 0.006), (0, 0.006)], gs.goldm(), (0.27, -0.50, 1.31), (0.9, 0.4, 0), 24)
+    # The counter, a worn carpet on it, and the good things.
+    cz = 1.0; gs.boards((-2.45, -1.12, cz - 0.04), (1, 0, 0), (0, 1, 0), 4.9, 4, 0.18, 0.07, wd, 5); gs.boards((-2.35, -1.02, 0.02), (0, 0, 1), (1, 0, 0), 0.92, 17, 0.275, 0.05, wd, 9); gs.beam((-2.45, -1.10, 0.10), (2.45, -1.10, 0.10), 0.11, dk, 2); gs.beam((-2.45, -1.10, 0.88), (2.45, -1.10, 0.88), 0.09, dk, 3)
+    U, V = np.meshgrid(np.linspace(-1, 1, 300), np.linspace(0, 1, 180)); L = V * 1.25; over_ = np.clip(L - 0.66, 0, 9); X = U * 1.02; bd = np.minimum(1 - np.abs(U), np.minimum(V, 1 - V) * 1.25); fig = (np.abs(((U * 4) % 1) - 0.5) + np.abs(((V * 5) % 1) - 0.5)); c = np.where((bd < 0.10)[..., None], hexc("#3a2a44"), hexc("#6e2a24")); c = np.where(((bd > 0.10) & (bd < 0.125))[..., None], hexc("#b08c4c"), c); c = np.where(((bd > 0.16) & (np.abs(fig - 0.36) < 0.05))[..., None], hexc("#b08c4c"), c); c = np.where(((bd > 0.16) & (fig < 0.18))[..., None], hexc("#2e4a50"), c); c = c * (0.55 + 0.8 * fbm(U * 6 + 9, V * 6 + 9, 7, 5))[..., None]
+    gs.painted_loft(np.stack([X + 0.02 * np.sin(V * 9), np.where(L < 0.66, -0.50 - L, -1.175 - 0.035 * np.sin(U * 13 + 1) * np.clip(over_ * 3, 0, 1)), cz + 0.012 + 0.006 * np.sin(U * 9 + V * 8) - over_], -1), c, painted("rug", rough=0.95, bump=0.5))
+    B = (-0.86, -0.82); br = gs.brassm(); gs.turned([(0, 0), (0.10, 0), (0.11, 0.015), (0.03, 0.03), (0.014, 0.06), (0.012, 0.44), (0.022, 0.46), (0, 0.49)], br, (B[0], B[1], cz + 0.01), seg=30); gs.sweep([(B[0] - 0.24, B[1], cz + 0.42), (B[0], B[1], cz + 0.47), (B[0] + 0.24, B[1], cz + 0.45)], [0.006, 0.011, 0.006], br, 8, 0)
+    for s, zz in ((-1, 0.13), (1, 0.16)):
+        c = (B[0] + s * 0.24, B[1], cz + zz); gs.turned([(0, 0), (0.06, 0.008), (0.10, 0.035), (0.095, 0.036), (0.055, 0.014), (0, 0.006)], br, c, seg=36); [tube([(c[0] + math.cos(a) * 0.095, c[1] + math.sin(a) * 0.095, c[2] + 0.034), (c[0], c[1], cz + (0.42 if s < 0 else 0.45))], 0.0025, br, 4) for a in (0.4, 2.5, 4.6)]
+    for i in range(26): gs.turned([(0, 0), (0.024, 0), (0.026, 0.003), (0.024, 0.006), (0, 0.006)], gs.goldm(), (0.12 + g.normal(0, 0.15), -0.86 + g.normal(0, 0.07), cz + 0.018 + 0.006 * (i % 4)), (g.uniform(-0.2, 0.2), g.uniform(-0.2, 0.2), 0), seg=16)
+    gs.coffer((0.98, -0.80, cz + 0.01), (0.48, 0.30, 0.20), -0.22, 1.8, 90, seed=3); gs.sword((0.42, -1.0, cz + 0.035), (1, 0.06, 0), 0, 0.62); gs.crown((-1.42, -0.80, cz + 0.02), 1.15, 0.3, ("#1a6a50", "#7a1a30"), (0.08, 0.10)); gs.goblet((1.45, -0.85, cz), 1.25); gs.goblet((1.62, -0.72, cz), 1.1, gs.steelm()); ware(1.86, -0.80, cz, 0.95); ware(2.12, -0.75, cz, 1.0); ware(-1.82, -0.76, cz, 1.0); ware(-2.10, -0.80, cz, 0.9)
+    c1 = gs.candle((-0.42, -0.95, cz + 0.012), 0.034, 0.13, power=5, seed=4, flame=0.045)
+    for i, x in enumerate((-1.55, -1.38, -0.62, 0.70, 1.50, 1.66)):                       # what hangs from the beam
+        if i % 3 == 0: [tube([(x, -0.52, 2.34), (x + 0.02 * math.sin(k), -0.54, 2.2), (x + 0.07 * math.sin(k * 2.3), -0.54 + 0.05 * math.cos(k * 2), 2.0 - 0.015 * k)], [0.004, 0.006, 0.013], gs.surf("herb", "#6a6e44", "#20220f", scale=9), 5) for k in range(14)]
+        else: tube([(x, -0.52, 2.34), (x, -0.52, 2.16)], 0.004, gs.rope_m(), 5); gs.turned([(0, 0), (0.03, 0.02), (0.045, 0.06), (0.02, 0.13), (0, 0.14)], gs.brassm(), (x, -0.52, 2.03), seg=20)
+    F = [gs.lantern((x, -0.62, 2.31), 0.95, 34, k=11) for x in (-1.02, 1.06)]; F += [gs.lantern((x, -0.62, 2.31), 0.85, 14, k=9) for x in (-2.30, 2.32)]
+    gs.keg((-3.05, -1.0, 0), 0.34, 0.9); gs.chest_box((3.15, -0.95, 0), (0.8, 0.6, 0.72), (0, 0, -0.2), wd, 4); gs.sack((3.1, -0.95, 0.74), 0.24, gs.cloth("burlap", "#a88c60", "#4a3820", "#7a6444", scale=7), (0, 0, 1), 3); gs.wheel((-3.75, 0.2, 0.52), 0.55, 0.3, -0.25)
+    light((0.0, -1.5, 2.05), (0, 0.05, 1.6), 9, "#ffb46c", 0.3); light((-1.0, 0.6, 2.35), (0, 1.5, 1.4), 26, "#ffb060", 0.3, "POINT"); light((1.0, 0.6, 2.35), (0, 1.5, 1.4), 26, "#ffb060", 0.3, "POINT"); light((-6, 5, 8), (0, 0, 1), 900, "#8aa8ff", 2.0); light((4.5, -5, 4), (0, 0, 1), 70, "#7888d8", 2.5); light((0, 0.95, 2.3), (0, 0.1, 1.75), 24, "#ffc890", 0.3)
+    sub, d = gs.take(1.0, 0.6); img = gs.heavens("#0c1636", "#22305a", "#4a5478", None, 7, "#1a2446", 0.7, 0.2, 0.55); img = screen(img, sparks(80, (0, 0.2, 1, 0.45), "#e8e8ff", (0.5, 1.6), 0.5, 3, glowk=0.3)); img = over(img, sub); img = gs.air(img, np.minimum(d, 60), "#2c3c64", 8.5, 24.0, 0.80, 0.8); img = gs.air(img, np.where(d < 8, d, 0), "#6a3c20", 5.4, 7.6, 0.20)
+    for i, p in enumerate(F): u, v = project(p); img = screen(img, glow(u, v, 0.13 if i < 2 else 0.09, "#ff9a38", 0.42) + glow(u, v, 0.032, "#ffd080", 0.6))
+    img = gs.candle_light(img, c1, 0.0085); img = screen(img, sparks(70, (0.15, 0.25, 0.85, 0.6), "#ffd8a0", (0.5, 1.4), 0.32, 8)); scene_save(img, "merchant")
+
+def monolith(at, w, h, t, seed=1, lean=(0.0, 0.0), carve=None, n=300, chip=0.0):
+    """A standing stone, weathered and cracked; carve(x, z) says how deep and bright it is cut."""
+    A, T = np.meshgrid(np.linspace(0, 2 * pi, n + 1), np.linspace(0, 1, n)); ce = np.sign(np.cos(A)) * np.abs(np.cos(A)) ** 0.55; se = np.sign(np.sin(A)) * np.abs(np.sin(A)) ** 0.55
+    prof = (1.08 - 0.30 * T ** 1.4) * np.clip((1 - T) * 9, 0, 1) ** 0.35; n1 = fbm(ce * 1.3 + 9, T * h * 0.9 + se + 5, seed, 6) - 0.5; n2 = fbm(ce * 4 + 9, T * h * 3 + se * 2 + 5, seed + 3, 5) - 0.5
+    X = ce * w / 2 * prof * (1 + 0.28 * n1); Y = se * t / 2 * prof * (1 + 0.35 * n1) + 0.12 * n2 * np.sign(se); Z = T * h * (1 - chip * smooth(-0.1, 0.9, ce + n1)) + 0.10 * n2
+    q = fbm(X * 0.9 + 7, Z * 0.7 + 3, seed + 9, 4); q2 = fbm(X * 1.9 + 3, Z * 1.5 + 8, seed + 17, 4); ck = np.maximum(np.exp(-((q - 0.5) / 0.0085) ** 2), 0.7 * np.exp(-((q2 - 0.47) / 0.0085) ** 2)); front = smooth(0.2, 0.7, -se)
+    c = hexc("#74788a") * (0.55 + 0.95 * fbm(X * 2 + 5, Z * 2 + 5, seed + 30, 6))[..., None]; c = c * (1 + 1.1 * n2[..., None]); li = smooth(0.56, 0.66, fbm(X * 3 + 1, Z * 3 + 4, seed + 41, 5))[..., None]; c = c * (1 - 0.55 * li) + hexc("#8a9078") * 0.55 * li; mo = (smooth(0.50, 0.62, fbm(X * 1.6 + 8, Z * 1.6 + 1, seed + 51, 5)) * smooth(0.55, 0.05, T))[..., None]; c = c * (1 - 0.8 * mo) + hexc("#3c4a30") * 0.8 * mo; c = c * (1 - 0.88 * (ck * 1.0)[..., None]); Y = Y + front * ck * 0.07; al = np.zeros_like(X)
+    if carve: k = carve(X, Z) * front; Y = Y + k * 0.055; wear = smooth(0.30, 0.52, fbm(X * 2.3 + 2, Z * 2.3 + 6, seed + 61, 4)); al = k * (0.25 + 0.75 * wear); c = c * (1 - k[..., None]) + hexc("#a898ff") * k[..., None]
+    c = np.clip(c, 0, 1); c = np.where(c < 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4); o = loft(np.stack([X, Y, Z], -1), painted("mono", rough=0.85, bump=0.35, emitk=2.6), closed=False, cols=np.concatenate([c, al[..., None]], -1)); o.location = at; o.rotation_euler = (lean[0], lean[1], 0); return o
+
+def eye_carving(cz):
+    """A ringed spiral with rays over a stem of marks: old, and nobody's alphabet."""
+    ln = lambda d, w: np.clip(1.5 - np.abs(d) / w, 0, 1)
+    def f(x, z):
+        z = z - cz; r = np.hypot(x, z); a = np.arctan2(z, x); m = np.maximum(ln(r - 0.50, 0.020), ln(r - 0.415, 0.011)); sp = (r / 0.062 - a / (2 * pi) * 1.0) % 1.0; m = np.maximum(m, ln((np.minimum(sp, 1 - sp)) * 0.062, 0.0135) * (r < 0.33) * (r > 0.03)); ra = (a / (2 * pi) * 12) % 1.0; m = np.maximum(m, ln((np.minimum(ra, 1 - ra)) / 12 * 2 * pi * r, 0.013) * (r > 0.54) * (r < 0.62 + 0.06 * (np.round(a / (2 * pi) * 12) % 3 == 0)))
+        m = np.maximum(m, ln(x, 0.013) * (z < -0.56) * (z > -1.72))
+        for i in range(5): zz = -0.76 - i * 0.21; w = 0.24 - 0.02 * i; arc = z - zz - (0.10 * (x / w) ** 2 if i % 2 == 0 else -0.10 * (x / w) ** 2 + 0.10); m = np.maximum(m, ln(arc, 0.014) * (np.abs(x) < w)); m = np.maximum(m, ln(np.hypot(np.abs(x) - w - 0.06, z - zz - 0.10 * (i % 2 == 0)) - 0.022, 0.010))
+        return m
+    return f
 
 def shrine():
-    stage(1024 if DRAFT else 2304, 40)
-    camera((0, -10.5, 2.0), (0, 0, 1.9), 35); world(38, 0.05, flat="#201c40")
-    ground("#3a3c34", "#14161a"); dark = mat("nightpine", "#202e34", "#0a1216", rough=1.0, scale=5, bump=0.3, dirt=0.8); forest(8.0, 22, 9, dark, 13, (2.8, 5.0))
-    s = mat("rune", "#7c7488", "#322c3c", rough=0.85, scale=2.2, bump=0.7, edge="#c0b4cc", dirt=1.0, cracks=0.6, crack_scale=1.6, crack_w=0.02); glow_m = shine("runes", "#b890ff", 5)
-    for i, (x, y, h, t) in enumerate([(-5.0, 1.6, 2.5, 0.06), (-3.3, 2.6, 3.3, -0.04), (-1.5, 3.3, 3.8, 0.02), (1.5, 3.3, 3.8, -0.03), (3.3, 2.6, 3.2, 0.05), (5.0, 1.6, 2.6, -0.08)]):
-        box((x, y, h / 2), (0.95, 0.5, h), s, rot=(0, t, -x * 0.07), bevel=0.12, seg=4); g = r_(i + 1)
-        for j in range(4):
-            zz = h * (0.35 + 0.15 * j); u = [(x + g.uniform(-0.18, 0.18), y - 0.30 - 0.02 * abs(x), zz + k * 0.13) for k in range(3)]; tube(u, 0.02, glow_m, 6)
-    for x0, x1, z in ((-1.5, 1.5, 3.95),): box(((x0 + x1) / 2, 3.3, z), (x1 - x0 + 1.4, 0.7, 0.45), s, bevel=0.10, seg=4)
-    for r, z in ((2.1, 0.12), (1.6, 0.32), (1.15, 0.52)):
-        o = lathe([(0, z + 0.1), (r - 0.05, z + 0.1), (r, z + 0.05), (r, z - 0.3)], s, 60); o.location = (0, 0.6, 0)
-    o = lathe([(0.55, 0.55), (0.42, 0.75), (0.36, 1.25), (0.62, 1.5), (0.66, 1.62), (0.52, 1.60), (0.0, 1.5)], s, 50); o.location = (0, 0.6, 0)
-    can = mat("candle", "#f0e2c0", "#c0a878", rough=0.6, sss=0.3, bump=0.1); wick = shine("wick", "#ffd080", 9); g = r_(2); C = []
-    for i in range(18):
-        a = g.uniform(-pi, 0.0) + g.uniform(-0.2, 0.2); r = g.uniform(1.25, 2.4); h = g.uniform(0.14, 0.42); p = (math.cos(a) * r, 0.6 + math.sin(a) * r * 0.9, 0.42 if r < 1.6 else (0.22 if r < 2.1 else 0.12))
-        tube([p, (p[0], p[1], p[2] + h)], 0.055, can, 12); ball((p[0], p[1], p[2] + h + 0.06), (0.022, 0.022, 0.055), wick, seg=10); C.append((p[0], p[1], p[2] + h + 0.06))
-    light((0, 0.3, 2.3), (0, 0, 0), 420, "#a070ff", 0.4, "POINT"); light((0, -1.4, 0.7), (0, 0, 0), 60, "#ffb060", 0.6, "POINT"); light((-4, 4, 9), (0, 0, 1), 700, "#8090e0", 3)
-    sub = shoot(1.0, ink=0.6); img = night("#0a0c2c", "#2c2050", "#5a3a9a", seed=12); img = over(img, sub); a, b = project((0, 0.6, 2.35))
-    img = screen(img, glow(a, b, 0.26, "#9060ff", 0.55) + glow(a, b, 0.07, "#f0e0ff", 0.8) + rays(a, b, "#c8a8ff", 0.4, 24, 5, reach=0.35))
-    for c in C:
-        u, v = project(c); img = screen(img, glow(u, v, 0.022, "#ffb050", 0.7))
-    img = screen(img, sparks(90, (0.2, 0.22, 0.8, 0.72), "#d8c0ff", (1.0, 3.4), 0.8, 9)); img = screen(img, haze(k=0.20, seed=14)[..., None] * hexc("#7060b0") * smooth(0.45, 0.7, grid()[1])[..., None])
-    scene_finish(img, "shrine")
+    stage(1152 if DRAFT else 2304, 80); wide()
+    camera((0, -9.2, 1.75), (0, 0, 1.78), 35); gs.ambient("#5668a8", 0.16); g = r_(7)
+    f = lambda X, Y: 0.16 * (fbm(X * 0.7 + 30, Y * 0.7 + 30, 5, 5) - 0.5) + 0.05 * (fbm(X * 5 + 30, Y * 5 + 30, 6, 3) - 0.5) + 0.30 * smooth(2.8, 7, np.abs(X)); gs.terrain(-13, 13, -8, 17, f, gs.surf("shsoil", "#4c5444", "#161a18", "#30382c", scale=2.0, rough=0.95, bump=0.8, vary=0, dab=0.3), 300)
+    gs.grass(1500, (-8, 8, -5.5, 6), f, gs.surf("shgrass", "#5c6e58", "#182018", scale=3, vary=0, dirt=0.3), (0.12, 0.42), 4, 0.15, lambda x, y: abs(x) > 1.9 or y > 1.6 or y < -3.0); gs.stones_on(70, (-6, 6, -4.5, 4), f, gs.rockm("cold"), (0.06, 0.26), 3)
+    fm = gs.surf("firs", "#34484c", "#0a1216", "#223036", scale=3, rough=1.0, vary=0.3, dab=0.2, dirt=0.4)
+    for i in range(14): x = -10.5 + 21 * (i + g.uniform(0.15, 0.85)) / 14; gs.fir((x, g.uniform(6.0, 8.0), 0), g.uniform(4.5, 7.5), fm, i) if abs(x) > 1.4 else None
+    for i in range(18): x = -16 + 32 * (i + g.uniform(0.1, 0.9)) / 18; gs.fir((x, g.uniform(10.5, 14), 0), g.uniform(6.5, 9.0), fm, i + 30)
+    # The stone, two that still stand by it, and one that does not.
+    monolith((0.0, 0.75, -0.12), 1.95, 4.15, 0.85, 5, (0.0, 0.035), eye_carving(2.62), 640, 0.10); monolith((-3.05, 1.6, -0.15), 1.15, 2.75, 0.7, 11, (0.03, -0.10), None, 260, 0.22); monolith((3.15, 1.8, -0.15), 1.10, 2.25, 0.7, 17, (-0.04, 0.16), None, 260, 0.35); monolith((-5.2, 3.4, -0.15), 1.2, 3.1, 0.7, 23, (0.0, 0.08), None, 220, 0.1); monolith((5.5, 3.6, -0.15), 1.2, 3.3, 0.7, 29, (0.0, -0.06), None, 220, 0.15)
+    o = monolith((2.35, -0.55, 0.22), 0.95, 2.1, 0.55, 37, (0, 0), None, 220, 0.2); o.rotation_euler = (0.12, 1.42, 0.35)
+    # The altar before it, on worn steps.
+    rk = gs.surf("altar", "#7a7e8c", "#282a34", "#5a5e54", scale=2.6, rough=0.85, bump=0.8, edge="#b4bccc", edgek=0.5, edger=0.03, moss="#38462e", bumpd=0.03)
+    for j, (r, z, y) in enumerate(((1.95, 0.10, -0.55), (1.50, 0.27, -0.45))):
+        n = 7 - j
+        for i in range(n): gs.block((-r + (i + 0.5) * 2 * r / n, y - 0.42 + 0.08 * j, z - 0.04), (2 * r / n - 0.03, 0.95, 0.20), rk, (g.uniform(-0.03, 0.03), g.uniform(-0.03, 0.03), g.uniform(-0.03, 0.03)), r=0.05, rough=0.022, seed=i + j * 9, n=8)
+    for s in (-1, 1): gs.block((s * 0.62, -0.42, 0.58), (0.36, 0.42, 0.46), rk, (0, 0, s * 0.08), r=0.05, rough=0.025, seed=s + 40, n=8)
+    gs.block((-0.42, -0.46, 0.90), (1.12, 0.66, 0.20), rk, (0, 0.02, 0.02), r=0.05, rough=0.022, seed=51, n=10); gs.block((0.62, -0.44, 0.885), (0.84, 0.66, 0.20), rk, (0.0, -0.05, -0.03), r=0.05, rough=0.022, seed=57, n=10); gs.turned([(0, 0), (0.10, 0), (0.13, 0.03), (0.20, 0.10), (0.21, 0.13), (0.19, 0.125), (0.12, 0.05), (0, 0.04)], gs.ironm(), (0.05, -0.52, 1.0), seg=44, wob=0.03)
+    C = []
+    for x, y, z, h in ((-0.80, -0.55, 1.0, 0.24), (-0.62, -0.64, 1.0, 0.14), (-0.48, -0.42, 1.0, 0.30), (0.46, -0.60, 0.99, 0.20), (0.62, -0.42, 0.98, 0.32), (0.86, -0.56, 0.97, 0.13), (-1.22, -0.80, 0.33, 0.22), (-1.05, -0.92, 0.33, 0.12), (1.18, -0.80, 0.33, 0.26), (1.34, -0.92, 0.33, 0.13), (-1.72, -1.05, 0.16, 0.16), (1.72, -1.12, 0.16, 0.20), (-0.34, -1.08, 0.16, 0.12), (0.52, -1.14, 0.16, 0.15)): C.append(gs.candle((x, y, z), 0.045, h, power=7, seed=int(x * 100) + 200, flame=0.05))
+    light((-8, 6.5, 11), (0, 0.6, 1.6), 3600, "#a8c0ff", 0.8); light((-6.5, -5.5, 7.5), (0, 0.6, 2.0), 620, "#8ea8f4", 0.8); light((0, -0.7, 2.6), (0, 0.6, 2.6), 9, "#9080ff", 0.7); light((0, -1.1, 1.5), (0, 0.6, 1.6), 22, "#ffb066", 0.6)
+    sub, d = gs.take(1.0, 0.6); img = moon(gs.heavens("#0a1030", "#24306a", "#56609a", None, 13, "#1c2550", 0.7, 0.2, 0.55), 0.225, 0.300, 0.026); img = screen(img, sparks(120, (0, 0.2, 1, 0.45), "#e8e8ff", (0.5, 1.7), 0.5, 5, glowk=0.3)); img = over(img, sub); img = gs.air(img, np.minimum(d, 60), "#34447e", 11.0, 28.0, 0.85, 0.75); x, y = grid()
+    img = screen(img, haze(k=0.50, scale=3, seed=9, stretch=4)[..., None] * hexc("#6078c0") * gs.beyond(d, 11.3, 1.2) * smooth(0.34, 0.52, y)[..., None]); img = screen(img, haze(k=0.16, scale=3.4, seed=19, stretch=5)[..., None] * hexc("#7088d0") * smooth(0.52, 0.64, y)[..., None])
+    a, b = project((-8, 6.5, 11)); img = screen(img, gs.shaft((0.225, 0.24), (0.52, 0.66), 0.03, 0.15, "#98b0ff", 0.24, 6)); u, v = project((0.09, 0.3, 2.55)); img = screen(img, glow(u, v, 0.16, "#7a68ff", 0.26))
+    for c in C: img = gs.candle_light(img, c, 0.0062)
+    img = screen(img, sparks(60, (0.25, 0.3, 0.75, 0.7), "#c8c0ff", (0.6, 1.9), 0.55, 9)); scene_save(img, "shrine")
 
 SCENES = [camp, merchant, shrine]
 

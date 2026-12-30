@@ -239,7 +239,7 @@ func _banner(face: int, over: String, title: String, text: String) -> float:
 		PackedColorArray([dark, Color(dark, 0.0), Color(dark, 0.0), dark]))
 	draw_rect(Rect2(5, 5, pic.position.x - 5.0, TOP - 10.0), dark)
 	FrontPlate.frame(self, r, FrontPlate.Rim.STUDS)
-	var w := size.x - pw * 0.72 - 28.0
+	var w := size.x - pw * 0.88 - 28.0
 	var bold := FrontArt.title_font()
 	_line(bold, Vector2(28, 38), over, w, 14, FrontArt.GOLD)
 	_line(bold, Vector2(28, 72), title, w + 40.0, 31, FrontArt.PAPER)
