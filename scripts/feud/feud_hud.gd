@@ -786,6 +786,9 @@ func _refresh_building(b: FeudSim.Building, castle: bool) -> void:
 		_share.text = "%d%%" % int(b.progress * 100.0)
 		_health_is(b.progress, GOLD)
 		info = "Being built"
+		if mine and (D.TRAINS.has(b.type) or b.type == D.Build.SMITHY):
+			_working = 0.0
+			info += "  ·  %s" % ("orders can wait here already" if b.queue.is_empty() else "%d waiting" % b.queue.size())
 	elif D.is_farm(b.type):
 		var gain := 0.0
 		for f in b.fields:
@@ -899,7 +902,7 @@ func _fill_building(b: FeudSim.Building) -> void:
 	_clear(_queue)
 	_skills.clear()
 	if b.side == game.me:
-		if b.type == D.Build.SMITHY and b.done():
+		if b.type == D.Build.SMITHY:
 			_list(b)
 			for i in 3:
 				var level: int = game.sim.sides[b.side].craft[i]
@@ -907,7 +910,7 @@ func _fill_building(b: FeudSim.Building) -> void:
 				if level >= 3:
 					d = {"name": "%s III" % D.CRAFTS[i].name, "tip": D.CRAFTS[i].tip}
 				_command(KEYS[i], d.name, _what_sign(D.SMITH + i), d, func() -> void: game.train(D.SMITH + i), game.sim.craft_no(b.side, i))
-		elif D.TRAINS.has(b.type) and b.done():
+		elif D.TRAINS.has(b.type):
 			_list(b)
 			for i in D.TRAINS[b.type].size():
 				var t: int = D.TRAINS[b.type][i]
@@ -918,7 +921,7 @@ func _fill_building(b: FeudSim.Building) -> void:
 				"how": "Only some: right click their button, or Alt + their key"}, func() -> void: game.repeat())
 			if b.again:
 				_looped(all)
-		elif b.type != D.Build.KEEP:
+		if b.type != D.Build.KEEP and (not b.done() or not D.TRAINS.has(b.type) and b.type != D.Build.SMITHY):
 			_command("DEL", "Tear down", _order_sign("down"), {"tip": "Gives back most of its iron."}, func() -> void: game.tear_down())
 	_lay_out()
 

@@ -583,10 +583,11 @@ func _mine(builders := false, soldiers := false) -> Array:
 			out.append(id)
 	return out
 
+## The chosen house that takes orders, standing or still being built.
 func _yard() -> FeudSim.Building:
 	for id: int in view.selected:
 		var b: FeudSim.Building = sim.buildings.get(id)
-		if b != null and b.side == me and (D.TRAINS.has(b.type) or b.type == D.Build.SMITHY) and b.done():
+		if b != null and b.side == me and (D.TRAINS.has(b.type) or b.type == D.Build.SMITHY):
 			return b
 	return null
 

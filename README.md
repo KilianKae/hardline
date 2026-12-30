@@ -2770,6 +2770,7 @@ Not there yet: gamepad controls and sounds of its own (it borrows Frontline's an
 | U, then click or drag | masons and the Lord collect: a click takes one tree, rock or heap of spoils, a drag draws a circle from its middle out. Begun on a tree it is for trees only, on a rock or spoils for iron only, elsewhere for everything. Shift lines up several, right click cancels (as BAR's reclaim) |
 | F, X | march and fight (click, or draw a line), stop |
 | Alt + a train key, right click on its button | with a yard or castle: train it again and again (blue on the list), beside others trained once |
+| The same keys, B, right click | with a yard, castle, great yard or smithy still being built: orders wait on its list and start the moment it stands |
 | B | with a yard or castle: repeat the whole list, or nothing on it |
 | Click a half-built site while placing, or right click it | the chosen builders go on with it; with Shift it joins their chain, numbered on the field |
 | Shift | line up orders (half-built sites too), place several, train five |

@@ -184,9 +184,26 @@ func _run() -> void:
 	await key(KEY_R)
 	await click(at(yard_at))
 	ok(sim.side_buildings(0, D.Build.YARD).size() == 1 or not lord.orders.is_empty(), "the yard is ordered")
+	for i in 30:
+		if not sim.side_buildings(0, D.Build.YARD).is_empty():
+			break
+		await play(1.0)
+	await play(3.0)
+	var yard: FeudSim.Building = sim.side_buildings(0, D.Build.YARD)[0]
+	await click(at(yard.pos))
+	ok(not yard.done() and game.selection() == [yard.id], "a click selects the half-built yard")
+	await key(KEY_Q)
+	await frames(3)
+	await click((game.hud._buttons.get_child(1) as Control).get_global_rect().get_center())
+	await frames(3)
+	ok(yard.queue == [D.Unit.SPEARS, D.Unit.ARCHERS] and game.hud._info.text.contains("2 waiting"), "its keys and buttons line men up already: %s" % game.hud._info.text)
+	await shot("early")
+	for i in 2:
+		await click((game.hud._queue.get_child(-1) as Control).get_global_rect().get_center())
+		await frames(3)
+	ok(yard.queue.is_empty(), "and clicks on the list take them off")
 	await play(75.0)
 	ok(built(D.Build.YARD) == 1, "the yard stands")
-	var yard: FeudSim.Building = sim.side_buildings(0, D.Build.YARD)[0]
 	await look(yard.pos)
 	await click(at(yard.pos))
 	ok(game.selection() == [yard.id], "a click selects the yard")
