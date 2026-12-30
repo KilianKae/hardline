@@ -110,9 +110,10 @@ class Building:
 	var hp_max := 0.0
 	var progress := 0.0       # 1: done
 	var queue: Array[int] = []
+	var loops: Array[bool] = []   # beside each on the list: it goes to the end once more when it comes out
 	var train := 0.0
 	var rung := false         # the bell has told of the Great Work in hand
-	var again := false        # what comes out goes to the end of the list once more
+	var again := false        # whatever is put on the list repeats
 	var rally := Vector2.INF
 	var fields: Array[Vector2i] = []
 	var grow := 0.0
@@ -314,7 +315,28 @@ func _give(c: Unit, order: Dictionary, queue: bool) -> void:
 		c.burn = Vector2i(-1, -1)
 		c.goal = Vector2.INF
 		c.path = PackedVector2Array()
+	else:
+		_hold_site(c)
+	c.site = 0
 	c.orders.append(order)
+
+## A builder who helps on a half-built site of his own accord: before anything is lined up behind
+## it, that site becomes his first order, or he would walk off and leave it.
+func _hold_site(c: Unit) -> void:
+	var b: Building = buildings.get(c.site)
+	if c.orders.is_empty() and c.labour > 0.0 and c.foe == 0 and c.inside == 0 and b != null and b.side == c.side and not b.done():
+		c.orders.append({"do": Do.HELP, "target": b.id, "pos": b.pos})
+		c.site = 0
+
+## The own building this order is work on, null while it is not begun.
+func site_of(side: int, o: Dictionary) -> Building:
+	if int(o.do) == Do.HELP:
+		return buildings.get(int(o.target))
+	if int(o.do) == Do.BUILD:
+		for b: Building in buildings.values():
+			if b.tile == o.tile and b.type == int(o.build) and b.side == side:
+				return b
+	return null
 
 ## Who stands in front.
 const RANK := {D.Unit.ARMS: 0, D.Unit.SPEARS: 1, D.Unit.AXES: 2, D.Unit.KNIGHTS: 3, D.Unit.RIDERS: 4, D.Unit.LORD: 5, D.Unit.ARCHERS: 6, D.Unit.CROSSBOWS: 7, D.Unit.MONKS: 8, D.Unit.TREBUCHET: 9, D.Unit.MASONS: 10, D.Unit.BASTION: 0, D.Unit.ELEPHANTS: 0, D.Unit.WARWOLF: 11}
@@ -483,6 +505,11 @@ func order_build(ids: Array, type: int, at: Vector2i, queue := false) -> void:
 func order_help(ids: Array, building: int, queue := false) -> void:
 	for id: int in ids:
 		if units.has(id) and buildings.has(building) and float((units[id] as Unit).data().labour) > 0.0:
+			var c: Unit = units[id]
+			if queue:
+				_hold_site(c)
+				if not c.orders.is_empty() and site_of(c.side, c.orders[-1]) == buildings[building]:
+					continue   # it is what he does last anyway
 			_give(units[id], {"do": Do.HELP, "target": building, "pos": (buildings[building] as Building).pos}, queue)
 
 func order_collect(ids: Array, at: Vector2, queue := false, radius := 16.0) -> void:
@@ -522,16 +549,19 @@ func order_stop(ids: Array) -> void:
 			c.goal = Vector2.INF
 			c.post = c.pos
 
-func train(building: int, type: int) -> bool:
+## `loop`: once out it goes to the end of the list again, for ever. Crafts never do.
+func train(building: int, type: int, loop := false) -> bool:
 	var b: Building = buildings.get(building)
 	if b != null and type >= D.SMITH:
 		if b.type != D.Build.SMITHY or not b.done() or craft_no(b.side, type - D.SMITH) != "":
 			return false
 		b.queue.append(type)
+		b.loops.append(false)
 		return true
 	if b == null or not D.TRAINS.has(b.type) or not b.done() or b.queue.size() >= 20 or not type in D.TRAINS[b.type]:
 		return false
 	b.queue.append(type)
+	b.loops.append(loop or b.again)
 	return true
 
 ## "" when the smith can take up this craft's next level, else why not.
@@ -562,10 +592,15 @@ func untrain(building: int, index: int) -> void:
 		sides[b.side].food += float(d.food) * b.train
 		b.train = 0.0
 	b.queue.remove_at(index)
+	b.loops.remove_at(index)
 
+## The whole list repeats, or nothing on it; what is ordered later follows suit.
 func set_again(building: int, on: bool) -> void:
 	if buildings.has(building):
-		(buildings[building] as Building).again = on
+		var b: Building = buildings[building]
+		b.again = on
+		for i in b.loops.size():
+			b.loops[i] = on and b.queue[i] < D.SMITH
 
 func set_rally(building: int, at: Vector2) -> void:
 	if buildings.has(building):
@@ -824,7 +859,7 @@ func _think(c: Unit, jobs: Array) -> void:
 			_do_build(c, order, jobs)
 		Do.HELP:
 			var b: Building = buildings.get(int(order.target))
-			if b == null or not _needs_help(b, true):
+			if b == null or not _needs_help(b, c.orders.size() == 1):   # a yard needs hands for ever: not with more to do
 				_next_order(c)
 			elif _reach(c, b):
 				jobs.append(["help", b, c.labour, c])
@@ -2017,8 +2052,9 @@ func _economy(s: Realm, jobs: Array) -> void:
 				b.train = 0.0
 				b.rung = false
 				var type: int = b.queue.pop_front()
-				if b.again and type < D.SMITH:
+				if b.loops.pop_front():
 					b.queue.append(type)
+					b.loops.append(true)
 				if type >= D.SMITH:
 					s.craft[type - D.SMITH] += 1
 					events.append([Ev.CRAFT, b.pos, b.side, type - D.SMITH, s.craft[type - D.SMITH]])

@@ -10,6 +10,7 @@ const FOOD := Color("#f0c25a")
 const GOOD := Color("#8fe07a")
 const BAD := Color("#ff6a57")
 const GOLD := Color("#e8c37a")
+const LOOP := Color("#7fd0f5")   # what repeats
 const PANEL := Color(0.075, 0.06, 0.045, 0.9)
 const EDGE := Color("#6b5434")
 const MAP_SIZE := Vector2(256, 165)
@@ -31,6 +32,7 @@ var _food_bar: ProgressBar
 var _clock: Label
 var _warn: Label
 var _idle: Button
+var _idle_lit := false
 var _card: PanelContainer
 var _title: Label
 var _info: Label
@@ -102,9 +104,11 @@ func _build_top() -> void:
 	_clock.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_clock.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	row.add_child(_clock)
-	_idle = _small("", func() -> void: game.select_idle())
-	_idle.tooltip_text = "Builders with nothing to do (Tab)"
-	_idle.custom_minimum_size.x = 128
+	_idle = _small("", func() -> void: game.select_idle(Input.is_key_pressed(KEY_SHIFT)))
+	_idle.tooltip_text = "Builders with nothing to do.  Click or Tab: the next one.  Shift + click or Shift + Tab: all of them"
+	_idle.custom_minimum_size.x = 232   # room for the longest text, so the bar never jumps
+	_idle.clip_text = true
+	_light_idle(false)
 	row.add_child(_idle)
 	var menu := _small("MENU", toggle_pause)
 	row.add_child(menu)
@@ -260,14 +264,37 @@ func refresh(delta: float) -> void:
 	elif s.iron >= D.IRON_CAP - 1.0 and s.food >= D.FOOD_CAP - 1.0:
 		warn = "Your stores are full: train more, or build another Muster Yard"
 	_warn.text = warn if game.sim.winner < 0 else ""
-	var idle: int = game.idle_builders().size()
-	_idle.text = "%d IDLE  (TAB)" % idle if idle > 0 else "ALL BUSY"
-	_idle.add_theme_color_override("font_color", FOOD if idle > 0 else UiTheme.DIM)
+	var idle: Array = game.idle_builders()
+	_idle.text = idle_text(idle)
+	if _idle_lit != not idle.is_empty():
+		_light_idle(not idle.is_empty())
 	_refresh_card()
 	_refresh_guide(delta)
 	marks.queue_redraw()
 	minimap.queue_redraw()
 	_hint.text = game.cursor_hint()
+
+## "LORD + 2 MASONS IDLE  (TAB)"
+static func idle_text(idle: Array) -> String:
+	if idle.is_empty():
+		return "ALL BUSY"
+	var lords := idle.filter(func(c: FeudSim.Unit) -> bool: return c.type == D.Unit.LORD).size()
+	var masons := idle.size() - lords
+	var who := []
+	if lords > 0:
+		who.append("LORD")
+	if masons > 0:
+		who.append("%d MASON%s" % [masons, "" if masons == 1 else "S"])
+	return " + ".join(who) + " IDLE  (TAB)"
+
+func _light_idle(on: bool) -> void:
+	_idle_lit = on
+	var fills := [FOOD, FOOD.lightened(0.25), FOOD.darkened(0.15)] if on else [Color("#2a2118"), Color("#3b2e20"), Color("#4a3a27")]
+	var states := ["normal", "hover", "pressed"]
+	for i in 3:
+		_idle.add_theme_stylebox_override(states[i], UiTheme.box(fills[i], Color("#fff0c4") if on else EDGE, 6, 1, 5))
+	for c: String in ["font_color", "font_hover_color", "font_pressed_color"]:
+		_idle.add_theme_color_override(c, Color("#231705") if on else UiTheme.DIM)
 
 func _refresh_card() -> void:
 	var ids: Array = game.selection()
@@ -308,9 +335,11 @@ func _refresh_card() -> void:
 				0: "the stores are level, no trade",
 				1: "%.1f iron for %.0f food a second" % [D.SELL_IRON[0], D.SELL_IRON[1]],
 				-1: "%.0f food for %.1f iron a second" % [D.SELL_FOOD[0], D.SELL_FOOD[1]]}[game.sim.sides[game.me].trade])
+		elif building.side == game.me and building.loops.has(true):
+			_info.text = "%d / %d  ·  %s" % [int(building.hp), int(building.hp_max), "The whole list repeats for ever" if not building.loops.has(false) else "The blue ones on the list repeat for ever, the others are trained once"]
 		else:
 			_info.text = "%d / %d  ·  %s" % [int(building.hp), int(building.hp_max), d.tip]
-		key = "b%d %s %s %s %s" % [building.id, building.done(), building.queue, building.side, building.again] + str(game.sim.sides[game.me].craft) + str(castle)
+		key = "b%d %s %s %s %s" % [building.id, building.done(), building.queue, building.side, [building.again, building.loops]] + str(game.sim.sides[game.me].craft) + str(castle)
 		if key != _card_key:
 			_card_key = key
 			_fill_building(building)
@@ -429,7 +458,15 @@ func _fill_building(b: FeudSim.Building) -> void:
 		for i in D.TRAINS[b.type].size():
 			var t: int = D.TRAINS[b.type][i]
 			_command(KEYS[i], D.UNITS[t].name, D.UNITS[t], func() -> void: game.train(t))
-		_command("B", "Repeat: %s" % ("ON" if b.again else "OFF"), {"tip": "On: what comes out goes on the list again, so the yard never stands still."}, func() -> void: game.repeat())
+			var button := _buttons.get_child(-1) as Button
+			button.tooltip_text += "\nRight click (or Alt + %s): train them again and again.  Shift: five" % KEYS[i]
+			button.gui_input.connect(func(e: InputEvent) -> void:
+				if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_RIGHT:
+					button.accept_event()
+					game.train(t, true))
+		_command("B", "Repeat all: %s" % ("ON" if b.again else "OFF"), {"tip": "On: the whole list, and all you add to it, is trained again and again.\nTo repeat only some: right click their button (or Alt + their key)."}, func() -> void: game.repeat())
+		if b.again:
+			_looped(_buttons.get_child(-1) as Button, false)
 	elif b.type != D.Build.KEEP:
 		_command("DEL", "Tear down", {"tip": "Gives back most of its iron."}, func() -> void: game.tear_down())
 
@@ -437,13 +474,34 @@ func _list(b: FeudSim.Building) -> void:
 	var i := 0
 	while i < b.queue.size():   # the one at work, then the rest: several alike in a row on one button
 		var n := 1
-		while i > 0 and i + n < b.queue.size() and b.queue[i + n] == b.queue[i]:
+		while i > 0 and i + n < b.queue.size() and b.queue[i + n] == b.queue[i] and b.loops[i + n] == b.loops[i]:
 			n += 1
 		var last := i + n - 1
 		var chip := _small(str(D.order(b.queue[i]).short) + (" x%d" % n if n > 1 else ""), func() -> void: game.cancel_training(b.id, last))
-		chip.tooltip_text = "Click to cancel"
+		chip.tooltip_text = "Repeats for ever.  Click to cancel" if b.loops[i] else "Trained once.  Click to cancel"
+		if b.loops[i]:
+			_looped(chip)
 		_queue.add_child(chip)
 		i += n
+
+## Blue, for what repeats; with the sign in front of its text.
+func _looped(b: Button, sign_too := true) -> void:
+	for state: Array in [["normal", "#1b3140"], ["hover", "#27465a"], ["pressed", "#315870"]]:
+		var box := UiTheme.box(Color(state[1]), LOOP, 6, 1, 5)
+		if sign_too:
+			box.content_margin_left = 25.0
+		b.add_theme_stylebox_override(state[0], box)
+	if sign_too:
+		b.draw.connect(func() -> void: loop_sign(b, Vector2(14, b.size.y * 0.5), 5.5, LOOP))
+
+## Two arrows chasing each other in a ring.
+static func loop_sign(on: CanvasItem, at: Vector2, r: float, col: Color) -> void:
+	for turn: float in [0.0, PI]:
+		on.draw_arc(at, r, turn + 0.35, turn + PI - 0.55, 10, col, r * 0.34, true)
+		var tip := turn + PI - 0.55
+		var out := Vector2.from_angle(tip)
+		var ahead := out.orthogonal() * -1.0
+		on.draw_colored_polygon(PackedVector2Array([at + out * r * 1.6, at + out * r + ahead * r * 0.9, at + out * r * 0.4]), col)
 
 func _clear(box: Container) -> void:
 	for c in box.get_children():
@@ -491,7 +549,7 @@ func _steps() -> Array:
 		["DIG FOR IRON", "Click your Lord (the crowned rider), press Q and click an ore vein: the reddish rocks near your Keep. Build two mines.  %d / 2" % mini(2, done.call(D.Build.MINE)), done.call(D.Build.MINE) >= 2],
 		["GROW FOOD", "Press E and place a farm by dark green, flowered land: the best soil. It ploughs new fields by itself, so give it room.", done.call(D.Build.FARM) >= 1],
 		["CALL MEN", "Press R to build a Muster Yard. Hold Shift to line up several orders.", done.call(D.Build.YARD) >= 1],
-		["RAISE AN ARMY", "Click the yard and train masons to build for you, then soldiers. Spears beat riders, riders beat archers, archers beat axes, axes beat spears. Shift trains five.  %d / 10 soldiers" % mini(10, soldiers), soldiers >= 10 or st.killed > 150.0],
+		["RAISE AN ARMY", "Click the yard and train masons to build for you, then soldiers. Spears beat riders, riders beat archers, archers beat axes, axes beat spears. Shift trains five, a right click repeats for ever.  %d / 10 soldiers" % mini(10, soldiers), soldiers >= 10 or st.killed > 150.0],
 		["USE THEIR SKILLS", "Choose soldiers with C. Each kind has one skill, on its own key: try E with archers and click on a crowd. Right click a skill's button and they use it of themselves.", soldiers >= 10 and game.sim.units.values().any(func(c: FeudSim.Unit) -> bool: return c.side == me and c.hush > 0.0) or st.killed > 400.0],
 		["TAKE THE SPOILS", "The fallen leave their iron on the field. Send masons to the dropped shields with a right click: that is how you push back.  %d / 60 iron" % mini(60, int(st.spoils)), st.spoils >= 60.0],
 		["RAISE A CASTLE", "Press G with several builders and place it at home: it trains knights and trebuchets, and lets you dig your mines deeper (B). Keep an army while you save for it.", done.call(D.Build.CASTLE) >= 1],
@@ -610,17 +668,28 @@ func _draw_marks() -> void:
 	for way: Array in ways:
 		var w: Array = ways[way]
 		_dash(game.to_screen(w[0] / w[2]), game.to_screen(w[1] / w[2]), Color(BAD if way[2] else GOOD, 0.6))
-	# Orders to build something that is not there yet.
+	# Where building is planned or will go on, numbered along the chosen builders' chain.
+	var sites := {}   # middle -> [half its size, step]
 	for c: FeudSim.Unit in sim.units.values():
 		if c.side != game.me:
 			continue
+		var chain := []
 		for o: Dictionary in c.orders:
-			if int(o.do) == FeudSim.Do.BUILD and not sim.map.solid(o.tile):
-				var half := Vector2(D.BUILDS[o.build].size) * FeudMap.TILE * 0.5
-				var pts := PackedVector2Array()
-				for k: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1), Vector2(-1, -1)]:
-					pts.append(game.to_screen((o.pos as Vector2) + half * k))
-				marks.draw_polyline(pts, Color(GOOD, 0.8), 2.0)
+			var b := sim.site_of(c.side, o)
+			if int(o.do) == FeudSim.Do.BUILD and (b == null or not b.done()) or int(o.do) == FeudSim.Do.HELP and b != null and not b.done():
+				var half := Vector2(D.BUILDS[o.build if b == null else b.type].size) * FeudMap.TILE * 0.5
+				if not chain.has(o.pos):
+					chain.append(o.pos)
+				if not sites.has(o.pos):
+					sites[o.pos] = [half, 0]
+		if chosen.has(c.id) and chain.size() > 1:
+			for i in chain.size():
+				if sites[chain[i]][1] == 0:
+					sites[chain[i]][1] = i + 1
+	for p: Vector2 in sites:
+		_frame(p, sites[p][0], Color(GOOD, 0.8))
+	if game.hover != null:
+		_frame(game.hover.pos, Vector2(game.hover.size) * FeudMap.TILE * 0.5 + Vector2(0.4, 0.4), GOLD, 0.25)
 	var big: float = game.zoom_out()   # 0 near, 1 far: far away the signs matter more than the men
 	for b: FeudSim.Building in sim.buildings.values():
 		var at: Vector2 = game.to_screen(b.pos, 5.0)
@@ -630,6 +699,16 @@ func _draw_marks() -> void:
 			_bar(at, 54.0, b.progress, GOLD)
 		elif b.hp < b.hp_max * 0.98 or chosen.has(b.id):
 			_bar(at, 54.0, b.hp / b.hp_max, GOOD if b.side == game.me else BAD)
+		if b.side == game.me and b.loops.has(true):
+			var mark := at - Vector2(0, 17)
+			marks.draw_circle(mark, 11.0, Color(0.05, 0.04, 0.03, 0.85))
+			loop_sign(marks, mark, 5.5, LOOP)
+	for p: Vector2 in sites:
+		if sites[p][1] > 0:
+			var at: Vector2 = game.to_screen(p, 1.5)
+			marks.draw_circle(at, 13.0, Color(0.05, 0.04, 0.03, 0.85))
+			marks.draw_arc(at, 13.0, 0, TAU, 24, GOOD, 2.0, true)
+			marks.draw_string(UiTheme.bold_font(), at + Vector2(-13, 6), str(sites[p][1]), HORIZONTAL_ALIGNMENT_CENTER, 26, 17, Color.WHITE)
 	for c: FeudSim.Unit in sim.units.values():
 		if not view.shows(c):
 			continue
@@ -655,6 +734,7 @@ func _draw_marks() -> void:
 		if c.hp < c.hp_max * 0.985 or on and chosen.size() <= 12:
 			var share := c.hp / c.hp_max
 			_bar(at, 90.0 if great else (44.0 if chief else lerpf(24.0, 16.0, big)), share, (GOOD if share > 0.4 else FOOD) if c.side == game.me else BAD, 6.0 if great or chief else 3.0)
+	_draw_idle(big, screen)
 	# What lies on the field, when there is someone to carry it.
 	var font := UiTheme.bold_font()
 	for p: Dictionary in sim.spoils:
@@ -716,6 +796,53 @@ func _draw_marks() -> void:
 	if drag.size.length() > 6.0:
 		marks.draw_rect(drag, Color(0.6, 1.0, 0.55, 0.12))
 		marks.draw_rect(drag, Color(0.7, 1.0, 0.65, 0.9), false, 1.5)
+
+## A hammer asleep in an amber bubble over every builder with nothing to do; one bubble with a
+## number for those who stand close together.
+func _draw_idle(big: float, screen: Rect2) -> void:
+	var signs := []   # [the bubble's tip, how many]
+	for c: FeudSim.Unit in game.idle_builders():
+		var chief := c.type == D.Unit.LORD
+		var tip: Vector2 = game.to_screen(game.view.unit_pos(c.id, game.blend), 5.4 if chief else 3.2)
+		if not screen.has_point(tip):
+			continue
+		# Clear of the health bar, the round sign and the chevrons.
+		tip.y -= (19.0 + big * 2.0 if chief else (12.0 if big > 0.42 else 5.0)) + (c.rank * 4.0 + 6.0 if c.rank > 0 else 0.0)
+		var found := false
+		for s: Array in signs:
+			if (s[0] as Vector2).distance_to(tip) < 30.0:
+				s[1] += 1
+				s[0].y = minf(s[0].y, tip.y)
+				found = true
+				break
+		if not found:
+			signs.append([tip, 1])
+	var beat := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.004)
+	var dark := Color("#231705")
+	var font := UiTheme.bold_font()
+	for s: Array in signs:
+		var r := 13.0 + beat * 1.5
+		var tip: Vector2 = s[0]
+		var at := tip - Vector2(0, r + 5.0)
+		marks.draw_circle(at, r + 3.0 + beat * 4.0, Color(FOOD, 0.3 * (1.0 - beat)), true, -1.0, true)
+		marks.draw_colored_polygon(PackedVector2Array([at + Vector2(-7, r * 0.7), at + Vector2(7, r * 0.7), tip + Vector2(0, 2)]), dark)
+		marks.draw_circle(at, r + 1.8, dark, true, -1.0, true)
+		marks.draw_colored_polygon(PackedVector2Array([at + Vector2(-5, r * 0.7), at + Vector2(5, r * 0.7), tip]), FOOD)
+		marks.draw_circle(at, r, FOOD, true, -1.0, true)
+		icon(marks, D.Unit.MASONS, at + Vector2(-2.5, 1.5), 7.0, dark)
+		marks.draw_string(font, at + Vector2(4.0, -2.0), "z", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, dark)
+		if s[1] > 1:
+			marks.draw_string_outline(font, at + Vector2(r + 4.0, 5.0), "x%d" % s[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 15, 5, dark)
+			marks.draw_string(font, at + Vector2(r + 4.0, 5.0), "x%d" % s[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 15, FOOD)
+
+## A building's outline on the ground.
+func _frame(at: Vector2, half: Vector2, col: Color, fill := 0.0) -> void:
+	var pts := PackedVector2Array()
+	for k: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1), Vector2(-1, -1)]:
+		pts.append(game.to_screen(at + half * k))
+	if fill > 0.0:
+		marks.draw_colored_polygon(pts.slice(0, 4), Color(col, fill))
+	marks.draw_polyline(pts, col, 2.0 if fill == 0.0 else 3.0)
 
 ## A circle on the ground.
 func _circle(at: Vector2, r: float, col: Color, wide: float) -> void:
@@ -810,6 +937,10 @@ func _draw_map() -> void:
 			continue
 		minimap.draw_circle(at, 3.6 if big else 2.0, Color.BLACK)
 		minimap.draw_circle(at, 2.8 if big else 1.4, Color("#ffd84a") if big and c.side == game.me else (FeudView.SIDE_COLORS[c.side] as Color).lightened(0.25))
+	var beat := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.004)
+	for c: FeudSim.Unit in game.idle_builders():
+		minimap.draw_arc(c.pos * k, 5.0 + beat * 2.0, 0, TAU, 16, Color.BLACK, 3.5, true)
+		minimap.draw_arc(c.pos * k, 5.0 + beat * 2.0, 0, TAU, 16, FOOD, 2.0, true)
 	for a: Array in game.pings:
 		var r := 4.0 + fmod(float(a[1]) * 14.0, 14.0)
 		minimap.draw_arc((a[0] as Vector2) * k, r, 0, TAU, 20, BAD, 2.0)
@@ -852,7 +983,7 @@ func _build_pause() -> void:
 	v.add_child(note)
 	_pause_first = UiTheme.button("RESUME", toggle_pause)
 	v.add_child(_pause_first)
-	var keys := UiTheme.label("WASD or the screen's edge: look around  ·  wheel: zoom\nLeft drag: select  ·  right click: go, work, attack\nHold right and draw: a battle line, or what masons collect\nF: fight there  ·  V: the Lord's great blow  ·  X: stop  ·  Shift: line up orders\nQ E R T G B H N J: the soldiers' skills  ·  Alt + key: they use it of themselves\nC: all soldiers  ·  Tab: idle builders  ·  Space: last alert\nCtrl + 1-9: make a group  ·  1-9: call it", 14, UiTheme.MUTED)
+	var keys := UiTheme.label("WASD or the screen's edge: look around  ·  wheel: zoom\nLeft drag: select  ·  right click: go, work, attack\nHold right and draw: a battle line, or what masons collect\nF: fight there  ·  V: the Lord's great blow  ·  X: stop  ·  Shift: line up orders\nQ E R T G B H N J: the soldiers' skills  ·  Alt + key: they use it of themselves\nIn a yard, Alt + key or right click: train it again and again  ·  B: repeat all\nC: all soldiers  ·  Tab: idle builders  ·  Space: last alert\nCtrl + 1-9: make a group  ·  1-9: call it", 14, UiTheme.MUTED)
 	keys.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(keys)
 	v.add_child(UiTheme.button("SHOW FIRST STEPS", func() -> void:
