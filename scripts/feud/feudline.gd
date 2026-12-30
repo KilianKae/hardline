@@ -465,12 +465,13 @@ func blow_aim() -> Vector2:
 func stop() -> void:
 	sim.order_stop(_mine())
 
-func train(type: int) -> void:
+## `loop`: it goes back on the list each time it comes out.
+func train(type: int, loop := false) -> void:
 	var y := _yard()
-	if y != null and sim.train(y.id, type):
+	if y != null and sim.train(y.id, type, loop):
 		if Input.is_key_pressed(KEY_SHIFT) and type < D.SMITH:
 			for i in 4:
-				sim.train(y.id, type)
+				sim.train(y.id, type, loop)
 		Audio.flat("ui_click", -8.0)
 	else:
 		Audio.flat("denied", -10.0)
@@ -762,7 +763,7 @@ func _key(e: InputEventKey) -> void:
 					if i < 3:
 						train(D.SMITH + i)
 				elif _yard() != null and i < D.TRAINS[_yard().type].size():
-					train(D.TRAINS[_yard().type][i])
+					train(D.TRAINS[_yard().type][i], e.alt_pressed)
 				elif _yard() != null and key == KEY_B:
 					repeat()
 				elif i < D.SKILL_ORDER.size() and not of_kind(D.SKILL_ORDER[i]).is_empty():
