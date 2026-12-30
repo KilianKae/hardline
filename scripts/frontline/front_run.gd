@@ -31,7 +31,7 @@ const RIVALS := [
 	{"name": "The Cinder Queen", "title": "", "faction": 0, "face": C.C_ROCKET_TROOPER, "skill": 2, "hand": 7, "pass_behind": 99,
 		"line": "Burns everything and never gives up a round. Let her overspend.",
 		"deck": [2, 2, 3, 1, 1, 4, 4, 4, 6, 6, 6, 6, 0, 0, 7, 8]},
-	{"name": "The Hollow King", "title": "", "faction": 3, "face": C.C_JUGGERNAUT, "skill": 2, "hand": 6, "opening": [C.C_RIOT_GUARD],
+	{"name": "The Hollow King", "title": "", "faction": 3, "face": FrontCards.FACE + 0, "skill": 2, "hand": 6, "opening": [C.C_RIOT_GUARD],
 		"line": "The best of all four decks, and a Shieldbearer guards him at the start of every round.",
 		"deck": [37, 38, 7, 28, 18, 17, 27, 35, 35, 35, 4, 4, 34, 6, 12, 34]},
 ]

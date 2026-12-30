@@ -223,6 +223,21 @@ const UP_SPELLS := {
 
 static var _defs: Dictionary = {}
 
+## Pictures of the campaign's people and places. Where a card's id picks a picture, FACE + an
+## index into this list shows one of these instead.
+const FACE := 1000
+const FACES: Array[String] = ["people/king", "people/hero_suns", "people/hero_tides", "people/hero_leaves", "people/hero_stars",
+	"people/corvane", "people/weaver", "people/crane", "people/finch", "people/rook", "people/hob", "people/wick", "people/brannoc",
+	"people/toll", "people/orrin", "people/vane", "scenes/forge", "scenes/village", "scenes/yard", "scenes/auction", "scenes/letter",
+	"scenes/inn", "scenes/ditch", "scenes/bridge"]
+
+const PEOPLE := 16  # the first ones are people, the others places
+
+static func picture(id: int) -> String:
+	if id >= FACE and id < FACE + FACES.size():
+		return "res://assets/frontline/%s.webp" % FACES[id - FACE]
+	return "res://assets/frontline/cards/card_%d.png" % base(id)
+
 ## The card an upgraded one came from; any other card is its own.
 static func base(id: int) -> int:
 	return id - UP if id >= UP else id

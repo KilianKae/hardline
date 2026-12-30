@@ -155,16 +155,16 @@ const P := FrontWarband.Power
 ## Saves name them by map seed: a new one changes who waits on the maps of wars under way, no more.
 const CAPTAINS := [
 	# Suns
-	{"name": "Corporal Finch", "title": "of the Toll", "faction": 0, "face": C.C_SHOTGUNNER, "skill": 1, "acts": [0], "cards": 7.6,
+	{"name": "Corporal Finch", "title": "of the Toll", "faction": 0, "face": FrontCards.FACE + 8, "skill": 1, "acts": [0], "cards": 7.6,
 		"line": "Counts coins better than she counts swords.",
 		"deck": [0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 8]},
-	{"name": "Rook", "title": "the Deserter", "faction": 0, "face": C.C_FRAG, "skill": 1, "acts": [0], "cards": 6.0, "opening": [C.C_SHOTGUNNER],
+	{"name": "Rook", "title": "the Deserter", "faction": 0, "face": FrontCards.FACE + 9, "skill": 1, "acts": [0], "cards": 6.0, "opening": [C.C_SHOTGUNNER],
 		"line": "A knight stands before you play, and there is little behind him. Outlast him.",
 		"deck": [0, 0, 0, 0, 2, 2, 2, 2, 3, 3, 1, 1, 6, 6, 43, 8]},
 	{"name": "Drum-Major Oake", "title": "the Unpaid", "faction": 0, "face": C.C_DRUMMER, "skill": 1, "acts": [0, 1], "cards": 7.5,
 		"line": "Every drum is a second card. He runs dry before you do.",
 		"deck": [40, 40, 40, 40, 0, 0, 1, 1, 2, 2, 2, 3, 3, 6, 6, 8]},
-	{"name": "Hob Cinderhand", "title": "the Tower-Builder", "faction": 0, "face": C.C_FLAK_TURRET, "skill": 2, "acts": [1, 2], "cards": 7.5,
+	{"name": "Hob Cinderhand", "title": "the Tower-Builder", "faction": 0, "face": FrontCards.FACE + 10, "skill": 2, "acts": [1, 2], "cards": 7.5,
 		"line": "Four towers and a slow fire. Long rounds are his.",
 		"deck": [4, 4, 4, 4, 5, 5, 3, 3, 0, 0, 2, 2, 6, 6, 7, 1]},
 	{"name": "Mother Ash", "title": "of the Pyre", "faction": 0, "face": C.C_PRIEST, "skill": 2, "acts": [1, 2], "cards": 5.4,
@@ -177,7 +177,7 @@ const CAPTAINS := [
 	{"name": "Netter Crabbe", "title": "of the Flats", "faction": 1, "face": C.C_FISHER, "skill": 1, "acts": [0, 1], "cards": 8.0,
 		"line": "The next unit into his net is worth nothing. Send a small one.",
 		"deck": [47, 47, 47, 47, 11, 11, 12, 12, 15, 15, 13, 13, 16, 16, 10, 18]},
-	{"name": "Pale Wick", "title": "of the Thaw", "faction": 1, "face": C.C_EMP_PULSE, "skill": 2, "acts": [1, 2], "cards": 8.0,
+	{"name": "Pale Wick", "title": "of the Thaw", "faction": 1, "face": FrontCards.FACE + 11, "skill": 2, "acts": [1, 2], "cards": 8.0,
 		"line": "Freezes one row and washes the other into it. Keep both short.",
 		"deck": [14, 14, 14, 44, 44, 44, 11, 11, 12, 12, 12, 15, 15, 13, 16, 17]},
 	{"name": "The Twins of Low Mere", "title": "", "faction": 1, "face": C.C_MIRROR, "skill": 2, "acts": [1, 2], "cards": 7.7,
@@ -190,7 +190,7 @@ const CAPTAINS := [
 	{"name": "Uncle Thistle", "title": "the Sleeper", "faction": 2, "face": C.C_BEAR, "skill": 2, "acts": [0, 1], "cards": 6.6, "pass_lead": 4,
 		"line": "Passes early with a full hand, and his bears grow on it.",
 		"deck": [49, 49, 49, 49, 20, 20, 21, 21, 22, 22, 23, 23, 24, 24, 26, 28]},
-	{"name": "Brannoc", "title": "the Twice-Called", "faction": 2, "face": C.C_ECHO, "skill": 2, "acts": [1, 2], "cards": 7.6,
+	{"name": "Brannoc", "title": "the Twice-Called", "faction": 2, "face": FrontCards.FACE + 12, "skill": 2, "acts": [1, 2], "cards": 7.6,
 		"line": "Whatever arrives with him arrives again.",
 		"deck": [50, 50, 50, 26, 26, 26, 21, 21, 22, 22, 20, 20, 20, 24, 24, 28]},
 	{"name": "The Moss Giant", "title": "", "faction": 2, "face": C.C_COLOSSUS, "skill": 2, "acts": [2], "cards": 7.3,
@@ -200,16 +200,16 @@ const CAPTAINS := [
 	{"name": "Warden Pell", "title": "of the Gate", "faction": 3, "face": C.C_SENTINEL, "skill": 1, "acts": [0, 1], "cards": 8.0,
 		"line": "You may only aim at his sentinels. Fire on a whole row does not ask.",
 		"deck": [53, 53, 53, 53, 30, 30, 32, 32, 35, 35, 31, 31, 36, 34, 34, 38]},
-	{"name": "Brother Toll", "title": "the Bellringer", "faction": 3, "face": C.C_BELL, "skill": 2, "acts": [1, 2], "cards": 8.0, "pass_lead": 8,
+	{"name": "Brother Toll", "title": "the Bellringer", "faction": 3, "face": FrontCards.FACE + 13, "skill": 2, "acts": [1, 2], "cards": 8.0, "pass_lead": 8,
 		"line": "When his bell rings you have one card left. Never fall far behind.",
 		"deck": [52, 52, 52, 35, 35, 35, 30, 30, 32, 32, 53, 34, 34, 33, 37, 38]},
-	{"name": "Dame Orrin", "title": "of the Long Watch", "faction": 3, "face": C.C_BUNKER_WALL, "skill": 2, "acts": [1, 2], "cards": 8.0, "pass_behind": 9,
+	{"name": "Dame Orrin", "title": "of the Long Watch", "faction": 3, "face": FrontCards.FACE + 14, "skill": 2, "acts": [1, 2], "cards": 8.0, "pass_behind": 9,
 		"line": "Gives up a round easily. What she left standing wins the next.",
 		"deck": [31, 31, 31, 31, 54, 54, 54, 32, 32, 30, 30, 35, 35, 34, 37, 38]},
 	{"name": "Judge Sallow", "title": "the Even", "faction": 3, "face": C.C_KEEPER, "skill": 2, "acts": [1, 2],
 		"line": "Cuts down whatever stands tallest. Keep your line level.",
 		"deck": [55, 55, 55, 33, 33, 33, 30, 30, 32, 32, 35, 35, 35, 53, 37, 38]},
-	{"name": "Sergeant Vane", "title": "of the Empty Hall", "faction": 3, "face": C.C_FORTIFY, "skill": 2, "acts": [2], "cards": 5.5,
+	{"name": "Sergeant Vane", "title": "of the Empty Hall", "faction": 3, "face": FrontCards.FACE + 15, "skill": 2, "acts": [2], "cards": 5.5,
 		"line": "Few soldiers, and every one a veteran.",
 		"deck": [130, 130, 135, 135, 135, 102, 102, 106, 106, 120, 120, 124, 124, 112, 112, 137]},
 ]
@@ -224,16 +224,16 @@ const LIEUTENANTS := [
 	{"name": "Captain Merrow", "title": "of the Drowned Bell", "faction": 1, "face": C.C_HOLO_DECOY, "skill": 2, "acts": [0, 1], "power": P.CROWS, "last": P.VINES,
 		"line": "Hides behind ice and lets the birds work. Do not lean on one tall unit.",
 		"deck": [15, 15, 15, 15, 11, 11, 11, 12, 12, 13, 13, 16, 16, 10, 10, 17]},
-	{"name": "Sir Aldous Crane", "title": "the Pyre-Knight", "faction": 0, "face": C.C_TRIAL, "skill": 2, "acts": [0, 1], "cards": 6.5, "power": P.TALONS, "last": P.CINDER,
+	{"name": "Sir Aldous Crane", "title": "the Pyre-Knight", "faction": 0, "face": FrontCards.FACE + 7, "skill": 2, "acts": [0, 1], "cards": 6.5, "power": P.TALONS, "last": P.CINDER,
 		"line": "Builds one champion and duels with it. Cut it down before it grows.",
 		"deck": [43, 43, 43, 2, 2, 2, 2, 0, 0, 0, 3, 3, 6, 6, 8, 8]},
-	{"name": "The Weaver", "title": "of Strangling Wood", "faction": 2, "face": C.C_HILL_COMMANDER, "skill": 2, "acts": [1, 2], "cards": 8.2, "power": P.VINES, "last": P.ROOTS,
+	{"name": "The Weaver", "title": "of Strangling Wood", "faction": 2, "face": FrontCards.FACE + 6, "skill": 2, "acts": [1, 2], "cards": 8.2, "power": P.VINES, "last": P.ROOTS,
 		"line": "Her wood grows while yours is choked. Break the vines in time.",
 		"deck": [48, 48, 24, 24, 24, 24, 22, 22, 20, 20, 21, 21, 26, 26, 28, 28]},
 	{"name": "Magister Noll", "title": "of Ash Hall", "faction": 0, "face": C.C_DEMOLITIONIST, "skill": 2, "acts": [1, 2], "cards": 5.8, "power": P.COMETS, "last": P.CINDER,
 		"line": "More fire than soldiers. Spread out and make him waste it.",
 		"deck": [6, 6, 6, 6, 3, 3, 3, 5, 5, 4, 4, 4, 0, 0, 7, 7]},
-	{"name": "Abbess Corvane", "title": "the Quiet", "faction": 3, "face": C.C_ARMOR_TECH, "skill": 2, "acts": [1, 2], "cards": 7.2, "power": P.VERDICT, "last": P.WALL,
+	{"name": "Abbess Corvane", "title": "the Quiet", "faction": 3, "face": FrontCards.FACE + 5, "skill": 2, "acts": [1, 2], "cards": 7.2, "power": P.VERDICT, "last": P.WALL,
 		"line": "Small armies die of her verdict. Bring few, and bring them tall.",
 		"deck": [53, 53, 32, 32, 32, 35, 35, 35, 52, 52, 30, 30, 34, 34, 37, 38]},
 	{"name": "The Tide-Reader", "title": "", "faction": 1, "face": C.C_SPOTTER, "skill": 2, "acts": [1, 2], "power": P.TALONS, "last": P.CROWS,
@@ -257,11 +257,11 @@ static func lone(text: String) -> String:
 	return text
 
 const EVENTS := [
-	{"title": "The Toll Bridge", "text": "A rope bridge, and a man who says it is his.", "card": C.C_BREACHER, "options": [
+	{"title": "The Toll Bridge", "text": "A rope bridge, and a man who says it is his.", "card": FrontCards.FACE + 23, "options": [
 		{"label": "Pay him", "text": "Every hero loses 15 gold. Start the next battle with 2 more cards.", "do": {"gold": -15, "supplies": 1}},
 		{"label": "Push past", "text": "Every hero gains 35 gold. The next foe's units get +1 Power.", "do": {"gold": 35, "warpath": 1}},
 	]},
-	{"title": "Six in a Ditch", "text": "Deserters. They have not eaten, and they still have their swords.", "card": C.C_SHOTGUNNER, "options": [
+	{"title": "Six in a Ditch", "text": "Deserters. They have not eaten, and they still have their swords.", "card": FrontCards.FACE + 22, "options": [
 		{"label": "Feed them", "text": "Every hero loses 10 gold. A Sun Knight joins every deck.", "do": {"gold": -10, "card": C.C_SHOTGUNNER}},
 		{"label": "Hear them out", "text": "The next battle begins with your Warcry ready.", "do": {"morale": 1}},
 		{"label": "Take their pay", "text": "Every hero gains 30 gold.", "do": {"gold": 30}},
@@ -281,7 +281,7 @@ const EVENTS := [
 		{"label": "Buy the trick", "text": "Every hero loses 15 gold. A Mirror Shade joins every deck.", "do": {"gold": -15, "card": C.C_MIRROR}},
 		{"label": "Search his sleeves", "text": "Every hero gains 25 gold.", "do": {"gold": 25}},
 	]},
-	{"title": "A Fire in the Cellar", "text": "The smith is gone. Her forge is still hot.", "card": C.C_ARMOR_TECH, "options": [
+	{"title": "A Fire in the Cellar", "text": "The smith is gone. Her forge is still hot.", "card": FrontCards.FACE + 16, "options": [
 		{"label": "Work all night", "text": "Every hero upgrades a card. The next foe's units get +1 Power.", "do": {"forge": 1, "warpath": 1}},
 		{"label": "Carry off the iron", "text": "Every hero gains 35 gold.", "do": {"gold": 35}},
 	]},
@@ -298,7 +298,7 @@ const EVENTS := [
 		{"label": "Leave gold", "text": "Every hero loses 35 gold. Choose one of 2 relics.", "do": {"gold": -35, "shrine": 2}},
 		{"label": "Empty the bowl", "text": "Every hero gains 30 gold.", "do": {"gold": 30}},
 	]},
-	{"title": "The Hungry Village", "text": "They ask for nothing. They look at the wagon.", "card": C.C_SUPPLY_CRATE, "options": [
+	{"title": "The Hungry Village", "text": "They ask for nothing. They look at the wagon.", "card": FrontCards.FACE + 17, "options": [
 		{"label": "Unload it", "text": "Every hero loses 20 gold. You win back a life.", "do": {"gold": -20, "life": 1}},
 		{"label": "Hire the strong ones", "text": "Every hero loses 10 gold. A Pack Alpha joins every deck.", "do": {"gold": -10, "card": C.C_SQUAD_CAPTAIN}},
 		{"label": "March through", "text": "Start the next battle with 2 more cards. Its foe's units get +1 Power.", "do": {"supplies": 1, "warpath": 1}},
@@ -312,12 +312,12 @@ const EVENTS := [
 			{"supplies": 1, "tell": "The soup is good."}, {"warpath": 1, "tell": "He is gone by morning, with your plans."}]}},
 		{"label": "Ransom him", "text": "Every hero gains 30 gold.", "do": {"gold": 30}},
 	]},
-	{"title": "The Drill Yard", "text": "An old sergeant, an empty yard, and far too much rope.", "card": C.C_BUNKER_WALL, "options": [
+	{"title": "The Drill Yard", "text": "An old sergeant, an empty yard, and far too much rope.", "card": FrontCards.FACE + 18, "options": [
 		{"label": "Do it her way", "text": "Lose a life. Gain a random relic, and every hero upgrades a card.", "do": {"life": -1, "relic": 1, "forge": 1}},
 		{"label": "Pay for a lesson", "text": "Every hero loses 20 gold and upgrades a card.", "do": {"gold": -20, "forge": 1}},
 		{"label": "Leave her a recruit", "text": "Every hero may remove a card.", "do": {"drops": 1}},
 	]},
-	{"title": "The Auction", "text": "The King's old things, sold by the King's old servants.", "card": C.C_JUGGERNAUT, "options": [
+	{"title": "The Auction", "text": "The King's old things, sold by the King's old servants.", "card": FrontCards.FACE + 19, "options": [
 		{"label": "Bid", "text": "Every hero loses 55 gold. Gain a random relic.", "do": {"gold": -55, "relic": 1}},
 		{"label": "Put one up", "text": "Lose a random relic. Every hero gains 75 gold.", "do": {"lose_relic": 1, "gold": 75}},
 		{"label": "Carry crates", "text": "Every hero gains 30 gold.", "do": {"gold": 30}},
@@ -332,12 +332,12 @@ const EVENTS := [
 		{"label": "The ledgers", "text": "Every hero gains 35 gold.", "do": {"gold": 35}},
 		{"label": "The librarian", "text": "The next battle begins with your Warcry ready.", "do": {"morale": 1}},
 	]},
-	{"title": "The King's Letter", "text": "He offers terms. The wax is still warm.", "card": C.C_TRIAL, "options": [
+	{"title": "The King's Letter", "text": "He offers terms. The wax is still warm.", "card": FrontCards.FACE + 20, "options": [
 		{"label": "Accept a little", "text": "Lose a life. Every hero gains 100 gold.", "do": {"life": -1, "gold": 100}},
 		{"label": "Answer in kind", "text": "Every hero takes a reward. The next foe's units get +1 Power.", "do": {"reward": 1, "warpath": 1}},
 		{"label": "Burn it", "text": "The next battle begins with your Warcry ready.", "do": {"morale": 1}},
 	]},
-	{"title": "The Quiet Inn", "text": "Clean beds, warm bread, no other guests.", "card": C.C_HOLO_DECOY, "options": [
+	{"title": "The Quiet Inn", "text": "Clean beds, warm bread, no other guests.", "card": FrontCards.FACE + 21, "options": [
 		{"label": "Sleep", "text": "Even odds: win back a life, or lose a random relic.", "do": {"odds": [
 			{"life": 1, "tell": "You sleep until noon."}, {"lose_relic": 1, "tell": "The beds were clean. So are your pockets."}]}},
 		{"label": "Take the bread", "text": "Start the next battle with 2 more cards.", "do": {"supplies": 1}},

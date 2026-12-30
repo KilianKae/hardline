@@ -233,6 +233,8 @@ func _check_battles() -> void:
 	var table := FrontWarband.new()
 	war.deal(table, [2, 3], 5)
 	_check(table.need == war.foe(2, [2, 3]).need, "and is the same at the table")
+	for x: Dictionary in FrontCampaign.CAPTAINS + FrontCampaign.LIEUTENANTS + FrontRun.RIVALS:
+		_check(ResourceLoader.exists(FrontCards.picture(x.face)), "no picture of %s" % x.name)
 	# The last battle is the biggest, and on Normal no foe leans on Power alone.
 	for n in range(1, 5):
 		var king := FrontWar.size_up(Stop.BOSS, 5, 2, n, 1, false)
@@ -372,7 +374,7 @@ func _plain(what: Dictionary) -> Dictionary:
 func _check_events() -> void:
 	for e in range(FrontCampaign.EVENTS.size()):
 		var tale: Dictionary = FrontCampaign.EVENTS[e]
-		_check(tale.options.size() in [2, 3] and not FrontCards.get_card(tale.card).is_empty(), "%s: options" % tale.title)
+		_check(tale.options.size() in [2, 3] and ResourceLoader.exists(FrontCards.picture(tale.card)), "%s: options" % tale.title)
 		for o in range(tale.options.size()):
 			var opt: Dictionary = tale.options[o]
 			var what := "%s, %s" % [tale.title, opt.label]

@@ -82,19 +82,23 @@ static func hero_color(faction: int, nth := 0) -> Color:
 	var c := [Color("#f5a63c"), Color("#4f9dff"), Color("#5cc56a"), Color("#c9b6ff")][clampi(faction, 0, 3)] as Color
 	return c if nth == 0 else Color.from_hsv(fposmod(c.h + 0.09 * nth, 1.0), minf(1.0, c.s + 0.12 * nth), c.v * (1.0 - 0.12 * nth))
 
-## Pictures of the campaign's people and places. Where a card's id picks a picture, FACE + an
-## index into this list shows one of these instead.
-const FACE := 1000
-const FACES: Array[String] = ["people/king", "people/hero_suns", "people/hero_tides", "people/hero_leaves", "people/hero_stars",
-	"people/corvane", "people/weaver", "people/crane", "people/finch", "people/rook", "people/hob", "people/wick", "people/brannoc",
-	"people/toll", "people/orrin", "people/vane", "scenes/forge", "scenes/village", "scenes/yard", "scenes/auction", "scenes/letter",
-	"scenes/inn", "scenes/ditch", "scenes/bridge"]
+## The part of a picture that fills a box of this shape. `from` says how high up a card is cut;
+## the campaign's people always keep their face in the picture.
+static func cut(card_id: int, box: Vector2, from: float) -> Rect2:
+	var ts := tex_card(card_id).get_size()
+	if box.y / box.x > ts.y / ts.x:
+		var w := ts.y * box.x / box.y
+		return Rect2((ts.x - w) * 0.5, 0, w, ts.y)
+	var h := ts.x * box.y / box.x
+	var top := (ts.y - h) * from
+	if card_id >= FrontCards.FACE and card_id < FrontCards.FACE + FrontCards.PEOPLE:
+		top = clampf(ts.y * 0.45 - h * 0.5, 0.0, ts.y - h)
+	return Rect2(0, top, ts.x, h)
 
 static func tex_card(card_id: int) -> Texture2D:
 	if _tex_cards.has(card_id):
 		return _tex_cards[card_id] as Texture2D
-	var path := "res://assets/frontline/%s.webp" % FACES[card_id - FACE] if card_id >= FACE and card_id < FACE + FACES.size() \
-		else "res://assets/frontline/cards/card_%d.png" % FrontCards.base(card_id)
+	var path := FrontCards.picture(card_id)
 	var t: Texture2D = load(path) as Texture2D if ResourceLoader.exists(path) else null
 	_tex_cards[card_id] = t
 	return t

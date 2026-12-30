@@ -4,7 +4,7 @@ extends Control
 ## close it is to breaking on top, the Warcry, gifts, pings, and the end of a battle, of an
 ## act and of the war. For one hero alone it speaks to "you".
 
-const FACES := [FrontCards.C_ROCKET_TROOPER, FrontCards.C_RECON_DRONE, FrontCards.C_SQUAD_CAPTAIN, FrontCards.C_JUGGERNAUT]
+const FACES := [FrontCards.FACE + 1, FrontCards.FACE + 2, FrontCards.FACE + 3, FrontCards.FACE + 4]
 ## What a hero is remembered for after a battle: [deed, title, how it reads].
 const TITLES := [
 	["broke", "Powerbreaker", "broke %d enemy powers"], ["damage", "The Blade", "dealt %d damage"], ["helped", "Truest Friend", "helped the others %d times"],
@@ -534,9 +534,7 @@ func _draw_over() -> void:
 		var pic := Rect2(r.position + Vector2(8, 8), Vector2(w - 16, 90 if ending else (74 if act_won else 112)))
 		var art := FrontArt.tex_card(FACES[int(sd.faction)])
 		if art != null:
-			var ts := art.get_size()
-			var h := ts.x * pic.size.y / pic.size.x
-			over.draw_texture_rect_region(art, pic, Rect2(0, (ts.y - h) * 0.25, ts.x, h), Color(1, 1, 1, enter))
+			over.draw_texture_rect_region(art, pic, FrontArt.cut(FACES[int(sd.faction)], pic.size, 0.25), Color(1, 1, 1, enter))
 		if enter > 0.6:
 			FrontPlate.crest(over, int(sd.faction), pic.position + Vector2(16, 16), 15.0)
 		var nm: String = "You" if i == int(game.my_seat) else str(game.seat_name(i))
@@ -625,10 +623,8 @@ func _draw_chronicle(c: float, top: float, u: float) -> void:
 		var art := FrontArt.tex_card(int(who.face))
 		var pic := Rect2(box.position + Vector2(5, 5), Vector2(74, 52))
 		if art != null:
-			var ts := art.get_size()
 			var tone := 0.6 if beaten or fell else 0.22
-			var h := ts.x * pic.size.y / pic.size.x
-			over.draw_texture_rect_region(art, pic, Rect2(0, (ts.y - h) * 0.25, ts.x, h), Color(tone, tone, tone, u))
+			over.draw_texture_rect_region(art, pic, FrontArt.cut(int(who.face), pic.size, 0.25), Color(tone, tone, tone, u))
 		if (beaten or fell) and show > 0.0:
 			FrontArt.icon(over, "crown" if beaten else "skull", pic.get_center(), 14.0 * (1.0 + 1.6 * pow(1.0 - show, 2.0)), Color(FrontArt.GOLD_BRIGHT if beaten else FrontHud.LOSE, show))
 		var x := pic.end.x + 10.0

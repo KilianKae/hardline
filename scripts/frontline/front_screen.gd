@@ -230,13 +230,7 @@ func _picture(r: Rect2, card: int, tone := Color.WHITE, from := 0.25) -> void:
 	var t := FrontArt.tex_card(card)
 	if t == null:
 		return
-	var ts := t.get_size()
-	if r.size.y / r.size.x <= ts.y / ts.x:
-		var h := ts.x * r.size.y / r.size.x
-		draw_texture_rect_region(t, r, Rect2(0, (ts.y - h) * from, ts.x, h), tone)
-	else:
-		var w := ts.y * r.size.x / r.size.y
-		draw_texture_rect_region(t, r, Rect2((ts.x - w) * 0.5, 0, w, ts.y), tone)
+	draw_texture_rect_region(t, r, FrontArt.cut(card, r.size, from), tone)
 
 ## A card's picture cut round, for a medallion.
 static func portrait(on: CanvasItem, c: Vector2, r: float, card: int, tone := Color.WHITE) -> void:

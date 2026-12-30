@@ -66,6 +66,8 @@ $GODOT --headless --path . -s res://tools/make_splash.gd   # assets/splash.png (
 python3 tools/gen_frontline_sfx.py [name ...]   # assets/sfx/front_*.wav (Frontline's effects, mixed against its music)
 python3 tools/gen_frontline_icons.py   # assets/frontline/icons/*.png (Frontline's icons, crests and badges; needs rsvg-convert)
 /Applications/Blender.app/Contents/MacOS/Blender -b --python tools/gen_frontline_map.py   # assets/frontline/map (the campaign's maps and scenes, about ten minutes; needs Blender)
+/Applications/Blender.app/Contents/MacOS/Blender -b --python tools/gen_frontline_people.py   # assets/frontline/people (the campaign's heroes and foes; -- king finch ... for some of them)
+/Applications/Blender.app/Contents/MacOS/Blender -b --python tools/gen_frontline_scenes.py   # assets/frontline/scenes (the campaign's events)
 tools/godot_quiet.sh --path . --resolution 320x180 -s res://tools/gen_frontline_hud.gd      # assets/frontline/hud (medals, plaques, buttons)
 tools/godot_quiet.sh --path . --resolution 320x180 -s res://tools/gen_frontline_plates.gd   # assets/frontline/ui (menu plates, rims, medals)
 tools/godot_quiet.sh --path . --resolution 1600x900 -s res://tests/frontline_sheet.gd -- --out=/abs/dir   # all Frontline icons, badges and cards on pages to judge

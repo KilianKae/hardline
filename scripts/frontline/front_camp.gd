@@ -120,6 +120,8 @@ func _enter(phase: int) -> void:
 	_part_asked = false
 	_focus = "go"
 	game.choice.can_look = phase == P.SPOILS
+	game.choice.war = {} if phase != P.SPOILS or war().is_empty() else {"lives": war().lives, "max_lives": war().max_lives, "gold": war().get("gold", 0),
+		"left": game.phase_left if game.timed and not bool(game.solo_table()) else -1.0}
 	if not game.choice.look.is_connected(_wants):
 		game.choice.look.connect(_wants)
 	if phase == P.ROAD:

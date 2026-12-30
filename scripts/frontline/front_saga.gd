@@ -262,9 +262,7 @@ func _face(card: int, r: Rect2, light: float, top := 0.25) -> void:
 	var t := FrontArt.tex_card(card)
 	if t == null:
 		return
-	var ts := t.get_size()
-	var part := Vector2(ts.x, ts.x * r.size.y / r.size.x) if r.size.x * ts.y > r.size.y * ts.x else Vector2(ts.y * r.size.x / r.size.y, ts.y)
-	draw_texture_rect_region(t, r, Rect2((ts - part) * Vector2(0.5, top), part), Color(light, light, light))
+	draw_texture_rect_region(t, r, FrontArt.cut(card, r.size, top), Color(light, light, light))
 
 func _numeral(a: int, c: Vector2, r: float, lit: bool) -> void:
 	FrontPlate.medal(self, c, r, Color("#7a2f1c") if lit else Color("#3a2620"), Color.WHITE if lit else Color(0.6, 0.55, 0.5))

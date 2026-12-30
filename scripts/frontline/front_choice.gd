@@ -16,6 +16,7 @@ var title := ""
 var sub := ""
 var skip_text := ""              # on the button that leaves the cards; empty: one must be taken
 var can_look := false            # FrontCamp has a deck and a map to show
+var war := {}                    # {lives, max_lives, gold, left: seconds, or -1}, shown on top in a campaign
 var aside := false               # out of sight while it does
 var idx := 0
 var _on_skip := false
@@ -182,6 +183,15 @@ func _draw() -> void:
 			draw_circle(Vector2(c + (i - 1) * 20.0, 188), 4.0, Color(FrontArt.GOLD_BRIGHT, lit * u), true, -1.0, true)
 	for i in range(cards.size()):
 		_draw_choice(i)
+	if not war.is_empty():
+		for i in range(int(war.max_lives)):
+			FrontPlate.heart(self, Vector2(35.5 + i * 27.6, 34), 11.5, i < int(war.lives))
+		var x := 24.0 + int(war.max_lives) * 27.6 + 22.0
+		FrontArt.icon(self, "coin", Vector2(x, 34), 11.0, FrontArt.GOLD_BRIGHT)
+		FrontArt.text(self, f, Vector2(x + 18, 42), str(int(war.gold)), HORIZONTAL_ALIGNMENT_LEFT, 80, 22, Color(FrontArt.PAPER, u), 4)
+		if float(war.left) >= 0.0:
+			FrontArt.icon(self, "hourglass", Vector2(size.x - 278, 34), 13.0, FrontArt.PAPER_WARM)
+			FrontArt.text(self, f, Vector2(size.x - 260, 43), "%d" % ceili(war.left), HORIZONTAL_ALIGNMENT_LEFT, 44, 26, FrontArt.GOLD_BRIGHT if war.left > 6.0 else FrontScreen.BAD, 4)
 	if is_open():
 		if skip_text != "":
 			_draw_button(skip_rect(), skip_text, _on_skip, 17, u)
