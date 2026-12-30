@@ -360,7 +360,7 @@ func _war(g: Table, phase: int, n: int, kind: int, begun := true) -> void:
 	var w := FrontWar.create(1, _seed)
 	var ids: Array = []
 	for i in range(n):
-		ids.append(w.enlist(["Kestrel", "Isolde", "Bram", "Wren"][i], i, i == 3, ids, rng))
+		ids.append(w.enlist(["Kestrel", "Corvin", "Wren", "Bram"][i], i, i == 3, ids, rng))
 	w.act = _act
 	var stops := FrontCampaign.act_map(_seed, _act)
 	var trail: Array = []
@@ -377,7 +377,7 @@ func _war(g: Table, phase: int, n: int, kind: int, begun := true) -> void:
 	deck = deck.map(func(id: int) -> int: return id + FrontCards.UP if id == int(up[0]) else id)
 	var who: Array = []
 	for i in range(n):
-		who.append({"id": i + 1, "name": ["Kestrel", "Isolde", "Bram", "Wren"][i], "bot": i == 3, "color": i, "faction": i, "ready": i == 1, "cards": 16, "won": [4], "busy": i == 2,
+		who.append({"id": i + 1, "name": ["Kestrel", "Corvin", "Wren", "Bram"][i], "bot": i == 3, "color": i, "faction": i, "ready": i == 1, "cards": 16, "won": [4], "busy": i == 2,
 			"deeds": {"damage": 63 + i * 9, "kills": 8} if begun else {}, "gold": 30 + i * 20, "drops": 0, "chose": i == 1})
 	var roads: Array = []
 	if phase == P.ROAD:
