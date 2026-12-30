@@ -1,9 +1,11 @@
 #!/bin/bash
 # Runs Godot for tests without disturbing the person at this Mac:
 #   - always muted (--audio-driver Dummy);
-#   - a windowed run hands the front straight back to the app that had it
-#     (macOS Godot activates itself when its window opens, and nothing in the
-#     engine turns that off), so the test window sits behind their video.
+#   - a windowed run opens on the screen left of the main one, when there is one
+#     (your own --screen or --position wins); otherwise behind the other windows;
+#   - it never takes the focus: macOS Godot activates itself when its window
+#     opens, so tools/godot_quiet_focus.m is preloaded to turn that off. Should
+#     that fail (no clang), the front goes straight back to the app that had it.
 # Use it exactly like the Godot binary:
 #   tools/godot_quiet.sh --path . --resolution 1600x900 -- --golf --screenshot=/abs/x.png --quit-after=8
 # Exit code and output are Godot's own.
@@ -30,7 +32,41 @@ case "$f" in
 	*) echo "$f" > "$STATE" ;;
 esac
 
-"$G" --audio-driver Dummy "$@" &
+# Godot's number for the screen left of the main one (empty: there is none).
+# Both number the screens as NSScreen does.
+left_screen() {
+	osascript -l JavaScript -e 'ObjC.import("AppKit");
+		const s = $.NSScreen.screens.js.map(x => x.frame);
+		const i = s.findIndex(f => f.origin.x + f.size.width <= 0);
+		i < 0 ? "" : String(i)' 2>/dev/null
+}
+
+placed=
+for a in "$@"; do
+	case "$a" in
+		--) break ;;
+		--screen|--position) placed=1 ;;
+	esac
+done
+left="$(left_screen)"
+place=()
+[ -z "$placed" ] && [ -n "$left" ] && place=(--screen "$left")
+
+# Build the preload once per version of its source; the rename keeps runs that
+# start together from loading half a file.
+SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/godot_quiet_focus.m"
+LIB="${TMPDIR:-/tmp}/godot_quiet_focus_$(cksum < "$SRC" 2>/dev/null | tr ' ' '_').dylib"
+if [ ! -f "$LIB" ] && [ -f "$SRC" ]; then
+	clang -dynamiclib -fobjc-arc -framework AppKit -framework ApplicationServices \
+		-o "$LIB.$$" "$SRC" >/dev/null 2>&1 && mv -f "$LIB.$$" "$LIB"
+	rm -f "$LIB.$$"
+fi
+
+(
+	[ -f "$LIB" ] && export DYLD_INSERT_LIBRARIES="$LIB"
+	[ -z "$left" ] && [ -z "$placed" ] && export GODOT_QUIET_BEHIND=1
+	exec "$G" --audio-driver Dummy ${place[@]+"${place[@]}"} "$@"
+) &
 pid=$!
 
 if [ -n "$f" ]; then
