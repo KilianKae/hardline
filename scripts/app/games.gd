@@ -126,6 +126,11 @@ const LIST := [
 		"players": "1", "color": "#e8c37a", "menu": "res://scenes/feud_menu.tscn",
 		"scene": "res://scenes/feud.tscn", "join_title": "Feudline war", "flag": "--feud",
 		"preview": "res://scripts/feud/feud_preview.gd"},
+	{"id": "belt", "title": "BELTLINE", "blurb": "Belt metal to bot factories and towers. Wrecks pay.",
+		"win": "Wreck the enemy core before yours falls.",
+		"players": "1-8", "color": "#d3e04a", "menu": "res://scenes/belt_menu.tscn",
+		"scene": "res://scenes/belt.tscn", "join_title": "Beltline war", "flag": "--belt",
+		"preview": "res://scripts/belt/belt_preview.gd"},
 ]
 
 ## Message id blocks in `Proto`, by game id. New games take the next free one.
@@ -134,7 +139,8 @@ const RESERVED_IDS := {
 	"marble": "140-159", "keep": "160-179",
 	"stack": "180-199", "pull": "200-219", "dice": "220-239", "slap": "240-259",
 	"president": "260-279", "sumo": "280-299", "golf": "300-319", "artillery": "320-339",
-	"party": "340-359", "swerve": "360-379", "frontline": "380-399", "feud": "400-419",
+	"party": "340-359", "swerve": "360-379", "frontline": "380-399", "feud": "401-419",
+	"belt": "420-439",
 }
 
 ## The start screen, which is also the party view.

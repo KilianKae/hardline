@@ -6,7 +6,7 @@ extends RefCounted
 ## before the game sees it, and only accepts each kind from the side that
 ## may send it. Raise PROTOCOL for any layout or meaning change.
 
-const PROTOCOL := 24
+const PROTOCOL := 25
 
 # Client -> host
 const HELLO := 1     # [protocol:int, name:String]
@@ -361,6 +361,20 @@ const FR_PING := 398     # [by_seat:int, seat:int, uid:int, row:int]  campaign: 
 const FR_BAND := 399     # [hands:Array]  campaign: the cards every hero holds, by seat
 const FR_PLAN := 400     # [by_seat:int, card:int, seat:int, uid:int, row:int]  campaign: the card a hero is about to play (-1 none) and where (row -1: open)
 
+# Beltline (420-439; scripts/belt/). A Beltline host's WELCOME state has game
+# "belt". Every peer runs the same whole-number BeltSim; the host sends each
+# tick's commands, and the full state to whoever joins or has drifted.
+# Client -> host
+const BL_CMD := 420    # [op:int, a:int, b:int, c:int, d:int, data:PackedFloat32Array]  BeltSim.Op; data: a LINE's x, y, dir, kind
+const BL_MOVE := 421   # [at:Vector2]  where your drone heads (sub-units), ~15 Hz unreliable
+const BL_SEAT := 422   # [team:int]  lobby: which side you want
+const BL_RESYNC := 423 # [tick:int]  my sum differs, or I missed a tick: send everything
+# Host -> client
+const BL_LOBBY := 430  # [info:Dictionary]  BeltServer.lobby(): who, which side, phase, mode, skill
+const BL_STATE := 431  # [state:PackedByteArray]  BeltSim.pack(): a new war, or the answer to BL_RESYNC
+const BL_TICK := 432   # [tick:int, cmds:Array, sum:int]  20 Hz reliable; sum: BeltSim.checksum() after it (0: not this time)
+const BL_END := 433    # [report:Dictionary]  winner, seconds, stats
+
 const FROM_CLIENT := [HELLO, STATE, SHOT, THROW, BYE, PING, RELOAD, HIT,
 	VOTE, LOOK, EMOTE, R_STATE, R_GRAB, R_USE, R_HIT, R_VOTE, R_LOOK, R_HORN,
 	T_STATE, T_EVENT,
@@ -377,7 +391,8 @@ const FROM_CLIENT := [HELLO, STATE, SHOT, THROW, BYE, PING, RELOAD, HIT,
 	G_SHOT, G_AIM, G_LOOK,
 	A_AIM, A_FIRE, A_LOOK,
 	SW_INPUT, SW_LOOK,
-	FR_PLAY, FR_MULLIGAN, FR_DECK, FR_LOOK, FR_READY, FR_DRAFT, FR_ASK]
+	FR_PLAY, FR_MULLIGAN, FR_DECK, FR_LOOK, FR_READY, FR_DRAFT, FR_ASK,
+	BL_CMD, BL_MOVE, BL_SEAT, BL_RESYNC]
 
 const SCHEMA := {
 	HELLO: [TYPE_INT, TYPE_STRING],
@@ -599,6 +614,14 @@ const SCHEMA := {
 	FR_PING: [TYPE_INT, TYPE_INT, TYPE_INT, TYPE_INT],
 	FR_BAND: [TYPE_ARRAY],
 	FR_PLAN: [TYPE_INT, TYPE_INT, TYPE_INT, TYPE_INT, TYPE_INT],
+	BL_CMD: [TYPE_INT, TYPE_INT, TYPE_INT, TYPE_INT, TYPE_INT, TYPE_PACKED_FLOAT32_ARRAY],
+	BL_MOVE: [TYPE_VECTOR2],
+	BL_SEAT: [TYPE_INT],
+	BL_RESYNC: [TYPE_INT],
+	BL_LOBBY: [TYPE_DICTIONARY],
+	BL_STATE: [TYPE_PACKED_BYTE_ARRAY],
+	BL_TICK: [TYPE_INT, TYPE_ARRAY, TYPE_INT],
+	BL_END: [TYPE_DICTIONARY],
 }
 
 ## Snapshot player row: [id, pos, aim, weapon, flags, hp, armor]

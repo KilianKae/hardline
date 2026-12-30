@@ -18,7 +18,7 @@ so it plays solo too. Press PLAY and you are in a match within seconds.
 - **Feel:** screen shake, hit stop, recoil, confetti kills, punchy synthesized sound and music.
 - **A start screen and a party** (see [Start screen and party](#start-screen-and-party)): every
   game on one screen, and a Steam or LAN party that stays together from game to game.
-- **Fourteen more games** on the start screen, all on the same netcode (LAN beacons tell them apart):
+- **Fifteen more games** on the start screen, all on the same netcode (LAN beacons tell them apart):
   - **Skidline:** a top-down multiplayer kart racer (see [Skidline](#skidline-top-down-racing)).
   - **Tiltline:** a 3D arcade room of electromechanical steel-ball machines for up to 8 players
     (see [Tiltline](#tiltline-3d-arcade-machine)).
@@ -45,6 +45,8 @@ so it plays solo too. Press PLAY and you are in a match within seconds.
     [Arcline](#arcline-artillery-duel)).
   - **Swerveline:** 2-8 glowing lines that never stop; dodge every trail, slip through the gaps
     (see [Swerveline](#swerveline-trail-steering)).
+  - **Beltline:** a small factory at war: belt ore and plates to bot factories and towers, versus
+    or co-op against bots; every wreck is metal (see [Beltline](#beltline-factory-war)).
   - **Frontline:** a fantasy card game of nerve: three rounds with one hand, as a duel or as a
     campaign for one to four heroes on one side (see [Frontline](#frontline-fantasy-card-battles)).
 - **One war game for one player:** **Feudline**, a medieval real-time strategy game against a bot:
@@ -722,6 +724,7 @@ everyone's Quick Play, and finds theirs.
 | 24950-24959 | Edgeline |
 | 24960-24979 | Teeterline |
 | 24980-24999 | Swerveline |
+| 25000-25029 | Beltline |
 | 25130-25139 | Puttline |
 | 25300-25399 | Frontline |
 | 25410-25459 | the party and the start screen (`party_test` 25410-25419, its demo 25430-25439, `start_screen_test` 25450-25459) |
@@ -2588,6 +2591,49 @@ replays, prediction corrections and error, arena hash checks, first crash, dropp
 host, `[swerve-host-summary]` (rounds, matches, average round, first crash, orbs, wipes, duels,
 squeezes, near misses, inputs, starved and rejected inputs, arena generation time) and
 `[swerve-standings]`.
+
+## Beltline (factory war)
+
+A first prototype: a very small Factorio in which the factory makes an army. 1-8 players on two
+sides (versus), or all on one side against a bot commander (co-op), over LAN/direct IP and Steam.
+Open it from its card on the start screen (or `--belt`). A side without people is run by a bot
+commander until somebody joins it; people may join and leave in the middle of a war.
+
+- **The line:** miners dig iron and copper ore, smelters make plates, and a belt takes them where
+  they do something: the **core** (a plate is 1 metal to build with), a **bot factory**, an **ammo
+  press** for the gun towers, or an **arc tower** (copper plates). Hold the left button on one
+  machine and drag to another: the belt finds its own way and crosses other belts.
+- **The army:** runners (iron only), gunners and crushers (copper too) gather at your flag. F sends
+  them at the enemy core, G calls them back, T moves the flag.
+- **Scrap:** every dead bot drops twice what its plates would have earned the core, where it died,
+  for whichever side's drone (or magnet) gets there first. An attack that fails pays the defender.
+- **The end:** the war is over when a core falls. From 7:00 (OVERDRIVE) bots hit harder and harder;
+  at 15:00 the healthier core wins, then the side that razed and killed more.
+- **Keys:** WASD flies your drone (you build within 15 tiles of it; it shoots, mends and fetches
+  scrap by itself), 1-0 pick a building, R turns it or changes a factory's bot, right click removes,
+  the wheel zooms, H shows or hides the coach. Pads work too (HOW TO PLAY lists the buttons).
+- **Quick play** (QUICK GAME) joins a Beltline war on your network with room, otherwise it starts
+  one against a bot commander at your ladder skill.
+
+**How it is networked:** nothing on a belt ever crosses the wire. The war (`belt_sim.gd`) uses whole
+numbers only, so everybody runs it themselves from the commands the host sends 20 times a second
+(`BL_TICK`, messages 420-433, PROTOCOL 25). Every 40th tick carries a checksum; a client that
+disagrees, or joins late, gets the whole war (`BL_STATE`, about 9 KB).
+
+Art: `python3 tools/gen_belt_sprites.py` (`assets/belt/`). Sounds and music:
+`python3 tools/gen_belt_audio.py` (`assets/sfx/bl_*.wav`, `assets/music/bl_*.wav`).
+
+```bash
+$GODOT --headless --path . -s res://tests/belt_sim_test.gd      # rules, scrap, limits, two sims in step
+$GODOT --headless --path . -s res://tests/belt_play_test.gd -- --port=25010 --discovery-port=25019   # a beginner's first war by mouse and keys, ticks off the coach's list
+tests/belt_net_test.sh                                           # host and three clients at 150 ms with loss: late join, leaver, a spoilt copy recovers
+GAMES=4 tests/belt_balance.sh 0v1 1v2                            # bot commanders against each other
+$GODOT --headless --path . -s res://tests/party_test.gd -- --party-games=belt --party-clients=1 --port=25020 --discovery-port=25029
+```
+
+Beltline switches: `--belt` (`--host`, `--join=`, `--bot` as elsewhere), `--belt-mode=versus|coop`,
+`--belt-skill=<0..2>`, `--belt-seed=<n>`, `--belt-start` (skip the lobby), `--belt-speed=<1..8>`,
+`--belt-quick`, `--belt-desync=<tick>` (a client spoils its own copy, to test the recovery).
 
 ## Frontline (fantasy card battles)
 
