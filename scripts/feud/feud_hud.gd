@@ -10,6 +10,7 @@ const FOOD := Color("#f0c25a")
 const GOOD := Color("#8fe07a")
 const BAD := Color("#ff6a57")
 const GOLD := Color("#e8c37a")
+const LOOP := Color("#7fd0f5")   # what repeats
 const PANEL := Color(0.075, 0.06, 0.045, 0.9)
 const EDGE := Color("#6b5434")
 const MAP_SIZE := Vector2(256, 165)
@@ -334,9 +335,11 @@ func _refresh_card() -> void:
 				0: "the stores are level, no trade",
 				1: "%.1f iron for %.0f food a second" % [D.SELL_IRON[0], D.SELL_IRON[1]],
 				-1: "%.0f food for %.1f iron a second" % [D.SELL_FOOD[0], D.SELL_FOOD[1]]}[game.sim.sides[game.me].trade])
+		elif building.side == game.me and building.loops.has(true):
+			_info.text = "%d / %d  ·  %s" % [int(building.hp), int(building.hp_max), "The whole list repeats for ever" if not building.loops.has(false) else "The blue ones on the list repeat for ever, the others are trained once"]
 		else:
 			_info.text = "%d / %d  ·  %s" % [int(building.hp), int(building.hp_max), d.tip]
-		key = "b%d %s %s %s %s" % [building.id, building.done(), building.queue, building.side, building.again] + str(game.sim.sides[game.me].craft) + str(castle)
+		key = "b%d %s %s %s %s" % [building.id, building.done(), building.queue, building.side, [building.again, building.loops]] + str(game.sim.sides[game.me].craft) + str(castle)
 		if key != _card_key:
 			_card_key = key
 			_fill_building(building)
@@ -455,7 +458,15 @@ func _fill_building(b: FeudSim.Building) -> void:
 		for i in D.TRAINS[b.type].size():
 			var t: int = D.TRAINS[b.type][i]
 			_command(KEYS[i], D.UNITS[t].name, D.UNITS[t], func() -> void: game.train(t))
-		_command("B", "Repeat: %s" % ("ON" if b.again else "OFF"), {"tip": "On: what comes out goes on the list again, so the yard never stands still."}, func() -> void: game.repeat())
+			var button := _buttons.get_child(-1) as Button
+			button.tooltip_text += "\nRight click (or Alt + %s): train them again and again.  Shift: five" % KEYS[i]
+			button.gui_input.connect(func(e: InputEvent) -> void:
+				if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_RIGHT:
+					button.accept_event()
+					game.train(t, true))
+		_command("B", "Repeat all: %s" % ("ON" if b.again else "OFF"), {"tip": "On: the whole list, and all you add to it, is trained again and again.\nTo repeat only some: right click their button (or Alt + their key)."}, func() -> void: game.repeat())
+		if b.again:
+			_looped(_buttons.get_child(-1) as Button, false)
 	elif b.type != D.Build.KEEP:
 		_command("DEL", "Tear down", {"tip": "Gives back most of its iron."}, func() -> void: game.tear_down())
 
@@ -463,13 +474,34 @@ func _list(b: FeudSim.Building) -> void:
 	var i := 0
 	while i < b.queue.size():   # the one at work, then the rest: several alike in a row on one button
 		var n := 1
-		while i > 0 and i + n < b.queue.size() and b.queue[i + n] == b.queue[i]:
+		while i > 0 and i + n < b.queue.size() and b.queue[i + n] == b.queue[i] and b.loops[i + n] == b.loops[i]:
 			n += 1
 		var last := i + n - 1
 		var chip := _small(str(D.order(b.queue[i]).short) + (" x%d" % n if n > 1 else ""), func() -> void: game.cancel_training(b.id, last))
-		chip.tooltip_text = "Click to cancel"
+		chip.tooltip_text = "Repeats for ever.  Click to cancel" if b.loops[i] else "Trained once.  Click to cancel"
+		if b.loops[i]:
+			_looped(chip)
 		_queue.add_child(chip)
 		i += n
+
+## Blue, for what repeats; with the sign in front of its text.
+func _looped(b: Button, sign_too := true) -> void:
+	for state: Array in [["normal", "#1b3140"], ["hover", "#27465a"], ["pressed", "#315870"]]:
+		var box := UiTheme.box(Color(state[1]), LOOP, 6, 1, 5)
+		if sign_too:
+			box.content_margin_left = 25.0
+		b.add_theme_stylebox_override(state[0], box)
+	if sign_too:
+		b.draw.connect(func() -> void: loop_sign(b, Vector2(14, b.size.y * 0.5), 5.5, LOOP))
+
+## Two arrows chasing each other in a ring.
+static func loop_sign(on: CanvasItem, at: Vector2, r: float, col: Color) -> void:
+	for turn: float in [0.0, PI]:
+		on.draw_arc(at, r, turn + 0.35, turn + PI - 0.55, 10, col, r * 0.34, true)
+		var tip := turn + PI - 0.55
+		var out := Vector2.from_angle(tip)
+		var ahead := out.orthogonal() * -1.0
+		on.draw_colored_polygon(PackedVector2Array([at + out * r * 1.6, at + out * r + ahead * r * 0.9, at + out * r * 0.4]), col)
 
 func _clear(box: Container) -> void:
 	for c in box.get_children():
@@ -517,7 +549,7 @@ func _steps() -> Array:
 		["DIG FOR IRON", "Click your Lord (the crowned rider), press Q and click an ore vein: the reddish rocks near your Keep. Build two mines.  %d / 2" % mini(2, done.call(D.Build.MINE)), done.call(D.Build.MINE) >= 2],
 		["GROW FOOD", "Press E and place a farm by dark green, flowered land: the best soil. It ploughs new fields by itself, so give it room.", done.call(D.Build.FARM) >= 1],
 		["CALL MEN", "Press R to build a Muster Yard. Hold Shift to line up several orders.", done.call(D.Build.YARD) >= 1],
-		["RAISE AN ARMY", "Click the yard and train masons to build for you, then soldiers. Spears beat riders, riders beat archers, archers beat axes, axes beat spears. Shift trains five.  %d / 10 soldiers" % mini(10, soldiers), soldiers >= 10 or st.killed > 150.0],
+		["RAISE AN ARMY", "Click the yard and train masons to build for you, then soldiers. Spears beat riders, riders beat archers, archers beat axes, axes beat spears. Shift trains five, a right click repeats for ever.  %d / 10 soldiers" % mini(10, soldiers), soldiers >= 10 or st.killed > 150.0],
 		["USE THEIR SKILLS", "Choose soldiers with C. Each kind has one skill, on its own key: try E with archers and click on a crowd. Right click a skill's button and they use it of themselves.", soldiers >= 10 and game.sim.units.values().any(func(c: FeudSim.Unit) -> bool: return c.side == me and c.hush > 0.0) or st.killed > 400.0],
 		["TAKE THE SPOILS", "The fallen leave their iron on the field. Send masons to the dropped shields with a right click: that is how you push back.  %d / 60 iron" % mini(60, int(st.spoils)), st.spoils >= 60.0],
 		["RAISE A CASTLE", "Press G with several builders and place it at home: it trains knights and trebuchets, and lets you dig your mines deeper (B). Keep an army while you save for it.", done.call(D.Build.CASTLE) >= 1],
@@ -667,6 +699,10 @@ func _draw_marks() -> void:
 			_bar(at, 54.0, b.progress, GOLD)
 		elif b.hp < b.hp_max * 0.98 or chosen.has(b.id):
 			_bar(at, 54.0, b.hp / b.hp_max, GOOD if b.side == game.me else BAD)
+		if b.side == game.me and b.loops.has(true):
+			var mark := at - Vector2(0, 17)
+			marks.draw_circle(mark, 11.0, Color(0.05, 0.04, 0.03, 0.85))
+			loop_sign(marks, mark, 5.5, LOOP)
 	for p: Vector2 in sites:
 		if sites[p][1] > 0:
 			var at: Vector2 = game.to_screen(p, 1.5)
@@ -947,7 +983,7 @@ func _build_pause() -> void:
 	v.add_child(note)
 	_pause_first = UiTheme.button("RESUME", toggle_pause)
 	v.add_child(_pause_first)
-	var keys := UiTheme.label("WASD or the screen's edge: look around  ·  wheel: zoom\nLeft drag: select  ·  right click: go, work, attack\nHold right and draw: a battle line, or what masons collect\nF: fight there  ·  V: the Lord's great blow  ·  X: stop  ·  Shift: line up orders\nQ E R T G B H N J: the soldiers' skills  ·  Alt + key: they use it of themselves\nC: all soldiers  ·  Tab: idle builders  ·  Space: last alert\nCtrl + 1-9: make a group  ·  1-9: call it", 14, UiTheme.MUTED)
+	var keys := UiTheme.label("WASD or the screen's edge: look around  ·  wheel: zoom\nLeft drag: select  ·  right click: go, work, attack\nHold right and draw: a battle line, or what masons collect\nF: fight there  ·  V: the Lord's great blow  ·  X: stop  ·  Shift: line up orders\nQ E R T G B H N J: the soldiers' skills  ·  Alt + key: they use it of themselves\nIn a yard, Alt + key or right click: train it again and again  ·  B: repeat all\nC: all soldiers  ·  Tab: idle builders  ·  Space: last alert\nCtrl + 1-9: make a group  ·  1-9: call it", 14, UiTheme.MUTED)
 	keys.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(keys)
 	v.add_child(UiTheme.button("SHOW FIRST STEPS", func() -> void:

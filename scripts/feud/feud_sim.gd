@@ -110,9 +110,10 @@ class Building:
 	var hp_max := 0.0
 	var progress := 0.0       # 1: done
 	var queue: Array[int] = []
+	var loops: Array[bool] = []   # beside each on the list: it goes to the end once more when it comes out
 	var train := 0.0
 	var rung := false         # the bell has told of the Great Work in hand
-	var again := false        # what comes out goes to the end of the list once more
+	var again := false        # whatever is put on the list repeats
 	var rally := Vector2.INF
 	var fields: Array[Vector2i] = []
 	var grow := 0.0
@@ -548,16 +549,19 @@ func order_stop(ids: Array) -> void:
 			c.goal = Vector2.INF
 			c.post = c.pos
 
-func train(building: int, type: int) -> bool:
+## `loop`: once out it goes to the end of the list again, for ever. Crafts never do.
+func train(building: int, type: int, loop := false) -> bool:
 	var b: Building = buildings.get(building)
 	if b != null and type >= D.SMITH:
 		if b.type != D.Build.SMITHY or not b.done() or craft_no(b.side, type - D.SMITH) != "":
 			return false
 		b.queue.append(type)
+		b.loops.append(false)
 		return true
 	if b == null or not D.TRAINS.has(b.type) or not b.done() or b.queue.size() >= 20 or not type in D.TRAINS[b.type]:
 		return false
 	b.queue.append(type)
+	b.loops.append(loop or b.again)
 	return true
 
 ## "" when the smith can take up this craft's next level, else why not.
@@ -588,10 +592,15 @@ func untrain(building: int, index: int) -> void:
 		sides[b.side].food += float(d.food) * b.train
 		b.train = 0.0
 	b.queue.remove_at(index)
+	b.loops.remove_at(index)
 
+## The whole list repeats, or nothing on it; what is ordered later follows suit.
 func set_again(building: int, on: bool) -> void:
 	if buildings.has(building):
-		(buildings[building] as Building).again = on
+		var b: Building = buildings[building]
+		b.again = on
+		for i in b.loops.size():
+			b.loops[i] = on and b.queue[i] < D.SMITH
 
 func set_rally(building: int, at: Vector2) -> void:
 	if buildings.has(building):
@@ -2043,8 +2052,9 @@ func _economy(s: Realm, jobs: Array) -> void:
 				b.train = 0.0
 				b.rung = false
 				var type: int = b.queue.pop_front()
-				if b.again and type < D.SMITH:
+				if b.loops.pop_front():
 					b.queue.append(type)
+					b.loops.append(true)
 				if type >= D.SMITH:
 					s.craft[type - D.SMITH] += 1
 					events.append([Ev.CRAFT, b.pos, b.side, type - D.SMITH, s.craft[type - D.SMITH]])

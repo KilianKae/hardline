@@ -2693,7 +2693,9 @@ It answers one question first: is it fun to win a fight and push back with the s
   army without food hits weaker. Costs drain while the work goes on, so empty stores slow the
   work down instead of stopping it.
 - **Hands.** The Lord and the masons build. More of them on one site finish it sooner and use up
-  the stores sooner. Yards train by themselves, faster with masons helping.
+  the stores sooner. Yards train by themselves, faster with masons helping. A builder with nothing
+  to do gets an amber hammer over the head and a ring on the small map, and the button on top says
+  who is idle.
 - **Farms grow.** A farm ploughs up to eight fields around itself, one every 20 s, rich soil
   first (almost three times the yield). At four and eight fields it gets a barn and a windmill.
 - **Spoils.** The fallen leave 60% of their iron where they fell, wrecks half. Masons carry it home.
@@ -2748,9 +2750,11 @@ gamepad controls and sounds of its own (it borrows Frontline's and Keepline's).
 | V | with the Lord: his great blow, a circle he strikes at once for 300 food |
 | Hold right and draw | soldiers form a battle line along it; masons collect every spoil in the circle |
 | F, X | march and fight (click, or draw a line), stop |
-| B | with a yard or castle: repeat its list for ever |
-| Shift | line up orders, place several, train five |
-| C, Tab, Space | all soldiers, next idle builder, last alert |
+| Alt + a train key, right click on its button | with a yard or castle: train it again and again (blue on the list), beside others trained once |
+| B | with a yard or castle: repeat the whole list, or nothing on it |
+| Click a half-built site while placing, or right click it | the chosen builders go on with it; with Shift it joins their chain, numbered on the field |
+| Shift | line up orders (half-built sites too), place several, train five |
+| C, Tab, Space | all soldiers, next idle builder (Shift + Tab: all of them), last alert |
 | Ctrl + 1-9, 1-9 | make a group, call it |
 | WASD, arrows, screen edge, middle drag, wheel | camera |
 | Esc | pause |
@@ -2762,6 +2766,8 @@ gamepad controls and sounds of its own (it borrows Frontline's and Keepline's).
 
 ```bash
 $GODOT --headless --path . -s res://tests/feud_sim_test.gd      # the rules
+$GODOT --headless --path . -s res://tests/feud_chain_test.gd    # building chains through half-built sites
+$GODOT --headless --path . -s res://tests/feud_repeat_test.gd   # repeating training orders
 $GODOT --headless --path . -s res://tests/feud_play_test.gd     # the opening, played with real mouse and key events
 $GODOT --headless --path . -s res://tests/feud_match_test.gd -- --games=4 --skills=1,1 --seed=1   # bot against bot; --log, --duel, --duel2, --dull=0 (that side uses no skills)
 ```
