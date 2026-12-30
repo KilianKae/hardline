@@ -690,8 +690,10 @@ should stay 0) and a `[mode-end]` line at each match end (compare peers); the ho
 
 **Quiet test runs.** Someone may be using this Mac while tests run. Launch every windowed
 Godot run through `tools/godot_quiet.sh` (same arguments as the Godot binary). It mutes the run,
-and since macOS Godot brings itself to the front when its window opens, it hands the front
-straight back to the app that had it, so the test window stays behind. Screenshots still render.
+opens the window on the screen left of the main one (behind the other windows if there is no such
+screen; your own `--screen` or `--position` wins) and never takes the focus: macOS Godot activates
+itself when its window opens, so the script preloads `tools/godot_quiet_focus.m`, built with
+`clang` on first use, to turn that off. Screenshots still render.
 Runners that take `$GODOT` (`qa_run.py`, `stack_tests.sh`) use it with
 `GODOT=tools/godot_quiet.sh`. Automated runs also mute themselves in `Settings`
 (`GODOT_TEST_SOUND=1` to hear one). Take windowed runs only for screenshots you will look at, and
@@ -1511,7 +1513,7 @@ Marble switches: `--marble` (open Dropline), `--course=meadow|copper|glacier|dus
 none unless asked), `--marble-skill=adapt|0|1|2` (automated runs otherwise use `--bot-skill`),
 `--pattern=<0..3>`, `--warmup=<sec>`, `--marble-shove=<sec>` (the host shoves the bot farthest
 from you off the side at that race time: the fall cam on a screenshot). Windowed runs go through
-`tools/godot_quiet.sh` (muted, and the window stays behind). Combine them with `--host`, `--join`,
+`tools/godot_quiet.sh` (muted, on the left screen, no focus). Combine them with `--host`, `--join`,
 `--bot`, `--port`, `--bot-skill`, `--couch`, `--net-sim` and `--screenshot` as for Hardline.
 `--quit-after` prints `[marble-summary]` (snapshots, corrections, average and worst prediction
 error, dropped), `[marble-host-summary]` (courses, finishes, falls, knocks, starved and skipped
