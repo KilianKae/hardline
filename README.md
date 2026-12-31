@@ -107,7 +107,21 @@ bottom-left corner of every menu.
 - `--no-update` turns all of this off; the editor never updates. (Official export templates refuse
   `--main-pack`, which is why the update replaces the pack in place.)
 
-Make a release (needs `gh`, logged in, and a clean working tree):
+**Every push to `main` releases itself** (`.github/workflows/release.yml`, on GitHub's machines). Once
+`main` has had no new push for 15 minutes, it runs `tools/quick_tests.sh`, builds, starts the built
+macOS game once and publishes the next patch version (1.4.0 → 1.4.1), with the commit subjects as
+notes. A failed test means no release. Nothing is committed to `main`: the version is stamped into
+the build, so `project.godot` may lag behind the latest tag. Pushes that change only `docs/`, `tests/`,
+`tools/` or `*.md` release nothing.
+
+- `[skip release]` in the last commit message of a push: it starts no release; its changes go out
+  with the next one.
+- A new minor or major version: GitHub → Actions → Release → Run workflow, or by hand as below. The
+  automatic patches count on from it.
+- Never replace the files of a published release: the updater only looks for a higher version.
+- After moving to a new Godot version, change `GODOT_VERSION` and `GODOT_TEMPLATES` in the workflow.
+
+Make a release by hand (needs `gh`, logged in, and a clean working tree):
 
 ```sh
 tools/release.sh 1.0.1 --notes "New map"   # build, commit + tag v1.0.1, publish on Updater.REPO
