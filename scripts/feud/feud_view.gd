@@ -82,6 +82,8 @@ var _land_tex: ImageTexture
 var _soil_tex: ImageTexture
 var _soil_img: Image
 var _land_mat: ShaderMaterial
+var _plain_woods := false
+var _woods: Array[Array] = []   # [multimesh, kind of tree]
 var _ghost: MeshInstance3D
 var _ghost_type := -1
 var _ghost_plots: MultiMesh
@@ -98,9 +100,9 @@ func setup(s: FeudSim) -> void:
 	mat.set_shader_parameter("noise", _noise)
 	for type: int in D.UNITS:
 		_men[type] = _multi(FeudMeshes.soldier(type), MAX_MEN if type >= D.Unit.SPEARS and not D.UNITS[type].has("great") else 120 * FeudMap.lands, mat)
-	_fallen = _multi(FeudMeshes.fallen(), MAX_FALLEN, mat)
-	_arms = _multi(FeudMeshes.arms(), MAX_ARMS, _paint(0.35, 0.6))
-	_plots = _multi(FeudMeshes.soil_plot(), 400 * FeudMap.lands, _solid(FeudMeshes.soil_plot()))
+	_fallen = _multi(FeudMeshes.model("fallen"), MAX_FALLEN, mat)
+	_arms = _multi(FeudMeshes.model("arms"), MAX_ARMS, _paint(0.35, 0.6))
+	_plots = _multi(FeudMeshes.model("plot"), 400 * FeudMap.lands, _solid(FeudMeshes.model("plot")))
 	var wheat := ShaderMaterial.new()
 	wheat.shader = CROP
 	wheat.set_shader_parameter("noise", _noise)
@@ -108,7 +110,7 @@ func setup(s: FeudSim) -> void:
 	var shaft := BoxMesh.new()
 	shaft.size = Vector3(0.06, 0.06, 1.1)
 	_arrows = _multi(shaft, MAX_ARROWS, _plain(Color("#e8dcc0")), false)
-	_stones = _multi(FeudMeshes.stone(), 40, _paint(0.95))
+	_stones = _multi(FeudMeshes.model("stone"), 40, _paint(0.95))
 	var ring := TorusMesh.new()
 	ring.inner_radius = 0.94
 	ring.outer_radius = 1.0
@@ -208,7 +210,12 @@ func redress() -> void:
 ## Tells shadows and haze how far the camera is; feudline.gd and the menu move it.
 func seen_from(dist: float, high := 0.0) -> void:
 	FeudLook.see(_env, sun, dist, high)
-	var far := dist > (75.0 if _far else 85.0)
+	var plain := dist > (58.0 if _plain_woods else 64.0)   # forests are most of the picture: sooner than the men
+	if plain != _plain_woods:
+		_plain_woods = plain
+		for e: Array in _woods:
+			(e[0] as MultiMesh).mesh = FeudMeshes.tree(e[1], plain)
+	var far := dist > (62.0 if _far else 68.0)
 	if far != _far:
 		_far = far
 		for type: int in _men:
@@ -415,13 +422,19 @@ func _nature() -> void:
 				rocks.append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(s, s * _rng.randf_range(0.7, 1.4), s)), _at(p, 0.2)))
 	var lists := [trees[0], trees[1], rocks]
 	var drawn := [_still(FeudMeshes.tree(0), trees[0], _solid(FeudMeshes.tree(0), true)), _still(FeudMeshes.tree(1), trees[1], _solid(FeudMeshes.tree(1), true)),
-		_still(FeudMeshes.rock(), rocks, _solid(FeudMeshes.rock(), false, 1.0))]
+		_still(FeudMeshes.model("rock"), rocks, _solid(FeudMeshes.model("rock"), false, 1.0))]
+	for kind in 2:
+		var woods := {}
+		for e: Array in drawn[kind]:
+			woods[e[0]] = true
+		for mm: MultiMesh in woods:
+			_woods.append([mm, kind])
 	for t: Vector2i in on:
 		_growth[t] = (on[t] as Array).map(func(e: Array) -> Array: return drawn[e[0]][e[1]] + [lists[e[0]][e[1]]])
 	var ores: Array[Transform3D] = []
 	for v in sim.map.veins:
 		ores.append(Transform3D(Basis.IDENTITY, _at((Vector2(v) + Vector2.ONE) * FeudMap.TILE)))
-	_still(FeudMeshes.ore(), ores, _solid(FeudMeshes.ore()))
+	_still(FeudMeshes.model("ore"), ores, _solid(FeudMeshes.model("ore")))
 
 ## Things that stay where they are, in squares of 32 m so that only those in the picture are drawn.
 ## Says for each which multimesh it is in, and where in it.
@@ -679,7 +692,7 @@ func _body(b: FeudSim.Building) -> void:
 	k.model.material_override = k.mat
 	k.root.add_child(k.model)
 	k.scaffold = MeshInstance3D.new()
-	k.scaffold.mesh = FeudMeshes.scaffold(b.size.x * FeudMap.TILE * 0.95, 3.4)
+	k.scaffold.mesh = FeudMeshes.model("scaffold%d" % b.size.x)
 	k.scaffold.material_override = _paint(0.9)
 	k.root.add_child(k.scaffold)
 	k.hp = b.hp
@@ -874,7 +887,7 @@ func _draw_buildings(delta: float) -> void:
 		k.model.scale = Vector3(1, clampf(b.progress, 0.04, 1.0), 1)
 		if b.type == D.Build.MANOR and b.done() and k.sails == null:
 			k.sails = MeshInstance3D.new()
-			k.sails.mesh = FeudMeshes.sails()
+			k.sails.mesh = FeudMeshes.model("sails")
 			k.sails.material_override = _paint(0.9)
 			k.sails.position = Vector3(-2.0, 4.6, -0.8)
 			k.sails.scale = Vector3.ONE * 1.25
@@ -892,7 +905,7 @@ func _draw_buildings(delta: float) -> void:
 			if k.level == 2:
 				if k.sails == null:
 					k.sails = MeshInstance3D.new()
-					k.sails.mesh = FeudMeshes.sails()
+					k.sails.mesh = FeudMeshes.model("sails")
 					k.sails.material_override = _paint(0.9)
 					k.sails.position = Vector3(-2.0, 3.6, -0.9)
 					k.model.add_child(k.sails)

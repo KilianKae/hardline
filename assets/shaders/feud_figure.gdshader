@@ -53,10 +53,15 @@ void vertex() {
 void fragment() {
 	vec3 c = COLOR.a < 0.5 ? cloth * (0.55 + 0.9 * max(COLOR.r, 0.0)) : pow(max(COLOR.rgb, vec3(0.0)), vec3(2.2));
 	// Worn, not painted: grain from three sides, darker towards the ground.
-	vec3 w = pow(abs(normalize(way)), vec3(4.0));
-	w /= w.x + w.y + w.z;
-	float s = crowd ? 1.1 : 0.7;
-	float grain = texture(noise, at.zy * vec2(s, s * 0.35)).r * w.x + texture(noise, at.xz * s).r * w.y + texture(noise, at.xy * vec2(s, s * 0.35)).r * w.z;
+	float grain;
+	if (crowd) {   // hundreds of small men: one look at the noise has to do
+		grain = texture(noise, vec2(at.x + at.z, at.y * 0.45 + at.z * 0.3) * 1.1).r;
+	} else {
+		vec3 w = pow(abs(normalize(way)), vec3(4.0));
+		w /= w.x + w.y + w.z;
+		const vec2 LONG = vec2(0.7, 0.245);
+		grain = texture(noise, at.zy * LONG).r * w.x + texture(noise, at.xz * 0.7).r * w.y + texture(noise, at.xy * LONG).r * w.z;
+	}
 	c *= (0.68 + 0.64 * grain) * mix(0.62, 1.05, foot);
 	ALBEDO = mix(c, vec3(1.0), clamp(lit, 0.0, 1.0) * 0.6);
 	ROUGHNESS = 0.85;
