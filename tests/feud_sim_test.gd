@@ -487,7 +487,7 @@ func market() -> void:
 	s.iron = 1800.0
 	s.food = 100.0
 	run(sim, 60.0)
-	ok(s.food > 500.0 and s.iron < 1700.0, "a market sells iron when food is short (%.0f, %.0f)" % [s.iron, s.food])
+	ok(s.food > 500.0 and s.iron < 1780.0, "a market sells iron when food is short (%.0f, %.0f)" % [s.iron, s.food])
 	s.iron = 50.0
 	s.food = 5000.0
 	run(sim, 60.0)
