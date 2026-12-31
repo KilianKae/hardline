@@ -1397,15 +1397,27 @@ func _map_texture() -> ImageTexture:
 				FeudMap.FORD: c = Color("#77704f")
 				FeudMap.WOODS: c = Color("#2a3a1d")
 				FeudMap.ROCK: c = Color("#6a665e")
+				FeudMap.CLIFF: c = Color("#5b5145")
+				FeudMap.SLOPE: c = Color("#7d6f45")
+				FeudMap.BRIDGE: c = Color("#b9ad94")
 				_:
 					var s: int = game.sim.map.soil[(y / 2) * FeudMap.BW + x / 2]
 					if s == 2:
 						c = Color("#3f7a2e")
 					elif s == 0:
 						c = Color("#6d6338")
-			img.set_pixel(x, y, c)
+			img.set_pixel(x, y, relief(game.sim.map, t, c))
 	_map_img = img
 	return ImageTexture.create_from_image(img)
+
+## Hills on the small map: lit from the upper left, and brighter the higher they lie.
+static func relief(map: FeudMap, t: Vector2i, c: Color) -> Color:
+	if not map.hilly or map.at(t) in [FeudMap.WATER, FeudMap.BRIDGE]:
+		return c
+	var p := FeudMap.center(t)
+	var lit := clampf((map.height(p + Vector2(1, 1)) - map.height(p - Vector2(1, 1))) * 0.16, -0.45, 0.45)
+	var k := 1.0 + lit + clampf((map.height(p) - map.level) * 0.03, -0.25, 0.3)
+	return Color(c.r * k, c.g * k, c.b * k)
 
 func _draw_map() -> void:
 	if game == null or game.sim == null:
@@ -1415,7 +1427,7 @@ func _draw_map() -> void:
 	var bare: Array[Vector2i] = game.view.cleared
 	if _map_bare < bare.size():
 		while _map_bare < bare.size():
-			_map_img.set_pixelv(bare[_map_bare], Color("#6d6338"))
+			_map_img.set_pixelv(bare[_map_bare], relief(game.sim.map, bare[_map_bare], Color("#6d6338")))
 			_map_bare += 1
 		_map_tex.update(_map_img)
 	var sim: FeudSim = game.sim

@@ -214,12 +214,12 @@ func _watch(team: int) -> void:
 	var done := {}   # men who stand together see the same
 	for c: Unit in units.values():
 		if c.side & 1 == team:
-			_reveal(grid, done, c.pos, float(c.data().get("sight", D.SIGHT)))
+			_reveal(grid, done, c.pos, float(c.data().get("sight", D.SIGHT)) + map.outlook(c.pos))
 	for s in range(team, sides.size(), 2):
 		bare[s] = sides[s].settled
 	for b: Building in buildings.values():
 		if b.side & 1 == team:
-			_reveal(grid, done, b.pos, float(b.data().get("sight", D.SIGHT_HOUSE)) if b.done() else D.SIGHT_SITE)
+			_reveal(grid, done, b.pos, float(b.data().get("sight", D.SIGHT_HOUSE)) + map.outlook(b.pos) if b.done() else D.SIGHT_SITE)
 			bare[b.side] = false
 	seen[team] = grid
 	for b: Building in buildings.values():
@@ -699,6 +699,8 @@ func why_not(side: int, type: int, at: Vector2i) -> String:
 			var t := Vector2i(x, y)
 			if not FeudMap.inside(t):
 				return "Off the map"
+			if map.at(t) in [FeudMap.SLOPE, FeudMap.CLIFF]:
+				return "Too steep to build"
 			if map.at(t) != FeudMap.GRASS:
 				return "Needs open ground"
 			if map.blocked[y * FeudMap.W + x] != 0:
@@ -1490,7 +1492,7 @@ func _engage(c: Unit, from: Vector2, leash: float) -> bool:
 		return false
 	var d := c.data()
 	var gap := _gap_to(c, c.foe)
-	var shoot := c.reach
+	var shoot := c.reach + map.reach_over(c.pos, at) if c.reach > 0.0 else 0.0   # farther from a hill
 	if gap > (shoot if shoot > 0.0 else c.arm):
 		_go(c, at, 0.0)
 		return true
@@ -2072,8 +2074,8 @@ func _run_building(b: Building, jobs: Array) -> void:
 			_plough(b)
 	if float(b.data().dps) > 0.0 and b.cool <= 0.0 and (ticks + b.id) % 3 == 0:
 		var foes := []
-		for c: Unit in near(b.pos, float(b.data().range) + 6.0):
-			if (c.side ^ b.side) & 1 == 1 and c.air <= 0.0 and b.gap(c.pos) < float(b.data().range):
+		for c: Unit in near(b.pos, float(b.data().range) + 10.0):
+			if (c.side ^ b.side) & 1 == 1 and c.air <= 0.0 and b.gap(c.pos) < float(b.data().range) + map.reach_over(b.pos, c.pos):
 				foes.append([b.gap(c.pos), c.id])
 		if not foes.is_empty():
 			foes.sort()

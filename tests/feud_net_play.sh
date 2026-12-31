@@ -1,13 +1,14 @@
 #!/bin/bash
 # Real Feudline wars between several copies of the game on this machine (headless, silent):
 # 1 v 1, 2 v 2 with a bot (one leaves, one comes late, a second war), and a host who goes away.
-# Usage: tests/feud_net_play.sh        (about a minute; the three wars run side by side)
+# Usage: tests/feud_net_play.sh [valley]   (about a minute; the three wars run side by side; valley: 1-7 as --feud-valley)
 cd "$(dirname "$0")/.."
 GODOT="${GODOT:-/Applications/Godot.app/Contents/MacOS/Godot}"
 OUT="$(mktemp -d)"
+WHERE="--feud-valley=${1:-0}"
 play() {  # <war> <role> <port> <args...>
 	local war=$1 role=$2 port=$3; shift 3
-	"$GODOT" --headless --audio-driver Dummy --path . -s res://tests/feud_net_play.gd -- --role="$war-$role" --name="$role" --port="$port" --discovery-port=0 "$@" > "$OUT/$war-$role.log" 2>&1
+	"$GODOT" --headless --audio-driver Dummy --path . -s res://tests/feud_net_play.gd -- --role="$war-$role" --name="$role" --port="$port" --discovery-port=0 "$WHERE" "$@" > "$OUT/$war-$role.log" 2>&1
 }
 duel() {
 	play duel Ann 25710 --host --feud-start=2 --fell=14 --wars=1 & sleep 1.5

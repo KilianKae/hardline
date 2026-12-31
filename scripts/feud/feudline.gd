@@ -36,6 +36,7 @@ var _moving := false        # a client on its way back to the lobby: what comes 
 var _calm := 0.0            # seconds since a mark was last sent
 var _acc := 0.0
 var _cam := Camera3D.new()
+var _ground_y := 0.0       # how high the land lies where the camera looks
 var _focus := Vector2.ZERO
 var _dist := 50.0
 var _want_dist := 50.0
@@ -150,6 +151,7 @@ func _show() -> void:
 		_focus = Vector2(FeudConfig.look.x, FeudConfig.look.y)
 		_dist = FeudConfig.look.z
 		_want_dist = _dist
+	_ground_y = _under_focus()
 	_aim_camera()
 	hud = FeudHud.new()
 	hud.game = self
@@ -511,7 +513,7 @@ func _warn(kind: String, at: Vector2, text: String) -> void:
 
 func _aim_camera() -> void:
 	var pitch := lerpf(0.82, PITCH_HIGH, zoom_out())
-	var at := Vector3(_focus.x, 0, _focus.y)
+	var at := Vector3(_focus.x, _ground_y, _focus.y)
 	_cam.position = at + Vector3(0, sin(pitch), cos(pitch)) * _dist
 	_cam.look_at(at)
 	_cam.far = maxf(420.0, _dist * 2.0)
@@ -550,23 +552,66 @@ func _move_camera(delta: float) -> void:
 	var high := clampf(inverse_lerp(HIGH, maxf(farthest(), HIGH + 1.0), _dist), 0.0, 1.0)
 	var mid := FeudMap.SIZE * 0.5
 	_focus = _focus.clamp(Vector2(8, 8).lerp(mid, high), (FeudMap.SIZE - Vector2(8, 2)).lerp(mid + Vector2(0, mid.y * 0.5), high))   # southwards: out from under the panels
+	_ground_y = lerpf(_ground_y, _under_focus(), 1.0 - exp(-delta * 4.0))
 	_aim_camera()
 
+## The height the camera looks at: that of the land around, not of every ledge; from high above the average.
+func _under_focus() -> float:
+	if not sim.map.hilly:
+		return 0.0
+	var sum := 0.0
+	for x in range(-1, 2):
+		for y in range(-1, 2):
+			sum += sim.map.height(_focus + Vector2(x, y) * 7.0) / 9.0
+	return lerpf(sum, sim.map.level, zoom_out())
+
+## `y` metres above the ground at p.
 func to_screen(p: Vector2, y := 0.0) -> Vector2:
-	var at := Vector3(p.x, y, p.y)
+	var at := Vector3(p.x, y + sim.map.height(p), p.y)
 	return _cam.unproject_position(at) if not _cam.is_position_behind(at) else Vector2(-999, -999)
 
 func to_ground(screen: Vector2) -> Vector2:
+	if not sim.map.hilly:
+		return to_plane(screen, 0.0)
 	var from := _cam.project_ray_origin(screen)
 	var dir := _cam.project_ray_normal(screen)
 	if dir.y > -0.01:
 		return _focus
-	var hit := from - dir * (from.y / dir.y)
+	# Down along the line of sight to the first ground: a hill hides what is behind it.
+	var near := maxf(0.0, (from.y - FeudView.HIGHEST) / -dir.y)
+	var far := from.y / -dir.y
+	var steps := ceili((far - near) / 0.8)
+	var last := near
+	for i in range(1, steps + 1):
+		var k := lerpf(near, far, float(i) / steps)
+		if _below(from + dir * k):
+			for j in 6:
+				var mid := (last + k) * 0.5
+				if _below(from + dir * mid):
+					k = mid
+				else:
+					last = mid
+			far = k
+			break
+		last = k
+	var hit := from + dir * far
+	return Vector2(hit.x, hit.z)
+
+func _below(at: Vector3) -> bool:
+	return at.y <= sim.map.height(Vector2(at.x, at.z))
+
+## Where the pointer meets the level `y`, hills or not.
+func to_plane(screen: Vector2, y: float) -> Vector2:
+	var from := _cam.project_ray_origin(screen)
+	var dir := _cam.project_ray_normal(screen)
+	if dir.y > -0.01:
+		return _focus
+	var hit := from - dir * ((from.y - y) / dir.y)
 	return Vector2(hit.x, hit.z)
 
 func seen_ground() -> PackedVector2Array:
 	var s := get_viewport().get_visible_rect().size
-	return PackedVector2Array([to_ground(Vector2.ZERO), to_ground(Vector2(s.x, 0)), to_ground(s), to_ground(Vector2(0, s.y))])
+	return PackedVector2Array([to_plane(Vector2.ZERO, _ground_y), to_plane(Vector2(s.x, 0), _ground_y), to_plane(s, _ground_y), to_plane(Vector2(0, s.y), _ground_y)])
 
 func look_at_spot(p: Vector2) -> void:
 	_focus = p
@@ -1098,7 +1143,7 @@ func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventMouseButton:
 		_mouse(e)
 	elif e is InputEventMouseMotion and _panning:
-		_focus -= to_ground(e.position) - to_ground(e.position - e.relative)
+		_focus -= to_plane(e.position, _ground_y) - to_plane(e.position - e.relative, _ground_y)
 	elif e is InputEventPanGesture:
 		_want_dist = clampf(_want_dist * (1.0 + e.delta.y * 0.04), NEAR, farthest())
 	elif e is InputEventMagnifyGesture:

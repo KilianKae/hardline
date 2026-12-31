@@ -2812,8 +2812,15 @@ It answers one question first: is it fun to win a fight and push back with the s
   and -8% suffered each). At rest beside a yard the wounded are patched up for 35% of the price.
 - **Market**: trades by itself, at a loss, when one store is much fuller than the other. The answer to
   2,000 idle iron and no bread.
-- **Three valleys**, or a different one each war: the Three Fords, Kingswood (no river, a forest with
-  three gaps) and the Broad Ford (one wide crossing with the best ore beside it).
+- **Seven valleys**, or a different one each war. Three are flat: the Three Fords, Kingswood (no river, a forest with
+  three gaps) and the Broad Ford (one wide crossing with the best ore beside it). Four are real landscape:
+  the Gorge (9 m deep, three stone bridges, a hill above one of them), the High Table (ore and rich soil on a
+  rock in the middle, two ramps a side, a low road round it), the Deep Vale (homes on highlands, terraces
+  stepping down to the river) and the Passes (two mountain chains with a canyon between them, two passes
+  each and a steep path over the top).
+- **High ground.** Cliffs stop everybody, ramps slow men down and nothing can be built on them. From above,
+  archers, engines and watchtowers reach half a metre farther for each metre of height (at most 4 m, from below up to
+  3 m less), and one sees up to 8 m farther.
 - **Fog of war**: you see what your men and houses see. Riders and watchtowers look furthest, houses
   once seen stay on the map, and siege engines only throw at what somebody can see. A Lord whose
   last house is gone is seen from everywhere. The bots play by the same rule. Off in the custom game if you like.
@@ -2857,7 +2864,8 @@ Not there yet: gamepad controls and sounds of its own (it borrows Frontline's an
 | WASD, arrows, screen edge, middle drag, wheel | camera; the wheel goes out until the whole valley is in view, and in to where the pointer is |
 | Esc | pause |
 
-`scripts/feud/`: `feud_data.gd` (all numbers), `feud_map.gd` (the valley, the same for both sides),
+`scripts/feud/`: `feud_data.gd` (all numbers), `feud_map.gd` (the valley, the same for both sides; a landscape is a few shapes in `VALLEYS`:
+shelves, mesas, ridges, ramps, a gorge),
 `feud_sim.gd` (rules at 10 steps a second, no nodes), `feud_bot.gd`, `feud_view.gd` and
 `feud_meshes.gd` (which model is whose; they come from Blender), `feudline.gd` (match, camera, orders),
 `feud_look.gd` (light, grass and the picture presets),
@@ -2888,6 +2896,7 @@ $GODOT --headless --path . -s res://tests/feud_chain_test.gd    # building chain
 $GODOT --headless --path . -s res://tests/feud_repeat_test.gd   # repeating training orders
 $GODOT --headless --path . -s res://tests/feud_collect_test.gd  # trees, stones, spoils: the rules, then with the mouse
 $GODOT --headless --path . -s res://tests/feud_play_test.gd     # the opening, played with real mouse and key events
+$GODOT --headless --path . -s res://tests/feud_hills_test.gd    # the landscapes: fair, open, level to build on; what height is worth; clicks on slopes
 $GODOT --headless --path . -s res://tests/feud_zoom_test.gd -- --feud-lands=3   # the wheel: the whole valley (of 1-3 realms a side) in view
 tools/godot_quiet.sh --path . --resolution 640x360 -s res://tests/feud_look_test.gd   # presets, squares, models (needs a window)
 $GODOT --headless --path . -s res://tests/feud_net_test.gd      # what the network sends, who may order what, the team rules
@@ -2896,6 +2905,6 @@ $GODOT --headless --path . -s res://tests/feud_match_test.gd -- --games=4 --skil
 ```
 
 Feudline switches: `--feud` (open Feudline), `--feud-play` (straight into a match),
-`--feud-skill=0..2`, `--feud-seed=N`, `--feud-watch` (a bot plays your side too), `--feud-skip=MIN`
+`--feud-skill=0..2`, `--feud-valley=1..7` (0: any), `--feud-seed=N`, `--feud-watch` (a bot plays your side too), `--feud-skip=MIN`
 (bots play the first minutes), `--feud-speed=X`, `--feud-look=x,y,distance` (first view, metres), `--feud-lands=1..3` (host: realms
 on each side), `--feud-start=N` (host: begin once N people are there). `--host`, `--join=ADDRESS`.

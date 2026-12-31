@@ -9,7 +9,7 @@ extends RefCounted
 ##   --feud-skill=<0..2>    the rival: easy, normal, hard
 ##   --feud-seed=<n>        fixed luck (tests)
 ##   --feud-nofog           both sides see everything
-##   --feud-valley=<0..3>   where: any, the Three Fords, Kingswood, the Broad Ford
+##   --feud-valley=<0..7>   where: any, or one of FeudMap.VALLEYS, counted from 1
 ##   --feud-watch           a bot plays your side too
 ##   --feud-skip=<min>      bots play the first minutes before you see anything (tests, screenshots)
 ##   --feud-speed=<x>       game speed (tests)

@@ -8,11 +8,17 @@ uniform sampler2D soil : filter_linear, repeat_disable;
 uniform sampler2D bare : filter_nearest, repeat_disable;
 uniform vec2 size = vec2(224.0, 144.0);
 uniform float seen = 95.0;
+uniform bool hilly = false;
+uniform sampler2D lift : filter_linear, repeat_disable;   // as in feud_ground.gdshader
 varying vec3 tint;
 varying float up;
 
 vec2 bent(vec2 p) {
 	return p + (texture(noise, p * 0.011).rg - 0.5) * 5.0 + (texture(noise, p * 0.05).gr - 0.5) * 2.5;
+}
+
+float raised(vec2 p) {
+	return texture(lift, (p * 0.5 + 0.5) / (size * 0.5 + 1.0)).r;
 }
 
 void vertex() {
@@ -28,10 +34,16 @@ void vertex() {
 	keep *= 1.0 - 0.75 * smoothstep(0.4, 0.75, s.g);
 	keep *= 1.0 - 0.6 * smoothstep(0.3, 0.7, l.g);
 	keep *= 1.0 - texture(bare, o / size).r;
-	keep *= 1.0 - smoothstep(seen * 0.6, seen, length(CAMERA_POSITION_WORLD - MODEL_MATRIX[3].xyz));
+	float high = 0.0;
+	if (hilly) {
+		high = raised(o);
+		keep *= 1.0 - smoothstep(0.35, 0.6, length(vec2(raised(o + vec2(1.0, 0.0)) - raised(o - vec2(1.0, 0.0)), raised(o + vec2(0.0, 1.0)) - raised(o - vec2(0.0, 1.0))) * 0.5));
+	}
+	keep *= 1.0 - smoothstep(seen * 0.6, seen, length(CAMERA_POSITION_WORLD - MODEL_MATRIX[3].xyz - vec3(0.0, high, 0.0)));
 	float gust = texture(noise, o * 0.012 + vec2(TIME * 0.03, 0.0)).r;
 	VERTEX.xz += up * up * vec2(0.35, 0.15) * (gust - 0.35);
 	VERTEX *= keep;
+	VERTEX.y += high / length(MODEL_MATRIX[1].xyz);
 	vec3 grass = mix(vec3(0.15, 0.23, 0.06), vec3(0.27, 0.33, 0.10), n);
 	vec3 rich = mix(vec3(0.075, 0.20, 0.045), vec3(0.13, 0.29, 0.07), n);
 	vec3 dry = mix(vec3(0.33, 0.29, 0.15), vec3(0.42, 0.36, 0.20), n);
