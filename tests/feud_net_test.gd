@@ -84,7 +84,9 @@ func _copies(minutes: float) -> void:
 				undecoded += 1
 				continue
 			(ends[t] as FeudWire.Receiver).apply(msg[1], msg[2], msg[3])
-			if sim.ticks % 50 == 4:
+			if sim.ticks % 50 in [1, 2, 3]:   # caught up: whatever changes after that is a new matter
+				_suspects[t] = _suspects[t].filter(func(id: int) -> bool: return _behind(sim, copies[t], id))
+			elif sim.ticks % 50 == 4:
 				_late_ones(sim, copies[t], t, wrong)
 			if sim.ticks % 50 == 0 and (t == 0 or sim.ticks > 2410):
 				checks += 1
@@ -103,6 +105,11 @@ var _suspects := [[], []]
 
 func _orders_differ(c: FeudSim.Unit, k: FeudSim.Unit) -> bool:
 	return k.orders.is_empty() != c.orders.is_empty() or absf(k.hush - c.hush) > 0.15 or absf(k.rest - c.rest) > 0.15
+
+func _behind(sim: FeudSim, copy: FeudSim, id: int) -> bool:
+	if sim.units.has(id) and copy.units.has(id):
+		return _orders_differ(sim.units[id], copy.units[id])
+	return sim.buildings.has(id) and copy.buildings.has(id) and ((sim.buildings[id] as FeudSim.Building).queue != (copy.buildings[id] as FeudSim.Building).queue or (sim.buildings[id] as FeudSim.Building).loops != (copy.buildings[id] as FeudSim.Building).loops)
 
 func _late_ones(sim: FeudSim, copy: FeudSim, t: int, wrong: Dictionary) -> void:
 	for id: int in _suspects[t]:

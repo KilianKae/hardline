@@ -1519,7 +1519,7 @@ func _engage(c: Unit, from: Vector2, leash: float) -> bool:
 	if charge > 0.0 and (c.run >= D.CHARGE_RUN or c.type == D.Unit.RIDERS and c.buff > 0.0):
 		events.append([Ev.CHARGE, foe.pos, c.side])
 		if foe.braced() and (foe.buff > 0.0 or _faces(foe, c.pos)):
-			_hurt(c, charge * 1.6, foe.side, foe.id)   # onto the points
+			_hurt(c, charge * D.BRACE_BACK, foe.side, foe.id)   # onto the points
 			_toss(c, c.pos - foe.pos, 3.0)
 			return true
 		hit += charge * D.versus(c.type, foe.type)

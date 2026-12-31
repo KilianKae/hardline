@@ -2772,7 +2772,7 @@ It answers one question first: is it fun to win a fight and push back with the s
   for iron (24 a tile, 1.25 a second). What is cleared is open ground: for building, for riders, and as
   a new way through the rocks. The bots only collect spoils.
 - **The Lord's great blow** fells everyone but the heavily armoured in a circle, takes 300 food and a
-  rest of 14 s. The sword is up for a moment first, so a watchful enemy walks out of it.
+  rest of 8 s. The sword is up for a moment first, so a watchful enemy walks out of it.
 - **Every soldier is a unit of his own.** Spearmen beat riders, riders beat archers, archers beat
   axemen, axemen beat spearmen. Riders also burn fields, axemen break houses.
 - **The fight.** Men strike blow by blow, spears over the shoulder of the man in front. A hit from
@@ -2794,10 +2794,19 @@ It answers one question first: is it fun to win a fight and push back with the s
   half across the valley; riders reach it). A bell tells both sides when one is begun, and a fallen
   one leaves over a thousand iron.
 - **You start with only the Lord**, as with BAR's commander: no house, 600 iron and 1,200 food. While
-  he lives he brings in 0.5 iron and 5 food a second. Nothing shelters him, so guard him.
+  he lives he brings in 1.5 iron (a mine's worth) and 5 food a second, and he builds 3.6 times as fast as a
+  mason. Nothing shelters him, so guard him.
 - **The Watchtower** holds off a few raiders, not an army. It follows BAR's tier 1 towers: as much
   health as raiders of its price, no armour against soldiers, and it falls to 1.1 to 1.9 times its price
-  in tier 1 units (7 spearmen, 7 archers, 6 riders or 7 axemen). It reaches 20 m, archers 19 m.
+  in tier 1 units (7 or 8 of any kind). It reaches 20 m, archers 19 m.
+- **Raids hurt.** Mines, farms and yards have little more health for their price than the riders who come
+  for them, as in BAR: guard them, or lose them.
+- **Who beats whom comes from BAR.** Its units were fought against each other in a small simulation, at
+  equal price, and each soldier here plays the part of one of them (spearmen Mace, archers Rocketeer,
+  riders Pawn, axemen Centurion, and so on). `feud_balance_test.gd` compares all 35 pairings and what
+  each kind fells in a mixed army. A counter wins with about a third of its men left, not untouched,
+  and a Great Work loses to its price in foot soldiers. Only the brace and the horse among bowmen are
+  medieval, not BAR's.
 - **Veterans**: a man who fells 3, 7 and 14 times his own price earns a chevron each time (+8% dealt
   and -8% suffered each). At rest beside a yard the wounded are patched up for 35% of the price.
 - **Market**: trades by itself, at a loss, when one store is much fuller than the other. The answer to
@@ -2868,6 +2877,7 @@ and has changed (about 8 KB/s for each player at 2 v 2), so a client never holds
 
 ```bash
 $GODOT --headless --path . -s res://tests/feud_sim_test.gd      # the rules
+$GODOT --headless --path . -s res://tests/feud_balance_test.gd -- --part=0/4   # every soldier against every other at equal price, beside BAR (parts 0-3)
 $GODOT --headless --path . -s res://tests/feud_tower_test.gd    # what it takes to bring down a Watchtower
 $GODOT --headless --path . -s res://tests/feud_chain_test.gd    # building chains through half-built sites
 $GODOT --headless --path . -s res://tests/feud_repeat_test.gd   # repeating training orders

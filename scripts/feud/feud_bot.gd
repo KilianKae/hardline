@@ -287,6 +287,10 @@ func _wanted(sim: FeudSim) -> int:
 		return D.Build.SMITHY
 	if yards < int(SKILLS[skill][2]) and s.iron > 380.0 + yards * 60.0 and s.food > 500.0:
 		return D.Build.YARD
+	# A tower for every few mines, as BAR's players set light towers by their extractors: alone it stops
+	# raiders, and with the army beside it, more.
+	if skill > 0 and sim.time > PEACE[skill] - 60.0 and s.iron > 60.0 and _digging(sim, D.Build.TOWER) < 1 and _count(sim, D.Build.TOWER) < mini(3, mines / 2):
+		return D.Build.TOWER
 	# Soldiers cost about 4.5 food for every iron, and then they eat.
 	var growing := 0.0   # what the farms still coming up will add
 	for b: FeudSim.Building in sim.side_buildings(side):
@@ -492,7 +496,7 @@ func _levy(have: Dictionary, against: Dictionary) -> int:
 		var sharp := 1.0 if skill == 1 else 2.0
 		want[D.Unit.SPEARS] += 0.45 * sharp * n.call(D.Unit.RIDERS) + 12.0 * n.call(D.Unit.ELEPHANTS) + 1.2 * n.call(D.Unit.KNIGHTS)
 		want[D.Unit.ARCHERS] += 0.45 * sharp * n.call(D.Unit.AXES)
-		want[D.Unit.RIDERS] += 0.35 * sharp * n.call(D.Unit.ARCHERS) + 0.3 * n.call(D.Unit.CROSSBOWS) + 1.0 * n.call(D.Unit.TREBUCHET)
+		want[D.Unit.RIDERS] += 0.35 * sharp * n.call(D.Unit.ARCHERS) + 0.3 * n.call(D.Unit.CROSSBOWS) + 0.3 * n.call(D.Unit.ARMS) + 0.15 * sharp * n.call(D.Unit.AXES) + 1.0 * n.call(D.Unit.TREBUCHET)
 		want[D.Unit.AXES] += 0.4 * sharp * n.call(D.Unit.SPEARS)
 	var pick := D.Unit.SPEARS
 	var need := -INF
