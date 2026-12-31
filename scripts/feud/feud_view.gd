@@ -298,6 +298,8 @@ func _ground() -> void:
 	_land_mat.set_shader_parameter("land", _land_tex)
 	_land_mat.set_shader_parameter("soil", _soil_tex)
 	_land_mat.set_shader_parameter("noise", noise)
+	_land_mat.set_shader_parameter("colour", preload("res://assets/feud/ground_colour.webp"))
+	_land_mat.set_shader_parameter("relief", preload("res://assets/feud/ground_relief.webp"))
 	_land_mat.set_shader_parameter("size", FeudMap.SIZE)
 	# In squares, so that only those in the picture are drawn.
 	var whole := FeudMap.SIZE + Vector2(120, 120)

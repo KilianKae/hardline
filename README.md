@@ -71,6 +71,7 @@ python3 tools/gen_frontline_icons.py   # assets/frontline/icons/*.png (Frontline
 /Applications/Blender.app/Contents/MacOS/Blender -b --python tools/gen_frontline_people.py   # assets/frontline/people (the campaign's heroes and foes; -- king finch ... for some of them)
 /Applications/Blender.app/Contents/MacOS/Blender -b --python tools/gen_frontline_scenes.py   # assets/frontline/scenes (the campaign's events)
 /Applications/Blender.app/Contents/MacOS/Blender -b --python tools/gen_feud_models.py   # assets/feud (all of Feudline's models, half a minute; "-- castle tree*" makes only those)
+/Applications/Blender.app/Contents/MacOS/Blender -b --python tools/gen_feud_ground.py   # assets/feud/ground_*.webp (Feudline's grass, earth, leaves, rock and shingle, half a minute)
 tools/godot_quiet.sh --path . --resolution 320x180 -s res://tools/gen_frontline_hud.gd      # assets/frontline/hud (medals, plaques, buttons)
 tools/godot_quiet.sh --path . --resolution 320x180 -s res://tools/gen_frontline_plates.gd   # assets/frontline/ui (menu plates, rims, medals)
 tools/godot_quiet.sh --path . --resolution 1600x900 -s res://tests/frontline_sheet.gd -- --out=/abs/dir   # all Frontline icons, badges and cards on pages to judge
@@ -2869,6 +2870,9 @@ only those in view are drawn. It needs Forward+ (or Mobile): the Compatibility r
 Every model in `assets/feud` is written by `tools/gen_feud_models.py` (its parts are in `tools/feud_models`: people,
 engines, houses, land), whose head says what the figure shader expects. Soldiers and trees have a plainer `_far`
 model that is drawn when the camera is high up: they stand there by the hundred, so their triangles are what costs.
+
+The ground is painted by `tools/gen_feud_ground.py`: seven seamless textures of 8 m with their relief. Its colours stay in
+`feud_ground.gdshader`, next to those of the grass tufts, and where two kinds of ground meet the higher spots of each win.
 
 The network: the host runs the war at 10 steps a second. `feud_orders.gd` is the one shape of every
 order, checked before it is carried out; `feud_wire.gd` turns each step into what one team may see

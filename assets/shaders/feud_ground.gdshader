@@ -1,11 +1,16 @@
 shader_type spatial;
-// The valley: grass, woods floor, rock, river bed and roads from `land`, soil from `soil`.
+// The valley: grass, woods floor, rock, river bed and roads from `land`, soil from `soil`. The palette is here;
+// the painted blades, leaves and stones come from two sheets of seven layers (tools/gen_feud_ground.py), and where
+// two kinds of ground meet, the higher spots of each win: grass stands into a road, pebbles into the grass.
 uniform sampler2D land : filter_linear, repeat_disable;   // r water, g woods, b rock, a road
 uniform sampler2D soil : filter_linear, repeat_disable;   // r rich, g barren, b scorched
 uniform sampler2D noise : filter_linear_mipmap, repeat_enable;
+uniform sampler2DArray colour : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2DArray relief : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform vec2 size = vec2(224.0, 144.0);
 uniform float show_soil = 0.0;    // 1 while placing a farm
 varying vec2 at;
+const float GRASS = 0.0, MEADOW = 1.0, EARTH = 2.0, FLOOR = 3.0, CRAG = 4.0, SHINGLE = 5.0, STRAW = 6.0;
 
 // Bends the 2 m tiles into natural edges.
 vec2 bent(vec2 p) {
@@ -19,29 +24,63 @@ void vertex() {
 	VERTEX.y += 0.5 * smoothstep(0.4, 1.0, l.b);
 }
 
+// What lies on top so far: its colour, its slope and its height.
+struct Top { vec3 c; vec2 slope; float h; };
+
+Top look(float layer, vec2 uv, vec2 dx, vec2 dy, vec3 tone) {
+	vec3 k = textureGrad(colour, vec3(uv, layer), dx, dy).rgb;
+	vec3 r = textureGrad(relief, vec3(uv, layer), dx, dy).rgb;
+	return Top(tone * k * k * 9.0, r.rg * 2.0 - 1.0, r.b);
+}
+
+void lay(inout Top t, float amount, float layer, vec2 uv, vec2 dx, vec2 dy, vec3 tone) {
+	if (amount < 0.004) {
+		return;
+	}
+	Top o = look(layer, uv, dx, dy, tone);
+	float k = smoothstep(-0.2, 0.2, amount * 2.0 - 1.0 + (o.h - t.h) * 1.3 * (1.0 - abs(amount * 2.0 - 1.0)));
+	t.c = mix(t.c, o.c, k);
+	t.slope = mix(t.slope, o.slope, k);
+	t.h = mix(t.h, o.h, k);
+}
+
 void fragment() {
-	vec2 wob = bent(at) - at;
-	vec4 l = texture(land, (at + wob) / size);
-	vec4 s = texture(soil, (at + wob) / size);
+	vec2 p = bent(at);
+	vec4 l = texture(land, p / size);
+	vec4 s = texture(soil, p / size);
 	float n = texture(noise, at * 0.035).r;
-	float fine = texture(noise, at * 0.31).r;
-	vec3 grass = mix(vec3(0.16, 0.235, 0.065), vec3(0.27, 0.33, 0.10), n) * (0.75 + fine * 0.5);
-	vec3 rich = mix(vec3(0.075, 0.20, 0.045), vec3(0.13, 0.29, 0.07), n) * (0.75 + fine * 0.5);
-	vec3 dry = mix(vec3(0.36, 0.31, 0.17), vec3(0.45, 0.38, 0.22), n) * (0.8 + fine * 0.4);
-	vec3 c = mix(grass, rich, smoothstep(0.35, 0.65, s.r));
-	c = mix(c, dry, smoothstep(0.4, 0.75, s.g) * 0.8);
-	// Flowers where the soil is best.
-	float dots = step(0.79, texture(noise, at * 0.83).r) * smoothstep(0.6, 0.8, s.r);
-	c = mix(c, vec3(0.75, 0.62, 0.25), dots * 0.5);
-	c = mix(c, vec3(0.12, 0.13, 0.05) * (0.7 + fine * 0.6), smoothstep(0.3, 0.7, l.g));
-	c = mix(c, vec3(0.30, 0.28, 0.25) * (0.6 + fine * 0.8), smoothstep(0.35, 0.7, l.b));
-	c = mix(c, vec3(0.36, 0.27, 0.16) * (0.75 + fine * 0.5), smoothstep(0.35, 0.75, l.a) * 0.75);
-	c = mix(c, vec3(0.33, 0.28, 0.18) * (0.7 + fine * 0.5), smoothstep(0.15, 0.45, l.r));
-	c = mix(c, vec3(0.035, 0.03, 0.028), smoothstep(0.3, 0.8, s.b) * 0.85);
+	float wide = texture(noise, at * 0.009 + 0.37).r;
+	float fray = texture(noise, at * 0.21).r - 0.5;
+	// Turned against the map, so that the repeats do not line up with the fields. Bending it would smear the blades.
+	vec2 uv = at / 8.0;
+	uv = vec2(uv.x * 0.956 - uv.y * 0.292, uv.x * 0.292 + uv.y * 0.956);
+	vec2 dx = dFdx(uv);
+	vec2 dy = dFdy(uv);
+	vec3 grass = mix(vec3(0.15, 0.23, 0.06), vec3(0.27, 0.325, 0.10), n);
+	grass = mix(grass * vec3(0.72, 0.86, 0.75), grass * vec3(1.12, 1.03, 0.95), smoothstep(0.3, 0.7, wide));   // lusher and drier stretches
+	vec3 rich = mix(vec3(0.075, 0.20, 0.045), vec3(0.13, 0.29, 0.07), n);
+	vec3 dry = mix(vec3(0.285, 0.25, 0.115), vec3(0.35, 0.30, 0.145), n);
+	vec3 earth = vec3(0.31, 0.23, 0.14) * (0.8 + n * 0.4);
+	Top t = look(GRASS, uv, dx, dy, grass);
+	lay(t, smoothstep(0.3, 0.7, s.r), MEADOW, uv, dx, dy, rich);
+	lay(t, smoothstep(0.2, 0.95, s.g + fray * 0.5) * 0.92, STRAW, uv, dx, dy, dry);
+	lay(t, smoothstep(0.66, 0.88, wide * 0.5 + n * 0.5 + fray * 0.2) * 0.75 * (1.0 - s.r), EARTH, uv, dx, dy, earth * 0.8);   // worn spots
+	lay(t, smoothstep(0.25, 0.75, l.g), FLOOR, uv, dx, dy, vec3(0.135, 0.115, 0.055) * (0.75 + n * 0.5));
+	lay(t, smoothstep(0.25, 0.9, l.a + fray * 0.35), EARTH, uv, dx, dy, earth);
+	lay(t, smoothstep(0.3, 0.75, l.b), CRAG, uv, dx, dy, vec3(0.28, 0.26, 0.225));
+	// The bank: earth, then shingle, wet where the river reaches.
+	lay(t, smoothstep(0.02, 0.2, l.r), EARTH, uv, dx, dy, vec3(0.33, 0.265, 0.17));
+	lay(t, smoothstep(0.12, 0.36, l.r), SHINGLE, uv * 1.3, dx * 1.3, dy * 1.3, vec3(0.33, 0.29, 0.21));
+	float wet = smoothstep(0.32, 0.46, l.r);
+	t.c *= mix(1.0, 0.55, wet);
+	float burnt = smoothstep(0.3, 0.8, s.b);
+	t.c = mix(t.c, vec3(0.035, 0.03, 0.028) * (0.6 + t.h), burnt * 0.88);
 	vec3 mark = mix(vec3(0.9, 0.45, 0.2) * 0.25, vec3(0.25, 0.9, 0.2) * 0.45, smoothstep(0.35, 0.65, s.r));
 	mark = mix(mark, vec3(0.6, 0.05, 0.03), smoothstep(0.4, 0.75, s.g));
-	c = mix(c, mark, show_soil * 0.5 * (1.0 - smoothstep(0.2, 0.5, l.r + l.g + l.b)));
-	ALBEDO = c;
-	ROUGHNESS = 0.95;
-	SPECULAR = 0.2;
+	t.c = mix(t.c, mark, show_soil * 0.5 * (1.0 - smoothstep(0.2, 0.5, l.r + l.g + l.b)));
+	ALBEDO = t.c;
+	ROUGHNESS = mix(0.95, 0.35, wet);
+	SPECULAR = mix(0.2, 0.45, wet);
+	vec2 k = vec2(t.slope.x * 0.956 + t.slope.y * 0.292, t.slope.y * 0.956 - t.slope.x * 0.292);   // turned back
+	NORMAL = normalize((VIEW_MATRIX * vec4(k.x * 0.8, 1.0, k.y * 0.8, 0.0)).xyz);
 }
