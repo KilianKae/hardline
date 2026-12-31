@@ -15,6 +15,7 @@ extends RefCounted
 ##   --feud-speed=<x>       game speed (tests)
 ##   --feud-lands=<1..3>    host: realms on each side (2: 2 v 2)
 ##   --feud-start=<n>       host: the war begins as soon as n people sit in the lobby (tests)
+##   --feud-quality=<0..2>  the picture: fast, balanced, beautiful
 ##   --feud-look=<x,y,dist> where the camera starts, in metres (screenshots)
 
 const PATH := "user://feud.cfg"
@@ -25,6 +26,7 @@ static var skill := 0
 static var fog := true             # you see only what your men see
 static var valley := 0            # 0: a different one each time, else FeudMap.VALLEYS + 1
 static var guide := true          # the first steps, shown until a match is won
+static var quality := 1          # FeudLook.LEVELS
 static var wins := 0
 static var seed := 0
 static var watch := false
@@ -49,12 +51,14 @@ static func ensure() -> void:
 		valley = clampi(int(cfg.get_value("match", "valley", valley)), 0, FeudMap.VALLEYS.size())
 		lands = clampi(int(cfg.get_value("match", "lands", lands)), 1, FeudHost.MOST_LANDS)
 		guide = bool(cfg.get_value("match", "guide", guide))
+		quality = clampi(int(cfg.get_value("look", "quality", quality)), 0, FeudLook.LEVELS.size() - 1)
 		wins = int(cfg.get_value("stats", "wins", 0))
 	for arg in OS.get_cmdline_user_args():
 		var value := arg.get_slice("=", 1) if arg.contains("=") else ""
 		match arg.get_slice("=", 0):
 			"--feud-skill": skill = clampi(value.to_int(), 0, 2)
 			"--feud-seed": seed = value.to_int()
+			"--feud-quality": quality = clampi(value.to_int(), 0, FeudLook.LEVELS.size() - 1)
 			"--feud-nofog": fog = false
 			"--feud-valley": valley = clampi(value.to_int(), 0, FeudMap.VALLEYS.size())
 			"--feud-watch": watch = true
@@ -85,5 +89,6 @@ static func save() -> void:
 	cfg.set_value("match", "valley", valley)
 	cfg.set_value("match", "lands", lands)
 	cfg.set_value("match", "guide", guide)
+	cfg.set_value("look", "quality", quality)
 	cfg.set_value("stats", "wins", wins)
 	cfg.save(PATH)

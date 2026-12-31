@@ -6,6 +6,7 @@ render_mode cull_disabled;
 // Linear, in the order of FeudView.SIDE_COLORS.
 const vec3 CLOTH[6] = vec3[](vec3(0.013, 0.068, 0.393), vec3(0.393, 0.013, 0.010), vec3(0.006, 0.300, 0.230),
 	vec3(0.560, 0.180, 0.008), vec3(0.170, 0.045, 0.420), vec3(0.500, 0.050, 0.240));
+uniform sampler2D noise : filter_linear_mipmap, repeat_enable;
 uniform bool crowd = true;
 uniform int side = 0;
 uniform float flash = 0.0;
@@ -13,12 +14,16 @@ uniform float ghost = 0.0;
 uniform vec3 ghost_color : source_color = vec3(0.4, 1.0, 0.5);
 varying flat vec3 cloth;
 varying flat float lit;
+varying vec3 at;
+varying vec3 way;
+varying float foot;
 
 void vertex() {
 	float w = crowd ? INSTANCE_CUSTOM.w : float(side);
 	cloth = CLOTH[clamp(int(w), 0, 5)];
 	lit = crowd ? fract(w) * 2.04 : flash;
 	float part = UV.x;
+	foot = smoothstep(-0.2, crowd ? 1.3 : 1.6, VERTEX.y);
 	if (crowd) {
 		float phase = INSTANCE_CUSTOM.x;
 		float walk = INSTANCE_CUSTOM.y;
@@ -41,10 +46,18 @@ void vertex() {
 	if (part > 3.5 && part < 4.5) {
 		VERTEX.x += sin(TIME * 4.0 + UV.y * 5.0 + NODE_POSITION_WORLD.x) * 0.14 * UV.y;
 	}
+	at = crowd ? VERTEX : (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	way = crowd ? NORMAL : (MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz;
 }
 
 void fragment() {
-	vec3 c = COLOR.a < 0.5 ? cloth * (0.55 + 0.9 * COLOR.r) : pow(COLOR.rgb, vec3(2.2));
+	vec3 c = COLOR.a < 0.5 ? cloth * (0.55 + 0.9 * max(COLOR.r, 0.0)) : pow(max(COLOR.rgb, vec3(0.0)), vec3(2.2));
+	// Worn, not painted: grain from three sides, darker towards the ground.
+	vec3 w = pow(abs(normalize(way)), vec3(4.0));
+	w /= w.x + w.y + w.z;
+	float s = crowd ? 1.1 : 0.7;
+	float grain = texture(noise, at.zy * vec2(s, s * 0.35)).r * w.x + texture(noise, at.xz * s).r * w.y + texture(noise, at.xy * vec2(s, s * 0.35)).r * w.z;
+	c *= (0.68 + 0.64 * grain) * mix(0.62, 1.05, foot);
 	ALBEDO = mix(c, vec3(1.0), clamp(lit, 0.0, 1.0) * 0.6);
 	ROUGHNESS = 0.85;
 	if (ghost > 0.0) {

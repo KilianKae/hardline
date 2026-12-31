@@ -70,6 +70,7 @@ python3 tools/gen_frontline_icons.py   # assets/frontline/icons/*.png (Frontline
 /Applications/Blender.app/Contents/MacOS/Blender -b --python tools/gen_frontline_map.py   # assets/frontline/map (the campaign's maps and scenes, about ten minutes; needs Blender)
 /Applications/Blender.app/Contents/MacOS/Blender -b --python tools/gen_frontline_people.py   # assets/frontline/people (the campaign's heroes and foes; -- king finch ... for some of them)
 /Applications/Blender.app/Contents/MacOS/Blender -b --python tools/gen_frontline_scenes.py   # assets/frontline/scenes (the campaign's events)
+/Applications/Blender.app/Contents/MacOS/Blender -b --python tools/gen_feud_models.py   # assets/feud (Feudline's spearman and farm, ten seconds)
 tools/godot_quiet.sh --path . --resolution 320x180 -s res://tools/gen_frontline_hud.gd      # assets/frontline/hud (medals, plaques, buttons)
 tools/godot_quiet.sh --path . --resolution 320x180 -s res://tools/gen_frontline_plates.gd   # assets/frontline/ui (menu plates, rims, medals)
 tools/godot_quiet.sh --path . --resolution 1600x900 -s res://tests/frontline_sheet.gd -- --out=/abs/dir   # all Frontline icons, badges and cards on pages to judge
@@ -2847,8 +2848,16 @@ Not there yet: gamepad controls and sounds of its own (it borrows Frontline's an
 
 `scripts/feud/`: `feud_data.gd` (all numbers), `feud_map.gd` (the valley, the same for both sides),
 `feud_sim.gd` (rules at 10 steps a second, no nodes), `feud_bot.gd`, `feud_view.gd` and
-`feud_meshes.gd` (3D, everything built in code), `feudline.gd` (match, camera, orders),
+`feud_meshes.gd` (3D, built in code; the spearman and the farm come from Blender), `feudline.gd` (match, camera, orders),
+`feud_look.gd` (light, grass and the picture presets),
 `feud_hud.gd` (its signs, drawn in code: `feud_icons.gd`), `feud_menu.gd`, `feud_preview.gd`, `feud_config.gd`.
+
+**The picture** (menu and pause panel, `--feud-quality=0..2`): *Fast* draws at most 1080 lines, without grass or
+soft shade in corners; *Balanced* (the default) at most 1350 lines with grass and 2x smoothing; *Beautiful* up to
+2160 lines, 4x smoothing and twice the grass. The panels are always sharp. The presets are `FeudLook.LEVELS`; the
+window's own settings are given back when the valley closes. Forests, rocks, ground and grass stand in squares, so
+only those in view are drawn. It needs Forward+ (or Mobile): the Compatibility renderer paints soldiers black.
+The models in `assets/feud` are written by `tools/gen_feud_models.py`, whose head says what the figure shader expects.
 
 The network: the host runs the war at 10 steps a second. `feud_orders.gd` is the one shape of every
 order, checked before it is carried out; `feud_wire.gd` turns each step into what one team may see
@@ -2863,6 +2872,7 @@ $GODOT --headless --path . -s res://tests/feud_repeat_test.gd   # repeating trai
 $GODOT --headless --path . -s res://tests/feud_collect_test.gd  # trees, stones, spoils: the rules, then with the mouse
 $GODOT --headless --path . -s res://tests/feud_play_test.gd     # the opening, played with real mouse and key events
 $GODOT --headless --path . -s res://tests/feud_zoom_test.gd -- --feud-lands=3   # the wheel: the whole valley (of 1-3 realms a side) in view
+tools/godot_quiet.sh --path . --resolution 640x360 -s res://tests/feud_look_test.gd   # presets, squares, models (needs a window)
 $GODOT --headless --path . -s res://tests/feud_net_test.gd      # what the network sends, who may order what, the team rules
 tests/feud_net_play.sh                                          # real wars between several copies of the game, a minute
 $GODOT --headless --path . -s res://tests/feud_match_test.gd -- --games=4 --skills=1,1 --seed=1   # bot against bot; --log, --duel, --duel2, --dull=0 (that side uses no skills)

@@ -1,6 +1,7 @@
 class_name FeudMeshes
 extends RefCounted
-## Feudline's models, built from boxes, cones and roofs: soldiers, buildings, trees, spoils. The paint
+## Feudline's models: the spearman and the farm come from Blender (assets/feud), the others are built here
+## from boxes, cones and roofs: soldiers, buildings, trees, spoils. The paint
 ## is the vertex colour; `CLOTH` takes the side's colour (assets/shaders/feud_figure.gdshader).
 ## Models face +z.
 
@@ -114,6 +115,14 @@ static func _made(key: String, make: Callable) -> ArrayMesh:
 		_cache[key] = k.mesh()
 	return _cache[key]
 
+## A model from Blender (tools/gen_feud_models.py), painted as the ones here are.
+static func _modelled(name: String) -> Mesh:
+	if not _cache.has(name):
+		var root := (load("res://assets/feud/%s.glb" % name) as PackedScene).instantiate()
+		_cache[name] = (root.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D).mesh
+		root.free()
+	return _cache[name]
+
 static func clear_cache() -> void:
 	_cache.clear()
 
@@ -158,20 +167,14 @@ static func _horse(k: FeudMeshes, coat: Color, cloth: bool) -> void:
 	k.box(Vector3.ZERO, Vector3(0.13, 0.85, 0.13), coat.darkened(0.5), 0.6)
 	k.at = Transform3D.IDENTITY
 
-static func soldier(type: int) -> ArrayMesh:
+## `far`: a plainer one for the view from high above.
+static func soldier(type: int, far := false) -> Mesh:
+	if type == D.Unit.SPEARS:
+		return _modelled("spearman_far" if far else "spearman")
 	return _made("soldier%d" % type, _soldier.bind(type))
 
 static func _soldier(k: FeudMeshes, type: int) -> void:
 	match type:
-		D.Unit.SPEARS:
-			_man(k, 0.0, CLOTH)
-			k.tube(Vector3(0, 1.6, 0), 0.22, 0.05, 0.22, STEEL, 7)
-			k.tube(Vector3(0, 1.58, 0), 0.31, 0.24, 0.05, IRON, 7)
-			_spear(k, Vector3(0.38, 1.05, 0.12), 2.7, 0.3)
-			k.at = Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(-0.26, 1.02, 0.24))
-			k.tube(Vector3.ZERO, 0.4, 0.36, 0.08, CLOTH, 8)
-			k.tube(Vector3(0, 0.07, 0), 0.12, 0.03, 0.09, STEEL, 6)
-			k.at = Transform3D.IDENTITY
 		D.Unit.ARCHERS:
 			_man(k, 0.0, Color("#7a6242"), true, Color("#8f7a55"))
 			k.tube(Vector3(0, 1.56, -0.03), 0.23, 0.02, 0.32, CLOTH, 6)   # hood
@@ -378,7 +381,9 @@ static func _cottage(k: FeudMeshes, pos: Vector3, size: Vector3, turn: float, th
 	k.at = Transform3D.IDENTITY
 
 ## `level`: farms grow a barn and then a windmill's body (its sails turn: sails()).
-static func building(type: int, level := 0) -> ArrayMesh:
+static func building(type: int, level := 0) -> Mesh:
+	if type == D.Build.FARM:
+		return _modelled("farm%d" % level)
 	return _made("building%d_%d" % [type, level], _building.bind(type, level))
 
 static func _building(k: FeudMeshes, type: int, level: int) -> void:
@@ -518,17 +523,6 @@ static func _building(k: FeudMeshes, type: int, level: int) -> void:
 				k.box(Vector3(x, 0.9, 5.48), Vector3(0.95, 1.9, 0.06), CLOTH)
 			k.tube(Vector3(2.6, 9.6, 1.2), 0.09, 0.06, 4.0, WOOD_DARK, 5)
 			k.flag(Vector3(2.6, 12.0, 1.2), Vector2(2.6, 1.5))
-		D.Build.FARM:
-			_cottage(k, Vector3(-0.9, 0, 0.9), Vector3(3.2, 1.7, 2.3), 0.0, THATCH)
-			k.box(Vector3(-2.0, 2.0, 0.7), Vector3(0.45, 1.6, 0.45), STONE_DARK)
-			k.tube(Vector3(2.2, 0, 2.2), 0.7, 0.1, 1.2, Color("#d2ae58"), 7)
-			if level >= 1:
-				_cottage(k, Vector3(1.3, 0, -1.3), Vector3(3.0, 1.9, 2.2), PI * 0.5, Color("#9c6b3a"))
-			if level >= 2:
-				k.tube(Vector3(-2.0, 0, -1.9), 1.0, 0.7, 3.5, PLASTER, 8)
-				k.tube(Vector3(-2.0, 3.5, -1.9), 0.95, 0.0, 1.1, TILE_ROOF, 8)
-			k.tube(Vector3(2.7, 0, 0.6), 0.06, 0.05, 2.7, WOOD_DARK, 4)
-			k.flag(Vector3(2.7, 1.9, 0.6), Vector2(0.95, 0.7))
 		D.Build.YARD:
 			k.box(Vector3(0, -0.4, 0), Vector3(7.9, 0.48, 7.9), Color("#8d7146"))
 			_cottage(k, Vector3(0, 0, -2.3), Vector3(6.6, 2.4, 2.8), 0.0, TILE_ROOF)
@@ -629,12 +623,27 @@ static func fallen() -> ArrayMesh:
 		k.box(Vector3(0, 0.7, 0), Vector3(0.52, 0.7, 0.3), CLOTH)
 		k.box(Vector3(0, 1.42, 0), Vector3(0.27, 0.3, 0.27), SKIN))
 
-static func crop() -> ArrayMesh:
-	return _made("crop", func(k: FeudMeshes) -> void:
+## `far`: fewer, broader stalks for the view from high above.
+static func crop(far := false) -> ArrayMesh:
+	return _made("crop_far" if far else "crop", func(k: FeudMeshes) -> void:
+		var luck := RandomNumberGenerator.new()
+		luck.seed = 7
 		for i in 5:
-			for j in 7:   # sheaves, not walls
-				var up := 0.78 + 0.22 * sin(i * 5.1 + j * 2.7)
-				k.box(Vector3((j - 3) * 0.49 + 0.08 * sin(i + j * 3.0), 0, i * 0.72 - 1.44), Vector3(0.36, up, 0.36), Color.WHITE.darkened(0.16 * ((i + j * 2) % 3)), 1.35))
+			for j in (14 if far else 60):   # five rows of single stalks
+				var at := Vector3(luck.randf_range(-1.72, 1.72), 0, i * 0.72 - 1.44 + luck.randf_range(-0.19, 0.19))
+				var turn := luck.randf() * TAU
+				var side := Vector3(cos(turn), 0, sin(turn)) * (0.21 if far else 0.085)
+				var top := at + Vector3(luck.randf_range(-0.1, 0.1), luck.randf_range(0.7, 1.08), luck.randf_range(-0.1, 0.1))
+				var ear := at.lerp(top, 0.62)
+				var c := Color.WHITE.darkened(luck.randf() * 0.25)
+				k.stalk(at - side * 0.4, at + side * 0.4, ear + side, ear - side, 0.62, c)
+				k.stalk(ear - side, ear + side, top, top, 1.0, c, 0.62))
+
+## Two triangles (one if c is d) whose UV.y runs from `low` to `high`.
+func stalk(a: Vector3, b: Vector3, c: Vector3, d: Vector3, high: float, color: Color, low := 0.0) -> void:
+	tri(a, b, c, color, low, low, high)
+	if c != d:
+		tri(a, c, d, color, low, high, high)
 
 static func soil_plot() -> ArrayMesh:
 	return _made("plot", func(k: FeudMeshes) -> void:

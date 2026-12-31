@@ -16,6 +16,9 @@ const MAX_ARMS := 500
 const MAX_FALLEN := 220
 const FIGURE := preload("res://assets/shaders/feud_figure.gdshader")
 const FOG := preload("res://assets/shaders/feud_fog.gdshader")
+const SOLID := preload("res://assets/shaders/feud_solid.gdshader")
+const GRASS := preload("res://assets/shaders/feud_grass.gdshader")
+const CROP := preload("res://assets/shaders/feud_crop.gdshader")
 const PUFF := preload("res://assets/shaders/feud_puff.gdshader")
 
 class Figure:
@@ -39,7 +42,6 @@ class Body:
 	var hp := 0.0
 
 var sim: FeudSim
-var land: MeshInstance3D
 var selected := {}          # unit or building id -> true
 var show_soil := 0.0
 var eyes := -1             # the side whose sight counts, -1: everything is shown
@@ -66,6 +68,12 @@ var _dead: Array = []       # [pos, turn, age, side]
 var _field_age := {}        # block -> seconds since ploughed
 var _burning: Array = []    # [pos, seconds left]
 var cleared: Array[Vector2i] = []   # tiles seen to be bare since the start, for the small map
+var _noise: Texture2D
+var _bare_img: Image        # a metre each: ploughed or built on, no grass
+var _bare_tex: ImageTexture
+var _bare_t := 0.0
+var _far := false           # high above the plainer soldiers do
+var _lawn: Array[Node3D] = []
 var _growth := {}           # tile -> [[multimesh, which, its place]] of its trees or stones
 var _gone: Array = []       # [tile, what it was] cleared, but not seen yet
 var _falling: Array = []    # [multimesh, which, its place, age, way it falls (ZERO: a stone)]
@@ -87,12 +95,16 @@ func setup(s: FeudSim) -> void:
 	_nature()
 	var mat := ShaderMaterial.new()
 	mat.shader = FIGURE
+	mat.set_shader_parameter("noise", _noise)
 	for type: int in D.UNITS:
 		_men[type] = _multi(FeudMeshes.soldier(type), MAX_MEN if type >= D.Unit.SPEARS and not D.UNITS[type].has("great") else 120 * FeudMap.lands, mat)
 	_fallen = _multi(FeudMeshes.fallen(), MAX_FALLEN, mat)
 	_arms = _multi(FeudMeshes.arms(), MAX_ARMS, _paint(0.35, 0.6))
-	_plots = _multi(FeudMeshes.soil_plot(), 400 * FeudMap.lands, _paint(0.95))
-	_crops = _multi(FeudMeshes.crop(), 400 * FeudMap.lands, _paint(0.9), false, true)
+	_plots = _multi(FeudMeshes.soil_plot(), 400 * FeudMap.lands, _solid(FeudMeshes.soil_plot()))
+	var wheat := ShaderMaterial.new()
+	wheat.shader = CROP
+	wheat.set_shader_parameter("noise", _noise)
+	_crops = _multi(FeudMeshes.crop(), 400 * FeudMap.lands, wheat, false, true)
 	var shaft := BoxMesh.new()
 	shaft.size = Vector3(0.06, 0.06, 1.1)
 	_arrows = _multi(shaft, MAX_ARROWS, _plain(Color("#e8dcc0")), false)
@@ -180,38 +192,41 @@ func _draw_fog(delta: float) -> void:
 		fog_tex.update(_fog_image())
 	_fog_mat.set_shader_parameter("blend", _fog_t)
 
+func _enter_tree() -> void:
+	get_viewport().size_changed.connect(_fit)
+	_fit()
+
+func _fit() -> void:
+	FeudLook.dress(get_viewport())
+
+## The preset was changed in the menu.
+func redress() -> void:
+	_fit()
+	FeudLook.light(_env, sun)
+	_plant()
+
+## Tells shadows and haze how far the camera is; feudline.gd and the menu move it.
+func seen_from(dist: float, high := 0.0) -> void:
+	FeudLook.see(_env, sun, dist, high)
+	var far := dist > (75.0 if _far else 85.0)
+	if far != _far:
+		_far = far
+		for type: int in _men:
+			(_men[type] as MultiMesh).mesh = FeudMeshes.soldier(type, far)
+		_crops.mesh = FeudMeshes.crop(far)
+
 func _exit_tree() -> void:
+	get_viewport().size_changed.disconnect(_fit)
+	FeudLook.give_back(get_viewport())
 	FeudMeshes.clear_cache()
 
 # --- The valley --------------------------------------------------------------------------
 
 func _light() -> void:
-	_env.background_mode = Environment.BG_COLOR
-	_env.background_color = Color("#8fa6b0")
-	_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	_env.ambient_light_color = Color("#9fb4d8")
-	_env.ambient_light_energy = 0.55
-	_env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	_env.tonemap_exposure = 0.92
-	_env.ssao_enabled = true
-	_env.ssao_radius = 1.6
-	_env.ssao_intensity = 1.6
-	_env.glow_enabled = true
-	_env.glow_intensity = 0.35
-	_env.glow_hdr_threshold = 1.2
-	_env.adjustment_enabled = true
-	_env.adjustment_saturation = 0.96
-	_env.adjustment_contrast = 1.04
+	FeudLook.light(_env, sun)
 	var we := WorldEnvironment.new()
 	we.environment = _env
 	add_child(we)
-	sun.rotation_degrees = Vector3(-46, -128, 0)
-	sun.light_color = Color("#ffe3b8")
-	sun.light_energy = 1.3
-	sun.shadow_enabled = true
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	sun.directional_shadow_max_distance = 170.0
-	sun.shadow_blur = 1.2
 	add_child(sun)
 
 func _noise_tex() -> Texture2D:
@@ -226,7 +241,8 @@ func _noise_tex() -> Texture2D:
 	return ImageTexture.create_from_image(img)
 
 func _ground() -> void:
-	var noise := _noise_tex()
+	_noise = _noise_tex()
+	var noise := _noise
 	var img := Image.create(FeudMap.W, FeudMap.H, false, Image.FORMAT_RGBA8)
 	_soil_img = Image.create(FeudMap.BW, FeudMap.BH, false, Image.FORMAT_RGB8)
 	for y in FeudMap.H:
@@ -276,16 +292,27 @@ func _ground() -> void:
 	_land_mat.set_shader_parameter("soil", _soil_tex)
 	_land_mat.set_shader_parameter("noise", noise)
 	_land_mat.set_shader_parameter("size", FeudMap.SIZE)
-	var m := PlaneMesh.new()
-	m.size = FeudMap.SIZE + Vector2(120, 120)
-	m.subdivide_width = 300
-	m.subdivide_depth = int(m.size.y * 0.87)
-	m.center_offset = Vector3(FeudMap.SIZE.x, 0, FeudMap.SIZE.y) * 0.5
-	land = MeshInstance3D.new()
-	land.mesh = m
-	land.material_override = _land_mat
-	land.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(land)
+	# In squares, so that only those in the picture are drawn.
+	var whole := FeudMap.SIZE + Vector2(120, 120)
+	var parts := Vector2i((whole / 40.0).ceil())
+	var one := whole / Vector2(parts)
+	for y in parts.y:
+		for x in parts.x:
+			var m := PlaneMesh.new()
+			m.size = one
+			m.subdivide_width = int(one.x * 0.87)
+			m.subdivide_depth = int(one.y * 0.87)
+			var c := (Vector2(x, y) + Vector2(0.5, 0.5)) * one - Vector2(60, 60)
+			m.center_offset = Vector3(c.x, 0, c.y)
+			m.custom_aabb = AABB(Vector3(c.x - one.x * 0.5, -2, c.y - one.y * 0.5), Vector3(one.x, 3, one.y))
+			var land := MeshInstance3D.new()
+			land.mesh = m
+			land.material_override = _land_mat
+			land.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(land)
+	_bare_img = Image.create(int(FeudMap.SIZE.x), int(FeudMap.SIZE.y), false, Image.FORMAT_R8)
+	_bare_tex = ImageTexture.create_from_image(_bare_img)
+	_plant()
 	if sim.map.valley.river.is_empty():
 		return
 	var water := MeshInstance3D.new()
@@ -296,9 +323,68 @@ func _ground() -> void:
 	var mat := ShaderMaterial.new()
 	mat.shader = preload("res://assets/shaders/feud_water.gdshader")
 	mat.set_shader_parameter("noise", noise)
+	mat.set_shader_parameter("land", _land_tex)
+	mat.set_shader_parameter("size", FeudMap.SIZE)
 	water.material_override = mat
 	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(water)
+
+## Grass over the whole valley, in blocks the camera leaves out when it does not see them.
+func _plant() -> void:
+	for n in _lawn:
+		n.queue_free()
+	_lawn.clear()
+	var many: int = FeudLook.level().grass
+	if many == 0:
+		return
+	var mat := ShaderMaterial.new()
+	mat.shader = GRASS
+	for k: Array in [["noise", _noise], ["land", _land_tex], ["soil", _soil_tex], ["bare", _bare_tex], ["size", FeudMap.SIZE], ["seen", FeudLook.GRASS_SEEN]]:
+		mat.set_shader_parameter(k[0], k[1])
+	var tuft := FeudLook.tuft()
+	# Four different patches, each laid out again and again, turned.
+	var luck := RandomNumberGenerator.new()
+	luck.seed = 4
+	var patches: Array[MultiMesh] = []
+	for i in 4:
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = tuft
+		mm.instance_count = many
+		for k in many:
+			var p := Vector2(luck.randf() - 0.5, luck.randf() - 0.5) * FeudLook.BLOCK
+			var s := luck.randf_range(0.7, 1.35)
+			mm.set_instance_transform(k, Transform3D(Basis(Vector3.UP, luck.randf() * TAU).scaled(Vector3(s, s, s)), _at(p, -0.08)))
+		patches.append(mm)
+	for y in int(ceilf(FeudMap.SIZE.y / FeudLook.BLOCK)):
+		for x in int(ceilf(FeudMap.SIZE.x / FeudLook.BLOCK)):
+			var node := MultiMeshInstance3D.new()
+			node.multimesh = patches[luck.randi() % 4]
+			node.material_override = mat
+			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			node.position = _at((Vector2(x, y) + Vector2(0.5, 0.5)) * FeudLook.BLOCK)
+			node.rotation.y = PI * 0.5 * (luck.randi() % 4)
+			node.visibility_range_end = FeudLook.GRASS_SEEN + FeudLook.BLOCK
+			add_child(node)
+			_lawn.append(node)
+
+## Marks where houses and fields stand, as far as the player knows.
+func _draw_bare(delta: float) -> void:
+	_bare_t -= delta
+	if _bare_t > 0.0 or _lawn.is_empty():
+		return
+	_bare_t = 0.5
+	var was := _bare_img.get_data()
+	_bare_img.fill(Color.BLACK)
+	for b: FeudSim.Building in sim.buildings.values():
+		if shows_house(b):
+			var half := Vector2(b.size) * FeudMap.TILE * 0.5
+			_bare_img.fill_rect(Rect2i(Vector2i(b.pos - half), Vector2i(half * 2.0)), Color.WHITE)
+	for f: Vector2i in sim.fields:
+		if sim.buildings.has(sim.fields[f]) and shows_house(sim.buildings[sim.fields[f]]):
+			_bare_img.fill_rect(Rect2i(Vector2i(FeudMap.block_center(f)) - Vector2i(2, 2), Vector2i(4, 4)), Color.WHITE)
+	if _bare_img.get_data() != was:
+		_bare_tex.update(_bare_img)
 
 func _nature() -> void:
 	var trees := [[], []]
@@ -328,20 +414,42 @@ func _nature() -> void:
 				on[t] = [[2, rocks.size()]]
 				rocks.append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(s, s * _rng.randf_range(0.7, 1.4), s)), _at(p, 0.2)))
 	var lists := [trees[0], trees[1], rocks]
-	var drawn := [_still(FeudMeshes.tree(0), trees[0]), _still(FeudMeshes.tree(1), trees[1]), _still(FeudMeshes.rock(), rocks)]
+	var drawn := [_still(FeudMeshes.tree(0), trees[0], _solid(FeudMeshes.tree(0), true)), _still(FeudMeshes.tree(1), trees[1], _solid(FeudMeshes.tree(1), true)),
+		_still(FeudMeshes.rock(), rocks, _solid(FeudMeshes.rock(), false, 1.0))]
 	for t: Vector2i in on:
-		_growth[t] = (on[t] as Array).map(func(e: Array) -> Array: return [drawn[e[0]], e[1], lists[e[0]][e[1]]])
+		_growth[t] = (on[t] as Array).map(func(e: Array) -> Array: return drawn[e[0]][e[1]] + [lists[e[0]][e[1]]])
 	var ores: Array[Transform3D] = []
 	for v in sim.map.veins:
 		ores.append(Transform3D(Basis.IDENTITY, _at((Vector2(v) + Vector2.ONE) * FeudMap.TILE)))
-	_still(FeudMeshes.ore(), ores)
+	_still(FeudMeshes.ore(), ores, _solid(FeudMeshes.ore()))
 
-func _still(mesh: Mesh, list: Array) -> MultiMesh:
-	var mm := _multi(mesh, list.size(), _paint(0.95))
+## Things that stay where they are, in squares of 32 m so that only those in the picture are drawn.
+## Says for each which multimesh it is in, and where in it.
+func _still(mesh: Mesh, list: Array, mat: Material) -> Array:
+	var squares := {}
 	for i in list.size():
-		mm.set_instance_transform(i, list[i])
-	mm.visible_instance_count = list.size()
-	return mm
+		var o: Vector3 = (list[i] as Transform3D).origin
+		(squares.get_or_add(Vector2i(floori(o.x / 32.0), floori(o.z / 32.0)), []) as Array).append(i)
+	var places := []
+	places.resize(list.size())
+	for q: Vector2i in squares:
+		var here: Array = squares[q]
+		var mm := _multi(mesh, here.size(), mat)
+		mm.custom_aabb = AABB(Vector3(q.x * 32.0 - 6.0, -4, q.y * 32.0 - 6.0), Vector3(44, 14, 44))
+		for k in here.size():
+			mm.set_instance_transform(k, list[here[k]])
+			places[here[k]] = [mm, k]
+		mm.visible_instance_count = here.size()
+	return places
+
+func _solid(mesh: Mesh, leafy := false, moss := 0.0) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = SOLID
+	m.set_shader_parameter("noise", _noise)
+	m.set_shader_parameter("leafy", 1.0 if leafy else 0.0)
+	m.set_shader_parameter("moss", moss)
+	m.set_shader_parameter("tall", maxf(0.5, mesh.get_aabb().end.y))
+	return m
 
 ## A tile's trees fall, or its stones break up, and the ground there is grass.
 func _uproot(t: Vector2i, was: int) -> void:
@@ -565,6 +673,7 @@ func _body(b: FeudSim.Building) -> void:
 	k.mat = ShaderMaterial.new()
 	k.mat.shader = FIGURE
 	k.mat.set_shader_parameter("crowd", false)
+	k.mat.set_shader_parameter("noise", _noise)
 	k.mat.set_shader_parameter("side", b.side)
 	k.model.mesh = FeudMeshes.building(b.type)
 	k.model.material_override = k.mat
@@ -597,6 +706,7 @@ func ghost(type: int, tile: Vector2i, ok: bool) -> void:
 		m.shader = FIGURE
 		m.set_shader_parameter("crowd", false)
 		m.set_shader_parameter("ghost", 1.0)
+		m.set_shader_parameter("noise", _noise)
 		_ghost.material_override = m
 	(_ghost.material_override as ShaderMaterial).set_shader_parameter("ghost_color", Color(0.35, 1.0, 0.45) if ok else Color(1.0, 0.25, 0.2))
 	_ghost.position = _at(FeudSim.build_center(type, tile))
@@ -622,6 +732,7 @@ func frame(delta: float, k: float) -> void:
 	_draw_zones(delta)
 	_draw_buildings(delta)
 	_draw_fields(delta)
+	_draw_bare(delta)
 	_draw_spoils()
 	_draw_falling(delta)
 	_draw_arrows(delta)

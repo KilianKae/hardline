@@ -224,6 +224,12 @@ func _build_left() -> Control:
 	if not Party.active():
 		col.add_child(_nav("PLAY WITH OTHERS", "others"))
 	col.add_child(_nav("HOW TO PLAY", "howto"))
+	var picture := FeudLook.picker(260.0)
+	picture.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	picture.changed.connect(func(_i: int) -> void:
+		if _view != null:
+			_view.redress())
+	col.add_child(picture)
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	col.add_child(spacer)

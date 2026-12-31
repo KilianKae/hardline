@@ -1541,6 +1541,9 @@ func _build_pause() -> void:
 		FeudConfig.guide = true
 		FeudConfig.save()
 		toggle_pause()))
+	var picture := FeudLook.picker(300.0)
+	picture.changed.connect(func(_i: int) -> void: game.view.redress())
+	v.add_child(picture)
 	_again = UiTheme.button("START OVER", func() -> void: game.again())
 	v.add_child(_again)
 	v.add_child(UiTheme.button(Party.leave_label("LEAVE THE WAR"), func() -> void: game.leave_game()))

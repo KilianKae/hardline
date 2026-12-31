@@ -514,7 +514,7 @@ func _aim_camera() -> void:
 	_cam.position = at + Vector3(0, sin(pitch), cos(pitch)) * _dist
 	_cam.look_at(at)
 	_cam.far = maxf(420.0, _dist * 2.0)
-	view.sun.directional_shadow_max_distance = maxf(170.0, _dist * 1.4)
+	view.seen_from(_dist, zoom_out())
 	if _shake > 0.0:
 		_cam.position += Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * _shake * _shake * 3.0
 
