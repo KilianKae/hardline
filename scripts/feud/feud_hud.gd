@@ -1015,7 +1015,7 @@ func _steps() -> Array:
 	var done := func(type: int) -> int: return sim.side_buildings(me, type).filter(func(b: FeudSim.Building) -> bool: return b.done()).size()
 	var soldiers := sim.side_units(me).filter(func(c: FeudSim.Unit) -> bool: return D.is_soldier(c.type)).size()
 	return [
-		["DIG FOR IRON", "Click your Lord (the crowned rider), press Q and click an ore vein: the reddish rocks close by. Build two mines.  %d / 2" % mini(2, done.call(D.Build.MINE)), done.call(D.Build.MINE) >= 2],
+		["DIG FOR IRON", "Click your Lord (the crowned rider), then right click an ore vein: the reddish rocks close by. Build two mines.  %d / 2" % mini(2, done.call(D.Build.MINE)), done.call(D.Build.MINE) >= 2],
 		["GROW FOOD", "Press E and place a farm by dark green, flowered land: the best soil. It ploughs new fields by itself, so give it room.", done.call(D.Build.FARM) >= 1],
 		["CALL MEN", "Press R to build a Muster Yard. Hold Shift to line up several orders.", done.call(D.Build.YARD) >= 1],
 		["RAISE AN ARMY", "Click the yard and train masons to build for you, then soldiers. Spears beat riders, riders beat archers, archers beat axes, axes beat spears. Shift trains five, a right click repeats for ever.  %d / 10 soldiers" % mini(10, soldiers), soldiers >= 10 or st.killed > 150.0],

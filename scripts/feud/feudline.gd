@@ -61,6 +61,7 @@ var _last_group := [0, 0]          # the group key pressed last, and when
 var _quick := false
 var _mouse_at := Vector2(-1, -1)   # the pointer, from its events
 var hover: FeudSim.Building        # the half-built site a click would send the builders to
+var auto_mine := {}                # the mine a right click would build: {type, at}
 
 func _ready() -> void:
 	FeudConfig.ensure()
@@ -683,6 +684,28 @@ func _find_hover() -> FeudSim.Building:
 		return null
 	return _site(_mouse_at)
 
+## As in BAR: with builders chosen and nothing aimed, the mine a right click would build on the ore
+## vein under the pointer, or the deep mine in place of an own mine. {type, at}, or nothing.
+func _mine_under(screen: Vector2) -> Dictionary:
+	if aiming() or _mine(true).is_empty():
+		return {}
+	var p := to_ground(screen)
+	if not Rect2(Vector2.ZERO, FeudMap.SIZE).has_point(p) or sim.map.at(FeudMap.tile(p)) != FeudMap.GRASS or _spoils_at(p):
+		return {}   # a tree, a rock or spoils beside the vein
+	for v: Vector2i in sim.map.veins:
+		if not Rect2(Vector2(v) * FeudMap.TILE, Vector2(2, 2) * FeudMap.TILE).grow(1.0).has_point(p):
+			continue
+		var id := _under(screen)
+		if sim.units.has(id) and is_foe((sim.units[id] as FeudSim.Unit).side):
+			return {}
+		var old := sim.old_at(me, D.Build.DEEP, v)
+		if old != null and old.hp < old.hp_max - 1.0:
+			return {}   # mend it first
+		for type: int in [D.Build.MINE, D.Build.DEEP]:
+			if sim.why_not(me, type, v) == "":
+				return {"type": type, "at": v}
+	return {}
+
 func drag_rect() -> Rect2:
 	if _drag == Vector2.INF:
 		return Rect2()
@@ -702,6 +725,8 @@ func cancel_aim() -> void:
 func cursor_hint() -> String:
 	if hover != null:
 		return "%s: go on building the %s (%d%%).  Shift: add it to the chain" % ["Click" if _placing >= 0 else "Right click", D.BUILDS[hover.type].name, int(hover.progress * 100.0)]
+	if not auto_mine.is_empty():
+		return "Right click: build a %s.  Shift: add it to the chain" % str(D.BUILDS[auto_mine.type].name).to_lower()
 	if _placing >= 0:
 		var at := sim.snap(_placing, to_ground(_mouse_at))
 		var no := sim.why_not(me, _placing, at)
@@ -871,7 +896,13 @@ func _show_ghost() -> void:
 		at = sim.snap(_placing, to_ground(_mouse_at))
 		ok = sim.why_not(me, _placing, at) == ""
 	hover = _find_hover()
-	view.ghost(_placing if hover == null else -1, at, ok)
+	auto_mine = {}
+	if hover == null and _drag == Vector2.INF and not drawing() and get_viewport().gui_get_hovered_control() == null:
+		auto_mine = _mine_under(_mouse_at)
+	if auto_mine.is_empty():
+		view.ghost(_placing if hover == null else -1, at, ok)
+	else:
+		view.ghost(auto_mine.type, auto_mine.at, true)
 
 func _place(screen: Vector2) -> void:
 	var site := _site_placing(screen)
@@ -1010,7 +1041,11 @@ func _act(screen: Vector2) -> void:
 		if not soldiers.is_empty() and not builders.is_empty():
 			_go(builders, p, false, more)
 		return
-	if b != null and not builders.is_empty() and (not b.done() or b.hp < b.hp_max - 1.0 or b.side == me and (D.TRAINS.has(b.type) or b.type == D.Build.SMITHY)):
+	var dig := _mine_under(screen) if b == null or b.done() else {}
+	if not dig.is_empty():
+		order(Op.BUILD, builders, Vector2(dig.at), dig.type, _flags(false, more))
+		Audio.flat("pull_grab", -8.0)
+	elif b != null and not builders.is_empty() and (not b.done() or b.hp < b.hp_max - 1.0 or b.side == me and (D.TRAINS.has(b.type) or b.type == D.Build.SMITHY)):
 		order(Op.HELP, builders, Vector2.ZERO, b.id, _flags(false, more))
 	elif not builders.is_empty() and _spoils_at(p):
 		_collect(builders, p, more, 16.0, D.Take.SPOILS)
