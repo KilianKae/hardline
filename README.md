@@ -2837,6 +2837,7 @@ Not there yet: gamepad controls and sounds of its own (it borrows Frontline's an
 | --- | --- |
 | Left click, drag, double click | select one, a group, all of that kind on screen |
 | Right click | go, attack, help build, collect spoils, a rock or a tree; with a yard: where new soldiers gather |
+| Point at an ore vein with builders chosen | the mine shows by itself (over your own mine, with a castle: the deep mine); right click builds it, Shift lines up several (as in BAR) |
 | Q E R T G B H N J K | mine, farm, yard, watchtower, castle, deep mine, smithy, manor, great yard, market |
 | Q E R T G | with a yard: spearmen, archers, riders, axemen, masons; with a castle: men-at-arms, crossbowmen, knights, trebuchet, monks |
 | Q E R T G B H N J | with soldiers, their skills: shield wall, rain of arrows, spur, throw axe, challenge, pavise, charge, fire pot, sanctuary |

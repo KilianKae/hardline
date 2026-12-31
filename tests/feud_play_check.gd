@@ -130,6 +130,7 @@ func _run() -> void:
 	# Two mines.
 	var veins := Array(sim.map.veins).map(func(v: Vector2i) -> Vector2: return (Vector2(v) + Vector2.ONE) * 2.0)
 	veins.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.distance_to(home) < b.distance_to(home))
+	await _auto_mine(veins, lord)
 	for i in 2:
 		await look(veins[i])
 		await key(KEY_Q)
@@ -149,6 +150,7 @@ func _run() -> void:
 	ok(lord.orders.size() == 2, "Shift lines the second mine up (%d orders)" % lord.orders.size())
 	await play(70.0)
 	ok(built(D.Build.MINE) == 2, "both mines stand after 70 s (%d)" % built(D.Build.MINE))
+	await _auto_deep(veins[0], lord)
 	# A farm where the game says it grows best near home.
 	var best := Vector2i.ZERO
 	var most := 0.0
@@ -339,6 +341,32 @@ func _run() -> void:
 	print("[feud-play] %s" % ("all %d passed" % count if fails == 0 else "%d of %d FAILED" % [fails, count]))
 	preload("res://tests/test_quit.gd").now(get_tree(), 0 if fails == 0 else 1)
 
+## Pointing at an ore vein with a builder chosen shows the mine, a right click builds it.
+func _auto_mine(veins: Array, lord: FeudSim.Unit) -> void:
+	var sim: FeudSim = game.sim
+	await look(veins[0])
+	move(at(veins[0]))
+	await frames(3)
+	ok(not game.aiming() and game.view._ghost.visible and game.view._ghost_type == D.Build.MINE, "the pointer on a vein shows the mine by itself")
+	ok(str(game.cursor_hint()).begins_with("Right click: build a mine"), "and says so: %s" % game.cursor_hint())
+	await shot("auto_mine")
+	move(at(veins[0] + Vector2(9, 0)))
+	await frames(3)
+	ok(not game.view._ghost.visible, "beside the vein it is gone")
+	await click(at(veins[0]), MOUSE_BUTTON_RIGHT)
+	ok(lord.orders.size() == 1 and int(lord.orders[0].do) == FeudSim.Do.BUILD and lord.orders[0].build == D.Build.MINE, "a right click there builds it")
+	Input.parse_input_event(_shift(true))
+	await look(veins[1])
+	await click(at(veins[1]), MOUSE_BUTTON_RIGHT)
+	Input.parse_input_event(_shift(false))
+	await frames(2)
+	ok(lord.orders.size() == 2 and int(lord.orders[1].do) == FeudSim.Do.BUILD, "Shift lines the next one up")
+	game.select([])
+	await frames(3)
+	ok(not game.view._ghost.visible, "without builders nothing shows")
+	game.select([lord.id])
+	await key(KEY_X)
+
 ## The farm just begun: clicks that send the Lord on with it. Leaves him building it.
 func _half_built(farm_at: Vector2, lord: FeudSim.Unit) -> void:
 	var sim: FeudSim = game.sim
@@ -390,6 +418,23 @@ func _half_built(farm_at: Vector2, lord: FeudSim.Unit) -> void:
 	game.select([lord.id])
 	await click(at(farm_at), MOUSE_BUTTON_RIGHT)
 	ok(lord.orders.size() == 1 and int(lord.orders[0].do) == FeudSim.Do.HELP, "a right click: only the farm")
+
+## The same over an own mine: nothing without a castle, the deep mine with one.
+func _auto_deep(vein: Vector2, lord: FeudSim.Unit) -> void:
+	var sim: FeudSim = game.sim
+	await look(vein)
+	move(at(vein))
+	await frames(3)
+	ok(not game.view._ghost.visible, "an own mine without a castle shows nothing")
+	var castle: FeudSim.Building = sim._add_building(0, D.Build.CASTLE, sim.snap(D.Build.CASTLE, FeudMap.center(FeudMap.base(0)) + Vector2(24, 4)))
+	castle.progress = 1.0
+	await frames(3)
+	ok(game.view._ghost.visible and game.view._ghost_type == D.Build.DEEP, "with one, the deep mine")
+	await click(at(vein), MOUSE_BUTTON_RIGHT)
+	ok(lord.orders.size() == 1 and int(lord.orders[0].do) == FeudSim.Do.BUILD and lord.orders[0].build == D.Build.DEEP, "and a right click digs it")
+	await key(KEY_X)
+	sim._remove_building(castle)
+	await frames(2)
 
 func _click_shift(p: Vector2) -> void:
 	move(p)
