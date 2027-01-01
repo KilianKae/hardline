@@ -213,6 +213,14 @@ func _orders() -> void:
 	yard.progress = 1.0
 	yard.hp = yard.hp_max
 	ok(give.call(0, Op.RAZE, [yard.id]) == 0 and give.call(0, Op.TRAIN, [yard.id], Vector2.ZERO, D.Unit.SPEARS) == 0, "nobody commands another's house")
+	var at := sim.snap(D.Build.TOWER, home + Vector2(16, -14))
+	var to := sim.snap(D.Build.TOWER, home + Vector2(26, 0))
+	give.call(0, Op.MOVE, [mine.id], home + Vector2(9, 0))
+	give.call(0, Op.BUILD, [mine.id], Vector2(at), D.Build.TOWER, FeudOrders.QUEUE)
+	ok(give.call(0, Op.BUILD, [mine.id], Vector2(to), D.Build.TOWER, FeudOrders.QUEUE | FeudOrders.NEXT) == 1 and mine.orders.size() == 3 and mine.orders[1].tile == to, "what comes next comes through")
+	ok(give.call(1, Op.CUT, [mine.id], Vector2(to), D.Build.TOWER) == 0 and mine.orders.size() == 3, "an enemy takes nothing off a chain")
+	ok(give.call(0, Op.CUT, [mine.id], Vector2(to), D.Build.TOWER) == 1 and mine.orders.size() == 2 and mine.orders[1].tile == at, "one's own hand does")
+	ok(give.call(0, Op.COLLECT, [mine.id], home, 205, FeudOrders.TAKE * D.Take.TREES | FeudOrders.NEXT) == 1 and mine.orders.size() == 3 and mine.orders[1].what == D.Take.TREES, "collecting next: still only trees")
 	var junk := 0
 	var luck := RandomNumberGenerator.new()
 	luck.seed = 4
@@ -223,7 +231,7 @@ func _orders() -> void:
 		var line := PackedVector2Array()
 		for k in luck.randi_range(0, 5):
 			line.append(Vector2(luck.randf_range(-50, 400), luck.randf_range(-50, 400)))
-		junk += int(give.call(luck.randi_range(-1, 5), luck.randi_range(-2, 18), ids, Vector2(luck.randf_range(-99, 400), luck.randf_range(-99, 400)), luck.randi_range(-5, 60), luck.randi_range(0, 31), line) > 0)
+		junk += int(give.call(luck.randi_range(-1, 5), luck.randi_range(-2, 19), ids, Vector2(luck.randf_range(-99, 400), luck.randf_range(-99, 400)), luck.randi_range(-5, 60), luck.randi_range(0, 255), line) > 0)
 		if i % 40 == 0:
 			sim.step()
 	ok(range(4).all(func(i: int) -> bool: return sim.lord(i) != null), "4000 senseless orders do no harm (%d were possible)" % junk)

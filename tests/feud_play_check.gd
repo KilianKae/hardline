@@ -410,9 +410,39 @@ func _half_built(farm_at: Vector2, lord: FeudSim.Unit) -> void:
 	await shot("chain")
 	game.cancel_aim()
 	await _click_shift(at(farm_at))
-	ok(lord.orders.size() == 4 and game.selection() == [lord.id], "Shift and a click without placing lines it up too")
+	ok(lord.orders.size() == 2 and sim.chain_at(lord, farm.type, farm.tile) < 0 and game.selection() == [lord.id], "Shift and a click on what is lined up takes it off")
+	await _click_shift(at(farm_at))
+	ok(lord.orders.size() == 3 and sim.chain_at(lord, farm.type, farm.tile) == 2, "once more lines it up again, without placing")
+	var first: Vector2i = lord.orders[0].tile
+	var second: Vector2 = lord.orders[1].pos
+	move(at(second))
+	await frames(3)
+	ok(not game.chained.is_empty() and str(game.cursor_hint()).contains("take it off"), "the pointer over a planned one tells how: %s" % game.cursor_hint())
+	await click(at(second), MOUSE_BUTTON_RIGHT)
+	ok(lord.orders.size() == 2 and sim.chain_at(lord, farm.type, farm.tile) == 1, "Shift and a right click takes a planned one off")
+	await key(KEY_T)
+	await click(at(second))
+	ok(lord.orders.size() == 3, "placed there again")
+	await click(at(second))
+	ok(lord.orders.size() == 2 and game.aiming(), "and the same click while placing takes it off")
 	Input.parse_input_event(_shift(false))
 	await frames(2)
+	# Space: next, ahead of the rest; only a tap jumps to the alert.
+	game._last_alert = farm_at + Vector2(30, 0)
+	var eye: Vector2 = game._focus
+	await _space(true)
+	await click(at(second))
+	await _space(false)
+	ok(lord.orders.size() == 3 and lord.orders[0].tile == first and lord.orders[1].pos == second, "Space and a click: it comes next")
+	ok(game._focus.distance_to(eye) < 1.0 and game._last_alert != Vector2.INF, "and the camera stays")
+	await click(at(farm_at), MOUSE_BUTTON_RIGHT)
+	ok(not game.flashes.is_empty() and game.flashes[-1][0] == farm.pos, "a right click on a site: brackets close on it")
+	await shot("help")
+	await frames(3)
+	await shot("help2")
+	await key(KEY_SPACE)
+	ok(game._focus.distance_to(farm_at + Vector2(30, 0)) < 1.0, "a tap of Space looks at the last alert")
+	await look(farm_at)
 	await click(at(farm_at))
 	ok(game.selection() == [farm.id], "a plain click still selects the farm")
 	game.select([lord.id])
@@ -446,6 +476,14 @@ func _click_shift(p: Vector2) -> void:
 		e.position = p
 		e.global_position = p
 		get_tree().root.push_input(e, true)
+	await frames(2)
+
+func _space(on: bool) -> void:
+	var e := InputEventKey.new()
+	e.keycode = KEY_SPACE
+	e.physical_keycode = KEY_SPACE
+	e.pressed = on
+	Input.parse_input_event(e)
 	await frames(2)
 
 func _shift(on: bool) -> InputEventKey:

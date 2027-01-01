@@ -2856,9 +2856,11 @@ Not there yet: gamepad controls and sounds of its own (it borrows Frontline's an
 | Alt + a train key, right click on its button | with a yard or castle: train it again and again (blue on the list), beside others trained once |
 | The same keys, B, right click | with a yard, castle, great yard or smithy still being built: orders wait on its list and start the moment it stands |
 | B | with a yard or castle: repeat the whole list, or nothing on it |
-| Click a half-built site while placing, or right click it | the chosen builders go on with it; with Shift it joins their chain, numbered on the field |
+| Click a half-built site while placing, or right click it | the chosen builders go on with it; with Shift it joins their chain, numbered on the field. Gold corners and a hammer mark what they build on, repair or speed up |
 | Shift | line up orders (half-built sites too), place several, train five |
-| C, Tab, Space | all soldiers, next idle builder (Shift + Tab: all of them), last alert |
+| Shift + click on a building already lined up | takes it off the chosen builders' chains again, planned or begun (as in BAR); whoever is at it goes on to the next |
+| Hold Space with an order or a train key | it comes next: behind the work at hand, ahead of the rest |
+| C, Tab, Space | all soldiers, next idle builder (Shift + Tab: all of them), last alert (a tap of Space) |
 | Ctrl + 1-9, 1-9 | make a group, call it |
 | Mouse on anything of the HUD | explains it: price, strengths, where a store's gains and losses come from |
 | WASD, arrows, screen edge, middle drag, wheel | camera; the wheel goes out until the whole valley is in view, and in to where the pointer is |
@@ -2892,7 +2894,7 @@ and has changed (about 8 KB/s for each player at 2 v 2), so a client never holds
 $GODOT --headless --path . -s res://tests/feud_sim_test.gd      # the rules
 $GODOT --headless --path . -s res://tests/feud_balance_test.gd -- --part=0/4   # every soldier against every other at equal price, beside BAR (parts 0-3)
 $GODOT --headless --path . -s res://tests/feud_tower_test.gd    # what it takes to bring down a Watchtower
-$GODOT --headless --path . -s res://tests/feud_chain_test.gd    # building chains through half-built sites
+$GODOT --headless --path . -s res://tests/feud_chain_test.gd    # building chains: half-built sites, taking off, doing next
 $GODOT --headless --path . -s res://tests/feud_repeat_test.gd   # repeating training orders
 $GODOT --headless --path . -s res://tests/feud_collect_test.gd  # trees, stones, spoils: the rules, then with the mouse
 $GODOT --headless --path . -s res://tests/feud_play_test.gd     # the opening, played with real mouse and key events

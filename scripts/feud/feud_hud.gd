@@ -915,7 +915,7 @@ func _fill_building(b: FeudSim.Building) -> void:
 			for i in D.TRAINS[b.type].size():
 				var t: int = D.TRAINS[b.type][i]
 				var d: Dictionary = D.UNITS[t].duplicate()
-				d.how = "Shift: five  ·  Right click or Alt + %s: again and again" % KEYS[i]
+				d.how = "Shift: five  ·  Space: next in line  ·  Right click or Alt + %s: again and again" % KEYS[i]
 				_right(_command(KEYS[i], str(d.name).trim_prefix("The "), _unit_sign(t), d, func() -> void: game.train(t)), func() -> void: game.train(t, true))
 			var all := _command("B", "Repeat: %s" % ("ON" if b.again else "OFF"), loop_sign, {"tip": "On: the whole list, and all you add to it, is trained again and again.",
 				"how": "Only some: right click their button, or Alt + their key"}, func() -> void: game.repeat())
@@ -1130,22 +1130,26 @@ func _draw_marks() -> void:
 				marks.draw_circle(game.to_screen(y.rally), 5.0, Color(GOLD, 0.8), false, 2.0)
 			continue
 		var from := view.unit_pos(id, game.blend)
+		var left := Vector2.ZERO   # half the size of the building the line sets out from
 		for o: Dictionary in c.orders:
 			var to := _goal(o)
+			var half := _site_half(c.side, o)
 			var hot := int(o.do) in [FeudSim.Do.FIGHT, FeudSim.Do.ATTACK, FeudSim.Do.CAST]
-			var way := [Vector2i(from / 14.0), Vector2i(to / 14.0), hot]
+			var way := [Vector2i(from / 14.0), Vector2i(to / 14.0), hot, to if half != Vector2.ZERO else Vector2.ZERO]
 			if not ways.has(way):
 				ways[way] = [Vector2.ZERO, Vector2.ZERO, 0]
-			ways[way][0] += from
-			ways[way][1] += to
+			ways[way][0] += _edge(from, left, to)
+			ways[way][1] += _edge(to, half, from)
 			ways[way][2] += 1
-			marks.draw_circle(game.to_screen(to), 2.5, Color(BAD if hot else GOOD, 0.7))
+			if half == Vector2.ZERO:   # a building has its outline instead
+				marks.draw_circle(game.to_screen(to), 2.5, Color(BAD if hot else GOOD, 0.7))
 			from = to
+			left = half
 	for way: Array in ways:
 		var w: Array = ways[way]
-		_dash(game.to_screen(w[0] / w[2]), game.to_screen(w[1] / w[2]), Color(BAD if way[2] else GOOD, 0.6))
+		_dash(game.to_screen(w[0] / w[2]), game.to_screen(w[1] / w[2]), Color(BAD if way[2] else GOOD, 0.6 if way[3] == Vector2.ZERO else 0.35))
 	# Where building is planned or will go on, numbered along the chosen builders' chain.
-	var sites := {}   # middle -> [half its size, step]
+	var sites := {}   # middle -> [half its size, step, the chosen ones work on it: it is begun, or needs repair]
 	var rounds := {}  # and of the circles to collect in: middle -> [radius, colour]
 	for c: FeudSim.Unit in sim.units.values():
 		if c.side != game.me:
@@ -1157,21 +1161,28 @@ func _draw_marks() -> void:
 				if not chain.has(o.pos):
 					chain.append(o.pos)
 				if not sites.has(o.pos):
-					sites[o.pos] = [Vector2.ZERO, 0]
+					sites[o.pos] = [Vector2.ZERO, 0, false]
 			var b := sim.site_of(c.side, o)
-			if int(o.do) == FeudSim.Do.BUILD and (b == null or not b.done()) or int(o.do) == FeudSim.Do.HELP and b != null and not b.done():
-				var half := Vector2(D.BUILDS[o.build if b == null else b.type].size) * FeudMap.TILE * 0.5
+			var half := _site_half(c.side, o)
+			if half != Vector2.ZERO and (chosen.has(c.id) or b == null or not b.done()):
 				if not chain.has(o.pos):
 					chain.append(o.pos)
 				if not sites.has(o.pos):
-					sites[o.pos] = [half, 0]
+					sites[o.pos] = [half, 0, false]
+				if chosen.has(c.id) and b != null:
+					sites[o.pos][2] = true
 		if chosen.has(c.id) and chain.size() > 1:
 			for i in chain.size():
 				if sites[chain[i]][1] == 0:
 					sites[chain[i]][1] = i + 1
 	for p: Vector2 in sites:
-		if sites[p][0] != Vector2.ZERO:
+		if sites[p][2]:
+			_brackets(p, sites[p][0], GOLD)
+		elif sites[p][0] != Vector2.ZERO:
 			_frame(p, sites[p][0], Color(GOOD, 0.8))
+	for f: Array in game.flashes:   # builders were just sent there: brackets close on it
+		var k: float = f[2] / game.FLASH
+		_brackets(f[0], f[1] + Vector2.ONE * 3.5 * (1.0 - k) * (1.0 - k), Color(GOLD, minf(1.0, 0.6 + k)))
 	for p: Vector2 in rounds:
 		_circle(p, rounds[p][0], Color(rounds[p][1], 0.7), 2.0)
 	if game.hover != null:
@@ -1190,8 +1201,13 @@ func _draw_marks() -> void:
 			marks.draw_circle(mark, 11.0, Color(0.05, 0.04, 0.03, 0.85))
 			loop_sign(marks, mark, 5.5, LOOP)
 	for p: Vector2 in sites:
+		if sites[p][2]:
+			var hammer: Vector2 = game.to_screen(p, 1.5) + Vector2(15.0 if sites[p][1] > 0 else 0.0, 0)
+			marks.draw_circle(hammer, 13.0, Color(0.05, 0.04, 0.03, 0.85))
+			marks.draw_arc(hammer, 13.0, 0, TAU, 24, GOLD, 2.0, true)
+			icon(marks, D.Unit.MASONS, hammer, 7.5, GOLD)
 		if sites[p][1] > 0:
-			var at: Vector2 = game.to_screen(p, 1.5)
+			var at: Vector2 = game.to_screen(p, 1.5) - Vector2(15.0 if sites[p][2] else 0.0, 0)
 			marks.draw_circle(at, 13.0, Color(0.05, 0.04, 0.03, 0.85))
 			marks.draw_arc(at, 13.0, 0, TAU, 24, GOOD, 2.0, true)
 			marks.draw_string(UiTheme.bold_font(), at + Vector2(-13, 6), str(sites[p][1]), HORIZONTAL_ALIGNMENT_CENTER, 26, 17, Color.WHITE)
@@ -1334,6 +1350,32 @@ func _draw_idle(big: float, screen: Rect2) -> void:
 		if s[1] > 1:
 			marks.draw_string_outline(font, at + Vector2(r + 4.0, 5.0), "x%d" % s[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 15, 5, dark)
 			marks.draw_string(font, at + Vector2(r + 4.0, 5.0), "x%d" % s[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 15, FOOD)
+
+## Half the size of the building this order is work on, zero when it is none.
+func _site_half(side: int, o: Dictionary) -> Vector2:
+	var b: FeudSim.Building = game.sim.site_of(side, o)
+	if b == null and int(o.do) != FeudSim.Do.BUILD or b != null and b.done() and int(o.do) == FeudSim.Do.BUILD:
+		return Vector2.ZERO
+	return Vector2(D.BUILDS[o.build if b == null else b.type].size) * FeudMap.TILE * 0.5
+
+## Where a line from `from` to a building's middle meets its outline.
+func _edge(at: Vector2, half: Vector2, from: Vector2) -> Vector2:
+	if half == Vector2.ZERO:
+		return at
+	var off := ((from - at) / half).abs()
+	var k := maxf(off.x, off.y)
+	return at + (from - at) / k if k > 1.0 else from
+
+## Heavy corners round a building that is being worked on.
+func _brackets(at: Vector2, half: Vector2, col: Color) -> void:
+	var out := half + Vector2(0.5, 0.5)
+	var leg := minf(out.x, out.y) * 0.6
+	for k: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+		var tip := at + out * k
+		var pts := PackedVector2Array([game.to_screen(tip - Vector2(k.x * leg, 0)), game.to_screen(tip), game.to_screen(tip - Vector2(0, k.y * leg))])
+		if not pts.has(Vector2(-999, -999)):   # behind the camera
+			marks.draw_polyline(pts, Color(0.05, 0.04, 0.03, col.a * 0.7), 7.0, true)
+			marks.draw_polyline(pts, col, 4.0, true)
 
 ## A building's outline on the ground.
 func _frame(at: Vector2, half: Vector2, col: Color, fill := 0.0) -> void:
@@ -1502,8 +1544,8 @@ func _map_input(e: InputEvent) -> void:
 
 const HELP := [
 	["Left click, drag", "select"], ["Right click", "go, work, attack"], ["Hold right and draw", "a battle line, or a circle to collect in"], ["U", "collect: click, or draw a circle"],
-	["Shift", "line up orders, train five"], ["Q E R T G B H N J K", "the buttons at the bottom"], ["Alt + key", "skill of themselves, training again and again"],
-	["F", "march and fight there"], ["V", "the Lord's great blow"], ["X", "stop"], ["C", "all soldiers"], ["Tab", "next idle builder"], ["Space", "last alert"],
+	["Shift", "line up orders, train five"], ["Shift + click again", "take a building off the line"], ["Hold Space", "the order comes next, before the rest"], ["Q E R T G B H N J K", "the buttons at the bottom"], ["Alt + key", "skill of themselves, training again and again"],
+	["F", "march and fight there"], ["V", "the Lord's great blow"], ["X", "stop"], ["C", "all soldiers"], ["Tab", "next idle builder"], ["Tap Space", "last alert"],
 	["Ctrl + 1-9, then 1-9", "make a group, call it"], ["WASD, screen edge, wheel", "look around, zoom"], ["Alt + click", "with allies: show them a place"]]
 
 ## A big panel in the middle: a title over a fine line, then what the caller puts in.

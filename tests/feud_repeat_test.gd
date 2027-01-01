@@ -101,6 +101,8 @@ func _early() -> void:
 	ok(not sim.train(y.id, D.Unit.KNIGHTS), "but only for what it trains")
 	sim.untrain(y.id, 2)
 	ok(y.queue == [S, A] and y.loops == [false, true], "and gives them up again")
+	ok(sim.train(y.id, A, false, true) and y.queue == [A, S, A] and y.loops == [false, false, true], "next, while nothing is at work, is first")
+	sim.untrain(y.id, 0)
 	var iron: float = sim.sides[0].iron
 	sim.units.clear()   # nobody builds
 	sim.add_unit(0, D.Unit.LORD, FeudMap.center(FeudMap.base(0)) + Vector2(-20, 0))
@@ -121,6 +123,18 @@ func _early() -> void:
 	ok(y.train > 0.0, "one step after it stands the first is at work")
 	out(sim, 2)
 	ok(sim.sides[0].stats.trained >= 2 and y.queue == [A], "both come out, the repeating one goes on")
+
+	var busy := fresh()
+	var b := house(busy, D.Build.YARD)
+	for what: int in [S, S, S]:
+		busy.train(b.id, what)
+	for i in 20:
+		busy.step()
+	var work := b.train
+	ok(busy.train(b.id, A, true, true) and b.queue == [S, A, S, S] and b.loops == [false, true, false, false] and work > 0.0 and b.train == work, "next: behind the one at work, ahead of the rest, no work lost")
+	while b.queue.size() < 20:
+		busy.train(b.id, S)
+	ok(not busy.train(b.id, A, false, true) and b.queue.size() == 20 and b.loops.size() == 20, "nor does next go past twenty")
 
 	var works := fresh()
 	var smithy := house(works, D.Build.SMITHY)

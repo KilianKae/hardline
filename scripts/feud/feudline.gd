@@ -14,6 +14,7 @@ const NEAR := 20.0
 const HIGH := 120.0        # from here up the view no longer changes, only grows, to the whole valley (farthest)
 const BEHIND := 4                # at most so many steps does a client keep in hand against late ones
 const IDLE_GRACE := 1.0        # game seconds without work before a builder counts as idle
+const FLASH := 0.5          # seconds the brackets take to close on a building
 
 var sim: FeudSim
 var view: FeudView
@@ -62,6 +63,9 @@ var _last_group := [0, 0]          # the group key pressed last, and when
 var _quick := false
 var _mouse_at := Vector2(-1, -1)   # the pointer, from its events
 var hover: FeudSim.Building        # the half-built site a click would send the builders to
+var chained := {}                  # the building under the pointer that is on the chosen builders' chain: {type, at}
+var flashes: Array = []            # [middle, half its size, seconds shown]: where builders were just sent to help
+var _tap := false                  # Space is down and no order was given with it yet
 var auto_mine := {}                # the mine a right click would build: {type, at}
 
 func _ready() -> void:
@@ -200,6 +204,9 @@ func _process(delta: float) -> void:
 	for id: int in view.selected.keys():
 		if not sim.units.has(id) and not sim.buildings.has(id) or sim.units.has(id) and not view.shows(sim.units[id]):
 			view.selected.erase(id)
+	for f: Array in flashes:
+		f[2] += delta
+	flashes = flashes.filter(func(f: Array) -> bool: return f[2] < FLASH)
 	for i in range(pings.size() - 1, -1, -1):
 		pings[i][1] += delta
 		if pings[i][1] > 5.0:
@@ -378,6 +385,7 @@ func _follow(delta: float) -> void:
 func order(op: int, ids: Array, at := Vector2.ZERO, n := 0, flags := 0, line := PackedVector2Array()) -> bool:
 	if ids.is_empty() and op != Op.AUTO or sim.winner >= 0:
 		return false
+	_tap = false
 	var msg := FeudOrders.message(op, ids, at, n, flags, line)
 	if _wire == null:
 		return FeudOrders.apply(sim, me, msg) > 0
@@ -713,6 +721,37 @@ func _site(screen: Vector2) -> FeudSim.Building:
 			return b
 	return null
 
+## The building a right click would send builders to work on: unfinished, damaged, or an own yard to speed up.
+func _help_target(screen: Vector2) -> FeudSim.Building:
+	var id := _under(screen)
+	var b: FeudSim.Building = sim.buildings.get(id)
+	if sim.units.has(id) and (sim.units[id] as FeudSim.Unit).side == me:   # the men at work stand in front of it
+		b = _site(screen)
+	if b == null or is_foe(b.side):
+		return null
+	return b if not b.done() or b.hp < b.hp_max - 1.0 or b.side == me and (D.TRAINS.has(b.type) or b.type == D.Build.SMITHY) else null
+
+## The building under the pointer, begun or only planned, that one of the chosen builders has on his chain: {type, at}.
+func _chained(screen: Vector2) -> Dictionary:
+	var g := to_ground(screen)
+	var low := to_ground(screen + Vector2(0, 22))
+	for id: int in _mine(true):
+		for o: Dictionary in (sim.units[id] as FeudSim.Unit).orders:
+			var b := sim.site_of(me, o)
+			if b != null and (b.gap(g) <= 0.6 or b.gap(low) <= 0.0):
+				return {"type": b.type, "at": b.tile}
+			if b == null and int(o.do) == FeudSim.Do.BUILD and Rect2(Vector2(o.tile) * FeudMap.TILE, Vector2(D.BUILDS[o.build].size) * FeudMap.TILE).has_point(g):
+				return {"type": o.build, "at": o.tile}
+	return {}
+
+func _on_chain(type: int, at: Vector2i) -> bool:
+	return _mine(true).any(func(id: int) -> bool: return sim.chain_at(sim.units[id], type, at) >= 0)
+
+## As in BAR: Shift and a click on what is lined up already takes it off again.
+func _cut(type: int, at: Vector2i) -> void:
+	order(Op.CUT, _mine(true), Vector2(at), type)
+	Audio.flat("ui_toggle", -6.0)
+
 ## The site a click would go on with while a new building is being placed.
 func _site_placing(screen: Vector2) -> FeudSim.Building:
 	return null if sim.why_not(me, _placing, sim.snap(_placing, to_ground(screen))) == "" else _site(screen)
@@ -724,10 +763,7 @@ func _find_hover() -> FeudSim.Building:
 		return _site_placing(_mouse_at)
 	if aiming() or _drag != Vector2.INF or drawing():
 		return null
-	var id := _under(_mouse_at)
-	if sim.units.has(id) and (sim.units[id] as FeudSim.Unit).side != me:
-		return null
-	return _site(_mouse_at)
+	return _help_target(_mouse_at)
 
 ## As in BAR: with builders chosen and nothing aimed, the mine a right click would build on the ore
 ## vein under the pointer, or the deep mine in place of an own mine. {type, at}, or nothing.
@@ -769,9 +805,15 @@ func cancel_aim() -> void:
 
 func cursor_hint() -> String:
 	if hover != null:
-		return "%s: go on building the %s (%d%%).  Shift: add it to the chain" % ["Click" if _placing >= 0 else "Right click", D.BUILDS[hover.type].name, int(hover.progress * 100.0)]
+		var house: String = D.BUILDS[hover.type].name
+		var what := "go on building the %s (%d%%)" % [house, int(hover.progress * 100.0)]
+		if hover.done():
+			what = "repair the %s (%d%%)" % [house, int(hover.hp / hover.hp_max * 100.0)] if hover.hp < hover.hp_max - 1.0 else "speed up the %s's work" % house
+		return "%s: %s.  Shift: %s" % ["Click" if _placing >= 0 else "Right click", what, "take it off the chain" if _on_chain(hover.type, hover.tile) else "add it to the chain.  Space: do it next"]
+	if not chained.is_empty():
+		return "%s, on the chain.  Shift + click: take it off.%s" % [D.BUILDS[chained.type].name, "  Right click: cancel" if _placing >= 0 else ""]
 	if not auto_mine.is_empty():
-		return "Right click: build a %s.  Shift: add it to the chain" % str(D.BUILDS[auto_mine.type].name).to_lower()
+		return "Right click: build a %s.  Shift: add it to the chain.  Space: do it next" % str(D.BUILDS[auto_mine.type].name).to_lower()
 	if _placing >= 0:
 		var at := sim.snap(_placing, to_ground(_mouse_at))
 		var no := sim.why_not(me, _placing, at)
@@ -782,7 +824,7 @@ func cursor_hint() -> String:
 			for f in sim.farm_plan(at):
 				sum += sim.field_yield(f)
 			return "Grows to +%.1f food a second.  Green: rich soil.  Right click: cancel" % sum
-		return "Click to build the %s.  Shift: several.  Right click: cancel" % D.BUILDS[_placing].name
+		return "Click to build the %s.  Shift: several.  Space: do it next.  Right click: cancel" % D.BUILDS[_placing].name
 	if _blow:
 		return "Click where the Lord strikes.  Right click: cancel"
 	if _cast >= 0:
@@ -806,8 +848,12 @@ func cursor_hint() -> String:
 
 # --- Orders from the player --------------------------------------------------------------
 
+## Space held: what is ordered comes right after the work at hand.
+func _next() -> bool:
+	return Input.is_key_pressed(KEY_SPACE)
+
 func _flags(fight: bool, more: bool) -> int:
-	return (FeudOrders.FIGHT if fight else 0) | (FeudOrders.QUEUE if more else 0)
+	return (FeudOrders.FIGHT if fight else 0) | (FeudOrders.QUEUE if more else 0) | (FeudOrders.NEXT if _next() else 0)
 
 func _go(ids: Array, p: Vector2, fight: bool, more: bool) -> void:
 	order(Op.MOVE, ids, p, 0, _flags(fight, more))
@@ -884,7 +930,7 @@ func stop() -> void:
 ## `loop`: it goes back on the list each time it comes out.
 func train(type: int, loop := false) -> void:
 	var y := _yard()
-	var on := FeudOrders.ON if loop else 0
+	var on := (FeudOrders.ON if loop else 0) | (FeudOrders.NEXT if _next() else 0)
 	if y != null and (type < D.SMITH or sim.craft_no(me, type - D.SMITH) == "") and order(Op.TRAIN, [y.id], Vector2.ZERO, type, on):
 		if Input.is_key_pressed(KEY_SHIFT) and type < D.SMITH:
 			for i in 4:
@@ -941,6 +987,12 @@ func _show_ghost() -> void:
 		at = sim.snap(_placing, to_ground(_mouse_at))
 		ok = sim.why_not(me, _placing, at) == ""
 	hover = _find_hover()
+	chained = {}
+	if get_viewport().gui_get_hovered_control() == null:
+		if _placing >= 0:
+			chained = {"type": _placing, "at": at} if _on_chain(_placing, at) else {}
+		elif not aiming() and _drag == Vector2.INF and not drawing():
+			chained = _chained(_mouse_at)
 	auto_mine = {}
 	if hover == null and _drag == Vector2.INF and not drawing() and get_viewport().gui_get_hovered_control() == null:
 		auto_mine = _mine_under(_mouse_at)
@@ -957,16 +1009,23 @@ func _place(screen: Vector2) -> void:
 			_placing = -1
 		return
 	var at := sim.snap(_placing, to_ground(screen))
+	var more := Input.is_key_pressed(KEY_SHIFT)
+	if more and not _next() and _on_chain(_placing, at):
+		_cut(_placing, at)
+		return
 	if sim.why_not(me, _placing, at) != "":
 		Audio.flat("denied", -8.0)
 		return
-	var more := Input.is_key_pressed(KEY_SHIFT)
 	order(Op.BUILD, _mine(true), Vector2(at), _placing, _flags(false, more))
 	Audio.flat("pull_grab", -8.0)
 	if not more:
 		_placing = -1
 
 func _go_on(site: FeudSim.Building, more: bool) -> void:
+	if more and not _next() and _on_chain(site.type, site.tile):
+		_cut(site.type, site.tile)
+		return
+	flashes.append([site.pos, Vector2(site.size) * FeudMap.TILE * 0.5, 0.0])
 	order(Op.HELP, _mine(true), Vector2.ZERO, site.id, _flags(false, more))
 	Audio.flat("pull_grab", -8.0)
 
@@ -1086,12 +1145,17 @@ func _act(screen: Vector2) -> void:
 		if not soldiers.is_empty() and not builders.is_empty():
 			_go(builders, p, false, more)
 		return
+	var old := _chained(screen) if more and not _next() else {}
+	if not old.is_empty():
+		_cut(old.type, old.at)
+		return
+	var help := _help_target(screen) if not builders.is_empty() else null
 	var dig := _mine_under(screen) if b == null or b.done() else {}
 	if not dig.is_empty():
 		order(Op.BUILD, builders, Vector2(dig.at), dig.type, _flags(false, more))
 		Audio.flat("pull_grab", -8.0)
-	elif b != null and not builders.is_empty() and (not b.done() or b.hp < b.hp_max - 1.0 or b.side == me and (D.TRAINS.has(b.type) or b.type == D.Build.SMITHY)):
-		order(Op.HELP, builders, Vector2.ZERO, b.id, _flags(false, more))
+	elif help != null:
+		_go_on(help, more)
 	elif not builders.is_empty() and _spoils_at(p):
 		_collect(builders, p, more, 16.0, D.Take.SPOILS)
 	elif not builders.is_empty() and soldiers.is_empty() and _gather_one(screen, more):
@@ -1150,10 +1214,21 @@ func _unhandled_input(e: InputEvent) -> void:
 		_want_dist = clampf(_want_dist / e.factor, NEAR, farthest())
 	elif e is InputEventKey and e.pressed and not e.echo:
 		_key(e)
+	elif e is InputEventKey and not e.pressed and _tap and KEY_SPACE in [e.physical_keycode, e.keycode]:
+		_tap = false
+		_look_at_alert()
 	elif e is InputEventJoypadButton and e.pressed and e.button_index == JOY_BUTTON_START:
 		hud.toggle_pause()
 
+## Space, tapped: the last alert, or the Lord.
+func _look_at_alert() -> void:
+	var lord := sim.lord(me)
+	look_at_spot(_last_alert if _last_alert != Vector2.INF else (lord.pos if lord != null else _focus))
+	_last_alert = Vector2.INF
+
 func _mouse(e: InputEventMouseButton) -> void:
+	if e.pressed and e.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
+		_tap = false
 	match e.button_index:
 		MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN:
 			if e.pressed:
@@ -1204,6 +1279,10 @@ func _choose(end: Vector2, add: bool) -> void:
 		select(soldiers if not soldiers.is_empty() else ids, add)
 		return
 	var id := _under(end)
+	var old := _chained(end) if add and not _next() and not sim.units.has(id) else {}
+	if not old.is_empty():
+		_cut(old.type, old.at)
+		return
 	var site: FeudSim.Building = sim.buildings.get(id)
 	if add and site != null and site.side == me and not site.done() and not _mine(true).is_empty():
 		_go_on(site, true)
@@ -1272,10 +1351,7 @@ func _key(e: InputEventKey) -> void:
 		KEY_X: stop()
 		KEY_C: select(sim.side_units(me).filter(func(c: FeudSim.Unit) -> bool: return D.is_soldier(c.type)).map(func(c: FeudSim.Unit) -> int: return c.id))
 		KEY_TAB, KEY_BACKTAB: select_idle(e.shift_pressed)
-		KEY_SPACE:
-			var lord := sim.lord(me)
-			look_at_spot(_last_alert if _last_alert != Vector2.INF else (lord.pos if lord != null else _focus))
-			_last_alert = Vector2.INF
+		KEY_SPACE: _tap = true   # on release: held with an order it means "next"
 		KEY_DELETE, KEY_BACKSPACE: tear_down()
 		_:
 			var i := [KEY_Q, KEY_E, KEY_R, KEY_T, KEY_G, KEY_B, KEY_H, KEY_N, KEY_J, KEY_K].find(key)

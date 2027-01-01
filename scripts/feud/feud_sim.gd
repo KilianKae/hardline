@@ -92,6 +92,7 @@ class Unit:
 	var pile := {}            # the spoils it carries home
 	var chop := Vector2i(-1, -1)  # the tile of trees or stones it works on
 	var site := 0             # the building it chose to help with, 0: none
+	var shun := {}            # sites taken off its chain (site_key): it does not go back to them of its own accord
 	var rest := 0.0           # the Lord: seconds until his next great blow
 	var wind := 0.0           # seconds the sword has been up
 	var aside := 0.0          # seconds it still stands aside after being pushed
@@ -341,9 +342,14 @@ func _add_building(side: int, type: int, at: Vector2i) -> Building:
 
 # --- Orders ------------------------------------------------------------------------------
 
-func _give(c: Unit, order: Dictionary, queue: bool) -> void:
-	if not queue:
+## Where an order goes among those a man has: in place of them all, behind them, or right behind
+## the one he is at.
+enum Place { NOW, LAST, NEXT }
+
+func _give(c: Unit, order: Dictionary, place: int) -> void:
+	if place == Place.NOW:
 		c.orders.clear()
+		c.shun.clear()
 		c.foe = 0
 		c.burn = Vector2i(-1, -1)
 		c.goal = Vector2.INF
@@ -353,7 +359,51 @@ func _give(c: Unit, order: Dictionary, queue: bool) -> void:
 	else:
 		_hold_site(c)
 	c.site = 0
-	c.orders.append(order)
+	if place == Place.NEXT:
+		c.orders.insert(mini(1, c.orders.size()), order)
+	else:
+		c.orders.append(order)
+
+## The same for work on a building, which is on a chain only once: lined up again it stays where
+## it is, as the next one it moves up.
+func _give_site(c: Unit, order: Dictionary, place: int, type: int, tile: Vector2i) -> void:
+	if place != Place.NOW:
+		_hold_site(c)
+		var i := chain_at(c, type, tile)
+		if i == 0 or i > 0 and place == Place.LAST:
+			return
+		if i > 0:
+			c.orders.remove_at(i)
+	c.shun.erase(site_key(type, tile))
+	_give(c, order, place)
+
+static func site_key(type: int, tile: Vector2i) -> Vector3i:
+	return Vector3i(type, tile.x, tile.y)
+
+## Where on his chain the work on this building stands, begun or not. -1: nowhere.
+func chain_at(c: Unit, type: int, tile: Vector2i) -> int:
+	for i in c.orders.size():
+		var o: Dictionary = c.orders[i]
+		if int(o.do) == Do.BUILD and int(o.build) == type and o.tile == tile:
+			return i
+		if int(o.do) == Do.HELP:
+			var b: Building = buildings.get(int(o.target))
+			if b != null and b.type == type and b.tile == tile:
+				return i
+	return -1
+
+## Takes one building off the chains of those who have it. Whoever is at it goes on to the next.
+func order_cut(ids: Array, type: int, tile: Vector2i) -> void:
+	for c in _living(ids):
+		var i := chain_at(c, type, tile)
+		if i < 0:
+			continue
+		if i == 0:
+			_next_order(c)
+		else:
+			c.orders.remove_at(i)
+		c.site = 0
+		c.shun[site_key(type, tile)] = true
 
 ## A builder who helps on a half-built site of his own accord: before anything is lined up behind
 ## it, that site becomes his first order, or he would walk off and leave it.
@@ -385,14 +435,14 @@ static func spacing(list: Array) -> float:
 
 ## Sends men to `to` in ranks: spears in front, archers behind. `fight` stops for enemies on
 ## the way, and keeps the group together.
-func order_move(ids: Array, to: Vector2, fight := false, queue := false) -> void:
+func order_move(ids: Array, to: Vector2, fight := false, place: int = Place.NOW) -> void:
 	var list := _living(ids)
 	if list.is_empty():
 		return
 	var mid := Vector2.ZERO
 	var pace := INF
 	for c in list:
-		mid += _last_place(c, queue) / list.size()
+		mid += _last_place(c, place) / list.size()
 		pace = minf(pace, c.speed)
 	var fwd := (to - mid).normalized()
 	if fwd == Vector2.ZERO:
@@ -410,7 +460,7 @@ func order_move(ids: Array, to: Vector2, fight := false, queue := false) -> void
 		var row := list.slice(r, r + wide)
 		row.sort_custom(func(a: Unit, b: Unit) -> bool: return a.pos.dot(side) < b.pos.dot(side))
 		for i in row.size():
-			_give(row[i], {"do": Do.FIGHT if fight else Do.MOVE, "pos": spots[r + i], "pace": pace if fight else 0.0}, queue)
+			_give(row[i], {"do": Do.FIGHT if fight else Do.MOVE, "pos": spots[r + i], "pace": pace if fight else 0.0}, place)
 
 static func _rank_width(n: int) -> int:
 	return clampi(int(ceil(sqrt(n * 2.6))), 1, 16)
@@ -428,14 +478,14 @@ static func ranks(n: int, to: Vector2, fwd: Vector2, gap := 2.1) -> PackedVector
 
 ## Spreads men along a drawn line, soldiers who hold a line in front. Too short a line for
 ## all makes several ranks. They face away from where they come from.
-func order_line(ids: Array, line: PackedVector2Array, fight := false, queue := false) -> void:
+func order_line(ids: Array, line: PackedVector2Array, fight := false, place: int = Place.NOW) -> void:
 	var list := _living(ids)
 	if list.is_empty() or line.size() < 2:
 		return
 	var mid := Vector2.ZERO
 	var pace := INF
 	for c in list:
-		mid += _last_place(c, queue) / list.size()
+		mid += _last_place(c, place) / list.size()
 		pace = minf(pace, c.speed)
 	var gap := spacing(list)
 	var plan := line_spots(line, list.size(), mid, gap)
@@ -449,7 +499,7 @@ func order_line(ids: Array, line: PackedVector2Array, fight := false, queue := f
 		var row := list.slice(r, r + wide)
 		row.sort_custom(func(a: Unit, b: Unit) -> bool: return a.pos.dot(along) < b.pos.dot(along))
 		for i in row.size():
-			_give(row[i], {"do": Do.FIGHT if fight else Do.MOVE, "pos": spots[r + i], "pace": pace if fight else 0.0, "face": face}, queue)
+			_give(row[i], {"do": Do.FIGHT if fight else Do.MOVE, "pos": spots[r + i], "pace": pace if fight else 0.0, "face": face}, place)
 
 func _living(ids: Array) -> Array[Unit]:
 	var list: Array[Unit] = []
@@ -458,8 +508,8 @@ func _living(ids: Array) -> Array[Unit]:
 			list.append(units[id])
 	return list
 
-func _last_place(c: Unit, queue: bool) -> Vector2:
-	return c.orders[-1].get("pos", c.pos) if queue and not c.orders.is_empty() else c.pos
+func _last_place(c: Unit, place: int) -> Vector2:
+	return c.orders[0 if place == Place.NEXT else -1].get("pos", c.pos) if place != Place.NOW and not c.orders.is_empty() else c.pos
 
 ## [places, how many in a rank, the line's middle, the way they face] for n men on a line.
 static func line_spots(line: PackedVector2Array, n: int, from: Vector2, gap := 2.1) -> Array:
@@ -522,38 +572,34 @@ func fit(spots: PackedVector2Array, to: Vector2, from: Vector2, gap := 2.1) -> P
 		out.append(p)
 	return out
 
-func order_attack(ids: Array, target: int, queue := false) -> void:
+func order_attack(ids: Array, target: int, place: int = Place.NOW) -> void:
 	for id: int in ids:
 		if units.has(id):
 			var c: Unit = units[id]
 			if c.type == D.Unit.MONKS:   # he only comes along
 				if units.has(target) or buildings.has(target):
-					_give(c, {"do": Do.FIGHT, "pos": _pos_of(target), "pace": 0.0}, queue)
+					_give(c, {"do": Do.FIGHT, "pos": _pos_of(target), "pace": 0.0}, place)
 				continue
-			_give(c, {"do": Do.ATTACK, "target": target, "pos": Vector2.ZERO}, queue)
+			_give(c, {"do": Do.ATTACK, "target": target, "pos": Vector2.ZERO}, place)
 
-func order_build(ids: Array, type: int, at: Vector2i, queue := false) -> void:
+func order_build(ids: Array, type: int, at: Vector2i, place: int = Place.NOW) -> void:
 	for id: int in ids:
 		if units.has(id) and float((units[id] as Unit).data().labour) > 0.0:
-			_give(units[id], {"do": Do.BUILD, "build": type, "tile": at, "pos": build_center(type, at)}, queue)
+			_give_site(units[id], {"do": Do.BUILD, "build": type, "tile": at, "pos": build_center(type, at)}, place, type, at)
 
-func order_help(ids: Array, building: int, queue := false) -> void:
+func order_help(ids: Array, building: int, place: int = Place.NOW) -> void:
 	for id: int in ids:
 		if units.has(id) and buildings.has(building) and float((units[id] as Unit).data().labour) > 0.0:
 			var c: Unit = units[id]
-			if (c.side ^ (buildings[building] as Building).side) & 1 == 1:
-				continue
-			if queue:
-				_hold_site(c)
-				if not c.orders.is_empty() and site_of(c.side, c.orders[-1]) == buildings[building]:
-					continue   # it is what he does last anyway
-			_give(units[id], {"do": Do.HELP, "target": building, "pos": (buildings[building] as Building).pos}, queue)
+			var b: Building = buildings[building]
+			if (c.side ^ b.side) & 1 == 0:
+				_give_site(c, {"do": Do.HELP, "target": building, "pos": b.pos}, place, b.type, b.tile)
 
 ## Collects everything of the kinds in `what` (D.Take) within `radius` of `at`, nearest first.
-func order_collect(ids: Array, at: Vector2, queue := false, radius := 16.0, what: int = D.Take.SPOILS) -> void:
+func order_collect(ids: Array, at: Vector2, place: int = Place.NOW, radius := 16.0, what: int = D.Take.SPOILS) -> void:
 	for id: int in ids:
 		if units.has(id) and float((units[id] as Unit).data().labour) > 0.0:
-			_give(units[id], {"do": Do.COLLECT, "pos": at, "radius": radius, "what": what, "skip": {}}, queue)
+			_give(units[id], {"do": Do.COLLECT, "pos": at, "radius": radius, "what": what, "skip": {}}, place)
 
 func order_blow(id: int, at: Vector2) -> bool:
 	var c: Unit = units.get(id)
@@ -561,7 +607,7 @@ func order_blow(id: int, at: Vector2) -> bool:
 		return false
 	# What he was building or collecting goes on afterwards.
 	var rest := c.orders.duplicate()
-	_give(c, {"do": Do.BLOW, "pos": at}, false)
+	_give(c, {"do": Do.BLOW, "pos": at}, Place.NOW)
 	for o: Dictionary in rest:
 		if int(o.do) in [Do.BUILD, Do.HELP, Do.COLLECT]:
 			c.orders.append(o)
@@ -573,6 +619,7 @@ func order_stop(ids: Array) -> void:
 		if units.has(id):
 			var c: Unit = units[id]
 			c.orders.clear()
+			c.shun.clear()
 			c.foe = 0
 			c.burn = Vector2i(-1, -1)
 			c.path = PackedVector2Array()
@@ -583,19 +630,23 @@ func order_stop(ids: Array) -> void:
 
 ## `loop`: once out it goes to the end of the list again, for ever. Crafts never do.
 ## A house still being built takes orders too: it starts on them the moment it stands.
-func train(building: int, type: int, loop := false) -> bool:
+## `next`: ahead of all that waits, behind the one at work.
+func train(building: int, type: int, loop := false, next := false) -> bool:
 	var b: Building = buildings.get(building)
 	if b != null and type >= D.SMITH:
 		if b.type != D.Build.SMITHY or craft_no(b.side, type - D.SMITH) != "":
 			return false
-		b.queue.append(type)
-		b.loops.append(false)
+		_line_up(b, type, false, next)
 		return true
 	if b == null or not D.TRAINS.has(b.type) or b.queue.size() >= 20 or not type in D.TRAINS[b.type]:
 		return false
-	b.queue.append(type)
-	b.loops.append(loop or b.again)
+	_line_up(b, type, loop or b.again, next)
 	return true
+
+func _line_up(b: Building, type: int, loop: bool, next: bool) -> void:
+	var i := mini(int(b.done()), b.queue.size()) if next else b.queue.size()
+	b.queue.insert(i, type)
+	b.loops.insert(i, loop)
 
 ## "" when the smith can take up this craft's next level, else why not.
 func craft_no(side: int, craft: int) -> String:
@@ -979,7 +1030,7 @@ func _idle_work(c: Unit, jobs: Array, scan: bool) -> bool:
 		best = null
 		var near := 16.0
 		for b: Building in buildings.values():
-			if b.side == c.side and _needs_help(b, false) and b.hurt <= 0.0:
+			if b.side == c.side and _needs_help(b, false) and b.hurt <= 0.0 and not c.shun.has(site_key(b.type, b.tile)):
 				var d := b.gap(c.post)
 				if d < near:
 					near = d
@@ -1601,7 +1652,7 @@ func order_cast(ids: Array, type: int, at := Vector2.INF) -> int:
 			n += int(_cast(c, at))
 		else:   # closer first, then on with what he was at
 			var rest := c.orders.duplicate()
-			_give(c, {"do": Do.CAST, "pos": at}, false)
+			_give(c, {"do": Do.CAST, "pos": at}, Place.NOW)
 			c.orders.append_array(rest)
 			n += 1
 	return n

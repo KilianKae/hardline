@@ -6,12 +6,13 @@ extends RefCounted
 
 const D = preload("res://scripts/feud/feud_data.gd")
 
-enum Op { MOVE, LINE, ATTACK, BUILD, HELP, COLLECT, BLOW, STOP, CAST, AUTO, TRAIN, UNTRAIN, AGAIN, RALLY, RAZE }
+enum Op { MOVE, LINE, ATTACK, BUILD, HELP, COLLECT, BLOW, STOP, CAST, AUTO, CUT, TRAIN, UNTRAIN, AGAIN, RALLY, RAZE }
 const FIGHT := 1
 const QUEUE := 2
 const ON := 4        # AUTO, AGAIN: on; TRAIN: again and again
 const HERE := 8      # CAST: needs no place
 const TAKE := 16     # COLLECT: times a mask of D.Take, what of it; n is the radius in tenths of a metre
+const NEXT := 128    # right behind the order at work, ahead of the rest
 const MOST := 600    # men in one order
 const EDGE := Vector2(2, 2)
 
@@ -34,7 +35,7 @@ static func apply(sim: FeudSim, side: int, msg: Array) -> int:
 		return 0
 	if not at.is_finite() or Array(flat).any(func(f: float) -> bool: return not is_finite(f)):
 		return 0
-	var queue := flags & QUEUE != 0
+	var place: int = FeudSim.Place.NEXT if flags & NEXT != 0 else (FeudSim.Place.LAST if flags & QUEUE != 0 else FeudSim.Place.NOW)
 	var spot := at.clamp(EDGE, FeudMap.SIZE - EDGE)
 	if op == Op.AUTO:
 		if not D.SKILL.has(n):
@@ -52,33 +53,34 @@ static func apply(sim: FeudSim, side: int, msg: Array) -> int:
 	if ids.is_empty():
 		return 0
 	match op:
-		Op.MOVE: sim.order_move(ids, spot, flags & FIGHT != 0, queue)
+		Op.MOVE: sim.order_move(ids, spot, flags & FIGHT != 0, place)
 		Op.LINE:
 			var line := PackedVector2Array()
 			for i in range(0, flat.size() - 1, 2):
 				line.append(Vector2(flat[i], flat[i + 1]).clamp(EDGE, FeudMap.SIZE - EDGE))
 			if line.size() < 2:
 				return 0
-			sim.order_line(ids, line, flags & FIGHT != 0, queue)
+			sim.order_line(ids, line, flags & FIGHT != 0, place)
 		Op.ATTACK:
 			var foe: FeudSim.Unit = sim.units.get(n)
 			var house: FeudSim.Building = sim.buildings.get(n)
 			if not (foe != null and (foe.side ^ side) & 1 == 1 and sim.spots(side, foe) or house != null and (house.side ^ side) & 1 == 1 and sim.knows(side, house)):
 				return 0
-			sim.order_attack(ids, n, queue)
+			sim.order_attack(ids, n, place)
 		Op.BUILD:
 			var tile := Vector2i(at)
 			if not n in D.BUILDABLE or not FeudMap.inside(tile):
 				return 0
-			sim.order_build(ids, n, tile, queue)
-		Op.HELP: sim.order_help(ids, n, queue)
+			sim.order_build(ids, n, tile, place)
+		Op.HELP: sim.order_help(ids, n, place)
 		Op.COLLECT:
 			var what := flags / TAKE & D.TAKE_ALL
 			if what == 0:
 				return 0
-			sim.order_collect(ids, spot, queue, clampf(n * 0.1, 1.0, 80.0), what)
+			sim.order_collect(ids, spot, place, clampf(n * 0.1, 1.0, 80.0), what)
 		Op.BLOW: return int(sim.order_blow(ids[0], spot))
 		Op.STOP: sim.order_stop(ids)
+		Op.CUT: sim.order_cut(ids, n, Vector2i(at))
 		Op.CAST:
 			if not D.SKILL.has(n) or (D.SKILL[n].at == "ground") == (flags & HERE != 0):
 				return 0
@@ -88,7 +90,7 @@ static func apply(sim: FeudSim, side: int, msg: Array) -> int:
 
 static func _house(sim: FeudSim, b: FeudSim.Building, op: int, n: int, flags: int, spot: Vector2, at: Vector2) -> int:
 	match op:
-		Op.TRAIN: return int(sim.train(b.id, n, flags & ON != 0))
+		Op.TRAIN: return int(sim.train(b.id, n, flags & ON != 0, flags & NEXT != 0))
 		Op.UNTRAIN:
 			# at.x: what stood there when he clicked; the list may have moved on since.
 			if n < 0 or n >= b.queue.size() or b.queue[n] != int(at.x):
