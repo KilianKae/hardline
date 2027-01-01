@@ -52,6 +52,12 @@ var _panning := false
 var _line := PackedVector2Array()  # the battle line being drawn, on the ground
 var _line_from := Vector2.INF      # where the button went down, on the screen
 var _groups := {}
+var _first := -1                   # the kind turned to the front of the ranks; -1: the usual order
+var _firsts := {}                  # the same for each group
+var _group_now := 0                # the group that is chosen, as its key
+var _marching := {}                # the last order to go somewhere, while nothing else was ordered
+var _turned := 0                   # when the wheel last turned the ranks
+var _swipe := 0.0                  # how far two fingers went since
 var _idle: Array = []              # your builders with nothing to do, looked up once a frame
 var _idle_since := {}              # unit id -> game time its work ran out
 var _last_alert := Vector2.INF
@@ -386,6 +392,8 @@ func order(op: int, ids: Array, at := Vector2.ZERO, n := 0, flags := 0, line := 
 	if ids.is_empty() and op != Op.AUTO or sim.winner >= 0:
 		return false
 	_tap = false
+	if op <= Op.CAST:
+		_marching = {"op": op, "ids": ids, "at": at, "flags": flags, "line": line} if op <= Op.LINE and flags & (FeudOrders.QUEUE | FeudOrders.NEXT) == 0 else {}
 	var msg := FeudOrders.message(op, ids, at, n, flags, line)
 	if _wire == null:
 		return FeudOrders.apply(sim, me, msg) > 0
@@ -646,8 +654,10 @@ func _yard() -> FeudSim.Building:
 	return null
 
 func select(ids: Array, add := false) -> void:
+	_group_now = 0
 	if not add:
 		view.selected.clear()
+		_first = -1
 	for id: int in ids:
 		view.selected[id] = true
 	if not ids.is_empty():
@@ -833,8 +843,8 @@ func cursor_hint() -> String:
 		return "Click where to fight, or hold and draw a line.  Right click: cancel"
 	if drawing():
 		var p := plan()
-		if not p.has("middle"):
-			return "They form up along the line"
+		if p.has("spots"):
+			return "They form up along the line" if kinds().size() < 2 else "%s.  Wheel: turn the ranks" % ranks_text()
 		var worth := sim.worth(me, p.middle, p.radius, p.what)
 		var gains := []
 		if worth.x > 0.0:
@@ -856,7 +866,72 @@ func _flags(fight: bool, more: bool) -> int:
 	return (FeudOrders.FIGHT if fight else 0) | (FeudOrders.QUEUE if more else 0) | (FeudOrders.NEXT if _next() else 0)
 
 func _go(ids: Array, p: Vector2, fight: bool, more: bool) -> void:
-	order(Op.MOVE, ids, p, 0, _flags(fight, more))
+	order(Op.MOVE, ids, p, _first + 1, _flags(fight, more))
+
+## The kinds among the chosen men, from the front rank to the back.
+func kinds() -> Array:
+	var out := {}
+	for id: int in _mine():
+		out[(sim.units[id] as FeudSim.Unit).type] = true
+	var list := out.keys()
+	list.sort_custom(func(a: int, b: int) -> bool: return FeudSim.rank_of(a, _first) < FeudSim.rank_of(b, _first))
+	return list
+
+## Turns the ranks: the front kind goes to the back, or the last one to the front. Men still on
+## their way change places at once.
+func turn_ranks(back := false) -> void:
+	var list := kinds()
+	if list.size() < 2:
+		return
+	_first = list[-1 if back else 1]
+	if list.all(func(t: int) -> bool: return FeudSim.RANK[t] >= FeudSim.RANK[_first]):
+		_first = -1
+	if _group_now != 0:
+		_firsts[_group_now] = _first
+	Audio.flat("ui_toggle", -10.0)
+	if _line_from == Vector2.INF and not _marching.is_empty():
+		_change_places()
+
+func _change_places() -> void:
+	var ids: Array = (_marching.ids as Array).filter(func(id: int) -> bool: return sim.units.has(id))
+	var chosen := _mine()
+	if ids.size() != chosen.size() or not ids.all(func(id: int) -> bool: return chosen.has(id)):
+		return
+	var mid := Vector2.ZERO
+	for id: int in ids:
+		mid += (sim.units[id] as FeudSim.Unit).pos / ids.size()
+	var line: PackedVector2Array = _marching.line
+	var goal: Vector2 = _marching.at if line.is_empty() else line[line.size() / 2]
+	if mid.distance_to(goal) > 12.0:   # closer there is no telling any more which way they came
+		order(_marching.op, ids, _marching.at, _first + 1, _marching.flags, line)
+
+## "Riders in front, then archers, spearmen"
+func ranks_text() -> String:
+	var names := kinds().map(func(t: int) -> String: return str(D.UNITS[t].get("many", D.UNITS[t].name)))
+	return "%s in front, then %s" % [names[0], ", ".join(names.slice(1)).to_lower()]
+
+## The wheel while a line is drawn turns the ranks. False: it is for the camera.
+func _wheel_turns(e: InputEvent) -> bool:
+	if _line_from == Vector2.INF or _circling() or kinds().size() < 2:
+		return false
+	var way := 0
+	if e is InputEventPanGesture:
+		_swipe += e.delta.y if absf(e.delta.y) > absf(e.delta.x) else e.delta.x
+		if absf(_swipe) > 1.5:
+			way = int(signf(_swipe))
+	elif e is InputEventMouseButton and e.pressed:   # with Shift the system makes it a wheel to the side
+		way = {MOUSE_BUTTON_WHEEL_DOWN: 1, MOUSE_BUTTON_WHEEL_RIGHT: 1, MOUSE_BUTTON_WHEEL_UP: -1, MOUSE_BUTTON_WHEEL_LEFT: -1}.get(e.button_index, 0)
+		if way == 0:
+			return false
+	else:
+		return false
+	var now := Time.get_ticks_msec()
+	if way != 0 and now - _turned > (250 if e is InputEventPanGesture else 90):   # one notch may send several
+		_turned = now
+		turn_ranks(way < 0)
+	if way != 0:
+		_swipe = 0.0
+	return true
 
 func _collect(ids: Array, p: Vector2, more: bool, radius: float, what: int) -> void:
 	order(Op.COLLECT, ids, p, roundi(radius * 10.0), _flags(false, more) | what * FeudOrders.TAKE)
@@ -1072,20 +1147,21 @@ func _gather_one(screen: Vector2, more: bool) -> bool:
 	_collect(_mine(true), g.at, more, 3.0 if g.what == D.Take.SPOILS else 1.0, g.what)
 	return true
 
-## What is being drawn, for the marks: {spots} or {middle, radius, what}.
+## Is it a circle to collect in, not a line?
+func _circling() -> bool:
+	return _gather or not _fight and _mine(false, true).is_empty() and sim.lord(me) != null and not view.selected.has(sim.lord(me).id)
+
+## What is being drawn, for the marks: {men, spots, middle, face} or {middle, radius, what}.
 func plan() -> Dictionary:
 	if not drawing():
 		return {}
-	if _gather or not _fight and _mine(false, true).is_empty() and sim.lord(me) != null and not view.selected.has(sim.lord(me).id):
+	if _circling():
 		# As in BAR: a circle begun on a tree is for trees, on a stone or spoils for iron, else for all.
 		var g := _growth_under(_line_from)
 		var what: int = D.TAKE_ALL if g.is_empty() else (D.Take.TREES if g.what == D.Take.TREES else D.TAKE_IRON)
 		return {"middle": _line[0], "radius": clampf(_line[0].distance_to(to_ground(_mouse_at)), 3.0, 80.0), "what": what}
-	var ids := _mine()
-	var mid := Vector2.ZERO
-	for id: int in ids:
-		mid += (sim.units[id] as FeudSim.Unit).pos / ids.size()
-	return {"spots": FeudSim.line_spots(_line, ids.size(), mid, FeudSim.spacing(ids.map(func(id: int) -> FeudSim.Unit: return sim.units[id])))[0]}
+	var place: int = FeudSim.Place.NEXT if _next() else (FeudSim.Place.LAST if Input.is_key_pressed(KEY_SHIFT) else FeudSim.Place.NOW)
+	return sim.line_plan(_mine(), _line, place, _first)
 
 func _end_line(screen: Vector2) -> void:
 	_mouse_at = screen
@@ -1096,14 +1172,14 @@ func _end_line(screen: Vector2) -> void:
 	if drawing() and not ids.is_empty():
 		var more := Input.is_key_pressed(KEY_SHIFT)
 		var p := plan()
-		if p.has("middle"):
+		if p.has("radius"):
 			if sim.worth(me, p.middle, p.radius, p.what) == Vector2.ZERO:
 				Audio.flat("denied", -8.0)
 				_line_from = Vector2.INF
 				return
 			_collect(_mine(true), p.middle, more, p.radius, p.what)
 		else:
-			order(Op.LINE, ids, Vector2.ZERO, 0, _flags(_fight, more), _line)
+			order(Op.LINE, ids, Vector2.ZERO, _first + 1, _flags(_fight, more), _line)
 		Audio.flat("front_turn", -10.0)
 		if not more:
 			_fight = false
@@ -1177,6 +1253,9 @@ func _spoils_at(p: Vector2) -> bool:
 
 func _input(e: InputEvent) -> void:
 	if sim == null:
+		return
+	if not _ended and not hud.paused and _wheel_turns(e):
+		get_viewport().set_input_as_handled()
 		return
 	if e is InputEventMouse:
 		_mouse_at = e.position
@@ -1309,6 +1388,8 @@ func call_group(n: int) -> void:
 	if _last_group[0] == key and Time.get_ticks_msec() - int(_last_group[1]) < 320 and not live.is_empty():
 		look_at_spot((sim.units[live[0]] as FeudSim.Unit).pos)
 	select(live)
+	_first = _firsts.get(key, -1)
+	_group_now = key
 	_last_group = [key, Time.get_ticks_msec()]
 
 func _living(key: int) -> Array:
@@ -1336,6 +1417,8 @@ func _key(e: InputEventKey) -> void:
 	if key >= KEY_1 and key <= KEY_9:
 		if e.ctrl_pressed or e.meta_pressed:
 			_groups[key] = _mine()
+			_firsts[key] = _first
+			_group_now = key
 		else:
 			call_group(key - KEY_0)
 		return
@@ -1349,6 +1432,7 @@ func _key(e: InputEventKey) -> void:
 		KEY_V: start_blow()
 		KEY_U: start_gather()
 		KEY_X: stop()
+		KEY_L: turn_ranks(e.shift_pressed)
 		KEY_C: select(sim.side_units(me).filter(func(c: FeudSim.Unit) -> bool: return D.is_soldier(c.type)).map(func(c: FeudSim.Unit) -> int: return c.id))
 		KEY_TAB, KEY_BACKTAB: select_idle(e.shift_pressed)
 		KEY_SPACE: _tap = true   # on release: held with an order it means "next"

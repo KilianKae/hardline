@@ -423,8 +423,13 @@ func site_of(side: int, o: Dictionary) -> Building:
 				return b
 	return null
 
-## Who stands in front.
-const RANK := {D.Unit.ARMS: 0, D.Unit.SPEARS: 1, D.Unit.AXES: 2, D.Unit.KNIGHTS: 3, D.Unit.RIDERS: 4, D.Unit.LORD: 5, D.Unit.ARCHERS: 6, D.Unit.CROSSBOWS: 7, D.Unit.MONKS: 8, D.Unit.TREBUCHET: 9, D.Unit.MASONS: 10, D.Unit.BASTION: 0, D.Unit.ELEPHANTS: 0, D.Unit.WARWOLF: 11}
+## Who stands in front, unless the player turns the ranks. Each kind has a number of its own.
+const RANK := {D.Unit.ARMS: 0, D.Unit.BASTION: 1, D.Unit.ELEPHANTS: 2, D.Unit.SPEARS: 3, D.Unit.AXES: 4, D.Unit.KNIGHTS: 5, D.Unit.RIDERS: 6, D.Unit.LORD: 7, D.Unit.ARCHERS: 8, D.Unit.CROSSBOWS: 9, D.Unit.MONKS: 10, D.Unit.TREBUCHET: 11, D.Unit.MASONS: 12, D.Unit.WARWOLF: 13}
+
+## The place of a kind from front to back. `first`: the kind turned to the front; those who stood
+## before it go to the back, in their old order (-1: nobody was turned).
+static func rank_of(type: int, first := -1) -> int:
+	return RANK[type] if first < 0 else posmod(RANK[type] - RANK[first], RANK.size())
 
 ## Metres from man to man in a rank: horses need more.
 static func spacing(list: Array) -> float:
@@ -433,73 +438,113 @@ static func spacing(list: Array) -> float:
 		horses += int(c.radius > 1.0)
 	return 2.9 if horses * 3 > list.size() else 2.1
 
-## Sends men to `to` in ranks: spears in front, archers behind. `fight` stops for enemies on
-## the way, and keeps the group together.
-func order_move(ids: Array, to: Vector2, fight := false, place: int = Place.NOW) -> void:
+## Sends men to `to` in ranks: spears in front, archers behind, or the kind `first` in front.
+## `fight` stops for enemies on the way, and keeps the group together.
+func order_move(ids: Array, to: Vector2, fight := false, place: int = Place.NOW, first := -1) -> void:
 	var list := _living(ids)
 	if list.is_empty():
 		return
-	var mid := Vector2.ZERO
-	var pace := INF
-	for c in list:
-		mid += _last_place(c, place) / list.size()
-		pace = minf(pace, c.speed)
+	var mid := _middle(list, place)
 	var fwd := (to - mid).normalized()
 	if fwd == Vector2.ZERO:
 		fwd = Vector2.RIGHT
 	var gap := spacing(list)
-	var spots := fit(ranks(list.size(), to, fwd, gap), to, mid, gap)
-	var side := fwd.orthogonal()
-	list.sort_custom(func(a: Unit, b: Unit) -> bool:
-		if RANK[a.type] != RANK[b.type]:
-			return RANK[a.type] < RANK[b.type]
-		return a.id < b.id)
-	# Within a rank, whoever stands left goes left, so paths do not cross.
-	var wide := _rank_width(list.size())
-	for r in range(0, list.size(), wide):
-		var row := list.slice(r, r + wide)
-		row.sort_custom(func(a: Unit, b: Unit) -> bool: return a.pos.dot(side) < b.pos.dot(side))
-		for i in row.size():
-			_give(row[i], {"do": Do.FIGHT if fight else Do.MOVE, "pos": spots[r + i], "pace": pace if fight else 0.0}, place)
+	_front_to_back(list, first)
+	var rows := _rows(list, _rank_width(list.size()), first)
+	_left_to_right(list, rows, fwd.orthogonal())
+	_march(list, fit(ranks(rows, to, fwd, gap), to, mid, gap), {}, fight, place)
 
 static func _rank_width(n: int) -> int:
 	return clampi(int(ceil(sqrt(n * 2.6))), 1, 16)
 
-static func ranks(n: int, to: Vector2, fwd: Vector2, gap := 2.1) -> PackedVector2Array:
+## The places of ranks with so many men each, the first one at `to`.
+static func ranks(rows: PackedInt32Array, to: Vector2, fwd: Vector2, gap := 2.1) -> PackedVector2Array:
 	var out := PackedVector2Array()
-	var wide := _rank_width(n)
 	var side := fwd.orthogonal()
-	for i in n:
-		var row := i / wide
-		var in_row := mini(wide, n - row * wide)
-		var p := to + side * ((i % wide) - (in_row - 1) * 0.5) * gap - fwd * row * gap
-		out.append(p.clamp(Vector2(3, 3), FeudMap.SIZE - Vector2(3, 3)))
+	for row in rows.size():
+		for i in rows[row]:
+			var p := to + side * (i - (rows[row] - 1) * 0.5) * gap - fwd * row * gap
+			out.append(p.clamp(Vector2(3, 3), FeudMap.SIZE - Vector2(3, 3)))
 	return out
 
-## Spreads men along a drawn line, soldiers who hold a line in front. Too short a line for
-## all makes several ranks. They face away from where they come from.
-func order_line(ids: Array, line: PackedVector2Array, fight := false, place: int = Place.NOW) -> void:
-	var list := _living(ids)
-	if list.is_empty() or line.size() < 2:
-		return
-	var mid := Vector2.ZERO
+static func _front_to_back(list: Array[Unit], first: int) -> void:
+	list.sort_custom(func(a: Unit, b: Unit) -> bool:
+		return rank_of(a.type, first) < rank_of(b.type, first) if a.type != b.type else a.id < b.id)
+
+## How many stand in each rank. A kind begins a rank of its own; only a single man shares one,
+## unless the player turned his kind to the front.
+static func _rows(list: Array[Unit], wide: int, first: int) -> PackedInt32Array:
+	var many := {}
+	for c in list:
+		many[c.type] = int(many.get(c.type, 0)) + 1
+	var out := PackedInt32Array()
+	for i in list.size():
+		var fresh := i == 0 or out[-1] >= wide
+		if not fresh and list[i].type != list[i - 1].type:
+			fresh = list[i - 1].type == first or out[-1] > 1 and many[list[i].type] > 1
+		if fresh:
+			out.append(0)
+		out[-1] += 1
+	return out
+
+## Within a rank, whoever stands left goes left, so paths do not cross.
+static func _left_to_right(list: Array[Unit], rows: PackedInt32Array, along: Vector2) -> void:
+	var at := 0
+	for n in rows:
+		var row := list.slice(at, at + n)
+		row.sort_custom(func(a: Unit, b: Unit) -> bool: return a.pos.dot(along) < b.pos.dot(along))
+		for c in row:
+			list[at] = c
+			at += 1
+
+func _march(list: Array[Unit], spots: PackedVector2Array, more: Dictionary, fight: bool, place: int) -> void:
 	var pace := INF
 	for c in list:
-		mid += _last_place(c, place) / list.size()
 		pace = minf(pace, c.speed)
+	for i in list.size():
+		var o := {"do": Do.FIGHT if fight else Do.MOVE, "pos": spots[i], "pace": pace if fight else 0.0}
+		o.merge(more)
+		_give(list[i], o, place)
+
+func _middle(list: Array[Unit], place: int) -> Vector2:
+	var mid := Vector2.ZERO
+	for c in list:
+		mid += _last_place(c, place) / list.size()
+	return mid
+
+## Spreads men along a drawn line, soldiers who hold a line in front (or the kind `first`). Each
+## kind has ranks of its own, more of them on a short line. They face away from where they come from.
+func order_line(ids: Array, line: PackedVector2Array, fight := false, place: int = Place.NOW, first := -1) -> void:
+	var plan := line_plan(ids, line, place, first)
+	if not plan.is_empty():
+		_march(plan.men, fit(plan.spots, plan.middle, plan.from, plan.gap), {"face": plan.face}, fight, place)
+
+## Who would stand where on a line: {men, spots, middle, face, from, gap}, or nothing.
+func line_plan(ids: Array, line: PackedVector2Array, place: int = Place.NOW, first := -1) -> Dictionary:
+	var list := _living(ids)
+	if list.is_empty() or line.size() < 2:
+		return {}
+	var from := _middle(list, place)
 	var gap := spacing(list)
-	var plan := line_spots(line, list.size(), mid, gap)
-	var spots := fit(plan[0], plan[2], mid, gap)
-	var wide: int = plan[1]
-	list.sort_custom(func(a: Unit, b: Unit) -> bool:
-		return RANK[a.type] < RANK[b.type] if RANK[a.type] != RANK[b.type] else a.id < b.id)
+	var length := 0.0
+	for i in range(1, line.size()):
+		length += line[i].distance_to(line[i - 1])
 	var along := line[-1] - line[0]
-	var face: Vector2 = plan[3]
-	for r in range(0, list.size(), wide):
-		var row := list.slice(r, r + wide)
-		row.sort_custom(func(a: Unit, b: Unit) -> bool: return a.pos.dot(along) < b.pos.dot(along))
-		for i in row.size():
-			_give(row[i], {"do": Do.FIGHT if fight else Do.MOVE, "pos": spots[r + i], "pace": pace if fight else 0.0, "face": face}, place)
+	var face := along.normalized().orthogonal()
+	var middle := _on_line(line, length * 0.5)
+	if face.dot(middle - from) < 0.0:
+		face = -face
+	_front_to_back(list, first)
+	var wide := clampi(int(length / gap) + 1, 1, list.size())
+	var rows := _rows(list, wide, first)
+	_left_to_right(list, rows, along)
+	var spots := PackedVector2Array()
+	for row in rows.size():
+		var n := rows[row]
+		for i in n:
+			var t := (i + 0.5) / n if n < wide or wide == 1 else float(i) / (wide - 1)
+			spots.append((_on_line(line, length * t) - face * row * gap).clamp(Vector2(3, 3), FeudMap.SIZE - Vector2(3, 3)))
+	return {"men": list, "spots": spots, "middle": middle, "face": face, "from": from, "gap": gap}
 
 func _living(ids: Array) -> Array[Unit]:
 	var list: Array[Unit] = []
@@ -510,25 +555,6 @@ func _living(ids: Array) -> Array[Unit]:
 
 func _last_place(c: Unit, place: int) -> Vector2:
 	return c.orders[0 if place == Place.NEXT else -1].get("pos", c.pos) if place != Place.NOW and not c.orders.is_empty() else c.pos
-
-## [places, how many in a rank, the line's middle, the way they face] for n men on a line.
-static func line_spots(line: PackedVector2Array, n: int, from: Vector2, gap := 2.1) -> Array:
-	var length := 0.0
-	for i in range(1, line.size()):
-		length += line[i].distance_to(line[i - 1])
-	var wide := clampi(int(length / gap) + 1, 1, n)
-	var along := (line[-1] - line[0]).normalized()
-	var face := along.orthogonal()
-	var middle := _on_line(line, length * 0.5)
-	if face.dot(middle - from) < 0.0:
-		face = -face
-	var out := PackedVector2Array()
-	for i in n:
-		var row := i / wide
-		var in_row := mini(wide, n - row * wide)
-		var t := (i % wide + 0.5) / in_row if in_row < wide or wide == 1 else float(i % wide) / (wide - 1)
-		out.append((_on_line(line, length * t) - face * row * gap).clamp(Vector2(3, 3), FeudMap.SIZE - Vector2(3, 3)))
-	return [out, wide, middle, face]
 
 static func _on_line(line: PackedVector2Array, at: float) -> Vector2:
 	for i in range(1, line.size()):

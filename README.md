@@ -2852,6 +2852,8 @@ Not there yet: gamepad controls and sounds of its own (it borrows Frontline's an
 | V | with the Lord: his great blow, a circle he strikes at once for 300 food |
 | Hold right and draw | soldiers form a battle line along it; builders alone collect in the circle, as with U |
 | U, then click or drag | masons and the Lord collect: a click takes one tree, rock or heap of spoils, a drag draws a circle from its middle out. Begun on a tree it is for trees only, on a rock or spoils for iron only, elsewhere for everything. Shift lines up several, right click cancels (as BAR's reclaim) |
+| Wheel while drawing a line | turns the ranks: another kind stands in front (spearmen, riders, archers; then riders, archers, spearmen; and so on). The places show who goes where, the arrow where the front is |
+| L, Shift + L | the same without a line, for the next orders; men still on their way change places at once. The card shows the order from front to back. A new choice of men starts with the usual order, groups 1-9 remember theirs |
 | F, X | march and fight (click, or draw a line), stop |
 | Alt + a train key, right click on its button | with a yard or castle: train it again and again (blue on the list), beside others trained once |
 | The same keys, B, right click | with a yard, castle, great yard or smithy still being built: orders wait on its list and start the moment it stands |
@@ -2897,6 +2899,7 @@ $GODOT --headless --path . -s res://tests/feud_tower_test.gd    # what it takes 
 $GODOT --headless --path . -s res://tests/feud_chain_test.gd    # building chains: half-built sites, taking off, doing next
 $GODOT --headless --path . -s res://tests/feud_repeat_test.gd   # repeating training orders
 $GODOT --headless --path . -s res://tests/feud_collect_test.gd  # trees, stones, spoils: the rules, then with the mouse
+$GODOT --headless --path . -s res://tests/feud_ranks_test.gd    # who stands in front: marches, lines, L and the wheel
 $GODOT --headless --path . -s res://tests/feud_play_test.gd     # the opening, played with real mouse and key events
 $GODOT --headless --path . -s res://tests/feud_hills_test.gd    # the landscapes: fair, open, level to build on; what height is worth; clicks on slopes
 $GODOT --headless --path . -s res://tests/feud_zoom_test.gd -- --feud-lands=3   # the wheel: the whole valley (of 1-3 realms a side) in view
