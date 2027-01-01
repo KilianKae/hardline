@@ -12,7 +12,8 @@ extends RefCounted
 ##   LEAVES   many bodies, growth      hunt with a full Front, draw  protection, row damage
 ##   STARS    shields, lasting units   smite, revive, one draw       cheap removal
 ## No effect may grow without a limit: a turn's gain is a fixed number, not one per ally.
-## Measure every change with tools/frontline_balance.py.
+## Nor may it go on for the whole round (the rules test checks): say how much it gives in all.
+## Measure every change with tools/frontline_balance.py, and the card itself with --rate.
 ##
 ## Each faction also has 4 special cards (40-55). They are in no starting deck: one is offered
 ## in every draft and Conquest reward of its faction. Worth no more than a normal card: each
@@ -94,7 +95,7 @@ const HEX_DESCS := [
 	"",
 	"Deals 1 dmg to strongest unit here each turn",
 	"Chills all units here (-2 Power, min 1)",
-	"Units here got +1, and so does every unit played here",
+	"Every unit played here gets +1",
 	"Shielded units here get +2 Power",
 ]
 const HEX_COLORS := [
@@ -292,7 +293,7 @@ static func _ensure() -> void:
 			]),
 
 		# --- TIDES (Frost, Spies & Board Control) ---
-		_c(C_RECON_DRONE, Faction.OPTICS, "Raven Spy", 0, Kind.UNIT, Row.BACK, 5,
+		_c(C_RECON_DRONE, Faction.OPTICS, "Raven Spy", 0, Kind.UNIT, Row.BACK, 6,
 			Tgt.RIVAL_SEAT, false, ["SPY"], "Plays on enemy side. Draw 2 cards!", "raven", [
 				{"op": Op.DEPLOY_SPY, "row": Row.BACK},
 				{"op": Op.DRAW, "count": 2},
@@ -318,7 +319,7 @@ static func _ensure() -> void:
 			Tgt.NONE, false, ["SHIELD"], "Blocks 1st hit. Draw 1 when gone.", "ward", [
 				{"op": Op.DEPLOY, "row": Row.FRONT, "shield": true},
 			]),
-		_c(C_SPOTTER, Faction.OPTICS, "Hexer", 0, Kind.UNIT, Row.BACK, 4,
+		_c(C_SPOTTER, Faction.OPTICS, "Hexer", 0, Kind.UNIT, Row.BACK, 5,
 			Tgt.RIVAL_UNIT, false, ["STRIKE"], "Mark an enemy (+2 dmg from Strikes).", "eye", [
 				{"op": Op.DEPLOY, "row": Row.BACK},
 				{"op": Op.MARK},
@@ -359,9 +360,9 @@ static func _ensure() -> void:
 				{"op": Op.DEPLOY, "row": Row.FRONT},
 			]),
 		_c(C_HASTE_PAD, Faction.VANGUARD, "Wild Bloom", 0, Kind.HEX, Row.ANY, 0,
-			Tgt.OWN_ROW, false, ["WEATHER"], "Your row: +1 to units there and units played there.", "leaf", [
+			Tgt.OWN_ROW, false, ["WEATHER"], "Your row: +2 to 4 units there, +1 to units played there.", "leaf", [
 				{"op": Op.SET_HEX, "hex": Hex.HASTE, "own": true},
-				{"op": Op.RALLY, "row": Row.ANY, "amount": 1},
+				{"op": Op.RALLY, "row": Row.ANY, "amount": 2, "count": 4},
 			]),
 		_c(C_SQUAD_CAPTAIN, Faction.VANGUARD, "Pack Alpha", 0, Kind.UNIT, Row.FRONT, 5,
 			Tgt.RIVAL_UNIT, false, ["STRIKE", "SWARM"], "Deal 1 to an enemy per unit in your Front (max 4).", "crown", [
@@ -382,11 +383,11 @@ static func _ensure() -> void:
 			Tgt.NONE, false, ["SHIELD"], "Blocks the first hit.", "shield", [
 				{"op": Op.DEPLOY, "row": Row.FRONT, "shield": true},
 			]),
-		_c(C_BUNKER_WALL, Faction.BASTION, "Stone Keep", 0, Kind.UNIT, Row.FRONT, 3,
+		_c(C_BUNKER_WALL, Faction.BASTION, "Stone Keep", 0, Kind.UNIT, Row.FRONT, 4,
 			Tgt.NONE, false, ["KEEP"], "Stays on board for the next round!", "tower", [
 				{"op": Op.DEPLOY, "row": Row.FRONT, "carryover": true},
 			]),
-		_c(C_ARMOR_TECH, Faction.BASTION, "Armorer", 0, Kind.UNIT, Row.BACK, 4,
+		_c(C_ARMOR_TECH, Faction.BASTION, "Armorer", 0, Kind.UNIT, Row.BACK, 3,
 			Tgt.ALLY_UNIT, false, ["SHIELD"], "Give an ally Shield and +2.", "shield", [
 				{"op": Op.DEPLOY, "row": Row.BACK},
 				{"op": Op.BUFF_SHIELD_ALLY, "amount": 2},
@@ -399,7 +400,7 @@ static func _ensure() -> void:
 			Tgt.NONE, false, ["REVIVE"], "Revives your strongest discarded unit with +3.", "star", [
 				{"op": Op.REVIVE, "row": Row.FRONT, "amount": 3},
 			]),
-		_c(C_HEAVY_GUNNER, Faction.BASTION, "Royal Guard", 0, Kind.UNIT, Row.FRONT, 6,
+		_c(C_HEAVY_GUNNER, Faction.BASTION, "Royal Guard", 0, Kind.UNIT, Row.FRONT, 5,
 			Tgt.NONE, false, ["STRIKE"], "Deal 2 to every Front enemy.", "shield", [
 				{"op": Op.DEPLOY, "row": Row.FRONT},
 				{"op": Op.STRIKE_ROW, "dmg": 2, "count": 99},
@@ -413,7 +414,7 @@ static func _ensure() -> void:
 			Tgt.NONE, true, ["KEEP"], "Shield. Stays for the next round!", "titan", [
 				{"op": Op.DEPLOY, "row": Row.FRONT, "shield": true, "carryover": true},
 			]),
-		_c(C_AEGIS_CORE, Faction.BASTION, "Crown Relic", 0, Kind.UNIT, Row.BACK, 4,
+		_c(C_AEGIS_CORE, Faction.BASTION, "Crown Relic", 0, Kind.UNIT, Row.BACK, 3,
 			Tgt.NONE, true, ["KEEP", "DRAW"], "Draw 1. Stays for the next round!", "crown", [
 				{"op": Op.DEPLOY, "row": Row.BACK, "carryover": true},
 				{"op": Op.DRAW, "count": 1},
@@ -493,9 +494,9 @@ static func _ensure() -> void:
 				{"op": Op.BLESS, "amount": 4, "cap": 12},
 			]),
 		_c(C_KEEPER, Faction.BASTION, "Fate Keeper", 0, Kind.UNIT, Row.BACK, 3,
-			Tgt.RIVAL_UNIT, false, ["SWAP"], "Swaps its Power with an enemy (max 4).", "scales", [
+			Tgt.RIVAL_UNIT, false, ["SWAP"], "Swaps its Power with an enemy (max 3).", "scales", [
 				{"op": Op.DEPLOY, "row": Row.BACK},
-				{"op": Op.SWAP_POWER, "cap": 4},
+				{"op": Op.SWAP_POWER, "cap": 3},
 			]),
 
 		# --- TOKEN ---
@@ -516,7 +517,7 @@ static func _ensure() -> void:
 			if int(d.id) == C_MIRROR:
 				u.desc = "Becomes a copy of an enemy, with +%d." % UP_POWER
 			elif int(d.id) == C_KEEPER:
-				u.desc = "Swaps Power with an enemy (max 4), then gets +%d." % UP_POWER
+				u.desc = "Swaps Power with an enemy (max 3), then gets +%d." % UP_POWER
 				u.power = int(d.power)
 				(u.ops as Array).append({"op": Op.BUFF_SELF, "amount": UP_POWER})
 		else:

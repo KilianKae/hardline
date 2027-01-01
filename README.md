@@ -18,7 +18,7 @@ so it plays solo too. Press PLAY and you are in a match within seconds.
 - **Feel:** screen shake, hit stop, recoil, confetti kills, punchy synthesized sound and music.
 - **A start screen and a party** (see [Start screen and party](#start-screen-and-party)): every
   game on one screen, and a Steam or LAN party that stays together from game to game.
-- **Fourteen more games** on the start screen, all on the same netcode (LAN beacons tell them apart):
+- **Fifteen more games** on the start screen, all on the same netcode (LAN beacons tell them apart):
   - **Skidline:** a top-down multiplayer kart racer (see [Skidline](#skidline-top-down-racing)).
   - **Tiltline:** a 3D arcade room of electromechanical steel-ball machines for up to 8 players
     (see [Tiltline](#tiltline-3d-arcade-machine)).
@@ -45,9 +45,11 @@ so it plays solo too. Press PLAY and you are in a match within seconds.
     [Arcline](#arcline-artillery-duel)).
   - **Swerveline:** 2-8 glowing lines that never stop; dodge every trail, slip through the gaps
     (see [Swerveline](#swerveline-trail-steering)).
+  - **Beltline:** a small factory at war: belt ore and plates to bot factories and towers, versus
+    or co-op against bots; every wreck is metal (see [Beltline](#beltline-factory-war)).
   - **Frontline:** a fantasy card game of nerve: three rounds with one hand, as a duel or as a
     campaign for one to four heroes on one side (see [Frontline](#frontline-fantasy-card-battles)).
-- **One war game for one player:** **Feudline**, a medieval real-time strategy game against a bot:
+- **One war game for 1-6 players:** **Feudline**, a medieval real-time strategy game, alone against a bot, 1 v 1, or in teams up to 3 v 3:
   farms that grow, armies that eat, and spoils to push back with (see
   [Feudline](#feudline-medieval-real-time-war)).
 
@@ -68,6 +70,8 @@ python3 tools/gen_frontline_icons.py   # assets/frontline/icons/*.png (Frontline
 /Applications/Blender.app/Contents/MacOS/Blender -b --python tools/gen_frontline_map.py   # assets/frontline/map (the campaign's maps and scenes, about ten minutes; needs Blender)
 /Applications/Blender.app/Contents/MacOS/Blender -b --python tools/gen_frontline_people.py   # assets/frontline/people (the campaign's heroes and foes; -- king finch ... for some of them)
 /Applications/Blender.app/Contents/MacOS/Blender -b --python tools/gen_frontline_scenes.py   # assets/frontline/scenes (the campaign's events)
+/Applications/Blender.app/Contents/MacOS/Blender -b --python tools/gen_feud_models.py   # assets/feud (all of Feudline's models, half a minute; "-- castle tree*" makes only those)
+/Applications/Blender.app/Contents/MacOS/Blender -b --python tools/gen_feud_ground.py   # assets/feud/ground_*.webp (Feudline's grass, earth, leaves, rock and shingle, half a minute)
 tools/godot_quiet.sh --path . --resolution 320x180 -s res://tools/gen_frontline_hud.gd      # assets/frontline/hud (medals, plaques, buttons)
 tools/godot_quiet.sh --path . --resolution 320x180 -s res://tools/gen_frontline_plates.gd   # assets/frontline/ui (menu plates, rims, medals)
 tools/godot_quiet.sh --path . --resolution 1600x900 -s res://tests/frontline_sheet.gd -- --out=/abs/dir   # all Frontline icons, badges and cards on pages to judge
@@ -105,7 +109,21 @@ bottom-left corner of every menu.
 - `--no-update` turns all of this off; the editor never updates. (Official export templates refuse
   `--main-pack`, which is why the update replaces the pack in place.)
 
-Make a release (needs `gh`, logged in, and a clean working tree):
+**Every push to `main` releases itself** (`.github/workflows/release.yml`, on GitHub's machines). Once
+`main` has had no new push for 15 minutes, it runs `tools/quick_tests.sh`, builds, starts the built
+macOS game once and publishes the next patch version (1.4.0 → 1.4.1), with the commit subjects as
+notes. A failed test means no release. Nothing is committed to `main`: the version is stamped into
+the build, so `project.godot` may lag behind the latest tag. Pushes that change only `docs/`, `tests/`,
+`tools/` or `*.md` release nothing.
+
+- `[skip release]` in the last commit message of a push: it starts no release; its changes go out
+  with the next one.
+- A new minor or major version: GitHub → Actions → Release → Run workflow, or by hand as below. The
+  automatic patches count on from it.
+- Never replace the files of a published release: the updater only looks for a higher version.
+- After moving to a new Godot version, change `GODOT_VERSION` and `GODOT_TEMPLATES` in the workflow.
+
+Make a release by hand (needs `gh`, logged in, and a clean working tree):
 
 ```sh
 tools/release.sh 1.0.1 --notes "New map"   # build, commit + tag v1.0.1, publish on Updater.REPO
@@ -722,6 +740,7 @@ everyone's Quick Play, and finds theirs.
 | 24950-24959 | Edgeline |
 | 24960-24979 | Teeterline |
 | 24980-24999 | Swerveline |
+| 25000-25029 | Beltline |
 | 25130-25139 | Puttline |
 | 25300-25399 | Frontline |
 | 25410-25459 | the party and the start screen (`party_test` 25410-25419, its demo 25430-25439, `start_screen_test` 25450-25459) |
@@ -2605,6 +2624,49 @@ host, `[swerve-host-summary]` (rounds, matches, average round, first crash, orbs
 squeezes, near misses, inputs, starved and rejected inputs, arena generation time) and
 `[swerve-standings]`.
 
+## Beltline (factory war)
+
+A first prototype: a very small Factorio in which the factory makes an army. 1-8 players on two
+sides (versus), or all on one side against a bot commander (co-op), over LAN/direct IP and Steam.
+Open it from its card on the start screen (or `--belt`). A side without people is run by a bot
+commander until somebody joins it; people may join and leave in the middle of a war.
+
+- **The line:** miners dig iron and copper ore, smelters make plates, and a belt takes them where
+  they do something: the **core** (a plate is 1 metal to build with), a **bot factory**, an **ammo
+  press** for the gun towers, or an **arc tower** (copper plates). Hold the left button on one
+  machine and drag to another: the belt finds its own way and crosses other belts.
+- **The army:** runners (iron only), gunners and crushers (copper too) gather at your flag. F sends
+  them at the enemy core, G calls them back, T moves the flag.
+- **Scrap:** every dead bot drops twice what its plates would have earned the core, where it died,
+  for whichever side's drone (or magnet) gets there first. An attack that fails pays the defender.
+- **The end:** the war is over when a core falls. From 7:00 (OVERDRIVE) bots hit harder and harder;
+  at 15:00 the healthier core wins, then the side that razed and killed more.
+- **Keys:** WASD flies your drone (you build within 15 tiles of it; it shoots, mends and fetches
+  scrap by itself), 1-0 pick a building, R turns it or changes a factory's bot, right click removes,
+  the wheel zooms, H shows or hides the coach. Pads work too (HOW TO PLAY lists the buttons).
+- **Quick play** (QUICK GAME) joins a Beltline war on your network with room, otherwise it starts
+  one against a bot commander at your ladder skill.
+
+**How it is networked:** nothing on a belt ever crosses the wire. The war (`belt_sim.gd`) uses whole
+numbers only, so everybody runs it themselves from the commands the host sends 20 times a second
+(`BL_TICK`, messages 420-433, PROTOCOL 26). Every 40th tick carries a checksum; a client that
+disagrees, or joins late, gets the whole war (`BL_STATE`, about 9 KB).
+
+Art: `python3 tools/gen_belt_sprites.py` (`assets/belt/`). Sounds and music:
+`python3 tools/gen_belt_audio.py` (`assets/sfx/bl_*.wav`, `assets/music/bl_*.wav`).
+
+```bash
+$GODOT --headless --path . -s res://tests/belt_sim_test.gd      # rules, scrap, limits, two sims in step
+$GODOT --headless --path . -s res://tests/belt_play_test.gd -- --port=25010 --discovery-port=25019   # a beginner's first war by mouse and keys, ticks off the coach's list
+tests/belt_net_test.sh                                           # host and three clients at 150 ms with loss: late join, leaver, a spoilt copy recovers
+GAMES=4 tests/belt_balance.sh 0v1 1v2                            # bot commanders against each other
+$GODOT --headless --path . -s res://tests/party_test.gd -- --party-games=belt --party-clients=1 --port=25020 --discovery-port=25029
+```
+
+Beltline switches: `--belt` (`--host`, `--join=`, `--bot` as elsewhere), `--belt-mode=versus|coop`,
+`--belt-skill=<0..2>`, `--belt-seed=<n>`, `--belt-start` (skip the lobby), `--belt-speed=<1..8>`,
+`--belt-quick`, `--belt-desync=<tick>` (a client spoils its own copy, to test the recovery).
+
 ## Frontline (fantasy card battles)
 
 Two rows, four factions, and one hand of cards for three rounds. Every card adds Power, the side
@@ -2708,7 +2770,7 @@ Normal, Heroic), `--front-act=0..2` (a new campaign starts in this act). Pages o
 
 ## Feudline (medieval real-time war)
 
-One person against one bot, on one map: the playable core of the design in
+Alone against a bot, or 1 v 1, 2 v 2 and 3 v 3 on LAN or Steam: the playable core of the design in
 `docs/research/medieval_rts_design.md`. Bring down the enemy Lord; lose yours and the war is lost.
 It answers one question first: is it fun to win a fight and push back with the spoils?
 
@@ -2717,12 +2779,17 @@ It answers one question first: is it fun to win a fight and push back with the s
   army without food hits weaker. Costs drain while the work goes on, so empty stores slow the
   work down instead of stopping it.
 - **Hands.** The Lord and the masons build. More of them on one site finish it sooner and use up
-  the stores sooner. Yards train by themselves, faster with masons helping.
+  the stores sooner. Yards train by themselves, faster with masons helping. A builder with nothing
+  to do gets an amber hammer over the head and a ring on the small map, and the button on top says
+  who is idle.
 - **Farms grow.** A farm ploughs up to eight fields around itself, one every 20 s, rich soil
   first (almost three times the yield). At four and eight fields it gets a barn and a windmill.
 - **Spoils.** The fallen leave 60% of their iron where they fell, wrecks half. Masons carry it home.
+- **Trees and stones.** Builders fell woods for food (20 a tile, a mason gets 4 a second) and break rocks
+  for iron (24 a tile, 1.25 a second). What is cleared is open ground: for building, for riders, and as
+  a new way through the rocks. The bots only collect spoils.
 - **The Lord's great blow** fells everyone but the heavily armoured in a circle, takes 300 food and a
-  rest of 14 s. The sword is up for a moment first, so a watchful enemy walks out of it.
+  rest of 8 s. The sword is up for a moment first, so a watchful enemy walks out of it.
 - **Every soldier is a unit of his own.** Spearmen beat riders, riders beat archers, archers beat
   axemen, axemen beat spearmen. Riders also burn fields, axemen break houses.
 - **The fight.** Men strike blow by blow, spears over the shoulder of the man in front. A hit from
@@ -2743,53 +2810,122 @@ It answers one question first: is it fun to win a fight and push back with the s
   it most, and near death it runs wild among friend and foe) or **the Warwolf** (throws houses
   half across the valley; riders reach it). A bell tells both sides when one is begun, and a fallen
   one leaves over a thousand iron.
-- **The Keep shelters the Lord** (right click it): nobody touches him until it falls, so ending a
-  war takes a siege.
+- **You start with only the Lord**, as with BAR's commander: no house, 600 iron and 1,200 food. While
+  he lives he brings in 1.5 iron (a mine's worth) and 5 food a second, and he builds 3.6 times as fast as a
+  mason. Nothing shelters him, so guard him.
+- **The Watchtower** holds off a few raiders, not an army. It follows BAR's tier 1 towers: as much
+  health as raiders of its price, no armour against soldiers, and it falls to 1.1 to 1.9 times its price
+  in tier 1 units (7 or 8 of any kind). It reaches 20 m, archers 19 m.
+- **Raids hurt.** Mines, farms and yards have little more health for their price than the riders who come
+  for them, as in BAR: guard them, or lose them.
+- **Who beats whom comes from BAR.** Its units were fought against each other in a small simulation, at
+  equal price, and each soldier here plays the part of one of them (spearmen Mace, archers Rocketeer,
+  riders Pawn, axemen Centurion, and so on). `feud_balance_test.gd` compares all 35 pairings and what
+  each kind fells in a mixed army. A counter wins with about a third of its men left, not untouched,
+  and a Great Work loses to its price in foot soldiers. Only the brace and the horse among bowmen are
+  medieval, not BAR's.
 - **Veterans**: a man who fells 3, 7 and 14 times his own price earns a chevron each time (+8% dealt
   and -8% suffered each). At rest beside a yard the wounded are patched up for 35% of the price.
 - **Market**: trades by itself, at a loss, when one store is much fuller than the other. The answer to
   2,000 idle iron and no bread.
-- **Three valleys**, or a different one each war: the Three Fords, Kingswood (no river, a forest with
-  three gaps) and the Broad Ford (one wide crossing with the best ore beside it).
+- **Seven valleys**, or a different one each war. Three are flat: the Three Fords, Kingswood (no river, a forest with
+  three gaps) and the Broad Ford (one wide crossing with the best ore beside it). Four are real landscape:
+  the Gorge (9 m deep, three stone bridges, a hill above one of them), the High Table (ore and rich soil on a
+  rock in the middle, two ramps a side, a low road round it), the Deep Vale (homes on highlands, terraces
+  stepping down to the river) and the Passes (two mountain chains with a canyon between them, two passes
+  each and a steep path over the top).
+- **High ground.** Cliffs stop everybody, ramps slow men down and nothing can be built on them. From above,
+  archers, engines and watchtowers reach half a metre farther for each metre of height (at most 4 m, from below up to
+  3 m less), and one sees up to 8 m farther.
 - **Fog of war**: you see what your men and houses see. Riders and watchtowers look furthest, houses
-  once seen stay on the map, and siege engines only throw at what somebody can see. A Lord without a
-  Keep is seen from everywhere. The bots play by the same rule. Off in the custom game if you like.
+  once seen stay on the map, and siege engines only throw at what somebody can see. A Lord whose
+  last house is gone is seen from everywhere. The bots play by the same rule. Off in the custom game if you like.
 - **The bot** plays by the same orders. Easy leaves you alone for seven minutes and keeps a small
   army, Normal raids and answers what you train, Hard also gets 25% more from its land. QUICK GAME
   uses the shared ladder (`SkillLadder`).
 
-Not there yet: more players,
-gamepad controls and sounds of its own (it borrows Frontline's and Keepline's).
+**With others** (PLAY WITH OTHERS, or a party): the lobby shows who sits where, west against east. The
+host sets the size of the teams, the valley, the bots and the fog.
+
+- Everyone leads a realm of his own. The valley grows by one strip of land for each pair of realms.
+- Allies share their sight and can build and repair for each other. Alt + click shows them a place.
+- A realm whose Lord has fallen fights on; a side has lost when all its Lords have fallen.
+- Bots hold every free seat, so friends can also stand together against bots. Whoever leaves is
+  replaced by a bot at once; whoever joins during the war takes over a bot's realm.
+- After the war the host calls everybody back to the lobby. If the host leaves, the war ends.
+
+Not there yet: gamepad controls and sounds of its own (it borrows Frontline's and Keepline's).
 
 | Control | Does |
 | --- | --- |
 | Left click, drag, double click | select one, a group, all of that kind on screen |
-| Right click | go, attack, help build, collect spoils; with a yard: where new soldiers gather |
+| Right click | go, attack, help build, collect spoils, a rock or a tree; with a yard: where new soldiers gather |
+| Point at an ore vein with builders chosen | the mine shows by itself (over your own mine, with a castle: the deep mine); right click builds it, Shift lines up several (as in BAR) |
 | Q E R T G B H N J K | mine, farm, yard, watchtower, castle, deep mine, smithy, manor, great yard, market |
 | Q E R T G | with a yard: spearmen, archers, riders, axemen, masons; with a castle: men-at-arms, crossbowmen, knights, trebuchet, monks |
 | Q E R T G B H N J | with soldiers, their skills: shield wall, rain of arrows, spur, throw axe, challenge, pavise, charge, fire pot, sanctuary |
 | Alt + that key, right click on the button | they use it of themselves, or no longer |
 | V | with the Lord: his great blow, a circle he strikes at once for 300 food |
-| Hold right and draw | soldiers form a battle line along it; masons collect every spoil in the circle |
+| Hold right and draw | soldiers form a battle line along it; builders alone collect in the circle, as with U |
+| U, then click or drag | masons and the Lord collect: a click takes one tree, rock or heap of spoils, a drag draws a circle from its middle out. Begun on a tree it is for trees only, on a rock or spoils for iron only, elsewhere for everything. Shift lines up several, right click cancels (as BAR's reclaim) |
+| Wheel while drawing a line | turns the ranks: another kind stands in front (spearmen, riders, archers; then riders, archers, spearmen; and so on). The places show who goes where, the arrow where the front is |
+| L, Shift + L | the same without a line, for the next orders; men still on their way change places at once. The card shows the order from front to back. A new choice of men starts with the usual order, groups 1-9 remember theirs |
 | F, X | march and fight (click, or draw a line), stop |
-| B | with a yard or castle: repeat its list for ever |
-| Shift | line up orders, place several, train five |
-| C, Tab, Space | all soldiers, next idle builder, last alert |
+| Alt + a train key, right click on its button | with a yard or castle: train it again and again (blue on the list), beside others trained once |
+| The same keys, B, right click | with a yard, castle, great yard or smithy still being built: orders wait on its list and start the moment it stands |
+| B | with a yard or castle: repeat the whole list, or nothing on it |
+| Click a half-built site while placing, or right click it | the chosen builders go on with it; with Shift it joins their chain, numbered on the field. Gold corners and a hammer mark what they build on, repair or speed up |
+| Shift | line up orders (half-built sites too), place several, train five |
+| Shift + click on a building already lined up | takes it off the chosen builders' chains again, planned or begun (as in BAR); whoever is at it goes on to the next |
+| Hold Space with an order or a train key | it comes next: behind the work at hand, ahead of the rest |
+| C, Tab, Space | all soldiers, next idle builder (Shift + Tab: all of them), last alert (a tap of Space) |
 | Ctrl + 1-9, 1-9 | make a group, call it |
-| WASD, arrows, screen edge, middle drag, wheel | camera |
+| Mouse on anything of the HUD | explains it: price, strengths, where a store's gains and losses come from |
+| WASD, arrows, screen edge, middle drag, wheel | camera; the wheel goes out until the whole valley is in view, and in to where the pointer is |
 | Esc | pause |
 
-`scripts/feud/`: `feud_data.gd` (all numbers), `feud_map.gd` (the valley, the same for both sides),
+`scripts/feud/`: `feud_data.gd` (all numbers), `feud_map.gd` (the valley, the same for both sides; a landscape is a few shapes in `VALLEYS`:
+shelves, mesas, ridges, ramps, a gorge),
 `feud_sim.gd` (rules at 10 steps a second, no nodes), `feud_bot.gd`, `feud_view.gd` and
-`feud_meshes.gd` (3D, everything built in code), `feudline.gd` (match, camera, orders),
-`feud_hud.gd`, `feud_menu.gd`, `feud_preview.gd`, `feud_config.gd`. No network session.
+`feud_meshes.gd` (which model is whose; they come from Blender), `feudline.gd` (match, camera, orders),
+`feud_look.gd` (light, grass and the picture presets),
+`feud_hud.gd` (its signs, drawn in code: `feud_icons.gd`), `feud_menu.gd`, `feud_preview.gd`, `feud_config.gd`.
+
+**The picture** (menu and pause panel, `--feud-quality=0..2`): *Fast* draws at most 1080 lines, without grass or
+soft shade in corners; *Balanced* (the default) at most 1350 lines with grass and 2x smoothing; *Beautiful* up to
+2160 lines, 4x smoothing and twice the grass. The panels are always sharp. The presets are `FeudLook.LEVELS`; the
+window's own settings are given back when the valley closes. Forests, rocks, ground and grass stand in squares, so
+only those in view are drawn. It needs Forward+ (or Mobile): the Compatibility renderer paints soldiers black.
+Every model in `assets/feud` is written by `tools/gen_feud_models.py` (its parts are in `tools/feud_models`: people,
+engines, houses, land), whose head says what the figure shader expects. Soldiers and trees have a plainer `_far`
+model that is drawn when the camera is high up: they stand there by the hundred, so their triangles are what costs.
+
+The ground is painted by `tools/gen_feud_ground.py`: seven seamless textures of 8 m with their relief. Its colours stay in
+`feud_ground.gdshader`, next to those of the grass tufts, and where two kinds of ground meet the higher spots of each win.
+
+The network: the host runs the war at 10 steps a second. `feud_orders.gd` is the one shape of every
+order, checked before it is carried out; `feud_wire.gd` turns each step into what one team may see
+and has changed (about 8 KB/s for each player at 2 v 2), so a client never holds what the fog hides;
+`feud_host.gd` keeps seats, bots and the lobby (`feud_lobby.gd`). Clients show the war 0.1 to 0.2 s late.
 
 ```bash
 $GODOT --headless --path . -s res://tests/feud_sim_test.gd      # the rules
+$GODOT --headless --path . -s res://tests/feud_balance_test.gd -- --part=0/4   # every soldier against every other at equal price, beside BAR (parts 0-3)
+$GODOT --headless --path . -s res://tests/feud_tower_test.gd    # what it takes to bring down a Watchtower
+$GODOT --headless --path . -s res://tests/feud_chain_test.gd    # building chains: half-built sites, taking off, doing next
+$GODOT --headless --path . -s res://tests/feud_repeat_test.gd   # repeating training orders
+$GODOT --headless --path . -s res://tests/feud_collect_test.gd  # trees, stones, spoils: the rules, then with the mouse
+$GODOT --headless --path . -s res://tests/feud_ranks_test.gd    # who stands in front: marches, lines, L and the wheel
 $GODOT --headless --path . -s res://tests/feud_play_test.gd     # the opening, played with real mouse and key events
+$GODOT --headless --path . -s res://tests/feud_hills_test.gd    # the landscapes: fair, open, level to build on; what height is worth; clicks on slopes
+$GODOT --headless --path . -s res://tests/feud_zoom_test.gd -- --feud-lands=3   # the wheel: the whole valley (of 1-3 realms a side) in view
+tools/godot_quiet.sh --path . --resolution 640x360 -s res://tests/feud_look_test.gd   # presets, squares, models (needs a window)
+$GODOT --headless --path . -s res://tests/feud_net_test.gd      # what the network sends, who may order what, the team rules
+tests/feud_net_play.sh                                          # real wars between several copies of the game, a minute
 $GODOT --headless --path . -s res://tests/feud_match_test.gd -- --games=4 --skills=1,1 --seed=1   # bot against bot; --log, --duel, --duel2, --dull=0 (that side uses no skills)
 ```
 
 Feudline switches: `--feud` (open Feudline), `--feud-play` (straight into a match),
-`--feud-skill=0..2`, `--feud-seed=N`, `--feud-watch` (a bot plays your side too), `--feud-skip=MIN`
-(bots play the first minutes), `--feud-speed=X`, `--feud-look=x,y,distance` (first view, metres).
+`--feud-skill=0..2`, `--feud-valley=1..7` (0: any), `--feud-seed=N`, `--feud-watch` (a bot plays your side too), `--feud-skip=MIN`
+(bots play the first minutes), `--feud-speed=X`, `--feud-look=x,y,distance` (first view, metres), `--feud-lands=1..3` (host: realms
+on each side), `--feud-start=N` (host: begin once N people are there). `--host`, `--join=ADDRESS`.

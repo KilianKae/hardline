@@ -82,6 +82,13 @@ func _honest() -> Array:
 	out.append([P.SW_INPUT, 9, PackedFloat32Array([0.3333])])
 	out.append([P.SW_LOOK, -1])
 	out.append([P.SW_LOOK, 7])
+	# Beltline: a building, a belt line, an order, the drone, the lobby.
+	for v: Variant in [0, 1, 2147483647, 4294967296]:
+		out.append([P.BL_CMD, 3, v, 12, 9, 0, PackedFloat32Array()])
+		out.append([P.BL_RESYNC, v])
+	out.append([P.BL_CMD, 4, 0, 0, 0, 0, PackedFloat32Array([12, 9, 0, 1, 13, 9, 1, 3])])
+	out.append([P.BL_MOVE, Vector2(4096.5, 9000)])
+	out.append([P.BL_SEAT, 1])
 	out.append([P.BYE])
 	out.append([P.PING])
 	# Party: a member's suggestion and ready flag.

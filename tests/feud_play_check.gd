@@ -67,7 +67,7 @@ func drag(a: Vector2, b: Vector2, button := MOUSE_BUTTON_LEFT, label := "drag") 
 	get_tree().root.push_input(e, true)
 	await frames(2)
 
-func key(code: Key, ctrl := false, alt := false) -> void:
+func key(code: Key, ctrl := false, alt := false, shift := false) -> void:
 	for down in [true, false]:
 		var e := InputEventKey.new()
 		e.keycode = code
@@ -75,6 +75,7 @@ func key(code: Key, ctrl := false, alt := false) -> void:
 		e.pressed = down
 		e.ctrl_pressed = ctrl
 		e.alt_pressed = alt
+		e.shift_pressed = shift
 		get_tree().root.push_input(e, true)
 	await frames(2)
 
@@ -129,6 +130,7 @@ func _run() -> void:
 	# Two mines.
 	var veins := Array(sim.map.veins).map(func(v: Vector2i) -> Vector2: return (Vector2(v) + Vector2.ONE) * 2.0)
 	veins.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.distance_to(home) < b.distance_to(home))
+	await _auto_mine(veins, lord)
 	for i in 2:
 		await look(veins[i])
 		await key(KEY_Q)
@@ -148,6 +150,7 @@ func _run() -> void:
 	ok(lord.orders.size() == 2, "Shift lines the second mine up (%d orders)" % lord.orders.size())
 	await play(70.0)
 	ok(built(D.Build.MINE) == 2, "both mines stand after 70 s (%d)" % built(D.Build.MINE))
+	await _auto_deep(veins[0], lord)
 	# A farm where the game says it grows best near home.
 	var best := Vector2i.ZERO
 	var most := 0.0
@@ -169,6 +172,7 @@ func _run() -> void:
 	await shot("farm")
 	ok(str(game.cursor_hint()).contains("food a second"), "the pointer tells what the farm will give: %s" % game.cursor_hint())
 	await click(at(farm_at))
+	await _half_built(farm_at, lord)
 	await play(45.0)
 	ok(built(D.Build.FARM) == 1, "the farm stands")
 	# A yard near home, wherever it fits.
@@ -182,9 +186,26 @@ func _run() -> void:
 	await key(KEY_R)
 	await click(at(yard_at))
 	ok(sim.side_buildings(0, D.Build.YARD).size() == 1 or not lord.orders.is_empty(), "the yard is ordered")
+	for i in 30:
+		if not sim.side_buildings(0, D.Build.YARD).is_empty():
+			break
+		await play(1.0)
+	await play(3.0)
+	var yard: FeudSim.Building = sim.side_buildings(0, D.Build.YARD)[0]
+	await click(at(yard.pos))
+	ok(not yard.done() and game.selection() == [yard.id], "a click selects the half-built yard")
+	await key(KEY_Q)
+	await frames(3)
+	await click((game.hud._buttons.get_child(1) as Control).get_global_rect().get_center())
+	await frames(3)
+	ok(yard.queue == [D.Unit.SPEARS, D.Unit.ARCHERS] and game.hud._info.text.contains("2 waiting"), "its keys and buttons line men up already: %s" % game.hud._info.text)
+	await shot("early")
+	for i in 2:
+		await click((game.hud._queue.get_child(-1) as Control).get_global_rect().get_center())
+		await frames(3)
+	ok(yard.queue.is_empty(), "and clicks on the list take them off")
 	await play(75.0)
 	ok(built(D.Build.YARD) == 1, "the yard stands")
-	var yard: FeudSim.Building = sim.side_buildings(0, D.Build.YARD)[0]
 	await look(yard.pos)
 	await click(at(yard.pos))
 	ok(game.selection() == [yard.id], "a click selects the yard")
@@ -194,7 +215,25 @@ func _run() -> void:
 	ok(yard.queue.size() == 6, "six men in the queue")
 	await key(KEY_B)
 	ok(yard.again, "B: the yard repeats its list")
+	ok(not yard.loops.has(false), "all that was on it")
 	await key(KEY_B)
+	ok(not yard.again and not yard.loops.has(true), "B once more: nothing repeats")
+	await key(KEY_Q, false, true)
+	ok(yard.queue.size() == 7 and yard.loops[6] and yard.loops.count(true) == 1, "Alt + Q: spearmen again and again, the rest once")
+	await frames(3)
+	var button := func() -> Vector2: return (game.hud._buttons.get_child(1) as Control).get_global_rect().get_center()   # made anew after each order
+	move(button.call())
+	await frames(20)
+	ok(game.hud._tip.visible and game.hud._tip_key.contains("Archer"), "the mouse on a button explains it")
+	await shot("tip")
+	await click(button.call(), MOUSE_BUTTON_RIGHT)
+	ok(yard.queue.size() == 8 and yard.queue[7] == D.Unit.ARCHERS and yard.loops[7], "a right click on the archers' button: them too")
+	await click(button.call())
+	ok(yard.queue.size() == 9 and not yard.loops[8], "a left click: once")
+	await shot("repeat")
+	for i in 3:   # their buttons on the list cancel them
+		await click((game.hud._queue.get_child(-1) as Control).get_global_rect().get_center())
+	ok(yard.queue.size() == 6 and not yard.loops.has(true), "clicks on the list take them off again")
 	var flag := yard.pos + Vector2(9, 0)
 	await click(at(flag), MOUSE_BUTTON_RIGHT)
 	ok(yard.rally.distance_to(flag) < 1.0, "a right click sets where they gather")
@@ -224,6 +263,11 @@ func _run() -> void:
 	await key(KEY_1)
 	ok(game.selection().size() == army.size(), "1 calls the group")
 	ok(game._focus.distance_to(seat) < 0.5, "and leaves the camera, however soon after a click")
+	await key(KEY_C)
+	game.narrow(D.Unit.SPEARS)
+	await get_tree().create_timer(0.4).timeout   # sooner would be "twice": look there
+	await click((game.hud._groups.get_child(0) as Control).get_global_rect().get_center())
+	ok(game.selection().size() == army.size(), "and so does its button over the small map")
 	await key(KEY_F)
 	await click(at(yard.rally + Vector2(8, 4)))
 	var first: FeudSim.Unit = sim.units[army[0]]
@@ -258,17 +302,189 @@ func _run() -> void:
 	ok((game._focus as Vector2).distance_to(FeudMap.SIZE * 0.5) < 8.0, "a click on the small map looks there")
 	await key(KEY_TAB)
 	ok(game.selection().size() == 1 and float((sim.units[game.selection()[0]] as FeudSim.Unit).data().labour) > 0.0, "Tab finds an idle builder")
+	# Idle builders: named on top, all chosen at once, and only after a moment without work.
+	var hands: Array = sim.side_units(0).filter(func(c: FeudSim.Unit) -> bool: return c.labour > 0.0)
+	var ids: Array = hands.map(func(c: FeudSim.Unit) -> int: return c.id)
+	sim.order_stop(ids)
+	await play(3.0)
+	var free: Array = game.idle_builders().map(func(c: FeudSim.Unit) -> int: return c.id)
+	ok(free.size() == hands.size() and free.size() == 2, "the Lord and the mason are idle (%d of %d)" % [free.size(), hands.size()])
+	ok(str(game.hud._idle.text).begins_with("LORD + 1 MASON IDLE"), "the bar names them: %s" % game.hud._idle.text)
+	await key(KEY_TAB, false, false, true)
+	var chosen: Array = game.selection()
+	ok(chosen.size() == free.size() and free.all(func(id: int) -> bool: return chosen.has(id)), "Shift + Tab takes all idle builders")
+	await look(sim.lord(0).pos, 50.0)
+	await shot("idle_near")
+	await look(sim.lord(0).pos, 110.0)
+	await shot("idle_far")
+	sim.order_move(free, sim.lord(0).pos + Vector2(3, 3))
+	await frames(2)
+	ok(game.idle_builders().is_empty() and game.hud._idle.text == "ALL BUSY", "with an order nobody is idle")
+	sim.order_stop(free)
+	game._find_idle()
+	ok(game.idle_builders().is_empty(), "nor in the first moment after it")
+	await play(3.0)
+	ok(game.idle_builders().size() == free.size(), "but soon again")
+	await click(game.hud._idle.get_global_rect().get_center())
+	ok(game.selection().size() == 1, "a click on the button takes one of them")
 	# The end.
 	sim.lord(1).hp = 0.5
 	sim.lord(1).pos = yard.pos + Vector2(0, 14)
 	sim.order_attack(army, sim.lord(1).id, false)
 	await play(40.0)
 	ok(sim.winner == 0, "their Lord falls: won")
+	await frames(2)
+	ok(game.idle_builders().is_empty(), "nobody is called idle after the war")
 	await get_tree().create_timer(2.4).timeout
 	ok(game.hud._results != null, "the result is shown")
 	await shot("result")
 	print("[feud-play] %s" % ("all %d passed" % count if fails == 0 else "%d of %d FAILED" % [fails, count]))
 	preload("res://tests/test_quit.gd").now(get_tree(), 0 if fails == 0 else 1)
+
+## Pointing at an ore vein with a builder chosen shows the mine, a right click builds it.
+func _auto_mine(veins: Array, lord: FeudSim.Unit) -> void:
+	var sim: FeudSim = game.sim
+	await look(veins[0])
+	move(at(veins[0]))
+	await frames(3)
+	ok(not game.aiming() and game.view._ghost.visible and game.view._ghost_type == D.Build.MINE, "the pointer on a vein shows the mine by itself")
+	ok(str(game.cursor_hint()).begins_with("Right click: build a mine"), "and says so: %s" % game.cursor_hint())
+	await shot("auto_mine")
+	move(at(veins[0] + Vector2(9, 0)))
+	await frames(3)
+	ok(not game.view._ghost.visible, "beside the vein it is gone")
+	await click(at(veins[0]), MOUSE_BUTTON_RIGHT)
+	ok(lord.orders.size() == 1 and int(lord.orders[0].do) == FeudSim.Do.BUILD and lord.orders[0].build == D.Build.MINE, "a right click there builds it")
+	Input.parse_input_event(_shift(true))
+	await look(veins[1])
+	await click(at(veins[1]), MOUSE_BUTTON_RIGHT)
+	Input.parse_input_event(_shift(false))
+	await frames(2)
+	ok(lord.orders.size() == 2 and int(lord.orders[1].do) == FeudSim.Do.BUILD, "Shift lines the next one up")
+	game.select([])
+	await frames(3)
+	ok(not game.view._ghost.visible, "without builders nothing shows")
+	game.select([lord.id])
+	await key(KEY_X)
+
+## The farm just begun: clicks that send the Lord on with it. Leaves him building it.
+func _half_built(farm_at: Vector2, lord: FeudSim.Unit) -> void:
+	var sim: FeudSim = game.sim
+	for i in 30:
+		if not sim.side_buildings(0, D.Build.FARM).is_empty():
+			break
+		await play(1.0)
+	await play(3.0)
+	var farm: FeudSim.Building = sim.side_buildings(0, D.Build.FARM)[0]
+	ok(not farm.done(), "the farm stands half built")
+	move(at(farm_at))
+	await frames(3)
+	ok(game.hover == farm and str(game.cursor_hint()).begins_with("Right click: go on building"), "the pointer over it tells of the right click: %s" % game.cursor_hint())
+	await key(KEY_X)
+	await key(KEY_R)
+	move(at(farm_at))
+	await frames(3)
+	ok(game.hover == farm and str(game.cursor_hint()).begins_with("Click: go on building"), "and of the click while placing: %s" % game.cursor_hint())
+	await click(at(farm_at))
+	ok(not game.aiming() and lord.orders.size() == 1 and int(lord.orders[0].do) == FeudSim.Do.HELP, "a click with a yard in hand goes on with the farm")
+	# Shift: a tower first, then the farm, then another tower.
+	var free := []
+	for y in range(-14, 15, 2):
+		for x in range(-14, 15, 2):
+			var p := farm_at + Vector2(x, y)
+			if sim.why_not(0, D.Build.TOWER, sim.snap(D.Build.TOWER, p)) == "" and p.distance_to(farm_at) > 9.0 and (free.is_empty() or free.size() == 1 and p.distance_to(free[0]) > 14.0):
+				free.append(p)
+	await key(KEY_X)
+	await key(KEY_T)
+	Input.parse_input_event(_shift(true))
+	await frames(2)
+	lord.orders.clear()
+	lord.site = 0
+	await click(at(free[0]))
+	await click(at(farm_at))
+	ok(game.aiming(), "Shift keeps placing")
+	await click(at(free[1]))
+	ok(lord.orders.size() == 3 and int(lord.orders[1].do) == FeudSim.Do.HELP, "Shift lines the half-built farm up between two towers (%d orders)" % lord.orders.size())
+	move(at(farm_at))
+	await frames(2)
+	await shot("chain")
+	game.cancel_aim()
+	await _click_shift(at(farm_at))
+	ok(lord.orders.size() == 2 and sim.chain_at(lord, farm.type, farm.tile) < 0 and game.selection() == [lord.id], "Shift and a click on what is lined up takes it off")
+	await _click_shift(at(farm_at))
+	ok(lord.orders.size() == 3 and sim.chain_at(lord, farm.type, farm.tile) == 2, "once more lines it up again, without placing")
+	var first: Vector2i = lord.orders[0].tile
+	var second: Vector2 = lord.orders[1].pos
+	move(at(second))
+	await frames(3)
+	ok(not game.chained.is_empty() and str(game.cursor_hint()).contains("take it off"), "the pointer over a planned one tells how: %s" % game.cursor_hint())
+	await click(at(second), MOUSE_BUTTON_RIGHT)
+	ok(lord.orders.size() == 2 and sim.chain_at(lord, farm.type, farm.tile) == 1, "Shift and a right click takes a planned one off")
+	await key(KEY_T)
+	await click(at(second))
+	ok(lord.orders.size() == 3, "placed there again")
+	await click(at(second))
+	ok(lord.orders.size() == 2 and game.aiming(), "and the same click while placing takes it off")
+	Input.parse_input_event(_shift(false))
+	await frames(2)
+	# Space: next, ahead of the rest; only a tap jumps to the alert.
+	game._last_alert = farm_at + Vector2(30, 0)
+	var eye: Vector2 = game._focus
+	await _space(true)
+	await click(at(second))
+	await _space(false)
+	ok(lord.orders.size() == 3 and lord.orders[0].tile == first and lord.orders[1].pos == second, "Space and a click: it comes next")
+	ok(game._focus.distance_to(eye) < 1.0 and game._last_alert != Vector2.INF, "and the camera stays")
+	await click(at(farm_at), MOUSE_BUTTON_RIGHT)
+	ok(not game.flashes.is_empty() and game.flashes[-1][0] == farm.pos, "a right click on a site: brackets close on it")
+	await shot("help")
+	await frames(3)
+	await shot("help2")
+	await key(KEY_SPACE)
+	ok(game._focus.distance_to(farm_at + Vector2(30, 0)) < 1.0, "a tap of Space looks at the last alert")
+	await look(farm_at)
+	await click(at(farm_at))
+	ok(game.selection() == [farm.id], "a plain click still selects the farm")
+	game.select([lord.id])
+	await click(at(farm_at), MOUSE_BUTTON_RIGHT)
+	ok(lord.orders.size() == 1 and int(lord.orders[0].do) == FeudSim.Do.HELP, "a right click: only the farm")
+
+## The same over an own mine: nothing without a castle, the deep mine with one.
+func _auto_deep(vein: Vector2, lord: FeudSim.Unit) -> void:
+	var sim: FeudSim = game.sim
+	await look(vein)
+	move(at(vein))
+	await frames(3)
+	ok(not game.view._ghost.visible, "an own mine without a castle shows nothing")
+	var castle: FeudSim.Building = sim._add_building(0, D.Build.CASTLE, sim.snap(D.Build.CASTLE, FeudMap.center(FeudMap.base(0)) + Vector2(24, 4)))
+	castle.progress = 1.0
+	await frames(3)
+	ok(game.view._ghost.visible and game.view._ghost_type == D.Build.DEEP, "with one, the deep mine")
+	await click(at(vein), MOUSE_BUTTON_RIGHT)
+	ok(lord.orders.size() == 1 and int(lord.orders[0].do) == FeudSim.Do.BUILD and lord.orders[0].build == D.Build.DEEP, "and a right click digs it")
+	await key(KEY_X)
+	sim._remove_building(castle)
+	await frames(2)
+
+func _click_shift(p: Vector2) -> void:
+	move(p)
+	for down in [true, false]:
+		var e := InputEventMouseButton.new()
+		e.button_index = MOUSE_BUTTON_LEFT
+		e.pressed = down
+		e.shift_pressed = true
+		e.position = p
+		e.global_position = p
+		get_tree().root.push_input(e, true)
+	await frames(2)
+
+func _space(on: bool) -> void:
+	var e := InputEventKey.new()
+	e.keycode = KEY_SPACE
+	e.physical_keycode = KEY_SPACE
+	e.pressed = on
+	Input.parse_input_event(e)
+	await frames(2)
 
 func _shift(on: bool) -> InputEventKey:
 	var e := InputEventKey.new()

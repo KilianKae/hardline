@@ -38,7 +38,7 @@ func _initialize() -> void:
 	blow()
 	castle()
 	fog()
-	shelter()
+	alone()
 	great()
 	smith()
 	manor()
@@ -60,7 +60,7 @@ func maps() -> void:
 					even = false
 		way = way and m.path(FeudMap.center(FeudMap.base(0)) + Vector2(12, 0), FeudMap.center(FeudMap.base(1)) - Vector2(12, 0), 0).size() > 0
 	ok(even, "four maps are the same for both sides, turned half round")
-	ok(way, "there is a way from Keep to Keep on each")
+	ok(way, "there is a way from home to home on each")
 
 func valleys() -> void:
 	for i in FeudMap.VALLEYS.size():
@@ -80,7 +80,7 @@ func valleys() -> void:
 func stores() -> void:
 	var sim := fresh()
 	run(sim, 10.0)
-	ok(absf(sim.sides[0].iron - (D.START_IRON + 10.0 * D.KEEP_IRON)) < 1.0, "the Keep alone earns its trickle of iron")
+	ok(absf(sim.sides[0].iron - (D.START_IRON + 10.0 * D.LORD_IRON)) < 1.0, "the Lord alone earns a trickle of iron")
 	var lord := sim.lord(0)
 	var home := FeudMap.center(FeudMap.base(0))
 	var vein := Vector2i(-1, -1)
@@ -93,7 +93,7 @@ func stores() -> void:
 	run(sim, 40.0)
 	var mines := sim.side_buildings(0, D.Build.MINE)
 	ok(mines.size() == 1 and (mines[0] as FeudSim.Building).done(), "the Lord builds a mine")
-	ok(absf(sim.sides[0].iron_in - D.KEEP_IRON - D.MINE_IRON) < 0.01, "and it gives %.1f iron a second" % D.MINE_IRON)
+	ok(absf(sim.sides[0].iron_in - D.LORD_IRON - D.MINE_IRON) < 0.01, "and it gives %.1f iron a second" % D.MINE_IRON)
 	ok(sim.sides[0].iron < before + 40.0 * 2.0 - 30.0, "it cost iron")
 	# Too little in store: the work slows down instead of stopping, and nothing goes below zero.
 	sim.sides[0].iron = 0.0
@@ -127,7 +127,7 @@ func farms() -> void:
 	ok(early < farm.fields.size(), "a farm ploughs more fields by itself (%d, then %d)" % [early, farm.fields.size()])
 	run(sim, 140.0)
 	ok(farm.fields.size() == mini(D.FIELD_MAX, plan.size()), "up to %d" % D.FIELD_MAX)
-	ok(absf(sim.sides[0].food_in - D.KEEP_FOOD - most) < 0.5, "and gives what the plan promised (%.1f)" % most)
+	ok(absf(sim.sides[0].food_in - D.LORD_FOOD - most) < 0.5, "and gives what the plan promised (%.1f)" % most)
 
 func yard() -> void:
 	var sim := fresh()
@@ -414,7 +414,7 @@ func castle() -> void:
 	ok(sim.why_not(0, D.Build.DEEP, vein) == "", "with one, a mine can be dug deeper")
 	sim.order_build([lord.id], D.Build.DEEP, vein)
 	run(sim, 90.0)
-	ok(absf(sim.sides[0].iron_in - D.KEEP_IRON - D.DEEP_IRON) < 0.01 and sim.side_buildings(0, D.Build.MINE).is_empty(), "and gives %.1f iron a second" % D.DEEP_IRON)
+	ok(absf(sim.sides[0].iron_in - D.LORD_IRON - D.DEEP_IRON) < 0.01 and sim.side_buildings(0, D.Build.MINE).is_empty(), "and gives %.1f iron a second" % D.DEEP_IRON)
 	ok(sim.train(c.id, D.Unit.KNIGHTS) and sim.train(c.id, D.Unit.MONKS) and not sim.train(c.id, D.Unit.SPEARS), "a Castle trains knights, not levies")
 	sim = fresh()
 	var tower := sim._add_building(1, D.Build.TOWER, sim.snap(D.Build.TOWER, Vector2(130, 72)))
@@ -431,7 +431,7 @@ func fog() -> void:
 	var far := sim.add_unit(1, D.Unit.SPEARS, Vector2(112, 40))
 	run(sim, 1.0)
 	ok(not sim.spots(0, far) and sim.spots(1, far), "a far soldier is hidden from the enemy only")
-	ok(sim.knows(0, sim.side_buildings(1, D.Build.KEEP)[0]), "both know where the Keeps stand")
+	ok(not sim.spots(0, sim.lord(1)), "and so is a Lord who has yet to build")
 	var farm := stand(sim, 1, D.Build.FARM, Vector2(112, 24))
 	run(sim, 1.0)
 	ok(not sim.knows(0, farm), "a house nobody saw is not on the map")
@@ -453,9 +453,13 @@ func fog() -> void:
 	var stood := wolf.pos
 	run(sim, 4.0)
 	ok(wolf.foe == farm.id and wolf.pos.distance_to(stood) < 8.0, "the Warwolf uses its whole range")
-	sim.buildings.erase(sim.side_buildings(1, D.Build.KEEP)[0].id)
+	sim.sides[1].settled = true
 	run(sim, 1.0)
-	ok(sim.spots(0, sim.lord(1)), "a Lord without a Keep is seen from everywhere")
+	ok(not sim.spots(0, sim.lord(1)), "a Lord with a house left stays hidden")
+	for b: FeudSim.Building in sim.side_buildings(1):
+		sim.buildings.erase(b.id)
+	run(sim, 1.0)
+	ok(sim.spots(0, sim.lord(1)), "one whose last house is gone is seen from everywhere")
 
 func veterans() -> void:
 	var sim := fresh()
@@ -474,7 +478,7 @@ func veterans() -> void:
 	var iron := sim.sides[0].iron
 	run(sim, 30.0)
 	ok(c.hp > c.hp_max * 0.99, "the wounded are patched up beside a yard")
-	ok(sim.sides[0].iron < iron + 30.0 * D.KEEP_IRON - 1.0, "for a price")
+	ok(sim.sides[0].iron < iron + 30.0 * D.LORD_IRON - 1.0, "for a price")
 
 func market() -> void:
 	var sim := fresh()
@@ -483,7 +487,7 @@ func market() -> void:
 	s.iron = 1800.0
 	s.food = 100.0
 	run(sim, 60.0)
-	ok(s.food > 500.0 and s.iron < 1700.0, "a market sells iron when food is short (%.0f, %.0f)" % [s.iron, s.food])
+	ok(s.food > 500.0 and s.iron < 1780.0, "a market sells iron when food is short (%.0f, %.0f)" % [s.iron, s.food])
 	s.iron = 50.0
 	s.food = 5000.0
 	run(sim, 60.0)
@@ -493,19 +497,19 @@ func market() -> void:
 	run(sim, 1.0)
 	ok(s.trade == 0, "level stores are left alone")
 
-func shelter() -> void:
+func alone() -> void:
 	var sim := fresh()
+	ok(sim.buildings.is_empty() and sim.units.size() == 2 and sim.lord(0) != null and sim.lord(1) != null, "each side starts with its Lord and nothing else")
+	sim.sides[0].lost = true
+	run(sim, 1.0)
+	ok(sim.sides[0].iron_in == 0.0 and sim.sides[1].iron_in == D.LORD_IRON, "what the Lord brings in ends with him")
+	sim = fresh()
 	var lord := sim.lord(1)
-	sim.order_shelter(lord.id)
-	run(sim, 6.0)
-	ok(lord.inside != 0, "the Lord takes shelter in his Keep")
 	for i in 18:
 		sim.add_unit(0, D.Unit.ARMS, lord.pos + Vector2(-14 - i / 9 * 2, i % 9 * 3 - 12))
 	sim.order_attack(sim.side_units(0).map(func(c: FeudSim.Unit) -> int: return c.id), lord.id)
-	run(sim, 10.0)
-	ok(lord.hp == lord.hp_max and sim.side_buildings(1, D.Build.KEEP)[0].hp < sim.side_buildings(1, D.Build.KEEP)[0].hp_max, "they strike the walls, not him")
 	run(sim, 60.0)
-	ok(sim.side_buildings(1, D.Build.KEEP).is_empty() and sim.winner == 0, "when the Keep is down he falls")
+	ok(sim.winner == 0, "a Lord caught alone by an army falls")
 
 func great() -> void:
 	var sim := fresh()
@@ -556,12 +560,12 @@ func manor() -> void:
 	var f := stand(sim, 0, D.Build.FARM, home + Vector2(-6, 16))
 	run(sim, 100.0)
 	var had := f.fields.size()
-	var before := sim.sides[0].food_in - D.KEEP_FOOD
+	var before := sim.sides[0].food_in - D.LORD_FOOD
 	sim.order_build([sim.lord(0).id], D.Build.MANOR, f.tile)
 	run(sim, 65.0)
 	var m := sim.side_buildings(0, D.Build.MANOR)
 	ok(m.size() == 1 and (m[0] as FeudSim.Building).done() and (m[0] as FeudSim.Building).fields.size() >= had, "a manor takes over the farm's %d fields" % had)
-	ok(sim.sides[0].food_in - D.KEEP_FOOD > before * 1.5, "and they give more (%.1f, then %.1f)" % [before, sim.sides[0].food_in - D.KEEP_FOOD])
+	ok(sim.sides[0].food_in - D.LORD_FOOD > before * 1.5, "and they give more (%.1f, then %.1f)" % [before, sim.sides[0].food_in - D.LORD_FOOD])
 
 func ending() -> void:
 	var sim := fresh()

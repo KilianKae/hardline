@@ -37,6 +37,7 @@ func _run() -> void:
 		"res://scripts/artillery/arc_hud.gd",
 		"res://scripts/swerve/swerve_hud.gd",
 		"res://scripts/feud/feud_hud.gd",
+		"res://scripts/belt/belt_hud.gd",
 	]
 	for path: String in scripts:
 		var res := load(path)
