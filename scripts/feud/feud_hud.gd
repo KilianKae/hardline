@@ -17,6 +17,7 @@ const LOOP := Color("#7fd0f5")   # what repeats
 const TEXT := Color("#f3ecdf")
 const MUTED := Color("#b9ae9b")
 const DIM := Color("#877c6b")
+const KINDS := [Color("#8fe07a"), Color("#ffb454"), Color("#6fc3ff"), Color("#ff8fa3"), Color("#d9a8ff"), Color("#f4ec7a")]   # the kinds on a drawn line
 const PANEL := Color(0.066, 0.056, 0.047, 0.93)
 const SLOT := Color(0.145, 0.121, 0.096, 1.0)
 const EDGE := Color(0.72, 0.58, 0.36, 0.42)
@@ -725,11 +726,11 @@ func _refresh_card() -> void:
 		_refresh_building(building, castle)
 		return
 	var kinds := counts.keys()
-	kinds.sort_custom(func(a: int, b: int) -> bool: return FeudSim.RANK[a] < FeudSim.RANK[b])
+	kinds.sort_custom(func(a: int, b: int) -> bool: return FeudSim.rank_of(a, game._first) < FeudSim.rank_of(b, game._first))
 	var one: FeudSim.Unit = game.sim.units.get(ids[0]) if ids.size() == 1 else null
 	var foe := key == "foe"
 	var auto: Dictionary = game.sim.sides[game.me].auto
-	key += "u%s %s %s %s" % [counts, builders, castle, auto]
+	key += "u%s %s %s %s %s" % [counts, builders, castle, auto, kinds]
 	if key != _card_key:
 		_card_key = key
 		_fill_men(kinds, counts, foe, builders, castle, auto)
@@ -817,7 +818,11 @@ func _fill_men(kinds: Array, counts: Dictionary, foe: bool, builders: bool, cast
 	_clear(_buttons)
 	_clear(_queue)
 	_skills.clear()
-	if kinds.size() > 1 and not foe:
+	if kinds.size() > 1 and not foe:   # as they stand, from the front to the back
+		var front := UiTheme.bold("FRONT", 10, MUTED)
+		front.custom_minimum_size.y = 33.0
+		front.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		_queue.add_child(front)
 		for t: int in kinds:
 			_chip(t, counts[t])
 	if not foe:
@@ -836,6 +841,9 @@ func _fill_men(kinds: Array, counts: Dictionary, foe: bool, builders: bool, cast
 			_command("F", "Fight there", _order_sign("fight"), {"tip": "March, and fight whatever is on the way.", "how": "Then click the ground, or hold and draw a line"}, func() -> void: game.start_fight())
 		if counts.has(D.Unit.LORD):
 			_command("V", "Great blow", _order_sign("blow"), {"iron": 0, "food": int(D.BLOW_FOOD), "tip": "Strikes everyone in a circle close to the Lord and throws them off their feet. Then he rests %d s." % int(D.BLOW_REST)}, func() -> void: game.start_blow())
+		if kinds.size() > 1:
+			_command("L", "Turn ranks", _order_sign("turn"), {"tip": "Who stands in front: the first kind goes to the back. Men on their way change places at once.",
+				"how": "Shift + L: the other way round\nWhile you draw a line: the wheel"}, func() -> void: game.turn_ranks())
 		_command("X", "Stop", _order_sign("stop"), {"tip": "Drop all orders and hold here."}, func() -> void: game.stop())
 	_lay_out()
 
@@ -1280,13 +1288,26 @@ func _draw_marks() -> void:
 	var plan: Dictionary = game.plan()
 	if plan.has("spots"):
 		var spots: PackedVector2Array = plan.spots
-		for p in spots:
+		var kinds: Array = game.kinds()
+		kinds.sort()   # a kind keeps its colour while the ranks turn
+		for k in spots.size():
+			var p := spots[k]
+			var type: int = plan.men[k].type
+			var col: Color = GOOD if kinds.size() < 2 else KINDS[kinds.find(type) % KINDS.size()]
 			var ring := PackedVector2Array()
 			for i in 13:
 				ring.append(game.to_screen(p + Vector2.from_angle(i * TAU / 12.0) * 0.85))
-			marks.draw_colored_polygon(ring.slice(0, 12), Color(GOOD, 0.22))
-			marks.draw_polyline(ring, Color(GOOD, 0.95), 1.5, true)
-	elif plan.has("middle"):
+			marks.draw_colored_polygon(ring.slice(0, 12), Color(col, 0.22))
+			marks.draw_polyline(ring, Color(col, 0.95), 1.5, true)
+			var r := ring[0].distance_to(ring[6]) * 0.5
+			if kinds.size() > 1 and r > 4.0:
+				icon(marks, type, game.to_screen(p), minf(r * 0.6, 12.0), col.lightened(0.35))
+		if kinds.size() > 1:   # which way is the front
+			var a: Vector2 = game.to_screen(plan.middle + plan.face * 2.5)
+			var b: Vector2 = game.to_screen(plan.middle + plan.face * 6.0)
+			if a.distance_to(b) > 4.0:
+				Icons.arrow(marks, (a + b) * 0.5, maxf(a.distance_to(b) * 0.5, 9.0), TEXT, (b - a).normalized())
+	elif plan.has("radius"):
 		var col := _take_color(plan.what)
 		_circle(plan.middle, plan.radius, Color(col, 0.95), 2.5, 0.1)
 		marks.draw_circle(game.to_screen(plan.middle), 3.5, col)
@@ -1503,7 +1524,7 @@ func _map_input(e: InputEvent) -> void:
 const HELP := [
 	["Left click, drag", "select"], ["Right click", "go, work, attack"], ["Hold right and draw", "a battle line, or a circle to collect in"], ["U", "collect: click, or draw a circle"],
 	["Shift", "line up orders, train five"], ["Q E R T G B H N J K", "the buttons at the bottom"], ["Alt + key", "skill of themselves, training again and again"],
-	["F", "march and fight there"], ["V", "the Lord's great blow"], ["X", "stop"], ["C", "all soldiers"], ["Tab", "next idle builder"], ["Space", "last alert"],
+	["F", "march and fight there"], ["V", "the Lord's great blow"], ["L, or the wheel while drawing", "who stands in front"], ["X", "stop"], ["C", "all soldiers"], ["Tab", "next idle builder"], ["Space", "last alert"],
 	["Ctrl + 1-9, then 1-9", "make a group, call it"], ["WASD, screen edge, wheel", "look around, zoom"], ["Alt + click", "with allies: show them a place"]]
 
 ## A big panel in the middle: a title over a fine line, then what the caller puts in.

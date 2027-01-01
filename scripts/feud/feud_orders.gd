@@ -12,6 +12,7 @@ const QUEUE := 2
 const ON := 4        # AUTO, AGAIN: on; TRAIN: again and again
 const HERE := 8      # CAST: needs no place
 const TAKE := 16     # COLLECT: times a mask of D.Take, what of it; n is the radius in tenths of a metre
+# MOVE, LINE: n is the kind turned to the front + 1, or 0.
 const MOST := 600    # men in one order
 const EDGE := Vector2(2, 2)
 
@@ -51,15 +52,16 @@ static func apply(sim: FeudSim, side: int, msg: Array) -> int:
 			ids.append(c.id)
 	if ids.is_empty():
 		return 0
+	var first := n - 1 if D.UNITS.has(n - 1) else -1
 	match op:
-		Op.MOVE: sim.order_move(ids, spot, flags & FIGHT != 0, queue)
+		Op.MOVE: sim.order_move(ids, spot, flags & FIGHT != 0, queue, first)
 		Op.LINE:
 			var line := PackedVector2Array()
 			for i in range(0, flat.size() - 1, 2):
 				line.append(Vector2(flat[i], flat[i + 1]).clamp(EDGE, FeudMap.SIZE - EDGE))
 			if line.size() < 2:
 				return 0
-			sim.order_line(ids, line, flags & FIGHT != 0, queue)
+			sim.order_line(ids, line, flags & FIGHT != 0, queue, first)
 		Op.ATTACK:
 			var foe: FeudSim.Unit = sim.units.get(n)
 			var house: FeudSim.Building = sim.buildings.get(n)

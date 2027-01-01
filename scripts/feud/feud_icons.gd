@@ -124,6 +124,12 @@ static func order(on: CanvasItem, what: String, at: Vector2, r: float, col: Colo
 			for s: float in [-1.0, 1.0]:
 				_l(on, at, r, col, [s * 0.38, 0.5, s * 0.85, 0.12], 0.16)
 				_l(on, at, r, col, [s * 0.42, 0.85, s * 1.0, 0.75], 0.16)
+		"turn":   # two ranks changing places
+			for y: float in [-0.75, 0.75]:
+				for x: float in [-0.35, 0.05, 0.45]:
+					on.draw_circle(at + Vector2(x - 0.05, y) * r, r * 0.17, col)
+			arrow(on, at + Vector2(-0.85, 0) * r, r * 0.8, col, Vector2.UP)
+			arrow(on, at + Vector2(0.9, 0) * r, r * 0.8, col, Vector2.DOWN)
 		"down":
 			_p(on, at, r, col, [-0.8, 0.9, -0.8, -0.05, 0.0, -0.85, 0.8, -0.05, 0.8, 0.9])
 			_l(on, at, r, INK, [0.12, -0.85, -0.18, -0.25, 0.2, 0.15, -0.12, 0.95], 0.2)
