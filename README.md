@@ -2373,9 +2373,15 @@ PARTY**).
   Valley (a basin at night), Twin Peaks. Every round gets a fresh map. The host rerolls one where a
   cannon would start boxed in or two would start too close (`ArcSim.spawn_problem`). Each opening
   aim faces the nearest rival at a clear angle.
-- **Shells:** SHELL (unlimited, big crater) plus 2 each per round of SCATTER (splits at the top of
-  its arc into 5 bomblets), AUGER (bores into the ground, then blows from below and caves in what
-  is above) and SKIPPER (bounces up to 3 times before it blows). In the first lap of a round no
+- **Weapons:** 32 in four rows of eight (`ArcSim.Shell`; numbers in `BLAST` and `AMMO`). SHELL is
+  unlimited, the rest have 1-3 shots per cannon and round. *Ordnance:* SHELL, SCATTER, AUGER,
+  SKIPPER, HOMER (seeks the nearest rival), BOOMER (hooks back behind a ridge), FALCON (dives from
+  its peak), TRIPLE. *Explosives:* CLUSTER, DYNAMITE, MINE (stays on the ground, armed), NAPALM,
+  VENOM, TESLA (lightning jumps between cannons), BANANA, HALO. *Direct & CQC:* SHOTGUN, GATLING,
+  RAILGUN (flat, no wind), FLAMER, BATTER (knocks a cannon across the map), ROVER (runs along the
+  hills), SENTRY (a turret that shoots after turns), JUMPPACK (moves you). *Strikes & gear:*
+  AIRSTRIKE, CARPET, BUSTER, ORBITAL, DONKEY, ARMAGEDDON, TELEPORT, GIRDER (raises a rampart). All
+  strikes but ARMAGEDDON are aimed on the map: the target slides, not the barrel. In the first lap of a round no
   single shot takes more than 80 health off one cannon (blasts and falls together), so a
   full-health cannon survives one hit. **Heat:** from the second lap, every lap adds 45% blast
   damage (up to ×2; the per-shot cap and the crater size grow with it), shown as ×DMG on the
@@ -2393,8 +2399,10 @@ PARTY**).
   PLAY. Your own cannon is called YOU everywhere (pass-the-pad keeps the names), and the first
   terrain theme is random per launch.
 - **Bots** fill seats (0-7, three skills). Each one searches angle and power on a copy of the sim,
-  wind, terrain and all. It then tries every shell it has left, scored over a near miss either
-  side, and keeps the one that does the most harm to rivals and the least to itself. Easy bots
+  wind, terrain and all. It then tries a shortlist of up to 7 weapons it has left (sky strikes when
+  a hill is in the way, direct fire when not; TELEPORT or JUMPPACK when the flood is close), scored
+  over a near miss either side, and keeps the one that does the most harm to rivals and the least
+  to itself. The tries are spread over frames (`WEIGH_USEC`). Easy bots
   instead pick a special on a whim. They aim like people: each turn they misread the wind a
   little, and their aim error at a target is only partly corrected from shot to shot (more by
   harder bots). A bot's barrel sweeps toward its answer while it "thinks".
@@ -2405,14 +2413,18 @@ PARTY**).
 **Controls:** A/D or ←/→ swing the barrel · W/S or ↑/↓ power (a pad uses the left stick or
 d-pad, plus the right stick for power). A tap moves one step; a hold keeps moving after 0.3 s and
 speeds up gently (`AIM_*` in `artillery.gd`) · Shift or LT moves slowly ·
-Q/E, Tab, LB/RB, Y or 1-4 change shell · Space, Enter or pad A fire · Esc pause.
+Q/E or LB/RB step through the weapons, 1-8 pick one of the row, Tab, R or Y opens the arsenal
+(arrows, WASD, stick or mouse; Space, A or a click takes one) · with a strike in hand A/D slides
+the target and W/S turns the sweep or tilts the girder · Space, Enter or pad A fire · Esc pause.
 
 **Netcode:** the host is authoritative over turns and terrain. Clients only send aim (A_AIM,
 throttled, so everyone sees the barrel move) and fire (A_FIRE). The host checks those against the
 active seat and ammo, then simulates the whole shot at once in `ArcSim`, a `RefCounted` sim with
 no nodes. It broadcasts the record in A_SHOT: flight segments as analytic `p0 + v0·t + ½at²`
-pieces, plus timed events (blast, dig, bounce, split, damage, fall, death). Each client replays
-the record on its own copy of the terrain, cutting the same circles. Every A_TURN carries the
+pieces, plus timed events (blast, dig, bounce, split, damage, fall, death, and the arsenal's:
+build, leap, blink, zap, beam, mines and sentries placed or gone). Each client replays
+the record on its own copy of the terrain, cutting the same circles in the same order
+(`ArcSim.apply_event`, `_finish_events`). Every A_TURN carries the mines and sentries and the
 host's full height column array, and a client whose terrain drifted resyncs from it (counted as
 `resyncs`; 0 in tests). Messages 320-336 are in `scripts/net/proto.gd`. A WELCOME with game
 `artillery` routes a joining peer to the Arcline scene, and LAN beacons say `artillery`.
@@ -2423,7 +2435,11 @@ Sounds and music come from `python3 tools/gen_artillery_audio.py` (`assets/sfx/a
 Tests (keep to ports 24930-24949):
 
 ```sh
-$GODOT --headless --path . -s res://tests/artillery_sim_test.gd   # terrain cuts, falls, every shell on every style, replay = host, bot duels 2-8; exit 1 on failure
+$GODOT --headless --path . -s res://tests/artillery_sim_test.gd   # terrain cuts, falls, every weapon on every style, replay = host, bot duels 2-8; exit 1 on failure
+# every weapon through real key presses: arsenal, aim, fire (--from/--to split it over runs on other ports; --shots=<folder> with a window saves pictures)
+$GODOT --headless --path . -s res://tests/artillery_arsenal_test.gd -- --port=24922 --arc-bots=1 --arc-timer=60 --arc-seed=7 --arc-warmup=0.2 --arc-no-opener --from=0 --to=31
+# how often and how hard each weapon hurts when aimed perfectly (--shells=<a>-<b> splits it)
+$GODOT --headless --path . -s res://tests/artillery_balance_test.gd -- --shots-only --shot-maps=6 --shells=0-31
 # fair spawns over 240 maps, no opening-shot kills, each bot skill's hit rate by shot (about 3 min; --skill=<k> runs one)
 $GODOT --headless --path . -s res://tests/artillery_balance_test.gd -- --maps=240 --shot-maps=12 --duels=12
 # round pace with bots only: turns and seconds a round for 2-4 cannons, and how many the flood ended
@@ -2444,7 +2460,7 @@ for one of its pages), `--arc-bots=<0..7>` (automated runs default to 1),
 `--arc-skill=<0..2>`, `--arc-wins=<1..5>`, `--arc-timer=<8..60>` (seconds per turn),
 `--arc-hotseat=<1..8>` (players passing this pad), `--arc-warmup=<sec>`, `--arc-seed=<n>` (first
 round's terrain), `--arc-flood=<n>` (turns per cannon before the flood),
-`--arc-force-shell=<0..3>` (bots use only that special when they can), `--arc-style=<0..3>`
+`--arc-force-shell=<0..31>` (bots use only that special when they can), `--arc-style=<0..3>`
 (every round on one theme: Ochre Downs, Red Mesa, Frost Valley, Twin Peaks), `--arc-no-opener`,
 `--arc-boomshots=<path>` (saves frames 0.05, 0.25 and 0.6 s after every blast and at round end
 and results, for tuning impacts). Combine them with `--host`, `--join`, `--bot`, `--port`,

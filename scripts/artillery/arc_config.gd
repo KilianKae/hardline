@@ -85,7 +85,7 @@ static func ensure() -> void:
 			"--arc-warmup": warmup = value.to_float()
 			"--arc-seed": seed_v = value.to_int()
 			"--arc-boomshots": boomshots = value
-			"--arc-force-shell": ArcBot.force_shell = clampi(value.to_int(), 0, 3)
+			"--arc-force-shell": ArcBot.force_shell = clampi(value.to_int(), 0, ArcSim.Shell.size() - 1)
 			"--arc-flood": ArcSim.flood_override = clampi(value.to_int(), 1, 20)
 			"--arc-style": style = clampi(value.to_int(), 0, 3)
 			"--arc-no-opener": opener = false

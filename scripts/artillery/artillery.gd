@@ -8,8 +8,10 @@ extends Node2D
 ## dirt settles, cannons fall and the camera follows the shell.
 ##
 ## On your turn: ←/→ (A/D, stick) swing the barrel, ↑/↓ (W/S) set the power,
-## Shift for fine steps, Q/E (LB/RB, Tab, 1-4) pick the shell, Space / Enter /
-## A fires. Pass-the-pad hot-seat: several players at this machine take turns
+## Shift for fine steps, Q/E (LB/RB) step through the weapons you have, 1-8
+## pick one of the row, Tab / R / Y opens the arsenal with all 32, Space /
+## Enter / A fires. A strike weapon (ArcSim.is_target_weapon) is aimed on the
+## map instead: ←/→ slide the target, ↑/↓ turn the sweep or tilt the girder. Pass-the-pad hot-seat: several players at this machine take turns
 ## on the same keys and pads.
 
 const MENU := "res://scenes/artillery_menu.tscn"
@@ -51,7 +53,11 @@ var paused := false
 
 ## seat -> [angle, power, shell] (this machine's players keep theirs).
 var my_aims := {}
+## seat -> its barrel's [angle, power], whatever it holds.
+var barrels := {}
 var _aim := [45.0, 60.0, 0]
+## The barrel's angle and power, kept while a strike weapon is in hand.
+var _barrel := [45.0, 60.0]
 var _watch := [45.0, 60.0, 0]
 var _hold_l := 0.0
 var _hold_p := 0.0
@@ -240,7 +246,7 @@ func _update_camera(delta: float) -> void:
 		want = focus
 		var from: ArcSim.Cannon = view.sim.cannon(int(_shot.get("seat", -1))) if not _shot.is_empty() else null
 		if from != null:
-			var c := Vector2(from.x, view.cannon_y(from.seat, view.play_clock()) - 20.0)
+			var c := Vector2(view.cannon_x(from.seat, view.play_clock()), view.cannon_y(from.seat, view.play_clock()) - 20.0)
 			var box := Rect2(c, Vector2.ZERO).expand(focus).grow_individual(140.0, 160.0, 140.0, 90.0)
 			var vp := _vp()
 			var fit := minf(vp.x / box.size.x, vp.y / box.size.y)
@@ -277,7 +283,7 @@ func _must_see() -> Array:
 			continue
 		var shooter := not _shot.is_empty() and int(_shot.get("seat", -1)) == c.seat
 		if shooter or (is_local_seat(c.seat) and not hotseat()):
-			pts.append(Vector2(c.x, view.cannon_y(c.seat, t)))
+			pts.append(Vector2(view.cannon_x(c.seat, t), view.cannon_y(c.seat, t)))
 	return pts
 
 ## Zooms out (never past the overview) and slides so every point, with its
@@ -339,9 +345,9 @@ func _process(delta: float) -> void:
 	sky.wind = wind
 	var show_seat := my_seat() if (simultaneous and active == ArcServer.ACTIVE_ALL) else active
 	view.active = show_seat if phase == ArcServer.Phase.AIM and _shot.is_empty() and show_seat >= 0 else -1
-	view.aim = [] if view.active < 0 or _pass_left > 0.0 else [float(aim()[0]), float(aim()[1])]
+	view.aim = [] if view.active < 0 or _pass_left > 0.0 else [float(aim()[0]), float(aim()[1]), int(aim()[2])]
 	var l: ArcView.Look = view.looks.get(view.active)
-	if l != null and view.active >= 0:
+	if l != null and view.active >= 0 and not ArcSim.is_target_weapon(int(aim()[2])):
 		l.angle = float(aim()[0])
 	_update_camera(delta)
 
@@ -432,6 +438,14 @@ func _steer(delta: float) -> void:
 	elif not paused and not hud.blocks_input() and _pass_left <= 0.0:
 		var ax := _axis()
 		var fine := _fine()
+		if ArcSim.is_target_weapon(int(_aim[2])):
+			# ←/→ slides the target over the map (right is +), ↑/↓ the sweep.
+			if int(_aim[2]) == ArcSim.Shell.GIRDER:
+				ax = Vector2(-ax.y, ax.x)
+			else:
+				if absf(ax.y) > 0.5:
+					_aim[0] = 45.0 if ax.y > 0.0 else 135.0
+				ax = Vector2(0.0, ax.x)
 		var before_a := float(_aim[0])
 		# A tap moves exactly one step; holding moves on after AIM_HOLD_DELAY,
 		# speeding up gently (AIM_RAMP). With SHIFT / LT: slow and steady.
@@ -464,16 +478,22 @@ func _steer(delta: float) -> void:
 					if randf() < delta * 12.0:
 						view.fx.dust(Vector2(vc.x, vc.y), view.pal.strata[0])
 	my_aims[seat] = _aim.duplicate()
+	if not ArcSim.is_target_weapon(int(_aim[2])):
+		_barrel = [float(_aim[0]), float(_aim[1])]
+	barrels[seat] = _barrel.duplicate()
 	if server != null:
 		server.local_aim(seat, float(_aim[0]), float(_aim[1]), int(_aim[2]))
 	else:
 		_aim_in -= delta
 		if _aim_in <= 0.0:
 			_aim_in = AIM_SEND
-			_aim_seq += 1
-			var vc := view.sim.cannon(seat)
-			var cx := vc.x if vc != null else 0.0
-			Net.send_to_host([Proto.A_AIM, _aim_seq, float(_aim[0]), float(_aim[1]), int(_aim[2]), cx], false)
+			_send_aim(seat, false)
+
+## Client: this turn's aim and where the cannon has driven to.
+func _send_aim(seat: int, reliable: bool) -> void:
+	_aim_seq += 1
+	var c := view.sim.cannon(seat)
+	Net.send_to_host([Proto.A_AIM, _aim_seq, float(_aim[0]), float(_aim[1]), int(_aim[2]), c.x if c != null else 0.0], reliable)
 
 ## --bot test runs: a hard bot plays this machine's turns.
 func _autopilot(delta: float) -> void:
@@ -492,6 +512,40 @@ func _autopilot(delta: float) -> void:
 	_aim[2] = _auto.shell if _auto.ready else 0
 	if _auto.ready:
 		_fire()
+
+## The angle and power a strike weapon starts from: the mark over your own
+## cannon for gear, halfway to the nearest rival for a strike.
+func _first_mark(kind: int) -> Array:
+	var sim := view.sim
+	var me := sim.cannon(my_seat())
+	if me == null:
+		return [90.0, 50.0]
+	var near: ArcSim.Cannon = null
+	for c in sim.cannons:
+		if c != me and c.alive and (near == null or absf(c.x - me.x) < absf(near.x - me.x)):
+			near = c
+	var right := near == null or near.x >= me.x
+	var x := me.x
+	if near != null and not kind in [ArcSim.Shell.TELEPORT, ArcSim.Shell.GIRDER]:
+		x = (me.x + near.x) * 0.5
+	var ang := 90.0 if kind == ArcSim.Shell.GIRDER else (45.0 if right else 135.0)
+	return [ang, ArcSim.x_to_target_power(x, sim.width)]
+
+## Puts `k` in hand. The barrel's aim and a strike's mark are separate.
+func _take_shell(k: int) -> void:
+	var was := ArcSim.is_target_weapon(int(_aim[2]))
+	var now := ArcSim.is_target_weapon(k)
+	if now and not was:
+		_barrel = [float(_aim[0]), float(_aim[1])]
+	if now and (not was or (k == ArcSim.Shell.GIRDER) != (int(_aim[2]) == ArcSim.Shell.GIRDER)):
+		var m := _first_mark(k)
+		_aim[0] = m[0]
+		if not was:
+			_aim[1] = m[1]
+	elif was and not now:
+		_aim[0] = _barrel[0]
+		_aim[1] = _barrel[1]
+	_aim[2] = k
 
 func cycle_shell(dir: int) -> void:
 	if not my_turn():
@@ -512,21 +566,33 @@ func _set_shell(k: int) -> void:
 		Audio.flat("denied", -10.0)
 		return
 	if k != int(_aim[2]):
-		_aim[2] = k
+		_take_shell(k)
 		Audio.flat("arc_select", -6.0)
 		hud.shell_changed()
+
+## A weapon chosen in the arsenal (or a click on the row).
+func pick_shell(k: int) -> void:
+	if my_turn():
+		_set_shell(k)
 
 func _fire() -> void:
 	if not my_turn():
 		return
 	var seat := my_seat()
+	hud.set_arsenal(false)
 	_fired_turn = turn
 	if server != null:
 		server.local_fire(seat, float(_aim[0]), float(_aim[1]), int(_aim[2]))
 	else:
+		# The last stretch driven since the 15 Hz report: the host must fire
+		# from where this player sees the cannon.
+		_send_aim(seat, true)
 		Net.send_to_host([Proto.A_FIRE, turn, float(_aim[0]), float(_aim[1]), int(_aim[2])])
 
 func _unhandled_input(event: InputEvent) -> void:
+	if not paused and _pass_left <= 0.0 and hud.arsenal_input(event):
+		get_viewport().set_input_as_handled()
+		return
 	# The results in a party: ESC / B takes everyone back to the party view.
 	if phase == ArcServer.Phase.RESULTS and Party.active() and not paused:
 		var k := event as InputEventKey
@@ -561,15 +627,15 @@ func _unhandled_input(event: InputEvent) -> void:
 	if key != null and key.pressed and not key.echo:
 		match key.physical_keycode:
 			KEY_Q: cycle_shell(-1)
-			KEY_E, KEY_TAB: cycle_shell(1)
-			KEY_1: _set_shell(0)
-			KEY_2: _set_shell(1)
-			KEY_3: _set_shell(2)
-			KEY_4: _set_shell(3)
+			KEY_E: cycle_shell(1)
+			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8:
+				if my_turn():
+					var row := int(_aim[2]) / ArcSim.CAT_SIZE
+					_set_shell(row * ArcSim.CAT_SIZE + key.physical_keycode - KEY_1)
 	if pad != null and pad.pressed:
 		if pad.button_index == JOY_BUTTON_LEFT_SHOULDER:
 			cycle_shell(-1)
-		elif pad.button_index in [JOY_BUTTON_RIGHT_SHOULDER, JOY_BUTTON_Y]:
+		elif pad.button_index in [JOY_BUTTON_RIGHT_SHOULDER]:
 			cycle_shell(1)
 
 # --- Messages -----------------------------------------------------------------------------
@@ -692,6 +758,7 @@ func _on_round(info: Dictionary) -> void:
 	wind = float(info.get("wind", 0.0))
 	active = -1
 	my_aims.clear()
+	barrels.clear()
 	_last_local_seat = -1
 	_cam_pos = _overview_center()
 	_cam_zoom = _overview_zoom()
@@ -709,7 +776,7 @@ func _apply_turn(msg: Array) -> void:
 	for c in view.sim.cannons:
 		was_alive[c.seat] = c.alive
 	var old_tide := view.sim.tide
-	view.resync(msg[5], msg[6])
+	view.resync(msg[5], msg[6], msg[8])
 	view.sim.tide = float(msg[7])
 	if old_tide >= ArcSim.NO_TIDE and view.sim.tide < ArcSim.NO_TIDE:
 		hud.big("SUDDEN DEATH", UiTheme.ACCENT, 2.2)
@@ -739,12 +806,13 @@ func _apply_turn(msg: Array) -> void:
 	var c := view.sim.cannon(focus_seat)
 	if is_local_seat(focus_seat) and (not simultaneous or (c != null and c.alive)):
 		var saved: Array = my_aims.get(focus_seat, [])
+		_barrel = barrels.get(focus_seat, [45.0 if c == null or c.x < view.sim.width * 0.5 else 135.0, 60.0])
 		if saved.is_empty():
 			_aim = [45.0 if c == null or c.x < view.sim.width * 0.5 else 135.0, 60.0, 0]
 		else:
 			_aim = saved.duplicate()
 		if c != null and c.ammo[int(_aim[2])] == 0:
-			_aim[2] = 0
+			_take_shell(0)
 		_hold_l = 0.0
 		_hold_p = 0.0
 		if hotseat() and _last_local_seat != focus_seat:
@@ -778,25 +846,42 @@ func _on_shot(t: int, rec: Dictionary) -> void:
 		for s: Array in rec.volley:
 			var vseat := int(s[0])
 			var vsh := int(s[3])
-			view.muzzle(vseat, float(s[1]))
+			_launch_look(vseat, float(s[1]), vsh)
 			var vc := view.sim.cannon(vseat)
 			if vc != null and vc.ammo[vsh] > 0:
 				vc.ammo[vsh] -= 1
-		Audio.flat("arc_fire", -1.0, 0.06)
+			_fire_sound(vsh, -3.0)
 		shake(0.35)
 		_kick = 0.6
 		hud.shot_fired(int(rec.seat), int(rec.shell))
 	else:
 		var seat := int(rec.seat)
-		view.muzzle(seat, float(rec.angle))
 		var sh := int(rec.shell)
-		Audio.flat("arc_fire", -1.0 if is_local_seat(seat) else -3.0, 0.06)
+		_launch_look(seat, float(rec.angle), sh)
+		_fire_sound(sh, -1.0 if is_local_seat(seat) else -3.0)
 		shake(0.25)
 		_kick = 0.5
 		hud.shot_fired(seat, sh)
 		var c := view.sim.cannon(seat)
 		if c != null and c.ammo[sh] > 0:
 			c.ammo[sh] -= 1
+
+## The barrel kicks, unless the weapon comes from the sky or the pack.
+func _launch_look(seat: int, angle: float, sh: int) -> void:
+	if not ArcSim.is_target_weapon(sh) and not ArcSim.is_global_weapon(sh) and sh != ArcSim.Shell.JUMPPACK:
+		view.muzzle(seat, angle)
+
+func _fire_sound(sh: int, vol: float) -> void:
+	var snd := "arc_fire"
+	match sh:
+		ArcSim.Shell.SHOTGUN, ArcSim.Shell.GATLING: snd = "arc_shotgun"
+		ArcSim.Shell.RAILGUN: snd = "arc_laser"
+		ArcSim.Shell.FLAMER: snd = "arc_flame"
+		ArcSim.Shell.BATTER: snd = "arc_bat"
+		ArcSim.Shell.JUMPPACK, ArcSim.Shell.AIRSTRIKE, ArcSim.Shell.CARPET: snd = "arc_jet"
+		ArcSim.Shell.METEORS, ArcSim.Shell.ANVIL: snd = "arc_whistle"
+		ArcSim.Shell.BUSTER, ArcSim.Shell.ORBITAL, ArcSim.Shell.TELEPORT, ArcSim.Shell.GIRDER: return  # their events sound
+	Audio.flat(snd, vol, 0.06)
 
 func _advance_shot(delta: float) -> void:
 	var speed := 1.0
@@ -828,10 +913,10 @@ func _advance_shot(delta: float) -> void:
 		var kind := int(s[5])
 		var id := int(s[6])
 		view.shells.append([kind, pos, vel, id, bool(s[7])])
-		if puff:
-			var dirt := a == Vector2.ZERO
+		var dirt := kind in [ArcSim.Shell.DIGGER, ArcSim.Shell.BUSTER] and a == Vector2.ZERO
+		if puff and vel != Vector2.ZERO:
 			view.fx.trail(pos - vel.normalized() * 6.0, Color(0.95, 0.93, 0.88, 0.3) if not dirt else Color(0.4, 0.3, 0.2, 0.4), wind)
-		if vel.y > 0.0 and not _apex_played.has(id) and not bool(s[7]) and a != Vector2.ZERO:
+		if vel.y > 0.0 and not _apex_played.has(id) and not bool(s[7]) and a != Vector2.ZERO and not ArcSim.is_flat_weapon(kind) and not kind in [ArcSim.Shell.ANVIL, ArcSim.Shell.BUSTER, ArcSim.Shell.ROVER]:
 			_apex_played[id] = true
 			Audio.flat("arc_whistle", -9.0, 0.05)
 	if _shot_t >= float(_shot.duration) + 0.55:
@@ -847,6 +932,10 @@ func _finish_shot() -> void:
 		_ev_i += 1
 	for seat: int in view.looks:
 		var l: ArcView.Look = view.looks[seat]
+		if not l.leap.is_empty():
+			l.x = float(l.leap[4])
+			l.y = float(l.leap[5])
+			l.leap = []
 		if not l.fall.is_empty():
 			l.y = float(l.fall[3])
 			l.fall = []
@@ -857,6 +946,9 @@ func _finish_shot() -> void:
 func _play_event(e: Array, quiet := false) -> void:
 	var kind := int(e[1])
 	var pos: Vector2 = e[4]
+	if kind >= ArcSim.Ev.BUILD:
+		_play_gear(e, quiet)
+		return
 	match kind:
 		ArcSim.Ev.BOOM:
 			_stats.booms += 1
@@ -878,7 +970,7 @@ func _play_event(e: Array, quiet := false) -> void:
 			# Just outside the blast of your own cannon: a near miss to feel.
 			for c: ArcSim.Cannon in view.sim.cannons:
 				if c.alive and is_local_seat(c.seat) and int(_shot.seat) != c.seat:
-					var d := pos.distance_to(Vector2(c.x, view.cannon_y(c.seat, view.play_clock()) - 10.0))
+					var d := pos.distance_to(Vector2(view.cannon_x(c.seat, view.play_clock()), view.cannon_y(c.seat, view.play_clock()) - 10.0))
 					if d > r and d < r + 60.0 and not _close_shown:
 						_close_shown = true
 						hud.big("CLOSE ONE!" if not hotseat() else "CLOSE ONE, %s!" % seat_name(c.seat).to_upper(), Color("#ffd24a"), 1.4)
@@ -931,7 +1023,7 @@ func _play_event(e: Array, quiet := false) -> void:
 				_close_shown = true
 				hud.drop_big("CLOSE ONE")
 			if not quiet and c != null:
-				var at := Vector2(c.x, view.cannon_y(seat, _shot_t) - 30.0)
+				var at := Vector2(view.cannon_x(seat, _shot_t), view.cannon_y(seat, _shot_t) - 30.0)
 				hud.pop_damage(seat, at, dmg, float(e[6]) > 0.5)
 				if float(e[6]) > 0.5:
 					Audio.at("arc_fall", to_screen(at), -4.0, 0.1)
@@ -971,6 +1063,73 @@ func _play_event(e: Array, quiet := false) -> void:
 				hud.big("KNOCKOUT!", UiTheme.ACCENT_2)
 			else:
 				hud.big("%s IS OUT" % seat_name(seat).to_upper(), seat_color(seat))
+
+## The arsenal's own events (the ordinary shells' are in _play_event).
+func _play_gear(e: Array, quiet: bool) -> void:
+	var pos: Vector2 = e[4]
+	match int(e[1]):
+		ArcSim.Ev.BUILD:
+			view.apply_build(pos, float(e[5]), float(e[6]), quiet)
+			if not quiet:
+				Audio.at("arc_build", to_screen(pos), -2.0, 0.05)
+				_last_boom = pos
+				_boom_hold = 0.7
+				shake(0.3)
+		ArcSim.Ev.LEAP, ArcSim.Ev.BLINK:
+			var seat := int(e[2])
+			var to := Vector2(float(e[5]), int(e[3]) / 10.0)
+			view.sim.apply_event(e)
+			if int(e[1]) == ArcSim.Ev.LEAP:
+				view.leap(seat, pos, to, float(e[0]), float(e[6]))
+				if not quiet and absf(to.x - pos.x) > 1.0:
+					for i in range(8):
+						view.fx.smoke(pos + Vector2(randf_range(-8, 8), 0), 0.8, Color(1.0, 0.8, 0.5, 0.5), wind, Vector2(randf_range(-40, 40), 60))
+				return
+			var l: ArcView.Look = view.looks.get(seat)
+			if l != null:
+				l.leap = []
+				l.fall = []
+				l.x = to.x
+				l.y = to.y
+			if not quiet:
+				view.blink_fx(pos, to, seat_color(seat))
+				Audio.at("arc_tele", to_screen(to), -2.0)
+				_last_boom = to
+				_boom_hold = 0.7
+		ArcSim.Ev.PROP_ADD, ArcSim.Ev.PROP_DEL:
+			view.sim.apply_event(e)
+			if not quiet and int(e[1]) == ArcSim.Ev.PROP_ADD:
+				Audio.at("arc_beep", to_screen(pos), -6.0)
+				view.fx.ring(pos, 4.0, 40.0, 0.3, seat_color(int(e[5])), 3.0)
+				_last_boom = pos
+				_boom_hold = 0.7
+			elif not quiet:
+				for i in range(6):
+					view.fx.smoke(pos, 0.6, Color(0.3, 0.3, 0.32, 0.5), wind)
+	if quiet:
+		return
+	match int(e[1]):
+		ArcSim.Ev.ZAP:
+			view.fx.bolt(pos, Vector2(float(e[5]), float(e[6])), Color("#6ef2ff"))
+			Audio.at("arc_zap", to_screen(pos), -3.0, 0.08)
+			shake(0.25)
+		ArcSim.Ev.TRACER:
+			view.fx.bolt(pos, Vector2(float(e[5]), float(e[6])), Color("#ff5a4a"), false, 0.2)
+			Audio.at("arc_laser", to_screen(pos), -7.0, 0.05)
+		ArcSim.Ev.BEAM:
+			view.fx.beam(pos.x, pos.y, float(e[5]), float(e[6]))
+			Audio.flat("arc_laser", -1.0, 0.0, 0.7)
+			_last_boom = pos
+			_boom_hold = 1.0
+			shake(0.9)
+		ArcSim.Ev.CHORD:
+			Audio.at("arc_holy", to_screen(pos), -2.0)
+			view.fx.ring(pos, 10.0, 90.0, float(e[5]), Color("#fff0a0"), 4.0)
+		ArcSim.Ev.LOCK:
+			Audio.at("arc_beep", to_screen(pos), -6.0, 0.04)
+			view.fx.ring(pos, 44.0, 12.0, 0.35, Color("#ff5a4a"), 3.0)
+		ArcSim.Ev.GAS:
+			view.fx.gas_cloud(pos, float(e[5]), float(e[6]))
 
 var _boomshot_n := 0
 

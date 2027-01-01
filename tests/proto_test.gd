@@ -26,6 +26,7 @@ func _initialize() -> void:
 			failures.append("honest %s refused by the layout check" % str(m).left(60))
 		elif not P.valid(P.decode(b)):
 			failures.append("honest %s not valid" % str(m).left(60))
+	_from_host()
 	_forged(honest)
 	_non_finite()
 	print("[proto] checked=%d passed=%s failed=%d %s" % [checked, str(failures.is_empty()), failures.size(),
@@ -70,7 +71,7 @@ func _honest() -> Array:
 	out.append([P.SL_SLAP, 2147483647, 3.0])
 	# Arcline (artillery): aim reports, the shot, the colour wish.
 	for v: Variant in [0, 1, 2147483647, 4294967296]:
-		out.append([P.A_AIM, v, 47.5, 63.25, 2])
+		out.append([P.A_AIM, v, 47.5, 63.25, 2, 812.5])
 		out.append([P.A_FIRE, v, 180.0, 100, 0])
 	out.append([P.A_LOOK, -1])
 	# Swerveline: the steering report (a numbered input with the last few
@@ -89,6 +90,19 @@ func _honest() -> Array:
 	for v: Variant in [0, 1, 4294967296]:
 		out.append([P.P_READY, v])
 	return out
+
+## Host messages a client must accept. The host's own copy skips Proto.valid,
+## so a missing schema field only shows on the players who joined.
+func _from_host() -> void:
+	# Edgeline's snapshot as SumoServer._send_snapshot builds it (the pickup last).
+	var row := [2, Vector3(1.0, 0.5, -2.0), Vector3.ZERO, 1, -1.0, 0.0, 41, 0.0, 0.0, 0.0]
+	for m: Array in [[P.SU_SNAP, 120, 2.0, [row], [0, 0.0, 0.0]], [P.SU_SNAP, 121, 2.0, [], [1, 3.5, -1.25]],
+			# Arcline: the active cannon's aim and position.
+			[P.A_AIMING, 1, 47.5, 63.25, 2, 812.5],
+			[P.A_TURN, 3, 1, -2.5, 20.0, PackedFloat32Array([700.0, 701.0]), [[0, 100.0, 700.0, 100, true, PackedInt32Array([-1, 2])]], 100000.0, [[1, 0, 0, 300.0, 700.0, 5]]]]:
+		checked += 1
+		if not P.valid(P.decode(var_to_bytes(m))):
+			failures.append("host %s not valid" % str(m).left(60))
 
 func _forged(honest: Array) -> void:
 	var cases: Array = []

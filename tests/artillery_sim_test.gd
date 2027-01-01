@@ -56,44 +56,70 @@ func _falls() -> void:
 	_check(c.y > y0 + 40.0, "undermined cannon fell (%f -> %f)" % [y0, c.y])
 	_check(c.hp < hp, "the fall hurt (%d)" % c.hp)
 
+## Every weapon on every style, one after the other in one battle, so mines and
+## sentries left by one meet the next. A peer's copy, fed only the record's
+## events, must end with the host's ground, cannons and gadgets.
 func _shells_and_replay() -> void:
-	for kind in range(4):
+	for kind in range(ArcSim.Shell.size()):
 		for style in range(4):
 			var s := ArcSim.new()
 			s.generate(1234 + style * 7 + kind, style, 1920.0)
 			s.place([0, 1, 2])
 			s.wind = 3.0
-			var copy := s.top.duplicate()
-			var c := s.cannon(0)
-			var t0 := Time.get_ticks_usec()
-			var rec := s.fire(0, 60.0 if c.x < 960.0 else 120.0, 70.0, kind)
-			var us := Time.get_ticks_usec() - t0
-			_check(not rec.is_empty(), "shell %d fired" % kind)
-			var booms := 0
-			var replay := ArcSim.new()
-			replay.width = s.width
-			replay.top = copy
-			for e: Array in rec.events:
-				if int(e[1]) in [ArcSim.Ev.BOOM, ArcSim.Ev.DIG]:
-					replay.cut(e[4], float(e[5]))
-					booms += 1
-			_check(replay.top == s.top, "replayed cuts match (shell %d style %d)" % [kind, style])
-			_check(float(rec.duration) > 0.2 and float(rec.duration) < ArcSim.MAX_FLIGHT + 3.0, "duration sane %f" % float(rec.duration))
-			if style == 0:
-				print("[arc-sim] shell %s: %d segs, %d events, %d cuts, %.2fs, dealt %d, %d us" % [
-					ArcSim.SHELL_NAMES[kind], (rec.segs as Array).size(), (rec.events as Array).size(), booms, float(rec.duration), int(rec.dealt), us])
-			if kind == ArcSim.Shell.CLUSTER:
-				_check((rec.segs as Array).size() >= 1 + ArcSim.BOMBLETS or booms == 1, "scatter split (%d segs)" % (rec.segs as Array).size())
-			var bytes := var_to_bytes(rec).size()
-			_check(bytes < 7000, "record fits a packet (%d bytes)" % bytes)
+			s.heat = 1.0 + 0.5 * (style % 3)
+			for shot in range(3):
+				var k := kind if shot != 1 else (ArcSim.Shell.MINE if style % 2 == 0 else ArcSim.Shell.SENTRY)
+				var seat := shot
+				if not s.cannon(seat).alive:
+					continue
+				_fire_and_replay(s, seat, k, style, shot == 0)
+
+func _fire_and_replay(s: ArcSim, seat: int, kind: int, style: int, first: bool) -> void:
+	var c := s.cannon(seat)
+	var label := "%s style %d" % [ArcSim.SHELL_NAMES[kind], style]
+	var peer := s.clone()
+	var ammo := c.ammo[kind]
+	var t0 := Time.get_ticks_usec()
+	var rec := s.fire(seat, 60.0 if c.x < 960.0 else 120.0, 70.0, kind)
+	var us := Time.get_ticks_usec() - t0
+	_check(not rec.is_empty() and int(rec.shell) == kind, "%s fired" % label)
+	if ammo > 0:
+		_check(c.ammo[kind] == ammo - 1, "%s used a round" % label)
+	var cuts := 0
+	var last := -1.0
+	for e: Array in rec.events:
+		_check(float(e[0]) >= last, "%s events in time order" % label)
+		last = float(e[0])
+		peer.apply_event(e)
+		if int(e[1]) in [ArcSim.Ev.BOOM, ArcSim.Ev.DIG]:
+			cuts += 1
+	_check(peer.top == s.top, "replayed ground matches (%s)" % label)
+	for o in s.cannons:
+		var q := peer.cannon(o.seat)
+		_check(q.hp == o.hp and q.alive == o.alive, "replayed health matches (%s seat %d: %d, %d)" % [label, o.seat, q.hp, o.hp])
+		_check(absf(q.x - o.x) < 0.2 and absf(q.y - o.y) < 0.2, "replayed place matches (%s seat %d: %.1f,%.1f / %.1f,%.1f)" % [label, o.seat, q.x, q.y, o.x, o.y])
+		_check(absf(o.y - s.rest_y(o.x)) < 1.0, "%s: seat %d stands on the ground (%.1f / %.1f)" % [label, o.seat, o.y, s.rest_y(o.x)])
+	var ids := func(sim: ArcSim) -> Array: return sim.props.map(func(p: ArcSim.FieldProp) -> int: return p.id)
+	_check(ids.call(peer) == ids.call(s), "replayed gadgets match (%s)" % label)
+	_check(float(rec.duration) > 0.0 and float(rec.duration) < ArcSim.MAX_FLIGHT + 3.0, "duration sane %f (%s)" % [float(rec.duration), label])
+	if kind == ArcSim.Shell.CLUSTER:
+		_check((rec.segs as Array).size() >= 1 + ArcSim.BOMBLETS or cuts == 1, "scatter split (%d segs)" % (rec.segs as Array).size())
+	var bytes := var_to_bytes(rec).size()
+	_check(bytes < 24000, "record stays small (%s: %d bytes)" % [label, bytes])
+	if style == 0 and first:
+		print("[arc-sim] %s: %d segs, %d events, %d cuts, %.2fs, dealt %d, %d bytes, %d us" % [
+			ArcSim.SHELL_NAMES[kind], (rec.segs as Array).size(), (rec.events as Array).size(), cuts, float(rec.duration), int(rec.dealt), bytes, us])
 
 func _bots() -> void:
 	var by_n := {}
-	var shells := [0, 0, 0, 0]
+	var shells := []
+	shells.resize(ArcSim.Shell.size())
+	shells.fill(0)
 	var dmg := {"blast": 0, "fall": 0, "self": 0}
 	var hits := 0
 	var shots := 0
 	var think_ms := 0.0
+	var worst_ms := 0.0
 	var games := [[2, 2], [2, 1], [2, 0], [3, 1], [4, 2], [4, 1], [8, 1], [8, 2]]
 	for g in range(games.size()):
 		var n: int = games[g][0]
@@ -121,7 +147,9 @@ func _bots() -> void:
 				b.begin(s)
 				var frames := 0
 				while not b.ready and frames < 2000:
+					var f0 := Time.get_ticks_usec()
 					b.think(1.0 / 60.0)
+					worst_ms = maxf(worst_ms, (Time.get_ticks_usec() - f0) / 1000.0)
 					frames += 1
 				think_ms += (Time.get_ticks_usec() - t0) / 1000.0
 				var rec := s.fire(seat, b.angle, b.power, b.shell)
@@ -145,5 +173,5 @@ func _bots() -> void:
 		var key := "%d cannons skill %d" % [n, skill]
 		by_n[key] = "%d turns, %d sunk" % [turn, sunk]
 	print("[arc-sim] turns per round: %s" % str(by_n))
-	print("[arc-sim] bots: hit rate %.0f%%, shells %s, damage %s, think %.1f ms/turn" % [
-		100.0 * hits / maxf(1, shots), str(shells), str(dmg), think_ms / maxf(1, shots)])
+	print("[arc-sim] bots: hit rate %.0f%%, shells %s, damage %s, think %.1f ms/turn, slowest frame %.1f ms" % [
+		100.0 * hits / maxf(1, shots), str(shells), str(dmg), think_ms / maxf(1, shots), worst_ms])

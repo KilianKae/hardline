@@ -38,6 +38,8 @@ LOUD = {
     "arc_bounce": -6.0, "arc_split": -5.0, "arc_whistle": -10.0, "arc_fall": -5.0, "arc_hit": -4.0,
     "arc_death": 1.0, "arc_turn": -8.0, "arc_tick": -12.0, "arc_select": -11.0, "arc_round": -5.0,
     "arc_win": -3.0, "arc_lose": -6.0, "arc_match_win": -1.0,
+    "arc_shotgun": -1.5, "arc_laser": -2.5, "arc_zap": -2.5, "arc_jet": -5.0, "arc_holy": -2.0,
+    "arc_bat": -1.5, "arc_flame": -5.0, "arc_tele": -4.5, "arc_beep": -8.0, "arc_build": -4.0,
 }
 
 
@@ -173,6 +175,83 @@ def arc_sfx():
         d = 0.32 if k < 2 else 1.1
         place(lo, mul(ga.brass([hz(m - 12)], d, attack=0.03, tau=0.35, hold=0.05), env_ad(d, 0.01, 0.4)), k * 0.3, 0.5)
     s["arc_lose"] = fade_tail(reverb(lo, 0.45, 0.4, 0.2, tail=0.0), 0.3)
+
+    # Crisp double-barrel / gatling firearm crack.
+    L = 0.55
+    sg = zeros(L)
+    place(sg, enorm(thump(L, 210.0, 62.0, 0.015, 0.09), 0.52))
+    place(sg, enorm(nz(L, 9731, "bp", 1750.0, 0.85, attack=0.0004, tau=0.045), 0.36))
+    place(sg, enorm(nz(0.05, 9732, "hp", 3200.0, attack=0.0002, tau=0.007), 0.12))
+    s["arc_shotgun"] = fade_tail(reverb(drive(sg, 1.55), 0.38, 0.45, 0.15, tail=0.0), 0.15)
+
+    # Railgun / orbital beam searing zap.
+    L = 0.85
+    lf = curve(L, [(0.0, 2600.0), (0.09, 640.0), (0.55, 190.0), (L, 120.0)], "exp")
+    lz = mul(osc(lf, L, "saw"), env_pts(L, [(0.0, 0.0), (0.004, 1.0), (0.18, 0.55), (L, 0.0)]))
+    lz = lp4(lz, 3600.0)
+    lair = nz(L, 9741, "bp", 2400.0, 1.4, attack=0.001, tau=0.14)
+    s["arc_laser"] = fade_tail(reverb(drive(mix_shares((lz, 0.7), (lair, 0.3)), 1.35), 0.45, 0.4, 0.18, tail=0.0), 0.2)
+
+    # Tesla chain-lightning crackle and buzz.
+    L = 0.75
+    zb = mul(osc(curve(L, [(0.0, 160.0), (0.3, 128.0), (L, 96.0)], "lin"), L, "saw"), tremolo(L, 52.0, 0.85))
+    zb = mul(lp4(zb, 2400.0), env_pts(L, [(0.0, 0.0), (0.01, 0.9), (0.45, 0.5), (L, 0.0)]))
+    zc = ga.crackle(L, 9751, 34, 0.02, 0.65, 1800.0, 6200.0)
+    s["arc_zap"] = fade_tail(mix_shares((zb, 0.55), (zc, 0.45)), 0.16)
+
+    # Air-strike jet pass / jump-pack thruster roar.
+    L = 1.35
+    jf = mul(filt(white(L, 9761), "bp", 580.0, 1.1), env_pts(L, [(0.0, 0.0), (0.28, 0.85), (0.62, 1.0), (1.05, 0.4), (L, 0.0)]))
+    jr = mul(lp4(white(L, 9762), 210.0), env_pts(L, [(0.0, 0.0), (0.35, 1.0), (0.95, 0.5), (L, 0.0)]))
+    jw = mul(osc(curve(L, [(0.0, 980.0), (0.6, 720.0), (L, 380.0)], "lin"), L, "sine"), env_pts(L, [(0.0, 0.0), (0.35, 0.5), (L, 0.0)]))
+    s["arc_jet"] = fade_tail(mix_shares((jf, 0.5), (jr, 0.35), (jw, 0.15)), 0.25)
+
+    # Holy Hand Grenade angelic choral chord ("Hallelujah!").
+    L = 1.25
+    hc = zeros(L)
+    for m, g in ((60, 0.32), (64, 0.3), (67, 0.3), (72, 0.36), (76, 0.24)):
+        v1 = ga.brass([hz(m), hz(m) * 1.003], L, attack=0.06, tau=0.65, hold=0.35, bright=2100.0)
+        place(hc, mul(v1, env_pts(L, [(0.0, 0.0), (0.09, 0.85), (0.72, 1.0), (L, 0.0)])), 0.0, g)
+    place(hc, bell(hz(84), 0.9, 0.35, 0.7), 0.04, 0.22)
+    s["arc_holy"] = fade_tail(reverb(hc, 0.7, 0.45, 0.32, tail=0.0), 0.28)
+
+    # Baseball Bat / kinetic ram crack + air whoosh.
+    L = 0.65
+    bt = zeros(L)
+    place(bt, enorm(thump(L, 340.0, 95.0, 0.006, 0.055), 0.5))
+    place(bt, enorm(tone2(1120.0, 0.22, "sine", 0.0005, 0.04), 0.22))
+    whoosh = mul(filt(white(L, 9771), "bp", 900.0, 1.4), env_pts(L, [(0.0, 0.0), (0.04, 0.3), (0.18, 1.0), (0.45, 0.2), (L, 0.0)]))
+    place(bt, enorm(whoosh, 0.28))
+    s["arc_bat"] = fade_tail(reverb(drive(bt, 1.35), 0.35, 0.4, 0.14, tail=0.0), 0.15)
+
+    # Napalm / flamethrower fiery rush + crackle.
+    L = 0.9
+    fl = mul(filt(white(L, 9781), "bp", 740.0, 0.9), env_pts(L, [(0.0, 0.0), (0.04, 1.0), (0.45, 0.65), (L, 0.0)]))
+    fl2 = ga.crackle(L, 9782, 26, 0.025, 0.5, 1600.0, 5200.0)
+    s["arc_flame"] = fade_tail(mix_shares((fl, 0.7), (fl2, 0.3)), 0.2)
+
+    # Teleport shimmer warp.
+    L = 0.65
+    tf1 = mul(osc(curve(L, [(0.0, 360.0), (0.28, 1480.0), (L, 920.0)], "exp"), L, "sine"), tremolo(L, 26.0, 0.55))
+    tf1 = mul(tf1, env_pts(L, [(0.0, 0.0), (0.04, 0.9), (0.35, 0.8), (L, 0.0)]))
+    tf2 = bell(hz(88), L, 0.22, 0.6)
+    s["arc_tele"] = fade_tail(reverb(mix_shares((tf1, 0.65), (tf2, 0.35)), 0.55, 0.4, 0.24, tail=0.0), 0.18)
+
+    # Proximity mine / homing target lock double-beep.
+    L = 0.32
+    bp = zeros(L)
+    place(bp, tone2(1680.0, 0.1, "sine", 0.002, 0.045), 0.0, 0.85)
+    place(bp, tone2(2120.0, 0.12, "sine", 0.002, 0.055), 0.12, 1.0)
+    s["arc_beep"] = fade_tail(bp, 0.06)
+
+    # Girder / sentry / monolith metallic clank-thud.
+    L = 0.6
+    bd = zeros(L)
+    place(bd, enorm(thump(L, 145.0, 52.0, 0.015, 0.11), 0.55))
+    for ratio, g in ((1.0, 0.7), (2.32, 0.45), (3.85, 0.25)):
+        place(bd, tone2(310.0 * ratio, 0.45, "sine", 0.0008, 0.11), 0.0, g * 0.35)
+    place(bd, enorm(nz(0.12, 9791, "bp", 1600.0, 1.2, tau=0.025), 0.18))
+    s["arc_build"] = fade_tail(reverb(bd, 0.4, 0.45, 0.16, tail=0.0), 0.15)
     for k in list(s):
         s[k] = master_to(s[k], SHOT_LUFS + LOUD[k])
     return s

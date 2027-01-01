@@ -6,7 +6,9 @@ extends SceneTree
 ## 1. Spawns: the host's reroll loop (ArcSim.spawn_problem) over every style
 ##    and 2-8 cannons. Counts rerolls; fails if any map stays unfair.
 ## 2. First shot: a noiseless bot fires the opening shot at every rival with
-##    every shell; no cannon may die to it (fails on a kill).
+##    every weapon; no cannon may die to it (fails on a kill), and over all
+##    maps every weapon meant to hurt must have hurt someone. --shells=<a>-<b>
+##    tries only those (ArcSim.Shell), to split the work over several runs.
 ## 3. Aim curve: each bot skill fires again and again at one sitting target,
 ##    with the wind changing between shots as in a match; prints the hit
 ##    rate by shot number (a hit: any damage to the target).
@@ -20,6 +22,10 @@ var maps := 240
 ## Opening-shot maps, and duels per bot skill for the aim curve.
 var shot_maps := 20
 var duels := 30
+var shell_a := 0
+var shell_b := ArcSim.Shell.size() - 1
+## --shots-only: just the opening shots.
+var shots_only := false
 ## --skill=<0..2>: only that skill's aim curve (and skip the rest; for parallel runs).
 var only_skill := -1
 ## --pace=<n>: n bot rounds for each of 2, 3 and 4 cannons (0: skip); --pace-only.
@@ -40,6 +46,12 @@ func _initialize() -> void:
 			pace_only = true
 			if pace == 0:
 				pace = 40
+		elif a == "--shots-only":
+			shots_only = true
+		elif a.begins_with("--shells="):
+			var ab := a.get_slice("=", 1).split("-")
+			shell_a = ab[0].to_int()
+			shell_b = mini(ab[-1].to_int(), ArcSim.Shell.size() - 1)
 		elif a.begins_with("--duels="):
 			duels = maxi(2, a.get_slice("=", 1).to_int())
 	var t0 := Time.get_ticks_msec()
@@ -50,9 +62,11 @@ func _initialize() -> void:
 		preload("res://tests/test_quit.gd").now(self, 0)
 		return
 	if only_skill < 0:
-		_spawns()
+		if not shots_only:
+			_spawns()
 		_first_shot()
-	_aim_curve()
+	if not shots_only:
+		_aim_curve()
 	print("[arc-bal] %d ms" % (Time.get_ticks_msec() - t0))
 	print("[arc-bal] passed=%s failed=%d %s" % [str(failures.is_empty()), failures.size(), "; ".join(failures.slice(0, 8))])
 	preload("res://tests/test_quit.gd").now(self, 0 if failures.is_empty() else 1)
@@ -119,6 +133,7 @@ func _first_shot() -> void:
 	var max_dmg := 0
 	var dmg_hist := [0, 0, 0, 0, 0]  # 0, 1-29, 30-54, 55-79, 80+
 	var n_maps := shot_maps
+	var by_kind := {}  # shell -> [shots, shots that hurt, damage dealt, damage to itself]
 	for m in range(n_maps):
 		var n: int = COUNTS[m % COUNTS.size()]
 		var r := make_round(5000 + m * 17, m % STYLES, n)
@@ -127,7 +142,7 @@ func _first_shot() -> void:
 		for t in sim.cannons:
 			if t == me:
 				continue
-			for kind in range(4):
+			for kind in range(shell_a, shell_b + 1):
 				var bot := ArcBot.new(me.seat, 2, 77 + m)
 				bot.perfect = true
 				bot.target_seat = t.seat
@@ -143,6 +158,11 @@ func _first_shot() -> void:
 				if rec.is_empty():
 					continue
 				shots += 1
+				var bk: Array = by_kind.get_or_add(kind, [0, 0, 0, 0])
+				bk[0] += 1
+				bk[1] += 1 if int(rec.dealt) > 0 else 0
+				bk[2] += int(rec.dealt)
+				bk[3] += int(rec.self)
 				var worst := 0
 				for c in s.cannons:
 					if c.seat != me.seat:
@@ -152,6 +172,12 @@ func _first_shot() -> void:
 				max_dmg = maxi(max_dmg, worst)
 				dmg_hist[0 if worst == 0 else (1 if worst < 30 else (2 if worst < 55 else (3 if worst < 80 else 4)))] += 1
 	print("[arc-bal] first shot: %d perfect opening shots, most damage to one cannon %d, damage spread [0, 1-29, 30-54, 55-79, 80+] %s, kills %d" % [shots, max_dmg, str(dmg_hist), kills])
+	for kind: int in by_kind:
+		var bk: Array = by_kind[kind]
+		print("[arc-bal]   %-10s hurt a rival %3d%% of the time, %5.1f damage a shot, %.1f to itself" % [
+			ArcSim.SHELL_NAMES[kind], roundi(100.0 * bk[1] / bk[0]), float(bk[2]) / bk[0], float(bk[3]) / bk[0]])
+		if not kind in [ArcSim.Shell.JUMPPACK, ArcSim.Shell.TELEPORT, ArcSim.Shell.GIRDER]:
+			_check(int(bk[2]) > 0, "%s never hurt anyone" % ArcSim.SHELL_NAMES[kind])
 	_check(kills == 0, "an opening shot killed %d times" % kills)
 	_check(max_dmg <= ArcSim.SHOT_MAX, "one shot took %d" % max_dmg)
 

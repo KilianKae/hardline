@@ -14,12 +14,21 @@ const PAGES := ["home", "custom", "hotseat", "join", "howto"]
 const QUICK_WAIT := 1.2
 const QUICK_JOIN_TIMEOUT := 5.0
 const PORT_TRIES := 10
+
 const ORANGE := Color("#ffb35a")
+const AMBER := Color("#ffd27a")
+const COPPER := Color("#c86432")
+const OBSIDIAN := Color(0.045, 0.05, 0.07, 0.92)
+const CARD_BG := Color(0.075, 0.085, 0.115, 0.86)
+const CARD_EDGE := Color(1.0, 0.78, 0.52, 0.16)
+const PANEL_BORDER := Color("#7a4b32")
 
 var _pages := {}
+var _nav_btns := {}
 var _page := "home"
-var _play: Button
+var _play: HeroPlayButton
 var _status: Label
+var _status_box: PanelContainer
 var _cancel: Button
 var _heavy: Font
 var _bold: Font
@@ -29,6 +38,9 @@ var _quick_joining := false
 var _quick_deadline := 0.0
 var _lan_list: VBoxContainer
 var _home_list: VBoxContainer
+var _home_summary: Label
+var _custom_summary: Label
+var _hotseat_summary: Label
 var _address_edit: LineEdit
 var _name_edit: LineEdit
 var _port_edit: LineEdit
@@ -37,6 +49,7 @@ var _hot_players := 2
 var _view: ArcView
 var _sky: ArcSky
 var _cam: Camera2D
+var _ui_layer: CanvasLayer
 var _t := 0.0
 var _next_boom := 1.2
 
@@ -57,6 +70,7 @@ func _ready() -> void:
 	if not Settings.auto_host and Settings.auto_join == "":
 		Lan.listen(true)
 	_sync_games()
+	_refresh_summaries()
 	if Settings.menu_notice != "":
 		_set_status(Settings.menu_notice, UiTheme.ACCENT)
 		Settings.menu_notice = ""
@@ -102,28 +116,33 @@ func _build_backdrop() -> void:
 		_view.colors[i] = Player.COLORS[(i * 3 + 1) % 8]
 	_sky.set_style(st, randi())
 	_sky.world_w = 1920.0
+
+	var shade_layer := CanvasLayer.new()
+	shade_layer.layer = 1
+	add_child(shade_layer)
+	# Left vignette for crisp navigation legibility + subtle bottom grounding.
 	var grad := Gradient.new()
-	grad.set_color(0, Color(0.03, 0.02, 0.04, 0.9))
-	grad.set_color(1, Color(0.03, 0.02, 0.04, 0.0))
-	grad.set_offset(1, 0.6)
+	grad.offsets = PackedFloat32Array([0.0, 0.36, 0.72, 1.0])
+	grad.colors = PackedColorArray([
+		Color(0.025, 0.025, 0.04, 0.94),
+		Color(0.025, 0.025, 0.04, 0.62),
+		Color(0.025, 0.025, 0.04, 0.22),
+		Color(0.025, 0.025, 0.04, 0.42),
+	])
 	var gt := GradientTexture2D.new()
 	gt.gradient = grad
 	gt.fill_from = Vector2(0, 0)
 	gt.fill_to = Vector2(1, 0)
-	var layer := CanvasLayer.new()
-	layer.layer = 1
-	add_child(layer)
 	var tr := TextureRect.new()
 	tr.texture = gt
 	tr.stretch_mode = TextureRect.STRETCH_SCALE
 	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	layer.add_child(tr)
+	shade_layer.add_child(tr)
 	tr.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
 	_ui_layer = CanvasLayer.new()
 	_ui_layer.layer = 2
 	add_child(_ui_layer)
-
-var _ui_layer: CanvasLayer
 
 func _process(delta: float) -> void:
 	_t += delta
@@ -153,6 +172,83 @@ func _process(delta: float) -> void:
 		Net.leave()
 		_host_quick()
 
+# --- Custom procedural badges ---------------------------------------------------------
+
+class HeroPlayButton extends Button:
+	var heavy: Font
+	var bold: Font
+	var headline := "PLAY"
+	var subline := ""
+
+	func _draw() -> void:
+		var lit := has_focus() or is_hovered()
+		var cy := size.y * 0.5
+		var ic := Vector2(36.0, cy)
+		# Tactical reticle & mortar emblem on the left.
+		var ring_col := Color(1.0, 0.92, 0.72, 0.95 if lit else 0.75)
+		draw_circle(ic, 19.0, Color(0, 0, 0, 0.28))
+		draw_arc(ic, 18.0, 0, TAU, 32, ring_col, 2.0, true)
+		for k in range(4):
+			var a := k * PI * 0.5
+			var d := Vector2.from_angle(a)
+			draw_line(ic + d * 13.0, ic + d * 21.0, ring_col, 2.0, true)
+		draw_colored_polygon(PackedVector2Array([
+			ic + Vector2(-5, -8),
+			ic + Vector2(9, 0),
+			ic + Vector2(-5, 8),
+		]), Color.WHITE)
+		# Two-tier typography.
+		if heavy != null:
+			draw_string_outline(heavy, Vector2(70.0, cy + (2.0 if subline != "" else 11.0)), headline, HORIZONTAL_ALIGNMENT_LEFT, size.x - 84.0, 34, 6, Color(0.12, 0.04, 0.01, 0.85))
+			draw_string(heavy, Vector2(70.0, cy + (2.0 if subline != "" else 11.0)), headline, HORIZONTAL_ALIGNMENT_LEFT, size.x - 84.0, 34, Color.WHITE)
+		if subline != "" and bold != null:
+			draw_string(bold, Vector2(72.0, cy + 23.0), subline, HORIZONTAL_ALIGNMENT_LEFT, size.x - 86.0, 13, Color(1.0, 0.88, 0.68, 0.92))
+
+class ShellBadge extends Control:
+	var kind := 0
+
+	func _init(k := 0) -> void:
+		kind = k
+		custom_minimum_size = Vector2(38, 38)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		var c := size * 0.5
+		draw_circle(c, 17.0, Color(0.04, 0.05, 0.08, 0.9))
+		var rim: Color = [Color("#cfd6e2"), Color("#ffcf4a"), Color("#ff884a"), Color("#7be37b")][clampi(kind, 0, 3)]
+		draw_arc(c, 17.0, 0, TAU, 28, Color(rim, 0.45), 1.5, true)
+		match kind:
+			ArcSim.Shell.CLUSTER:
+				for k in range(5):
+					draw_circle(c + Vector2.from_angle(-PI * 0.5 + (k - 2) * 0.48) * 8.5 + Vector2(0, 5), 2.8, Color("#ffcf4a"))
+				draw_circle(c + Vector2(0, -3), 4.8, Color("#464852"))
+				draw_arc(c + Vector2(0, -3), 4.8, 0.3, 2.8, 8, Color("#ffcf4a"), 1.6, true)
+			ArcSim.Shell.DIGGER:
+				draw_colored_polygon(PackedVector2Array([c + Vector2(0, 11), c + Vector2(-5.5, -5), c + Vector2(5.5, -5)]), Color("#d4dae4"))
+				draw_line(c + Vector2(-3.2, -2), c + Vector2(3.2, 2), Color("#5a6170"), 1.6, true)
+				draw_line(c + Vector2(-2.2, 3), c + Vector2(2.2, 6), Color("#5a6170"), 1.6, true)
+				draw_line(c + Vector2(0, -5), c + Vector2(0, -11), Color("#ff7a3a"), 3.2, true)
+			ArcSim.Shell.BOUNCER:
+				draw_arc(c + Vector2(-6, 5), 5.5, PI, TAU, 10, Color("#7be37b", 0.65), 1.8, true)
+				draw_circle(c + Vector2(3.5, -0.5), 6.2, Color("#7be37b"))
+				draw_circle(c + Vector2(1.5, -2.5), 2.0, Color(1, 1, 1, 0.7))
+			_:
+				draw_circle(c, 6.8, Color("#2c2f38"))
+				draw_circle(c + Vector2(-2.0, -2.2), 2.6, Color("#9ba3b2"))
+				draw_circle(c + Vector2(5.5, -5.5), 2.2, Color("#ffb35a"))
+
+class TitleCrest extends Control:
+	func _init() -> void:
+		custom_minimum_size = Vector2(30, 22)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		var c := Vector2(13, 12)
+		draw_arc(c, 8.5, PI, TAU, 16, Color("#ffb35a"), 2.2, true)
+		draw_line(Vector2(2, 16), Vector2(24, 16), Color("#ffb35a", 0.65), 2.0)
+		draw_line(c + Vector2(0, -2), c + Vector2(11, -10), Color("#ffd27a"), 3.0, true)
+		draw_circle(c + Vector2(0, -1), 4.0, Color("#ffb35a"))
+
 # --- Layout -------------------------------------------------------------------------
 
 func _build() -> void:
@@ -163,11 +259,11 @@ func _build() -> void:
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var margin := MarginContainer.new()
 	for side in ["left", "right", "top", "bottom"]:
-		margin.add_theme_constant_override("margin_" + side, 56 if side in ["left", "right"] else 40)
+		margin.add_theme_constant_override("margin_" + side, 48 if side in ["left", "right"] else 32)
 	root.add_child(margin)
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 44)
+	row.add_theme_constant_override("separation", 36)
 	margin.add_child(row)
 	row.add_child(_build_left())
 	var host := FitBox.new()
@@ -182,113 +278,206 @@ func _build() -> void:
 	for key: String in PAGES:
 		var p: Control = _pages[key]
 		host.add_child(p)
-		p.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT if key == "home" else Control.PRESET_FULL_RECT)
+		p.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		if key == "home":
 			p.set_anchors_preset(Control.PRESET_RIGHT_WIDE)
-			p.offset_left = -440
+			p.offset_left = -520
 		p.visible = false
 
 func _build_left() -> Control:
+	var rail := PanelContainer.new()
+	rail.custom_minimum_size.x = 396
+	var rs := UiTheme.box(Color(0.035, 0.04, 0.06, 0.84), Color(1.0, 0.72, 0.42, 0.22), 16, 1, 22)
+	rs.border_width_top = 3
+	rail.add_theme_stylebox_override("panel", rs)
+
 	var col := VBoxContainer.new()
-	col.custom_minimum_size.x = 390
 	col.add_theme_constant_override("separation", 6)
-	var title := UiTheme.label("ARCLINE", 76, ORANGE)
+	rail.add_child(col)
+
+	# Eyebrow tactical classification strip.
+	var eyebrow := HBoxContainer.new()
+	eyebrow.add_theme_constant_override("separation", 6)
+	eyebrow.add_child(TitleCrest.new())
+	var over := UiTheme.bold("ARTILLERY DUEL  ·  2–8 CANNONS", 12, AMBER)
+	over.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	eyebrow.add_child(over)
+	col.add_child(eyebrow)
+
+	var title := UiTheme.label("ARCLINE", 68, ORANGE)
 	title.add_theme_font_override("font", _heavy)
 	title.add_theme_constant_override("outline_size", 10)
-	title.add_theme_color_override("font_outline_color", Color("#2a120a"))
+	title.add_theme_color_override("font_outline_color", Color("#240e06"))
 	col.add_child(title)
-	var tag := UiTheme.label("Tin mortars on rolling hills. Read the wind, set the angle and the power, and dig your rivals out of the ground.", 16, Color("#f0dcc8"))
+
+	var tag := UiTheme.label("Read the wind, dial your elevation, and blast craters under rival mortars before the flood rises.", 14, Color("#dfd2c4"))
 	tag.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	col.add_child(tag)
+
 	var gap := Control.new()
-	gap.custom_minimum_size.y = 18
+	gap.custom_minimum_size.y = 10
 	col.add_child(gap)
-	_play = Button.new()
-	_play.text = "START FOR THE PARTY" if Party.active() else "PLAY  ·  " + SkillLadder.label("artillery")
-	_play.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	_play.custom_minimum_size = Vector2(0, 78)
-	_play.add_theme_font_override("font", _heavy)
-	_play.add_theme_font_size_override("font_size", 38)
-	for st in ["normal", "hover", "pressed", "focus"]:
-		var base := Color("#b4532a")
-		var bgc := base if st == "normal" else (base.lightened(0.15) if st == "hover" else (base.darkened(0.3) if st == "pressed" else Color.TRANSPARENT))
-		var s := UiTheme.box(bgc, UiTheme.ACCENT_2 if st != "normal" else ORANGE, 10, 3 if st == "focus" else 0, 10)
-		s.content_margin_left = 26
-		_play.add_theme_stylebox_override(st, s)
-	_play.add_theme_color_override("font_color", Color.WHITE)
-	_play.add_theme_color_override("font_focus_color", Color.WHITE)
-	_play.add_theme_color_override("font_hover_color", Color.WHITE)
+
+	# Hero CTA button.
+	_play = HeroPlayButton.new()
+	_play.heavy = _heavy
+	_play.bold = _bold
+	if Party.active():
+		_play.headline = "START PARTY"
+		_play.subline = "LAUNCH ARCLINE FOR EVERYONE IN LOBBY"
+	else:
+		_play.headline = "PLAY"
+		_play.subline = "QUICK MATCH  ·  RANK: %s" % SkillLadder.label("artillery").to_upper()
+	_play.custom_minimum_size = Vector2(0, 80)
+	var base := Color("#c05628")
+	var s_norm := UiTheme.box(base, ORANGE, 12, 2, 12)
+	s_norm.border_width_bottom = 4
+	var s_hov := UiTheme.box(base.lightened(0.12), AMBER, 12, 2, 12)
+	s_hov.border_width_bottom = 4
+	var s_prs := UiTheme.box(base.darkened(0.22), ORANGE, 12, 2, 12)
+	var s_foc := UiTheme.box(Color.TRANSPARENT, AMBER, 12, 3, 12)
+	_play.add_theme_stylebox_override("normal", s_norm)
+	_play.add_theme_stylebox_override("hover", s_hov)
+	_play.add_theme_stylebox_override("pressed", s_prs)
+	_play.add_theme_stylebox_override("focus", s_foc)
 	_play.pressed.connect(func() -> void:
 		Audio.flat("ui_click", -4.0)
 		_quick())
+	_play.mouse_entered.connect(func() -> void: Audio.flat("ui_hover", -18.0))
 	col.add_child(_play)
+
 	var gap2 := Control.new()
-	gap2.custom_minimum_size.y = 8
+	gap2.custom_minimum_size.y = 6
 	col.add_child(gap2)
-	col.add_child(_nav_button("CUSTOM GAME", "custom"))
-	col.add_child(_nav_button("HOT-SEAT (PASS THE PAD)", "hotseat"))
-	if not Party.active():  # a party already has its players
-		col.add_child(_nav_button("JOIN GAME", "join"))
-	col.add_child(_nav_button("HOW TO PLAY", "howto"))
+
+	_nav_btns.home = _nav_button("THE RANGE", "home")
+	col.add_child(_nav_btns.home)
+	_nav_btns.custom = _nav_button("CUSTOM GAME", "custom")
+	col.add_child(_nav_btns.custom)
+	_nav_btns.hotseat = _nav_button("HOT-SEAT  (PASS PAD)", "hotseat")
+	col.add_child(_nav_btns.hotseat)
+	if not Party.active():
+		_nav_btns.join = _nav_button("JOIN NETWORK GAME", "join")
+		col.add_child(_nav_btns.join)
+	_nav_btns.howto = _nav_button("FIELD MANUAL", "howto")
+	col.add_child(_nav_btns.howto)
+
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	col.add_child(spacer)
+
+	# Status banner (hidden when idle).
+	_status_box = PanelContainer.new()
+	_status_box.add_theme_stylebox_override("panel", UiTheme.box(Color(0.08, 0.09, 0.12, 0.92), CARD_EDGE, 8, 1, 8))
+	_status_box.visible = false
 	var status_row := HBoxContainer.new()
-	_status = UiTheme.label("", 15, UiTheme.MUTED)
+	status_row.add_theme_constant_override("separation", 8)
+	_status = UiTheme.label("", 14, UiTheme.MUTED)
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	status_row.add_child(_status)
-	_cancel = _button("Cancel", _cancel_session, 96)
+	_cancel = _button("Cancel", _cancel_session, 84)
+	_cancel.custom_minimum_size.y = 34
 	_cancel.visible = false
 	status_row.add_child(_cancel)
-	col.add_child(status_row)
-	var back := _nav_button("◂  BACK TO THE PARTY" if Party.active() else "◂  ALL GAMES", "", _switch_to_shooter)
-	back.add_theme_color_override("font_color", UiTheme.ACCENT)
-	col.add_child(back)
-	col.add_child(_nav_button("QUIT", "", func() -> void: Audio.quit_game()))
-	return col
+	_status_box.add_child(status_row)
+	col.add_child(_status_box)
+
+	var sep := ColorRect.new()
+	sep.color = Color(1, 1, 1, 0.08)
+	sep.custom_minimum_size.y = 1
+	col.add_child(sep)
+
+	var foot := HBoxContainer.new()
+	foot.add_theme_constant_override("separation", 8)
+	var back := _nav_button("◂  PARTY LOBBY" if Party.active() else "◂  ALL GAMES", "", _switch_to_shooter)
+	back.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	back.add_theme_color_override("font_color", AMBER)
+	foot.add_child(back)
+	var quit_btn := _nav_button("QUIT", "", func() -> void: Audio.quit_game())
+	quit_btn.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	quit_btn.custom_minimum_size.x = 88
+	foot.add_child(quit_btn)
+	col.add_child(foot)
+	return rail
 
 func _nav_button(text: String, key: String, action: Callable = Callable()) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	b.custom_minimum_size = Vector2(0, 40)
-	b.add_theme_font_size_override("font_size", 20)
+	b.add_theme_font_size_override("font_size", 17)
 	b.add_theme_font_override("font", _bold)
-	for st in ["normal", "hover", "pressed", "focus"]:
-		var s := UiTheme.box(Color(1, 1, 1, 0.0 if st == "normal" else 0.07), Color.TRANSPARENT, 4, 0, 6)
-		s.border_color = ORANGE if st != "normal" else Color.TRANSPARENT
-		s.border_width_left = 4
-		s.content_margin_left = 22
-		b.add_theme_stylebox_override(st, s)
-	b.add_theme_color_override("font_color", Color("#f0dcc8"))
-	b.add_theme_color_override("font_focus_color", Color.WHITE)
-	b.add_theme_color_override("font_hover_color", Color.WHITE)
+	_style_nav_button(b, false)
 	b.pressed.connect(func() -> void:
 		Audio.flat("ui_click", -6.0)
 		if action.is_valid():
 			action.call()
 		else:
-			_open_page(key, true))
+			_open_page(key, key != "home"))
 	b.mouse_entered.connect(func() -> void: Audio.flat("ui_hover", -18.0))
 	return b
+
+func _style_nav_button(b: Button, active: bool) -> void:
+	var s_norm := UiTheme.box(Color(1.0, 0.68, 0.34, 0.14) if active else Color(1, 1, 1, 0.0), Color.TRANSPARENT, 7, 0, 7)
+	s_norm.border_color = ORANGE if active else Color.TRANSPARENT
+	s_norm.border_width_left = 4
+	s_norm.content_margin_left = 16
+	var s_hov := UiTheme.box(Color(1.0, 0.68, 0.34, 0.20) if active else Color(1, 1, 1, 0.07), Color.TRANSPARENT, 7, 0, 7)
+	s_hov.border_color = AMBER if active else ORANGE
+	s_hov.border_width_left = 4
+	s_hov.content_margin_left = 16
+	var s_foc := UiTheme.box(Color.TRANSPARENT, AMBER, 7, 2, 7)
+	s_foc.content_margin_left = 16
+	b.add_theme_stylebox_override("normal", s_norm)
+	b.add_theme_stylebox_override("hover", s_hov)
+	b.add_theme_stylebox_override("pressed", s_hov)
+	b.add_theme_stylebox_override("focus", s_foc)
+	b.add_theme_color_override("font_color", Color.WHITE if active else Color("#e6d6c6"))
+	b.add_theme_color_override("font_focus_color", Color.WHITE)
+	b.add_theme_color_override("font_hover_color", Color.WHITE)
 
 func _button(text: String, cb: Callable, min_w := 0.0, accent := false) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.custom_minimum_size = Vector2(min_w, 44)
 	if accent:
-		b.add_theme_stylebox_override("normal", UiTheme.box(Color("#8a4a24"), ORANGE, 8, 1, 10))
-		b.add_theme_stylebox_override("hover", UiTheme.box(Color("#a85a2b"), UiTheme.ACCENT_2, 8, 2, 10))
+		var sn := UiTheme.box(Color("#b65327"), ORANGE, 8, 1, 10)
+		sn.border_width_bottom = 3
+		var sh := UiTheme.box(Color("#cf6332"), AMBER, 8, 2, 10)
+		sh.border_width_bottom = 3
+		var sp := UiTheme.box(Color("#8c3e1c"), ORANGE, 8, 2, 10)
+		var sf := UiTheme.box(Color.TRANSPARENT, AMBER, 8, 2, 10)
+		b.add_theme_stylebox_override("normal", sn)
+		b.add_theme_stylebox_override("hover", sh)
+		b.add_theme_stylebox_override("pressed", sp)
+		b.add_theme_stylebox_override("focus", sf)
+		b.add_theme_color_override("font_color", Color.WHITE)
 	b.pressed.connect(func() -> void:
 		Audio.flat("ui_click", -6.0)
 		cb.call())
 	b.mouse_entered.connect(func() -> void: Audio.flat("ui_hover", -18.0))
 	return b
 
-func _page_frame(title: String, subtitle: String) -> Array:
+func _subcard(pad := 14) -> PanelContainer:
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", UiTheme.box(CARD_BG, CARD_EDGE, 10, 1, pad))
+	return p
+
+func _chip(text: String, col := AMBER) -> PanelContainer:
+	var p := PanelContainer.new()
+	var s := UiTheme.box(Color(col.r, col.g, col.b, 0.14), Color(col.r, col.g, col.b, 0.42), 6, 1, 3)
+	s.content_margin_left = 9
+	s.content_margin_right = 9
+	p.add_theme_stylebox_override("panel", s)
+	p.add_child(UiTheme.bold(text, 12, col.lightened(0.18)))
+	return p
+
+func _page_frame(title: String, subtitle: String, tag_text := "") -> Array:
 	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", UiTheme.box(Color(0.05, 0.04, 0.06, 0.88), Color("#6b4030"), 14, 1, 24))
+	var ps := UiTheme.box(OBSIDIAN, PANEL_BORDER, 16, 1, 22)
+	ps.border_width_top = 3
+	panel.add_theme_stylebox_override("panel", ps)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 12)
 	panel.add_child(v)
@@ -296,154 +485,340 @@ func _page_frame(title: String, subtitle: String) -> Array:
 	head.add_theme_constant_override("separation", 12)
 	var mark := ColorRect.new()
 	mark.color = ORANGE
-	mark.custom_minimum_size = Vector2(6, 30)
+	mark.custom_minimum_size = Vector2(5, 28)
 	head.add_child(mark)
-	var t := UiTheme.label(title, 28, UiTheme.TEXT)
+	var t := UiTheme.label(title, 26, Color.WHITE)
 	t.add_theme_font_override("font", _heavy)
+	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(t)
+	if tag_text != "":
+		head.add_child(_chip(tag_text, AMBER))
 	v.add_child(head)
 	if subtitle != "":
-		var s := UiTheme.label(subtitle, 15, UiTheme.MUTED)
+		var s := UiTheme.label(subtitle, 14, UiTheme.MUTED)
 		s.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		v.add_child(s)
 	return [panel, v]
 
-func _row(caption: String, control: Control) -> HBoxContainer:
+func _row(caption: String, control: Control, hint := "") -> HBoxContainer:
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 14)
-	var l := UiTheme.label(caption, 16, UiTheme.MUTED)
-	l.custom_minimum_size.x = 150
-	h.add_child(l)
+	var left := VBoxContainer.new()
+	left.add_theme_constant_override("separation", 0)
+	left.custom_minimum_size.x = 156
+	left.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	left.add_child(UiTheme.bold(caption, 15, UiTheme.TEXT))
+	if hint != "":
+		left.add_child(UiTheme.label(hint, 12, UiTheme.DIM))
+	h.add_child(left)
 	h.add_child(control)
 	return h
 
 func _stepper(opts: Array, current: int, cb: Callable) -> Stepper:
 	var s := Stepper.new()
-	s.setup(opts, current, 240.0)
+	s.setup(opts, current, 248.0)
 	s.changed.connect(func(i: int) -> void:
 		cb.call(i)
-		ArcConfig.save())
+		ArcConfig.save()
+		_refresh_summaries())
 	return s
-
-
 
 static func bots_text(n: int) -> String:
 	return "No bots" if n <= 0 else ("1 bot" if n == 1 else "%d bots" % n)
 
+func _refresh_summaries() -> void:
+	var mode_txt := "Simultaneous" if ArcConfig.simultaneous else "Turn-by-turn"
+	if _home_summary != null:
+		_home_summary.text = "Quick Host Preset:  1 You + %s  ·  First to %d  ·  %ds clock  ·  %s" % [
+			bots_text(ArcConfig.bots), ArcConfig.wins, ArcConfig.timer, mode_txt]
+	if _custom_summary != null:
+		var total := 1 + clampi(ArcConfig.bots, 0, 7)
+		_custom_summary.text = "%d Cannons on Range  ·  First to %d  ·  %ds  ·  %s" % [
+			total, ArcConfig.wins, ArcConfig.timer, mode_txt]
+	if _hotseat_summary != null:
+		var total_hs := mini(8, _hot_players + clampi(ArcConfig.bots, 0, 8 - _hot_players))
+		_hotseat_summary.text = "%d Local + %d Bots = %d Cannons  ·  First to %d" % [
+			_hot_players, maxi(0, total_hs - _hot_players), total_hs, ArcConfig.wins]
+
 # --- Pages ---------------------------------------------------------------------------
 
 func _build_home() -> Control:
-	var f := _page_frame("THE RANGE", "")
+	var f := _page_frame("THE RANGE", "Ballistic briefing, live network radar, and active ordnance loadout.", "READY")
 	var v: VBoxContainer = f[1]
-	for line: String in [
-		"Turn by turn: swing the barrel, set the power, mind the wind, fire.",
-		"Every blast digs a crater. Ground left hanging caves in, and a cannon on it falls and takes damage.",
-		"Last cannon standing takes the round. First to %d rounds takes the match." % ArcConfig.wins,
-	]:
-		var l := UiTheme.label("•  " + line, 16, UiTheme.TEXT)
-		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		v.add_child(l)
-	v.add_child(UiTheme.section("GAMES ON YOUR NETWORK"))
+
+	# Ordnance showcase 2x2 grid (adapts to 4-shell classic or 32-weapon arsenal).
+	var full_arsenal := ArcSim.Shell.size() > 4
+	v.add_child(UiTheme.section("32-WEAPON ARSENAL  ·  4 TACTICAL BAYS" if full_arsenal else "ORDNANCE LOADOUT  (EVERY ROUND)"))
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 10)
+	var specs := [
+		[0, "ORDNANCE", "8 WEAPONS", "Shell, Scatter, Auger, Homer, Falcon…"],
+		[1, "EXPLOSIVES", "8 WEAPONS", "Dynamite, Napalm, Tesla, Banana, Halo…"],
+		[2, "DIRECT & CQC", "8 WEAPONS", "Shotgun, Railgun, Batter, Sentry, Jump Pack…"],
+		[3, "STRIKES & GEAR", "8 WEAPONS", "Airstrike, Orbital, Donkey, Teleport, Girder…"],
+	] if full_arsenal else [
+		[0, "SHELL", "∞ AMMO", "55 DMG · heavy crater"],
+		[1, "SCATTER", "×2 / RND", "5×25 DMG · splits at apex"],
+		[2, "AUGER", "×2 / RND", "32 DMG · tunnels & collapses"],
+		[3, "SKIPPER", "×2 / RND", "46 DMG · 3 terrain bounces"],
+	]
+	for sp: Array in specs:
+		var card := _subcard(10)
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var ch := HBoxContainer.new()
+		ch.add_theme_constant_override("separation", 10)
+		ch.add_child(ShellBadge.new(int(sp[0])))
+		var cv := VBoxContainer.new()
+		cv.add_theme_constant_override("separation", 2)
+		cv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var top_row := HBoxContainer.new()
+		var nm := UiTheme.bold(str(sp[1]), 14, Color.WHITE)
+		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		top_row.add_child(nm)
+		top_row.add_child(UiTheme.bold(str(sp[2]), 11, AMBER))
+		cv.add_child(top_row)
+		cv.add_child(UiTheme.label(str(sp[3]), 12, UiTheme.MUTED))
+		ch.add_child(cv)
+		card.add_child(ch)
+		grid.add_child(card)
+	v.add_child(grid)
+
+	# Network Radar card.
+	v.add_child(UiTheme.section("LIVE NETWORK RADAR"))
+	var radar := _subcard(12)
+	var rv := VBoxContainer.new()
+	rv.add_theme_constant_override("separation", 8)
 	_home_list = VBoxContainer.new()
 	_home_list.add_theme_constant_override("separation", 6)
-	v.add_child(_home_list)
-	var note := UiTheme.label("PLAY joins one of these if it has room, otherwise it starts yours with %s (%s: win to step up)." % [bots_text(ArcConfig.bots).to_lower(), SkillLadder.label("artillery").to_lower()], 14, UiTheme.MUTED)
+	rv.add_child(_home_list)
+	radar.add_child(rv)
+	v.add_child(radar)
+
+	# Quick Play rules footer card.
+	var preset := _subcard(10)
+	var pv := VBoxContainer.new()
+	pv.add_theme_constant_override("separation", 3)
+	_home_summary = UiTheme.bold("", 13, AMBER)
+	_home_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	pv.add_child(_home_summary)
+	var note := UiTheme.label("PLAY joins an open LAN match automatically, or hosts a fresh range at your %s skill tier." % SkillLadder.label("artillery"), 12, UiTheme.MUTED)
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	v.add_child(note)
+	pv.add_child(note)
+	preset.add_child(pv)
+	v.add_child(preset)
+
 	var wrap := VBoxContainer.new()
 	wrap.add_child(f[0])
 	return wrap
 
 func _build_custom() -> Control:
-	var f := _page_frame("CUSTOM GAME", "Up to 8 cannons. Bots take the seats nobody has; friends who join take over a bot's cannon at once.")
+	var f := _page_frame("CUSTOM GAME", "Up to 8 cannons. Friends joining mid-match take over a bot cannon immediately.", "HOST SETUP")
 	var v: VBoxContainer = f[1]
+
+	var rules_card := _subcard(14)
+	var rv := VBoxContainer.new()
+	rv.add_theme_constant_override("separation", 8)
+	rv.add_child(UiTheme.section("MATCH PARAMETERS"))
 	var bots: Array = []
 	for n in range(8):
 		bots.append(bots_text(n))
-	v.add_child(_row("Bots", _stepper(bots, clampi(ArcConfig.bots, 0, 7), func(i: int) -> void: ArcConfig.bots = i)))
-	v.add_child(_row("Bot skill", _stepper(["Easy", "Normal", "Hard"], ArcConfig.skill, func(i: int) -> void: ArcConfig.skill = i)))
-	v.add_child(_row("Match", _stepper(["First to 1", "First to 2", "First to 3", "First to 4", "First to 5"], clampi(ArcConfig.wins - 1, 0, 4), func(i: int) -> void: ArcConfig.wins = i + 1)))
+	rv.add_child(_row("Bot Cannons", _stepper(bots, clampi(ArcConfig.bots, 0, 7), func(i: int) -> void: ArcConfig.bots = i), "Fills open seats"))
+	rv.add_child(_row("Bot Gunnery", _stepper(["Easy", "Normal", "Hard"], ArcConfig.skill, func(i: int) -> void: ArcConfig.skill = i), "Aim precision"))
+	rv.add_child(_row("Match Target", _stepper(["First to 1", "First to 2", "First to 3", "First to 4", "First to 5"], clampi(ArcConfig.wins - 1, 0, 4), func(i: int) -> void: ArcConfig.wins = i + 1), "Rounds to win"))
 	var times := [10, 15, 20, 30, 45]
 	var labels: Array = []
 	for s: int in times:
 		labels.append("%d s per turn" % s)
-	v.add_child(_row("Turn clock", _stepper(labels, maxi(0, times.find(ArcConfig.timer)), func(i: int) -> void: ArcConfig.timer = times[i])))
-	v.add_child(_row("Turns", _stepper(["Turn by turn", "Simultaneous"], 1 if ArcConfig.simultaneous else 0, func(i: int) -> void: ArcConfig.simultaneous = i == 1)))
+	rv.add_child(_row("Turn Clock", _stepper(labels, maxi(0, times.find(ArcConfig.timer)), func(i: int) -> void: ArcConfig.timer = times[i]), "Auto-fires at 0s"))
+	rv.add_child(_row("Cadence", _stepper(["Turn by turn", "Simultaneous"], 1 if ArcConfig.simultaneous else 0, func(i: int) -> void: ArcConfig.simultaneous = i == 1), "Classic or volley"))
+	rules_card.add_child(rv)
+	v.add_child(rules_card)
+
+	var net_card := _subcard(14)
+	var nv := VBoxContainer.new()
+	nv.add_theme_constant_override("separation", 8)
+	nv.add_child(UiTheme.section("COMMANDER & NETWORK"))
+	var fields := HBoxContainer.new()
+	fields.add_theme_constant_override("separation", 18)
 	_name_edit = LineEdit.new()
 	_name_edit.text = Settings.player_name
 	_name_edit.max_length = 16
-	_name_edit.custom_minimum_size = Vector2(240, 40)
-	_name_edit.text_submitted.connect(func(_t: String) -> void: _commit_name())
-	v.add_child(_row("Your name", _name_edit))
+	_name_edit.custom_minimum_size = Vector2(210, 40)
+	_name_edit.text_submitted.connect(func(_t2: String) -> void: _commit_name())
+	fields.add_child(_row("Callsign", _name_edit))
 	_port_edit = LineEdit.new()
 	_port_edit.text = str(Settings.port)
-	_port_edit.custom_minimum_size = Vector2(120, 40)
-	v.add_child(_row("LAN port", _port_edit))
-	var buttons := HBoxContainer.new()
-	buttons.add_theme_constant_override("separation", 10)
-	buttons.add_child(_button("HOST LAN GAME", _host_custom, 220, true))
-	buttons.add_child(_button("HOST STEAM LOBBY", _host_steam, 220))
-	v.add_child(buttons)
+	_port_edit.custom_minimum_size = Vector2(106, 40)
+	var ph := HBoxContainer.new()
+	ph.add_theme_constant_override("separation", 10)
+	var pl := UiTheme.bold("Port", 15, UiTheme.TEXT)
+	pl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	ph.add_child(pl)
+	ph.add_child(_port_edit)
+	fields.add_child(ph)
+	nv.add_child(fields)
+	net_card.add_child(nv)
+	v.add_child(net_card)
+
+	var bar := HBoxContainer.new()
+	bar.add_theme_constant_override("separation", 12)
+	bar.add_child(_button("HOST LAN RANGE", _host_custom, 220, true))
+	bar.add_child(_button("HOST STEAM LOBBY", _host_steam, 220))
+	_custom_summary = UiTheme.label("", 13, AMBER)
+	_custom_summary.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_custom_summary.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_custom_summary.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	bar.add_child(_custom_summary)
+	v.add_child(bar)
 	return f[0]
 
 func _build_hotseat() -> Control:
-	var f := _page_frame("HOT-SEAT", "Everyone at this machine shares the keyboard and pads and takes turns: when the turn passes, so does the pad. Bots from CUSTOM GAME fill in; friends on your network can still join.")
+	var f := _page_frame("HOT-SEAT", "Share one keyboard or gamepad at this machine. LAN friends can still drop into bot seats.", "COUCH PLAY")
 	var v: VBoxContainer = f[1]
+
+	var setup_card := _subcard(16)
+	var sv := VBoxContainer.new()
+	sv.add_theme_constant_override("separation", 10)
+	sv.add_child(UiTheme.section("LOCAL ROSTER"))
 	var counts: Array = []
 	for n in range(2, 9):
 		counts.append("%d players" % n)
-	v.add_child(_row("Players here", _stepper(counts, _hot_players - 2, func(i: int) -> void: _hot_players = i + 2)))
+	sv.add_child(_row("Local Players", _stepper(counts, _hot_players - 2, func(i: int) -> void: _hot_players = i + 2), "Pass-the-pad seats"))
 	var bots: Array = []
 	for n in range(7):
 		bots.append(bots_text(n))
-	v.add_child(_row("Bots", _stepper(bots, clampi(ArcConfig.bots, 0, 6), func(i: int) -> void: ArcConfig.bots = i)))
-	var note := UiTheme.label("Each turn opens with a PASS THE PAD card and three extra seconds. Any key takes it.", 15, UiTheme.ACCENT_2)
+	sv.add_child(_row("Bot Cannons", _stepper(bots, clampi(ArcConfig.bots, 0, 6), func(i: int) -> void: ArcConfig.bots = i), "AI opposition"))
+	setup_card.add_child(sv)
+	v.add_child(setup_card)
+
+	var info_card := _subcard(14)
+	var iv := VBoxContainer.new()
+	iv.add_theme_constant_override("separation", 6)
+	iv.add_child(UiTheme.bold("PASS-THE-PAD PROTOCOL", 13, AMBER))
+	var note := UiTheme.label("Every local turn opens with a full-screen PASS THE PAD interstitial and +3 bonus seconds so nobody loses clock time handing over controls.", 14, UiTheme.TEXT)
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	v.add_child(note)
-	v.add_child(_button("START HOT-SEAT", func() -> void: _host(_hot_players), 260, true))
+	iv.add_child(note)
+	_hotseat_summary = UiTheme.bold("", 13, UiTheme.MUTED)
+	iv.add_child(_hotseat_summary)
+	info_card.add_child(iv)
+	v.add_child(info_card)
+
+	var cta := HBoxContainer.new()
+	cta.add_child(_button("START HOT-SEAT MATCH", func() -> void: _host(_hot_players), 270, true))
+	v.add_child(cta)
 	return f[0]
 
 func _build_join() -> Control:
-	var f := _page_frame("JOIN GAME", "Arcline games hosted on your network show up here. Or type the host's address.")
+	var f := _page_frame("JOIN NETWORK GAME", "Select an active Arcline range discovered on your LAN, or dial a host IP directly.", "MULTIPLAYER")
 	var v: VBoxContainer = f[1]
+
+	var disc := _subcard(14)
+	var dv := VBoxContainer.new()
+	dv.add_theme_constant_override("separation", 8)
+	dv.add_child(UiTheme.section("DISCOVERED LAN RANGES"))
 	_lan_list = VBoxContainer.new()
 	_lan_list.add_theme_constant_override("separation", 8)
-	v.add_child(_lan_list)
+	dv.add_child(_lan_list)
+	disc.add_child(dv)
+	v.add_child(disc)
+
+	var direct := _subcard(14)
+	var dir_v := VBoxContainer.new()
+	dir_v.add_theme_constant_override("separation", 8)
+	dir_v.add_child(UiTheme.section("DIRECT IP / PORT CONNECT"))
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
 	_address_edit = LineEdit.new()
-	_address_edit.placeholder_text = "192.168.1.20 or 192.168.1.20:24690"
+	_address_edit.placeholder_text = "192.168.1.20  or  192.168.1.20:24690"
 	_address_edit.text = Settings.last_address
-	_address_edit.custom_minimum_size = Vector2(340, 42)
+	_address_edit.custom_minimum_size = Vector2(340, 44)
+	_address_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_address_edit.text_submitted.connect(func(_t2: String) -> void: _join_direct())
 	row.add_child(_address_edit)
-	row.add_child(_button("CONNECT", _join_direct, 140, true))
-	v.add_child(UiTheme.section("DIRECT CONNECT"))
-	v.add_child(row)
+	row.add_child(_button("CONNECT", _join_direct, 148, true))
+	dir_v.add_child(row)
+	direct.add_child(dir_v)
+	v.add_child(direct)
 	return f[0]
 
+func _key_row(keys: Array, action_title: String, detail: String) -> HBoxContainer:
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 8)
+	var caps := HBoxContainer.new()
+	caps.add_theme_constant_override("separation", 4)
+	caps.custom_minimum_size.x = 132
+	for k: String in keys:
+		var cap := UiTheme.keycap(k, 12, AMBER)
+		cap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		caps.add_child(cap)
+	h.add_child(caps)
+	var tv := VBoxContainer.new()
+	tv.add_theme_constant_override("separation", 1)
+	tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tv.add_child(UiTheme.bold(action_title, 14, Color.WHITE))
+	var dl := UiTheme.label(detail, 12, UiTheme.MUTED)
+	dl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tv.add_child(dl)
+	h.add_child(tv)
+	return h
+
+func _rule_block(heading: String, body: String, accent_col := ORANGE) -> PanelContainer:
+	var c := _subcard(11)
+	var cv := VBoxContainer.new()
+	cv.add_theme_constant_override("separation", 3)
+	cv.add_child(UiTheme.bold(heading, 13, accent_col))
+	var bl := UiTheme.label(body, 13, UiTheme.TEXT)
+	bl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	cv.add_child(bl)
+	c.add_child(cv)
+	return c
+
 func _build_howto() -> Control:
-	var f := _page_frame("HOW TO PLAY", "")
+	var f := _page_frame("FIELD MANUAL", "Gunnery controls, ballistic rangefinding, and sudden-death battlefield rules.", "HOW TO PLAY")
 	var v: VBoxContainer = f[1]
-	for line: String in [
-		"On your turn: A / D (or ← →, the left stick) swing the barrel, W / S (↑ ↓) set the power, Z / X (or , / ., right stick) roll your cannon a short distance along the slope. A tap moves one step, holding keeps it moving and speeds up. Hold SHIFT (pad: LT) to move slowly. SPACE / ENTER / A fires.",
-		"The dotted line shows only the first moment of the flight. The wind gauge at the top (and the clouds) tell you how hard it pushes, and which way.",
-		"Shells: SHELL (unlimited), SCATTER bursts into five bomblets at the top of its arc, AUGER bores into the ground and blows up deep so the ground caves in, SKIPPER bounces up to three times. Q / E (LB / RB, or 1-4) pick one; the specials have 2 rounds each per round.",
-		"Craters are for keeps. Ground left hanging falls into the hole, and a cannon on it falls too: a long drop hurts.",
-		"A cross marks where your last shot went off: too short? More power. Too long? Less.",
-		"Each turn has a clock. When it runs out, the cannon fires as aimed.",
-		"In the first lap no shot takes more than 80 health. After that, shells hit harder every lap (the scoreboard shows ×DMG), so rounds end with a bang.",
-		"Sudden death: after a few laps of turns (you get a warning) the water starts rising, a little every turn. The lowest cannon goes under first, so keep high ground, or blast the ground out from under your rivals.",
-		"Last cannon standing takes the round. First to the round target takes the match.",
-	]:
-		var l := UiTheme.label("•  " + line, 16, UiTheme.TEXT)
-		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		v.add_child(l)
+
+	var cols := HBoxContainer.new()
+	cols.add_theme_constant_override("separation", 14)
+
+	# Left column: Controls & Gunnery.
+	var ctrl_card := _subcard(14)
+	ctrl_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var left_v := VBoxContainer.new()
+	left_v.add_theme_constant_override("separation", 9)
+	left_v.add_child(UiTheme.section("GUNNERY CONTROLS  (KEYS / PAD)"))
+	left_v.add_child(_key_row(["A / D", "L-STICK"], "Barrel Elevation", "Tap for 1° step; hold to sweep smoothly."))
+	left_v.add_child(_key_row(["W / S", "U / D"], "Firing Charge", "Dial 0–100 power; watch the previous-shot mark."))
+	left_v.add_child(_key_row(["Z / X", "R-STICK"], "Roll Along Slope", "Reposition using your per-turn tread fuel."))
+	left_v.add_child(_key_row(["SHIFT", "LT"], "Precision Gear", "Slows elevation, charge, and driving for exact shots."))
+	left_v.add_child(_key_row(["Q / E", "LB / RB"], "Next Weapon", "Or keys 1–8 in the row. Specials have 1–3 shots a round."))
+	left_v.add_child(_key_row(["TAB", "Y"], "Open the Arsenal", "All 32 weapons, what they do and what you have left."))
+	left_v.add_child(_key_row(["A / D", "L-STICK"], "Aim a Strike", "Slides the target over the map. W / S: sweep or tilt."))
+	left_v.add_child(_key_row(["SPACE", "A"], "Fire Mortar", "Also fires automatically if the turn clock hits 0."))
+	ctrl_card.add_child(left_v)
+	cols.add_child(ctrl_card)
+
+	# Right column: Ballistics & Hazards.
+	var right_v := VBoxContainer.new()
+	right_v.add_theme_constant_override("separation", 8)
+	right_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_v.add_child(_rule_block("WIND & RANGEFINDER", "The aim arc previews launch trajectory only—read the top anemometer for wind push. A LAST SHOT marker pins your previous impact so you can bracket targets.", AMBER))
+	right_v.add_child(_rule_block("CRATERS & COLLAPSE", "Every blast carves permanent craters. Undercut overhangs collapse with gravity; cannons dropped down a steep cut suffer heavy fall damage.", ORANGE))
+	right_v.add_child(_rule_block("ESCALATION (×DMG)", "Lap 1 caps single-turn damage at 80 HP. Each lap thereafter boosts blast damage (shown on the scoreboard) so stalemates shatter fast.", Color("#ff885a")))
+	right_v.add_child(_rule_block("SUDDEN DEATH FLOOD", "After several laps, rising water claims the lowest ground every turn. Hold the peaks—or dig rivals down into the tide.", Color("#6fd2ff")))
+	cols.add_child(right_v)
+
+	v.add_child(cols)
 	return f[0]
 
 func _open_page(key: String, focus := false) -> void:
 	_page = key if _pages.has(key) else "home"
 	for k: String in _pages:
 		(_pages[k] as Control).visible = k == _page
+	for k: String in _nav_btns:
+		_style_nav_button(_nav_btns[k] as Button, k == _page)
+	_refresh_summaries()
 	if focus:
 		var first := _first_focus(_pages[_page])
 		if first != null:
@@ -486,18 +861,33 @@ func _sync_games() -> void:
 			c.queue_free()
 		var games := _games()
 		if games.is_empty():
-			list.add_child(UiTheme.label("None yet. Friends on your network see yours here.", 14, UiTheme.MUTED))
+			var empty_row := HBoxContainer.new()
+			empty_row.add_theme_constant_override("separation", 8)
+			var dot := ColorRect.new()
+			dot.color = Color(1.0, 0.72, 0.38, 0.45)
+			dot.custom_minimum_size = Vector2(8, 8)
+			dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			empty_row.add_child(dot)
+			empty_row.add_child(UiTheme.label("Scanning LAN — no active ranges yet. Host one and friends see it here.", 13, UiTheme.MUTED))
+			list.add_child(empty_row)
 			continue
 		for g: Dictionary in games:
+			var card := PanelContainer.new()
+			card.add_theme_stylebox_override("panel", UiTheme.box(Color(1, 1, 1, 0.04), Color(1, 1, 1, 0.1), 8, 1, 8))
 			var row := HBoxContainer.new()
 			row.add_theme_constant_override("separation", 10)
-			var l := UiTheme.label("%s  ·  %s  ·  %d / %d" % [g.name, str(g.map), int(g.players), int(g.max)], 16, UiTheme.TEXT)
-			l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			row.add_child(l)
-			var join := _button("JOIN", _join_address.bind(str(g.address), int(g.port), "Joining %s's game…" % g.name), 96, true)
+			var info_col := VBoxContainer.new()
+			info_col.add_theme_constant_override("separation", 1)
+			info_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			info_col.add_child(UiTheme.bold(str(g.name), 15, Color.WHITE))
+			info_col.add_child(UiTheme.label("%s  ·  %d / %d cannons" % [str(g.map).to_upper(), int(g.players), int(g.max)], 12, AMBER))
+			row.add_child(info_col)
+			var join := _button("JOIN", _join_address.bind(str(g.address), int(g.port), "Joining %s's game…" % g.name), 92, true)
+			join.custom_minimum_size.y = 36
 			join.disabled = not Lan.compatible(g) or int(g.players) >= int(g.max)
 			row.add_child(join)
-			list.add_child(row)
+			card.add_child(row)
+			list.add_child(card)
 
 func _best_open() -> Dictionary:
 	for g: Dictionary in _games():
@@ -619,6 +1009,8 @@ func _set_status(text: String, col: Color) -> void:
 		_cancel.visible = false
 	_status.text = text
 	_status.add_theme_color_override("font_color", col)
+	if _status_box != null:
+		_status_box.visible = text != ""
 
 func _on_session_ended(reason: String) -> void:
 	if _quick_joining:

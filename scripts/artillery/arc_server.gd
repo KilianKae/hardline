@@ -299,7 +299,7 @@ func _send_flow() -> void:
 
 func round_info() -> Dictionary:
 	return {"round": round, "style": style, "seed": round_seed, "width": sim.width, "tops": sim.top,
-		"cannons": sim.cannon_rows(), "wind": sim.wind, "order": _order, "name": STYLE_NAMES[style % 4], "tide": sim.tide}
+		"cannons": sim.cannon_rows(), "props": sim.prop_rows(), "wind": sim.wind, "order": _order, "name": STYLE_NAMES[style % 4], "tide": sim.tide}
 
 # --- Aim and fire --------------------------------------------------------------------------
 
@@ -627,7 +627,7 @@ func _next_turn() -> void:
 	_send_flow()
 
 func _send_turn() -> void:
-	Net.broadcast([Proto.A_TURN, turn, active, sim.wind, left, sim.top, sim.cannon_rows(), sim.tide])
+	Net.broadcast([Proto.A_TURN, turn, active, sim.wind, left, sim.top, sim.cannon_rows(), sim.tide, sim.prop_rows()])
 
 func _round_over() -> void:
 	stats.rounds += 1
